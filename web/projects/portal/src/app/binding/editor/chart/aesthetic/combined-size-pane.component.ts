@@ -26,7 +26,7 @@ import { StaticSizeEditor } from "./static-size-editor.component";
 @Component({
     selector: "combined-size-pane",
     templateUrl: "combined-size-pane.component.html",
-    styleUrls: ["combined-visual-pane.scss"],
+    styleUrls: ["size-pane.scss"],
     imports: [StaticSizeEditor]
 })
 export class CombinedSizePane extends AbstractCombinedPane {

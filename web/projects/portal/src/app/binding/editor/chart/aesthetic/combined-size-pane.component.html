@@ -15,22 +15,16 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="popup-editor__container">
-  <div class="popup-editor__button-group">
-    <button class="popup-editor__button btn" title="_#(Apply)"
-      (click)="apply.emit(false)">
-      <i class="submit-icon icon-size-small" aria-hidden="true"></i>
-    </button>
-  </div>
-  <div class="container">
+
+<div class="sp-root szp-root szp-combined">
+  <div class="szp-list">
     @for (aggr of chartRefs; track aggr.fullName) {
-      <div class="row" [class.shell-form-row--field]="vizShell" [class.form-row-float-label]="!vizShell">
-        <div class="col text-style">{{aggr.view + ":"}}</div>
-        <div class="col-auto g-0">
-          <static-size-editor [sframe]="aggr.sizeFrame" (sizeChanged)="sizeChanged.emit($event)">
-          </static-size-editor>
-        </div>
-      </div>
+      <static-size-editor class="szp-row" [aggrName]="aggr.view" [sframe]="aggr.sizeFrame"
+        (sizeChanged)="sizeChanged.emit($event)">
+      </static-size-editor>
     }
+  </div>
+  <div class="sp-footer">
+    <button type="button" class="btn btn-primary" (click)="apply.emit(false)">_#(Done)</button>
   </div>
 </div>

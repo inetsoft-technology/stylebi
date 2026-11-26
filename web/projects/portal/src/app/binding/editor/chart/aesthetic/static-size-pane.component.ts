@@ -27,7 +27,7 @@ import { FormsModule } from "@angular/forms";
 @Component({
     selector: "static-size-pane",
     templateUrl: "static-size-pane.component.html",
-    styleUrls: ["static-size-pane.component.scss"],
+    styleUrls: ["size-pane.scss"],
     imports: [FormsModule, Slider]
 })
 export class StaticSizePane implements OnChanges, OnInit {
@@ -37,6 +37,8 @@ export class StaticSizePane implements OnChanges, OnInit {
    @Output() sizeChanged: EventEmitter<any> = new EventEmitter<any>();
    @Output() apply: EventEmitter<any> = new EventEmitter<any>();
    sliderOptions: SliderOptions = new SliderOptions();
+   // shown in place of the value while Auto is ticked
+   readonly autoLabel: string = "_#(js:Auto)";
 
    ngOnChanges(changes: any) {
       this.sliderOptions = Object.assign(new SliderOptions(), this.sliderOptions, { value: this.getFrameSize() });

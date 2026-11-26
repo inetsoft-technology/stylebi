@@ -26,7 +26,7 @@ import { RangeSlider } from "../../../widget/range-slider.component";
 @Component({
     selector: "binding-size-pane",
     templateUrl: "binding-size-pane.component.html",
-    styleUrls: ["binding-size-pane.component.scss"],
+    styleUrls: ["size-pane.scss"],
     imports: [RangeSlider, Slider]
 })
 export class BindingSizePane implements OnChanges, OnInit {

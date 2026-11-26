@@ -15,7 +15,26 @@
   ~ You should have received a copy of the GNU Affero General Public License
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-<size-cell [fixedDropdown]="dropdownMenu" [autoClose]="false" [frameModel]="sframe"></size-cell>
+
+@if (aggrName) {
+  <span class="szp-name" [attr.title]="aggrName">{{aggrName}}</span>
+}
+<button type="button" class="sp-btn dropdown-toggle szp-trigger"
+  [fixedDropdown]="dropdownMenu" [autoClose]="false" dropdownPlacement="bottom"
+  [class.szp-trigger--open]="open"
+  aria-haspopup="true" [attr.aria-expanded]="open"
+  [attr.aria-label]="ariaLabel"
+  (openChange)="open = $event">
+  <span class="szp-trigger__cell">
+    @if (isStatic) {
+      <span class="szp-trigger__value">{{sizeLabel}}</span>
+    }
+    @else {
+      <img class="szp-trigger__icon" src="assets/size_linear.png" alt="">
+    }
+    <span aria-hidden="true" class="szp-trigger__sizer">_#(Auto)</span>
+  </span>
+</button>
 <ng-template #dropdownMenu>
   <div class="dropdown-pane">
     <static-size-pane [frameModel]="sframe" (sizeChanged)="sizeChanged.emit($event)">

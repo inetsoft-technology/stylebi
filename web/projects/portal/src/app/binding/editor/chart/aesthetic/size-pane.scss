@@ -1,0 +1,140 @@
+/*!
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+// Shared chrome of the three Size pop-ups (static size, size range / single value, several
+// measures) and of the several-measures row button. Builds on the Shape pop-ups' recipe.
+@use "shape-pane";
+
+.szp-root {
+  display: flex;
+  flex-direction: column;
+  width: min(304px, calc(100vw - 44px));
+}
+
+// Auto row of the static pop-up: the whole 288x30 row is the checkbox's label
+.szp-auto {
+  display: flex;
+  align-items: center;
+  gap: var(--inet-space-4);
+  min-height: var(--inet-control-height-md);
+  margin: 0;
+  padding-left: 0;
+  cursor: pointer;
+
+  .form-check-input {
+    margin: 0;
+  }
+
+  + .szp-slider {
+    margin-top: var(--inet-space-2);
+  }
+}
+
+// Slider block: the track runs at inner x 12-276, its 12px end caps fill the 288px row
+.szp-slider {
+  padding: 0 var(--inet-space-5);
+
+  slider,
+  range-slider {
+    display: block;
+  }
+}
+
+.szp-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--inet-space-2);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--inet-text-muted-color);
+
+  &.szp-ends--disabled {
+    opacity: 0.5;
+  }
+}
+
+// Several measures: a scrolling list of rows over a pinned footer
+.szp-combined {
+  max-height: 80vh;
+}
+
+.szp-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  // room for the row buttons' focus ring inside the scroll box, without moving the rows
+  padding: 2px;
+  margin: -2px;
+}
+
+.szp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--inet-space-4);
+  min-height: var(--inet-control-height-md);
+  margin-bottom: var(--inet-space-4);
+}
+
+.szp-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--inet-text-color);
+}
+
+// Row button: the size (or "Auto") and its caret. Written after the shape-pane import so it
+// outranks button.sp-btn.dropdown-toggle and .sp-btn.
+button.sp-btn.dropdown-toggle.szp-trigger {
+  width: auto;
+  min-width: 52px;
+  height: var(--inet-control-height-md);
+  padding: 0 var(--inet-space-4);
+  gap: var(--inet-space-2);
+  font-size: inherit;
+  color: var(--inet-text-color);
+  font-variant-numeric: tabular-nums;
+
+  &.szp-trigger--open {
+    background-color: var(--inet-shell-selected-bg-color);
+  }
+}
+
+// The value and a hidden "Auto" share one grid cell, so every row button has the same width
+.szp-trigger__cell {
+  display: inline-grid;
+  align-items: center;
+
+  > * {
+    grid-area: 1 / 1;
+  }
+}
+
+.szp-trigger__value,
+.szp-trigger__icon {
+  justify-self: end;
+}
+
+.szp-trigger__icon {
+  width: 18px;
+  height: 18px;
+}
+
+.szp-trigger__sizer {
+  visibility: hidden;
+}
