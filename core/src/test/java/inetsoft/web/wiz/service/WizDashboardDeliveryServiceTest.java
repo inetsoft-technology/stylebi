@@ -324,6 +324,40 @@ class WizDashboardDeliveryServiceTest {
                    WizDashboardDeliveryService.viewerLink(entry, "http://h/sree/"));
    }
 
+   private static final String RAW_MESSAGE = "<b>bold</b> & \"q\" <script>x</script>";
+   private static final String ESCAPED_MESSAGE =
+      "&lt;b&gt;bold&lt;/b&gt; &amp; &quot;q&quot; &lt;script&gt;x&lt;/script&gt;";
+
+   @Test
+   void theEmailMessageIsEscapedBecauseTheMailChainTakesHtml() throws Exception {
+      Fixture f = new Fixture(true);
+
+      f.service.email(new EmailRequest("Sales/Overview", null, List.of("a@x.com"), null, null,
+                                       "subj", RAW_MESSAGE, null, null),
+                      f.wiz, "http://h/sree/");
+
+      assertEquals(ESCAPED_MESSAGE, f.sentModel().emailPaneModel().message());
+   }
+
+   @Test
+   void theShareEmailMessageIsEscapedButSlackAndGoogleChatKeepThePlainText() throws Exception {
+      Fixture f = new Fixture(true);
+
+      f.service.share(share("email", RAW_MESSAGE, List.of("a@x.com")), f.wiz, "http://h/sree/");
+      f.service.share(share("slack", RAW_MESSAGE, null), f.wiz, "http://h/sree/");
+      f.service.share(share("google-chat", RAW_MESSAGE, null), f.wiz, "http://h/sree/");
+
+      ArgumentCaptor<ShareMessage> email = ArgumentCaptor.forClass(ShareMessage.class);
+      ArgumentCaptor<ShareMessage> slack = ArgumentCaptor.forClass(ShareMessage.class);
+      ArgumentCaptor<ShareMessage> chat = ArgumentCaptor.forClass(ShareMessage.class);
+      verify(f.shares).sendEmailMessage(email.capture(), any());
+      verify(f.shares).sendSlackMessage(slack.capture(), any());
+      verify(f.shares).sendGoogleChatMessage(chat.capture(), any());
+      assertEquals(ESCAPED_MESSAGE, email.getValue().message());
+      assertEquals(RAW_MESSAGE, slack.getValue().message());
+      assertEquals(RAW_MESSAGE, chat.getValue().message());
+   }
+
    private static EmailRequest request(List<String> to, String format, List<String> bookmarks) {
       return new EmailRequest("Sales/Overview", null, to, null, null, "subj", "body", format,
                               bookmarks);

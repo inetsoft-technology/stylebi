@@ -155,7 +155,7 @@ public class WizDashboardDeliveryService {
             .ccAddress(cc)
             .bccAddress(bcc)
             .subject(request.subject() == null ? "" : request.subject())
-            .message(request.message() == null ? "" : request.message())
+            .message(WizMessageText.toHtml(request.message()))
             .build();
          EmailDialogModel model = EmailDialogModel.builder()
             .from(defaults)
