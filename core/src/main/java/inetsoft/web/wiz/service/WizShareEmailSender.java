@@ -65,8 +65,12 @@ public final class WizShareEmailSender {
       check("ccs", message.ccs(), false, user, resolver);
       check("bccs", message.bccs(), false, user, resolver);
 
+      // the mail chain takes an HTML message; the caller's is plain text
+      ShareMessage html = ShareMessage.builder().from(message)
+         .message(WizMessageText.toHtml(message.message())).build();
+
       try {
-         shares.sendEmailMessage(message, user);
+         shares.sendEmailMessage(html, user);
       }
       catch(MessagingException | NamingException e) {
          LOG.warn("Sharing a dashboard by email failed", e);

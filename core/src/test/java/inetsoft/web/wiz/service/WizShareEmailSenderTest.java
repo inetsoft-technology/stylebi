@@ -22,6 +22,7 @@ import inetsoft.web.share.ShareMessage;
 import jakarta.mail.MessagingException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -114,6 +115,20 @@ class WizShareEmailSenderTest {
    void aRecipientListWithoutEntriesIsRefused() throws Exception {
       assertThrows(IllegalArgumentException.class, () -> send(null, null, null));
       assertThrows(IllegalArgumentException.class, () -> send(List.of(" "), null, null));
+   }
+
+   @Test
+   void theMessageIsEscapedOnceBeforeItReachesTheHtmlMailChain() throws Exception {
+      ShareMessage raw = ShareMessage.builder().link("http://h/l")
+         .message("R&D <b>bold</b>\r\n5 < 6").recipients(List.of("a@x.com")).build();
+
+      WizShareEmailSender.send(shares, raw, user, RESOLVER);
+
+      ArgumentCaptor<ShareMessage> sent = ArgumentCaptor.forClass(ShareMessage.class);
+      verify(shares).sendEmailMessage(sent.capture(), any());
+      assertEquals("R&amp;D &lt;b&gt;bold&lt;/b&gt;<br>5 &lt; 6", sent.getValue().message());
+      assertEquals("http://h/l", sent.getValue().link());
+      assertEquals(List.of("a@x.com"), sent.getValue().recipients());
    }
 
    @Test
