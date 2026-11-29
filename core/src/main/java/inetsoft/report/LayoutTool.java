@@ -1088,7 +1088,10 @@ public class LayoutTool {
                level, afield, var, position, cell, fstore, extraTopN, extraTopNNames);
 
             if(percent != null) {
-               exp += "/" + percent;
+               // an empty numerator (null, no rows) stays empty like on the crosstab path;
+               // a plain division would turn it into 0 and show 0% (Bug #82479)
+               exp = "(function(n, d) { return n == null ? null : n / d; })(" +
+                  exp + ", " + percent + ")";
             }
          }
 
