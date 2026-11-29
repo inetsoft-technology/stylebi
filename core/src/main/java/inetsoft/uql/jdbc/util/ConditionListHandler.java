@@ -615,14 +615,14 @@ public class ConditionListHandler {
             }
 
             if(start != null) {
-               ranges.add(createDayRange(field, start, end, vars));
+               ranges.add(createDayRange(cond, field, start, end, vars));
             }
 
             start = day;
             end = day;
          }
 
-         ranges.add(createDayRange(field, start, end, vars));
+         ranges.add(createDayRange(cond, field, start, end, vars));
 
          if(ranges.size() == 1) {
             return ranges.get(0);
@@ -638,28 +638,29 @@ public class ConditionListHandler {
       switch(condOp) {
       case XCondition.LESS_THAN:
          return new XBinaryCondition(
-            field, getExpression(java.sql.Date.valueOf(first.plusDays(1)), vars), "<");
+            field, getExpression(cond, java.sql.Date.valueOf(first.plusDays(1)), vars), "<");
       case XCondition.GREATER_THAN:
          return new XBinaryCondition(
-            field, getExpression(java.sql.Date.valueOf(first.plusDays(1)), vars), ">=");
+            field, getExpression(cond, java.sql.Date.valueOf(first.plusDays(1)), vars), ">=");
       case XCondition.BETWEEN:
-         return createDayRange(field, first, ((java.sql.Date) raw.get(1)).toLocalDate(), vars);
+         return createDayRange(cond, field, first, ((java.sql.Date) raw.get(1)).toLocalDate(), vars);
       default:
-         return createDayRange(field, first, first, vars);
+         return createDayRange(cond, field, first, first, vars);
       }
    }
 
    /**
     * Create "field >= first and field < last + 1 day".
     */
-   private XFilterNode createDayRange(XExpression field, java.time.LocalDate first,
+   private XFilterNode createDayRange(Condition cond, XExpression field,
+                                      java.time.LocalDate first,
                                       java.time.LocalDate last, VariableTable vars)
    {
       XSet set = new XSet(XSet.AND);
-      set.addChild(new XBinaryCondition(field, getExpression(java.sql.Date.valueOf(first), vars),
-                                        ">="));
       set.addChild(new XBinaryCondition(
-         field, getExpression(java.sql.Date.valueOf(last.plusDays(1)), vars), "<"));
+         field, getExpression(cond, java.sql.Date.valueOf(first), vars), ">="));
+      set.addChild(new XBinaryCondition(
+         field, getExpression(cond, java.sql.Date.valueOf(last.plusDays(1)), vars), "<"));
       return set;
    }
 

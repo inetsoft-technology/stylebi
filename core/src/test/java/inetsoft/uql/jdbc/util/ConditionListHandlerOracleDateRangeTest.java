@@ -356,6 +356,57 @@ class ConditionListHandlerOracleDateRangeTest {
       assertEquals(List.of(D1, plus(D2, 1)), r.binds);
    }
 
+
+   /**
+    * Plan / SQL preview mode: PreAssetQuery.PreConditionListHandler overrides the condition
+    * aware getExpression to splice a literal instead of a variable. Every bound day value must
+    * go through that overload, or the preview shows an unresolved $(variable).
+    */
+   @Test
+   void planModeShowsDateLiteralsForEveryOperator() throws Exception {
+      ConditionListHandler plan = new ConditionListHandler() {
+         @Override
+         protected XExpression getExpression(Condition cond, Object val, VariableTable vars,
+                                             boolean forCondition)
+         {
+            return new XExpression(AbstractCondition.getValueSQLString(val),
+                                   XExpression.EXPRESSION);
+         }
+      };
+
+      String d1 = "To_Date('2020-02-29', 'YYYY-MM-DD')";
+      String d2 = "To_Date('2020-03-01', 'YYYY-MM-DD')";
+      String d3 = "To_Date('2020-03-02', 'YYYY-MM-DD')";
+      Object[][] cases = {
+         { XCondition.EQUAL_TO, false, new Object[] { D1 },
+           "t.v >= " + d1 + " and t.v < " + d2 },
+         { XCondition.ONE_OF, false, new Object[] { D1, D2 },
+           "t.v >= " + d1 + " and t.v < " + d3 },
+         { XCondition.LESS_THAN, true, new Object[] { D1 }, "t.v < " + d2 },
+         { XCondition.GREATER_THAN, false, new Object[] { D1 }, "t.v >= " + d2 },
+         { XCondition.BETWEEN, false, new Object[] { D1, D2 },
+           "t.v >= " + d1 + " and t.v < " + d3 } };
+
+      for(Object[] c : cases) {
+         UniformSQL sql = new UniformSQL();
+         sql.setDataSource(oracle());
+         sql.setParseSQL(true);
+
+         synchronized(sql) {
+            sql.setSQLString("select t.v from t");
+            sql.wait();
+         }
+
+         ConditionList list = list(condition(XSchema.DATE, (Integer) c[0], false, (Boolean) c[1],
+                                             (Object[]) c[2]));
+         sql.setWhere(plan.createXFilterNode(list, sql, new VariableTable()));
+         sql.clearSQLString();
+         String text = sql.getSQLString().replaceAll("\\s+", " ").trim();
+         text = text.substring(text.indexOf(" where ") + 7);
+         assertEquals(c[3], text);
+      }
+   }
+
    /**
     * The rows the pushed SQL selects equal the rows the in-memory date comparison selects
     * (the table of the bug report), for every operator, equal flag and negation.
