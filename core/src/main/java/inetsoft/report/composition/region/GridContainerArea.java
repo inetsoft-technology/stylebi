@@ -182,11 +182,12 @@ public abstract class GridContainerArea extends DefaultArea implements Container
    }
 
    /**
-    * Get all areas.
+    * Get all areas. Returns the areas built by init() instead of building them again: a
+    * rebuild creates every per-point area and tooltip a second time (Bug #82542).
     */
    @Override
    public DefaultArea[] getAllAreas() {
-      return getChildAreas();
+      return childAreas != null ? childAreas.clone() : getChildAreas();
    }
 
    /**
