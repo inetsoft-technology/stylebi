@@ -475,6 +475,18 @@ public class FormulaFunctions {
                                           String group, Options opt,
                                           Map gmap, boolean hasNamedGroup)
    {
+      return createSortOn(tbl, sorton, group, opt, gmap, hasNamedGroup, false);
+   }
+
+   /**
+    * @param restCollides true if a named group is called like the automatic others
+    * row, in which case only the automatic row is the others (Bug #82484).
+    */
+   private static Comparator createSortOn(XTable tbl, String sorton,
+                                          String group, Options opt,
+                                          Map gmap, boolean hasNamedGroup,
+                                          boolean restCollides)
+   {
       String sort = opt.getOption("sort", "asc");
 
       // treat sort as desc if topn & manual are setted.
@@ -622,8 +634,10 @@ public class FormulaFunctions {
       return new Comparator() {
          @Override
          public int compare(Object obj1, Object obj2) {
-            boolean other1 = Tool.equals("Others ", obj1) || Tool.equals(LOTHERS, obj1);
-            boolean other2 = Tool.equals("Others ", obj2) || Tool.equals(LOTHERS, obj2);
+            boolean other1 = Tool.equals("Others ", obj1) ||
+               (restCollides ? isRestKey(obj1) : Tool.equals(LOTHERS, obj1));
+            boolean other2 = Tool.equals("Others ", obj2) ||
+               (restCollides ? isRestKey(obj2) : Tool.equals(LOTHERS, obj2));
 
             if(other1 != other2 && sortOthersLast) {
                return other1 ? 1 : -1;
@@ -856,6 +870,10 @@ public class FormulaFunctions {
       }
 
       String sorton = opt.getString("sorton", null);
+      // a named group called like the automatic others row (Bug #82484): the automatic
+      // row gets a different key, on both the list and the per-row qualifier side
+      boolean restCollides = othersType.equals("groupothers") && containsValue(map, LOTHERS);
+      String restKey = restCollides ? REST_KEY : LOTHERS;
 
       if(arrObj instanceof XTable) {
          if(field == null) {
@@ -865,7 +883,8 @@ public class FormulaFunctions {
          arr = createArray((XTable) arrObj, field);
 
          if(sorton != null) {
-            comp = createSortOn((XTable) arrObj, sorton, field, opt, map, true);
+            comp = createSortOn((XTable) arrObj, sorton, field, opt, map, true,
+                                restCollides);
          }
       }
       else {
@@ -925,7 +944,7 @@ public class FormulaFunctions {
          }
 
          if(hasSort2 && original != arr[i]) {
-            map2.put(original, arr[i] == OTHERS ? LOTHERS : arr[i]);
+            map2.put(original, arr[i] == OTHERS ? restKey : arr[i]);
          }
       }
 
@@ -961,7 +980,7 @@ public class FormulaFunctions {
          // others
          else {
             if(groupothers && arr[i] == OTHERS) {
-               arr[i] = LOTHERS;
+               arr[i] = restKey;
             }
 
             temp.add(arr[i]);
@@ -1007,7 +1026,7 @@ public class FormulaFunctions {
          }
 
          comp = createSortOn((XTable) arrObj, sorton2, field,
-                       new WrapperOptions(opt), map2, true);
+                       new WrapperOptions(opt), map2, true, restCollides);
          sortList(arr, opt, comp);
       }
       // not sort by value but exist ranking n
@@ -1893,8 +1912,13 @@ public class FormulaFunctions {
 
                   Object val = group.getValue(context);
 
+                  // a named group called like the others label (Bug #82484) is an
+                  // ordinary group, the automatic row is then keyed by REST_KEY
+                  String rest = others.equals(LOTHERS) &&
+                     containsGroupValue(group, REST_KEY) ? REST_KEY : others;
+
                   // for a value to match Others, it can't match any other value
-                  if(others.equals(val)) {
+                  if(rest.equals(val)) {
                      boolean found = false;
 
                      for(Object gv : group.getValues()) {
@@ -1915,6 +1939,16 @@ public class FormulaFunctions {
 
                return true;
             }
+         }
+      }
+
+      return false;
+   }
+
+   private static boolean containsGroupValue(CalcCellContext.Group group, Object val) {
+      for(Object gv : group.getValues()) {
+         if(val.equals(gv)) {
+            return true;
          }
       }
 
@@ -2548,14 +2582,18 @@ public class FormulaFunctions {
 
       @Override
       public int compare(Object v1, Object v2) {
-         if(Tool.equals(OTHERS, v1)) {
+         // the automatic others row, as opposed to a named group called "Others"
+         boolean rest1 = isRestKey(v1);
+         boolean rest2 = isRestKey(v2);
+
+         if(rest1) {
             v1 = LOTHERS;
          }
          else if(v1 instanceof String) {
             v1 = ((String) v1).trim();
          }
 
-         if(Tool.equals(OTHERS, v2)) {
+         if(rest2) {
             v2 = LOTHERS;
          }
          else if(v2 instanceof String) {
@@ -2569,11 +2607,22 @@ public class FormulaFunctions {
             return other1 ? 1 : -1;
          }
 
+         int res;
+
          if(v1 instanceof String || v2 instanceof String) {
-            return getSign() * STRCOMP.compare(v1, v2);
+            res = getSign() * STRCOMP.compare(v1, v2);
+         }
+         else {
+            res = super.compare(v1, v2);
          }
 
-         return super.compare(v1, v2);
+         // a named group called "Others" and the automatic row compare equal, keep
+         // the named group first so the order does not depend on the input order
+         if(res == 0 && rest1 != rest2) {
+            return rest1 ? 1 : -1;
+         }
+
+         return res;
       }
 
       private boolean sortOthersLast = false;
@@ -2585,6 +2634,18 @@ public class FormulaFunctions {
    private static final String OTHERS = "\uFFFC";
    // localized Others
    private static final String LOTHERS = Catalog.getCatalog().getString("Others");
+   // the key of the automatic others row when a named group is called like the others label
+   // (Bug #82484). Differs from the label and from the top n others ("Others ") only by
+   // ASCII whitespace, so the code that trims the label still recognizes it.
+   private static final String REST_KEY = LOTHERS + "  ";
+
+   /**
+    * Check if the value is the automatic others row, as the sentinel or as the key used when a
+    * named group is called like the others label.
+    */
+   private static boolean isRestKey(Object val) {
+      return OTHERS.equals(val) || REST_KEY.equals(val);
+   }
    private static final Comparer STRCOMP =
       Locale.getDefault().getLanguage().equals("en") ? ImmutableDefaultComparer.getInstance()
          : new TextComparer(Collator_CN.getCollator());
