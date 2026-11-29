@@ -2007,8 +2007,143 @@ class CalcTableVSAQueryPathAgreementTest {
             l.setCellBinding(1, 0, group("Region"));
             l.setCellBinding(1, 1, summary("Total", "Sum"));
             l.setCellBinding(1, 2, summary("Total", "Sum<4>"));
+         }),
+         // ---- Bug #82480: the legacy percentage options 1 (of group) and 2 (of grand total) have
+         // no direction; the quick path treated them as "by column" and gave 100% on rows
+         new Scenario("L1 legacy percent 1 and 2, one group", plain, 4, false, l -> {
+            l.setCellBinding(1, 0, group("Region"));
+            l.setCellBinding(1, 1, summary("Total", "Sum"));
+            l.setCellBinding(1, 2, summary("Total", "Sum<1>"));
+            l.setCellBinding(1, 3, summary("Total", "Sum<2>"));
+         }).expect((r, path) -> {
+            // East 40, North 5, West 35 of 80
+            assertPercents(path, r, 2, 0.5, 0.0625, 0.4375);
+            assertPercents(path, r, 3, 0.5, 0.0625, 0.4375);
+         }),
+         new Scenario("L2 legacy percent next to 4 and 16 (the same aggregates twice)", plain, 6,
+                      false, l -> {
+            l.setCellBinding(1, 0, group("Region"));
+            l.setCellBinding(1, 1, summary("Total", "Sum<1>"));
+            l.setCellBinding(1, 2, summary("Total", "Sum<4>"));
+            l.setCellBinding(1, 3, summary("Total", "Sum<2>"));
+            l.setCellBinding(1, 4, summary("Total", "Sum<16>"));
+            l.setCellBinding(1, 5, summary("Total", "Sum"));
+         }).expect((r, path) -> {
+            for(int c = 1; c <= 4; c++) {
+               assertPercents(path, r, c, 0.5, 0.0625, 0.4375);
+            }
+         }),
+         new Scenario("L3 legacy percent 1 next to 8 (by row and by column)", plain, 3, false,
+                      l -> {
+            l.setCellBinding(1, 0, group("Region"));
+            l.setCellBinding(1, 1, summary("Total", "Sum<1>"));
+            l.setCellBinding(1, 2, summary("Total", "Sum<8>"));
+         }).fallsBack(),
+         new Scenario("L4 legacy percent, three nested row groups", nestedTypes(),
+                      nested(nrow("East", "x", 1, 10.0), nrow("East", "x", 3, 30.0),
+                             nrow("East", "y", 2, 20.0), nrow("West", "x", 4, 5.0),
+                             nrow("West", "z", 5, 15.0), nrow("West", "y", 6, 25.0),
+                             nrow("North", "z", 7, 1.0), nrow("West", "z", 8, 0.0)),
+                      8, false, l -> {
+            l.setCellBinding(1, 0, group("Region"));
+            TableCellBinding g2 = TableCellBinding.getGroupBinding("Cat");
+            g2.setCellName("g2");
+            g2.setRowGroup(GROUP_CELL);
+            l.setCellBinding(1, 1, g2);
+            TableCellBinding g3 = TableCellBinding.getGroupBinding("Qty");
+            g3.setCellName("g3");
+            g3.setRowGroup("g2");
+            l.setCellBinding(1, 2, g3);
+            String[] formulas = { "Sum<1>", "Sum<2>", "Sum<1>", "Sum<2>", "Sum<1>" };
+            String[] levels = { "g3", "g3", "g2", "g2", GROUP_CELL };
+
+            for(int i = 0; i < formulas.length; i++) {
+               TableCellBinding s = summary("Total", formulas[i]);
+               s.setRowGroup(levels[i]);
+               l.setCellBinding(1, 3 + i, s);
+            }
+         }).expect((r, path) -> {
+            // East/x/1 = 10, East/x = 40, East = 60, all = 106
+            assertEquals("East", r.get(1).get(0), path);
+            assertEquals(1, ((Number) r.get(1).get(2)).intValue(), path);
+            assertEquals(10.0 / 40, ((Number) r.get(1).get(3)).doubleValue(), 1e-9, path);
+            assertEquals(10.0 / 106, ((Number) r.get(1).get(4)).doubleValue(), 1e-9, path);
+            assertEquals(40.0 / 60, ((Number) r.get(1).get(5)).doubleValue(), 1e-9, path);
+            assertEquals(40.0 / 106, ((Number) r.get(1).get(6)).doubleValue(), 1e-9, path);
+            assertEquals(60.0 / 106, ((Number) r.get(1).get(7)).doubleValue(), 1e-9, path);
+         }),
+         columnsOnlyLegacyScenario("Sum<1>", 30.0),
+         columnsOnlyLegacyScenario("Sum<2>", 49.0),
+         new Scenario("L7 legacy percent 1 on a grand total cell outside any group", plain, 3,
+                      false, l -> {
+            l.setCellBinding(1, 0, group("Region"));
+            l.setCellBinding(1, 1, summary("Total", "Sum"));
+            TableCellBinding all = summary("Total", "Sum<1>");
+            all.setRowGroup(null);
+            l.setCellBinding(1, 2, all);
+         }).knownDifference("Bug #82480 follow-up, a separate defect: the crosstab has no value for a cell " +
+                            "outside any group (null, also for Sum<4>), the script path gives the " +
+                            "raw sum for option 1 and 1.0 for the others",
+                            "[1,2] quick=null script=80.0:Double",
+                            "[2,2] quick=null script=80.0:Double",
+                            "[3,2] quick=null script=80.0:Double"),
+         new Scenario("L6 legacy percent, groups in rows and columns (script path)",
+                      nestedTypes(),
+                      nested(nrow("East", "x", 1, 10.0), nrow("East", "y", 1, 20.0),
+                             nrow("North", "z", 1, 10.0), nrow("West", "x", 1, 5.0),
+                             nrow("West", "y", 1, 15.0), nrow("West", "z", 1, 20.0)),
+                      4, false, l -> {
+            l.setCellBinding(1, 0, group("Region"));
+            TableCellBinding cat = TableCellBinding.getGroupBinding("Cat");
+            cat.setCellName("g2");
+            cat.setExpansion(TableCellBinding.EXPAND_H);
+            cat.setRowGroup(TableCellBinding.DEFAULT_GROUP);
+            l.setCellBinding(0, 1, cat);
+            TableCellBinding s = summary("Total", "Sum<2>");
+            s.setRowGroup(GROUP_CELL);
+            s.setColGroup("g2");
+            l.setCellBinding(1, 1, s);
+         }).fallsBack().expect((r, path) -> {
+            // East/x = 10 of the grand total 80
+            assertEquals(10.0 / 80, ((Number) r.get(1).get(1)).doubleValue(), 1e-9, path);
          })
       );
+   }
+
+   /** Region and Cat expanded horizontally, one percent cell: East/x = 10 of the divisor. */
+   private static Scenario columnsOnlyLegacyScenario(String formula, double divisor) {
+      return new Scenario("L5 legacy percent " + formula + ", groups in columns only",
+                          nestedTypes(),
+                          nested(nrow("East", "x", 1, 10.0), nrow("East", "y", 1, 20.0),
+                                 nrow("North", "z", 1, 1.0), nrow("West", "x", 1, 5.0),
+                                 nrow("West", "y", 1, 6.0), nrow("West", "z", 1, 7.0)),
+                          7, false, l -> {
+         l.insertRow(0);
+         TableCellBinding g = group("Region");
+         g.setExpansion(TableCellBinding.EXPAND_H);
+         l.setCellBinding(0, 1, g);
+         TableCellBinding inner = TableCellBinding.getGroupBinding("Cat");
+         inner.setCellName("g2");
+         inner.setExpansion(TableCellBinding.EXPAND_H);
+         inner.setColGroup(GROUP_CELL);
+         l.setCellBinding(1, 1, inner);
+         TableCellBinding s = summaryOfColumns("Total", formula);
+         s.setColGroup("g2");
+         l.setCellBinding(2, 1, s);
+      }).expect((r, path) -> {
+         assertEquals(10.0 / divisor, ((Number) r.get(2).get(1)).doubleValue(), 1e-9, path);
+         assertEquals(20.0 / divisor, ((Number) r.get(2).get(2)).doubleValue(), 1e-9, path);
+      });
+   }
+
+   /** The values of a percentage column in the order of the groups, one row per group. */
+   private static void assertPercents(String path, List<List<Object>> rows, int col,
+                                      double... expected)
+   {
+      for(int i = 0; i < expected.length; i++) {
+         assertEquals(expected[i], ((Number) rows.get(i + 1).get(col)).doubleValue(), 1e-9,
+                      path + ", column " + col + ", group row " + (i + 1));
+      }
    }
 
    static final class Scenario {
