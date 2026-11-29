@@ -1404,6 +1404,168 @@ class CalcTableVSAQueryPathAgreementTest {
       return new Object[] { region, qty, total };
    }
 
+   // ---- Bug #82479: a percent summary of a row/column intersection that has no rows is blank on
+   // the crosstab path; the script path divided the empty (null) sum, which JavaScript turns into
+   // 0, and showed 0%. Row Group (4), Row GrandTotal (16), Col Group (8) and Col GrandTotal (32)
+   // all go through the same expression, so each of them is checked, on both paths.
+
+   /**
+    * Region group (rows) x Cat group (EXPAND_H columns) with the Sum of Total as a percentage.
+    * Rows East, North, West; columns x, y, z. East has no z, North has only z, so East/z, North/x
+    * and North/y are empty intersections.
+    */
+   private static Scenario emptyIntersectionPercentScenario(String name, String formula,
+                                                            Object[][] data)
+   {
+      return new Scenario(name, nestedTypes(), data, 4, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         TableCellBinding cat = TableCellBinding.getGroupBinding("Cat");
+         cat.setCellName("g2");
+         cat.setExpansion(TableCellBinding.EXPAND_H);
+         l.setCellBinding(0, 1, cat);
+         TableCellBinding s = summary("Total", formula);
+         s.setColGroup("g2");
+         l.setCellBinding(1, 1, s);
+      });
+   }
+
+   /** East x 40 (two rows), East y 20, West x 5, West y 25, West z 15, North z 1. */
+   private static Object[][] emptyIntersectionData() {
+      return nested(nrow("East", "x", 1, 10.0), nrow("East", "y", 2, 20.0),
+                    nrow("East", "x", 3, 30.0), nrow("West", "x", 4, 5.0),
+                    nrow("West", "z", 5, 15.0), nrow("West", "y", 6, 25.0),
+                    nrow("North", "z", 7, 1.0));
+   }
+
+   /** Asserts the 3x3 body (rows East, North, West; columns x, y, z) on both paths. */
+   private void assertEmptyIntersectionPercent(String formula, Double[][] expected)
+      throws Exception
+   {
+      Scenario sc = emptyIntersectionPercentScenario("percent " + formula, formula,
+                                                     emptyIntersectionData());
+      List<List<Object>> quick = run(sc, false);
+      List<List<Object>> script = run(sc, true);
+
+      for(List<List<Object>> rows : List.of(quick, script)) {
+         String path = formula + (rows == quick ? ", quick path" : ", script path");
+         assertEquals(4, rows.size(), path + ": " + rows);
+
+         for(int r = 0; r < 3; r++) {
+            for(int c = 0; c < 3; c++) {
+               Object actual = rows.get(r + 1).get(c + 1);
+               Double want = expected[r][c];
+               String cell = path + " [" + (r + 1) + "," + (c + 1) + "]: " + rows;
+
+               if(want == null) {
+                  assertNull(actual, cell);
+               }
+               else {
+                  assertNotNull(actual, cell);
+                  assertEquals(want, ((Number) actual).doubleValue(), 1e-9, cell);
+               }
+            }
+         }
+      }
+
+      List<String> diffs = diff(quick, script, 4, false);
+      assertTrue(diffs.isEmpty(), formula + ": quick path vs script path\n  " +
+                                  String.join("\n  ", diffs));
+   }
+
+   @Test
+   void percentOfRowGroupIsBlankForAnEmptyIntersectionOnBothPaths() throws Exception {
+      // the percent of the column's total: x 45, y 45, z 16
+      assertEmptyIntersectionPercent("Sum<4>", new Double[][] {
+         { 40.0 / 45, 20.0 / 45, null },
+         { null, null, 1.0 / 16 },
+         { 5.0 / 45, 25.0 / 45, 15.0 / 16 }
+      });
+   }
+
+   @Test
+   void percentOfRowGrandTotalIsBlankForAnEmptyIntersectionOnBothPaths() throws Exception {
+      // with one row group the grand total of the rows is the column total: x 45, y 45, z 16
+      assertEmptyIntersectionPercent("Sum<16>", new Double[][] {
+         { 40.0 / 45, 20.0 / 45, null },
+         { null, null, 1.0 / 16 },
+         { 5.0 / 45, 25.0 / 45, 15.0 / 16 }
+      });
+   }
+
+   @Test
+   void percentOfColGroupIsBlankForAnEmptyIntersectionOnBothPaths() throws Exception {
+      // the percent of the row's total: East 60, North 1, West 45
+      assertEmptyIntersectionPercent("Sum<8>", new Double[][] {
+         { 40.0 / 60, 20.0 / 60, null },
+         { null, null, 1.0 },
+         { 5.0 / 45, 25.0 / 45, 15.0 / 45 }
+      });
+   }
+
+   @Test
+   void percentOfColGrandTotalIsBlankForAnEmptyIntersectionOnBothPaths() throws Exception {
+      assertEmptyIntersectionPercent("Sum<32>", new Double[][] {
+         { 40.0 / 60, 20.0 / 60, null },
+         { null, null, 1.0 },
+         { 5.0 / 45, 25.0 / 45, 15.0 / 45 }
+      });
+   }
+
+   /**
+    * Positive control: an intersection that has rows whose Total sums to 0 is not empty, so it
+    * stays 0% on both paths (the fix tests the empty sum, not the value 0). East/y has two rows
+    * summing to 0; East/z and North/x are empty and blank.
+    */
+   @Test
+   void percentOfAnIntersectionWithRowsSummingToZeroStaysZeroOnBothPaths() throws Exception {
+      Object[][] data = nested(nrow("East", "x", 1, 10.0), nrow("East", "y", 2, 5.0),
+                               nrow("East", "y", 3, -5.0), nrow("West", "x", 4, 30.0),
+                               nrow("West", "y", 5, 20.0), nrow("North", "z", 6, 4.0));
+
+      for(String formula : new String[] { "Sum<4>", "Sum<8>", "Sum<16>", "Sum<32>" }) {
+         Scenario sc = emptyIntersectionPercentScenario("zero " + formula, formula, data);
+         List<List<Object>> quick = run(sc, false);
+         List<List<Object>> script = run(sc, true);
+
+         // rows East, North, West; columns x, y, z
+         for(List<List<Object>> rows : List.of(quick, script)) {
+            String path = formula + (rows == quick ? " quick: " : " script: ") + rows;
+            assertNotNull(rows.get(1).get(2), path);
+            assertEquals(0.0, ((Number) rows.get(1).get(2)).doubleValue(), 1e-9, path);
+            assertNull(rows.get(1).get(3), path);
+            assertNull(rows.get(2).get(1), path);
+         }
+
+         List<String> diffs = diff(quick, script, 4, false);
+         assertTrue(diffs.isEmpty(), formula + ": quick path vs script path\n  quick : " + quick +
+                                     "\n  script: " + script);
+      }
+   }
+
+   /**
+    * Documents what Bug #82479 does NOT change: the Count of an empty intersection is 0 on the
+    * script path (CountFormula has no empty state), so Count<4> shows 0% there and blank on the
+    * quick path. A plain Count has the same difference; it is reported separately.
+    */
+   @Test
+   void countPercentOfAnEmptyIntersectionIsStillZeroOnTheScriptPath() throws Exception {
+      Scenario sc = emptyIntersectionPercentScenario("percent Count<4>", "Count<4>",
+                                                     emptyIntersectionData());
+      List<List<Object>> quick = run(sc, false);
+      List<List<Object>> script = run(sc, true);
+
+      for(int[] cell : new int[][] { { 1, 3 }, { 2, 1 }, { 2, 2 } }) {
+         assertNull(quick.get(cell[0]).get(cell[1]), "quick path: " + quick);
+         assertNotNull(script.get(cell[0]).get(cell[1]), "script path: " + script);
+         assertEquals(0.0, ((Number) script.get(cell[0]).get(cell[1])).doubleValue(), 1e-9,
+                      "script path: " + script);
+      }
+
+      // the cells with data agree
+      assertEquals(((Number) quick.get(1).get(1)).doubleValue(),
+                   ((Number) script.get(1).get(1)).doubleValue(), 1e-9);
+   }
+
    static Stream<Scenario> scenarios() {
       Object[][] plain = sales(row("East", 1, 10.0), row("West", 2, 20.0), row("East", 3, 30.0),
                                row("North", 4, 5.0), row("West", 5, 15.0));
