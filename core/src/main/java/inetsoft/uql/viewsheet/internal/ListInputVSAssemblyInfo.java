@@ -29,7 +29,10 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 import java.io.PrintWriter;
+import java.util.Arrays;
 import java.util.BitSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 /**
  * ListInputVSAssemblyInfo, the assembly info of a list input assembly.
@@ -437,12 +440,35 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
       }
 
       if(formats != null && formats.length > 0) {
-         writer.print("<formats>");
+         // the items usually share one format object, so write each distinct format once
+         // and the index of its format for each item (-1 for no format)
+         Map<VSCompositeFormat, Integer> distinct = new IdentityHashMap<>();
+         StringBuilder indexes = new StringBuilder();
+         boolean nullSlot = false;
+         writer.print("<formats count=\"" + formats.length + "\">");
 
          for(int i = 0; i < formats.length; i++) {
-            if(formats[i] != null) {
-               formats[i].writeXML(writer);
+            Integer index = -1;
+
+            if(formats[i] == null) {
+               nullSlot = true;
             }
+            else {
+               index = distinct.get(formats[i]);
+
+               if(index == null) {
+                  index = distinct.size();
+                  distinct.put(formats[i], index);
+                  formats[i].writeXML(writer);
+               }
+            }
+
+            indexes.append(i == 0 ? "" : ",").append(index);
+         }
+
+         // all items share one format, no index list is needed
+         if(distinct.size() != 1 || nullSlot) {
+            writer.print("<formatIndexes>" + indexes + "</formatIndexes>");
          }
 
          writer.println("</formats>");
@@ -508,7 +534,13 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          NodeList formatsList =
             Tool.getChildNodesByTagName(formatsNode, "VSCompositeFormat");
 
-         if(formatsList != null && formatsList.getLength() > 0) {
+         String count = Tool.getAttribute(formatsNode, "count");
+
+         if(count != null) {
+            formats = parseFormats(formatsNode, formatsList, Integer.parseInt(count));
+         }
+         // an asset saved before #82541 has one format per item
+         else if(formatsList != null && formatsList.getLength() > 0) {
              formats = new VSCompositeFormat[formatsList.getLength()];
 
             for(int i = 0; i < formatsList.getLength(); i++) {
@@ -517,6 +549,41 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
             }
          }
       }
+   }
+
+   /**
+    * Parse the item formats written as distinct formats plus a format index per item.
+    * Items with the same index share one format object, as they do at runtime.
+    */
+   private static VSCompositeFormat[] parseFormats(Element formatsNode, NodeList formatsList,
+                                                   int count)
+      throws Exception
+   {
+      VSCompositeFormat[] distinct =
+         new VSCompositeFormat[formatsList == null ? 0 : formatsList.getLength()];
+
+      for(int i = 0; i < distinct.length; i++) {
+         distinct[i] = new VSCompositeFormat();
+         distinct[i].parseXML((Element) formatsList.item(i));
+      }
+
+      VSCompositeFormat[] result = new VSCompositeFormat[count];
+      Element indexesNode = Tool.getChildNodeByTagName(formatsNode, "formatIndexes");
+
+      // no index list: every item has the one format
+      if(indexesNode == null) {
+         Arrays.fill(result, distinct.length > 0 ? distinct[0] : null);
+         return result;
+      }
+
+      String[] indexes = Tool.getValue(indexesNode).split(",");
+
+      for(int i = 0; i < count && i < indexes.length; i++) {
+         int index = Integer.parseInt(indexes[i].trim());
+         result[i] = index >= 0 && index < distinct.length ? distinct[index] : null;
+      }
+
+      return result;
    }
 
    /**
