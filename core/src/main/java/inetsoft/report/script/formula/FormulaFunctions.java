@@ -634,10 +634,13 @@ public class FormulaFunctions {
       return new Comparator() {
          @Override
          public int compare(Object obj1, Object obj2) {
+            // colliding: the named group "Others" is an ordinary group, and before the
+            // conversion (first pass) the automatic row is an ordinary value as well,
+            // exactly like with any other group name
             boolean other1 = Tool.equals("Others ", obj1) ||
-               (restCollides ? isRestKey(obj1) : Tool.equals(LOTHERS, obj1));
+               Tool.equals(restCollides ? REST_KEY : LOTHERS, obj1);
             boolean other2 = Tool.equals("Others ", obj2) ||
-               (restCollides ? isRestKey(obj2) : Tool.equals(LOTHERS, obj2));
+               Tool.equals(restCollides ? REST_KEY : LOTHERS, obj2);
 
             if(other1 != other2 && sortOthersLast) {
                return other1 ? 1 : -1;
@@ -966,7 +969,7 @@ public class FormulaFunctions {
          roundDate(arr, dround, interval);
       }
 
-      sortList(arr, opt, comp);
+      sortList(arr, opt, comp, false, restCollides);
       arr = noNull(arr, opt);
       arr = distinctList(arr, opt);
 
@@ -1027,14 +1030,14 @@ public class FormulaFunctions {
 
          comp = createSortOn((XTable) arrObj, sorton2, field,
                        new WrapperOptions(opt), map2, true, restCollides);
-         sortList(arr, opt, comp);
+         sortList(arr, opt, comp, false, restCollides);
       }
       // not sort by value but exist ranking n
       else if(opt.getOption("maxrows", null) != null &&
          opt.getString("manualvalues", null) == null &&
          (opt.getString("sorton", null) == null || opt.getOption("sort2", null) != null))
       {
-         sortList(arr, opt, null, true);
+         sortList(arr, opt, null, true, restCollides);
       }
 
       return isArray ? arr : ((arr.length > 0) ? arr[0] : null);
@@ -1638,6 +1641,12 @@ public class FormulaFunctions {
     * Sort a list according to option setting.
     */
    private static void sortList(Object[] arr, Options opt, Comparator comp0, boolean sort2) {
+      sortList(arr, opt, comp0, sort2, false);
+   }
+
+   private static void sortList(Object[] arr, Options opt, Comparator comp0, boolean sort2,
+                                boolean restCollides)
+   {
       // the trailing pass (after maxrows) defaults to the sort option, so the kept rows
       // are displayed in the direction they were ranked in (Bug #81071)
       String sort = isTimeSeries(opt) ? "asc" :
@@ -1650,7 +1659,7 @@ public class FormulaFunctions {
       }
       else if(!sort.equals("false")) {
          String date = opt.getOption("date", null);
-         DefaultComparer comp = new MixedComparator(sortOthersLast);
+         DefaultComparer comp = new MixedComparator(sortOthersLast, restCollides);
 
          if("monthname".equals(date)) {
             comp = DatePartComparer.getMonthNameComparer();
@@ -2580,11 +2589,22 @@ public class FormulaFunctions {
          this.sortOthersLast = sortOthersLast;
       }
 
+      /**
+       * @param restCollides true if a named group is called like the others label, in
+       * which case only the automatic row is the others (Bug #82484).
+       */
+      public MixedComparator(boolean sortOthersLast, boolean restCollides) {
+         this.sortOthersLast = sortOthersLast;
+         this.restCollides = restCollides;
+      }
+
       @Override
       public int compare(Object v1, Object v2) {
          // the automatic others row, as opposed to a named group called "Others"
          boolean rest1 = isRestKey(v1);
          boolean rest2 = isRestKey(v2);
+         boolean named1 = restCollides && LOTHERS.equals(v1);
+         boolean named2 = restCollides && LOTHERS.equals(v2);
 
          if(rest1) {
             v1 = LOTHERS;
@@ -2600,8 +2620,8 @@ public class FormulaFunctions {
             v2 = ((String) v2).trim();
          }
 
-         boolean other1 = Tool.equals(LOTHERS, v1);
-         boolean other2 = Tool.equals(LOTHERS, v2);
+         boolean other1 = !named1 && Tool.equals(LOTHERS, v1);
+         boolean other2 = !named2 && Tool.equals(LOTHERS, v2);
 
          if(other1 != other2 && sortOthersLast) {
             return other1 ? 1 : -1;
@@ -2626,6 +2646,7 @@ public class FormulaFunctions {
       }
 
       private boolean sortOthersLast = false;
+      private boolean restCollides = false;
    }
 
    private static final Logger LOG =

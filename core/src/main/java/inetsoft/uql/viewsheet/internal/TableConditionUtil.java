@@ -739,8 +739,15 @@ public class TableConditionUtil {
       }
 
       String str = val instanceof String ? (String) val : null;
-      boolean others = Catalog.getCatalog().getString("Others").equals(str.trim());
+      String label = Catalog.getCatalog().getString("Others");
+      boolean others = label.equals(str.trim());
       ConditionList nconds = str == null ? null : named.getGroupCondition(str);
+
+      // a named group called like the others label is an ordinary group, the automatic
+      // others row is then keyed by the label plus blanks (Bug #82484)
+      if(others && label.equals(str) && nconds != null && !nconds.isEmpty()) {
+         others = false;
+      }
 
       // process leave others
       if((nconds == null || nconds.isEmpty()) && !others) {

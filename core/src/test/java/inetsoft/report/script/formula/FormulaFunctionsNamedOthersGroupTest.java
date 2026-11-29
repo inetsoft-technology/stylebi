@@ -119,6 +119,93 @@ class FormulaFunctionsNamedOthersGroupTest {
       assertArrayEquals(new Object[] { LABEL }, res);
    }
 
+   private static DefaultTableLens table() {
+      return new DefaultTableLens(new Object[][] {
+         { "Region", "Total" }, { "East", 10 }, { "West", 5 }, { null, 7 }, { "North", 1 } });
+   }
+
+   /**
+    * Describe a result independent of the labels: N named group, R automatic row,
+    * T top n remainder, anything else as is.
+    */
+   private static List<String> shape(Object[] res, String name) {
+      List<String> list = new java.util.ArrayList<>();
+
+      for(Object val : res) {
+         if(name.equals(val)) {
+            list.add("N");
+         }
+         else if(REST.equals(val) || (!LABEL.equals(name) && LABEL.equals(val))) {
+            list.add("R");
+         }
+         else if("Others ".equals(val)) {
+            list.add("T");
+         }
+         else {
+            list.add(String.valueOf(val));
+         }
+      }
+
+      return list;
+   }
+
+   /**
+    * A colliding name must behave exactly like any other name, apart from the label.
+    */
+   @Test
+   void behavesLikeAnyOtherName() {
+      String[] opts = {
+         // plain label sorts depend on the label text itself, so only sorts that do not
+         // compare the label are compared with the control name
+         "", "sort=false", "sortotherslast=true", "sort=desc,sortotherslast=true",
+         "field=Region,sorton=Total,sort=asc", "field=Region,sorton=Total,sort=desc",
+         "field=Region,sorton=Total,sort=desc,sortotherslast=true",
+         "field=Region,sorton=Total,sort=asc,sortotherslast=true",
+         "field=Region,sorton=Total,sort=desc,maxrows=1",
+         "field=Region,sorton=Total,sort=asc,maxrows=1",
+         "field=Region,sorton=Total,sort=desc,maxrows=1,sortotherslast=true",
+         "field=Region,sorton=Total,sort=asc,maxrows=1,sortotherslast=true",
+         "field=Region,sorton=Total,sort=desc,maxrows=1,remainder=Others ",
+         "field=Region,sorton=Total,sort=desc,maxrows=1,remainder=Others ,sortotherslast=true",
+         "field=Region,manualvalues=West;NAME", "field=Region,manualvalues=NAME;West",
+         "field=Region,manualvalues=NAME;West,sortotherslast=true"
+      };
+
+      for(String opt : opts) {
+         Object src = opt.contains("field=") ? table() : regions();
+         Object[] ghost = (Object[]) FormulaFunctions.mapList(
+            src, mapping("Ghost"), opt.replace("NAME", "Ghost"));
+         Object[] others = (Object[]) FormulaFunctions.mapList(
+            src, mapping(LABEL), opt.replace("NAME", LABEL));
+         assertEquals(shape(ghost, "Ghost"), shape(others, LABEL), opt);
+      }
+   }
+
+   /**
+    * Mimic the summary cell: a source row belongs to a list cell when its qualifier mapList
+    * value equals the cell value; sum Total per cell.
+    */
+   @Test
+   void perRowQualifierSumsAreSeparate() {
+      String opts = "sort=asc,sortotherslast=true";
+      Object[] cells = (Object[]) FormulaFunctions.mapList(regions(), mapping(LABEL), opts);
+      Object[] totals = { 10, 5, 7, 1 };
+      int[] sums = new int[cells.length];
+
+      for(int r = 0; r < totals.length; r++) {
+         Object key = FormulaFunctions.mapList(regions()[r], mapping(LABEL), opts);
+
+         for(int c = 0; c < cells.length; c++) {
+            if(key.equals(cells[c])) {
+               sums[c] += (Integer) totals[r];
+            }
+         }
+      }
+
+      assertArrayEquals(new int[] { 10, 13 }, sums);
+      assertEquals(23, sums[0] + sums[1]);
+   }
+
    @Test
    void sortByValueKeepsRowsApart() {
       DefaultTableLens table = new DefaultTableLens(new Object[][] {
@@ -127,7 +214,8 @@ class FormulaFunctionsNamedOthersGroupTest {
 
       Object[] res = (Object[]) FormulaFunctions.mapList(
          table, map, "field=Region,sorton=Total,sort=asc,sortotherslast=true");
-      assertArrayEquals(new Object[] { LABEL, REST }, res);
+      // like any other name: ranked by value (automatic 5, named 10)
+      assertArrayEquals(new Object[] { REST, LABEL }, res);
 
       res = (Object[]) FormulaFunctions.mapList(
          table, map, "field=Region,sorton=Total,sort=desc,sortotherslast=true");
