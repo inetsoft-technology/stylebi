@@ -188,6 +188,24 @@ class ChartDimensionInfoFactoryTest {
    }
 
    /**
+    * Bug #82539: a model with no named group pasted onto a reused ref that still holds one (a
+    * re-sent dimension that points at its previous ref) drops the group, keeping the order.
+    */
+   @Test
+   void modelWithoutGroupDropsTheGroupOfAReusedRef() {
+      ChartDimensionRefModel model = new ChartDimensionRefModel();
+      model.setOrder(XConstants.SORT_DESC);
+      model.setDataRefModel(regionColumnModel());
+
+      VSChartDimensionRef ref = new VSChartDimensionRef();
+      ref.setNamedGroupInfo(new ExpertNamedGroupInfo());
+      factory.pasteChartRef(null, model, ref);
+
+      assertNull(ref.getNamedGroupInfo());
+      assertEquals(XConstants.SORT_DESC, ref.getOrder());
+   }
+
+   /**
     * PCB-007: a {@code ChartDimensionRefModel} built via the wiz layer's no-arg constructor
     * (e.g. {@code FieldRefFactory.toChartRef}) that never had a date level set carries the
     * class-level sentinel {@code dlevel == "-1"} verbatim -- not {@code null}. Forwarded

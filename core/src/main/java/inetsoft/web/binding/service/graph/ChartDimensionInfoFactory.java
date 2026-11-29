@@ -90,6 +90,14 @@ public abstract class ChartDimensionInfoFactory<M extends ChartDimensionRef>
       // after setDataRef above -- createNamedGroupInfo's ASSET_NAMEDGROUP_INFO_REF branch
       // resolves against ref.getDataRef(), which is stale (from before this paste) until that
       // call lands.
+      // Bug #82539: the ref may be a reused one (a model pointing at it through its original
+      // descriptor), so a model that carries no group means the group was dropped, not kept.
+      if(model.getOrder() != XConstants.SORT_NONE &&
+         (model.getNamedGroupInfo() == null || model.getNamedGroupInfo().getType() == 0))
+      {
+         ref.setNamedGroupInfo(null);
+      }
+
       if(model.getOrder() != XConstants.SORT_NONE && model.getNamedGroupInfo() != null) {
          if((ref.getRefType() & DataRef.CUBE) != 0) {
             throw new IllegalArgumentException("Named-group binding to a predefined or " +
