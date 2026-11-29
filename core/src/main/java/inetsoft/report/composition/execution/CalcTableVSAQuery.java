@@ -988,7 +988,8 @@ public class CalcTableVSAQuery extends DataVSAQuery {
          Map<String, List<TableCellBinding>> f2aggs = new LinkedHashMap();
          // aggregate may be not expandable
          listAggs(layout, allaggs);
-         VSAggregateRef[] aggrs = createCrosstabAggs(wtable, layout, allaggs, f2aggs);
+         VSAggregateRef[] aggrs = createCrosstabAggs(wtable, layout, allaggs, f2aggs,
+                                                       rows.length > 0, cols.length > 0);
 
          // crosstab aggregate and group should not same
          if(aggrs.length <= 0 || duplicate(aggrs, rows) || duplicate(aggrs, cols)) {
@@ -1003,7 +1004,7 @@ public class CalcTableVSAQuery extends DataVSAQuery {
          List<List<TableCellBinding>> aggbindings = new ArrayList<>(f2aggs.values());
 
          cinfo.setDesignAggregates(aggrs);
-         int perby = getPercentageBy(allaggs);
+         int perby = getPercentageBy(allaggs, rows.length > 0, cols.length > 0);
 
          // perby should only be one of row or total
          if(perby == -1) {
@@ -1552,7 +1553,8 @@ public class CalcTableVSAQuery extends DataVSAQuery {
     */
    private VSAggregateRef[] createCrosstabAggs(TableAssembly wtable,
                                                TableLayout layout, List<TableCellBinding> allaggs,
-                                               Map<String, List<TableCellBinding>> f2aggs)
+                                               Map<String, List<TableCellBinding>> f2aggs,
+                                               boolean hasRows, boolean hasCols)
    {
       List<VSAggregateRef> aggs = new ArrayList<>();
 
@@ -1588,12 +1590,13 @@ public class CalcTableVSAQuery extends DataVSAQuery {
          }
 
          int percent = -1;
+         int fpercent = normalizeLegacyPercent(f.percent, hasRows, hasCols);
 
-         if(f.percent == XConstants.PERCENTAGE_NONE || f.percent == -1) {
+         if(fpercent == XConstants.PERCENTAGE_NONE || fpercent == -1) {
             percent = XConstants.PERCENTAGE_NONE;
          }
-         else if(f.percent == XConstants.PERCENTAGE_OF_ROW_GROUP ||
-            f.percent == XConstants.PERCENTAGE_OF_COL_GROUP)
+         else if(fpercent == XConstants.PERCENTAGE_OF_ROW_GROUP ||
+            fpercent == XConstants.PERCENTAGE_OF_COL_GROUP)
          {
             percent = XConstants.PERCENTAGE_OF_GROUP;
          }
@@ -2058,16 +2061,53 @@ public class CalcTableVSAQuery extends DataVSAQuery {
    }
 
    /**
+    * Map the direction-less percentage options (1: of group, 2: of grand total) to their
+    * direction-specific equivalents, which are the only ones the crosstab can compute. With
+    * groups on one side only the mapping is exact (same values as the script path). With
+    * groups on both sides it is not expressible, so the option is returned unchanged and
+    * getPercentageBy() reports it as unsupported (script path).
+    */
+   private static int normalizeLegacyPercent(int percent, boolean hasRows, boolean hasCols) {
+      if(percent != XConstants.PERCENTAGE_OF_GROUP &&
+         percent != XConstants.PERCENTAGE_OF_GRANDTOTAL)
+      {
+         return percent;
+      }
+
+      boolean group = percent == XConstants.PERCENTAGE_OF_GROUP;
+
+      if(hasRows && !hasCols) {
+         return group ? XConstants.PERCENTAGE_OF_ROW_GROUP :
+            XConstants.PERCENTAGE_OF_ROW_GRANDTOTAL;
+      }
+
+      if(hasCols && !hasRows) {
+         return group ? XConstants.PERCENTAGE_OF_COL_GROUP :
+            XConstants.PERCENTAGE_OF_COL_GRANDTOTAL;
+      }
+
+      return percent;
+   }
+
+   /**
     * Check percentage by.
     */
-   private int getPercentageBy(List<TableCellBinding> aggs) {
+   private int getPercentageBy(List<TableCellBinding> aggs, boolean hasRows, boolean hasCols) {
       int perBy = 0;
 
       for(TableCellBinding agg : aggs) {
-         int percent = LayoutTool.parseFormula(agg.getFormula()).percent;
+         int percent = normalizeLegacyPercent(
+            LayoutTool.parseFormula(agg.getFormula()).percent, hasRows, hasCols);
 
          if(percent == XConstants.PERCENTAGE_NONE || percent == -1) {
             continue;
+         }
+
+         // legacy option 1/2 that could not be mapped to a direction (groups on both sides)
+         if(percent == XConstants.PERCENTAGE_OF_GROUP ||
+            percent == XConstants.PERCENTAGE_OF_GRANDTOTAL)
+         {
+            return -1;
          }
 
          percent = percent == XConstants.PERCENTAGE_OF_ROW_GROUP ||
