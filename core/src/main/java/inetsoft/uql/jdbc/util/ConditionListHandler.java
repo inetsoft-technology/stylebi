@@ -436,6 +436,15 @@ public class ConditionListHandler {
          return condnode;
       }
 
+      // Bug #82476: an Oracle DATE holds a time of day, but a date condition compares by day in
+      // memory, so push the same day ranges (no TRUNC(col), keep the index usable)
+      XFilterNode dayRange = createOracleDayRangeNode(cond, field, vars, condOp);
+
+      if(dayRange != null) {
+         dayRange.setIsNot(cond.isNegated());
+         return dayRange;
+      }
+
       switch(condOp) {
       case XCondition.ONE_OF:
          StringBuilder value = new StringBuilder();
@@ -523,6 +532,135 @@ public class ConditionListHandler {
 
       condnode.setIsNot(cond.isNegated());
       return condnode;
+   }
+
+   /**
+    * Bug #82476: in memory a date condition whose values are java.sql.Date compares by day
+    * (DateComparer). An Oracle DATE column can hold a time of day, so comparing it with the
+    * bound midnight value is exact and disagrees for '=', 'one of', '<=', '>' and 'between'.
+    * Those operators are pushed as day ranges: '=' is "c >= D and c < D+1", '<=' is
+    * "c < D+1", '>' is "c >= D+1", 'between' is "c >= D1 and c < D2+1" and 'one of' is an OR
+    * of the ranges of its days (adjacent days merged). '<' and '>=' already agree.
+    * Only a date typed condition on an Oracle data source whose values are all plain
+    * java.sql.Date at local midnight is changed; anything else (Timestamp, a Date with a time
+    * of day such as a builtin 'to date' end, other dialects) returns null, i.e. keeps the
+    * exact comparison.
+    *
+    * @return the node (not negated yet), or null if the condition is not rewritten.
+    */
+   private XFilterNode createOracleDayRangeNode(Condition cond, XExpression field,
+                                                VariableTable vars, int condOp)
+   {
+      if(sql == null || sql.getDataSource() == null ||
+         sql.getDataSource().getDatabaseType() != JDBCDataSource.JDBC_ORACLE ||
+         !inetsoft.uql.schema.XSchema.DATE.equals(cond.getType()))
+      {
+         return null;
+      }
+
+      boolean oneOf = condOp == XCondition.ONE_OF;
+      boolean between = condOp == XCondition.BETWEEN;
+
+      if(!oneOf && !between && condOp != XCondition.EQUAL_TO &&
+         !(condOp == XCondition.LESS_THAN && cond.isEqual()) &&
+         !(condOp == XCondition.GREATER_THAN && !cond.isEqual()))
+      {
+         return null;
+      }
+
+      List<Object> raw = new ArrayList<>();
+
+      for(int i = 0; i < cond.getValueCount(); i++) {
+         Object val = cond.getValue(i);
+
+         if(oneOf && val instanceof Object[]) {
+            raw.addAll(Arrays.asList((Object[]) val));
+         }
+         else {
+            raw.add(val);
+         }
+      }
+
+      if(raw.isEmpty() || between && raw.size() != 2 || !oneOf && !between && raw.size() != 1) {
+         return null;
+      }
+
+      TreeSet<java.time.LocalDate> days = new TreeSet<>();
+      java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+
+      for(Object val : raw) {
+         if(val == null || val.getClass() != java.sql.Date.class) {
+            return null;
+         }
+
+         java.sql.Date date = (java.sql.Date) val;
+         java.time.LocalDate day = date.toLocalDate();
+
+         if(date.getTime() != day.atStartOfDay(zone).toInstant().toEpochMilli()) {
+            return null;
+         }
+
+         days.add(day);
+      }
+
+      if(oneOf) {
+         List<XFilterNode> ranges = new ArrayList<>();
+         java.time.LocalDate start = null;
+         java.time.LocalDate end = null;
+
+         for(java.time.LocalDate day : days) {
+            if(start != null && day.equals(end.plusDays(1))) {
+               end = day;
+               continue;
+            }
+
+            if(start != null) {
+               ranges.add(createDayRange(field, start, end, vars));
+            }
+
+            start = day;
+            end = day;
+         }
+
+         ranges.add(createDayRange(field, start, end, vars));
+
+         if(ranges.size() == 1) {
+            return ranges.get(0);
+         }
+
+         XSet set = new XSet(XSet.OR);
+         ranges.forEach(set::addChild);
+         return set;
+      }
+
+      java.time.LocalDate first = ((java.sql.Date) raw.get(0)).toLocalDate();
+
+      switch(condOp) {
+      case XCondition.LESS_THAN:
+         return new XBinaryCondition(
+            field, getExpression(java.sql.Date.valueOf(first.plusDays(1)), vars), "<");
+      case XCondition.GREATER_THAN:
+         return new XBinaryCondition(
+            field, getExpression(java.sql.Date.valueOf(first.plusDays(1)), vars), ">=");
+      case XCondition.BETWEEN:
+         return createDayRange(field, first, ((java.sql.Date) raw.get(1)).toLocalDate(), vars);
+      default:
+         return createDayRange(field, first, first, vars);
+      }
+   }
+
+   /**
+    * Create "field >= first and field < last + 1 day".
+    */
+   private XFilterNode createDayRange(XExpression field, java.time.LocalDate first,
+                                      java.time.LocalDate last, VariableTable vars)
+   {
+      XSet set = new XSet(XSet.AND);
+      set.addChild(new XBinaryCondition(field, getExpression(java.sql.Date.valueOf(first), vars),
+                                        ">="));
+      set.addChild(new XBinaryCondition(
+         field, getExpression(java.sql.Date.valueOf(last.plusDays(1)), vars), "<"));
+      return set;
    }
 
    /**
