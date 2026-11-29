@@ -661,7 +661,11 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
          // Since this is used to also calculate the row heights, we need one extra position
          // to calculate the last row height.
          int[] headerRowPositions = getHeaderRowPositions(lens, true, headerRowCount);
-         int[] dataRowPositions = getDataRowPositions(lens, true, headerRowCount, dataRowCount);
+         // a form table cell edit changes the cached lens in place (no reset), so the
+         // positions of a form table are computed again on every load
+         int[] dataRowPositions = lens.getFormTableLens() != null ?
+            getDataRowPositions(lens, true, headerRowCount, dataRowCount) :
+            getKeptDataRowPositions(lens, headerRowCount, dataRowCount);
 
          final int dataRowsHeight = dataRowPositions[dataRowCount];
          builder.headerRowPositions(headerRowPositions)
@@ -672,15 +676,90 @@ public abstract class BaseTableService<T extends BaseTableEvent> {
       builder.wrapped(wrapped);
    }
 
+   /**
+    * Same as {@link #getDataRowPositions(VSTableLens, boolean, int, int)} with wrapping, but
+    * the positions computed by a previous load of the same lens are reused and only the rows
+    * loaded since then are computed, instead of computing the height of every row of the
+    * table on each load of a block (Bug #82543). The lens drops the kept positions when its
+    * data, row heights, column widths or font size change.
+    */
+   private static int[] getKeptDataRowPositions(VSTableLens lens, int headerRowCount,
+                                                int dataRowCount)
+   {
+      int colCount = lens.getColCount();
+      int[] rowHeights = lens.getRowHeights();
+      VSTableLens.RowPositions kept = lens.getRowPositions();
+
+      if(kept == null || kept.headerRowCount() != headerRowCount ||
+         kept.colCount() != colCount || kept.rowHeights() != rowHeights ||
+         kept.count() > dataRowCount)
+      {
+         kept = new VSTableLens.RowPositions(headerRowCount, colCount, rowHeights, 0,
+                                             new int[0], 0, 0);
+      }
+
+      int[] dataRowPositions = Arrays.copyOf(kept.positions(), dataRowCount + 1);
+      int position = kept.position();
+      // rows beyond the row heights array (loaded after it was created) reuse the height of
+      // the last row computed, as in getDataRowPositions
+      int height = kept.height();
+      int r = kept.count();
+
+      for(int row = headerRowCount + r; r < dataRowCount && lens.moreRows(row); row++, r++) {
+         dataRowPositions[r] = position;
+
+         if(row < rowHeights.length) {
+            height = (int) lens.getRowHeightWithPadding(lens.getWrappedHeight(row, true), row);
+         }
+
+         position += height;
+      }
+
+      dataRowPositions[dataRowCount] = position;
+
+      if(r != kept.count()) {
+         lens.setRowPositions(new VSTableLens.RowPositions(
+            headerRowCount, colCount, rowHeights, r, Arrays.copyOf(dataRowPositions, r),
+            position, height));
+      }
+
+      return dataRowPositions;
+   }
+
    //in cases where data rows are wrapped but header is not, can clip last row if not checked properly
    private static boolean hasAnyWrappedRows(VSTableLens lens, int startRow, int dataRowCount) {
-      for(int r = startRow; r < startRow + dataRowCount && lens.moreRows(r); r++) {
+      // the rows inspected by a previous load of the same lens are not inspected again, only
+      // the rows loaded since then (Bug #82543). Wrapping comes from the format of the cell,
+      // not its value, so a form table cell edit doesn't change it. The lens drops the kept
+      // scan when its data changes.
+      int colCount = lens.getColCount();
+      int endRow = startRow + dataRowCount;
+      VSTableLens.WrapScan scan = lens.getWrapScan();
+
+      if(scan == null || scan.start() != startRow || scan.colCount() != colCount) {
+         scan = new VSTableLens.WrapScan(startRow, colCount, startRow, -1);
+      }
+
+      // the rows before the first wrapped row don't wrap
+      if(scan.wrapRow() >= 0) {
+         return scan.wrapRow() < endRow;
+      }
+
+      int r = scan.end();
+      boolean wrapped = false;
+
+      for(; r < endRow && lens.moreRows(r); r++) {
          if(isWrapped(lens, r)) {
-            return true;
+            wrapped = true;
+            break;
          }
       }
 
-      return false;
+      if(r != scan.end() || wrapped) {
+         lens.setWrapScan(new VSTableLens.WrapScan(startRow, colCount, r, wrapped ? r : -1));
+      }
+
+      return wrapped;
    }
 
 
