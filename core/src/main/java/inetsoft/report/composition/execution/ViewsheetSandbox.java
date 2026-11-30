@@ -8468,6 +8468,102 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Change the table so only the columns are visible to avoid loading
+    * unnecessary columns. Used to build the selection metadata table.
+    */
+   static TableAssembly prepareMetaDataTable(TableAssembly table, String[] columns,
+                                             List<AggregateRef> aggrs)
+   {
+      // only optimize the plain table except crosstab, rotated table, etc.
+      if(!table.isPlain()) {
+         table.setDistinct(true);
+         return table;
+      }
+
+      Set<String> colset = new HashSet<>(Arrays.asList(columns));
+      ColumnSelection csel = table.getColumnSelection().clone();
+      AggregateInfo ainfo = new AggregateInfo();
+      // resolve each header once with the same (fuzzy) lookup for both the groups and the
+      // visibility, so a header in entity.attribute form (e.g. Customer.Customer:STATE) keeps
+      // its resolved column (Customer:STATE) in the output
+      List<DataRef> resolvedList = new ArrayList<>();
+
+      for(String col : columns) {
+         DataRef ref = csel.getAttribute(col, true);
+
+         if(ref != null) {
+            resolvedList.add(ref);
+         }
+      }
+
+      Set<DataRef> resolved = Collections.newSetFromMap(new IdentityHashMap<>());
+      resolved.addAll(resolvedList);
+
+      if(aggrs.size() == 0) {
+         table.setDistinct(true);
+      }
+      else {
+         for(DataRef ref : resolvedList) {
+            ainfo.addGroup(new GroupRef(ref));
+         }
+      }
+
+      boolean isNotCube = !table.getName().contains(Assembly.CUBE_VS);
+
+      for(int i = 0; i < csel.getAttributeCount(); i++) {
+         ColumnRef column = (ColumnRef) csel.getAttribute(i);
+
+         if(!column.isVisible()) {
+            continue;
+         }
+
+         String alias = column.getAlias();
+
+         if(alias == null) {
+            alias = isNotCube || (column.getRefType() & DataRef.CUBE) == 0 ?
+               column.getAttribute() : column.getName();
+         }
+
+         column.setVisible(colset.contains(alias) || resolved.contains(column));
+      }
+
+      for(AggregateRef aggr : aggrs) {
+         DataRef ref = csel.getAttribute(aggr.getAttribute(), true);
+
+         if(ref != null) {
+            ExpressionRef exprRef = null;
+
+            // use calc field as selection list measure (47844).
+            if(ref instanceof CalculateRef) {
+               exprRef = (ExpressionRef) ((CalculateRef) ref).getDataRef().clone();
+               exprRef.setName(aggr.toString());
+            }
+            else {
+               exprRef = new AliasDataRef(aggr.toString(), ref);
+               exprRef.setRefType(ref.getRefType());
+            }
+
+            ColumnRef column = new ColumnRef(exprRef);
+
+            if(!isNotCube && ref instanceof CalculateRef) {
+               column = new ColumnRef((CalculateRef)ref.clone());
+            }
+
+            csel.addAttribute(column);
+            ainfo.addAggregate(new AggregateRef(column, aggr.getFormula()));
+            table.setProperty("richlist", "true");
+         }
+      }
+
+      table.setAggregateInfo(ainfo);
+      table.setAggregate(!ainfo.isEmpty());
+      table.setColumnSelection(csel);
+      VSAQuery.normalizeTable(table);
+
+      return table;
+   }
+
+   /**
     * Table metadata repository.
     */
    private class TableMetaDataRepository implements ActionListener {
@@ -8747,7 +8843,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             }
          }
 
-         table = prepareTable(table, columns, aggrs);
+         table = prepareMetaDataTable(table, columns, aggrs);
          boolean cubeTable = table instanceof CubeTableAssembly;
 
          if(cubeTable) {
@@ -8790,91 +8886,6 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          catch(ConfirmException ex) {
             throw ex;
          }
-      }
-
-      /**
-       * Change the table so only the columns are visible to avoid loading
-       * unnecessary columns.
-       */
-      private TableAssembly prepareTable(TableAssembly table, String[] columns,
-                                         List<AggregateRef> aggrs)
-      {
-         // only optimize the plain table except crosstab, rotated table, etc.
-         if(!table.isPlain()) {
-            table.setDistinct(true);
-            return table;
-         }
-
-         Set<String> colset = new HashSet<>(Arrays.asList(columns));
-         ColumnSelection csel = table.getColumnSelection().clone();
-         AggregateInfo ainfo = new AggregateInfo();
-
-         if(aggrs.size() == 0) {
-            table.setDistinct(true);
-         }
-         else {
-            for(String col : columns) {
-               DataRef ref = csel.getAttribute(col, true);
-
-               if(ref != null) {
-                  ainfo.addGroup(new GroupRef(ref));
-               }
-            }
-         }
-
-         boolean isNotCube = !table.getName().contains(Assembly.CUBE_VS);
-
-         for(int i = 0; i < csel.getAttributeCount(); i++) {
-            ColumnRef column = (ColumnRef) csel.getAttribute(i);
-
-            if(!column.isVisible()) {
-               continue;
-            }
-
-            String alias = column.getAlias();
-
-            if(alias == null) {
-               alias = isNotCube || (column.getRefType() & DataRef.CUBE) == 0 ?
-                  column.getAttribute() : column.getName();
-            }
-
-            column.setVisible(colset.contains(alias));
-         }
-
-         for(AggregateRef aggr : aggrs) {
-            DataRef ref = csel.getAttribute(aggr.getAttribute(), true);
-
-            if(ref != null) {
-               ExpressionRef exprRef = null;
-
-               // use calc field as selection list measure (47844).
-               if(ref instanceof CalculateRef) {
-                  exprRef = (ExpressionRef) ((CalculateRef) ref).getDataRef().clone();
-                  exprRef.setName(aggr.toString());
-               }
-               else {
-                  exprRef = new AliasDataRef(aggr.toString(), ref);
-                  exprRef.setRefType(ref.getRefType());
-               }
-
-               ColumnRef column = new ColumnRef(exprRef);
-
-               if(!isNotCube && ref instanceof CalculateRef) {
-                  column = new ColumnRef((CalculateRef)ref.clone());
-               }
-
-               csel.addAttribute(column);
-               ainfo.addAggregate(new AggregateRef(column, aggr.getFormula()));
-               table.setProperty("richlist", "true");
-            }
-         }
-
-         table.setAggregateInfo(ainfo);
-         table.setAggregate(!ainfo.isEmpty());
-         table.setColumnSelection(csel);
-         VSAQuery.normalizeTable(table);
-
-         return table;
       }
 
       /**
