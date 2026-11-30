@@ -297,8 +297,17 @@ class WizScheduleServiceTest {
          "monthly", "06:15", null, -1, null, null))).getDayOfMonth());
       assertThrows(IllegalArgumentException.class, () -> WizScheduleService.buildCondition(
          request("monthly", "06:15", null, null, null, null)));
-      assertThrows(IllegalArgumentException.class, () -> WizScheduleService.buildCondition(
-         request("monthly", "06:15", null, 32, null, null)));
+      assertEquals(-2, ((TimeCondition) WizScheduleService.buildCondition(request(
+         "monthly", "06:15", null, -2, null, null))).getDayOfMonth());
+      assertEquals(29, ((TimeCondition) WizScheduleService.buildCondition(request(
+         "monthly", "06:15", null, 29, null, null))).getDayOfMonth());
+
+      for(int day : new int[] { 0, 30, 31, 32, -3 }) {
+         IllegalArgumentException e = assertThrows(
+            IllegalArgumentException.class, () -> WizScheduleService.buildCondition(
+               request("monthly", "06:15", null, day, null, null)));
+         assertTrue(e.getMessage().contains("'dayOfMonth' " + day), e.getMessage());
+      }
    }
 
    @Test
@@ -474,6 +483,27 @@ class WizScheduleServiceTest {
       assertEquals(9, c.getHour());
       assertEquals(15, c.getMinute());
       assertEquals(2, c.getInterval());
+   }
+
+   @Test
+   void aStoredDayBeforeLastSurvivesAFieldLevelUpdate() throws Exception {
+      TimeCondition c = updateSchedule(TimeCondition.atDayOfMonth(-2, 7, 20, 0),
+                                       lone("08:00", null, null, null, null, null, null));
+
+      assertEquals(-2, c.getDayOfMonth());
+      assertEquals(8, c.getHour());
+   }
+
+   @Test
+   void aStoredDayThePageDoesNotOfferSurvivesAnUpdateThatDoesNotNameADay() throws Exception {
+      TimeCondition c = updateSchedule(TimeCondition.atDayOfMonth(30, 7, 20, 0),
+                                       lone("08:00", null, null, null, null, null, null));
+
+      assertEquals(30, c.getDayOfMonth());
+      assertEquals(8, c.getHour());
+      assertThrows(IllegalArgumentException.class, () -> updateSchedule(
+         TimeCondition.atDayOfMonth(30, 7, 20, 0),
+         lone(null, null, null, 30, null, null, null)));
    }
 
    @Test

@@ -290,7 +290,10 @@ public class WizScheduleService {
          rebuilt = buildCondition(request);
       }
       else if(hasScheduleField(request)) {
-         rebuilt = buildCondition(withStoredSchedule(name, stored, request));
+         // a stored day the Schedule page does not offer survives an update that does not
+         // name a day
+         rebuilt = buildCondition(withStoredSchedule(name, stored, request),
+                                  request.dayOfMonth() != null);
       }
 
       if(rebuilt != null) {
@@ -828,6 +831,10 @@ public class WizScheduleService {
 
    /** Builds the one time condition of a request. */
    static ScheduleCondition buildCondition(TaskRequest request) {
+      return buildCondition(request, true);
+   }
+
+   private static ScheduleCondition buildCondition(TaskRequest request, boolean checkDay) {
       String frequency = request.frequency() == null ? "" :
          request.frequency().trim().toLowerCase(Locale.ROOT);
       TimeCondition condition;
@@ -875,10 +882,19 @@ public class WizScheduleService {
          LocalTime time = timeOfDay(request);
          Integer day = request.dayOfMonth();
 
-         if(day == null || (day != TimeCondition.LAST_DAY_OF_MONTH && (day < 1 || day > 31))) {
+         if(day == null) {
             throw new IllegalArgumentException(
-               "'dayOfMonth' is required for a monthly schedule: 1 to 31, or -1 for the last " +
-               "day of the month.");
+               "'dayOfMonth' is required for a monthly schedule: 1-29, -1 (last day) or -2 (day " +
+               "before last).");
+         }
+
+         // the Schedule page offers 1-29, the day before last and the last day, nothing else
+         if(checkDay && day != TimeCondition.LAST_DAY_OF_MONTH &&
+            day != TimeCondition.LAST_DAY_OF_MONTH - 1 && (day < 1 || day > 29))
+         {
+            throw new IllegalArgumentException(
+               "'dayOfMonth' " + day + " is not a day the Schedule page offers; use 1-29, -1 " +
+               "(last day) or -2 (day before last).");
          }
 
          condition = TimeCondition.atDayOfMonth(day, time.getHour(), time.getMinute(), 0);
@@ -1021,8 +1037,16 @@ public class WizScheduleService {
          (time.isWeekdayOnly() ? "weekday" : "day") + " at " + at;
       case TimeCondition.EVERY_WEEK -> "weekly on days " + java.util.Arrays.toString(
          time.getDaysOfWeek()) + " at " + at;
-      case TimeCondition.EVERY_MONTH -> "monthly on day " + time.getDayOfMonth() + " at " + at;
+      case TimeCondition.EVERY_MONTH -> "monthly on " + dayOfMonthText(time.getDayOfMonth()) + " at " + at;
       default -> "time condition type " + time.getType() + " at " + at;
+      };
+   }
+
+   private static String dayOfMonthText(int day) {
+      return switch(day) {
+      case TimeCondition.LAST_DAY_OF_MONTH -> "the last day";
+      case TimeCondition.LAST_DAY_OF_MONTH - 1 -> "the day before last";
+      default -> "day " + day;
       };
    }
 
