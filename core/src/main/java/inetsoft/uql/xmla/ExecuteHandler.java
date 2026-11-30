@@ -173,7 +173,7 @@ class ExecuteHandler extends SAXHandler {
                   fillMemberObj(refs[i], mobj);
                }
                else {
-                  fillAncestor(refs[i], mobj, mobj.lNum - lvl0);
+                  fillAncestor(refs[i], mobj, mobj.lNum - lvl0, lvl0);
                }
             }
 
@@ -473,12 +473,29 @@ class ExecuteHandler extends SAXHandler {
    /**
     * Put ancestor into the right place.
     */
-   private void fillAncestor(DataRef ref, MemberObject mobj, int offset) {
-      mobj = findAncestor(mobj, offset);
+   private void fillAncestor(DataRef ref, MemberObject mobj, int offset, int targetLvl) {
+      MemberObject member = mobj;
+      mobj = findAncestor(member, offset);
+
+      if(mobj == null) {
+         // ragged hierarchy: members under a hidden level have no parent link
+         mobj = findAncestorAtLevel(member, targetLvl);
+      }
 
       if(mobj != null) {
          fillMemberObj(ref, mobj);
       }
+   }
+
+   private MemberObject findAncestorAtLevel(MemberObject mobj, int targetLvl) {
+      try {
+         return XMLAUtil.findAncestorAtLevel(query, mobj, targetLvl);
+      }
+      catch(Exception ex) {
+         LOG.error("Failed to find ancestor member by level", ex);
+      }
+
+      return null;
    }
 
    /**
