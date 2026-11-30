@@ -218,12 +218,79 @@ class TabularPostCatalogEndpointTest {
       // add_table's endpoint form: applyEndpointContract sets the body, then the remaining
       // extraProperties go through applyQueryContract with the endpoint re-supplied.
       FakePostCatalogQuery query = new FakePostCatalogQuery();
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
       bindEndpoint(query, "Query", Map.of("requestBody", "{\"q\":1}", "jsonPath", "$.rows"));
 
-      applyQueryParams(query, map("endpoint", "Query", "jsonPath", "$.rows"));
+      applyQueryParams(query, TabularEndpointBindingSupport.withBoundRequestBody(
+         query, pmap, map("endpoint", "Query", "jsonPath", "$.rows")));
 
       assertEquals("{\"q\":1}", query.getRequestBody());
       assertEquals("$.rows", query.getJsonPath());
+   }
+
+   @Test
+   void withBoundRequestBodyAddsNothingForAGetEndpoint() throws Exception {
+      FakePostCatalogQuery query = new FakePostCatalogQuery();
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+      bindEndpoint(query, "List", Map.of());
+
+      Map<String, Object> params = map("endpoint", "List");
+
+      assertSame(params, TabularEndpointBindingSupport.withBoundRequestBody(query, pmap, params));
+   }
+
+   // ─── review: an edit never inherits another endpoint's body ───────────────
+
+   @Test
+   void editSwitchingToAnotherPostEndpointTakesItsTemplateNotTheOldBody() throws Exception {
+      FakePostCatalogQuery query = new FakePostCatalogQuery();
+      bindEndpoint(query, "Search", Map.of("requestBody", "{\"page_size\":5}"));
+
+      // edit_table with endpoint + parameters but no extraProperties passes null.
+      bindEndpoint(query, "Report", null);
+
+      assertEquals(FakePostCatalogQuery.REPORT_TEMPLATE, query.getRequestBody());
+   }
+
+   @Test
+   void editSwitchingToAPostEndpointWithoutTemplateIsRefusedNotSentWithTheOldBody() throws Exception {
+      FakePostCatalogQuery query = new FakePostCatalogQuery();
+      bindEndpoint(query, "Search", Map.of("requestBody", "{\"page_size\":5}"));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> bindEndpoint(query, "Query", null));
+      assertTrue(ex.getMessage().contains("requestBody"), ex.getMessage());
+   }
+
+   @Test
+   void requestBodyOnAGetEndpointIsRefusedNotDropped() {
+      FakePostCatalogQuery query = new FakePostCatalogQuery();
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> bindEndpoint(query, "List", Map.of("requestBody", "{}")));
+      assertTrue(ex.getMessage().contains("GET endpoint"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("extraProperties.requestBody"), ex.getMessage());
+   }
+
+   @Test
+   void queryParamsRestatingWithoutBodyDoesNotKeepAnEarlierBody() throws Exception {
+      FakePostCatalogQuery query = new FakePostCatalogQuery();
+      applyQueryParams(query, map("endpoint", "Query", "requestBody", "{\"q\":2}"));
+
+      // The setter ignores null, so only an explicit reset can clear the earlier body.
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> applyQueryParams(query, map("endpoint", "Query")));
+      assertTrue(ex.getMessage().contains("queryParams.requestBody"), ex.getMessage());
+   }
+
+   @Test
+   void queryParamsSwitchingPostEndpointsTakesTheNewTemplate() throws Exception {
+      FakePostCatalogQuery query = new FakePostCatalogQuery();
+      applyQueryParams(query, map("endpoint", "Search", "requestBody", "{\"page_size\":5}"));
+
+      applyQueryParams(query, map("endpoint", "Report"));
+
+      assertEquals(FakePostCatalogQuery.REPORT_TEMPLATE, query.getRequestBody());
    }
 
    // ─── queryParams form ─────────────────────────────────────────────────────

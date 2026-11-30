@@ -35,6 +35,7 @@ import java.util.Map;
  *
  * <ul>
  *   <li>{@code Search}: POST with the template {@value #SEARCH_TEMPLATE}.</li>
+ *   <li>{@code Report}: POST with the template {@value #REPORT_TEMPLATE}.</li>
  *   <li>{@code Query}: POST, no template.</li>
  *   <li>{@code List}: GET.</li>
  * </ul>
@@ -51,6 +52,7 @@ import java.util.Map;
 })
 public class FakePostCatalogQuery extends TabularQuery {
    static final String SEARCH_TEMPLATE = "{\"page_size\":200}";
+   static final String REPORT_TEMPLATE = "{\"report\":\"summary\"}";
 
    public FakePostCatalogQuery() {
       super("FakePostCatalog");
@@ -99,8 +101,11 @@ public class FakePostCatalogQuery extends TabularQuery {
       return requestBody;
    }
 
+   /** Ignores null, exactly {@code InfluxDBQuery.setRequestBody}: the case that a null write cannot clear. */
    public void setRequestBody(String requestBody) {
-      this.requestBody = requestBody;
+      if(requestBody != null) {
+         this.requestBody = requestBody;
+      }
    }
 
    @Property(label = "Suffix")
@@ -163,6 +168,7 @@ public class FakePostCatalogQuery extends TabularQuery {
 
    private static final Map<String, Endpoint> ENDPOINTS = Map.of(
       "Search", new Endpoint(true, SEARCH_TEMPLATE),
+      "Report", new Endpoint(true, REPORT_TEMPLATE),
       "Query", new Endpoint(true, null),
       "List", new Endpoint(false, null));
 

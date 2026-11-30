@@ -289,8 +289,14 @@ public final class TabularQueryContractSupport {
          if(pmap.get("endpoint") != null) {
             PropertyMeta bodyProp = pmap.get(TabularEndpointBindingSupport.REQUEST_BODY_PROPERTY);
 
-            if(bodyProp != null && isBlank(bodyProp.getValue(query))) {
-               TabularEndpointBindingSupport.populateBodyTemplate(query);
+            // queryParams restates the whole query, so a body it omits goes back to the template
+            // instead of keeping one an earlier call set: resetOmittedToDefaults cannot clear it on
+            // a connector whose setter ignores null (InfluxDB, 42matters), and an edit that
+            // switches endpoints must not send the previous endpoint's body.
+            if(bodyProp != null && bodyProp.getDescriptor().getWriteMethod() != null &&
+               isBlank(queryParams.get(TabularEndpointBindingSupport.REQUEST_BODY_PROPERTY)))
+            {
+               TabularEndpointBindingSupport.resetBodyToTemplate(query, bodyProp);
             }
 
             TabularEndpointBindingSupport.requirePostRequestBody(query, pmap, subject);

@@ -121,6 +121,9 @@ public final class TabularEndpointBindingSupport {
 
       String trimmedEndpoint = endpoint.trim();
       assertKnownEndpoint(query, trimmedEndpoint, dsName);
+      // Read before the write: an edit that switches endpoints must not inherit the previous
+      // endpoint's request body (see applyPostRequestBody).
+      boolean endpointChanged = !trimmedEndpoint.equals(endpointProp.getValue(query));
       endpointProp.setValue(query, trimmedEndpoint);
 
       // Read back, because setValue swallows a failed invocation. Everything below derives from
@@ -140,7 +143,15 @@ public final class TabularEndpointBindingSupport {
       PropertyMeta requestTypeProp = pmap.get("requestType");
 
       if(requestTypeProp != null && "POST".equals(requestTypeProp.getValue(query))) {
-         applyPostRequestBody(query, pmap, trimmedEndpoint, extraProperties, dsName);
+         applyPostRequestBody(query, pmap, trimmedEndpoint, extraProperties, endpointChanged,
+                              dsName);
+      }
+      else if(extraProperties != null && extraProperties.get(REQUEST_BODY_PROPERTY) != null) {
+         // Refused rather than dropped: a GET request carries no body, so accepting it would
+         // report success for a body that is never sent.
+         throw new IllegalArgumentException(
+            "Endpoint '" + trimmedEndpoint + "' of '" + dsName + "' is a GET endpoint, which " +
+            "sends no request body; remove extraProperties." + REQUEST_BODY_PROPERTY + ".");
       }
 
       PropertyMeta paramProp = pmap.get("parameters");
@@ -305,16 +316,16 @@ public final class TabularEndpointBindingSupport {
     * <ul>
     *   <li>{@code extraProperties.requestBody} given: that body (a string, or a JSON object/array
     *       that is serialized).</li>
-    *   <li>Not given, and the request restates its extra properties ({@code extraProperties}
-    *       non-null) or the query holds no body yet: the connector's catalogue template, when it
-    *       ships one.</li>
-    *   <li>Not given and {@code extraProperties} null (an edit that does not manage them): the
-    *       body the query already holds is kept.</li>
+    *   <li>Not given, {@code extraProperties} null (an edit that does not manage them) and the
+    *       endpoint unchanged: the body the query already holds is kept.</li>
+    *   <li>Otherwise not given: the body is reset to the connector's catalogue template, or to
+    *       empty (and refused) when it ships none. An edit that switches endpoints therefore never
+    *       sends the previous endpoint's body.</li>
     * </ul>
     */
    private static void applyPostRequestBody(TabularQuery query, Map<String, PropertyMeta> pmap,
                                             String endpoint, Map<String, Object> extraProperties,
-                                            String dsName)
+                                            boolean endpointChanged, String dsName)
    {
       String subject = "Endpoint '" + endpoint + "' of '" + dsName + "'";
       PropertyMeta bodyProp = requireRequestBodyProperty(pmap, subject);
@@ -339,11 +350,64 @@ public final class TabularEndpointBindingSupport {
                "server log for the reflection failure.");
          }
       }
-      else if(extraProperties != null || isBlankBody(bodyProp.getValue(query))) {
-         populateBodyTemplate(query);
+      else if(extraProperties != null || endpointChanged || isBlankBody(bodyProp.getValue(query))) {
+         resetBodyToTemplate(query, bodyProp);
       }
 
       requirePostRequestBody(query, pmap, subject);
+   }
+
+   /**
+    * Replace whatever body the query holds with the catalogue template, or with an empty body when
+    * the connector ships none. The body is cleared first, through the setter itself with an empty
+    * string: {@code PropertyMeta.setValue} turns a blank into null, and a connector such as InfluxDB
+    * ignores a null body, so neither would clear a stale one.
+    */
+   static void resetBodyToTemplate(TabularQuery query, PropertyMeta bodyProp) {
+      try {
+         bodyProp.getDescriptor().getWriteMethod().invoke(query, "");
+      }
+      catch(java.lang.reflect.InvocationTargetException ex) {
+         throw new IllegalStateException(
+            "Could not clear the request body of " + query.getClass().getSimpleName() + ": " +
+            ex.getCause(), ex.getCause());
+      }
+      catch(ReflectiveOperationException ex) {
+         throw new IllegalStateException(
+            "Could not clear the request body of " + query.getClass().getSimpleName() + ".", ex);
+      }
+
+      populateBodyTemplate(query);
+   }
+
+   /**
+    * The extra properties to hand {@link TabularQueryContractSupport#applyQueryContract} after
+    * {@link #applyEndpointContract} bound a POST endpoint: the body it set goes back in, so that
+    * call, which restates a missing body to the template, keeps it. Re-writing the same value is a
+    * no-op on the query.
+    */
+   public static Map<String, Object> withBoundRequestBody(TabularQuery query,
+                                                          Map<String, PropertyMeta> pmap,
+                                                          Map<String, Object> params)
+   {
+      PropertyMeta requestTypeProp = pmap.get("requestType");
+      PropertyMeta bodyProp = pmap.get(REQUEST_BODY_PROPERTY);
+
+      if(requestTypeProp == null || bodyProp == null ||
+         !"POST".equals(requestTypeProp.getValue(query)))
+      {
+         return params;
+      }
+
+      Object body = bodyProp.getValue(query);
+
+      if(isBlankBody(body)) {
+         return params;
+      }
+
+      Map<String, Object> withBody = new LinkedHashMap<>(params);
+      withBody.put(REQUEST_BODY_PROPERTY, body);
+      return withBody;
    }
 
    /**
