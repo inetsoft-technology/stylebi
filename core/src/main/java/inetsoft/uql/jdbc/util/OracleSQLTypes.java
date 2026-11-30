@@ -188,6 +188,15 @@ public final class OracleSQLTypes extends SQLTypes {
    }
 
    /**
+    * Oracle pushes conditions as VARCHAR2 binds (no blank-padded comparison), so a value read
+    * from a CHAR column must keep its padding to match when it is fed back into a condition.
+    */
+   @Override
+   protected boolean isCharTrim() {
+      return false;
+   }
+
+   /**
     * Fix sql type according to type name.
     */
    @Override
