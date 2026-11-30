@@ -164,13 +164,11 @@ describe("Chart service drop region", () => {
          ["strokeRect", 4, "#FFFFFF", 11, 21, 100, 50],
          ["strokeRect", 2, "#123C44", 11, 21, 100, 50],
       ]);
-   });
 
-   it("noColorsDrawsTodaysStroke", () => {
-      const { context, calls } = recorder();
-      new ChartService().drawRectangle(context, box);
-      expect(calls.filter(c => c[0] === "strokeRect"), "no colours: today's single 2px #66DD66 stroke")
+      const plain = recorder();
+      new ChartService().drawRectangle(plain.context, box);
+      expect(plain.calls.filter(c => c[0] === "strokeRect"), "no colours: today's single 2px #66DD66 stroke")
          .toEqual([["strokeRect", 2, "#66DD66", 11, 21, 100, 50]]);
-      expect(calls.map(c => c[0]).slice(-3)).toEqual(["strokeRect", "closePath", "stroke"]);
+      expect(plain.calls.map(c => c[0]).slice(-3)).toEqual(["strokeRect", "closePath", "stroke"]);
    });
 });
