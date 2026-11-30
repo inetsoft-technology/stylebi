@@ -401,6 +401,7 @@ class WizDatabaseControllerDeleteMoveTest {
    @Test
    void checkOuterDependencies_reportsOnlyItemsWithAConflict() throws Exception {
       Fixture fixture = new Fixture();
+      fixture.allowMoves();
       DependencyException conflict =
          new DependencyException(new AssetEntry(AssetRepository.QUERY_SCOPE,
                                                  AssetEntry.Type.DATA_SOURCE, "/orders", null));
@@ -417,6 +418,31 @@ class WizDatabaseControllerDeleteMoveTest {
 
       assertTrue(result.messagesByPath().containsKey("/orders"));
       assertFalse(result.messagesByPath().containsKey("/clean"));
+   }
+
+   @Test
+   void checkOuterDependencies_omitsAnItemTheCallerMayNotDeleteInsteadOfThrowing()
+      throws Exception
+   {
+      Fixture fixture = new Fixture();
+      when(fixture.securityEngine.checkPermission(
+         eq(fixture.principal), eq(ResourceType.DATA_SOURCE), eq("/orders"),
+         eq(ResourceAction.DELETE))).thenReturn(false);
+      when(fixture.securityEngine.checkPermission(
+         eq(fixture.principal), eq(ResourceType.DATA_SOURCE), eq("/clean"),
+         eq(ResourceAction.DELETE))).thenReturn(true);
+      doThrow(new DependencyException(new AssetEntry(
+         AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE, "/orders", null)))
+         .when(fixture.datasourcesService).checkDataSourceOuterDependencies("/orders");
+
+      WizDependencyCheckResult result = fixture.controller.checkOuterDependencies(
+         new WizCheckDependenciesRequest(List.of(
+            new WizDatasourceRef("/orders", "orders", false),
+            new WizDatasourceRef("/clean", "clean", false))),
+         fixture.principal);
+
+      assertTrue(result.messagesByPath().isEmpty());
+      verify(fixture.datasourcesService, never()).checkDataSourceOuterDependencies("/orders");
    }
 
    /** The controller with every collaborator mocked. */
