@@ -61,6 +61,12 @@ function block(text: string, start: RegExp): string {
    return text.slice(i);
 }
 
+// a global rule in _themeable.scss, anchored at the start of a line so a longer selector such as
+// `.x .bg-highlight-color {` cannot satisfy it; pinned by content, so an insertion above it changes nothing
+const globalRuleStart = (selector: string) => new RegExp(String.raw`^${escape(selector)}\s*\{`, "m");
+const globalRuleCount = (text: string, selector: string) =>
+   (text.match(new RegExp(globalRuleStart(selector).source, "gm")) || []).length;
+
 const app = join(src, "app");
 const EDITOR = join(app, "composer/gui/vs/editor/editable-object-container.component.scss");
 const CHILDREN = join(app, "composer/gui/vs/objects/selection/composer-selection-container-children.component.scss");
@@ -68,7 +74,9 @@ const VIEWER_CHILDREN = join(app, "vsobjects/objects/selection/vs-selection-cont
 
 const GATE = ":host-context(:root:where(:not(.custom-theme)))";
 const PREFIX = ":root:where(:not(.custom-theme))";
-const DESCENDANT_GATE = /^:root:where\(:not\(\.custom-theme\)\)\s+\[_nghost-c1\]/;
+// the descendant form: whitespace before [_nghost-c1], so the host is matched as an element and not as the root.
+// Covers `PREFIX [_nghost-c1] X` and the :host-context(GATE-selector <ancestor>) form `PREFIX <ancestor> [_nghost-c1] X`
+const DESCENDANT_GATE = /^:root:where\(:not\(\.custom-theme\)\)\s+(?:[^\[]*?\s)?\[_nghost-c1\]/;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const STROKE_BAR = /2px solid var\(--inet-composer-overlay-stroke,\s*var\(--inet-drag-drop-highlight-color\)\)\s*!important/;
 
@@ -218,8 +226,10 @@ describe("composer drop feedback", () => {
 
    it("terminalDotIsGated", () => {
       const dots = (file: string) => rules(compile(file))
-         // the first row's nudge sets only an offset; firstRowDotMovesInsideTheScroller covers it
-         .filter(r => r.selectors.some(s => s.includes("::before") && !s.includes(":first-child")));
+         // a dot rule is a ::before rule whose body sets content:. The first-child nudges set only an offset and
+         // drop out on their own (firstRowDotMovesInsideTheScroller and firstChildEditorDotMovesInsideTheScroller
+         // cover them), so a future full dot rule written with :first-child still has to be in the list
+         .filter(r => r.selectors.some(s => s.includes("::before")) && /(^|[;\s])content\s*:/.test(r.body));
       const expected: [string, string, string, string][] = [
          [EDITOR, `${GATE} .object-editor:has(> .object.bt-highlight-med)::before`, "top: -3px", "151"],
          [EDITOR, `${GATE} .object-editor:has(> .object.bb-highlight-med)::before`, "bottom: -3px", "151"],
@@ -258,19 +268,18 @@ describe("composer drop feedback", () => {
    // neither its stylesheet nor the global bar and drop-zone rules; passes before and after
    it("viewerSelectionContainerUntouched", () => {
       expect(read(VIEWER_CHILDREN)).not.toContain("highlight-med");
-      const themeable = read(__dirname, "_themeable.scss").replace(/\r\n/g, "\n").split("\n");
-      expect(themeable.slice(75, 86).join("\n")).toBe(
-         ".bt-highlight-med {\n" +
-         "  border-top: 2px solid var(--inet-drag-drop-highlight-color) !important;\n" +
-         "}\n" +
-         "\n" +
-         ".bb-highlight-med {\n" +
-         "  border-bottom: 2px solid var(--inet-drag-drop-highlight-color) !important;\n" +
-         "}\n" +
-         "\n" +
-         ".bd-highlight-med {\n" +
-         "  outline: 2px solid var(--inet-drag-drop-highlight-color) !important;\n" +
-         "}");
+      const themeable = read(__dirname, "_themeable.scss").replace(/\r\n/g, "\n");
+      const globalRules: [string, string][] = [
+         [".bt-highlight-med", ".bt-highlight-med {\n  border-top: 2px solid var(--inet-drag-drop-highlight-color) !important;\n}"],
+         [".bb-highlight-med", ".bb-highlight-med {\n  border-bottom: 2px solid var(--inet-drag-drop-highlight-color) !important;\n}"],
+         [".bd-highlight-med", ".bd-highlight-med {\n  outline: 2px solid var(--inet-drag-drop-highlight-color) !important;\n}"],
+      ];
+
+      for(const [selector, expected] of globalRules) {
+         expect(globalRuleCount(themeable, selector), `the global ${selector} rule the viewer keeps: exactly one`).toBe(1);
+         expect(block(themeable, globalRuleStart(selector)), `the global ${selector} rule the viewer keeps: unchanged`)
+            .toBe(expected);
+      }
    });
 
    it("dropOutlineBeatsSelectedOutline", () => {
@@ -365,8 +374,11 @@ describe("composer drop feedback", () => {
          "it keeps the bare ancestor gate, so a themed page never matches it").toBe(true);
 
       // the global rule a themed page keeps: content pinned to the epic's (9d673f2596), line endings normalised
-      const themeable = read(__dirname, "_themeable.scss").replace(/\r\n/g, "\n").split("\n");
-      expect(themeable.slice(256, 259).join("\n")).toBe(
+      const themeable = read(__dirname, "_themeable.scss").replace(/\r\n/g, "\n");
+      expect(globalRuleCount(themeable, ".bg-highlight-color"),
+         "the global .bg-highlight-color rule a themed page keeps: exactly one").toBe(1);
+      expect(block(themeable, globalRuleStart(".bg-highlight-color")),
+         "the global .bg-highlight-color rule a themed page keeps: unchanged").toBe(
          ".bg-highlight-color {\n" +
          "  background-color: var(--inet-drag-drop-highlight-color);\n" +
          "}");
@@ -441,7 +453,8 @@ describe("composer drop feedback", () => {
          const scoped = rules(out);
          expect(scoped.length, "encapsulation keeps one rule per source rule").toBe(source.length);
          source.forEach((r, i) => {
-            const gated = r.selectors.filter(sel => sel.startsWith(GATE)).length;
+            // GATE.slice(0, -1) also takes :host-context(GATE-selector <ancestor>), the first-child editor dot
+            const gated = r.selectors.filter(sel => sel.startsWith(GATE.slice(0, -1))).length;
             const descendant = scoped[i].selectors.filter(sel => DESCENDANT_GATE.test(sel)).length;
             expect(descendant, `${r.selectors.join(", ")}: the descendant gate form per gated selector`)
                .toBe(gated);
