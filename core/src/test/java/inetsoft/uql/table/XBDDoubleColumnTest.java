@@ -102,6 +102,30 @@ class XBDDoubleColumnTest {
    }
 
    @Test
+   void rebuiltRowsKeepTheScaleOfTheColumn() {
+      // 5.00, 5.00, big, 5.00 must stay equal to each other, not 5.0 / 5.00
+      XTableColumn[] holder = { new XBDDoubleColumn((char) 4, (char) 20) };
+      add(holder, new BigDecimal("5.00"));
+      add(holder, new BigDecimal("5.00"));
+      add(holder, new BigDecimal("9007199254740993.00"));
+      add(holder, new BigDecimal("5.00"));
+
+      assertEquals(holder[0].getObject(0), holder[0].getObject(1));
+      assertEquals(holder[0].getObject(0), holder[0].getObject(3));
+      assertEquals(new BigDecimal("9007199254740993.00"), holder[0].getObject(2));
+   }
+
+   @Test
+   void rebuiltPowerOfTwoStaysExact() {
+      XTableColumn[] holder = { new XBDDoubleColumn((char) 4, (char) 20) };
+      add(holder, new BigDecimal(1L << 60));
+      add(holder, new BigDecimal((1L << 60) + 1));
+
+      assertEquals(new BigDecimal(1L << 60), holder[0].getObject(0));
+      assertEquals(new BigDecimal((1L << 60) + 1), holder[0].getObject(1));
+   }
+
+   @Test
    void exactlyRepresentableBigValueStaysInTheDoubleColumn() {
       // 2^60 is above 2^53 but a double holds it exactly
       XBDDoubleColumn column = new XBDDoubleColumn((char) 4, (char) 20);

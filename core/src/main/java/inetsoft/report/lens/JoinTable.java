@@ -685,6 +685,34 @@ abstract class JoinTable extends PagedTableLens {
       return false;
    }
 
+   /**
+    * Normalize a numeric key to a double so different number types match. A whole number
+    * above 2^53 that a double can not hold keeps its exact value, otherwise neighbouring
+    * values would join each other (bug #82378).
+    */
+   static Object normalizeNumber(Number num) {
+      if(num instanceof Long || num instanceof java.math.BigInteger ||
+         num instanceof java.math.BigDecimal)
+      {
+         java.math.BigDecimal bd = num instanceof java.math.BigDecimal ?
+            (java.math.BigDecimal) num : num instanceof Long ?
+            java.math.BigDecimal.valueOf(num.longValue()) :
+            new java.math.BigDecimal((java.math.BigInteger) num);
+         double d = bd.doubleValue();
+
+         if(Math.abs(d) > 9007199254740992.0 && !Double.isInfinite(d) &&
+            bd.stripTrailingZeros().scale() <= 0 &&
+            new java.math.BigDecimal(d).compareTo(bd) != 0)
+         {
+            return bd.stripTrailingZeros();
+         }
+
+         return d;
+      }
+
+      return num.doubleValue();
+   }
+
    protected Object normalizeKeyValue(Object value) {
       if(value == null) {
          return null;
@@ -697,7 +725,7 @@ abstract class JoinTable extends PagedTableLens {
          }
       }
       else if(value instanceof Number) {
-         value = ((Number) value).doubleValue();
+         value = normalizeNumber((Number) value);
       }
       else if(value instanceof Date) {
          value = ((Date) value).getTime() / 1000;
