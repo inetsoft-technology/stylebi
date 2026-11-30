@@ -216,6 +216,120 @@ class SubQueryComparisonAnyTest {
       return cond;
    }
 
+   // Bug #82567: a correlated sub query compared the row with the first matching sub row only
+   @Test
+   void correlatedLessThanScansEverySubRowOfTheKey() throws Exception {
+      Object[][] main = { { 1, 5.0 }, { 2, 5.0 } };
+      // value 5 < any(10, 1) holds for both keys, whatever the order of the sub rows
+      assertEquals(List.of(1, 2),
+                   correlated(LT, false, main, new Object[][] { { 1, 10.0 }, { 1, 1.0 }, { 2, 1.0 }, { 2, 10.0 } }));
+      assertEquals(List.of(1, 2),
+                   correlated(LT, false, main, new Object[][] { { 1, 1.0 }, { 1, 10.0 }, { 2, 10.0 }, { 2, 1.0 } }));
+   }
+
+   @Test
+   void correlatedGreaterThanNegated() throws Exception {
+      Object[][] main = { { 1, 5.0 }, { 2, 5.0 } };
+      // key 1: 5 > any(10, 1) is true; key 2: 5 > any(10, 20) is false, so negated true
+      Object[][] sub = { { 1, 10.0 }, { 1, 1.0 }, { 2, 10.0 }, { 2, 20.0 } };
+      assertEquals(List.of(1), correlated(GT, false, main, sub));
+      assertEquals(List.of(2), correlated(GT, true, main, sub));
+      assertEquals(List.of(1), correlated(GT, false, main, swap(sub)));
+   }
+
+   @Test
+   void correlatedNullOnlyMatchDropsTheRow() throws Exception {
+      Object[][] main = { { 1, 5.0 }, { 2, 5.0 } };
+      Object[][] sub = { { 1, null }, { 2, 1.0 } };
+      assertEquals(List.of(2), correlated(GT, false, main, sub));
+      // unknown is not negated
+      assertEquals(List.of(), correlated(GT, true, main, sub));
+   }
+
+   @Test
+   void correlatedKeyWithoutMatch() throws Exception {
+      Object[][] main = { { 1, 5.0 }, { 3, 5.0 } };
+      Object[][] sub = { { 1, 1.0 } };
+      assertEquals(List.of(1), correlated(GT, false, main, sub));
+      // an empty sub query is false, a negation makes it true
+      assertEquals(List.of(3), correlated(GT, true, main, sub));
+   }
+
+   @Test
+   void correlatedEqualToIsUnchanged() throws Exception {
+      Object[][] main = { { 1, 5.0 }, { 2, 5.0 } };
+      Object[][] sub = { { 1, 5.0 }, { 1, 9.0 }, { 2, 9.0 }, { 2, 5.0 } };
+      // = still compares with the first matching sub row
+      assertEquals(List.of(1), correlated(XCondition.EQUAL_TO, false, main, sub));
+   }
+
+   private static Object[][] swap(Object[][] rows) {
+      Object[][] result = new Object[rows.length][];
+
+      for(int i = 0; i < rows.length; i++) {
+         result[i] = rows[rows.length - 1 - i];
+      }
+
+      return result;
+   }
+
+   /** The keys of the main rows (key, value) that pass a correlated sub query condition. */
+   private static List<Object> correlated(int operation, boolean negated, Object[][] mainRows,
+                                          Object[][] subRows)
+      throws Exception
+   {
+      Object[][] main = new Object[mainRows.length + 1][];
+      main[0] = new Object[] { "mk", "value" };
+      System.arraycopy(mainRows, 0, main, 1, mainRows.length);
+      Object[][] sub = new Object[subRows.length + 1][];
+      sub[0] = new Object[] { "sk", "v" };
+      System.arraycopy(subRows, 0, sub, 1, subRows.length);
+
+      TableLens mainTable = new DefaultTableLens(main);
+      TableLens subTable = new DefaultTableLens(sub);
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new EmbeddedTableAssembly(ws, "S1"));
+      SubQueryValue value = new SubQueryValue();
+      value.setQuery("S1");
+      value.setAttribute(new AttributeRef(null, "v"));
+      value.setMainAttribute(new AttributeRef(null, "mk"));
+      value.setSubAttribute(new AttributeRef(null, "sk"));
+      assertTrue(value.update(ws));
+      assertTrue(value.isCorrelated());
+      AssetCondition cond = new AssetCondition();
+      cond.setOperation(operation);
+      cond.setNegated(negated);
+      cond.setType(XSchema.DOUBLE);
+      cond.addValue(value);
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(new AttributeRef(null, "value"), cond, 0));
+
+      AssetQuery query = Mockito.mock(AssetQuery.class);
+      Mockito.when(query.getTableLens(any())).thenReturn(subTable);
+      AssetQuerySandbox box = PoolTestSupport.poolBox(false);
+      doReturn(new VariableTable()).when(box).getVariableTable();
+      AssetConditionGroup group;
+
+      try(MockedStatic<AssetQuery> mocked =
+             Mockito.mockStatic(AssetQuery.class, Mockito.CALLS_REAL_METHODS))
+      {
+         mocked.when(() -> AssetQuery.createAssetQuery(any(), anyInt(), any(), anyBoolean(),
+                                                       anyLong(), anyBoolean(), anyBoolean()))
+            .thenReturn(query);
+         group = new AssetConditionGroup(mainTable, list, AssetQuerySandbox.RUNTIME_MODE, box, 0L);
+      }
+
+      TableLens filtered = inetsoft.report.composition.execution.PostProcessor.filter(
+         mainTable, group, box);
+      List<Object> rows = new ArrayList<>();
+
+      for(int r = filtered.getHeaderRowCount(); filtered.moreRows(r); r++) {
+         rows.add(filtered.getObject(r, 0));
+      }
+
+      return rows;
+   }
+
    // ---- helpers ----
 
    /** The values of the main table rows that pass the condition. */
