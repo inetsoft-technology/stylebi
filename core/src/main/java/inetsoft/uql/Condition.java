@@ -944,14 +944,17 @@ public class Condition extends AbstractCondition {
          }
       }
 
-      regex.append('$');
+      // '\z' (not '$') so a trailing line terminator is not ignored; LIKE is an exact match
+      regex.append("\\z");
       Pattern pattern;
 
+      // DOTALL so the wildcards match line breaks, same as SQL LIKE
       if(caseSensitive) {
-         pattern = Pattern.compile(regex.toString());
+         pattern = Pattern.compile(regex.toString(), Pattern.DOTALL);
       }
       else {
-         pattern = Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE);
+         pattern = Pattern.compile(regex.toString(),
+                                   Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
       }
       return pattern;
    }
