@@ -41,6 +41,8 @@ import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
 import inetsoft.web.admin.schedule.model.ScheduleTaskList;
 import inetsoft.web.admin.schedule.model.ScheduleTaskModel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -237,6 +239,9 @@ public class WizScheduleService {
          throw e;
       }
       catch(Exception e) {
+         // not a permission answer: keep the cause for the log
+         LOG.warn("Could not check whether the schedule task {} is visible to {}", clean,
+                  caller.convertToKey(), e);
          throw new IllegalArgumentException(notFound, e);
       }
 
@@ -293,8 +298,20 @@ public class WizScheduleService {
    private static IdentityID ownerId(String owner, IdentityID caller) {
       String trimmed = owner.trim();
 
-      return trimmed.contains(IdentityID.KEY_DELIMITER) ?
-         IdentityID.getIdentityIDFromKey(trimmed) : new IdentityID(trimmed, caller.orgID);
+      if(!trimmed.contains(IdentityID.KEY_DELIMITER)) {
+         return new IdentityID(trimmed, caller.orgID);
+      }
+
+      IdentityID id = IdentityID.getIdentityIDFromKey(trimmed);
+
+      // the Schedule page lists the caller's organization only; a key must not reach past it
+      if(id == null || !Objects.equals(id.orgID, caller.orgID)) {
+         throw new IllegalArgumentException(
+            "'owner' \"" + trimmed + "\" belongs to another organization; give the owner's user " +
+            "name, as the Owner column shows it.");
+      }
+
+      return id;
    }
 
    private static boolean ownedBy(ScheduleTask task, String owner) {
@@ -1279,6 +1296,7 @@ public class WizScheduleService {
    {
    }
 
+   private static final Logger LOG = LoggerFactory.getLogger(WizScheduleService.class);
    private final WizDashboardAccess access;
    private final ScheduleManager scheduleManager;
    private final ScheduleTaskService scheduleTaskService;

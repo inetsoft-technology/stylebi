@@ -380,6 +380,29 @@ class WizScheduleServiceTest {
    }
 
    @Test
+   void anOwnerKeyOfAnotherOrganizationIsRefusedBeforeAnyLookup() {
+      Fixture f = new Fixture(BOB);
+      IdentityID foreign = new IdentityID("alice", "org2");
+      ScheduleTask theirs = task("theirs", foreign);
+      f.store(theirs);
+      f.portalShows(theirs, true);
+      clearInvocations(f.manager);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.get("theirs", foreign.convertToKey(), f.wiz));
+
+      assertTrue(e.getMessage().contains("'owner'") &&
+                 e.getMessage().contains("another organization"), e.getMessage());
+      verify(f.manager, never()).getScheduleTask(anyString());
+      // a key of the caller's own organization and a plain user name still resolve
+      ScheduleTask same = task("same", ALICE);
+      f.store(same);
+      f.portalShows(same, true);
+      assertEquals("same", f.service.get("same", ALICE.convertToKey(), f.wiz).name());
+      assertEquals("same", f.service.get("same", "alice", f.wiz).name());
+   }
+
+   @Test
    void aTaskInAFolderTheCallerCannotReadIsNotFoundOnARead() throws Exception {
       Fixture f = new Fixture(BOB);
       ScheduleTask theirs = task("theirs", ALICE);
