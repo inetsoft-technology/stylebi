@@ -558,6 +558,8 @@ public class SheetOpenService {
       for(RuntimeSheet rs : open) {
          if(rs == null || rs.getEntry() == null || rs.getID() == null ||
             rs.getID().contains(ViewsheetService.PREVIEW_VIEWSHEET) ||
+            // Bug #82583: a portal Viewer runtime is read-only to an agent session
+            ViewerModePolicy.isViewerRuntime(rs) ||
             isViewsheet != (rs instanceof RuntimeViewsheet) ||
             !isViewsheet && !(rs instanceof RuntimeWorksheet) ||
             !isSameAsset(entry, rs.getEntry()))

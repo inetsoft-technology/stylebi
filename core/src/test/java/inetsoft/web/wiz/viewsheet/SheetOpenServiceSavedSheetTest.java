@@ -302,6 +302,45 @@ class SheetOpenServiceSavedSheetTest {
    }
 
    @Test
+   void neverAttachesToAPortalViewerRuntimeOfTheSameAsset() throws Exception {
+      // Redmine #82583: the Viewer runtime is always unheld by an agent session, so it beat the
+      // design runtime, and every write on the new session was then refused with VIEWER_MODE.
+      RuntimeViewsheet viewer = openViewsheet("vs-viewer", "Sales/Dashboard", 99L);
+      when(viewer.isViewer()).thenReturn(true);
+      RuntimeViewsheet design = openViewsheet("vs-design", "Sales/Dashboard", 5L);
+      when(viewsheetService.getRuntimeViewsheets(same(browser)))
+         .thenReturn(new RuntimeViewsheet[] { viewer, design });
+      when(sheetSessions.findAllOnRuntime("vs-viewer")).thenReturn(List.of());
+      JoinSession held = session("tok-old", "vs-design", SheetType.VIEWSHEET);
+      when(sheetSessions.findAllOnRuntime("vs-design")).thenReturn(List.of(held));
+      JoinSession designSession = session("tok-vs-design", "vs-design", SheetType.VIEWSHEET);
+      when(sheetSessions.open(eq("vs-design"), eq(OWNER), eq(SheetType.VIEWSHEET), any(), any(),
+                              isNull()))
+         .thenReturn(designSession);
+
+      service.openSavedSheet("tok-acting", agent(), SheetType.VIEWSHEET, "Sales/Dashboard", null,
+                             false);
+
+      verify(sheetSessions, never()).open(eq("vs-viewer"), any(), any(), any(), any(), any());
+      verify(sheetSessions).open(eq("vs-design"), eq(OWNER), eq(SheetType.VIEWSHEET), any(),
+                                 any(), isNull());
+   }
+
+   @Test
+   void opensADesignRuntimeWhenOnlyAPortalViewerRuntimeOfTheAssetIsOpen() throws Exception {
+      RuntimeViewsheet viewer = openViewsheet("vs-viewer", "Sales/Dashboard", 99L);
+      when(viewer.isViewer()).thenReturn(true);
+      when(viewsheetService.getRuntimeViewsheets(same(browser)))
+         .thenReturn(new RuntimeViewsheet[] { viewer });
+
+      service.openSavedSheet("tok-acting", agent(), SheetType.VIEWSHEET, "Sales/Dashboard", null,
+                             false);
+
+      openedViewsheetEntry();
+      verify(sheetSessions, never()).open(eq("vs-viewer"), any(), any(), any(), any(), any());
+   }
+
+   @Test
    void opensANewRuntimeWhenTheAssetIsNotOpenForTheUser() throws Exception {
       RuntimeViewsheet other = openViewsheet("vs-other", "Sales/Other", 9L);
       when(viewsheetService.getRuntimeViewsheets(same(browser)))
