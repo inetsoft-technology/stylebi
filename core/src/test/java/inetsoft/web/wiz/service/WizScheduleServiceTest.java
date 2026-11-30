@@ -17,6 +17,8 @@
  */
 package inetsoft.web.wiz.service;
 
+import inetsoft.sree.schedule.BatchAction;
+import inetsoft.sree.schedule.CompletionCondition;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.TimeCondition;
@@ -732,6 +734,127 @@ class WizScheduleServiceTest {
       return task;
    }
 
+   /** B runs after the task with the given id and is not a dashboard email task. */
+   private static ScheduleTask chainedAfter(String name, IdentityID owner, String afterId) {
+      ScheduleTask task = new ScheduleTask();
+      task.setName(name);
+      task.setOwner(owner);
+      task.addCondition(new CompletionCondition(afterId));
+      return task;
+   }
+
+   /** The manager's real dependency scan over what the caller can list. */
+   private static void listed(Fixture f, ScheduleTask... visible) throws Exception {
+      for(ScheduleTask task : visible) {
+         f.store(task);
+      }
+
+      when(f.manager.getScheduleTasks(f.wiz)).thenAnswer(
+         invocation -> new Vector<>(List.of(visible)));
+      when(f.manager.findDependant(any(), anyString())).thenCallRealMethod();
+   }
+
+   @Test
+   void deleteRefusesATaskAnotherTaskWaitsOnAndNamesTheWaitingTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      ScheduleTask b = chainedAfter("B", BOB, a.getTaskId());
+      listed(f, a, b);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                                                () -> f.service.delete("A", f.wiz));
+
+      // bare names, not the owner-qualified ids, in the wording of the portal's refusal
+      assertEquals("Could not remove task A! Task B depends on it.", e.getMessage());
+      verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
+   }
+
+   @Test
+   void deleteRefusesWhenTheCallerOwnTaskIsRunByABatchAction() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      ScheduleTask b = new ScheduleTask();
+      b.setName("Batch");
+      b.setOwner(BOB);
+      BatchAction batch = new BatchAction();
+      batch.setTaskId(a.getTaskId());
+      b.addAction(batch);
+      listed(f, a, b);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                                                () -> f.service.delete("A", f.wiz));
+
+      assertTrue(e.getMessage().contains("Task Batch depends"), e.getMessage());
+   }
+
+   @Test
+   void aWaitingTaskOfAnotherOwnerIsNamedWithItsOwner() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      ScheduleTask b = chainedAfter("B", ALICE, a.getTaskId());
+      listed(f, a, b);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                                                () -> f.service.delete("A", f.wiz));
+
+      assertEquals("Could not remove task A! Task alice:B depends on it.", e.getMessage());
+   }
+
+   @Test
+   void deleteProceedsWhenNoTaskWaitsOnTheTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      ScheduleTask other = chainedAfter("C", BOB, "bob~;~org1:somethingElse");
+      listed(f, a, other);
+
+      f.service.delete("A", f.wiz);
+
+      verify(f.manager).removeScheduleTask("bob~;~org1:A", f.wiz, true);
+   }
+
+   @Test
+   void aWaitingTaskTheCallerCannotListDoesNotBlockTheDelete() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      ScheduleTask hidden = chainedAfter("B", ALICE, a.getTaskId());
+      f.store(hidden);
+      listed(f, a);
+
+      f.service.delete("A", f.wiz);
+
+      // the manager's own check scans the same list, so it is not stricter than this one
+      verify(f.manager).removeScheduleTask("bob~;~org1:A", f.wiz, true);
+   }
+
+   @Test
+   void validateDeleteReturnsTheTaskAndRemovesNothing() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      listed(f, a);
+
+      TaskView view = f.service.validateDelete("A", f.wiz);
+
+      assertEquals("A", view.name());
+      assertEquals("Sales/Overview", view.path());
+      verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
+   }
+
+   @Test
+   void validateDeleteRefusesLikeDeleteAndAnotherUsersTaskIsNotFound() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      ScheduleTask b = chainedAfter("B", BOB, a.getTaskId());
+      listed(f, a, b);
+      f.store(task("theirs", ALICE));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                                                () -> f.service.validateDelete("A", f.wiz));
+      assertEquals("Could not remove task A! Task B depends on it.", e.getMessage());
+      assertThrows(IllegalArgumentException.class,
+                   () -> f.service.validateDelete("theirs", f.wiz));
+      verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
+   }
+
    @Test
    void aValidateCreateReturnsTheResolvedTaskAndStoresNothing() throws Exception {
       Fixture f = new Fixture(BOB);
@@ -876,6 +999,7 @@ class WizScheduleServiceTest {
                                         any(ResourceAction.class))).thenReturn(true);
             when(assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
             when(tasks.getVSMailFormatNames()).thenReturn(List.of("Excel", "PDF", "CSV"));
+            when(manager.getScheduleTasks(any(Principal.class))).thenReturn(new Vector<>());
          }
          catch(Exception e) {
             throw new IllegalStateException(e);

@@ -98,6 +98,15 @@ public class WizScheduleController {
       return service.validateUpdate(name, request, principal, linkUri);
    }
 
+   /** The task the matching delete would remove; refuses what it would refuse, removes nothing. */
+   @GetMapping(value = "/tasks/{name}/validate-delete",
+               produces = MediaType.APPLICATION_JSON_VALUE)
+   public TaskView validateDelete(@PathVariable("name") String name, Principal principal)
+      throws Exception
+   {
+      return service.validateDelete(name, principal);
+   }
+
    @DeleteMapping(value = "/tasks/{name}", produces = MediaType.APPLICATION_JSON_VALUE)
    public Map<String, Object> delete(@PathVariable("name") String name, Principal principal)
       throws Exception

@@ -23,6 +23,7 @@ import inetsoft.sree.RepletRequest;
 import inetsoft.sree.schedule.ScheduleCondition;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTask;
+import inetsoft.sree.schedule.ScheduleTaskMetaData;
 import inetsoft.sree.schedule.TimeCondition;
 import inetsoft.sree.schedule.ViewsheetAction;
 import inetsoft.sree.security.IdentityID;
@@ -32,6 +33,7 @@ import inetsoft.uql.viewsheet.FileFormatInfo;
 import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.util.Catalog;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -45,6 +47,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.TimeZone;
 import java.util.Vector;
 import java.util.stream.IntStream;
@@ -309,12 +312,51 @@ public class WizScheduleService {
       return new Prepared(candidate, action, folderOf(stored));
    }
 
-   /** Deletes one of the caller's own tasks. */
+   /** Deletes one of the caller's own tasks, unless another task waits on it. */
    public void delete(String name, Principal user) throws Exception {
+      ScheduleTask task = requireDeletable(name, user);
+      // the manager repeats the dependency check as a backstop, but its refusal is an untyped
+      // exception that the wiz error handler would report as a server bug
+      scheduleManager.removeScheduleTask(task.getTaskId(), user, true);
+   }
+
+   /**
+    * The task {@link #delete} would remove, refusing what it would refuse (including a task
+    * another task waits on); nothing is removed, so a caller can show the user the outcome before
+    * asking for the go-ahead.
+    */
+   public TaskView validateDelete(String name, Principal user) throws Exception {
+      ScheduleTask task = requireDeletable(name, user);
+      return toView(task, requireDashboardAction(task, name));
+   }
+
+   /**
+    * The one check shared by {@link #delete} and {@link #validateDelete}: the task is the
+    * caller's own dashboard task and no other task is set to run after it or to run it.
+    */
+   private ScheduleTask requireDeletable(String name, Principal user) throws Exception {
       access.requireScheduleAccess(user);
       ScheduleTask task = requireOwnTask(name, user);
       requireDashboardAction(task, name);
-      scheduleManager.removeScheduleTask(task.getTaskId(), user, true);
+      // findDependant removes the task itself from the list it is given, so it gets a copy; the
+      // list is the one the manager's own check reads, so a task the caller cannot see is not found
+      String dependant = scheduleManager.findDependant(
+         new Vector<>(scheduleManager.getScheduleTasks(user)), task.getTaskId());
+
+      if(dependant != null) {
+         throw new IllegalArgumentException(Catalog.getCatalog().getString(
+            "em.schedule.task.removeDependencyOn", requireName(name), taskLabel(dependant, task)));
+      }
+
+      return task;
+   }
+
+   /** A task as the user knows it: its bare name, with its owner only when not the caller's. */
+   private static String taskLabel(String taskId, ScheduleTask caller) {
+      ScheduleTaskMetaData meta = ScheduleManager.getTaskMetaData(taskId);
+      String own = ScheduleManager.getTaskMetaData(caller.getTaskId()).getTaskOwnerId();
+      return Objects.equals(own, meta.getTaskOwnerId()) ?
+         meta.getTaskName() : SUtil.getTaskNameWithoutOrg(taskId);
    }
 
    private ScheduleTask requireOwnTask(String name, Principal user) {
