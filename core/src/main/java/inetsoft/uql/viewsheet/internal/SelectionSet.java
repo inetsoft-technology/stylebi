@@ -38,6 +38,17 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    public static Object normalize(Object obj) {
       obj = Tool.normalize(obj);
 
+      // a selection item of a time column stands for one second (the item value is formatted
+      // as HH:mm:ss), so the milliseconds of the data must not make a value different (82586)
+      if(obj instanceof java.sql.Time) {
+         long time = ((java.sql.Time) obj).getTime();
+         long truncated = time - Math.floorMod(time, 1000L);
+
+         if(truncated != time) {
+            obj = new java.sql.Time(truncated);
+         }
+      }
+
       // if a tuple contains a single value, treat it as the same as the object
       if(obj instanceof Tuple) {
          Tuple tuple = (Tuple) obj;
