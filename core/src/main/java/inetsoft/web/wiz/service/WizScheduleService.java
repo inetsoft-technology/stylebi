@@ -17,6 +17,7 @@
  */
 package inetsoft.web.wiz.service;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.RepletRequest;
@@ -27,6 +28,7 @@ import inetsoft.sree.schedule.ScheduleTaskMetaData;
 import inetsoft.sree.schedule.TimeCondition;
 import inetsoft.sree.schedule.ViewsheetAction;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.ResourceAction;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.viewsheet.FileFormatInfo;
@@ -34,7 +36,13 @@ import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Catalog;
+import inetsoft.web.admin.schedule.ScheduleService;
+import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.admin.schedule.model.ScheduleTaskList;
+import inetsoft.web.admin.schedule.model.ScheduleTaskModel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -65,17 +73,23 @@ import java.util.stream.IntStream;
  * principal, so they are repeated here on the real user ({@link WizDashboardAccess}): the Schedule
  * tab and scheduler access, a read of the dashboard, and the schedule options
  * ({@code ScheduleTaskService.sanitizeConditions/sanitizeAction}). A task belongs to the caller by
- * construction: its owner is the caller's identity, never a request value, and a task is listed,
- * changed or deleted only when its owner is the caller. A task of another user is reported as not
- * found. Tasks are created in the root task folder.</p>
+ * construction: its owner is the caller's identity, never a request value, and a task is changed
+ * or deleted only when its owner is the caller; a task of another user is reported as not found.
+ * Listing and reading show every task the portal Schedule page lists for the caller
+ * ({@link ScheduleService#filterPortalVisible}), including those of other owners that page
+ * shows. Tasks are created in the root task folder.</p>
  */
 @Service
 public class WizScheduleService {
    @Autowired
    public WizScheduleService(WizDashboardAccess access, ScheduleManager scheduleManager,
-                             ScheduleTaskService scheduleTaskService)
+                             ScheduleTaskService scheduleTaskService,
+                             ScheduleService scheduleService,
+                             ScheduleTaskFolderService scheduleTaskFolderService,
+                             WizScheduleViews views)
    {
-      this(access, scheduleManager, scheduleTaskService, new Environment() {
+      this(access, scheduleManager, scheduleTaskService, scheduleService,
+           scheduleTaskFolderService, views, new Environment() {
          @Override
          public VSBookmarkInfo[] bookmarks(AssetEntry entry, IdentityID caller) {
             return VSUtil.getBookmarks(entry, caller);
@@ -89,11 +103,16 @@ public class WizScheduleService {
    }
 
    WizScheduleService(WizDashboardAccess access, ScheduleManager scheduleManager,
-                      ScheduleTaskService scheduleTaskService, Environment environment)
+                      ScheduleTaskService scheduleTaskService, ScheduleService scheduleService,
+                      ScheduleTaskFolderService scheduleTaskFolderService,
+                      WizScheduleViews views, Environment environment)
    {
       this.access = access;
       this.scheduleManager = scheduleManager;
       this.scheduleTaskService = scheduleTaskService;
+      this.scheduleService = scheduleService;
+      this.scheduleTaskFolderService = scheduleTaskFolderService;
+      this.views = views;
       this.environment = environment;
    }
 
@@ -131,49 +150,199 @@ public class WizScheduleService {
    public FormatOptions getFormatOptions(Principal user) {
       access.requireScheduleAccess(user);
       List<String> formats = scheduleTaskService.getVSMailFormatNames();
-      return new FormatOptions(formats, defaultFormat(formats));
+      return new FormatOptions(formats, defaultFormat(formats), FEATURES);
    }
 
-   /** The caller's own dashboard schedule tasks, optionally of one dashboard. */
-   public List<TaskView> list(String path, String scope, Principal user) throws Exception {
+   /**
+    * The tasks the Schedule page lists for the caller: their own, those shared by the group of
+    * their owner, and for an administrator the data cycle tasks, whatever their actions are.
+    * Optionally only those of one dashboard, of one task folder (not its subfolders) or of one
+    * owner.
+    *
+    * @param folder a task folder path, {@code "/"} for the root; null for every folder the caller
+    *               can read.
+    * @param owner  an owner's user name; null for every owner.
+    */
+   public List<TaskView> list(String path, String scope, String folder, String owner,
+                              Principal user)
+      throws Exception
+   {
       access.requireScheduleAccess(user);
-      IdentityID caller = WizDashboardAccess.caller(user);
+      Principal real = WizDashboardAccess.realUser(user);
       AssetEntry filter = path == null || path.isBlank() ?
          null : access.requireReadableDashboard(path, scope, user);
-      List<TaskView> views = new ArrayList<>();
-      Vector<ScheduleTask> tasks = scheduleManager.getScheduleTasks(user);
+      AssetEntry parent = folder == null || folder.isBlank() ? null : requireReadableFolder(
+         folder, real);
+      ScheduleTaskList listed = scheduleService.filterPortalVisible(
+         scheduleService.getScheduleTaskList("", "", parent, real), real);
+      List<TaskView> result = new ArrayList<>();
 
-      for(ScheduleTask task : tasks) {
-         ViewsheetAction action = dashboardAction(task);
+      for(ScheduleTaskModel model : listed.tasks()) {
+         ScheduleTask task = scheduleManager.getScheduleTask(taskIdOf(model));
 
-         if(!caller.equals(task.getOwner()) || action == null) {
+         if(task == null || (owner != null && !owner.isBlank() && !ownedBy(task, owner))) {
             continue;
          }
 
-         TaskView view = toView(task, action);
-
-         if(filter == null ||
-            (view.path().equals(filter.getPath()) && view.scope().equals(scopeName(filter))))
-         {
-            views.add(view);
+         if(filter == null || targets(task, filter)) {
+            result.add(views.view(task, user, false));
          }
       }
 
-      return views;
+      return result;
    }
 
-   /** One of the caller's own tasks. */
-   public TaskView get(String name, Principal user) {
+   /**
+    * One task the Schedule page lists for the caller, in full.
+    *
+    * @param owner the owner's user name; null for the caller's own task.
+    */
+   public TaskView get(String name, String owner, Principal user) {
       access.requireScheduleAccess(user);
-      ScheduleTask task = requireOwnTask(name, user);
-      return toView(task, requireDashboardAction(task, name));
+      Principal real = WizDashboardAccess.realUser(user);
+      ScheduleTask task = requireVisibleTask(name, owner, user, real);
+      return views.view(task, user, true);
+   }
+
+   /**
+    * The stored task the Schedule page would list for the caller, or the same "not found" for a
+    * missing task and one the caller may not see.
+    */
+   private ScheduleTask requireVisibleTask(String name, String owner, Principal user,
+                                           Principal real)
+   {
+      String clean = requireName(name);
+      IdentityID caller = WizDashboardAccess.caller(user);
+      IdentityID ownerId = owner == null || owner.isBlank() ? caller : ownerId(owner, caller);
+      ScheduleTask task = scheduleManager.getScheduleTask(
+         ScheduleManager.getTaskId(ownerId.convertToKey(), clean));
+      String notFound = "No schedule task named \"" + clean + "\"" +
+         (ownerId.equals(caller) ? "" : " of " + ownerId.getName()) +
+         " that you can see; list_dashboard_schedules returns the tasks you can see.";
+
+      if(task == null) {
+         throw new IllegalArgumentException(notFound);
+      }
+
+      try {
+         ScheduleTaskModel model = scheduleService.createTaskModel(
+            task, scheduleService.getActivity(task.getTaskId()), real,
+            Catalog.getCatalog(real));
+
+         if(!scheduleService.isPortalVisible(model, real) || !access.hasFolderRight(
+            real, ScheduleTaskFolderService.getTaskFolderPath(task), ResourceAction.READ))
+         {
+            throw new IllegalArgumentException(notFound);
+         }
+      }
+      catch(IllegalArgumentException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         // not a permission answer: keep the cause for the log
+         LOG.warn("Could not check whether the schedule task {} is visible to {}", clean,
+                  caller.convertToKey(), e);
+         throw new IllegalArgumentException(notFound, e);
+      }
+
+      return task;
+   }
+
+   /** The folder entry of a path the caller can read; a missing and an unreadable one agree. */
+   private AssetEntry requireReadableFolder(String folder, Principal real) {
+      String path = folder.trim().replace('\\', '/');
+
+      while(path.length() > 1 && path.endsWith("/")) {
+         path = path.substring(0, path.length() - 1);
+      }
+
+      while(path.startsWith("/") && path.length() > 1) {
+         path = path.substring(1);
+      }
+
+      for(String segment : path.split("/")) {
+         if("..".equals(segment)) {
+            throw new IllegalArgumentException("'folder' must not contain '..' segments.");
+         }
+      }
+
+      boolean root = path.isEmpty() || "/".equals(path);
+      String checked = root ? "/" : path;
+
+      // a folder that does not exist would otherwise list every task of the server
+      if((!root && !scheduleTaskFolderService.checkFolderExists(checked)) ||
+         !access.hasFolderRight(real, checked, ResourceAction.READ))
+      {
+         throw new IllegalArgumentException(
+            "No task folder \"" + folder.trim() + "\" that you can read; use \"/\" for the " +
+            "root, or omit 'folder' to list every folder.");
+      }
+
+      return new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK_FOLDER,
+                            checked, null);
+   }
+
+   /** The id of the stored task a list entry stands for, as the portal list filter forms it. */
+   private static String taskIdOf(ScheduleTaskModel model) {
+      String name = model.name();
+      IdentityID owner = model.owner();
+
+      if(owner != null && !name.startsWith(owner.convertToKey() + ":")) {
+         name = owner.convertToKey() + ":" + name;
+      }
+
+      return name;
+   }
+
+   /** An owner given as the user name, or as the full key with the organization. */
+   private static IdentityID ownerId(String owner, IdentityID caller) {
+      String trimmed = owner.trim();
+
+      if(!trimmed.contains(IdentityID.KEY_DELIMITER)) {
+         return new IdentityID(trimmed, caller.orgID);
+      }
+
+      IdentityID id = IdentityID.getIdentityIDFromKey(trimmed);
+
+      // the Schedule page lists the caller's organization only; a key must not reach past it
+      if(id == null || !Objects.equals(id.orgID, caller.orgID)) {
+         throw new IllegalArgumentException(
+            "'owner' \"" + trimmed + "\" belongs to another organization; give the owner's user " +
+            "name, as the Owner column shows it.");
+      }
+
+      return id;
+   }
+
+   private static boolean ownedBy(ScheduleTask task, String owner) {
+      IdentityID id = task.getOwner();
+      String trimmed = owner.trim();
+
+      return id != null && (id.getName().equals(trimmed) || id.convertToKey().equals(trimmed));
+   }
+
+   /** Whether any action of the task exports the dashboard. */
+   private static boolean targets(ScheduleTask task, AssetEntry dashboard) {
+      for(int i = 0; i < task.getActionCount(); i++) {
+         if(task.getAction(i) instanceof ViewsheetAction action) {
+            AssetEntry entry = AssetEntry.createAssetEntry(action.getViewsheet());
+
+            if(entry != null && entry.getPath().equals(dashboard.getPath()) &&
+               scopeName(entry).equals(scopeName(dashboard)))
+            {
+               return true;
+            }
+         }
+      }
+
+      return false;
    }
 
    /** Creates a task for the caller; an existing task is never overwritten. */
    public TaskView create(TaskRequest request, Principal user, String linkUri) throws Exception {
       Prepared prepared = prepareCreate(request, user, linkUri);
       scheduleManager.setScheduleTask(prepared.task().getTaskId(), prepared.task(), null, user);
-      return toView(prepared.task(), prepared.action());
+      return views.view(prepared.task(), user, false);
    }
 
    /**
@@ -184,7 +353,7 @@ public class WizScheduleService {
       throws Exception
    {
       Prepared prepared = prepareCreate(request, user, linkUri);
-      return toView(prepared.task(), prepared.action());
+      return views.view(prepared.task(), user, false);
    }
 
    /** Every check of {@link #create} and the task it would store, up to the store itself. */
@@ -235,7 +404,7 @@ public class WizScheduleService {
       Prepared prepared = prepareUpdate(name, request, user, linkUri);
       scheduleManager.setScheduleTask(prepared.task().getTaskId(), prepared.task(),
                                       prepared.folder(), user);
-      return toView(prepared.task(), prepared.action());
+      return views.view(prepared.task(), user, false);
    }
 
    /**
@@ -247,7 +416,7 @@ public class WizScheduleService {
       throws Exception
    {
       Prepared prepared = prepareUpdate(name, request, user, linkUri);
-      return toView(prepared.task(), prepared.action());
+      return views.view(prepared.task(), user, false);
    }
 
    /** Every check of {@link #update} and the task it would store, up to the store itself. */
@@ -330,7 +499,7 @@ public class WizScheduleService {
     */
    public TaskView validateDelete(String name, Principal user) throws Exception {
       ScheduleTask task = requireDeletable(name, user);
-      return toView(task, requireDashboardAction(task, name));
+      return views.view(task, user, false);
    }
 
    /**
@@ -994,37 +1163,11 @@ public class WizScheduleService {
                             path, null);
    }
 
-   private static String scopeName(AssetEntry entry) {
+   static String scopeName(AssetEntry entry) {
       return entry.getScope() == AssetRepository.USER_SCOPE ? "user" : "global";
    }
 
-   private static TaskView toView(ScheduleTask task, ViewsheetAction action) {
-      AssetEntry entry = AssetEntry.createAssetEntry(action.getViewsheet());
-      List<String> schedule = new ArrayList<>();
-
-      for(int i = 0; i < task.getConditionCount(); i++) {
-         schedule.add(describe(task.getCondition(i)));
-      }
-
-      List<String> bookmarks = new ArrayList<>();
-
-      if(action.getBookmarks() != null) {
-         for(String bookmark : action.getBookmarks()) {
-            if(bookmark != null) {
-               bookmarks.add(bookmark);
-            }
-         }
-      }
-
-      return new TaskView(ScheduleManager.getTaskMetaData(task.getTaskId()).getTaskName(),
-                          entry.getPath(), scopeName(entry), task.isEnabled(),
-                          task.getDescription(), schedule, split(action.getEmails()),
-                          split(action.getCCAddresses()), split(action.getBCCAddresses()),
-                          action.getSubject(), action.getMessage(), action.getFileFormat(),
-                          bookmarks);
-   }
-
-   private static String describe(ScheduleCondition condition) {
+   static String describe(ScheduleCondition condition) {
       if(!(condition instanceof TimeCondition time)) {
          return condition == null ? "" : condition.getClass().getSimpleName();
       }
@@ -1050,7 +1193,7 @@ public class WizScheduleService {
       };
    }
 
-   private static List<String> split(String addresses) {
+   static List<String> split(String addresses) {
       List<String> list = new ArrayList<>();
 
       if(addresses != null) {
@@ -1068,7 +1211,16 @@ public class WizScheduleService {
    private record Prepared(ScheduleTask task, ViewsheetAction action, AssetEntry folder) {
    }
 
-   public record FormatOptions(List<String> formats, String defaultFormat) {
+   /**
+    * What this server can do for the schedule tools, as tokens a plugin checks before it sends a
+    * field an older server would silently ignore: {@code list-v2} (every visible task, folder,
+    * owner and status in the list and the single read).
+    */
+   static final List<String> FEATURES = List.of("list-v2");
+
+   public record FormatOptions(List<String> formats, String defaultFormat,
+                               List<String> features)
+   {
    }
 
    /**
@@ -1084,15 +1236,72 @@ public class WizScheduleService {
    {
    }
 
-   public record TaskView(String name, String path, String scope, boolean enabled,
-                          String description, List<String> schedule, List<String> to,
-                          List<String> cc, List<String> bcc, String subject, String message,
-                          String format, List<String> bookmarks)
+   /**
+    * A task as the Schedule page shows it. {@code path} through {@code bookmarks} are the first
+    * dashboard action's fields, as earlier plugin versions read them; they are absent for a task
+    * without a dashboard action. {@code options} is set for a single read only.
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record TaskView(String name, String owner, boolean ownerIsYou, String folder,
+                          boolean enabled, String description, boolean editable,
+                          List<ConditionView> conditions, List<ActionView> actions,
+                          StatusView status, OptionsView options, String path, String scope,
+                          List<String> schedule, List<String> to, List<String> cc,
+                          List<String> bcc, String subject, String message, String format,
+                          List<String> bookmarks)
    {
    }
 
+   /**
+    * One condition: its kind (once, daily, weekly, monthly, hourly, chained, other), the text the
+    * Schedule page shows, and for a chained one the task it waits on ({@code afterOwner} is absent
+    * for a system task, whose {@code afterSystem} is true).
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record ConditionView(String type, String summary, String after, String afterOwner,
+                               Boolean afterSystem)
+   {
+   }
+
+   /**
+    * One action: its kind ({@code dashboard} or the action's class name), the dashboard it
+    * exports, and what it delivers ({@code email}, {@code saveToDisk}, {@code notification}).
+    */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record ActionView(String type, String path, String scope, List<String> delivers,
+                            String summary)
+   {
+   }
+
+   /** The last run's outcome, with the text of the error dialog; times are ISO-8601. */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record RunView(String status, String start, String end, String error) {
+   }
+
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record NextRunView(String status, String start) {
+   }
+
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record StatusView(RunView lastRun, NextRunView nextRun) {
+   }
+
+   public record ExecuteAsView(String type, String name) {
+   }
+
+   /** The Options tab of a task; the dates are yyyy-MM-dd in the task's time zone. */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public record OptionsView(String startFrom, String stopOn, boolean deleteIfNotScheduled,
+                             String timeZone, ExecuteAsView executeAs, String locale)
+   {
+   }
+
+   private static final Logger LOG = LoggerFactory.getLogger(WizScheduleService.class);
    private final WizDashboardAccess access;
    private final ScheduleManager scheduleManager;
    private final ScheduleTaskService scheduleTaskService;
+   private final ScheduleService scheduleService;
+   private final ScheduleTaskFolderService scheduleTaskFolderService;
+   private final WizScheduleViews views;
    private final Environment environment;
 }

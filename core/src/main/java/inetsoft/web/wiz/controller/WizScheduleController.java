@@ -38,9 +38,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The caller's own dashboard schedule tasks for the composer-chat plugin, with only the login
- * authorization (Redmine #82413). Not the admin task scope: see {@link WizScheduleService} for
- * how the Schedule permissions and task ownership are enforced on the real user.
+ * The dashboard schedule tasks of the signed-in user for the composer-chat plugin, with only the
+ * login authorization (Redmine #82413, #82563). Not the admin task scope: see
+ * {@link WizScheduleService} for how the Schedule permissions and task visibility are enforced on
+ * the real user.
  */
 @RestController
 @RequestMapping("/api/wiz/v1/schedule")
@@ -57,14 +58,19 @@ public class WizScheduleController {
    @GetMapping(value = "/tasks", produces = MediaType.APPLICATION_JSON_VALUE)
    public List<TaskView> list(@RequestParam(value = "path", required = false) String path,
                               @RequestParam(value = "scope", required = false) String scope,
+                              @RequestParam(value = "folder", required = false) String folder,
+                              @RequestParam(value = "owner", required = false) String owner,
                               Principal principal) throws Exception
    {
-      return service.list(path, scope, principal);
+      return service.list(path, scope, folder, owner, principal);
    }
 
    @GetMapping(value = "/tasks/{name}", produces = MediaType.APPLICATION_JSON_VALUE)
-   public TaskView get(@PathVariable("name") String name, Principal principal) {
-      return service.get(name, principal);
+   public TaskView get(@PathVariable("name") String name,
+                       @RequestParam(value = "owner", required = false) String owner,
+                       Principal principal)
+   {
+      return service.get(name, owner, principal);
    }
 
    @PostMapping(value = "/tasks", produces = MediaType.APPLICATION_JSON_VALUE)
