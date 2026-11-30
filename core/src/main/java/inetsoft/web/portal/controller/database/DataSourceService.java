@@ -304,6 +304,13 @@ public class DataSourceService {
       throws Exception
    {
       AssetListBrowseModel model = getVpmBrowseModel(database, principal);
+
+      // Bug #82577, a caller without WRITE gets no VPM items, so there is nothing to search
+      if(model.getItems() == null) {
+         model.setItems(new AssetItem[0]);
+         return model;
+      }
+
       AssetItem[] items = Arrays.stream(model.getItems())
          .filter((item) -> item.getName().toLowerCase().indexOf(query.toLowerCase()) != -1)
          .sorted((a, b) -> new SearchComparator.StringComparator(query).compare(a.getName(), b.getName()))
