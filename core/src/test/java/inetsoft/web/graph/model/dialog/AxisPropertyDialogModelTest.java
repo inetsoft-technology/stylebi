@@ -219,6 +219,33 @@ class AxisPropertyDialogModelTest {
    }
 
    @Test
+   void anUnchangedSharedRangeDoesNotStampTheFlag() throws Exception {
+      AxisDescriptor shared = new AxisDescriptor();
+      applyShared(shared, true);
+
+      assertTrue(shared.isSharedRange());
+      assertFalse(shared.isUserSharedRange(), "a range shown shared");
+
+      // a modern candle's value axis the seed split
+      AxisDescriptor seededOff = new AxisDescriptor();
+      seededOff.setSharedRange(false);
+      applyShared(seededOff, false);
+
+      assertFalse(seededOff.isSharedRange());
+      assertFalse(seededOff.isUserSharedRange(), "a seeded range shown split");
+   }
+
+   @Test
+   void changingTheSharedRangeStampsTheFlag() throws Exception {
+      AxisDescriptor seededOff = new AxisDescriptor();
+      seededOff.setSharedRange(false);
+      applyShared(seededOff, true);
+
+      assertTrue(seededOff.isSharedRange());
+      assertTrue(seededOff.isUserSharedRange());
+   }
+
+   @Test
    void aModernMaxModeApplyThatChangesNothingWritesNothing() throws Exception {
       VizContext ctx = modernAt("compact");
       AxisDescriptor axis = seededOffValueAxis();
@@ -280,6 +307,12 @@ class AxisPropertyDialogModelTest {
    {
       axisPropertyDialogModel.getAxisLinePaneModel().setShowAxisLine(line);
       axisPropertyDialogModel.updateAxisPropertyDialogModel(axis, "", "", maxMode, ctx);
+   }
+
+   private void applyShared(AxisDescriptor axis, boolean shared) throws Exception {
+      axisPropertyDialogModel.getAxisLinePaneModel().setShared(shared);
+      axisPropertyDialogModel.getAxisLinePaneModel().setShowAxisLine(axis.isLineVisible());
+      axisPropertyDialogModel.updateAxisPropertyDialogModel(axis, "", "", false, VizContext.LEGACY);
    }
 
    /** A marked chart's context on a dashboard of the given density. */
