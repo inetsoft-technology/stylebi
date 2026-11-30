@@ -119,6 +119,27 @@ class ConditionFloatValueTest {
       assertFalse(condition(XCondition.LESS_THAN, false, 0.15f).evaluate(0.15f));
    }
 
+   // a String-typed script column holds "0.15", which is compared as the Double it parses to
+   @Test
+   void numericStringColumn() {
+      assertTrue(stringCondition(XCondition.EQUAL_TO, false, 0.15f).evaluate("0.15"));
+      assertTrue(stringCondition(XCondition.GREATER_THAN, true, 0.15f).evaluate("0.15"));
+      assertFalse(stringCondition(XCondition.GREATER_THAN, false, 0.15f).evaluate("0.15"));
+      assertTrue(stringCondition(XCondition.LESS_THAN, false, 0.2f).evaluate("0.15"));
+      assertTrue(stringCondition(XCondition.ONE_OF, false, 0.1f, 0.15f).evaluate("0.15"));
+      assertTrue(stringCondition(XCondition.ONE_OF, false, (Object) new Object[] { 0.1f, 0.15f })
+                    .evaluate("0.15"));
+      assertTrue(stringCondition(XCondition.BETWEEN, false, 0.15f, 0.2f).evaluate("0.15"));
+      assertFalse(stringCondition(XCondition.EQUAL_TO, false, 0.2f).evaluate("0.15"));
+   }
+
+   // a String that is not a number is compared as before
+   @Test
+   void nonNumericStringColumnIsUnchanged() {
+      assertFalse(stringCondition(XCondition.EQUAL_TO, false, 0.15f).evaluate("abc"));
+      assertTrue(stringCondition(XCondition.EQUAL_TO, false, "0.15").evaluate("0.15"));
+   }
+
    // widening is exact for an integral float; Float.toString() would round 1234567936f
    @Test
    void integralFloatAgainstIntegerColumnIsUnchanged() {
@@ -137,7 +158,15 @@ class ConditionFloatValueTest {
    }
 
    private static Condition condition(int op, boolean equal, Object... values) {
-      Condition cond = new Condition(XSchema.DOUBLE);
+      return condition(XSchema.DOUBLE, op, equal, values);
+   }
+
+   private static Condition stringCondition(int op, boolean equal, Object... values) {
+      return condition(XSchema.STRING, op, equal, values);
+   }
+
+   private static Condition condition(String type, int op, boolean equal, Object... values) {
+      Condition cond = new Condition(type);
       cond.setOperation(op);
       cond.setEqual(equal);
 

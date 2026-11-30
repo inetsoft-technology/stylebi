@@ -233,6 +233,24 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
       return sqlType != -1;
    }
 
+   /**
+    * Check if a Float condition value compared with this expression may be bound as the
+    * decimal it was typed as (0.15f -> 0.15). Read by ConditionListHandler only when the
+    * sql type is not set, e.g. for a worksheet expression column.
+    */
+   public boolean isFloatAsDecimal() {
+      return floatAsDecimal;
+   }
+
+   /**
+    * Set whether a Float condition value compared with this expression may be bound as a
+    * decimal. It is a hint for that conversion only and does not set the sql type, so the
+    * condition value is not otherwise converted (bug #82410).
+    */
+   public void setFloatAsDecimal(boolean floatAsDecimal) {
+      this.floatAsDecimal = floatAsDecimal;
+   }
+
    public String toString() {
       String str = "";
 
@@ -490,6 +508,7 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    private Object value = "";
    private String type = FIELD;
    private int sqlType = -1;
+   private boolean floatAsDecimal; // bind a Float value as a decimal, see isFloatAsDecimal()
 
    private static Vector opList = new Vector();
    private static Vector functionNameList = new Vector();

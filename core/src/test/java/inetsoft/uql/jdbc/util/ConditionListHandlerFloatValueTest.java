@@ -57,6 +57,28 @@ class ConditionListHandlerFloatValueTest {
       assertSame(value, ConditionListHandler.toDecimalValue(null, value));
    }
 
+   // an expression has no sql type; the hint alone lets a Float be bound as its decimal
+   @Test
+   void floatIsBoundAsItsDecimalForAnExpressionMarkedFloatAsDecimal() {
+      XExpression field = new XExpression("orders.discount * 1", XExpression.EXPRESSION);
+      field.setFloatAsDecimal(true);
+
+      assertFalse(field.isSqlTypeSet());
+      assertEquals(new BigDecimal("0.15"), ConditionListHandler.toDecimalValue(field, 0.15f));
+      assertArrayEquals(new Object[] { new BigDecimal("0.15"), new BigDecimal("0.2") },
+                        (Object[]) ConditionListHandler.toDecimalValue(
+                           field, new Float[] { 0.15f, 0.2f }));
+   }
+
+   // the hint does not override a known sql type
+   @Test
+   void floatAsDecimalIsIgnoredWithASqlType() {
+      XExpression field = field(Types.REAL);
+      field.setFloatAsDecimal(true);
+      Object value = 0.15f;
+      assertSame(value, ConditionListHandler.toDecimalValue(field, value));
+   }
+
    @Test
    void otherValuesAreUnchanged() {
       XExpression field = field(Types.DECIMAL);

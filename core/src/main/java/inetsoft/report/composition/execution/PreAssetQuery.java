@@ -1869,6 +1869,37 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Check if a Float condition value compared in the SQL with an expression on this
+    * column (an expression column or an aggregate) may be bound as the decimal it was
+    * typed as. The expression itself has no sql type (Bug #82379), so use the columns it
+    * is built on: true only when there is at least one and each has a known sql type that
+    * is not REAL. A REAL value only matches a Float bound as a REAL, and a column of an
+    * unknown type is left as before (bug #82410).
+    */
+   private boolean isFloatAsDecimal(DataRef column) {
+      DataRef base = column == null ? null : getBaseAttribute(column);
+
+      if(base == null || !base.isExpression() && !(base instanceof AttributeRef)) {
+         return false;
+      }
+
+      List<AttributeRef> attrs = base.isExpression() ?
+         getContainedAttributes(column) : List.of((AttributeRef) base);
+
+      if(attrs == null || attrs.isEmpty()) {
+         return false;
+      }
+
+      for(AttributeRef attr : attrs) {
+         if(attr == null || !attr.isSqlTypeSet() || attr.getSqlType() == java.sql.Types.REAL) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /**
     * Get the contained attributes from an attribute.
     * @param attr the specified attribute.
     * @return the contained attributes.
@@ -4732,7 +4763,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          // the old VARCHAR default on every ColumnRef, and fixConditionValue() would then
          // turn a numeric = / <> value into a String (Bug #82379).
          else if(base.isExpression()) {
-            // leave the sqlType unset, the condition value is already typed by dataType
+            // leave the sqlType unset, the condition value is already typed by dataType;
+            // only let a Float value be bound as a decimal per the columns it is built on
+            field.setFloatAsDecimal(isFloatAsDecimal(column));
          }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());
@@ -5058,6 +5091,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          cond.replaceVariable(vars);
 
          field = new XExpression(col, XExpression.EXPRESSION);
+         DataRef secondary = aggregate.getSecondaryColumn();
+         field.setFloatAsDecimal(isFloatAsDecimal(aggregate.getDataRef()) &&
+                                    (secondary == null || isFloatAsDecimal(secondary)));
          XFilterNode node = createCondNode(cond, field, vars);
 
          return new XFilterNodeItem(node, item.getLevel());
