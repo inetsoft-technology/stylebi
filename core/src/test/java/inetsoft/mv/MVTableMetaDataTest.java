@@ -22,6 +22,11 @@ import inetsoft.report.composition.execution.*;
 import inetsoft.test.*;
 import inetsoft.mv.trans.TableMetaDataTransformer;
 import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.Condition;
+import inetsoft.uql.ConditionItem;
+import inetsoft.uql.ConditionList;
+import inetsoft.uql.JunctionOperator;
+import inetsoft.uql.XCondition;
 import inetsoft.uql.XTable;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
@@ -32,6 +37,7 @@ import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.viewsheet.ColumnNotFoundException;
 import inetsoft.uql.viewsheet.SelectionVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.RangeCondition;
 import inetsoft.uql.viewsheet.internal.SelectionSet;
 import inetsoft.util.CoreTool;
 import org.junit.jupiter.api.*;
@@ -229,6 +235,51 @@ class MVTableMetaDataTest {
                                    refs("Product"), mirror);
       String text = String.valueOf(conds);
       assertTrue(text.contains("Region") && !text.contains("CUSTOMER_ID"), text);
+   }
+
+   // the range of a calendar or time slider (a RANGE key) on a column of the table narrows the
+   // other list: Amount 5..10 keeps Chair 10, Lamp 5 and Desk/Pro 7
+   @Test
+   void rangeSelectionNarrowsTheOtherList() throws Exception {
+      SelectionSet values = metaData().getAssociatedValues(
+         "List1", Map.of(SelectionVSAssembly.RANGE + "Amount", range("Amount", 5, 10)),
+         refs("Product"), null, aggregation());
+
+      assertEquals(Set.of("Chair", "Lamp", "Desk/Pro"), singles(values));
+   }
+
+   // Bug #82492: a calendar bound to a column the table doesn't have, with a saved date range,
+   // is ignored, as RealtimeTableMetaData does, so the other lists keep their association
+   @Test
+   void rangeSelectionOnAColumnMissingFromTheTableIsIgnored() throws Exception {
+      SelectionSet values = metaData().getAssociatedValues(
+         "List1", Map.of("Region", List.of("East"),
+                         SelectionVSAssembly.RANGE + "ORDER_DATE",
+                         range("ORDER_DATE", "2026-01-01", "2026-12-31")),
+         refs("Product"), null, aggregation());
+
+      assertEquals(Set.of("Chair", "Desk"), singles(values));
+   }
+
+   // Bug #82492: a range column that is in the table but not in the table the conditions are
+   // built for (a stale association MV) is not ignored, so the full MV is tried
+   @Test
+   void rangeSelectionOnAColumnMissingOnlyFromTheMVTableIsNotIgnored() throws Exception {
+      MVTableMetaData meta = metaData();
+      Worksheet ws = sandbox.getWorksheet();
+      TableAssembly mirror = (TableAssembly) ((TableAssembly) ws.getAssembly(
+         Assembly.SELECTION + "T")).copyAssembly("ASSOCIATION_MIRROR");
+      ColumnSelection columns = (ColumnSelection) mirror.getColumnSelection().clone();
+      columns.removeAttribute(columns.getAttribute("Amount"));
+      mirror.setColumnSelection(columns);
+      Method method = MVTableMetaData.class.getDeclaredMethod(
+         "getConditionList", Map.class, DataRef[].class, TableAssembly.class);
+      method.setAccessible(true);
+
+      InvocationTargetException ex = assertThrows(InvocationTargetException.class, () ->
+         method.invoke(meta, Map.of(SelectionVSAssembly.RANGE + "Amount",
+                                    range("Amount", 5, 10)), refs("Region"), mirror));
+      assertInstanceOf(ColumnNotFoundException.class, ex.getCause());
    }
 
    // the path key of a tree bound with the entity set resolves each level (Bug #82493)
@@ -499,6 +550,25 @@ class MVTableMetaDataTest {
       when(box.getBoundTable(any(), anyString(), anyBoolean()))
          .thenAnswer(inv -> ((TableAssembly) inv.getArgument(0)).copyAssembly(inv.getArgument(1)));
       return new MVTableMetaData("T", null, box);
+   }
+
+   // the range conditions of a calendar selection from min to max (both inclusive) on a column,
+   // as CalendarVSAssembly.getSelection gives them
+   private static List<Object> range(String column, Object min, Object max) {
+      DataRef ref = new ColumnRef(new AttributeRef(null, column));
+      ConditionList conds = new ConditionList();
+      conds.append(new ConditionItem(ref, rangeBound(XCondition.GREATER_THAN, min), 0));
+      conds.append(new JunctionOperator(JunctionOperator.AND, 0));
+      conds.append(new ConditionItem(ref, rangeBound(XCondition.LESS_THAN, max), 0));
+      return new ArrayList<>(RangeCondition.createRangeConditions(conds, "Calendar1"));
+   }
+
+   private static Condition rangeBound(int op, Object value) {
+      Condition cond = new Condition();
+      cond.setOperation(op);
+      cond.setEqual(true);
+      cond.addValue(value);
+      return cond;
    }
 
    private static SelectionMeasureAggregation aggregation() {
