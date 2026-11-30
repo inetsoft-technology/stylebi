@@ -5007,7 +5007,7 @@ public abstract class GraphGenerator {
 
             // darken color for line and points so they stand out more; direction colours draw as is
             if(!info.isColorChanged(elem.getVars()) && !GraphTypeUtil.isHeatMap(info) &&
-               dateComparison == null && !directionColors)
+               dateComparison == null && !directionColors && !keepsPaletteBrightness(elem))
             {
                // multi element should not share a darken color frame
                ColorFrame color0 = (ColorFrame) (all ? acolor : frame).clone();
@@ -5483,6 +5483,12 @@ public abstract class GraphGenerator {
       while(var != null && !var.equals(prev));
 
       return var;
+   }
+
+   // a modern dark chart and a modern Gantt milestone draw the palette colour as is
+   private boolean keepsPaletteBrightness(GraphElement elem) {
+      return vizContext.modern && (vizContext.dark ||
+         "true".equals(elem.getHint(PointElement.HINT_GANTT_MILESTONE)));
    }
 
    private void setColorFrameBrightness(GraphElement elem, ColorFrame frame, ColorFrame color0) {

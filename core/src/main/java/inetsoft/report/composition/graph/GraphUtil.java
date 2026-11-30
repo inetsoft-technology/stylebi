@@ -1171,6 +1171,49 @@ public class GraphUtil {
    }
 
    /**
+    * Give a modern Gantt milestone the second palette slot, or the next slot the bars' colour
+    * leaves free, so the diamonds stand apart from the bars. An author colour still wins.
+    *
+    * @param runtime true to read the runtime start and end fields.
+    */
+   public static void fixMilestoneColor(ChartAggregateRef milestone, GanttChartInfo info,
+                                        boolean runtime, VizContext ctx)
+   {
+      if(milestone == null || info == null || !ctx.modern ||
+         !(milestone.getColorFrameWrapper() instanceof StaticColorFrameWrapper))
+      {
+         return;
+      }
+
+      Set<Color> barColors = new HashSet<>();
+      ChartRef[] bars = runtime ? new ChartRef[] { info.getRTStartField(), info.getRTEndField() }
+         : new ChartRef[] { info.getStartField(), info.getEndField() };
+
+      for(ChartRef bar : bars) {
+         // a field moving from the bars to the milestone is no longer a bar
+         if(bar != milestone && bar instanceof ChartAggregateRef &&
+            ((ChartAggregateRef) bar).getColorFrameWrapper() instanceof StaticColorFrameWrapper)
+         {
+            barColors.add(((StaticColorFrameWrapper)
+               ((ChartAggregateRef) bar).getColorFrameWrapper()).getColor());
+         }
+      }
+
+      Color[] clrs = VSChartPaletteDefaults.staticPalette(ctx);
+      Color color = clrs[1 % clrs.length];
+
+      for(int i = 1; i < clrs.length; i++) {
+         if(!barColors.contains(clrs[i])) {
+            color = clrs[i];
+            break;
+         }
+      }
+
+      ((StaticColorFrameWrapper) milestone.getColorFrameWrapper())
+         .setDefaultColor(new Color(color.getRGB()));
+   }
+
+   /**
     * Get the new color which is not occupied.
     */
    private static int getColorIndex(Set<Color> usedColors, Color[] colors, int aggrIdx) {
