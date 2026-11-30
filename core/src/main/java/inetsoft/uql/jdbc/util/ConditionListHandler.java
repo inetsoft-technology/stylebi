@@ -355,6 +355,47 @@ public class ConditionListHandler {
    }
 
    /**
+    * Get the pattern operand of starting with, contains and like. The operand is spliced into
+    * a quoted literal, so a SQL Server Time value must stay the raw placeholder (a CAST would
+    * end up in the literal text) (bug #82568).
+    */
+   private XExpression getLikeExpression(Condition cond, VariableTable vars) {
+      Object val = cond.getValue(0);
+
+      if(isSqlServerTime(val)) {
+         String varname = prefix + (varcnt++);
+         vars.put(varname, val);
+         return new XExpression("$(" + varname + ")", XExpression.EXPRESSION);
+      }
+
+      return getExpression(cond, val, vars);
+   }
+
+   /**
+    * Check if the value is a Time (or an array holding one) on a SQL Server data source, which
+    * is the case that needs CAST(? AS TIME).
+    */
+   private boolean isSqlServerTime(Object val) {
+      if(sql == null || sql.getDataSource() == null ||
+         sql.getDataSource().getDatabaseType() != JDBCDataSource.JDBC_SQLSERVER)
+      {
+         return false;
+      }
+
+      if(val instanceof Object[]) {
+         for(Object item : (Object[]) val) {
+            if(item instanceof Time) {
+               return true;
+            }
+         }
+
+         return false;
+      }
+
+      return val instanceof Time;
+   }
+
+   /**
     * Get an strip quotes string. Strip the quotes of a string value.
     * @param sqlTypes use the sqlTypes to strip the quotes.
     * @param value the value to be striped.
@@ -455,7 +496,25 @@ public class ConditionListHandler {
                value.append(',');
             }
 
-            value.append(getExpression(cond, toDecimalValue(field, cond.getValue(j)), vars));
+            Object item = toDecimalValue(field, cond.getValue(j));
+
+            // a multi-value variable of Time values arrives as an array that VarSQL expands to
+            // "?, ?", which the SQL Server driver binds as datetimes. Cast every element (bug
+            // #82568)
+            if(item instanceof Object[] && isSqlServerTime((Object[]) item)) {
+               Object[] items = (Object[]) item;
+
+               for(int k = 0; k < items.length; k++) {
+                  if(k > 0) {
+                     value.append(',');
+                  }
+
+                  value.append(getExpression(cond, items[k], vars));
+               }
+            }
+            else {
+               value.append(getExpression(cond, item, vars));
+            }
          }
 
          value.append(')');
@@ -470,7 +529,7 @@ public class ConditionListHandler {
                                           "BETWEEN");
          break;
       case XCondition.STARTING_WITH:
-         XExpression xexpression = getExpression(cond, cond.getValue(0), vars);
+         XExpression xexpression = getLikeExpression(cond, vars);
          String startEscape = escapeLikeVariable(xexpression, vars, false);
          String startStr = getStripQuotesString(sqlTypes, xexpression.getValue());
          condnode = new XBinaryCondition(
@@ -479,7 +538,7 @@ public class ConditionListHandler {
             "LIKE");
          break;
       case XCondition.CONTAINS:
-         XExpression containsExpression = getExpression(cond, cond.getValue(0), vars);
+         XExpression containsExpression = getLikeExpression(cond, vars);
          String containsEscape = escapeLikeVariable(containsExpression, vars, false);
          String containsStr = getStripQuotesString(sqlTypes, containsExpression.getValue());
          condnode = new XBinaryCondition(
@@ -489,13 +548,14 @@ public class ConditionListHandler {
             "LIKE");
          break;
       case XCondition.LIKE:
-         XExpression likeExpression = getExpression(cond, cond.getValue(0), vars);
+         XExpression likeExpression = getLikeExpression(cond, vars);
          String likeEscape = escapeLikeVariable(likeExpression, vars, true);
          translateLikeWildcards(likeExpression, vars);
          String likeStr = getStripQuotesString(sqlTypes, likeExpression.getValue());
          condnode = new XBinaryCondition(
             field,
-            new XExpression("'" + likeStr + "'" + likeEscape, XExpression.EXPRESSION),
+            new XExpression("'" + likeStr + (isSqlServerTime(cond.getValue(0)) ? "%" : "") + "'" +
+                            likeEscape, XExpression.EXPRESSION),
             "LIKE");
          break;
       case XCondition.NULL:

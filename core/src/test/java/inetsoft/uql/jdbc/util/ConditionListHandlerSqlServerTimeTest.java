@@ -195,4 +195,85 @@ class ConditionListHandlerSqlServerTimeTest {
       String sql = generate(sqlServer(), XSchema.TIME, XCondition.EQUAL_TO, false, false, TIME);
       assertTrue(sql.matches(".*= CAST\\(\\$\\([^)]+\\) AS TIME\\)"), sql);
    }
+
+   private static final int[] LIKE_OPS = { XCondition.STARTING_WITH, XCondition.CONTAINS,
+                                           XCondition.LIKE };
+
+   // bug #82568: 'one of' with a multi-value variable (an array of Time) casts every element
+   @Test
+   void sqlServerOneOfTimeArrayCastsEveryElement() throws Exception {
+      for(boolean negated : new boolean[] { false, true }) {
+         String sql = generate(sqlServer(), XSchema.TIME, XCondition.ONE_OF, negated, false,
+                               (Object) new Object[] { TIME, TIME2 });
+         assertEquals(2, count(sql, "CAST($("), sql);
+         assertEquals(2, count(sql, " AS TIME)"), sql);
+         assertTrue(sql.matches(".*IN \\( ?CAST\\(\\$\\([^)]+\\) AS TIME\\) ?, ?CAST\\(\\$\\([^)]+\\) AS TIME\\) ?\\).*"),
+                    sql);
+         assertEquals(negated, sql.contains("not ("), sql);
+      }
+   }
+
+   @Test
+   void sqlServerOneOfSingleTimeArrayIsCast() throws Exception {
+      String sql = generate(sqlServer(), XSchema.TIME, XCondition.ONE_OF, false, false,
+                            (Object) new Object[] { TIME });
+      assertEquals(1, count(sql, "CAST($("), sql);
+      assertEquals(1, count(sql, "$("), sql);
+   }
+
+   @Test
+   void oneOfArrayIsUnchangedForOtherTypesAndDialects() throws Exception {
+      String str = generate(sqlServer(), XSchema.STRING, XCondition.ONE_OF, false, false,
+                            (Object) new Object[] { "a", "b" });
+      assertFalse(str.contains("CAST("), str);
+      assertEquals(1, count(str, "$("), str);
+
+      String ts = generate(sqlServer(), XSchema.TIME_INSTANT, XCondition.ONE_OF, false, false,
+                           (Object) new Object[] { new java.sql.Timestamp(1000L),
+                                                   new java.sql.Timestamp(2000L) });
+      assertFalse(ts.contains("CAST("), ts);
+      assertEquals(1, count(ts, "$("), ts);
+
+      String pg = generate(postgres(), XSchema.TIME, XCondition.ONE_OF, false, false,
+                           (Object) new Object[] { TIME, TIME2 });
+      assertFalse(pg.contains("CAST("), pg);
+      assertEquals(1, count(pg, "$("), pg);
+   }
+
+   // bug #82568: the pattern operand is a quoted literal, so no CAST may be put in it
+   @Test
+   void sqlServerTimeLikeOperatorsUseRawPlaceholder() throws Exception {
+      for(int op : LIKE_OPS) {
+         for(boolean negated : new boolean[] { false, true }) {
+            String sql = generate(sqlServer(), XSchema.TIME, op, negated, false, TIME);
+            assertFalse(sql.contains("CAST"), sql);
+            assertEquals(1, count(sql, "$("), sql);
+            String expected = op == XCondition.CONTAINS ? "LIKE '%$(" : "LIKE '$(";
+            assertTrue(sql.contains(expected), sql);
+            // like has no wildcard in a Time value, the pattern is a prefix like in memory
+            assertTrue(sql.contains(")%'"), sql);
+            assertEquals(negated, sql.contains("not ("), sql);
+         }
+      }
+   }
+
+   @Test
+   void likeOperatorsAreUnchangedForOtherTypesAndDialects() throws Exception {
+      for(int op : LIKE_OPS) {
+         String pg = generate(postgres(), XSchema.TIME, op, false, false, TIME);
+         assertFalse(pg.contains("CAST"), pg);
+
+         String ts = generate(sqlServer(), XSchema.TIME_INSTANT, op, false, false,
+                              new java.sql.Timestamp(1000L));
+         assertFalse(ts.contains("CAST"), ts);
+
+         String str = generate(sqlServer(), XSchema.STRING, op, false, false, "ab");
+         assertFalse(str.contains("CAST"), str);
+      }
+
+      // like on a string keeps its exact pattern (no trailing %)
+      String like = generate(sqlServer(), XSchema.STRING, XCondition.LIKE, false, false, "ab");
+      assertTrue(like.contains(")'") || like.contains("ab'"), like);
+      assertFalse(like.contains("%'"), like);
+   }
 }
