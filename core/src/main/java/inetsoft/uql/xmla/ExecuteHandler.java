@@ -29,7 +29,9 @@ import org.xml.sax.SAXException;
 
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * ExecuteHandler is responsible for XMLA execute method.
@@ -162,6 +164,7 @@ class ExecuteHandler extends SAXHandler {
             }
 
             fillLevelNumber(mobj);
+            boolean filled = false;
 
             for(int i = refs.length - 1; i >= 0; i--) {
                int lvl0 = query.getLevelNumber(refs[i]);
@@ -170,11 +173,20 @@ class ExecuteHandler extends SAXHandler {
                   // ignore lower level
                }
                else if(lvl0 == mobj.lNum) {
+                  filled = true;
                   fillMemberObj(refs[i], mobj);
                }
                else {
+                  filled = true;
                   fillAncestor(refs[i], mobj, mobj.lNum - lvl0, lvl0);
                }
+            }
+
+            if(refs.length > 0 && !filled && warnedHierarchies.add(mobj.hierarchy)) {
+               LOG.warn("XMLA member {} (level {}) of hierarchy {} fits none of the requested " +
+                        "levels; its row has no value in any requested column. This happens " +
+                        "with parent-child hierarchies, whose member level numbers do not " +
+                        "match the level metadata.", mobj.uName, mobj.lNum, mobj.hierarchy);
             }
 
             String uName = truncateUniqueName(mobj.uName);
@@ -558,6 +570,7 @@ class ExecuteHandler extends SAXHandler {
    private static final String SLICER_AXIS = "SLICER_AXIS";
    // flag indicates cell data
    private static final String CELL_DATA = "CELL_DATA";
+   private final Set<String> warnedHierarchies = new HashSet<>();
    private static final Logger LOG =
       LoggerFactory.getLogger(ExecuteHandler.class);
 

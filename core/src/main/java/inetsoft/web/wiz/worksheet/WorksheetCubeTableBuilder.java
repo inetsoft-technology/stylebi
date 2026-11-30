@@ -243,6 +243,13 @@ final class WorksheetCubeTableBuilder {
             "\"; name one of: " + names);
       }
 
+      if(owners.get(0).parentChild()) {
+         throw new PairingException(field + ".dimension: hierarchy \"" + owners.get(0).entity() +
+            "\" of dimension \"" + dimension.name() + "\" is a parent-child hierarchy; " +
+            "parent-child hierarchies cannot be represented as fixed level columns. Use another " +
+            "hierarchy of the cube, or query it with MDX.");
+      }
+
       String entity = owners.get(0).entity();
       String attribute = found.get(0).name();
 
