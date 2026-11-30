@@ -645,6 +645,24 @@ describe("VSSelectionContainerChildren - layout helpers", () => {
    });
 });
 
+// Bug #82561: a hidden title still takes its row in the composer, so the body must end at the
+// container's bottom there; in the viewer the body fills the whole container.
+describe("VSSelectionContainerChildren - hidden title body extent", () => {
+   it("should subtract the title row from the body height in the composer", async () => {
+      const { comp } = await renderComponent({ model: makeVsObject({ titleVisible: false }), viewer: false });
+
+      expect(comp.getBodyTop()).toBe(40);
+      expect(comp.getBodyTop() + comp.getBodyHeight()).toBe(10 + 180);
+   });
+
+   it("should use the whole container as the body in the viewer", async () => {
+      const { comp } = await renderComponent({ model: makeVsObject({ titleVisible: false }), viewer: true });
+
+      expect(comp.getBodyTop()).toBe(10);
+      expect(comp.getBodyHeight()).toBe(180);
+   });
+});
+
 // Bug #82330: the children body is painted over the container's rounded box, so it must carry the
 // container's corners itself (and its top border line when it starts at the container top).
 describe("VSSelectionContainerChildren - rounded container corners", () => {
