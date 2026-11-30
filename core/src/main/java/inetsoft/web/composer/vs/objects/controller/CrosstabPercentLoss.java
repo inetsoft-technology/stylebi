@@ -20,6 +20,7 @@ package inetsoft.web.composer.vs.objects.controller;
 import inetsoft.report.composition.graph.calc.PercentCalc;
 import inetsoft.uql.XCondition;
 import inetsoft.uql.XConstants;
+import inetsoft.uql.asset.AggregateFormula;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.VSAggregateRef;
 import inetsoft.uql.viewsheet.VSCrosstabInfo;
@@ -37,7 +38,7 @@ import java.util.List;
  * direction over. That differs from the crosstab in these cases:
  * <ul>
  *    <li>The crosstab has a Top N / Bottom N ranking and does not show the total that the
- *    percentage is based on. The crosstab then divides by the total of all data
+ *    percentage is based on (the grand total of the axis the percentage is by). The crosstab then divides by the total of all data
  *    (<tt>CrossTabFilter.applyPercentage</tt> falls back to the unranked total map when the
  *    denominator pair is not displayed), while the Freehand percentage only divides by the
  *    groups that the ranking keeps (Bug #82408).</li>
@@ -83,7 +84,7 @@ final class CrosstabPercentLoss {
          VSAggregateRef aggr = (VSAggregateRef) ref;
 
          if(isLost(aggr, cinfo, rows, cols, ranking, perBy)) {
-            String name = aggr.getFullName();
+            String name = displayName(aggr);
 
             if(!names.contains(name)) {
                names.add(name);
@@ -92,6 +93,26 @@ final class CrosstabPercentLoss {
       }
 
       return names;
+   }
+
+   /**
+    * Get the name of the aggregate as the crosstab header shows it. The runtime column of an
+    * aggregate over a pre-aggregated column is already wrapped by the formula, e.g. "Sum(Total)"
+    * with formula Sum, and the full name would double the wrapper ("Sum(Sum(Total))") while the
+    * header shows it once.
+    */
+   private static String displayName(VSAggregateRef aggr) {
+      String name = aggr.getFullName();
+      String column = aggr.getVSName();
+      AggregateFormula formula = aggr.getFormula();
+      String fname = formula == null ? null : formula.getFormulaName();
+
+      if(fname != null && column.startsWith(fname + "(") && column.endsWith(")")) {
+         String prefix = aggr.getCalculator() == null ? "" : aggr.getCalculator().getPrefix();
+         name = prefix + column;
+      }
+
+      return name;
    }
 
    private static boolean isLost(VSAggregateRef aggr, VSCrosstabInfo cinfo, DataRef[] rows,
@@ -141,7 +162,7 @@ final class CrosstabPercentLoss {
          return false;
       }
 
-      return !denominatorShown(cinfo, byRow ? rows : cols, byRow ? cols : rows, byRow, group);
+      return !denominatorShown(cinfo, byRow ? rows : cols, byRow, group);
    }
 
    /**
@@ -150,30 +171,25 @@ final class CrosstabPercentLoss {
     * See <tt>CrossTabFilter.applyPercentage</tt> and the displayed-pair conditions in
     * <tt>CrossTabFilter.genTuples</tt>.
     * <p>
-    * By rows, the denominator pair replaces the row tuple by the grand total tuple (or by the
-    * parent tuple for percent of group) and keeps the column tuple:
-    * <ul>
-    *    <li>no column headers: the pair is the grand total pair, displayed only if both the
-    *    row and the column grand total are visible;</li>
-    *    <li>column headers: the pair is a row grand total pair, displayed if the row grand
-    *    total is visible (the column tuple is the cell's own, which is displayed);</li>
-    *    <li>percent of group additionally needs the subtotal of every outer row dimension,
-    *    because the parent tuple of a cell of an inner dimension is that subtotal.</li>
-    * </ul>
-    * By columns is the mirror image.
+    * A crosstab without headers on an axis gets one dummy header (<tt>colh = {-1}</tt>), so
+    * the pairs are built the same way with or without headers on the other axis. By rows, the
+    * denominator pair replaces the row tuple by the empty tuple (the parent tuple for percent
+    * of group) and keeps the cell's column tuple, i.e. it is the row grand total pair
+    * <tt>pctotal[ic]</tt>, displayed iff <tt>!supRowGrandTotal &amp;&amp;
+    * !supColGroupTotal(ic)</tt>; the column subtotal flag is false for every column that has a
+    * displayed cell. So only the row grand total matters, whether there are column headers or
+    * not, and the column grand total is irrelevant. Percent of group additionally needs the
+    * subtotal of every outer row dimension, because the parent tuple of a cell of an inner
+    * dimension is that subtotal (<tt>prc[ic][ir - 1]</tt>). By columns is the mirror image.
     *
     * @param axis  the headers of the axis the percentage is by.
-    * @param other the headers of the other axis.
     * @param byRow true if the axis is the row axis.
     * @param group true if the percentage is of group (parent total), false if of grand total.
     */
-   private static boolean denominatorShown(VSCrosstabInfo cinfo, DataRef[] axis, DataRef[] other,
-                                           boolean byRow, boolean group)
+   private static boolean denominatorShown(VSCrosstabInfo cinfo, DataRef[] axis, boolean byRow,
+                                           boolean group)
    {
-      boolean axisTotal = byRow ? cinfo.isRowTotalVisible() : cinfo.isColTotalVisible();
-      boolean otherTotal = byRow ? cinfo.isColTotalVisible() : cinfo.isRowTotalVisible();
-
-      if(!axisTotal || (other.length == 0 && !otherTotal)) {
+      if(!(byRow ? cinfo.isRowTotalVisible() : cinfo.isColTotalVisible())) {
          return false;
       }
 

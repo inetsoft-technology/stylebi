@@ -82,14 +82,43 @@ class CrosstabPercentLossTest {
    }
 
    @Test
-   void hidingOnlyTheColumnTotalIsReportedWithoutColumnHeaders() {
-      // no column headers: the denominator is the grand total pair, shown only if both
-      // totals are visible
+   void hidingOnlyTheColumnTotalIsNotReportedByRows() {
+      // by rows the denominator is the row grand total pair, also without column headers
+      // (the crosstab then has a dummy column header); the column total is irrelevant.
+      // Verified live: the crosstab already showed the grand-total based values.
       VSCrosstabInfo info = crosstab(new VSDimensionRef[] { dim("year") }, new VSDimensionRef[0],
                                      grandTotal(), true, false);
       ranking(info.getRuntimeRowHeaders()[0], XCondition.TOP_N, false);
 
+      assertTrue(CrosstabPercentLoss.findLostPercentColumns(info).isEmpty());
+   }
+
+   @Test
+   void byColumnsOnlyTheColumnTotalMatters() {
+      VSCrosstabInfo info = crosstab(new VSDimensionRef[0], new VSDimensionRef[] { dim("year") },
+                                     grandTotal(), true, false);
+      info.setPercentageByValue(XConstants.PERCENTAGE_BY_COL + "");
+      ranking(info.getRuntimeColHeaders()[0], XCondition.TOP_N, false);
+
       assertEquals(List.of(AGG), CrosstabPercentLoss.findLostPercentColumns(info));
+
+      info.setRowTotalVisibleValue("false");
+      info.setColTotalVisibleValue("true");
+      assertTrue(CrosstabPercentLoss.findLostPercentColumns(info).isEmpty());
+   }
+
+   @Test
+   void aggregateOverAPreAggregatedColumnIsNamedLikeTheHeader() {
+      PercentCalc calc = new PercentCalc();
+      calc.setPercentageByValue(XConstants.PERCENTAGE_BY_ROW + "");
+      VSAggregateRef agg = aggregate(XConstants.PERCENTAGE_OF_GRANDTOTAL, calc);
+      agg.setColumnValue("Sum(wind)");
+      VSCrosstabInfo info = crosstab(new VSDimensionRef[] { dim("year") }, new VSDimensionRef[0],
+                                     agg, false, false);
+      ranking(info.getRuntimeRowHeaders()[0], XCondition.TOP_N, false);
+
+      assertEquals(List.of(calc.getPrefix() + "Sum(wind)"),
+                   CrosstabPercentLoss.findLostPercentColumns(info));
    }
 
    @Test
