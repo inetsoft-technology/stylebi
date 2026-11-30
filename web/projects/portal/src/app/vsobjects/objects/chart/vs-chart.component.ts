@@ -303,6 +303,8 @@ export class VSChart extends AbstractVSObject<VSChartModel>
                break;
             case "chart resize-plot":
                this.model.showPlotResizers = true;
+               // OnPush: draw the sliders now, not at the next event inside the chart
+               this.detectChanges();
                break;
             case "chart show-data":
                this.showData();
