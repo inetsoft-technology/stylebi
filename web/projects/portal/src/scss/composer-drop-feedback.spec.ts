@@ -38,18 +38,6 @@ function scssFiles(dir: string): string[] {
    });
 }
 
-// WCAG 2.x relative luminance and contrast ratio
-function lum(hex: string): number {
-   const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
-      .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-}
-
-function contrast(a: string, b: string): number {
-   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-   return (hi + 0.05) / (lo + 0.05);
-}
-
 // the block that starts at the first match of `start` and ends at its matching brace
 function block(text: string, start: RegExp): string {
    const i = text.search(start);
@@ -145,9 +133,11 @@ function rules(css: string): Rule[] {
 const declarationsOf = (css: string, selector: string): string =>
    rules(css).filter(r => r.selectors.includes(selector)).map(r => r.body).join(";");
 
-// the number of GATE selectors in the source, line comments left out
+// the number of GATE selectors in the source, line comments left out. The gate is counted by its opening
+// (up to the :where() close), so :host-context(GATE-selector <ancestor>) forms, which carry the same
+// gate plus a required ancestor (the first-child editor dot), count too
 const sourceGates = (file: string): number =>
-   (read(file).replace(/\/\/.*$/mg, "").match(new RegExp(escape(GATE), "g")) || []).length;
+   (read(file).replace(/\/\/.*$/mg, "").match(new RegExp(escape(GATE.slice(0, -1)), "g")) || []).length;
 
 const prefixes = (css: string): number => (css.match(new RegExp(escape(PREFIX), "g")) || []).length;
 
@@ -228,7 +218,7 @@ describe("composer drop feedback", () => {
 
    it("terminalDotIsGated", () => {
       const dots = (file: string) => rules(compile(file))
-         // the first title row's nudge sets only an offset; firstTitleRowDotMovesInsideTheScroller covers it
+         // the first row's nudge sets only an offset; firstRowDotMovesInsideTheScroller covers it
          .filter(r => r.selectors.some(s => s.includes("::before") && !s.includes(":first-child")));
       const expected: [string, string, string, string][] = [
          [EDITOR, `${GATE} .object-editor:has(> .object.bt-highlight-med)::before`, "top: -3px", "151"],
@@ -326,17 +316,33 @@ describe("composer drop feedback", () => {
          /:root:where\(:not\(\.custom-theme\)\)[^{]*container-child[^{]*:has\(> \.object\.bd-highlight-med[^{]*::after\s*\{[^}]*inset 0 0 0 4px/);
    });
 
-   it("firstTitleRowDotMovesInsideTheScroller", () => {
+   it("firstRowDotMovesInsideTheScroller", () => {
       const css = compile(CHILDREN);
       const generic = `${GATE} current-selection.bt-highlight-med::before`;
-      const first = `${GATE} current-selection:first-child.bt-highlight-med::before`;
+      const first = `${GATE} :is(current-selection, editable-object-container, .scrollbar-vertical-padding):first-child.bt-highlight-med::before`;
       const all = rules(css);
       const g = all.find(r => r.selectors.includes(generic));
       const f = all.filter(r => r.selectors.includes(first));
       expect(g.body).toMatch(/top:\s*-5px/);
-      expect(f, "one gated first-child rule").toHaveLength(1);
+      expect(f, "one gated first-child rule naming all three row types").toHaveLength(1);
       expect(f[0].body).toMatch(/top:\s*-1px/);
       expect(f[0].index, "wins by coming later with higher specificity").toBeGreaterThan(g.index);
+      // the other dot rules are all before it, so none of them can override it
+      for(const r of all.filter(r => r.selectors.some(s => s.includes(".bt-highlight-med::before")))) {
+         expect(r.index).toBeLessThanOrEqual(f[0].index);
+      }
+   });
+
+   it("firstChildEditorDotMovesInsideTheScroller", () => {
+      const sel = `${GATE.slice(0, -1)} .scrollbar-container-inner > editable-object-container:first-child) .object-editor:has(> .object.bt-highlight-med)::before`;
+      const f = rules(compile(EDITOR)).filter(r => r.selectors.includes(sel));
+      expect(f, "one gated first-child editor dot rule").toHaveLength(1);
+      expect(f[0].body).toMatch(/top:\s*1px/);
+      const generic = rules(compile(EDITOR)).find(r => r.selectors.includes(`${GATE} .object-editor:has(> .object.bt-highlight-med)::before`));
+      expect(f[0].index).toBeGreaterThan(generic.index);
+      const out = encapsulated(EDITOR);
+      expect(out, "survives encapsulation as a first-child host under the scroller").toMatch(
+         /:root:where\(:not\(\.custom-theme\)\)\s+\.scrollbar-container-inner\s+>\s+editable-object-container:first-child\[_nghost-c1\]\s+[^{]*\.object-editor[^{]*::before\s*\{[^}]*top:\s*1px/);
    });
 
    it("dropTargetHidesHandles", () => {
@@ -414,10 +420,10 @@ describe("composer drop feedback", () => {
 
    it("composerGatesSurviveEncapsulation", () => {
       const sheets: [string, string, number][] = [
-         // the row raise rule, the padding dot, the child-host dot pair, the title-row dot pair and the first title row's dot
+         // the row raise rule, the padding dot, the child-host dot pair, the title-row dot pair and the first row's dot
          ["children", CHILDREN, 7],
-         // the drop-target outline, the wash pair, the editor dot pair, Task 3's hidden handles and the child zone frame
-         ["editor", EDITOR, 7],
+         // the drop-target outline, the wash pair, the editor dot pair, Task 3's hidden handles and the child zone frame and the first child's dot
+         ["editor", EDITOR, 8],
       ];
 
       for(const [, file] of sheets) {

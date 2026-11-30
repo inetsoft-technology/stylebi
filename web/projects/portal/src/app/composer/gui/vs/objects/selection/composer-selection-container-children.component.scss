@@ -93,11 +93,12 @@ current-selection.bb-highlight-med {
   top: -5px;
 }
 
-// The first title row is flush with the top of the clipping scroller, so a dot at -5px would lose its
+// Whichever row is first in the clipping scroller (a title row, a child host when there are no title
+// rows, or the padding row of an empty container) is flush with its top, so a dot at -5px would lose its
 // top half and ring. It moves inward by 4px here (y 1..9, ring 0..10) and is no longer centred on the
-// bar: the one exception to "dot centred on the bar", like the first-child and last-child bars. Gated.
-// After the generic rule above and more specific, so it wins.
-:host-context(:root:where(:not(.custom-theme))) current-selection:first-child.bt-highlight-med::before {
+// bar: the one exception to "dot centred on the bar". The bar's own outer 1px halo edge stays clipped
+// there, which is accepted. Gated. After the generic rules above and more specific, so it wins.
+:host-context(:root:where(:not(.custom-theme))) :is(current-selection, editable-object-container, .scrollbar-vertical-padding):first-child.bt-highlight-med::before {
   top: -1px;
 }
 

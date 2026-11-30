@@ -278,6 +278,13 @@
   top: -3px;
 }
 
+// A field insert above the first child of a container with no title rows: the child host is flush with
+// the top of the clipping scroller, so the dot moves inward by 4px (y 1..9, ring 0..10 on the bar's y 0).
+// Gated; after the generic rule above and more specific, so it wins.
+:host-context(:root:where(:not(.custom-theme)) .scrollbar-container-inner > editable-object-container:first-child) .object-editor:has(> .object.bt-highlight-med)::before {
+  top: 1px;
+}
+
 :host-context(:root:where(:not(.custom-theme))) .object-editor:has(> .object.bb-highlight-med)::before {
   @include terminal-dot(151);
   bottom: -3px;
