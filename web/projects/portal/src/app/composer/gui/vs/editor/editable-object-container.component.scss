@@ -184,6 +184,87 @@
   }
 }
 
+// Drop feedback takes the same two-tone pair as the selection (_composer-overlay.scss).
+// Drop zone: a solid stroke outline over a 4px halo ring. The global .bd-highlight-med outline is
+// !important, so this one must be too; it falls back to today's colour. The halo has no fallback, so
+// a themed page computes none; !important beats the selection's 2px halo (.active .object).
+.object.bd-highlight-med {
+  outline: 2px solid var(--inet-composer-overlay-stroke, var(--inet-drag-drop-highlight-color)) !important;
+  box-shadow: 0 0 0 4px var(--inet-composer-overlay-halo) !important;
+}
+
+// A selection-container child sits in a scroller that clips to it: an outward halo would paint over
+// the neighbouring row. !important beats the drop-zone halo above (also more specific, and after it);
+// PR8's .active.container-child > .object rule is not !important and would lose to it.
+.container-child > .object.bd-highlight-med {
+  box-shadow: none !important;
+}
+
+// Drop target: the solid stroke outline over a 4px halo, behind the theme gate (a themed page keeps
+// the dotted rule above). !important beats .active .object and .active.viz-modern/.viz-dark .object,
+// so a selected object shows the drop outline while it is a drop target; ungated it would change
+// themed pages.
+:host-context(:root:where(:not(.custom-theme))) .object.drop-target {
+  outline: 2px solid var(--inet-composer-overlay-stroke) !important;
+  box-shadow: 0 0 0 4px var(--inet-composer-overlay-halo) !important;
+}
+
+// Wash: a faint halo tint over a drop target or drop zone, as an overlay on the editor (already
+// positioned). 150 is above the object's own content and below the handles (200); it never takes
+// the drop. Gated: a themed page has no wash.
+:host-context(:root:where(:not(.custom-theme))) .object-editor:has(> .object.drop-target)::after,
+:host-context(:root:where(:not(.custom-theme))) .object-editor:has(> .object.bd-highlight-med)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 150;
+  background: color-mix(in srgb, var(--inet-composer-overlay-halo) 13%, transparent);
+}
+
+// Selection-container insertion bar for a field insert, on the child's .object: a 2px stroke bar
+// with a 1px halo edge outside it and one inside it. !important on the border beats the global
+// .bt/.bb-highlight-med (!important, _themeable.scss), which it falls back to. !important on the
+// halo beats .active.container-child > .object { box-shadow: none } on a selected child; no
+// fallback, so a themed page computes none.
+.object.bt-highlight-med {
+  border-top: 2px solid var(--inet-composer-overlay-stroke, var(--inet-drag-drop-highlight-color)) !important;
+  box-shadow: 0 -1px 0 var(--inet-composer-overlay-halo), inset 0 1px 0 var(--inet-composer-overlay-halo) !important;
+}
+
+.object.bb-highlight-med {
+  border-bottom: 2px solid var(--inet-composer-overlay-stroke, var(--inet-drag-drop-highlight-color)) !important;
+  box-shadow: 0 1px 0 var(--inet-composer-overlay-halo), inset 0 -1px 0 var(--inet-composer-overlay-halo) !important;
+}
+
+// the terminal dot at the leading end of an insertion bar: a stroke disc with a 1px halo ring, at
+// left: 1px so the whole dot stays inside the selection container's clipping scroller
+@mixin terminal-dot($z) {
+  content: "";
+  position: absolute;
+  left: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--inet-composer-overlay-stroke);
+  box-shadow: 0 0 0 1px var(--inet-composer-overlay-halo);
+  pointer-events: none;
+  z-index: $z;
+}
+
+// The field-insert bar's dot, on the child's editor (the editor's box is the .object's, and the bar is
+// the .object's own border, y 0..2): -3px centres the 8px dot on it. 151 is above the child's own
+// positioned content (the selection list body is 99) and the wash, below the handles (200). Gated.
+:host-context(:root:where(:not(.custom-theme))) .object-editor:has(> .object.bt-highlight-med)::before {
+  @include terminal-dot(151);
+  top: -3px;
+}
+
+:host-context(:root:where(:not(.custom-theme))) .object-editor:has(> .object.bb-highlight-med)::before {
+  @include terminal-dot(151);
+  bottom: -3px;
+}
+
 .dragover-handle-border {
    outline: #00FF00 solid thick;
 }

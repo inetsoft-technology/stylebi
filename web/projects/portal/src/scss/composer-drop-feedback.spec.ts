@@ -1,0 +1,328 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { encapsulateStyle } from "@angular/compiler";
+import { execFileSync } from "node:child_process";
+import { execPath } from "node:process";
+import { readdirSync, readFileSync, statSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
+
+// Drop feedback on the composer canvas takes the two-tone overlay pair from PR8
+// (_composer-overlay.scss): the drop zone and drop target outlines, the wash over a drop target,
+// and the selection-container insertion bars with their terminal dot.
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const src = join(__dirname, "..");
+const read = (...p: string[]) => readFileSync(join(...p), "utf-8");
+
+function scssFiles(dir: string): string[] {
+   return readdirSync(dir).flatMap(name => {
+      const p = join(dir, name);
+      return statSync(p).isDirectory() ? scssFiles(p) : p.endsWith(".scss") ? [p] : [];
+   });
+}
+
+// WCAG 2.x relative luminance and contrast ratio
+function lum(hex: string): number {
+   const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+function contrast(a: string, b: string): number {
+   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+   return (hi + 0.05) / (lo + 0.05);
+}
+
+// the block that starts at the first match of `start` and ends at its matching brace
+function block(text: string, start: RegExp): string {
+   const i = text.search(start);
+
+   // a missing anchor must fail the test, not hand an empty block to a not.toContain
+   if(i < 0) {
+      throw new Error(`anchor not found: ${start}`);
+   }
+
+   let depth = 0;
+
+   for(let j = text.indexOf("{", i); j < text.length; j++) {
+      if(text[j] === "{") {
+         depth++;
+      }
+      else if(text[j] === "}" && --depth === 0) {
+         return text.slice(i, j + 1);
+      }
+   }
+
+   return text.slice(i);
+}
+
+const app = join(src, "app");
+const EDITOR = join(app, "composer/gui/vs/editor/editable-object-container.component.scss");
+const CHILDREN = join(app, "composer/gui/vs/objects/selection/composer-selection-container-children.component.scss");
+const VIEWER_CHILDREN = join(app, "vsobjects/objects/selection/vs-selection-container-children.component.scss");
+
+const GATE = ":host-context(:root:where(:not(.custom-theme)))";
+const PREFIX = ":root:where(:not(.custom-theme))";
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const STROKE_BAR = /2px solid var\(--inet-composer-overlay-stroke,\s*var\(--inet-drag-drop-highlight-color\)\)\s*!important/;
+
+// a component stylesheet compiled by the sass command line in a node child process (as
+// shell-palette.spec.ts does: sass's JS API refuses to compile under jsdom), CSS comments stripped
+const compiled = new Map<string, string>();
+const compile = (file: string): string => {
+   if(!compiled.has(file)) {
+      const web = join(src, "..", "..", "..");
+      compiled.set(file, execFileSync(execPath, [
+         join(web, "node_modules", "sass", "sass.js"),
+         `--load-path=${web}`,
+         `--load-path=${join(web, "node_modules")}`,
+         "--no-source-map",
+         "--quiet",
+         file,
+      ], { encoding: "utf-8", maxBuffer: 16 * 1024 * 1024 }).replace(/\/\*[\s\S]*?\*\//g, ""));
+   }
+
+   return compiled.get(file);
+};
+
+// the stylesheet as Angular scopes it for the component (emulated encapsulation)
+const encapsulated = (file: string): string => encapsulateStyle(compile(file), "c1");
+
+// split a selector list at its top-level commas (:is() and :has() hold commas of their own)
+function selectorList(text: string): string[] {
+   const out: string[] = [];
+   let depth = 0;
+   let start = 0;
+
+   for(let i = 0; i < text.length; i++) {
+      if(text[i] === "(") {
+         depth++;
+      }
+      else if(text[i] === ")") {
+         depth--;
+      }
+      else if(text[i] === "," && depth === 0) {
+         out.push(text.slice(start, i));
+         start = i + 1;
+      }
+   }
+
+   out.push(text.slice(start));
+   return out.map(s => s.replace(/\s+/g, " ").trim()).filter(s => s.length > 0);
+}
+
+interface Rule {
+   selectors: string[];
+   body: string;
+   index: number;
+}
+
+// the innermost rules of flat CSS, in source order
+function rules(css: string): Rule[] {
+   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .map(m => ({ selectors: selectorList(m[1]), body: m[2], index: m.index }));
+}
+
+// the declarations every rule naming exactly `selector` applies to it, in source order
+const declarationsOf = (css: string, selector: string): string =>
+   rules(css).filter(r => r.selectors.includes(selector)).map(r => r.body).join(";");
+
+// the number of GATE selectors in the source, line comments left out
+const sourceGates = (file: string): number =>
+   (read(file).replace(/\/\/.*$/mg, "").match(new RegExp(escape(GATE), "g")) || []).length;
+
+const prefixes = (css: string): number => (css.match(new RegExp(escape(PREFIX), "g")) || []).length;
+
+describe("composer drop feedback", () => {
+   it("dropZoneIsTwoToneWithTodaysFallback", () => {
+      const zone = declarationsOf(compile(EDITOR), ".object.bd-highlight-med");
+      expect(zone, "the drop zone outline is the stroke, falling back to today's colour")
+         .toMatch(/outline:\s*2px solid var\(--inet-composer-overlay-stroke,\s*var\(--inet-drag-drop-highlight-color\)\) !important/);
+      expect(zone, "the drop zone halo has no fallback, so a themed page computes none")
+         .toMatch(/box-shadow:\s*0 0 0 4px var\(--inet-composer-overlay-halo\) !important/);
+   });
+
+   it("dropTargetKeepsDottedOnThemedPages", () => {
+      const css = compile(EDITOR);
+      expect(declarationsOf(css, ".drop-target:not(.object-editor)").trim(), "the ungated dotted drop target stays")
+         .toBe("outline: 2px dotted;");
+      const solid = rules(css).filter(r => r.selectors.some(s => s.includes("drop-target")) &&
+         /outline:\s*2px solid/.test(r.body));
+      expect(solid, "exactly one rule sets a solid drop-target outline").toHaveLength(1);
+      expect(solid[0].selectors.every(s => s.startsWith(GATE)), "the solid drop-target outline is gated").toBe(true);
+      expect(solid[0].body, "the solid drop-target outline carries the !important halo")
+         .toMatch(/box-shadow:\s*0 0 0 4px var\(--inet-composer-overlay-halo\) !important/);
+   });
+
+   it("washIsAGatedOverlay", () => {
+      const css = compile(EDITOR);
+      const washes = rules(css).filter(r => r.selectors.some(s => s.includes("::after")));
+      expect(washes.flatMap(r => r.selectors), "exactly the two gated wash selectors").toEqual([
+         `${GATE} .object-editor:has(> .object.drop-target)::after`,
+         `${GATE} .object-editor:has(> .object.bd-highlight-med)::after`,
+      ]);
+      const wash = washes[0].body;
+      expect(wash).toMatch(/content:\s*""/);
+      expect(wash).toMatch(/position:\s*absolute/);
+      expect(wash).toMatch(/inset:\s*0/);
+      expect(wash, "the wash never takes the drop").toMatch(/pointer-events:\s*none/);
+      expect(wash, "below the handles (200), above the object content").toMatch(/z-index:\s*150\b/);
+      const percent = Number(wash.match(
+         /background:\s*color-mix\(in srgb,\s*var\(--inet-composer-overlay-halo\)\s*([\d.]+)%,\s*transparent\)/)[1]);
+      expect(percent, "the owner's 12-15% wash").toBeGreaterThanOrEqual(12);
+      expect(percent, "the owner's 12-15% wash").toBeLessThanOrEqual(15);
+   });
+
+   it("insertionBarsAreTwoTone", () => {
+      const editor = encapsulated(EDITOR);
+      const children = encapsulated(CHILDREN);
+      const bars: [string, string, "top" | "bottom"][] = [
+         [editor, ".object.bt-highlight-med[_ngcontent-c1]", "top"],
+         [editor, ".object.bb-highlight-med[_ngcontent-c1]", "bottom"],
+         [children, "editable-object-container.bt-highlight-med[_ngcontent-c1]", "top"],
+         [children, "editable-object-container.bb-highlight-med[_ngcontent-c1]", "bottom"],
+         [children, "current-selection.bt-highlight-med[_ngcontent-c1]", "top"],
+         [children, "current-selection.bb-highlight-med[_ngcontent-c1]", "bottom"],
+         [children, ".scrollbar-vertical-padding.bt-highlight-med[_ngcontent-c1]", "top"],
+      ];
+
+      for(const [css, selector, side] of bars) {
+         const bar = declarationsOf(css, selector);
+         expect(bar, `${selector}: a 2px stroke bar over the global !important one`)
+            .toMatch(new RegExp(`border-${side}:\\s*${STROKE_BAR.source}`));
+         // the outer edge sits outside the bar, the inner edge inside it; no fallback, so a themed page
+         // computes none
+         const halo = side === "top"
+            ? /box-shadow:\s*0 -1px 0 var\(--inet-composer-overlay-halo\),\s*inset 0 1px 0 var\(--inet-composer-overlay-halo\)\s*!important/
+            : /box-shadow:\s*0 1px 0 var\(--inet-composer-overlay-halo\),\s*inset 0 -1px 0 var\(--inet-composer-overlay-halo\)\s*!important/;
+         expect(bar, `${selector}: a halo edge on each side of the bar`).toMatch(halo);
+      }
+
+      const raise = rules(compile(CHILDREN)).filter(r => r.selectors.includes(
+         `${GATE} :is(editable-object-container, current-selection, .scrollbar-vertical-padding):is(.bt-highlight-med, .bb-highlight-med)`));
+      expect(raise, "one gated rule raises a row that carries a bar").toHaveLength(1);
+      expect(raise[0].body).toMatch(/position:\s*relative/);
+      expect(raise[0].body, "above container-drop-target's 1000").toMatch(/z-index:\s*1001\b/);
+   });
+
+   it("terminalDotIsGated", () => {
+      const dots = (file: string) => rules(compile(file)).filter(r => r.selectors.some(s => s.includes("::before")));
+      const expected: [string, string, string, string][] = [
+         [EDITOR, `${GATE} .object-editor:has(> .object.bt-highlight-med)::before`, "top: -3px", "151"],
+         [EDITOR, `${GATE} .object-editor:has(> .object.bb-highlight-med)::before`, "bottom: -3px", "151"],
+         [CHILDREN, `${GATE} .scrollbar-vertical-padding.bt-highlight-med::before`, "top: -5px", "1001"],
+         [CHILDREN, `${GATE} editable-object-container.bt-highlight-med::before`, "top: -5px", "1001"],
+         [CHILDREN, `${GATE} editable-object-container.bb-highlight-med::before`, "bottom: -5px", "1001"],
+         [CHILDREN, `${GATE} current-selection.bt-highlight-med::before`, "top: -5px", "1001"],
+         [CHILDREN, `${GATE} current-selection.bb-highlight-med::before`, "bottom: -5px", "1001"],
+      ];
+
+      for(const file of [EDITOR, CHILDREN]) {
+         expect(dots(file).flatMap(r => r.selectors).sort(), "exactly these dot rules")
+            .toEqual(expected.filter(e => e[0] === file).map(e => e[1]).sort());
+      }
+
+      for(const [file, selector, offset, z] of expected) {
+         const dot = declarationsOf(compile(file), selector);
+         expect(dot).toMatch(/content:\s*""/);
+         expect(dot).toMatch(/position:\s*absolute/);
+         expect(dot, `${selector}: 8px`).toMatch(/width:\s*8px/);
+         expect(dot, `${selector}: 8px`).toMatch(/height:\s*8px/);
+         expect(dot).toMatch(/border-radius:\s*50%/);
+         expect(dot, `${selector}: the stroke fill`).toMatch(/background:\s*var\(--inet-composer-overlay-stroke\)/);
+         expect(dot, `${selector}: the 1px halo ring`).toMatch(/box-shadow:\s*0 0 0 1px var\(--inet-composer-overlay-halo\)/);
+         expect(dot).toMatch(/pointer-events:\s*none/);
+         expect(dot, `${selector}: inside the scroller's clip (R4-1)`).toMatch(/left:\s*1px/);
+         expect(dot, `${selector}: centred on the bar (R4-4)`).toMatch(new RegExp(`(^|[;\\s])${offset};`));
+         expect(dot, `${selector}: z-index ${z}`).toMatch(new RegExp(`z-index:\\s*${z};`));
+      }
+   });
+
+   // intentional pin: the viewer's selection container must stay pixel-identical, so PR9 changes
+   // neither its stylesheet nor the global bar and drop-zone rules; passes before and after
+   it("viewerSelectionContainerUntouched", () => {
+      expect(read(VIEWER_CHILDREN)).not.toContain("highlight-med");
+      const themeable = read(__dirname, "_themeable.scss").replace(/\r\n/g, "\n").split("\n");
+      expect(themeable.slice(75, 86).join("\n")).toBe(
+         ".bt-highlight-med {\n" +
+         "  border-top: 2px solid var(--inet-drag-drop-highlight-color) !important;\n" +
+         "}\n" +
+         "\n" +
+         ".bb-highlight-med {\n" +
+         "  border-bottom: 2px solid var(--inet-drag-drop-highlight-color) !important;\n" +
+         "}\n" +
+         "\n" +
+         ".bd-highlight-med {\n" +
+         "  outline: 2px solid var(--inet-drag-drop-highlight-color) !important;\n" +
+         "}");
+   });
+
+   it("dropOutlineBeatsSelectedOutline", () => {
+      const all = rules(encapsulated(EDITOR));
+      const drop = all.filter(r => r.selectors.some(s => s.includes(".object.drop-target")) && /outline:/.test(r.body));
+      expect(drop.length, "a drop-target outline rule on the .object").toBeGreaterThan(0);
+      drop.forEach(r => {
+         expect(r.body, "the drop-target outline is !important").toMatch(/outline:[^;]*!important/);
+         expect(r.body, "the drop-target halo is !important").toMatch(/box-shadow:[^;]*!important/);
+      });
+      // .active .object, .active.viz-modern .object and .active.viz-dark .object must not answer with
+      // an !important outline of their own
+      const selected = all.filter(r => r.selectors.some(s => /\.active\b.*\.object\b/.test(s)) &&
+         /outline[\w-]*:[^;]*!important/.test(r.body));
+      expect(selected).toEqual([]);
+   });
+
+   it("containerChildDropHasNoOutwardHalo", () => {
+      const all = rules(encapsulated(EDITOR));
+      const child = ".container-child[_ngcontent-c1] > .object.bd-highlight-med[_ngcontent-c1]";
+      const none = all.filter(r => r.selectors.includes(child));
+      expect(none, "one rule takes the outward halo off a container child's drop zone").toHaveLength(1);
+      expect(none[0].body).toMatch(/box-shadow:\s*none !important/);
+      expect(none[0].selectors.join(","), "it names neither the drop target nor a bar")
+         .not.toMatch(/drop-target|b[tb]-highlight-med/);
+      const zone = all.find(r => r.selectors.includes(".object.bd-highlight-med[_ngcontent-c1]"));
+      expect(zone, "the drop-zone rule").toBeDefined();
+      expect(none[0].index, "after the drop-zone rule").toBeGreaterThan(zone.index);
+   });
+
+   it("composerGatesSurviveEncapsulation", () => {
+      const sheets: [string, string, number][] = [
+         // the row raise rule, the padding dot, the child-host dot pair and the title-row dot pair
+         ["children", CHILDREN, 6],
+         // the drop-target outline, the wash pair, the editor dot pair and Task 3's hidden handles
+         ["editor", EDITOR, 6],
+      ];
+
+      for(const [, file] of sheets) {
+         const out = encapsulated(file);
+         expect(out, "no gate scoped onto the content attribute").not.toMatch(/\[_ngcontent-[^\]]*\]:root/);
+
+         for(const s of rules(out).flatMap(r => r.selectors).filter(sel => sel.includes(PREFIX))) {
+            expect(s.startsWith(PREFIX) && s.includes("[_nghost-c1]"), `${s}: a bare ancestor gate`).toBe(true);
+         }
+      }
+
+      for(const [name, file, count] of sheets) {
+         // soft, so a failing count still reports the other one
+         expect.soft(sourceGates(file), `${name}: GATE selectors in the source`).toBe(count);
+         expect.soft(prefixes(encapsulated(file)), `${name}: gate prefixes after encapsulation`).toBe(2 * count);
+      }
+   });
+});

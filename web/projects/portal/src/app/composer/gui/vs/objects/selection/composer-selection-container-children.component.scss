@@ -39,3 +39,62 @@
   left: 0;
   top: 0;
 }
+
+// Selection-container insertion bars on the rows: a child (reorder), a title row (reorder) and the
+// padding row (field insert, top bar only). The same two-tone bar as the child .object's in
+// editable-object-container.component.scss: a 2px stroke bar with a 1px halo edge outside and one
+// inside. !important on the border beats the global .bt/.bb-highlight-med (!important,
+// _themeable.scss), which it falls back to; the halo has no fallback, so a themed page computes none.
+editable-object-container.bt-highlight-med,
+current-selection.bt-highlight-med,
+.scrollbar-vertical-padding.bt-highlight-med {
+  border-top: 2px solid var(--inet-composer-overlay-stroke, var(--inet-drag-drop-highlight-color)) !important;
+  box-shadow: 0 -1px 0 var(--inet-composer-overlay-halo), inset 0 1px 0 var(--inet-composer-overlay-halo) !important;
+}
+
+editable-object-container.bb-highlight-med,
+current-selection.bb-highlight-med {
+  border-bottom: 2px solid var(--inet-composer-overlay-stroke, var(--inet-drag-drop-highlight-color)) !important;
+  box-shadow: 0 1px 0 var(--inet-composer-overlay-halo), inset 0 -1px 0 var(--inet-composer-overlay-halo) !important;
+}
+
+// Raise the row that carries a bar: its outer halo edge sits in the previous row's last pixel row,
+// under that row's positioned content (a child's editor is relative with a numeric z-index, a title
+// row's .current-selection is relative). 1001 is above a child's container-drop-target 1000. It also
+// anchors the row's dot. Gated: a themed page draws no halo edge or dot.
+:host-context(:root:where(:not(.custom-theme))) :is(editable-object-container, current-selection, .scrollbar-vertical-padding):is(.bt-highlight-med, .bb-highlight-med) {
+  position: relative;
+  z-index: 1001;
+}
+
+// the terminal dot at the leading end of an insertion bar: a stroke disc with a 1px halo ring, at
+// left: 1px so the whole dot stays inside the clipping scroller; 1001 is above a child editor's own
+// z-index inside the raised row
+@mixin terminal-dot {
+  content: "";
+  position: absolute;
+  left: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--inet-composer-overlay-stroke);
+  box-shadow: 0 0 0 1px var(--inet-composer-overlay-halo);
+  pointer-events: none;
+  z-index: 1001;
+}
+
+// The row's bar is its own border, outside the padding box the dot is placed against (y -2..0):
+// -5px centres the 8px dot on it. One dot per state: the field insert's padding row, or the reorder's
+// child or title row (in a reorder the child's .object carries no bar). Gated.
+:host-context(:root:where(:not(.custom-theme))) .scrollbar-vertical-padding.bt-highlight-med::before,
+:host-context(:root:where(:not(.custom-theme))) editable-object-container.bt-highlight-med::before,
+:host-context(:root:where(:not(.custom-theme))) current-selection.bt-highlight-med::before {
+  @include terminal-dot;
+  top: -5px;
+}
+
+:host-context(:root:where(:not(.custom-theme))) editable-object-container.bb-highlight-med::before,
+:host-context(:root:where(:not(.custom-theme))) current-selection.bb-highlight-med::before {
+  @include terminal-dot;
+  bottom: -5px;
+}
