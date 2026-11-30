@@ -972,6 +972,18 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       return ChartTool.getSelectedRegions(this.model.chartSelection, areaName);
    }
 
+   /**
+    * The two-tone drop region pair, declared only on authoring surfaces (the composer canvas and the
+    * binding editor); null when either is undeclared, so the viewer and themed pages keep the single
+    * green stroke.
+    */
+   getDropRegionColors(): { stroke: string; halo: string } | null {
+      const style = getComputedStyle(this.dropRegionCanvas.nativeElement);
+      const stroke = style.getPropertyValue("--inet-composer-drop-region-stroke").trim();
+      const halo = style.getPropertyValue("--inet-composer-drop-region-halo").trim();
+      return stroke && halo ? { stroke, halo } : null;
+   }
+
    private getDropRegionContext(): CanvasRenderingContext2D {
       return this.dropRegionCanvas.nativeElement.getContext("2d");
    }
@@ -1411,7 +1423,7 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
                              Math.max(box.height, edge - 2));
       }
 
-      this.chartService.drawRectangle(this.getDropRegionContext(), box);
+      this.chartService.drawRectangle(this.getDropRegionContext(), box, this.getDropRegionColors());
    }
 
    /**

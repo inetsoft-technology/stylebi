@@ -345,21 +345,41 @@ describe("composer drop feedback", () => {
    });
 
    it("dropTokensDeclaredOnceBehindTheGate", () => {
-      // Task 5 appends the drop-region pair
-      const tokens = ["--inet-composer-drop-snap"];
+      const tokens = ["--inet-composer-drop-snap", "--inet-composer-drop-region-stroke",
+                      "--inet-composer-drop-region-halo"];
       const overlay = join(__dirname, "_composer-overlay.scss");
       const overlayText = stripComments(read(overlay));
       const gated = block(overlayText, /^:root:where\(:not\(\.custom-theme\)\) \{/m);
+      const regionBlock = block(overlayText, new RegExp(String.raw`^${escape(
+         ":root:where(:not(.custom-theme)) :is(.vs-pane, .binding-editor .object-view)")}\s*\{`, "m"));
 
       for(const token of tokens) {
          const declaration = new RegExp(String.raw`${escape(token)}\s*:`, "g");
          const found = scssFiles(src).filter(f => stripComments(read(f)).search(declaration) >= 0);
          expect(found, `${token}: declared only in _composer-overlay.scss`).toEqual([overlay]);
          expect(overlayText.match(declaration), `${token}: declared once`).toHaveLength(1);
-         expect(gated.match(declaration), `${token}: inside the gated :root block`).toHaveLength(1);
+         const own = token.includes("drop-region") ? regionBlock : gated;
+         expect(own.match(declaration), `${token}: inside its own gated block`).toHaveLength(1);
          expect(overlayText, `${token}: not under .shell-dark or in a mixin`)
             .not.toMatch(new RegExp(String.raw`(\.shell-dark|@mixin)[^{]*\{[^}]*${escape(token)}\s*:`));
       }
+   });
+
+   it("dropRegionTokensOnlyOnAuthoringRoots", () => {
+      const text = stripComments(read(join(__dirname, "_composer-overlay.scss")));
+      const selector = ":root:where(:not(.custom-theme)) :is(.vs-pane, .binding-editor .object-view)";
+      const region = block(text, new RegExp(String.raw`^${escape(selector)}\s*\{`, "m"));
+
+      for(const [token, value] of [["stroke", "overlay-stroke"], ["halo", "overlay-halo"]]) {
+         const declaration = new RegExp(
+            String.raw`--inet-composer-drop-region-${token}\s*:\s*var\(--inet-composer-${value}\)\s*;`, "g");
+         expect(region.match(declaration), `${token}: declared once in the authoring-roots block`).toHaveLength(1);
+         expect(text.match(new RegExp(String.raw`--inet-composer-drop-region-${token}\s*:`, "g")),
+            `${token}: declared once`).toHaveLength(1);
+      }
+
+      expect(text, "never under .shell-dark or in a mixin")
+         .not.toMatch(/(\.shell-dark|@mixin)[^{]*\{[^}]*--inet-composer-drop-region/);
    });
 
    it("composerGatesSurviveEncapsulation", () => {

@@ -21,6 +21,7 @@ import { Axis } from "../model/axis";
 import { ChartModel } from "../model/chart-model";
 import { ChartTool } from "../model/chart-tool";
 import { LegendOption } from "../model/legend-option";
+import { Rectangle } from "../../common/data/rectangle";
 import { ChartService } from "./chart.service";
 
 export class TestChartService extends ChartService {
@@ -130,5 +131,46 @@ describe("Chart service test", () => {
 
       expect(calls).toEqual(["save", "setTransform", "clearRect", "restore"]);
       expect(setTransformArgs[0]).toEqual([1, 0, 0, 1, 0, 0]);
+   });
+});
+
+describe("Chart service drop region", () => {
+   const box = new Rectangle(10, 20, 100, 50);
+
+   function recorder(): { context: CanvasRenderingContext2D, calls: any[] } {
+      const calls: any[] = [];
+      const state: any = { lineWidth: 0, strokeStyle: "" };
+      const context: any = {
+         canvas: { width: 300, height: 200 },
+         save: () => calls.push(["save"]),
+         restore: () => calls.push(["restore"]),
+         setTransform: () => calls.push(["setTransform"]),
+         clearRect: () => calls.push(["clearRect"]),
+         beginPath: () => calls.push(["beginPath"]),
+         closePath: () => calls.push(["closePath"]),
+         strokeRect: (...a: number[]) =>
+            calls.push(["strokeRect", state.lineWidth, state.strokeStyle, ...a]),
+         stroke: () => calls.push(["stroke", state.lineWidth, state.strokeStyle]),
+      };
+      Object.defineProperty(context, "lineWidth", { get: () => state.lineWidth, set: (v) => state.lineWidth = v });
+      Object.defineProperty(context, "strokeStyle", { get: () => state.strokeStyle, set: (v) => state.strokeStyle = v });
+      return { context, calls };
+   }
+
+   it("colorsDrawHaloThenStroke", () => {
+      const { context, calls } = recorder();
+      new ChartService().drawRectangle(context, box, { stroke: "#123C44", halo: "#FFFFFF" });
+      expect(calls.filter(c => c[0] === "strokeRect"), "halo then stroke on the same rectangle").toEqual([
+         ["strokeRect", 4, "#FFFFFF", 11, 21, 100, 50],
+         ["strokeRect", 2, "#123C44", 11, 21, 100, 50],
+      ]);
+   });
+
+   it("noColorsDrawsTodaysStroke", () => {
+      const { context, calls } = recorder();
+      new ChartService().drawRectangle(context, box);
+      expect(calls.filter(c => c[0] === "strokeRect"), "no colours: today's single 2px #66DD66 stroke")
+         .toEqual([["strokeRect", 2, "#66DD66", 11, 21, 100, 50]]);
+      expect(calls.map(c => c[0]).slice(-3)).toEqual(["strokeRect", "closePath", "stroke"]);
    });
 });
