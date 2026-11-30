@@ -1,0 +1,66 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql;
+
+import inetsoft.test.*;
+import inetsoft.uql.schema.XSchema;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.math.BigDecimal;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Bug #82378: a double typed condition parsed "9007199254740995" to the double ...996 before the
+ * compare, so an equality returned the neighbouring rows too.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = BaseTestConfiguration.class,
+                      initializers = ConfigurationContextInitializer.class)
+@SreeHome
+@Tag("core")
+class ConditionBigNumberTest {
+   @Test
+   void doubleTypedEqualityIsExactAbove2Pow53() {
+      Condition cond = equalTo("9007199254740995");
+
+      assertTrue(cond.evaluate(new BigDecimal("9007199254740995")));
+      assertFalse(cond.evaluate(new BigDecimal("9007199254740996")));
+      assertFalse(cond.evaluate(new BigDecimal("9007199254740994")));
+      assertTrue(cond.evaluate(9007199254740995L));
+      assertFalse(cond.evaluate(9007199254740996L));
+   }
+
+   @Test
+   void valueExactInDoubleStaysDouble() {
+      assertEquals(9007199254740996.0, Condition.parseDoubleValue("9007199254740996"));
+      assertEquals(1.5, Condition.parseDoubleValue("1.5"));
+      assertTrue(equalTo("9007199254740996").evaluate(new BigDecimal("9007199254740996")));
+   }
+
+   private static Condition equalTo(String value) {
+      Condition cond = new Condition(XSchema.DOUBLE);
+      cond.setOperation(XCondition.EQUAL_TO);
+      cond.addValue(value);
+      return cond;
+   }
+}

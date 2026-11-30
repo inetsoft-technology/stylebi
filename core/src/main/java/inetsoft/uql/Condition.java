@@ -2281,6 +2281,29 @@ public class Condition extends AbstractCondition {
    }
 
    /**
+    * Parse a numeric condition value. A whole number above 2^53 that a double can not hold
+    * is kept as an exact BigDecimal so it does not equal its neighbours (bug #82378).
+    */
+   static Object parseDoubleValue(String str) {
+      Double dval = Double.valueOf(str);
+
+      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) > 9007199254740992.0) {
+         try {
+            BigDecimal bd = new BigDecimal(str.trim());
+
+            if(bd.stripTrailingZeros().scale() <= 0 && bd.compareTo(new BigDecimal(dval)) != 0) {
+               return bd;
+            }
+         }
+         catch(NumberFormatException ignore) {
+            // not a plain decimal literal (e.g. hex or suffix), keep the double
+         }
+      }
+
+      return dval;
+   }
+
+   /**
     * Convert to Date if date is stored as string.
     */
    private Object convertType(Object val) {
@@ -2404,7 +2427,7 @@ public class Condition extends AbstractCondition {
          }
          else if(type.equals(XSchema.DOUBLE)) {
             try {
-               val = Double.valueOf((String) val);
+               val = parseDoubleValue((String) val);
             }
             catch(Exception ex) {
                LOG.warn("Failed to parse double", ex);

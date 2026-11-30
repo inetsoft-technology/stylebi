@@ -178,6 +178,7 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
             lflag = bd.scale() == 0;
          }
 
+         scale = Math.max(scale, bd.scale());
          arr[pos++] = toDouble(bd);
       }
 
@@ -212,16 +213,42 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
          if(isNull(i)) {
             column.addObject(null);
          }
-         else if(lflag) {
-            column.addObject(BigDecimal.valueOf(getLong(i)));
-         }
          else {
-            column.addObject(BigDecimal.valueOf(getDouble(i)));
+            column.addObject(toExactDecimal(i));
          }
       }
 
       column.addObject(bd);
       return column;
+   }
+
+   /**
+    * Rebuild the value stored in a row as the BigDecimal that was added. Values were verified
+    * exact when added, so the exact value of the double is used (not its shortest text form),
+    * and the scale of the column is applied so equal values stay equal to later rows.
+    */
+   private BigDecimal toExactDecimal(int i) {
+      BigDecimal val;
+      double d = getDouble(i);
+
+      if(lflag) {
+         val = BigDecimal.valueOf(getLong(i));
+      }
+      else if(d == Math.rint(d) && !Double.isInfinite(d)) {
+         val = new BigDecimal(d);
+      }
+      else {
+         val = BigDecimal.valueOf(d);
+      }
+
+      if(val.scale() < scale) {
+         val = val.setScale(scale);
+      }
+      else if(val.scale() > scale) {
+         val = val.setScale(scale, java.math.RoundingMode.HALF_UP);
+      }
+
+      return val;
    }
 
    /**
@@ -440,4 +467,5 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
    private double[] arr;
    private char size;
    private boolean lflag = false;
+   private int scale = 0;
 }

@@ -2934,6 +2934,13 @@ public class CoreTool {
             return Long.compare(((Number) v1).longValue(), ((Number) v2).longValue());
          }
 
+         // a whole double (e.g. a hash join key normalized to double) against an arbitrary
+         // precision value: the double's exact value is compared, not its rounded neighbours
+         if((isBig(v1) && isWholeDouble(v2)) || (isBig(v2) && isWholeDouble(v1))) {
+            return Integer.signum(
+               toExactBigDecimal((Number) v1).compareTo(toExactBigDecimal((Number) v2)));
+         }
+
          if(isExactBig((Number) v1, (Number) v2)) {
             return Integer.signum(
                toBigDecimal((Number) v1).compareTo(toBigDecimal((Number) v2)));
@@ -2988,6 +2995,20 @@ public class CoreTool {
    private static boolean isExactBig(Number n1, Number n2) {
       return (isBig(n1) || isBig(n2)) && (isBig(n1) || isIntegral(n1)) &&
          (isBig(n2) || isIntegral(n2));
+   }
+
+   private static boolean isWholeDouble(Object value) {
+      if(value instanceof Double || value instanceof Float) {
+         double d = ((Number) value).doubleValue();
+         return !Double.isNaN(d) && !Double.isInfinite(d) && d == Math.rint(d);
+      }
+
+      return false;
+   }
+
+   private static java.math.BigDecimal toExactBigDecimal(Number n) {
+      return n instanceof Double || n instanceof Float ?
+         new java.math.BigDecimal(n.doubleValue()) : toBigDecimal(n);
    }
 
    private static java.math.BigDecimal toBigDecimal(Number n) {
