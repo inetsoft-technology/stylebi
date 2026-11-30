@@ -33,6 +33,7 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * ListInputVSAssemblyInfo, the assembly info of a list input assembly.
@@ -932,6 +933,27 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
     * {@link #writeContents(PrintWriter)} omits the runtime values/labels/formats, which can hold
     * every distinct value of a bound column. Saving the asset never sets it.
     */
-   public static final ThreadLocal<Boolean> SKIP_RUNTIME_LIST =
+   private static final ThreadLocal<Boolean> SKIP_RUNTIME_LIST =
       ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+   /**
+    * Run a state serialization with the runtime item list of list inputs omitted. The flag is
+    * restored afterwards, also when the action throws.
+    */
+   public static <T> T skipRuntimeList(Supplier<T> action) {
+      final boolean old = SKIP_RUNTIME_LIST.get();
+      SKIP_RUNTIME_LIST.set(Boolean.TRUE);
+
+      try {
+         return action.get();
+      }
+      finally {
+         if(old) {
+            SKIP_RUNTIME_LIST.set(Boolean.TRUE);
+         }
+         else {
+            SKIP_RUNTIME_LIST.remove();
+         }
+      }
+   }
 }

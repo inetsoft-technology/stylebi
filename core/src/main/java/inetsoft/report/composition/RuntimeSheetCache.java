@@ -192,6 +192,12 @@ public class RuntimeSheetCache
 
             evictFromIgnite(evictedId);
 
+            // Bug #82546, the saved state has no runtime item list of list inputs, rebuild it.
+            // It runs data source queries, so it must not run under the write lock.
+            if(sheet != null) {
+               sheet.refillListInputs();
+            }
+
             // Bug #82336, a cluster call, so it runs outside the write lock. Only the node that
             // owns the sheet re-asserts its locks: a sheet loaded on another node (an error,
             // logged above) must not move them to a node that does not hold the sheet.

@@ -20,7 +20,9 @@ package inetsoft.report.composition;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.test.*;
+import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.util.XMLSerializable;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.Order;
@@ -70,14 +72,14 @@ public class ListInputStateTest {
                   "the runtime list must not be part of the state");
       assertTrue(state.getOriginalVs().length() < 200_000,
                  "the state must not grow with the list, was " + state.getOriginalVs().length());
-      assertFalse(ListInputVSAssemblyInfo.SKIP_RUNTIME_LIST.get(),
-                  "the thread flag must be reset after a state save");
 
       // the live sheet is unchanged by saving the state
       assertEquals(SIZE, info.getValues().length);
       assertEquals(SIZE, info.getLabels().length);
 
       RuntimeViewsheet rvs2 = new RuntimeViewsheet(state, mapper);
+      // RuntimeSheetCache refills outside its lock right after restoring
+      rvs2.refillListInputs();
       ComboBoxVSAssemblyInfo info2 = (ComboBoxVSAssemblyInfo)
          rvs2.getViewsheet().getAssembly(NAME).getVSAssemblyInfo();
 
@@ -127,6 +129,8 @@ public class ListInputStateTest {
       ComboBoxVSAssemblyInfo undone = (ComboBoxVSAssemblyInfo)
          rvs.getViewsheet().getAssembly(NAME).getVSAssemblyInfo();
       assertEquals("c", undone.getSelectedObject());
+      // the checkpoint holds no list, only the refresh that follows undo rebuilds it
+      assertEquals(0, undone.getValues().length);
 
       // the refresh that follows undo rebuilds the list
       rvs.getViewsheetSandbox().orElseThrow().reset(
@@ -138,6 +142,81 @@ public class ListInputStateTest {
       ComboBoxVSAssemblyInfo redone = (ComboBoxVSAssemblyInfo)
          rvs.getViewsheet().getAssembly(NAME).getVSAssemblyInfo();
       assertEquals("a", redone.getSelectedObject());
+   }
+
+   @Test
+   void rollbackRefillsList() throws Exception {
+      RuntimeViewsheet rvs = vs1Resource.getRuntimeViewsheet();
+      ComboBoxVSAssemblyInfo info = addCombo(rvs);
+      info.setSelectedObject("c");
+      rvs.getViewsheetSandbox().orElseThrow().executeView(NAME, true);
+      rvs.addCheckpoint(rvs.getViewsheet().prepareCheckpoint());
+      info.setSelectedObject("a");
+
+      rvs.rollback();
+      ComboBoxVSAssemblyInfo rolled = (ComboBoxVSAssemblyInfo)
+         rvs.getViewsheet().getAssembly(NAME).getVSAssemblyInfo();
+      assertArrayEquals(new Object[] { "a", "b", "c" }, rolled.getValues());
+      assertEquals("c", rolled.getSelectedObject());
+   }
+
+   @Test
+   void formInputKeepsRuntimeListDataInCheckpoint() throws Exception {
+      RuntimeViewsheet rvs = vs1Resource.getRuntimeViewsheet();
+      ComboBoxVSAssemblyInfo info = addCombo(rvs);
+      info.setForm(true);
+      fillBigRuntimeList(info);
+
+      Viewsheet point = rvs.getViewsheet().prepareCheckpoint();
+      ComboBoxVSAssemblyInfo pinfo = (ComboBoxVSAssemblyInfo)
+         point.getAssembly(NAME).getVSAssemblyInfo();
+
+      assertEquals(0, pinfo.getValues().length);
+      assertNotNull(pinfo.getRListData());
+   }
+
+   @Test
+   void nestedViewsheetListIsStrippedFromCheckpoint() throws Exception {
+      RuntimeViewsheet rvs = vs1Resource.getRuntimeViewsheet();
+      Viewsheet vs = rvs.getViewsheet();
+      Viewsheet child = new Viewsheet();
+      child.getVSAssemblyInfo().setName("Embedded82546");
+      child.setEntry(vs.getEntry());
+      ComboBoxVSAssembly combo = new ComboBoxVSAssembly(child, NAME);
+      child.addAssembly(combo);
+      vs.addAssembly(child);
+      fillBigRuntimeList((ComboBoxVSAssemblyInfo) combo.getVSAssemblyInfo());
+
+      Viewsheet point = vs.prepareCheckpoint();
+      int found = 0;
+
+      for(Assembly assembly : point.getAssemblies(true)) {
+         if(assembly.getInfo() instanceof ListInputVSAssemblyInfo) {
+            found++;
+            assertEquals(0, ((ListInputVSAssemblyInfo) assembly.getInfo()).getValues().length);
+         }
+      }
+
+      assertEquals(1, found);
+
+   }
+
+   @Test
+   void flagIsResetWhenTheActionThrows() throws Exception {
+      RuntimeViewsheet rvs = vs1Resource.getRuntimeViewsheet();
+      fillBigRuntimeList(addCombo(rvs));
+
+      assertThrows(IllegalStateException.class, () -> ListInputVSAssemblyInfo.skipRuntimeList(
+         () -> { throw new IllegalStateException("test"); }));
+      assertTrue(xml(rvs.getViewsheet().getAssembly(NAME)).contains(MARK));
+   }
+
+   private static String xml(XMLSerializable obj) {
+      StringWriter buffer = new StringWriter();
+      PrintWriter writer = new PrintWriter(buffer);
+      obj.writeXML(writer);
+      writer.flush();
+      return buffer.toString();
    }
 
    @Test
