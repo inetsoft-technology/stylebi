@@ -281,7 +281,14 @@ public class ConditionUtil {
                         value = Float.parseFloat(value.toString());
                      }
 
-                     if(value instanceof String && !Tool.STRING.equals(dataType)) {
+                     // Bug #82491: a like, starting with or contains value that is not a
+                     // number (e.g. 2% or _1) is kept as text on a numeric column. Parsing
+                     // it would store 0 (2% as a percent) or no value (_1) instead of the
+                     // pattern, so the condition would match the 0 row or every row.
+                     if(value instanceof String && !Tool.STRING.equals(dataType) &&
+                        !Condition.isNonNumericPatternValue(
+                           conditionModel.getOperation(), dataType, value))
+                     {
                         value = Tool.getData(dataType, value);
                      }
 

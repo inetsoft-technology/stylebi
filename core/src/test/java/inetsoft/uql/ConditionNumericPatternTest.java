@@ -17,8 +17,12 @@
  */
 package inetsoft.uql;
 
+import inetsoft.report.filter.ConditionGroup;
+import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.test.*;
 import inetsoft.uql.asset.AssetCondition;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -128,6 +132,194 @@ class ConditionNumericPatternTest {
       assertEquals(List.of(2, 20, 25, 21),
                    matches(condition(XSchema.INTEGER, XCondition.STARTING_WITH, "2"), INTS));
    }
+
+   /**
+    * Feedback round 2: the condition dialog OK converted 2% to 0 (12% to 0.12, _1 to null)
+    * before the value was stored, so the condition matched the 0 row.
+    */
+   @ParameterizedTest
+   @CsvSource({ "integer, 2%", "integer, _1", "integer, 12%", "long, 2%", "long, _1",
+                "double, 12%", "double, _1" })
+   void dialogKeepsTheNonNumericPattern(String type, String value) throws Exception {
+      for(int op : PATTERN_OPS) {
+         AssetCondition cond = NumericPatternChannels.dialog(type, op, value);
+
+         assertEquals(value, cond.getValues().get(0), type + " op " + op);
+         assertEquals(List.of(), matches(cond, data(type)), type + " op " + op);
+         assertEquals(value, roundTrip(cond).getValue(0), type + " op " + op + " saved");
+
+         AssetCondition negated = NumericPatternChannels.dialog(type, op, value);
+         negated.setNegated(true);
+         assertEquals(Arrays.asList(data(type)), matches(negated, data(type)));
+      }
+   }
+
+   @Test
+   void dialogStillConvertsNumbersAndOtherOperators() throws Exception {
+      // a number given to like is stored as a number, as before
+      assertEquals(2, NumericPatternChannels.dialog(XSchema.INTEGER, XCondition.LIKE, "2")
+         .getValues().get(0));
+      assertEquals(List.of(2), matches(
+         NumericPatternChannels.dialog(XSchema.INTEGER, XCondition.LIKE, "2"), INTS));
+      assertEquals(12.5d, NumericPatternChannels.dialog(XSchema.DOUBLE, XCondition.CONTAINS,
+                                                        "12.5").getValues().get(0));
+      // equal to and one of keep the percent conversion of the dialog
+      assertEquals(0, NumericPatternChannels.dialog(XSchema.INTEGER, XCondition.EQUAL_TO, "2%")
+         .getValues().get(0));
+      assertEquals(0.12d, NumericPatternChannels.dialog(XSchema.DOUBLE, XCondition.EQUAL_TO,
+                                                        "12%").getValues().get(0));
+      assertNull(NumericPatternChannels.dialog(XSchema.INTEGER, XCondition.ONE_OF, "_1")
+         .getValues().get(0));
+      assertEquals(List.of(2), matches(
+         NumericPatternChannels.dialog(XSchema.INTEGER, XCondition.ONE_OF, "2"), INTS));
+      // a pattern on a string column is a string, as before
+      assertEquals("2%", NumericPatternChannels.dialog(XSchema.STRING, XCondition.LIKE, "2%")
+         .getValues().get(0));
+   }
+
+   /**
+    * Feedback round 2: a javascript expression value 2%, _1 or 12% was turned into 0 by the
+    * script value conversion, so the condition matched the 0 row.
+    */
+   @ParameterizedTest
+   @CsvSource({ "integer, 2%", "integer, _1", "integer, 12%", "long, 2%", "long, _1",
+                "double, 12%", "double, _1" })
+   void expressionKeepsTheNonNumericPattern(String type, String value) {
+      for(int op : PATTERN_OPS) {
+         AssetCondition cond = NumericPatternChannels.expression(type, op, value);
+
+         assertEquals(value, cond.getValue(0), type + " op " + op);
+         assertEquals(List.of(), matches(cond, data(type)), type + " op " + op);
+      }
+   }
+
+   @Test
+   void expressionStillConvertsNumbersAndOtherTypes() {
+      assertEquals(2, NumericPatternChannels.expression(XSchema.INTEGER, XCondition.LIKE, "2")
+         .getValue(0));
+      assertEquals(2, NumericPatternChannels.expression(XSchema.INTEGER, XCondition.LIKE, 2d)
+         .getValue(0));
+      assertEquals(0, NumericPatternChannels.expression(XSchema.INTEGER, XCondition.EQUAL_TO,
+                                                        "2%").getValue(0));
+      // a date like still converts the script result with the date type
+      AssetCondition date = NumericPatternChannels.expression(XSchema.DATE, XCondition.LIKE,
+                                                              "2020-01-01");
+      assertInstanceOf(java.util.Date.class, date.getValue(0));
+   }
+
+   /**
+    * The in-memory condition group runs the javascript itself (worksheet post conditions
+    * and embedded tables): the result 2% matched the 0 row.
+    */
+   @ParameterizedTest
+   @CsvSource({ "integer, 2%", "integer, _1", "long, 2%", "double, 12%" })
+   void conditionGroupExpressionMatchesNoRow(String type, String value) {
+      Object[] data = data(type);
+
+      for(int op : PATTERN_OPS) {
+         assertEquals(List.of(), groupMatches(type, op, "'" + value + "'", false, data),
+                      type + " op " + op);
+         assertEquals(Arrays.asList(data), groupMatches(type, op, "'" + value + "'", true, data),
+                      type + " op " + op + " negated");
+      }
+
+      // a number result still matches the value
+      assertEquals(1, groupMatches(type, XCondition.LIKE, "2", false, data).size());
+   }
+
+   /**
+    * Feedback round 2: an undeclared variable $(p) of a like condition on a numeric column
+    * was typed with the column type, so the prompt turned 2% into 0 and _1 into no value
+    * (the condition was dropped). Its variable is a string now.
+    */
+   @ParameterizedTest
+   @CsvSource({ "integer, 2%", "integer, _1", "integer, 12%", "long, 2%", "long, _1",
+                "double, 12%", "double, _1" })
+   void variableKeepsTheNonNumericPattern(String type, String value) throws Exception {
+      for(boolean dialogForm : new boolean[] { false, true }) {
+         for(int op : PATTERN_OPS) {
+            String msg = type + " op " + op + " dialog " + dialogForm;
+            Condition cond = NumericPatternChannels.variable(type, op, value, dialogForm);
+
+            assertFalse(cond.isIgnored(), msg);
+            assertEquals(value, cond.getValue(0), msg);
+            assertEquals(List.of(), matches(cond, data(type)), msg);
+         }
+      }
+   }
+
+   @Test
+   void variableTypeOfOtherConditionsUnchanged() throws Exception {
+      for(boolean dialogForm : new boolean[] { false, true }) {
+         // a number entered for like still matches the value
+         assertEquals(List.of(2), matches(NumericPatternChannels.variable(
+            XSchema.INTEGER, XCondition.LIKE, "2", dialogForm), INTS));
+      }
+
+      // the condition dialog's user variable of the other operators and types keeps the
+      // column type (a "$(p)" string of these conditions is read back as a value, as before)
+      assertEquals(XSchema.INTEGER, NumericPatternChannels.variableType(
+         dialogVariable(XSchema.INTEGER, XCondition.EQUAL_TO)));
+      assertEquals(XSchema.DOUBLE, NumericPatternChannels.variableType(
+         dialogVariable(XSchema.DOUBLE, XCondition.ONE_OF)));
+      // a like on a date column keeps the date type
+      assertEquals(XSchema.DATE, NumericPatternChannels.variableType(
+         dialogVariable(XSchema.DATE, XCondition.LIKE)));
+      // equal to keeps the percent conversion of the prompt
+      assertEquals(0, NumericPatternChannels.variable(XSchema.INTEGER, XCondition.EQUAL_TO,
+                                                      "2%", true).getValue(0));
+
+      // the plain condition (not an asset condition) types its variable the same way
+      Condition cond = new Condition(XSchema.INTEGER);
+      cond.setOperation(XCondition.LIKE);
+      cond.addValue("$(p)");
+      assertEquals(XSchema.STRING, NumericPatternChannels.variableType(cond));
+
+      UserVariable var = new UserVariable();
+      var.setName("p");
+      Condition gt = new Condition(XSchema.INTEGER);
+      gt.setOperation(XCondition.GREATER_THAN);
+      gt.addValue(var);
+      assertEquals(XSchema.INTEGER, NumericPatternChannels.variableType(gt));
+   }
+
+   private static Condition dialogVariable(String type, int op) throws Exception {
+      return NumericPatternChannels.dialog(
+         type, op, inetsoft.web.composer.model.condition.ConditionValueModel.VARIABLE, "$(p)");
+   }
+
+   private static List<Object> groupMatches(String type, int op, String script,
+                                            boolean negated, Object[] data)
+   {
+      Object[][] rows = new Object[data.length + 1][];
+      rows[0] = new Object[] { "col" };
+
+      for(int i = 0; i < data.length; i++) {
+         rows[i + 1] = new Object[] { data[i] };
+      }
+
+      DefaultTableLens table = new DefaultTableLens(rows);
+      table.setHeaderRowCount(1);
+      AssetCondition cond = NumericPatternChannels.expressionCondition(type, op, script);
+      cond.setNegated(negated);
+      ConditionList list = new ConditionList();
+      AttributeRef ref = new AttributeRef(null, "col");
+      ref.setDataType(type);
+      list.append(new ConditionItem(ref, cond, 0));
+      ConditionGroup group = new ConditionGroup(table, list);
+      List<Object> result = new ArrayList<>();
+
+      for(int r = 1; r < table.getRowCount(); r++) {
+         if(group.evaluate(table, r)) {
+            result.add(table.getObject(r, 0));
+         }
+      }
+
+      return result;
+   }
+
+   private static final int[] PATTERN_OPS =
+      { XCondition.LIKE, XCondition.STARTING_WITH, XCondition.CONTAINS };
 
    private static AssetCondition condition(String type, int op, String value) {
       AssetCondition cond = new AssetCondition();
