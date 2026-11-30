@@ -495,6 +495,18 @@ class WizScheduleServiceTest {
    }
 
    @Test
+   void aStoredDayThePageDoesNotOfferSurvivesAnUpdateThatDoesNotNameADay() throws Exception {
+      TimeCondition c = updateSchedule(TimeCondition.atDayOfMonth(30, 7, 20, 0),
+                                       lone("08:00", null, null, null, null, null, null));
+
+      assertEquals(30, c.getDayOfMonth());
+      assertEquals(8, c.getHour());
+      assertThrows(IllegalArgumentException.class, () -> updateSchedule(
+         TimeCondition.atDayOfMonth(30, 7, 20, 0),
+         lone(null, null, null, 30, null, null, null)));
+   }
+
+   @Test
    void aLoneDayOfMonthChangesTheDayAndKeepsTheTime() throws Exception {
       TimeCondition c = updateSchedule(TimeCondition.atDayOfMonth(5, 7, 20, 0),
                                        lone(null, null, null, 9, null, null, null));

@@ -290,7 +290,10 @@ public class WizScheduleService {
          rebuilt = buildCondition(request);
       }
       else if(hasScheduleField(request)) {
-         rebuilt = buildCondition(withStoredSchedule(name, stored, request));
+         // a stored day the Schedule page does not offer survives an update that does not
+         // name a day
+         rebuilt = buildCondition(withStoredSchedule(name, stored, request),
+                                  request.dayOfMonth() != null);
       }
 
       if(rebuilt != null) {
@@ -828,6 +831,10 @@ public class WizScheduleService {
 
    /** Builds the one time condition of a request. */
    static ScheduleCondition buildCondition(TaskRequest request) {
+      return buildCondition(request, true);
+   }
+
+   private static ScheduleCondition buildCondition(TaskRequest request, boolean checkDay) {
       String frequency = request.frequency() == null ? "" :
          request.frequency().trim().toLowerCase(Locale.ROOT);
       TimeCondition condition;
@@ -882,8 +889,8 @@ public class WizScheduleService {
          }
 
          // the Schedule page offers 1-29, the day before last and the last day, nothing else
-         if(day != TimeCondition.LAST_DAY_OF_MONTH && day != TimeCondition.LAST_DAY_OF_MONTH - 1 &&
-            (day < 1 || day > 29))
+         if(checkDay && day != TimeCondition.LAST_DAY_OF_MONTH &&
+            day != TimeCondition.LAST_DAY_OF_MONTH - 1 && (day < 1 || day > 29))
          {
             throw new IllegalArgumentException(
                "'dayOfMonth' " + day + " is not a day the Schedule page offers; use 1-29, -1 " +
@@ -1030,8 +1037,16 @@ public class WizScheduleService {
          (time.isWeekdayOnly() ? "weekday" : "day") + " at " + at;
       case TimeCondition.EVERY_WEEK -> "weekly on days " + java.util.Arrays.toString(
          time.getDaysOfWeek()) + " at " + at;
-      case TimeCondition.EVERY_MONTH -> "monthly on day " + time.getDayOfMonth() + " at " + at;
+      case TimeCondition.EVERY_MONTH -> "monthly on " + dayOfMonthText(time.getDayOfMonth()) + " at " + at;
       default -> "time condition type " + time.getType() + " at " + at;
+      };
+   }
+
+   private static String dayOfMonthText(int day) {
+      return switch(day) {
+      case TimeCondition.LAST_DAY_OF_MONTH -> "the last day";
+      case TimeCondition.LAST_DAY_OF_MONTH - 1 -> "the day before last";
+      default -> "day " + day;
       };
    }
 
