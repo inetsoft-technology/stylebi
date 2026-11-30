@@ -316,6 +316,7 @@ describe("composer drop feedback", () => {
    });
 
    it("themedPageKeepsTodaysDropHandles", () => {
+      // the scan is flat: a nested `&.bg-highlight-color` inside a `.handle {}` block would not be counted
       // every rule in src/ that names .bg-highlight-color on a .handle: without the count, "every such
       // rule is gated" would pass on none
       const onHandle = scssFiles(src).flatMap(file => rules(stripComments(read(file)))
@@ -327,7 +328,7 @@ describe("composer drop feedback", () => {
       expect(scoped[0].selectors.every(s => s.startsWith(PREFIX) && s.includes("[_nghost-c1]")),
          "it keeps the bare ancestor gate, so a themed page never matches it").toBe(true);
 
-      // the global rule a themed page keeps, pinned as the epic (9d673f2596) has it
+      // the global rule a themed page keeps: content pinned to the epic's (9d673f2596), line endings normalised
       const themeable = read(__dirname, "_themeable.scss").replace(/\r\n/g, "\n").split("\n");
       expect(themeable.slice(256, 259).join("\n")).toBe(
          ".bg-highlight-color {\n" +
@@ -351,13 +352,13 @@ describe("composer drop feedback", () => {
       const gated = block(overlayText, /^:root:where\(:not\(\.custom-theme\)\) \{/m);
 
       for(const token of tokens) {
-         const declaration = new RegExp(`${escape(token)}\s*:`, "g");
+         const declaration = new RegExp(String.raw`${escape(token)}\s*:`, "g");
          const found = scssFiles(src).filter(f => stripComments(read(f)).search(declaration) >= 0);
          expect(found, `${token}: declared only in _composer-overlay.scss`).toEqual([overlay]);
          expect(overlayText.match(declaration), `${token}: declared once`).toHaveLength(1);
          expect(gated.match(declaration), `${token}: inside the gated :root block`).toHaveLength(1);
          expect(overlayText, `${token}: not under .shell-dark or in a mixin`)
-            .not.toMatch(new RegExp(`(\.shell-dark|@mixin)[^{]*\{[^}]*${escape(token)}\s*:`));
+            .not.toMatch(new RegExp(String.raw`(\.shell-dark|@mixin)[^{]*\{[^}]*${escape(token)}\s*:`));
       }
    });
 
