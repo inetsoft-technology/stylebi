@@ -664,23 +664,26 @@ describe("VSSelectionContainerChildren - rounded container corners", () => {
    }
 
    it("should round only the bottom corners of the body when the container title is visible", async () => {
-      const { fixture } = await renderComponent({ model: withRadius(6, true), viewer: true });
+      const { fixture, comp } = await renderComponent({ model: withRadius(6, true), viewer: true });
       const { body, inner } = query(fixture);
 
       expect(body.style.borderRadius).toBe("0px 0px 6px 6px");
       expect(body.style.borderTopStyle).toBe("");
       expect(inner.style.borderRadius).toBe("");
+      // bottom arcs only, elliptical inner radii (6 minus the 3px right / 2px left and 4px bottom borders)
+      expect(comp.scrollClipPath).toContain("M 0 0 H 295 A 0 0 0 0 1 295 0 V 144 A 3 2 0 0 1 292 146 H 4 A 4 2 0 0 1 0 144");
    });
 
-   it("should round all body corners, restore the top border and clip the inner top corners when the title is hidden", async () => {
-      const { fixture } = await renderComponent({ model: withRadius(6, false), viewer: true });
-      const { body, inner } = query(fixture);
+   it("should round all body corners, restore the top border and clip the scroll container's corners when the title is hidden", async () => {
+      const { fixture, comp } = await renderComponent({ model: withRadius(6, false), viewer: true });
+      const { body } = query(fixture);
 
       expect(body.style.borderRadius).toBe("6px");
       expect(body.style.borderTopWidth).toBe("1px");
       expect(body.style.borderTopStyle).toBe("solid");
-      // container radius minus the 1px top border
-      expect(inner.style.borderRadius).toBe("5px 5px 0px 0px");
+      // container radius minus each border width (elliptical corners), plus the scrollbar strip
+      expect(comp.scrollClipPath).toBe("path('M 4 0 H 292 A 3 5 0 0 1 295 5 V 173 A 3 2 0 0 1 292 175 " +
+         "H 4 A 4 2 0 0 1 0 173 V 5 A 4 5 0 0 1 4 0 Z M 295 0 H 312 V 175 H 295 Z')");
    });
 
    it("should keep the hover scrollbar outside the body: no overflow hidden on the body, full scroll width", async () => {
@@ -693,20 +696,22 @@ describe("VSSelectionContainerChildren - rounded container corners", () => {
    });
 
    it("should render a radius-0 container as before when the title is visible", async () => {
-      const { fixture } = await renderComponent({ model: withRadius(0, true), viewer: true });
+      const { fixture, comp } = await renderComponent({ model: withRadius(0, true), viewer: true });
       const { body, inner } = query(fixture);
 
       expect(body.style.borderRadius).toBe("");
       expect(body.style.borderTopStyle).toBe("");
       expect(inner.style.borderRadius).toBe("");
+      expect(comp.scrollClipPath).toBeNull();
    });
 
    it("should render a radius-0 container as before when the title is hidden", async () => {
-      const { fixture } = await renderComponent({ model: withRadius(0, false), viewer: true });
+      const { fixture, comp } = await renderComponent({ model: withRadius(0, false), viewer: true });
       const { body, inner } = query(fixture);
 
       expect(body.style.borderRadius).toBe("");
       expect(body.style.borderTopStyle).toBe("");
       expect(inner.style.borderRadius).toBe("");
+      expect(comp.scrollClipPath).toBeNull();
    });
 });

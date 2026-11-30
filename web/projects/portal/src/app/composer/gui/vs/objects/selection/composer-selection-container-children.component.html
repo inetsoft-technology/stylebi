@@ -33,7 +33,8 @@
   (dragleave)="onLeave($event)"
   outOfZone (onDragover)="onContainerDragOver($event)"
   (drop)="onDrop($event)">
-  <div #scrollbarContainer class="scrollbar-container" [style.width.px]="bodyWidth + (isSelected() ? 0 : 16)">
+  <div #scrollbarContainer class="scrollbar-container" [style.width.px]="bodyWidth + (isSelected() ? 0 : 16)"
+    [style.clip-path]="scrollClipPath">
     <div class="scrollbar-container-inner" [style.width.px]="innerWidth">
       @for (outer of vsObject.outerSelections; track outer.name; let i = $index) {
         <current-selection

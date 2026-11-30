@@ -56,6 +56,7 @@ import { Observable, Subject, Subscription } from "rxjs";
 import { VSSelection } from "./vs-selection.component";
 import { VSRangeSlider } from "../range-slider/vs-range-slider.component";
 import { CurrentSelection } from "./current-selection.component";
+import { selectionContainerClipPath } from "./selection-container-clip";
 import { OutOfZoneDirective } from "../../../widget/directive/out-of-zone.directive";
 
 
@@ -457,17 +458,28 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
    }
 
    /**
-    * Clips the children (e.g. the first child's header) to the body's rounded top corners. The body
-    * itself must not clip: the hover scrollbar is drawn outside its right edge.
+    * Clips the children to the body's rounded corners, top (title hidden) and bottom. It is on the
+    * scroll container, which neither scrolls with the content nor hides the hover scrollbar drawn
+    * outside the body's right edge (the body itself must not clip, and the inner element scrolls).
     */
-   get innerBorderRadius(): string {
-      if(!this.isRounded() || !this.isBodyAtContainerTop()) {
+   get scrollClipPath(): string {
+      if(!this.isRounded()) {
          return null;
       }
 
-      const radius = Math.max(0, this.vsObject.objectFormat.roundCorner -
-         Tool.getMarginSize(this.vsObject.objectFormat.border.top));
-      return `${radius}px ${radius}px 0px 0px`;
+      const border = this.vsObject.objectFormat.border;
+      const roundTop = this.isBodyAtContainerTop();
+      return selectionContainerClipPath({
+         bodyWidth: this.cachedBodyWidth,
+         bodyHeight: this.cachedBodyHeight,
+         radius: this.vsObject.objectFormat.roundCorner,
+         borderTop: roundTop ? Tool.getMarginSize(border.top) : 0,
+         borderRight: Tool.getMarginSize(border.right),
+         borderBottom: Tool.getMarginSize(border.bottom),
+         borderLeft: Tool.getMarginSize(border.left),
+         roundTop: roundTop,
+         scrollbarWidth: this.scrollbarWidth
+      });
    }
 
    private isRounded(): boolean {
