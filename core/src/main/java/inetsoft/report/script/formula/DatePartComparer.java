@@ -82,16 +82,43 @@ public class DatePartComparer extends DefaultComparer {
 
    static {
       GregorianCalendar cal = new GregorianCalendar();
+      monthmap.putAll(createMonthMap(cal));
+      weekdaymap.putAll(createWeekdayMap(cal));
+   }
+
+   /**
+    * Map each month name to its sequence number (0 for January).
+    *
+    * @param cal the calendar used to build a date in each month. It is modified.
+    */
+   static Map<String, Integer> createMonthMap(Calendar cal) {
+      Map<String, Integer> map = new HashMap<>();
+      // every month has a 1st; a later day (e.g. the 31st) rolls a shorter month
+      // over into the next one and leaves that month's name out of the map
+      cal.set(Calendar.DAY_OF_MONTH, 1);
 
       for(int i = 0; i < months.length; i++) {
          cal.set(Calendar.MONTH, months[i]);
-         monthmap.put(CalcDateTime.monthname(cal.getTime()), Integer.valueOf(i));
+         map.put(CalcDateTime.monthname(cal.getTime()), i);
       }
+
+      return map;
+   }
+
+   /**
+    * Map each weekday name to its sequence number (0 for Sunday).
+    *
+    * @param cal the calendar used to build a date on each weekday. It is modified.
+    */
+   static Map<String, Integer> createWeekdayMap(Calendar cal) {
+      Map<String, Integer> map = new HashMap<>();
 
       for(int i = 0; i < weekdays.length; i++) {
          cal.set(Calendar.DAY_OF_WEEK, weekdays[i]);
-         weekdaymap.put(CalcDateTime.weekdayname(cal.getTime()),Integer.valueOf(i));
+         map.put(CalcDateTime.weekdayname(cal.getTime()), i);
       }
+
+      return map;
    }
 }
 
