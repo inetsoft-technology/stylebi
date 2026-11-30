@@ -19,7 +19,7 @@
 <div class="toolbox-components">
   <button type="button" class="toolbox-components__head" (click)="toggleComponents()"
     [attr.aria-expanded]="!componentsCollapsed">
-    <i class="icon-size-small" aria-hidden="true"
+    <i class="icon-size-medium" aria-hidden="true"
       [class.chevron-down-icon]="!componentsCollapsed" [class.chevron-right-icon]="componentsCollapsed"></i>
     <span class="toolbox-components__title">_#(Toolbox)</span>
   </button>
@@ -31,9 +31,14 @@
         }
         <span class="toolbox-components__tiles" role="list">
           @for (item of group.items; track item.dragName) {
-            <span class="toolbox-components__tile" role="listitem" draggable="true"
-              [title]="item.label" [attr.aria-label]="item.label"
-              (dragstart)="tileDragStarted($event, item)">
+            <!-- A draggable span, not a button: Firefox cannot start a drag on a button -->
+            <span class="toolbox-components__tile" role="listitem" draggable="true" tabindex="0"
+              [title]="tileTitle(item)" [attr.aria-label]="item.label"
+              [attr.aria-disabled]="!focusedViewsheet || focusedViewsheet.preview"
+              (dragstart)="tileDragStarted($event, item)"
+              (click)="addComponent(item)"
+              (keydown.enter)="addComponent(item, $event)"
+              (keydown.space)="addComponent(item, $event)">
               <i class="icon-size-medium" [ngClass]="item.icon" aria-hidden="true"></i>
             </span>
           }

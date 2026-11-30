@@ -59,12 +59,15 @@ function makeTreeServiceMock(subject = new BehaviorSubject<TreeNodeModel>(null))
    return { bindingTreeChanged: vi.fn(() => subject.asObservable()) };
 }
 
+const objectService = { addNewObject: vi.fn(), removeObjects: vi.fn() };
+
 async function renderComponent(inputs: Partial<ToolboxPane> = {}) {
    return render(ToolboxPane, {
       schemas: [NO_ERRORS_SCHEMA],
       componentImports: [],
       providers: [
          { provide: BindingTreeService, useValue: makeTreeServiceMock() },
+         { provide: ComposerObjectService, useValue: objectService },
       ],
       componentProviders: [
          { provide: DomService, useValue: DOM_SERVICE_MOCK },
@@ -107,6 +110,7 @@ async function renderWithRealBindingTree(root: TreeNodeModel) {
 
 beforeEach(() => {
    DOM_SERVICE_MOCK.requestAnimationFrame.mockReset();
+   objectService.addNewObject.mockReset();
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -341,6 +345,7 @@ describe("ToolboxPane — Bug #76714 NG0100 on first check", () => {
          componentImports: [],
          providers: [
             { provide: BindingTreeService, useValue: makeTreeServiceMock(subject) },
+            { provide: ComposerObjectService, useValue: objectService },
          ],
          componentProviders: [
             { provide: DomService, useValue: DOM_SERVICE_MOCK },
@@ -376,6 +381,7 @@ describe("ToolboxPane — Bug #76714 NG0100 on first check", () => {
          componentImports: [],
          providers: [
             { provide: BindingTreeService, useValue: makeTreeServiceMock(subject) },
+            { provide: ComposerObjectService, useValue: objectService },
          ],
          componentProviders: [
             { provide: DomService, useValue: DOM_SERVICE_MOCK },
@@ -458,13 +464,82 @@ describe("ToolboxPane — pinned component tiles", () => {
       expect(container.querySelectorAll(".toolbox-components__tile").length).toBe(0);
    });
 
-   it("should list the tiles as labelled list items, since they are dragged and not pressed", async () => {
+   it("should list the tiles as labelled, focusable list items", async () => {
       const { container } = await renderComponent({});
       const tile = container.querySelector(".toolbox-components__tile");
 
       expect(tile.getAttribute("role")).toBe("listitem");
       expect(tile.parentElement.getAttribute("role")).toBe("list");
       expect(tile.getAttribute("aria-label")).toBeTruthy();
+      expect(tile.getAttribute("tabindex")).toBe("0");
+   });
+
+   it("should say in the tooltip that a tile can be clicked or dragged", async () => {
+      const { container } = await renderComponent({});
+      const tile = container.querySelector(".toolbox-components__tile");
+
+      expect(tile.getAttribute("title")).toContain(tile.getAttribute("aria-label"));
+      expect(tile.getAttribute("title")).toContain("Click to add, or drag onto the canvas");
+   });
+
+   describe("click to add", () => {
+      const vsOf = (objects: any[], preview = false) => ({ vsObjects: objects, preview } as any);
+      const tileAt = (container: HTMLElement, index: number) =>
+         container.querySelectorAll(".toolbox-components__tile")[index] as HTMLElement;
+
+      it("should add the component to an empty canvas at the top-left corner", async () => {
+         const vs = vsOf([]);
+         const { container } = await renderComponent({ focusedViewsheet: vs });
+
+         tileAt(container, 0).click();   // Chart
+
+         expect(objectService.addNewObject).toHaveBeenCalledWith(vs, "dragchart", 10, 10, null);
+      });
+
+      it("should place the component under the lowest object, ignoring objects in a container", async () => {
+         const vs = vsOf([
+            { objectFormat: { top: 0, height: 100 } },
+            { objectFormat: { top: 150, height: 50 } },
+            { objectFormat: { top: 500, height: 400 }, container: "Tab1" }
+         ]);
+         const { container } = await renderComponent({ focusedViewsheet: vs });
+
+         tileAt(container, 1).click();   // Crosstab
+
+         expect(objectService.addNewObject).toHaveBeenCalledWith(vs, "dragcrosstab", 10, 210, null);
+      });
+
+      it("should add on Enter and Space, and keep Space from scrolling the sidebar", async () => {
+         const vs = vsOf([]);
+         const { container } = await renderComponent({ focusedViewsheet: vs });
+         const tile = tileAt(container, 2);   // Table
+
+         for(const key of ["Enter", " "]) {
+            const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+            tile.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(true);
+         }
+
+         expect(objectService.addNewObject).toHaveBeenCalledTimes(2);
+      });
+
+      it("should do nothing without an open dashboard", async () => {
+         const { container } = await renderComponent({});
+
+         tileAt(container, 0).click();
+
+         expect(tileAt(container, 0).getAttribute("aria-disabled")).toBe("true");
+         expect(objectService.addNewObject).not.toHaveBeenCalled();
+      });
+
+      it("should do nothing while the dashboard is in preview", async () => {
+         const { container } = await renderComponent({ focusedViewsheet: vsOf([], true) });
+
+         tileAt(container, 0).click();
+
+         expect(tileAt(container, 0).getAttribute("aria-disabled")).toBe("true");
+         expect(objectService.addNewObject).not.toHaveBeenCalled();
+      });
    });
 
    it("should start folded when it was left folded", async () => {
