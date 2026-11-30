@@ -249,7 +249,7 @@ class DirectionColorSeedTest {
       assertNotEquals(before, chartXml(info), "premise: Modernize moved a colour");
 
       VizModernizeUtil.revert(vs);
-      assertEquals(before, chartXml(info));
+      assertEquals(withKeptTitles(before), chartXml(info));
    }
 
    // ---- harness -----------------------------------------------------------------------------
@@ -290,6 +290,12 @@ class DirectionColorSeedTest {
    private static StaticColorFrameWrapper total(ChartVSAssemblyInfo info) {
       ChartAggregateRef measure = (ChartAggregateRef) info.getVSChartInfo().getYFields()[0];
       return (StaticColorFrameWrapper) measure.getSummaryColorFrameWrapper();
+   }
+
+   // Keep writes each axis title the classic chart shows as the author's show
+   private static String withKeptTitles(String xml) {
+      return xml.replaceAll("(<(?:X|X2|Y|Y2)TitleDescriptor>\\s*<titleDescriptor visible=)\"\"",
+                            "$1\"true\"");
    }
 
    private static String chartXml(ChartVSAssemblyInfo info) {

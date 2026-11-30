@@ -370,11 +370,11 @@ final class ChartChromeSlots {
             return;
          }
 
-         // a cleared flag lets the next seed write the line
+         // a cleared flag lets the next seed write the line; an author's line is never residue
          Loc<Boolean> flag = loc.then(AxisDescriptor::isUserLineVisible);
          Loc<Boolean> line = loc.then(AxisDescriptor::isLineVisible);
          slots.add(ChromeSlot.tiered(
-            key + ":lineVisible", false, true,
+            key + ":lineVisible", false, false,
             info -> Boolean.TRUE.equals(flag.on(info)),
             info -> false,
             line::on,
