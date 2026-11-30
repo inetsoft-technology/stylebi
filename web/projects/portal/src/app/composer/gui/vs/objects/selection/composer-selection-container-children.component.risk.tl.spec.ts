@@ -152,9 +152,20 @@ describe("ComposerSelectionContainerChildren — rounded container corners", () 
       expect(body(fixture).style.overflow).toBe("");
    });
 
+   // Bug #82560: the scroll container, not the scrolling content, clips the children to the
+   // bottom arcs, and keeps a strip for the hover scrollbar outside the body.
+   it("should clip the scroll container to the bottom arcs and keep the scrollbar strip", async () => {
+      const fixture = await renderFixture(6);
+      const clip: string = (fixture.componentInstance as any).scrollClipPath;
+
+      expect(clip).toContain("V 114 A 6 6 0 0 1 194 120 H 6 A 6 6 0 0 1 0 114");
+      expect(clip).toContain("M 200 0 H 216 V 120 H 200 Z");
+   });
+
    it("should leave a radius-0 container body unchanged", async () => {
       const fixture = await renderFixture(0);
 
       expect(body(fixture).style.borderRadius).toBe("");
+      expect((fixture.componentInstance as any).scrollClipPath).toBeNull();
    });
 });
