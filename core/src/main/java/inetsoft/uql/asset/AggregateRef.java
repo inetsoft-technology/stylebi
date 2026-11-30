@@ -150,11 +150,28 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
     * @param dtype the data type of the aggregated column, as resolved from the table.
     */
    public String getExpression(AggregateHelper helper, String dtype) {
+      return getExpression(helper, dtype, false);
+   }
+
+   /**
+    * Get the SQL expression for this aggregate, see {@link #getExpression(AggregateHelper, String)}.
+    * @param expression true if the aggregated column is a SQL expression column. The declared
+    *                   type of an expression column does not tell the type of the value
+    *                   (an Integer column can return a decimal), so the expression is widened
+    *                   by adding a BIGINT zero, which keeps the fraction of a decimal
+    *                   (Bug #82569), instead of being narrowed by a cast.
+    */
+   public String getExpression(AggregateHelper helper, String dtype, boolean expression) {
       if(!needsBigintCast(helper.getDBType(), formula, dtype)) {
          return getExpression(helper);
       }
 
       String col = helper.getColumnString(ref);
+
+      if(expression) {
+         return formula.getExpression("(" + col + ") + CAST(0 AS BIGINT)", null, helper);
+      }
+
       return formula.getExpression("CAST(" + col + " AS BIGINT)", null, helper);
    }
 
