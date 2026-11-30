@@ -19,6 +19,7 @@ package inetsoft.graph;
 
 import inetsoft.graph.guide.VMeasureTitle;
 import inetsoft.graph.guide.axis.Axis;
+import inetsoft.graph.guide.axis.GridLine;
 import inetsoft.graph.visual.*;
 
 public class GraphPaintContextImpl implements GraphPaintContext {
@@ -28,6 +29,17 @@ public class GraphPaintContextImpl implements GraphPaintContext {
                                 boolean paintVOVisuals,
                                 boolean paintBackground)
    {
+      this(paintLegends, paintTitles, paintAxes, paintVOVisuals, paintBackground, false);
+   }
+
+   public GraphPaintContextImpl(boolean paintLegends,
+                                boolean paintTitles,
+                                boolean paintAxes,
+                                boolean paintVOVisuals,
+                                boolean paintBackground,
+                                boolean classicPaint)
+   {
+      this.classicPaint = classicPaint;
       this.paintLegends = paintLegends;
       this.paintTitles = paintTitles;
       this.paintAxes = paintAxes;
@@ -60,10 +72,34 @@ public class GraphPaintContextImpl implements GraphPaintContext {
    }
 
    /**
+    * The rule of the classic look, as before the tile bleed guards of the modern look. (Bug #82505)
+    */
+   private boolean paintClassicVisual(Visualizable visual) {
+      if(visual instanceof GridLine) {
+         return paintAxes || ((GridLine) visual).getAxis() == null;
+      }
+      else if(visual instanceof Axis) {
+         return paintAxes;
+      }
+      else if(!paintVOVisuals && !(visual instanceof FormVO && !((FormVO) visual).isInPlot()) &&
+              (visual instanceof VisualObject || visual instanceof VOText ||
+               visual instanceof VMeasureTitle))
+      {
+         return false;
+      }
+
+      return true;
+   }
+
+   /**
     * @inheritDoc
     */
    @Override
    public boolean paintVisual(Visualizable visual) {
+      if(classicPaint) {
+         return paintClassicVisual(visual);
+      }
+
       if(visual instanceof Axis) {
          return paintAxes;
       }
@@ -114,9 +150,17 @@ public class GraphPaintContextImpl implements GraphPaintContext {
          return this;
       }
 
+      /**
+       * Paint the visuals by the classic rule (no tile bleed guards of the modern look).
+       */
+      public Builder classicPaint(boolean classicPaint) {
+         this.classicPaint = classicPaint;
+         return this;
+      }
+
       public GraphPaintContextImpl build() {
          return new GraphPaintContextImpl(paintLegends, paintTitles, paintAxes,
-                                          paintVOVisuals, paintBackground);
+                                          paintVOVisuals, paintBackground, classicPaint);
       }
 
       private boolean paintLegends = true;
@@ -124,6 +168,7 @@ public class GraphPaintContextImpl implements GraphPaintContext {
       private boolean paintAxes = true;
       private boolean paintVOVisuals = true;
       private boolean paintBackground = true;
+      private boolean classicPaint = false;
    }
 
    private final boolean paintLegends;
@@ -131,4 +176,5 @@ public class GraphPaintContextImpl implements GraphPaintContext {
    private final boolean paintAxes;
    private final boolean paintVOVisuals;
    private final boolean paintBackground;
+   private final boolean classicPaint;
 }
