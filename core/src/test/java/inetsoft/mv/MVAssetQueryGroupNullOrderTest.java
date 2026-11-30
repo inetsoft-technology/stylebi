@@ -72,7 +72,7 @@ class MVAssetQueryGroupNullOrderTest {
       DialectTable.helper = SQLHelper.getSQLHelper("db2");
 
       assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15"),
-                   run(true, 5, XConstants.SORT_ASC));
+                   run(true, false, 5, XConstants.SORT_ASC));
    }
 
    @Test
@@ -80,7 +80,7 @@ class MVAssetQueryGroupNullOrderTest {
       DialectTable.helper = SQLHelper.getSQLHelper("oracle");
 
       assertEquals(List.of("null", "0.15", "0.1", "0.05", "0.01"),
-                   run(true, 5, XConstants.SORT_DESC));
+                   run(true, false, 5, XConstants.SORT_DESC));
    }
 
    @Test
@@ -88,7 +88,7 @@ class MVAssetQueryGroupNullOrderTest {
       DialectTable.helper = SQLHelper.getSQLHelper("mysql");
 
       assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1"),
-                   run(true, 5, XConstants.SORT_ASC));
+                   run(true, false, 5, XConstants.SORT_ASC));
    }
 
    @Test
@@ -96,7 +96,7 @@ class MVAssetQueryGroupNullOrderTest {
       DialectTable.helper = null;
 
       assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1"),
-                   run(true, 5, XConstants.SORT_ASC));
+                   run(true, false, 5, XConstants.SORT_ASC));
    }
 
    @Test
@@ -104,7 +104,62 @@ class MVAssetQueryGroupNullOrderTest {
       DialectTable.helper = SQLHelper.getSQLHelper("db2");
 
       assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
-                   run(true, 0, XConstants.SORT_ASC));
+                   run(true, false, 0, XConstants.SORT_ASC));
+   }
+
+   @Test
+   void detailSortNullsHighDialectAscendingPutsNullLast() throws Exception {
+      for(String dialect : new String[] { "db2", "oracle", "postgresql" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                      run(false, false, 0, XConstants.SORT_ASC), dialect);
+      }
+   }
+
+   @Test
+   void detailSortNullsHighDialectDescendingPutsNullFirst() throws Exception {
+      for(String dialect : new String[] { "db2", "oracle", "postgresql" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         assertEquals(List.of("null", "0.15", "0.1", "0.05", "0.01", "0.0"),
+                      run(false, false, 0, XConstants.SORT_DESC), dialect);
+      }
+   }
+
+   @Test
+   void detailSortNullsLowDialectIsUnchanged() throws Exception {
+      for(String dialect : new String[] { "mysql", "sql server" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
+                      run(false, false, 0, XConstants.SORT_ASC), dialect);
+         assertEquals(List.of("0.15", "0.1", "0.05", "0.01", "0.0", "null"),
+                      run(false, false, 0, XConstants.SORT_DESC), dialect);
+      }
+   }
+
+   @Test
+   void detailSortUnknownSourceIsUnchanged() throws Exception {
+      DialectTable.helper = null;
+
+      assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
+                   run(false, false, 0, XConstants.SORT_ASC));
+   }
+
+   @Test
+   void subMVDetailSortFollowsDialect() throws Exception {
+      DialectTable.helper = SQLHelper.getSQLHelper("db2");
+
+      assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                   run(false, true, 0, XConstants.SORT_ASC));
+      assertEquals(List.of("null", "0.15", "0.1", "0.05", "0.01", "0.0"),
+                   run(false, true, 0, XConstants.SORT_DESC));
+
+      DialectTable.helper = SQLHelper.getSQLHelper("mysql");
+
+      assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
+                   run(false, true, 0, XConstants.SORT_ASC));
    }
 
    /**
@@ -112,7 +167,7 @@ class MVAssetQueryGroupNullOrderTest {
     * {@code MVAssetQuery.getTableLens()}, to a table of six groups (one of them NULL) in
     * scrambled order, and returns the first column of the result.
     */
-   private List<String> run(boolean grouped, int maxRows, int order) throws Exception {
+   private List<String> run(boolean grouped, boolean sub, int maxRows, int order) throws Exception {
       Worksheet ws = new Worksheet();
       DialectTable table = new DialectTable(ws, "T1");
       table.setSourceInfo(new SourceInfo(SourceInfo.PHYSICAL_TABLE, "ds1", "T"));
@@ -140,7 +195,7 @@ class MVAssetQueryGroupNullOrderTest {
 
       AssetEntry wsEntry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
                                           AssetEntry.Type.WORKSHEET, "ws1", null);
-      table.setRuntimeMV(new RuntimeMV(wsEntry, null, null, "T1", "MV1", false, 0L, null));
+      table.setRuntimeMV(new RuntimeMV(wsEntry, null, null, "T1", "MV1", sub, 0L, null));
       AssetQuery query = MVAssetQuery.createQuery(table, user, new VariableTable(), false,
                                                   AssetQuerySandbox.RUNTIME_MODE);
       DefaultTableLens base = new DefaultTableLens(7, 2);

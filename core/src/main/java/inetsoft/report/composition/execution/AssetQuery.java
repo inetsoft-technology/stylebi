@@ -2297,7 +2297,8 @@ public abstract class AssetQuery extends PreAssetQuery {
             new DimensionSortOrder(order, attr.getRefType(),
                                    Util.getColumnComparator(base, attr));
 
-         comparers.add(group == null ? comp : applyGroupNullOrder(comp, base, col, vars));
+         comparers.add(group == null ? applyDetailNullOrder(comp, base, col) :
+                       applyGroupNullOrder(comp, base, col, vars));
          cols.add(col);
          orders.add(order == XConstants.SORT_ASC);
       }
@@ -2368,6 +2369,32 @@ public abstract class AssetQuery extends PreAssetQuery {
          (int) vars.get(BROWSE_MAXROWS) : getMaxRows(true);
 
       if(max <= 0) {
+         return comp;
+      }
+
+      SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
+
+      if(helper == null || !helper.isNullsSortHigh()) {
+         return comp;
+      }
+
+      return new NullsHighComparer(comp != null ? comp : SortFilter.getDefaultComparer(base, col));
+   }
+
+   /**
+    * Order NULL in the explicit sort of a detail (non-grouped) column of an MV-backed table like
+    * the data source does (Bug #82322). Without a materialized view the sort is merged into the
+    * SQL ORDER BY, and DB2, Oracle and PostgreSQL return NULL after every other value when
+    * ascending and before every other value when descending, while the in-memory sort puts NULL
+    * lowest. Only an MV-backed table with a single known source dialect that sorts NULL high is
+    * affected; date level and cube comparers define their own order and are kept.
+    * @param comp the comparer of the sort column, null for the default comparer.
+    * @param base the table to sort.
+    * @param col the sort column index in base.
+    * @return the comparer to sort the column with.
+    */
+   private Comparer applyDetailNullOrder(Comparer comp, TableLens base, int col) {
+      if(!isNullOrderMVBacked() || comp instanceof SortOrder) {
          return comp;
       }
 
