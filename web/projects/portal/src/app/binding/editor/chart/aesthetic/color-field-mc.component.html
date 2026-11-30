@@ -16,7 +16,7 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 @let hintText = getHint();
-<div dropHighlight (drop)="drop($event)" [disabled]="!_isEnabled"
+<div dropHighlight (drop)="drop($event)" [disabled]="!_isEnabled" [dropAccept]="dropAccept"
   outOfZone (onDragover)="dragOver($event)">
   <div class="field-pane bd-gray" [class.disabled-grayout]="!_isEnabled">
     <div class="field-container" data-test="color-field-container">

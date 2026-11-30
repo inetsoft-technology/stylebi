@@ -15,7 +15,7 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div dropHighlight (drop)="drop($event)" [disabled]="!_isEnabled"
+<div dropHighlight (drop)="drop($event)" [disabled]="!_isEnabled" [dropAccept]="dropAccept"
   outOfZone (onDragover)="dragOver($event)">
   <div class="field-pane bd-gray" [class.disabled-grayout]="!_isEnabled">
     <div class="field-container" data-test="shape-field-container">

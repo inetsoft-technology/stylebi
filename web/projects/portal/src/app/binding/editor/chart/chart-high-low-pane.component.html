@@ -19,29 +19,33 @@
   <div class="aesthetic-pane m-1">
     <div class="field-row mt-1">
       <div class="aesthetic-row-label">_#(stock.field.high)</div>
-      <field-pane class="fill-width" [field]="bindingModel.highField" [fieldType]="'high'"
+      <field-pane #highPane class="fill-width" [field]="bindingModel.highField" [fieldType]="'high'"
         [isPrimaryField]="true" dropHighlight
+        [dropAccept]="highPane.dropAccept"
         [displayLabel]="'_#(Measure)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
     <div class="field-row mt-1">
       <div class="aesthetic-row-label">_#(stock.field.close)</div>
-      <field-pane class="fill-width" [field]="bindingModel.closeField" [fieldType]="'close'"
+      <field-pane #closePane class="fill-width" [field]="bindingModel.closeField" [fieldType]="'close'"
         [isPrimaryField]="true" dropHighlight
+        [dropAccept]="closePane.dropAccept"
         [displayLabel]="'_#(Measure)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
     <div class="field-row mt-1">
       <div class="aesthetic-row-label">_#(stock.field.open)</div>
-      <field-pane class="fill-width" [field]="bindingModel.openField" [fieldType]="'open'"
+      <field-pane #openPane class="fill-width" [field]="bindingModel.openField" [fieldType]="'open'"
         [isPrimaryField]="true" dropHighlight
+        [dropAccept]="openPane.dropAccept"
         [displayLabel]="'_#(Measure)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
     <div class="field-row mt-1">
       <div class="aesthetic-row-label">_#(stock.field.low)</div>
-      <field-pane class="fill-width" [field]="bindingModel.lowField" [fieldType]="'low'"
+      <field-pane #lowPane class="fill-width" [field]="bindingModel.lowField" [fieldType]="'low'"
         [isPrimaryField]="true" dropHighlight
+        [dropAccept]="lowPane.dropAccept"
         [displayLabel]="'_#(Measure)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
@@ -51,8 +55,9 @@
   <div class="aesthetic-pane m-1">
     <div class="field-row mt-1">
       <div class="aesthetic-row-label">_#(Path)</div>
-      <field-pane class="fill-width" [field]="bindingModel.pathField" [fieldType]="'path'"
+      <field-pane #pathPane class="fill-width" [field]="bindingModel.pathField" [fieldType]="'path'"
         [isPrimaryField]="false" dropHighlight
+        [dropAccept]="pathPane.dropAccept"
         [displayLabel]="'_#(Path)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
@@ -62,15 +67,17 @@
   <div class="aesthetic-pane m-1">
     <div class="field-row mt-1">
       <div class="aesthetic-row-label">_#(Source)</div>
-      <field-pane class="fill-width" [field]="bindingModel.sourceField" [fieldType]="'source'"
+      <field-pane #sourcePane class="fill-width" [field]="bindingModel.sourceField" [fieldType]="'source'"
         [isPrimaryField]="true" dropHighlight
+        [dropAccept]="sourcePane.dropAccept"
         [displayLabel]="'_#(Dimension)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
     <div class="field-row mt-1">
       <div class="aesthetic-row-label">_#(Target)</div>
-      <field-pane class="fill-width" [field]="bindingModel.targetField" [fieldType]="'target'"
+      <field-pane #targetPane class="fill-width" [field]="bindingModel.targetField" [fieldType]="'target'"
         [isPrimaryField]="true" dropHighlight
+        [dropAccept]="targetPane.dropAccept"
         [displayLabel]="'_#(Dimension)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
@@ -80,22 +87,25 @@
   <div class="aesthetic-pane m-1">
     <div class="field-row mt-1">
       <div class="aesthetic-row-label">_#(Start)</div>
-      <field-pane class="fill-width" [field]="bindingModel.startField" [fieldType]="'start'"
+      <field-pane #startPane class="fill-width" [field]="bindingModel.startField" [fieldType]="'start'"
         [isPrimaryField]="true" dropHighlight
+        [dropAccept]="startPane.dropAccept"
         [displayLabel]="'_#(Date Measure)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
     <div class="field-row mt-1">
       <div class="aesthetic-row-label">_#(End)</div>
-      <field-pane class="fill-width" [field]="bindingModel.endField" [fieldType]="'end'"
+      <field-pane #endPane class="fill-width" [field]="bindingModel.endField" [fieldType]="'end'"
         [isPrimaryField]="true" dropHighlight
+        [dropAccept]="endPane.dropAccept"
         [displayLabel]="'_#(Date Measure)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
     <div class="field-row mt-1">
       <div class="aesthetic-row-label">_#(Milestone)</div>
-      <field-pane class="fill-width" [field]="bindingModel.milestoneField" [fieldType]="'milestone'"
+      <field-pane #milestonePane class="fill-width" [field]="bindingModel.milestoneField" [fieldType]="'milestone'"
         [isPrimaryField]="true" dropHighlight
+        [dropAccept]="milestonePane.dropAccept"
         [displayLabel]="'_#(Date Measure)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
