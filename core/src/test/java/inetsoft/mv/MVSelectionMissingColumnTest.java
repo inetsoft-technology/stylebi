@@ -17,6 +17,9 @@
  */
 package inetsoft.mv;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
@@ -31,7 +34,9 @@ import inetsoft.uql.XTable;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.erm.ExpressionRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.SelectionListVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.SelectionVSUtil;
@@ -247,6 +252,130 @@ class MVSelectionMissingColumnTest {
       });
 
       assertEquals(expected, compatible, "L_year must be restricted by wind " + wind);
+   }
+
+   /**
+    * A calendar bound to a column the table doesn't have, with a saved date range, next to lists
+    * on columns of the table. Without an MV its condition is dropped (the table has no such
+    * column) and TableView1 shows every row. With an MV the condition was moved up with the
+    * lists' selections, the column was added to the MV table and the query of TableView1 failed
+    * with "Dimension not found: ORDER_DATE". It must show the rows of the query without MV, on
+    * open and after a selection.
+    */
+   @Test
+   void calendarOnMissingColumnDoesNotBreakTheTable() throws Exception {
+      materialize("82492_cal", vs -> {
+         addList(vs, "L_name", "name");
+         addList(vs, "L_year", "year");
+         CalendarVSAssembly cal = new CalendarVSAssembly(vs, "C_miss");
+         cal.setTableName(getTable(vs));
+         ColumnRef ref = new ColumnRef(new AttributeRef(null, "ORDER_DATE"));
+         ref.setDataType(XSchema.DATE);
+         cal.setDataRef(ref);
+         cal.setDates(new String[] { "y2026" });
+         vs.addAssembly(cal);
+      });
+
+      ViewsheetSandbox box = open();
+      Viewsheet vs = box.getViewsheet();
+      assertEquals(countRows(vs, null), countTableRows(box), "TableView1 rows on open");
+
+      int expected = countRows(vs, "ALBERTO-1988");
+      assertTrue(expected > 0 && expected < countRows(vs, null), "rows of ALBERTO-1988");
+      click(box, (SelectionListVSAssembly) vs.getAssembly("L_name"), "ALBERTO-1988");
+      assertEquals(expected, countTableRows(box),
+                   "TableView1 rows after selecting ALBERTO-1988");
+   }
+
+   /**
+    * A selection tree with a level on a column the table doesn't have. With an MV, getting its
+    * values failed with a NullPointerException in MVTableMetaData.transform and the association
+    * MV of the table was dropped for the session. The tree is ignored as without MV, the other
+    * lists keep their association, and nothing is logged.
+    */
+   @Test
+   void treeWithMissingLevelKeepsAssociationMV() throws Exception {
+      List<MVDef> defs = materialize("82492_tree", vs -> {
+         addList(vs, "L_name", "name");
+         addList(vs, "L_year", "year");
+         SelectionTreeVSAssembly tree = new SelectionTreeVSAssembly(vs, "TR");
+         tree.setTableName(getTable(vs));
+         tree.setDataRefs(new DataRef[] { new ColumnRef(new AttributeRef(null, "year")),
+                                          new ColumnRef(new AttributeRef(null, "CUSTOMER_ID")) });
+         vs.addAssembly(tree);
+      });
+      assertTrue(defs.stream().anyMatch(MVDef::isAssociationMV),
+                 "an association MV must be created: " + defs);
+
+      ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+         org.slf4j.LoggerFactory.getLogger(MVTableMetaData.class);
+      ListAppender<ILoggingEvent> appender = new ListAppender<>();
+      appender.start();
+      logger.addAppender(appender);
+
+      try {
+         ViewsheetSandbox box = open();
+         Viewsheet vs = box.getViewsheet();
+         SelectionListVSAssembly names = (SelectionListVSAssembly) vs.getAssembly("L_name");
+         SelectionListVSAssembly years = (SelectionListVSAssembly) vs.getAssembly("L_year");
+
+         assertAllCompatible(names);
+         assertAllCompatible(years);
+
+         click(box, names, "ALBERTO-1988");
+         assertOnlyCompatible(years, "1988");
+      }
+      finally {
+         logger.detachAppender(appender);
+      }
+
+      List<String> logged = appender.list.stream()
+         .filter(e -> e.getLevel().isGreaterOrEqual(Level.WARN))
+         .map(e -> e.getLevel() + " " + e.getFormattedMessage())
+         .collect(Collectors.toList());
+      assertTrue(logged.isEmpty(), "MVTableMetaData must not fail or revert: " + logged);
+   }
+
+   // the rows of TableView1
+   private static int countTableRows(ViewsheetSandbox box) throws Exception {
+      Object data = box.getData("TableView1");
+      assertInstanceOf(XTable.class, data, "TableView1 data");
+      XTable table = (XTable) data;
+      int rows = 0;
+
+      for(int r = 1; table.moreRows(r); r++) {
+         rows++;
+      }
+
+      return rows;
+   }
+
+   // the rows of the embedded data of the table, of a storm name if not null
+   private static int countRows(Viewsheet vs, String name) {
+      Object assembly = vs.getBaseWorksheet().getAssembly(getTable(vs));
+
+      while(assembly instanceof MirrorTableAssembly) {
+         assembly = ((MirrorTableAssembly) assembly).getTableAssembly();
+      }
+
+      XTable data = ((EmbeddedTableAssembly) assembly).getEmbeddedData();
+      int col = -1;
+
+      for(int c = 0; c < data.getColCount(); c++) {
+         if("name".equals(String.valueOf(data.getObject(0, c)))) {
+            col = c;
+         }
+      }
+
+      int rows = 0;
+
+      for(int r = 1; data.moreRows(r); r++) {
+         if(name == null || name.equals(data.getObject(r, col))) {
+            rows++;
+         }
+      }
+
+      return rows;
    }
 
    private static List<Map<String, String>> getRows(Viewsheet vs) {

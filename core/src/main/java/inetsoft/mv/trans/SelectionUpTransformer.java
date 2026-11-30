@@ -26,6 +26,8 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.internal.ConditionUtil;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.erm.ExpressionRef;
+import inetsoft.uql.util.HierarchyListModel;
+import inetsoft.uql.viewsheet.CalculateRef;
 import inetsoft.uql.viewsheet.Viewsheet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -608,9 +610,10 @@ public final class SelectionUpTransformer extends AbstractTransformer {
       }
       else {
          ConditionListWrapper wrapper = ptbl.getPreRuntimeConditionList();
-         ConditionListWrapper swrapper = tbl.getPreRuntimeConditionList();
+         ConditionListWrapper swrapper =
+            removeMissingColumnConditions(tbl, tbl.getPreRuntimeConditionList());
          wrapper = mergeConditions(ptbl, tbl.getName(), swrapper, wrapper, desc);
-         swrapper = tbl.getPostRuntimeConditionList();
+         swrapper = removeMissingColumnConditions(tbl, tbl.getPostRuntimeConditionList());
          wrapper = mergeConditions(ptbl, tbl.getName(), swrapper, wrapper, desc);
          ptbl.setPreRuntimeConditionList(wrapper);
          // do not clear tbl's runtime conditions here: tbl may have several parents and each
@@ -706,6 +709,7 @@ public final class SelectionUpTransformer extends AbstractTransformer {
          ConditionListWrapper wrapper = preruntime ?
             tables[i].getPreRuntimeConditionList() :
             tables[i].getPostRuntimeConditionList();
+         wrapper = removeMissingColumnConditions(tables[i], wrapper);
 
          if(isEmptyFilter(wrapper)) {
             continue;
@@ -723,6 +727,74 @@ public final class SelectionUpTransformer extends AbstractTransformer {
       }
 
       return ConditionUtil.mergeConditionList(list, JunctionOperator.OR);
+   }
+
+   /**
+    * Remove the runtime condition items on columns the table does not have (e.g. a calendar
+    * bound to a column that is not in the table), with the rule
+    * PreAssetQuery.validateConditionList applies to the query without mv. Once moved up, the
+    * parent no longer validates the conditions (mv.cond.parent) and getOrAddColumn would add
+    * the missing column to it, so the mv query fails with "Dimension not found" (82492).
+    * @return the list without those items, or the original list if nothing is removed.
+    */
+   private ConditionListWrapper removeMissingColumnConditions(TableAssembly tbl,
+                                                              ConditionListWrapper wrapper)
+   {
+      // validateConditionList doesn't validate these tables either
+      if(isEmptyFilter(wrapper) || "true".equals(tbl.getProperty("selection.down")) ||
+         MVTool.isMVConditionParent(tbl) || tbl instanceof RotatedTableAssembly ||
+         tbl.getAggregateInfo() != null && tbl.getAggregateInfo().isCrosstab())
+      {
+         return wrapper;
+      }
+
+      ConditionList conds = (ConditionList) wrapper.getConditionList().clone();
+      HierarchyListModel model = new HierarchyListModel(conds);
+      boolean removed = false;
+
+      for(int i = model.getSize() - 1; i >= 0; i--) {
+         if(i >= model.getSize() || !model.isConditionItem(i)) {
+            continue;
+         }
+
+         DataRef attr = ((ConditionItem) model.getElementAt(i)).getAttribute();
+
+         if(isMissingColumn(tbl, attr)) {
+            LOG.debug("Runtime condition column not found in table {}, ignored: {}",
+                      tbl.getName(), attr);
+            model.removeConditionItem(i);
+            removed = true;
+         }
+      }
+
+      return removed ? conds : wrapper;
+   }
+
+   /**
+    * Check if a condition column is not in the table, as PreAssetQuery.validateConditionList
+    * does (attribute lookup with the entity fallback, calc fields and composite aggregates
+    * exempt).
+    */
+   private static boolean isMissingColumn(TableAssembly tbl, DataRef attr) {
+      if(attr == null) {
+         return true;
+      }
+
+      if(attr instanceof CalculateRef || attr instanceof CompositeAggregateRef) {
+         return false;
+      }
+
+      for(ColumnSelection columns :
+             new ColumnSelection[] { tbl.getColumnSelection(), tbl.getColumnSelection(true) })
+      {
+         if(columns != null && (columns.findAttribute(attr) != null ||
+            columns.getAttribute(attr.getAttribute(), true) != null))
+         {
+            return false;
+         }
+      }
+
+      return true;
    }
 
    /**

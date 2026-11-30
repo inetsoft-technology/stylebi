@@ -337,6 +337,57 @@ class MVTableMetaDataTest {
       assertEquals("true", entry.getProperty("mv_column_missing"));
    }
 
+   // Bug #82492: a tree with a level the table doesn't have gets no column table, as
+   // RealtimeTableMetaData does (the caller runs its own query). The association MV is kept
+   // and not reported missing: a rebuild can't add a column the table doesn't have.
+   @Test
+   void treeWithALevelMissingFromTheTableHasNoColumnTable() throws Exception {
+      AssetEntry entry = associationMV("Region", "Product");
+      MVTableMetaData meta = metaData();
+
+      assertNull(meta.getColumnTable("Tree1", new String[] { "Region", "CUSTOMER_ID" }));
+
+      assertNull(entry.getProperty("mv_column_missing"));
+      assertNotNull(associationRuntimeMV(meta), "the association MV must not be dropped");
+   }
+
+   // Bug #82492: a tree with a level the table doesn't have has no associated values, as in
+   // RealtimeTableMetaData, and the association MV is kept for the other lists of the table
+   @Test
+   void treeWithALevelMissingFromTheTableHasNoAssociatedValues() throws Exception {
+      associationMV("Region", "Product");
+      MVTableMetaData meta = metaData();
+
+      SelectionSet values = meta.getAssociatedValues(
+         "Tree1", Map.of("Product", List.of("Chair")), refs("Region", "CUSTOMER_ID"), null,
+         aggregation());
+
+      assertTrue(values.isEmpty(), String.valueOf(values));
+      assertNotNull(associationRuntimeMV(meta), "the association MV must not be dropped");
+   }
+
+   // Bug #82492: transform never groups by a null column (NPE in AggregateInfo.addGroup), it
+   // reports the missing column so the caller can try the full MV
+   @Test
+   void transformReportsAGroupColumnMissingFromTheTable() throws Exception {
+      MVTableMetaData meta = metaData();
+      TableAssembly table = (TableAssembly) ((TableAssembly) sandbox.getWorksheet()
+         .getAssembly(Assembly.SELECTION + "T")).copyAssembly("MVCOL_TEST");
+      Method method = MVTableMetaData.class.getDeclaredMethod(
+         "transform", TableAssembly.class, Object[].class, String.class, ConditionList.class);
+      method.setAccessible(true);
+
+      InvocationTargetException ex = assertThrows(InvocationTargetException.class, () ->
+         method.invoke(meta, table, new Object[] { "Region", "CUSTOMER_ID" }, null, null));
+      assertInstanceOf(ColumnNotFoundException.class, ex.getCause());
+   }
+
+   private static Object associationRuntimeMV(MVTableMetaData meta) throws Exception {
+      java.lang.reflect.Field field = MVTableMetaData.class.getDeclaredField("meta_rmv");
+      field.setAccessible(true);
+      return field.get(meta);
+   }
+
    // a key that is the exact name of a column with a dot in it is that column, not the column
    // named after the dot
    @Test

@@ -122,6 +122,16 @@ public final class MVTableMetaData extends TableMetaData {
     */
    @Override
    public XTable getColumnTable(String vname, String[] columns) {
+      // a column the selection table doesn't have (e.g. a tree level on a column that is not
+      // in the table): return null so the caller runs its own query, as RealtimeTableMetaData
+      // does. a rebuild of the association mv can't add it, so don't revert or flag it (82492)
+      for(String col : columns) {
+         if(!isTableColumn(col)) {
+            LOG.debug("Selection column not found in table {}, ignored: {}", oname, col);
+            return null;
+         }
+      }
+
       // Verify that the requested column(s) are present in the association
       if(meta_rmv != null && meta_rmv.getMV() != null) {
          MVManager mgr = MVManager.getManager();
@@ -333,6 +343,13 @@ public final class MVTableMetaData extends TableMetaData {
 
       for(Object cname : cols) {
          ColumnRef col = findColumn(cname, columns);
+
+         // never group by a null column (NPE in AggregateInfo.addGroup), let the caller
+         // try the full mv or give up (82492)
+         if(col == null) {
+            throw new ColumnNotFoundException("Column not found: " + cname + " in " + columns);
+         }
+
          GroupRef ref = new GroupRef(col);
          ainfo.addGroup(ref);
          csel.addAttribute(col);
@@ -508,6 +525,15 @@ public final class MVTableMetaData extends TableMetaData {
                                            SelectionMeasureAggregation measureAggregation)
       throws Exception
    {
+      // a column the selection table doesn't have has no associated values, as in
+      // RealtimeTableMetaData. don't revert to the full mv for it (82492)
+      for(DataRef ref : refs) {
+         if(!isTableColumn(ref.getName())) {
+            LOG.debug("Selection column not found in table {}, ignored: {}", oname, ref);
+            return new SelectionSet();
+         }
+      }
+
       TableAssembly table = createTempTable(vname, createUniqueName("MVASS"), meta_rmv);
       ConditionList conds;
       SelectionSet aset = new SelectionSet(); // associated values
