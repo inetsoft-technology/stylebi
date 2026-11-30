@@ -101,6 +101,9 @@ class WizEntitlementGrantControllerTest {
          .addOrgAdminRole("orgAdminRole", ORG_A)
          .addUser("orgadmin", ORG_A, "password")
          .addUserToRole("orgadmin", "orgAdminRole", ORG_A)
+         .addSysAdminRole("siteAdminRole", ORG_A)
+         .addUser("siteadmin", ORG_A, "password")
+         .addUserToRole("siteadmin", "siteAdminRole", ORG_A)
          .addUser("readerb", ORG_B, "password")
          .addUser("dave", ORG_B, "password")
          .grantPermission(ResourceType.WIZ_PERMISSION, "entitlement.read", ResourceAction.ACCESS,
@@ -293,7 +296,7 @@ class WizEntitlementGrantControllerTest {
 
    @Test
    void multiTenantRefusesToStoreGlobalConfigGrantsButNotOrgLevelOnes() throws Exception {
-      SRPrincipal orgAdmin = wiz("orgadmin", ORG_A);
+      SRPrincipal orgAdmin = wiz("siteadmin", ORG_A);
 
       try(MockedStatic<SUtil> mocked = Mockito.mockStatic(SUtil.class, Mockito.CALLS_REAL_METHODS)) {
          mocked.when(SUtil::isMultiTenant).thenReturn(true);
@@ -818,7 +821,84 @@ class WizEntitlementGrantControllerTest {
 
       try(MockedStatic<SUtil> mocked = Mockito.mockStatic(SUtil.class, Mockito.CALLS_REAL_METHODS)) {
          mocked.when(SUtil::isMultiTenant).thenReturn(true);
-         assertTrue(reset("config.read", wiz("orgadmin", ORG_A)).users().isEmpty());
+         assertTrue(reset("config.read", wiz("siteadmin", ORG_A)).users().isEmpty());
+      }
+   }
+
+   private static final List<String> SITE_ONLY = List.of("config.read", "config.write",
+                                                         "config.write.critical");
+
+   private List<GrantEntry> grantsMultiTenant(String user, boolean multiTenant) throws Exception {
+      SRPrincipal caller = wiz(user, ORG_A);
+
+      try(MockedStatic<SUtil> mocked = Mockito.mockStatic(SUtil.class, Mockito.CALLS_REAL_METHODS)) {
+         mocked.when(SUtil::isMultiTenant).thenReturn(multiTenant);
+         return controller.getGrants(caller);
+      }
+   }
+
+   @Test
+   void multiTenantOrgAdminDoesNotSeeTheSiteOnlyPermissions() throws Exception {
+      List<String> keys = grantsMultiTenant("orgadmin", true).stream()
+         .map(GrantEntry::permission).toList();
+
+      assertEquals(WizPermissions.ALL.size() - SITE_ONLY.size(), keys.size());
+      SITE_ONLY.forEach(k -> assertFalse(keys.contains(k), k));
+      assertTrue(keys.contains("orgconfig.read"));
+      assertTrue(keys.contains("entitlement.read"));
+   }
+
+   @Test
+   void multiTenantDelegateHoldingOnlyEntitlementReadDoesNotSeeThemEither() throws Exception {
+      List<String> keys = grantsMultiTenant("reader", true).stream()
+         .map(GrantEntry::permission).toList();
+
+      assertEquals(WizPermissions.ALL.size() - SITE_ONLY.size(), keys.size());
+      SITE_ONLY.forEach(k -> assertFalse(keys.contains(k), k));
+   }
+
+   @Test
+   void multiTenantSiteAdminSeesEveryPermission() throws Exception {
+      assertEquals(WizPermissions.ALL,
+                   grantsMultiTenant("siteadmin", true).stream().map(GrantEntry::permission)
+                      .toList());
+   }
+
+   @Test
+   void singleTenantCallerSeesEveryPermission() throws Exception {
+      for(String user : List.of("orgadmin", "reader", "siteadmin")) {
+         assertEquals(WizPermissions.ALL,
+                      grantsMultiTenant(user, false).stream().map(GrantEntry::permission)
+                         .toList(), user);
+      }
+   }
+
+   @Test
+   void multiTenantOrgAdminCannotGrantRevokeOrResetASiteOnlyPermission() throws Exception {
+      post(request("config.read", "user", "carol", true), wiz("writer", ORG_A));
+      SRPrincipal orgAdmin = wiz("orgadmin", ORG_A);
+
+      try(MockedStatic<SUtil> mocked = Mockito.mockStatic(SUtil.class, Mockito.CALLS_REAL_METHODS)) {
+         mocked.when(SUtil::isMultiTenant).thenReturn(true);
+
+         for(String name : SITE_ONLY) {
+            assertEquals(403, status(() -> post(request(name, "user", "carol", true), orgAdmin)));
+            assertEquals(403, status(() -> post(request(name, "user", "carol", false), orgAdmin)));
+            assertEquals(403, status(() -> reset(name, orgAdmin)));
+         }
+      }
+
+      assertEquals(List.of("carol"),
+                   entry(controller.getGrants(wiz("reader", ORG_A)), "config.read").users());
+   }
+
+   @Test
+   void multiTenantSiteAdminCanStillResetASiteOnlyPermission() throws Exception {
+      post(request("config.read", "user", "carol", true), wiz("writer", ORG_A));
+
+      try(MockedStatic<SUtil> mocked = Mockito.mockStatic(SUtil.class, Mockito.CALLS_REAL_METHODS)) {
+         mocked.when(SUtil::isMultiTenant).thenReturn(true);
+         assertTrue(reset("config.read", wiz("siteadmin", ORG_A)).users().isEmpty());
       }
    }
 

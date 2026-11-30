@@ -72,13 +72,19 @@ public class WizEntitlementGrantController {
    public List<GrantEntry> getGrants(Principal principal)
       throws inetsoft.sree.security.SecurityException
    {
-      requirePermission(principal, "entitlement.read");
+      Principal real = requirePermission(principal, "entitlement.read");
       String orgId = OrganizationManager.getInstance().getCurrentOrgID(principal);
       SecurityProvider provider = securityEngine.getSecurityProvider();
+      boolean orgAdmin = ActionPermissionService.isOrgAdministrator(provider, real);
       List<GrantEntry> result = new ArrayList<>();
 
       for(String permission : WizPermissions.ALL) {
-         result.add(read(provider, permission, orgId));
+         // the global permissions are not the organization administrator's to see, as in the EM tree
+         if(!orgAdmin || ActionPermissionService.isOrgAdminAction(
+            ResourceType.WIZ_PERMISSION, permission))
+         {
+            result.add(read(provider, permission, orgId));
+         }
       }
 
       return result;
@@ -188,7 +194,7 @@ public class WizEntitlementGrantController {
                               Principal principal)
       throws inetsoft.sree.security.SecurityException
    {
-      requirePermission(principal, "entitlement.write");
+      Principal real = requirePermission(principal, "entitlement.write");
 
       if(request == null) {
          throw badRequest("body: required");
@@ -207,6 +213,7 @@ public class WizEntitlementGrantController {
       }
 
       boolean granted = (Boolean) request.granted();
+      requireVisible(real, permission);
 
       if(granted && SUtil.isMultiTenant() &&
          !ActionPermissionService.isOrgAdminAction(ResourceType.WIZ_PERMISSION, permission))
@@ -297,7 +304,7 @@ public class WizEntitlementGrantController {
                                  Principal principal)
       throws inetsoft.sree.security.SecurityException
    {
-      requirePermission(principal, "entitlement.write");
+      Principal real = requirePermission(principal, "entitlement.write");
 
       if(request == null) {
          throw badRequest("body: required");
@@ -308,6 +315,8 @@ public class WizEntitlementGrantController {
       if(permission == null || !WizPermissions.ALL.contains(permission)) {
          throw badRequest("permission: must be one of " + WizPermissions.ALL);
       }
+
+      requireVisible(real, permission);
 
       String orgId = OrganizationManager.getInstance().getCurrentOrgID(principal);
       GrantEntry result;
@@ -363,6 +372,21 @@ public class WizEntitlementGrantController {
       }
 
       return false;
+   }
+
+   /**
+    * Refuses a permission the caller does not see in the list: an organization administrator of a
+    * multi-tenant deployment has no say over the global permissions, so a direct call may not
+    * change one either (grant, revoke or reset). A site administrator is not affected.
+    */
+   private void requireVisible(Principal real, String permission) {
+      if(ActionPermissionService.isOrgAdministrator(securityEngine.getSecurityProvider(), real) &&
+         !ActionPermissionService.isOrgAdminAction(ResourceType.WIZ_PERMISSION, permission))
+      {
+         throw new ResponseStatusException(
+            HttpStatus.FORBIDDEN, "permission '" + permission + "' is not administered by an " +
+            "organization administrator");
+      }
    }
 
    /** Answers the real (non-wiz) user the permission was checked on. */
