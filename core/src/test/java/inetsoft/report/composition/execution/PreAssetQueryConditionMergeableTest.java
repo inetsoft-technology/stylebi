@@ -435,6 +435,36 @@ class PreAssetQueryConditionMergeableTest {
       assertTrue(helperTypeQuery(built, "clickhouse").isPreConditionListMergeable());
    }
 
+   // Bug #82567: SQLite has no 'op any (select ...)': the comparison stays in memory there,
+   // and is pushed down by mysql
+   @Test
+   void comparisonWithSubQueryIsKeptInMemoryOnSqlite() throws Exception {
+      MergeableFixture.Built built = MergeableFixture.simple("derby");
+      SQLBoundTableAssembly sub = built.addTable("T2", "derby", integer("k"), integer("v"));
+      built.table.setPreConditionList(list(
+         subQueryCompare(built, sub, XCondition.GREATER_THAN, false, false)));
+      SQLBoundQuery sqlite = sqliteQuery(built);
+      assertFalse(sqlite.isPreConditionListMergeable());
+      assertNull(merged(sqlite).getUniformSQL().getWhere());
+      assertTrue(helperTypeQuery(built, "mysql").isPreConditionListMergeable());
+
+      // "in" is not affected
+      built.table.setPreConditionList(list(
+         subQueryCompare(built, sub, XCondition.ONE_OF, false, false)));
+      assertTrue(sqliteQuery(built).isPreConditionListMergeable());
+   }
+
+   private static SQLBoundQuery sqliteQuery(MergeableFixture.Built built) throws Exception {
+      return new SQLBoundQuery(AssetQuerySandbox.RUNTIME_MODE, new AssetQuerySandbox(built.ws),
+                               built.table, false, false)
+      {
+         @Override
+         protected SQLHelper getSQLHelper(UniformSQL sql) {
+            return SQLHelper.getSQLHelper("sqlite");
+         }
+      };
+   }
+
    // ---- the conditions on the result of a group by (having) ----
 
    @Test

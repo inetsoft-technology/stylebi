@@ -18,6 +18,7 @@
   -->
 
 <config>
+   <helper type="sqlite" class="inetsoft.uql.jdbc.SQLiteHelper"/>
    <helper type="access" class="inetsoft.uql.jdbc.AccessSQLHelper">
      <maxidentifier>64</maxidentifier>
    </helper>
