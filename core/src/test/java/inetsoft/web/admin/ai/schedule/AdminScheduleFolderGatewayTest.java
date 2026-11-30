@@ -45,6 +45,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.security.Principal;
+import java.util.List;
+import java.util.Set;
+import java.util.Vector;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -189,6 +192,63 @@ class AdminScheduleFolderGatewayTest {
       when(taskFolderService.getTaskFolder(childFolderEntry.toIdentifier())).thenReturn(childFolder);
 
       assertEquals(2, gateway.countContainedTasks("/A"));
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #82556: listContainedTaskIds / findWaitingTask
+   // -------------------------------------------------------------------------
+
+   @Test void listContainedTaskIdsWalksNestedFolders() throws Exception {
+      AssetEntry task1 = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK, "/task1", null);
+      AssetEntry task2 = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK, "/task2", null);
+      AssetEntry childFolderEntry = entry("/A/B");
+      AssetFolder childFolder = new AssetFolder();
+      childFolder.addEntry(task2);
+      AssetFolder rootFolder = new AssetFolder();
+      rootFolder.addEntry(task1);
+      rootFolder.addEntry(childFolderEntry);
+      when(taskFolderService.getTaskFolder(entry("A").toIdentifier())).thenReturn(rootFolder);
+      when(taskFolderService.getTaskFolder(childFolderEntry.toIdentifier())).thenReturn(childFolder);
+
+      List<String> ids = gateway.listContainedTaskIds("A");
+
+      assertEquals(2, ids.size());
+      assertTrue(ids.contains(task1.getName()));
+      assertTrue(ids.contains(task2.getName()));
+   }
+
+   private void stubWaiter(String waiter, String awaited) {
+      ScheduleTask awaitedTask = removableTask(awaited, "A");
+      ScheduleTask waiterTask = removableTask(waiter, "");
+      Vector<ScheduleTask> all = new Vector<>(List.of(awaitedTask, waiterTask));
+      when(scheduleManager.getScheduleTask(awaited)).thenReturn(awaitedTask);
+      when(scheduleManager.getScheduleTasks("host-org")).thenReturn(all);
+      when(scheduleManager.findDependant(any(), eq(awaited))).thenReturn(waiter, (String) null);
+   }
+
+   @Test void findWaitingTaskReportsAnOutsideWaiter() {
+      stubWaiter("W", "T1");
+
+      AdminScheduleFolderGateway.WaitingTask w =
+         gateway.findWaitingTask(List.of("T1"), Set.of());
+
+      assertNotNull(w);
+      assertEquals("W", w.getWaiter());
+      assertEquals("T1", w.getAwaited());
+   }
+
+   @Test void findWaitingTaskIgnoresAWaiterBeingDeletedToo() {
+      stubWaiter("W", "T1");
+
+      assertNull(gateway.findWaitingTask(List.of("T1", "W"), Set.of()));
+   }
+
+   @Test void findWaitingTaskIgnoresAWaiterDeletedEarlierInThePlan() {
+      stubWaiter("W", "T1");
+
+      assertNull(gateway.findWaitingTask(List.of("T1"), Set.of("W")));
    }
 
    // -------------------------------------------------------------------------

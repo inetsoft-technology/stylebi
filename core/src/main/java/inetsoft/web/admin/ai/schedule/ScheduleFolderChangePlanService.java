@@ -112,6 +112,8 @@ public class ScheduleFolderChangePlanService {
    private static final class Decisions {
       final List<Boolean> exactUndo = new ArrayList<>();
       final List<String> hidden = new ArrayList<>();
+      /** Ids of tasks destroyed by an earlier folder delete in this plan. */
+      final Set<String> deletedTaskIds = new HashSet<>();
 
       void add(boolean exact, String hiddenInputs) {
          exactUndo.add(exact);
@@ -455,6 +457,25 @@ public class ScheduleFolderChangePlanService {
             label + ".force: required (true) -- folder \"" + path + "\" contains " +
             containedTaskCount + " schedule task(s), recursively; deleting it PERMANENTLY deletes " +
             "every one of them too, with no recycle bin and no undo");
+      }
+
+      // Bug #82556: like the task delete, refuse when a task outside this folder waits on a task
+      // inside it. A waiter inside the folder, or in a folder deleted earlier in this plan, goes
+      // away too and does not block.
+      List<String> containedIds = folderGateway.listContainedTaskIds(path);
+
+      if(containedIds != null && !containedIds.isEmpty()) {
+         AdminScheduleFolderGateway.WaitingTask waiting =
+            folderGateway.findWaitingTask(containedIds, decisions.deletedTaskIds);
+
+         if(waiting != null) {
+            throw new IllegalArgumentException(
+               label + ".path: another task (\"" + waiting.getWaiter() + "\") has a completion " +
+               "condition that waits on \"" + waiting.getAwaited() + "\", which is inside folder \"" +
+               path + "\"; update or delete that task first");
+         }
+
+         decisions.deletedTaskIds.addAll(containedIds);
       }
 
       // Bug #81072: the four conditions under which recreating the leaf folder is an exact undo.
