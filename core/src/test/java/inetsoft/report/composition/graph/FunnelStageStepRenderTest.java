@@ -121,7 +121,7 @@ class FunnelStageStepRenderTest {
       assertWidestOnTop(stages);
       assertRgb(slot1, stages.get(0).pixel);
       assertLightening(stages, true);
-      assertNear(new Color(0x85BCF9), stages.get(4).pixel);
+      assertNear(new Color(0x67AEFB), stages.get(4).pixel);
    }
 
    @Test
@@ -137,7 +137,7 @@ class FunnelStageStepRenderTest {
       assertWidestOnTop(stages);
       assertRgb(slot1, stages.get(0).pixel);
       assertLightening(stages, false);
-      assertNear(new Color(0x466E9E), stages.get(7).pixel);
+      assertNear(new Color(0x4A80BD), stages.get(7).pixel);
    }
 
    @Test
@@ -156,9 +156,10 @@ class FunnelStageStepRenderTest {
          inks.add(text.getColor());
       }
 
-      // the lower dark stages are dark enough for white
-      assertEquals(Color.BLACK, inks.get(0));
-      assertEquals(Color.WHITE, inks.get(7));
+      assertNotEquals(hex(stages.get(0).pixel), hex(stages.get(7).pixel),
+                      "premise: the last stage steps");
+      // even the last dark stage keeps black, the higher contrast ink
+      inks.forEach(ink -> assertEquals(Color.BLACK, ink));
    }
 
    @Test
@@ -214,7 +215,7 @@ class FunnelStageStepRenderTest {
 
       // the bottom stage, below 600, is highlighted
       assertRgb(HIGHLIGHT, stages.get(4).pixel);
-      assertNear(new Color(0x6FB2FB), stages.get(3).pixel);
+      assertNear(new Color(0x56A7FD), stages.get(3).pixel);
       assertRgb(((IntervalElement) r.graph.getElement(0)).getStageStepBase(), stages.get(0).pixel);
    }
 

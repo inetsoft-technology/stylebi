@@ -80,9 +80,9 @@ class IntervalStageStepTest {
    void fiveStagesEndAtTheFloor() {
       IntervalElement elem = step(LIGHT_CARD);
 
-      assertColor(new Color(0x399CFE), elem.getStageColor(BLUE, 1, 5));
-      assertColor(new Color(0x56A7FD), elem.getStageColor(BLUE, 2, 5));
-      assertColor(new Color(0x6FB2FB), elem.getStageColor(BLUE, 3, 5));
+      assertColor(new Color(0x2E98FE), elem.getStageColor(BLUE, 1, 5));
+      assertColor(new Color(0x449FFD), elem.getStageColor(BLUE, 2, 5));
+      assertColor(new Color(0x56A7FD), elem.getStageColor(BLUE, 3, 5));
       assertColor(FLOOR_LIGHT, elem.getStageColor(BLUE, 4, 5));
    }
 
@@ -99,8 +99,8 @@ class IntervalStageStepTest {
          Color light = step(LIGHT_CARD).getStageColor(BLUE, count - 1, count);
          Color dark = step(DARK_CARD, BLUE_DARK).getStageColor(BLUE_DARK, count - 1, count);
 
-         assertTrue(contrast(light, LIGHT_CARD) >= 1.65, count + " light " + contrast(light, LIGHT_CARD));
-         assertTrue(contrast(dark, DARK_CARD) >= 2.45, count + " dark " + contrast(dark, DARK_CARD));
+         assertTrue(contrast(light, LIGHT_CARD) >= 1.9, count + " light " + contrast(light, LIGHT_CARD));
+         assertTrue(contrast(dark, DARK_CARD) >= 3.1, count + " dark " + contrast(dark, DARK_CARD));
       }
    }
 
@@ -191,6 +191,6 @@ class IntervalStageStepTest {
    private static final Color BLUE_DARK = new Color(0x4FA5FF);
    private static final Color LIGHT_CARD = new Color(0xECEBE9);
    private static final Color DARK_CARD = new Color(0x313034);
-   private static final Color FLOOR_LIGHT = new Color(0x85BCF9);
-   private static final Color FLOOR_DARK = new Color(0x466E9E);
+   private static final Color FLOOR_LIGHT = new Color(0x67AEFB);
+   private static final Color FLOOR_DARK = new Color(0x4A80BD);
 }

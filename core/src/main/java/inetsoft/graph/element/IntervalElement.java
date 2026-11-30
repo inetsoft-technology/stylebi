@@ -837,7 +837,7 @@ public class IntervalElement extends StackableElement {
    /**
     * Get the colour a funnel stage draws. A stage that draws the step base colour is mixed
     * toward the card in OKLab, 13% for each stage below the top, the step shrinking so the last
-    * stage goes at most 45% of the way. Any other colour, such as a highlight or brushing
+    * stage goes at most 30% of the way. Any other colour, such as a highlight or brushing
     * colour, draws as is. The alpha is kept.
     * @param color the stage's colour.
     * @param stage the stage's place from the top, 0 for the top stage.
@@ -1094,6 +1094,6 @@ public class IntervalElement extends StackableElement {
    private static final double BRIDGE_MIN_GAP = 0.09;
    // a funnel stage's step toward the card, and the most the last stage is mixed
    private static final double STAGE_STEP = 0.13;
-   private static final double STAGE_FLOOR = 0.45;
+   private static final double STAGE_FLOOR = 0.30;
    private static final long serialVersionUID = 1L;
 }
