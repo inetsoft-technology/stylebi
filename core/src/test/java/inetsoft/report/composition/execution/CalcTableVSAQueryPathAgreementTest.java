@@ -1078,8 +1078,8 @@ class CalcTableVSAQueryPathAgreementTest {
       assertEquals(List.of(), sweepAll("manual", List.of("a;b"), false));
    }
 
-   @Disabled("Bug #81699: resolved on another branch; a named group on a column name with a double" +
-             " quote still gives null here")
+   // Bug #81699: a named group on a column name with a double quote. Fixed on the 13.8 line; on
+   // main it works since the escapes of #82472 and #82483.
    @Test
    void namedGroupOnAColumnNameWithADoubleQuote() throws Exception {
       assertEquals(List.of(), sweepAll("named", List.of("Say \"hi\""), true));
