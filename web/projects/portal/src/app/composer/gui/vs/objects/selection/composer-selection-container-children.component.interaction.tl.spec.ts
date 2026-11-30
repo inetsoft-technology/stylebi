@@ -27,6 +27,7 @@
  *   Group 5 [Risk 2] — droppedOnChild(): stops propagation only for DragBorderType.ALL
  *   Group 6 [Risk 2] — getObjectTop(), getBodyWidth(), childWithBorder getter
  *   Group 7 [Risk 1] — childChanged, resizeAssembly, isSelected, zIndex getter
+ *   Group 8 [Risk 3] — onDragOver over a child: insert above / replace / insert below
  *
  * Fixed bugs:
  *   Bug #75599 (fixed) — onChildUpdate subscription leak (Group 1): ngOnInit subscribed to
@@ -34,11 +35,13 @@
  *     subscription to this.subscriptions. After ngOnDestroy, the callback still fired and called
  *     setChildrenHeight() on the dead component. Fixed by adding this subscription to the
  *     existing this.subscriptions container.
+ *   Bug #82609 (fixed) — onDragOver read the removed, non-standard event.path, so every dragover
+ *     over a child threw a TypeError and no drop indicator appeared (Group 8). Fixed by using
+ *     event.composedPath().
  *
  * Out of scope:
  *   onEnter, onLeave, onContainerDragOver — require selectionContainerRef (@Input EditableObjectContainer)
  *     which is a live component reference; cannot be injected meaningfully in unit tests.
- *   onDragOver — uses event.path (DOM path traversal) not available in jsdom.
  *   drop — 200-line complex switch driven by drag data shape, trapService.checkTrap async flow,
  *     and composerObjectService.addNewObject; integration-level coverage required.
  *   openLayoutOptionDialog — private method.
@@ -456,5 +459,95 @@ describe("ComposerSelectionContainerChildren — delegation methods", () => {
 
       expect(comp.zIndex).toBe(7);
       expect(EditableObjectContainer.calculateZIndex).toHaveBeenCalledWith(comp.vsObject, viewsheetMock);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 8: onDragOver over a child of the container (Bug #82609)
+// ---------------------------------------------------------------------------
+
+describe("ComposerSelectionContainerChildren — onDragOver over a child (Bug #82609)", () => {
+   // Bug #82609: onDragOver read the non-standard event.path (removed in Chrome 109, never
+   // present in jsdom), so every dragover over a child threw "Cannot read properties of
+   // undefined (reading 'find')" and no insert-above/replace/insert-below indicator was set.
+   // A real Event is dispatched so composedPath() is only valid inside the listener, as in
+   // the browser (the outOfZone directive emits synchronously from its native listener).
+   let host: HTMLElement;
+
+   afterEach(() => host?.remove());
+
+   // Child at index 1 inside an editable-object-container spanning y = 100..200.
+   // gutterMargin 0.15 -> above if clientY < 115, below if clientY >= 185.
+   async function dragOverChildAt(clientY: number) {
+      const { comp } = await renderComponent();
+      // Mutate the model rather than passing childObjects at render: the vsObject setter
+      // would run setChildrenHeight(), which needs full child models.
+      comp.vsObject.childObjects = [{}, {}, {}] as any;
+      // onDragOver ends with detectChanges(), which would render the placeholder children
+      // (they need services this spec does not provide). The state under test is set before it.
+      const detectChanges = vi.spyOn((comp as any).changeRef, "detectChanges")
+         .mockImplementation(() => {});
+      composerObjectServiceMock.getObjectType.mockReturnValue(AssemblyType.SELECTION_LIST_ASSET);
+      dragServiceMock.getDragData.mockReturnValue({ selectionList: "[]" });
+      // The shared mock exposes childWithBorder as a getter only; onDragOver assigns it.
+      // createMocks() builds a fresh mock for every test, so this does not leak.
+      Object.defineProperty(selectionChildServiceMock, "childWithBorder",
+         { value: -1, writable: true, configurable: true });
+
+      host = document.createElement("div");
+      const container = document.createElement("editable-object-container");
+      const child = document.createElement("div");
+      container.appendChild(child);
+      host.appendChild(container);
+      document.body.appendChild(host);
+      // Own property on a detached-after-test element; nothing global to restore.
+      container.getBoundingClientRect = () =>
+         ({ top: 100, bottom: 200, height: 100, left: 0, right: 100, width: 100 } as DOMRect);
+
+      let error: any = null;
+      child.addEventListener("dragover", (e) => {
+         try {
+            comp.onDragOver(e, 1, false);
+         }
+         catch(ex) {
+            error = ex;
+         }
+      });
+
+      const event = new Event("dragover", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clientY", { value: clientY });
+      child.dispatchEvent(event);
+
+      return { comp, error, event, detectChanges };
+   }
+
+   it("should mark insert above when dragging over the top edge of a child", async () => {
+      const { comp, error, event, detectChanges } = await dragOverChildAt(105);
+
+      expect(error).toBeNull();
+      expect(detectChanges).toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(true);
+      expect(comp.dragOverBorder).toBe(DragBorderType.ABOVE);
+      expect(selectionChildServiceMock.childWithBorder).toBe(1);
+      const model = selectionChildServiceMock.pushModel.mock.calls[0][0];
+      expect(model).toMatchObject({ toIndex: 1, insert: true, fromIndex: 3 });
+   });
+
+   it("should mark replace when dragging over the middle of a child", async () => {
+      const { comp, error } = await dragOverChildAt(150);
+
+      expect(error).toBeNull();
+      expect(comp.dragOverBorder).toBe(DragBorderType.ALL);
+      expect(selectionChildServiceMock.pushModel.mock.calls[0][0])
+         .toMatchObject({ toIndex: 1, insert: false });
+   });
+
+   it("should mark insert below when dragging over the bottom edge of a child", async () => {
+      const { comp, error } = await dragOverChildAt(195);
+
+      expect(error).toBeNull();
+      expect(comp.dragOverBorder).toBe(DragBorderType.BELOW);
+      expect(selectionChildServiceMock.pushModel.mock.calls[0][0])
+         .toMatchObject({ toIndex: 2, insert: true });
    });
 });

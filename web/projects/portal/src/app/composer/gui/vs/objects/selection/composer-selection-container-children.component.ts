@@ -326,7 +326,8 @@ export class ComposerSelectionContainerChildren extends VSSelectionContainerChil
       // Handle dragOver events for editable-object-container children of this container
       else {
          // Get editable-object-container for the child component
-         const containerRef = event.path.find(p => p.localName == "editable-object-container");
+         const containerRef = event.composedPath()
+            .find(p => p.localName == "editable-object-container");
 
          if(!containerRef || !containerRef.getBoundingClientRect()) {
             return;
