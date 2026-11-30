@@ -420,8 +420,14 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
    }
 
    getBodyHeight(): number {
-      return this.vsObject.titleVisible ?
+      // keep in step with getBodyTop(): the title row is still laid out (dimmed) in the composer
+      // when the title is hidden, so the body must stop at the container's bottom there too
+      return this.isTitleRowShown() ?
           this.vsObject.objectFormat.height - this.vsObject.titleFormat.height : this.vsObject.objectFormat.height;
+   }
+
+   private isTitleRowShown(): boolean {
+      return this.vsObject.titleVisible || !this.viewer;
    }
 
    getBodyWidth(): number {
@@ -430,7 +436,7 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
 
    getBodyTop(): number {
       return this.vsObject.objectFormat.top +
-         (this.vsObject.titleVisible || !this.viewer ? this.vsObject.titleFormat.height : 0);
+         (this.isTitleRowShown() ? this.vsObject.titleFormat.height : 0);
    }
 
    /**
