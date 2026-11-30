@@ -997,8 +997,8 @@ export class GraphUtil {
    {
       const waterfall = GraphUtil.isWaterfall(bindingModel);
       const frameMap: any[] = [
-         {name: waterfall ? "Increase" : "Up", frame: bindingModel.upColorFrame},
-         {name: waterfall ? "Decrease" : "Down", frame: bindingModel.downColorFrame}
+         {name: waterfall ? "_#(js:Increase)" : "_#(js:Up)", frame: bindingModel.upColorFrame},
+         {name: waterfall ? "_#(js:Decrease)" : "_#(js:Down)", frame: bindingModel.downColorFrame}
       ];
 
       if(waterfall) {
@@ -1006,7 +1006,7 @@ export class GraphUtil {
          const aref = <ChartAggregateRef> arefs.find(ref => !(<ChartAggregateRef> ref).discrete);
 
          if(aref) {
-            frameMap.push({name: "Total",
+            frameMap.push({name: "_#(js:Total)",
                            summary: true,
                            frame: forAll ? aggr.summaryColorFrame : aref.summaryColorFrame});
          }
