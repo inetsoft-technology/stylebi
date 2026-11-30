@@ -326,6 +326,7 @@ public class RealtimeTableMetaData extends TableMetaData {
             }
          }
 
+         RangeFilter[] rangeFilters = createRangeFilters(ranges);
          Set<RowKey> added = new ObjectOpenHashSet<>();
          int tcnt = tuples.size();
          final Map<SelectionSet.Tuple, Formula> formulaMap = measureAggregation.getFormulas();
@@ -338,7 +339,7 @@ public class RealtimeTableMetaData extends TableMetaData {
 
             for(int k = 0; k < fragment.length && r < tcnt; r++, k++) {
                RowTuple tuple = (RowTuple) fragment[k];
-               int[] vidx = tuple.find(bitmaps, pathselection, ranges, tcols);
+               int[] vidx = tuple.find(bitmaps, pathselection, rangeFilters, tcols);
 
                if(vidx != null) {
                   RowKey key = new RowKey(vidx);
@@ -623,6 +624,157 @@ public class RealtimeTableMetaData extends TableMetaData {
    }
 
    /**
+    * Prepare the range selections for one association scan. The filters are checked in AND, so
+    * the order does not change the result: the memoized ones go first, fewest distinct values
+    * first, so a selective low-cardinality range (e.g. a calendar) rejects most rows before a
+    * range on a near-unique column (e.g. a slider on an id) is evaluated.
+    */
+   private static RangeFilter[] createRangeFilters(Map<ColumnMetaData[], List<Object>> ranges) {
+      RangeFilter[] filters = ranges.entrySet().stream()
+         .map(e -> new RangeFilter(e.getKey(), e.getValue()))
+         .toArray(RangeFilter[]::new);
+      Arrays.sort(filters, Comparator.comparingLong(RangeFilter::cost));
+      return filters;
+   }
+
+   /**
+    * The range conditions of one RANGE selection key. Consecutive ranges with the same id are
+    * one group and are OR'ed (the dates of a calendar), groups are AND'ed. The result of a
+    * range depends only on the column value, so for a single column key (not cube) it is
+    * evaluated once per distinct value index and remembered for the rest of the scan. The memo
+    * lives only as long as this object, which is created per getAssociatedValues call, as the
+    * meta data and the conditions are shared by concurrent readers.
+    */
+   private static final class RangeFilter {
+      RangeFilter(ColumnMetaData[] metas, List<Object> conds) {
+         this.metas = metas;
+         this.conds = conds.toArray();
+         List<Integer> ends = new ArrayList<>();
+
+         for(int i = 0; i < this.conds.length; ) {
+            String condId = RowTuple.rangeId(this.conds[i]);
+            int end = i + 1;
+
+            // find index of next group
+            for(; end < this.conds.length; end++) {
+               if(!Objects.equals(condId, RowTuple.rangeId(this.conds[end]))) {
+                  break;
+               }
+            }
+
+            ends.add(end);
+            i = end;
+         }
+
+         this.groupEnds = ends.stream().mapToInt(Integer::intValue).toArray();
+         boolean memo = metas.length == 1;
+
+         for(Object cond : this.conds) {
+            memo = memo && !(cond instanceof CubeRange);
+         }
+
+         if(memo) {
+            evaluated = new BitSet();
+            matched = new BitSet();
+         }
+      }
+
+      /**
+       * The order key: memoized filters by distinct value count, then the others.
+       */
+      long cost() {
+         return evaluated != null ? metas[0].getValueCount() : Long.MAX_VALUE;
+      }
+
+      /**
+       * Check if the row meets the range conditions.
+       */
+      boolean accept(int[] tuple) {
+         if(evaluated != null) {
+            int vidx = tuple[metas[0].getIndex()];
+
+            // -1 is an overflow column value, evaluated as before (not cached)
+            if(vidx >= 0) {
+               if(evaluated.get(vidx)) {
+                  return matched.get(vidx);
+               }
+
+               Object val;
+
+               try {
+                  val = metas[0].getValue(vidx);
+               }
+               catch(Exception ex) {
+                  // ignore it for cancelling query, evaluated as before (not cached)
+                  return evaluate(tuple, new Object[0]);
+               }
+
+               boolean ok = evaluate(tuple, new Object[] { val });
+               evaluated.set(vidx);
+
+               if(ok) {
+                  matched.set(vidx);
+               }
+
+               return ok;
+            }
+         }
+
+         Object[] vals = new Object[0];
+
+         try {
+            Object[] arr = new Object[metas.length];
+
+            for(int i = 0; i < metas.length; i++) {
+               arr[i] = metas[i].getValue(tuple[metas[i].getIndex()]);
+            }
+
+            vals = arr;
+         }
+         catch(Exception ex) {
+            // ignore it for cancelling query
+         }
+
+         return evaluate(tuple, vals);
+      }
+
+      private boolean evaluate(int[] tuple, Object[] vals) {
+         for(int g = 0, i = 0; g < groupEnds.length; g++) {
+            int end = groupEnds[g];
+            boolean ok = false;
+
+            // ranges in same group are OR conditions (calendar)
+            for(; i < end; i++) {
+               Object cond = conds[i];
+
+               if(cond instanceof CubeRange ? ((CubeRange) cond).evaluate(tuple) :
+                  ((RangeCondition) cond).evaluate(vals))
+               {
+                  ok = true;
+                  break;
+               }
+            }
+
+            // relations between groups are AND
+            if(!ok) {
+               return false;
+            }
+
+            i = end;
+         }
+
+         return true;
+      }
+
+      private final ColumnMetaData[] metas;
+      private final Object[] conds;
+      private final int[] groupEnds;
+      // value indexes evaluated so far, and those that met the conditions
+      private BitSet evaluated;
+      private BitSet matched;
+   }
+
+   /**
     * Convert the range conditions of a cube slider to position based ranges.
     * @return the converted ranges, or null if any bound can not be resolved to a member (the
     * range is then not applied).
@@ -896,14 +1048,14 @@ public class RealtimeTableMetaData extends TableMetaData {
        * column value index.
        * @param bitmaps a bitmap marks the selected items for each column.
        * @param pathselection tree path selection.
-       * @param ranges the range conditions.
+       * @param ranges the range conditions, one filter per range selection key.
        * @param tcols the target columns.
        * @return value indexes of target column, or null if the row doesn't
        * match.
        */
       public int[] find(BitSet[] bitmaps,
                         Map<ColumnMetaData[], Set<Object>> pathselection,
-                        Map<ColumnMetaData[], List<Object>> ranges,
+                        RangeFilter[] ranges,
                         int[] tcols)
       {
          for(int i = 0; i < tuple.length; i++) {
@@ -933,50 +1085,9 @@ public class RealtimeTableMetaData extends TableMetaData {
          }
 
          // if range conditions are defined, make sure this row meets condition
-         for(ColumnMetaData[] metas : ranges.keySet()) {
-            List<Object> conds = ranges.get(metas);
-            Object[] vals = new Object[0];
-
-            try {
-               vals = Arrays.stream(metas)
-                  .map((meta) -> meta.getValue(tuple[meta.getIndex()]))
-                  .toArray(Object[]::new);
-            }
-            catch(Exception ex) {
-               // ignore it for cancelling query
-            }
-
-            for(int i = 0; i < conds.size(); ) {
-               String condId = rangeId(conds.get(i));
-               int end = i + 1;
-
-               // find index of next group
-               for(; end < conds.size(); end++) {
-                  if(!Objects.equals(condId, rangeId(conds.get(end)))) {
-                     break;
-                  }
-               }
-
-               boolean ok = false;
-
-               // ranges in same group are OR conditions (calendar)
-               for(; i < end; i++) {
-                  Object cond = conds.get(i);
-
-                  if(cond instanceof CubeRange ? ((CubeRange) cond).evaluate(tuple) :
-                     ((RangeCondition) cond).evaluate(vals))
-                  {
-                     ok = true;
-                     break;
-                  }
-               }
-
-               // relations between groups are AND
-               if(!ok) {
-                  return null;
-               }
-
-               i = end;
+         for(RangeFilter range : ranges) {
+            if(!range.accept(tuple)) {
+               return null;
             }
          }
 
