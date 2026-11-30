@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.controller;
 
 import inetsoft.web.viewsheet.service.LinkUri;
+import inetsoft.web.wiz.service.WizScheduleOptionsService;
 import inetsoft.web.wiz.service.WizScheduleService;
 import inetsoft.web.wiz.service.WizScheduleService.FormatOptions;
 import inetsoft.web.wiz.service.WizScheduleService.TaskRequest;
@@ -46,13 +47,33 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/wiz/v1/schedule")
 public class WizScheduleController {
-   public WizScheduleController(WizScheduleService service) {
+   public WizScheduleController(WizScheduleService service,
+                                WizScheduleOptionsService optionsService)
+   {
       this.service = service;
+      this.optionsService = optionsService;
    }
 
    @GetMapping(value = "/formats", produces = MediaType.APPLICATION_JSON_VALUE)
    public FormatOptions formats(Principal principal) {
       return service.getFormatOptions(principal);
+   }
+
+   /**
+    * What the Schedule page's dropdowns and pickers offer the caller: the schedule options held,
+    * time ranges, time zones, locales, formats, save locations, chainable tasks, Execute As
+    * identities, task folders, recipients and, with a dashboard {@code path}, its bookmarks,
+    * parameters, highlights and table assemblies. {@code include} (comma separated) limits it to
+    * the named sections.
+    */
+   @GetMapping(value = "/options", produces = MediaType.APPLICATION_JSON_VALUE)
+   public Map<String, Object> options(@RequestParam(value = "path", required = false) String path,
+                                      @RequestParam(value = "scope", required = false) String scope,
+                                      @RequestParam(value = "include", required = false)
+                                         List<String> include,
+                                      Principal principal) throws Exception
+   {
+      return optionsService.getOptions(path, scope, include, principal);
    }
 
    @GetMapping(value = "/tasks", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -122,4 +143,5 @@ public class WizScheduleController {
    }
 
    private final WizScheduleService service;
+   private final WizScheduleOptionsService optionsService;
 }

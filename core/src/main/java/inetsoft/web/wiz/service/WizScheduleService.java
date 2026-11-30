@@ -1214,9 +1214,10 @@ public class WizScheduleService {
    /**
     * What this server can do for the schedule tools, as tokens a plugin checks before it sends a
     * field an older server would silently ignore: {@code list-v2} (every visible task, folder,
-    * owner and status in the list and the single read).
+    * owner and status in the list and the single read) and {@code options} (the
+    * {@code GET /options} lookups).
     */
-   static final List<String> FEATURES = List.of("list-v2");
+   static final List<String> FEATURES = List.of("list-v2", "options");
 
    public record FormatOptions(List<String> formats, String defaultFormat,
                                List<String> features)

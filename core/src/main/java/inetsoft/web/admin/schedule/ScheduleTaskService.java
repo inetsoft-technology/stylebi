@@ -308,19 +308,11 @@ public class ScheduleTaskService {
       throws Exception
    {
       Catalog catalog = Catalog.getCatalog(principal);
-      List<TimeRangeModel> ranges = TimeRange.getTimeRanges().stream()
-         .filter(r -> checkPermission(r, principal))
-         .sorted()
+      List<TimeRangeModel> ranges = getAllowedTimeRanges(principal).stream()
          .map(r -> TimeRangeModel.builder().from(r, catalog).build())
          .collect(Collectors.toList());
-      boolean startTimeEnabled = securityProvider.checkPermission(
-         principal, ResourceType.SCHEDULE_OPTION, "startTime", ResourceAction.READ);
-      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
-      String userOrgId = pId.orgID;
-      boolean multitenant = SUtil.isMultiTenant();
-      boolean timeRangeEnabled = (!multitenant || OrganizationManager.getInstance().isSiteAdmin(principal) &&
-         Tool.equals(OrganizationManager.getInstance().getCurrentOrgID(principal), userOrgId)) && securityProvider.checkPermission(
-      principal, ResourceType.SCHEDULE_OPTION, "timeRange", ResourceAction.READ);
+      boolean startTimeEnabled = isStartTimeEnabled(principal);
+      boolean timeRangeEnabled = isTimeRangeEnabled(principal);
       List<TimeZoneModel> timeZoneOptions = TimeZoneModel.getTimeZoneOptions();
       String defaultTimeProp = SreeEnv.getProperty("schedule.condition.taskDefaultTime");
       boolean taskDefaultTime = !"false".equals(defaultTimeProp);
@@ -339,6 +331,135 @@ public class ScheduleTaskService {
          .startTimeEnabled(startTimeEnabled)
          .timeRangeEnabled(timeRangeEnabled)
          .build();
+   }
+
+   /**
+    * Whether the user may pick a start time in a schedule condition (the Start Time option).
+    */
+   public boolean isStartTimeEnabled(Principal principal) {
+      return securityProvider.checkPermission(
+         principal, ResourceType.SCHEDULE_OPTION, "startTime", ResourceAction.READ);
+   }
+
+   /**
+    * Whether the user may pick a named time range instead of a start time (the Time Range
+    * option). In a multi-tenant server only the site administrator of the user's own
+    * organization may.
+    */
+   public boolean isTimeRangeEnabled(Principal principal) {
+      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
+      String userOrgId = pId.orgID;
+      boolean multitenant = SUtil.isMultiTenant();
+
+      return (!multitenant || OrganizationManager.getInstance().isSiteAdmin(principal) &&
+         Tool.equals(OrganizationManager.getInstance().getCurrentOrgID(principal), userOrgId)) &&
+         securityProvider.checkPermission(
+            principal, ResourceType.SCHEDULE_OPTION, "timeRange", ResourceAction.READ);
+   }
+
+   /**
+    * Whether the user is in the self organization (a user of a self-registered account).
+    */
+   public boolean isSelfOrganization(Principal principal) {
+      return principal instanceof SRPrincipal &&
+         OrganizationManager.getInstance().getCurrentOrgID(principal)
+            .equals(Organization.getSelfOrganizationID());
+   }
+
+   /**
+    * What the portal's Execute As picker offers the user, or empty when the Options tab disables
+    * the picker: security is off, the user is in the self organization, or the user can administer
+    * no user at all (the users model then has no admin name). When enabled, the picker lists the
+    * users and groups of the same users model the portal loads for it, nothing else (not the
+    * owner that {@link #getExecuteAsUsers} appends, which only guards a save).
+    */
+   public Optional<ExecuteAsChoices> getExecuteAsChoices(Principal principal) {
+      if(!isSecurityEnabled() || isSelfOrganization(principal)) {
+         return Optional.empty();
+      }
+
+      UsersModel model = scheduleService.getUsersModel(principal);
+
+      if(Tool.isEmptyString(model.adminName())) {
+         return Optional.empty();
+      }
+
+      return Optional.of(new ExecuteAsChoices(
+         Arrays.stream(model.owners()).map(IdentityIDWithLabel::getIdentityID).toList(),
+         Arrays.asList(model.groups())));
+   }
+
+   /** The users and groups the portal's Execute As picker lists. */
+   public record ExecuteAsChoices(List<IdentityID> users, List<IdentityID> groups) {
+   }
+
+   /**
+    * The server time ranges the user may use, in the order the Schedule dialog lists them (the
+    * per-range access right filters the list).
+    */
+   public List<TimeRange> getAllowedTimeRanges(Principal principal) {
+      return TimeRange.getTimeRanges().stream()
+         .filter(r -> checkPermission(r, principal))
+         .sorted()
+         .collect(Collectors.toList());
+   }
+
+   /**
+    * What the Action tab offers the user for the delivery of a task: the schedule options
+    * (Notification, Save to Disk, Email Delivery) that the server property and the user's right
+    * both allow, and the Viewer's Expand Components right.
+    */
+   public ActionFeatures getActionFeatures(Principal principal) throws SecurityException {
+      return new ActionFeatures(
+         getBooleanProperty("schedule.options.notificationEmail")
+            && scheduleService.checkPermission(
+            principal, ResourceType.SCHEDULE_OPTION, "notificationEmail"),
+         getBooleanProperty("schedule.options.saveToDisk")
+            && scheduleService.checkPermission(
+            principal, ResourceType.SCHEDULE_OPTION, "saveToDisk"),
+         getBooleanProperty("schedule.options.emailDelivery")
+            && scheduleService.checkPermission(
+            principal, ResourceType.SCHEDULE_OPTION, "emailDelivery"),
+         securityEngine.checkPermission(
+            principal, ResourceType.VIEWSHEET_TOOLBAR_ACTION, "ScheduleExpandComponents",
+            ResourceAction.READ));
+   }
+
+   /**
+    * The locales the Options tab offers, in its order: the stored locale code and the label the
+    * dropdown shows (null when the locale file has no label for the code).
+    */
+   public List<LocaleOption> getLocaleOptions() {
+      Properties prop = SUtil.loadLocaleProperties();
+      String[] locales = Tool.split(SreeEnv.getProperty("locale.available"), ':');
+      List<LocaleOption> options = new ArrayList<>();
+
+      for(String locale : locales) {
+         options.add(new LocaleOption(locale, prop.getProperty(locale)));
+      }
+
+      return options;
+   }
+
+   /**
+    * The labels of the server locations the Save to Disk action offers, as its dropdown lists
+    * them. The path behind a label stays on the server.
+    */
+   public List<String> getServerLocationLabels(Principal principal) {
+      return scheduleService.getServerLocations(Catalog.getCatalog(principal)).stream()
+         .map(ServerLocation::label)
+         .toList();
+   }
+
+   /**
+    * The schedule options of the Action tab that the server and the user allow.
+    */
+   public record ActionFeatures(boolean notificationEmail, boolean saveToDisk,
+                                boolean emailDelivery, boolean expandComponents)
+   {
+   }
+
+   public record LocaleOption(String code, String label) {
    }
 
    public TaskConditionPaneModel getTaskConditions(@RequestParam("name") String taskId,
@@ -459,6 +580,7 @@ public class ScheduleTaskService {
             userEmail : SreeEnv.getProperty("mail.from.address");
 
       boolean historyEnabled = "true".equalsIgnoreCase(SreeEnv.getProperty("mail.history.enabled"));
+      ActionFeatures features = getActionFeatures(principal);
 
       return builder
          .securityEnabled(isSecurityEnabled())
@@ -467,18 +589,9 @@ public class ScheduleTaskService {
          .fromEmailEnabled(showFrom)
          .defaultFromEmail(fromEmail)
          .viewsheetEnabled(true)
-         .notificationEmailEnabled(
-            getBooleanProperty("schedule.options.notificationEmail")
-               && scheduleService.checkPermission(
-               principal, ResourceType.SCHEDULE_OPTION, "notificationEmail"))
-         .saveToDiskEnabled(
-            getBooleanProperty("schedule.options.saveToDisk")
-               && scheduleService.checkPermission(principal,
-                                                  ResourceType.SCHEDULE_OPTION, "saveToDisk"))
-         .emailDeliveryEnabled(
-            getBooleanProperty("schedule.options.emailDelivery")
-               && scheduleService.checkPermission(principal,
-                                                  ResourceType.SCHEDULE_OPTION, "emailDelivery"))
+         .notificationEmailEnabled(features.notificationEmail())
+         .saveToDiskEnabled(features.saveToDisk())
+         .emailDeliveryEnabled(features.emailDelivery())
          .cvsEnabled(false)
          .dashboardMap(viewsheetMap)
          .mailFormats(getMailFormats(principal))
@@ -486,9 +599,7 @@ public class ScheduleTaskService {
          .saveFileFormats(getSaveFormats(principal))
          .vsSaveFileFormats(getVSSaveFormats())
          .serverLocations(scheduleService.getServerLocations(catalog))
-         .expandEnabled(securityEngine.checkPermission(
-            principal, ResourceType.VIEWSHEET_TOOLBAR_ACTION, "ScheduleExpandComponents",
-            ResourceAction.READ))
+         .expandEnabled(features.expandComponents())
          .mailHistoryEnabled(historyEnabled)
          .fipsMode(PasswordEncryption.isFipsCompliant())
          .cloudSecrets(Tool.isCloudSecrets())
@@ -1372,7 +1483,7 @@ public class ScheduleTaskService {
       }
 
       if(principal instanceof SRPrincipal) {
-         model.selfOrg(OrganizationManager.getInstance().getCurrentOrgID(principal).equals(Organization.getSelfOrganizationID()));
+         model.selfOrg(isSelfOrganization(principal));
 
          IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
          if(!OrganizationManager.getInstance().isSiteAdmin(principal)) {
@@ -1427,15 +1538,7 @@ public class ScheduleTaskService {
       model.locale(taskLocale);
 
       // List of locales
-      String localesStr = SreeEnv.getProperty("locale.available");
-      String[] locales = Tool.split(localesStr, ':');
-      String[] localeTexts = new String[locales.length];
-
-      for(int i = 0; i < locales.length; i++) {
-         localeTexts[i] = prop.getProperty(locales[i]);
-      }
-
-      model.locales(localeTexts);
+      model.locales(getLocaleOptions().stream().map(LocaleOption::label).toArray(String[]::new));
 
       model.description(task.getDescription());
       model.timeZone(task.getTimeZone());
@@ -1640,38 +1743,50 @@ public class ScheduleTaskService {
       return formatModels;
    }
 
+   /**
+    * The names of the formats the Save to Disk action of a dashboard schedule task offers, in the
+    * order the schedule dialog lists them.
+    */
+   public List<String> getVSSaveFormatNames() {
+      return enabledVSSaveFormats().stream().map(i -> VS_SAVE_FORMATS[i]).toList();
+   }
+
    private List<ExportFormatModel> getVSSaveFormats() {
       List<ExportFormatModel> formatModels = new ArrayList<>();
-      String[] vsformats = new String[]{ FileFormatInfo.EXPORT_NAME_EXCEL,
-            FileFormatInfo.EXPORT_NAME_POWERPOINT,
-            FileFormatInfo.EXPORT_NAME_PDF,
-            FileFormatInfo.EXPORT_NAME_HTML,
-            FileFormatInfo.EXPORT_NAME_PNG,
-            FileFormatInfo.EXPORT_NAME_CSV};
-      String[] vsformatTypes = new String[]{ FileFormatInfo.EXPORT_TYPE_EXCEL + "",
-            FileFormatInfo.EXPORT_TYPE_POWERPOINT + "",
-            FileFormatInfo.EXPORT_TYPE_PDF + "",
-            FileFormatInfo.EXPORT_TYPE_HTML + "",
-            FileFormatInfo.EXPORT_TYPE_PNG + "",
-            FileFormatInfo.EXPORT_TYPE_CSV + ""};
-      String settingFormats = SreeEnv.getProperty("vsexport.menu.options");
-      List<String> formatsList = Arrays.asList(Tool.split(settingFormats, ','));
 
-      for(int i = 0; i < vsformats.length; i++) {
-         String vsformat = vsformats[i];
-
-         if(formatsList.contains(vsformat)) {
-            if(FileFormatInfo.EXPORT_NAME_PNG.equals(vsformat)) {
-               vsformat = FileFormatInfo.EXPORT_NAME_PNG;
-            }
-
-            formatModels.add(new ExportFormatModel(vsformatTypes[i],
-                  Catalog.getCatalog().getString(vsformat)));
-         }
+      for(int i : enabledVSSaveFormats()) {
+         formatModels.add(new ExportFormatModel(VS_SAVE_FORMAT_TYPES[i],
+               Catalog.getCatalog().getString(VS_SAVE_FORMATS[i])));
       }
 
       return formatModels;
    }
+
+   /** The positions in {@link #VS_SAVE_FORMATS} that the server's Viewer export menu enables. */
+   private List<Integer> enabledVSSaveFormats() {
+      String settingFormats = SreeEnv.getProperty("vsexport.menu.options");
+      List<String> formatsList = Arrays.asList(Tool.split(settingFormats, ','));
+      List<Integer> enabled = new ArrayList<>();
+
+      for(int i = 0; i < VS_SAVE_FORMATS.length; i++) {
+         if(formatsList.contains(VS_SAVE_FORMATS[i])) {
+            enabled.add(i);
+         }
+      }
+
+      return enabled;
+   }
+
+   private static final String[] VS_SAVE_FORMATS = {
+      FileFormatInfo.EXPORT_NAME_EXCEL, FileFormatInfo.EXPORT_NAME_POWERPOINT,
+      FileFormatInfo.EXPORT_NAME_PDF, FileFormatInfo.EXPORT_NAME_HTML,
+      FileFormatInfo.EXPORT_NAME_PNG, FileFormatInfo.EXPORT_NAME_CSV
+   };
+   private static final String[] VS_SAVE_FORMAT_TYPES = {
+      FileFormatInfo.EXPORT_TYPE_EXCEL + "", FileFormatInfo.EXPORT_TYPE_POWERPOINT + "",
+      FileFormatInfo.EXPORT_TYPE_PDF + "", FileFormatInfo.EXPORT_TYPE_HTML + "",
+      FileFormatInfo.EXPORT_TYPE_PNG + "", FileFormatInfo.EXPORT_TYPE_CSV + ""
+   };
 
    /**
     * Check if a format option should be available.
