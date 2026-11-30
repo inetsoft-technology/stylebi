@@ -690,6 +690,14 @@ public final class MVTableMetaData extends TableMetaData {
             continue;
          }
          else if(col.startsWith(SelectionVSAssembly.RANGE)) {
+            final String key = col.substring(SelectionVSAssembly.RANGE.length());
+
+            // a calendar or time slider on a column the table doesn't have is ignored, as
+            // RealtimeTableMetaData does (82492)
+            if(findSelectionColumns(VSUtil.parseSelectionKey(key), cols) == null) {
+               continue;
+            }
+
             List<Object> rconds = (List<Object>) tmap.get(col);
 
             for(int i = 0; i < rconds.size(); ) {
