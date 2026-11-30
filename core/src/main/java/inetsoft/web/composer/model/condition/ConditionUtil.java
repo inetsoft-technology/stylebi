@@ -29,6 +29,7 @@ import inetsoft.uql.jdbc.XFilterNode;
 import inetsoft.uql.schema.*;
 import inetsoft.uql.viewsheet.graph.Calculator;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.util.AlwaysShownMessageException;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.drm.DataRefModel;
@@ -678,5 +679,117 @@ public class ConditionUtil {
       }
 
       return operations;
+   }
+
+   /**
+    * Refuse starting with, contains and like (and their negations) on a number or date
+    * column. A pushed-down condition converts the value to the column type before it is
+    * put into the LIKE pattern ('2' becomes 2.0, '2001' becomes today), so it would not
+    * match the rows the same condition gives in memory (Bug #82270).
+    *
+    * Only an item that is new or changed compared with the list already stored on the
+    * assembly is refused, so a condition saved before this check is carried through untouched
+    * and does not block an unrelated edit.
+    *
+    * @param newList    the condition list about to be stored.
+    * @param storedList the condition list currently stored on the assembly, may be null.
+    *
+    * @throws AlwaysShownMessageException if a new or changed condition uses such an operator
+    *                                     on such a column.
+    */
+   public static void checkTextOperations(ConditionListWrapper newList,
+                                          ConditionListWrapper storedList)
+   {
+      ConditionList list = newList == null ? null : newList.getConditionList();
+      ConditionList stored = storedList == null ? null : storedList.getConditionList();
+
+      if(list == null) {
+         return;
+      }
+
+      for(int i = 0; i < list.getSize(); i++) {
+         XCondition cond = list.getXCondition(i);
+
+         if(cond != null && isTextOperationOnNonTextType(cond) &&
+            !isStored(list.getConditionItem(i), stored))
+         {
+            DataRef ref = list.getAttribute(i);
+            String name = ref == null ? "" : ref.getAttribute();
+            throw new AlwaysShownMessageException(
+               "The starting with, contains and like operators are not supported on the " +
+               cond.getType() + " column " + name +
+               ". Use equal to, one of, between or another operator for a number or date " +
+               "column.");
+         }
+      }
+   }
+
+   /**
+    * Check if the operator of a condition is a text operator on a number or date column.
+    */
+   public static boolean isTextOperationOnNonTextType(XCondition cond) {
+      int op = cond.getOperation();
+      String type = cond.getType();
+      return (op == XCondition.STARTING_WITH || op == XCondition.CONTAINS ||
+         op == XCondition.LIKE) &&
+         (XSchema.isNumericType(type) || XSchema.DECIMAL.equals(type) ||
+          XSchema.isDateType(type));
+   }
+
+   /**
+    * Check if an item is already in the stored list: the same column, operation, negation
+    * and values.
+    */
+   private static boolean isStored(ConditionItem item, ConditionList stored) {
+      if(stored == null) {
+         return false;
+      }
+
+      for(int i = 0; i < stored.getSize(); i++) {
+         ConditionItem old = stored.getConditionItem(i);
+
+         if(old == null) {
+            continue;
+         }
+
+         if(Objects.equals(item, old)) {
+            return true;
+         }
+
+         XCondition c1 = item.getXCondition();
+         XCondition c2 = old.getXCondition();
+
+         if(item.getAttribute() != null && old.getAttribute() != null &&
+            Objects.equals(item.getAttribute().getName(), old.getAttribute().getName()) &&
+            c2 != null && c1.getOperation() == c2.getOperation() &&
+            c1.isNegated() == c2.isNegated() &&
+            Objects.equals(textValues(c1), textValues(c2)))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static List<String> textValues(XCondition cond) {
+      List<Object> values = null;
+
+      if(cond instanceof AssetCondition) {
+         values = ((AssetCondition) cond).getValues();
+      }
+      else if(cond instanceof Condition) {
+         values = ((Condition) cond).getValues();
+      }
+
+      List<String> result = new ArrayList<>();
+
+      if(values != null) {
+         for(Object value : values) {
+            result.add(Objects.toString(value, null));
+         }
+      }
+
+      return result;
    }
 }

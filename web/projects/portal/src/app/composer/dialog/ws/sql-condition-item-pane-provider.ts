@@ -109,14 +109,9 @@ export class SQLConditionItemPaneProvider extends AssetConditionItemPaneProvider
          operations.push(ConditionOperation.LESS_THAN);
          operations.push(ConditionOperation.GREATER_THAN);
          operations.push(ConditionOperation.BETWEEN);
-         // a number column has no text to match a pattern against (Bug #82270)
-         if(condition == null || condition.field == null ||
-            !XSchema.isNumericType(condition.field.dataType))
-         {
-            operations.push(ConditionOperation.STARTING_WITH);
-            operations.push(ConditionOperation.CONTAINS);
-            operations.push(ConditionOperation.LIKE);
-         }
+         operations.push(ConditionOperation.STARTING_WITH);
+         operations.push(ConditionOperation.CONTAINS);
+         operations.push(ConditionOperation.LIKE);
          operations.push(ConditionOperation.NULL);
       }
 

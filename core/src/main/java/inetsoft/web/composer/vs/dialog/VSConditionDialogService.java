@@ -195,15 +195,21 @@ public class VSConditionDialogService {
          String tName = assembly.getTableName();
 
          if(info instanceof DataVSAssemblyInfo) {
-            ((DataVSAssemblyInfo) info)
-               .setPreConditionList(ConditionUtil.fromModelToConditionList(
-                  model.getConditionList(), ((DataVSAssemblyInfo) info).getSourceInfo(),
-                  viewsheetService, principal, rws, tName));
+            DataVSAssemblyInfo dinfo = (DataVSAssemblyInfo) info;
+            ConditionList conds = ConditionUtil.fromModelToConditionList(
+               model.getConditionList(), dinfo.getSourceInfo(), viewsheetService, principal,
+               rws, tName);
+            // the value of a text operator on a number column is converted and pushed to SQL
+            // (Bug #82270)
+            ConditionUtil.checkTextOperations(conds, dinfo.getPreConditionList());
+            dinfo.setPreConditionList(conds);
          }
          else if(info instanceof OutputVSAssemblyInfo) {
-            ((OutputVSAssemblyInfo) info)
-               .setPreConditionList(ConditionUtil.fromModelToConditionList(
-                  model.getConditionList(), null, viewsheetService, principal, rws, tName));
+            OutputVSAssemblyInfo oinfo = (OutputVSAssemblyInfo) info;
+            ConditionList conds = ConditionUtil.fromModelToConditionList(
+               model.getConditionList(), null, viewsheetService, principal, rws, tName);
+            ConditionUtil.checkTextOperations(conds, oinfo.getPreConditionList());
+            oinfo.setPreConditionList(conds);
          }
 
          this.vsAssemblyInfoHandler.apply(rvs, info, viewsheetService, false, false,

@@ -104,9 +104,16 @@ export class VSConditionItemPaneProvider extends AssetConditionItemPaneProvider 
          operations.push(ConditionOperation.LESS_THAN);
          operations.push(ConditionOperation.GREATER_THAN);
          operations.push(ConditionOperation.BETWEEN);
-         operations.push(ConditionOperation.STARTING_WITH);
-         operations.push(ConditionOperation.CONTAINS);
-         operations.push(ConditionOperation.LIKE);
+         // a number column has no text to match a pattern against, and the value of the
+         // condition is converted to the column type and pushed to SQL. A highlight is
+         // evaluated in memory. (Bug #82270)
+         if(this.isHighlight || condition == null || condition.field == null ||
+            !XSchema.isNumericType(condition.field.dataType))
+         {
+            operations.push(ConditionOperation.STARTING_WITH);
+            operations.push(ConditionOperation.CONTAINS);
+            operations.push(ConditionOperation.LIKE);
+         }
          operations.push(ConditionOperation.NULL);
       }
 
