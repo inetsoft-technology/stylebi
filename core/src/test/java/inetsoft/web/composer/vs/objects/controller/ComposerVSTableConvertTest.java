@@ -29,6 +29,7 @@ import inetsoft.report.script.viewsheet.CrosstabVSAScriptable;
 import inetsoft.report.composition.graph.VSDataSet;
 import inetsoft.test.*;
 import inetsoft.uql.XCondition;
+import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
@@ -44,11 +45,14 @@ import inetsoft.web.composer.vs.objects.event.ConvertToFreehandTableEvent;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import inetsoft.web.viewsheet.handler.crosstab.CrosstabDrillHandler;
 import inetsoft.web.viewsheet.model.VSObjectModelFactoryService;
+import inetsoft.web.viewsheet.command.MessageCommand;
+import inetsoft.web.viewsheet.command.ViewsheetCommand;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.viewsheet.service.CoreLifecycleService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
@@ -56,6 +60,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.security.Principal;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -265,7 +270,60 @@ class ComposerVSTableConvertTest {
       return vsResource.getRuntimeViewsheet().getViewsheetSandbox().orElseThrow();
    }
 
+   @Test
+   void convertWarnsWhenARankedPercentageHasNoDisplayedTotal() throws Exception {
+      Viewsheet vs = box().getViewsheet();
+      CrosstabVSAssembly crosstab = percentCrosstab(vs, false);
+
+      List<MessageCommand> messages = convertAndGetMessages(CROSSTAB);
+
+      assertEquals(1, messages.size());
+      assertEquals(MessageCommand.Type.WARNING, messages.get(0).getType());
+      assertTrue(messages.get(0).getMessage().contains("Sum(wind)"),
+                 messages.get(0).getMessage());
+      assertInstanceOf(CalcTableVSAssembly.class, vs.getAssembly(CROSSTAB));
+      assertNotNull(crosstab);
+   }
+
+   @Test
+   void convertDoesNotWarnWhenTheRankedPercentageHasADisplayedTotal() throws Exception {
+      Viewsheet vs = box().getViewsheet();
+      percentCrosstab(vs, true);
+
+      assertTrue(convertAndGetMessages(CROSSTAB).isEmpty());
+   }
+
+   private CrosstabVSAssembly percentCrosstab(Viewsheet vs, boolean totals) {
+      CrosstabVSAssembly crosstab = crosstab(vs, new String[] { "name", "year" }, new String[0],
+                                             "wind", "Sum");
+      VSCrosstabInfo cinfo = crosstab.getVSCrosstabInfo();
+      VSDimensionRef name = (VSDimensionRef) cinfo.getDesignRowHeaders()[0];
+      name.setRankingOptionValue(XCondition.TOP_N + "");
+      name.setRankingNValue("3");
+      name.setRankingColValue("Sum(wind)");
+      ((VSAggregateRef) cinfo.getDesignAggregates()[0]).setPercentageOptionValue(
+         XConstants.PERCENTAGE_OF_GRANDTOTAL + "");
+      cinfo.setPercentageByValue(XConstants.PERCENTAGE_BY_ROW + "");
+      cinfo.setRowTotalVisibleValue(totals + "");
+      cinfo.setColTotalVisibleValue(totals + "");
+      return crosstab;
+   }
+
+   private List<MessageCommand> convertAndGetMessages(String name) throws Exception {
+      CommandDispatcher dispatcher = Mockito.mock(CommandDispatcher.class);
+      convert(name, dispatcher);
+      ArgumentCaptor<ViewsheetCommand> captor = ArgumentCaptor.forClass(ViewsheetCommand.class);
+      Mockito.verify(dispatcher, Mockito.atLeast(0)).sendCommand(
+         captor.capture());
+      return captor.getAllValues().stream().filter(c -> c instanceof MessageCommand)
+         .map(c -> (MessageCommand) c).collect(java.util.stream.Collectors.toList());
+   }
+
    private void convert(String name) throws Exception {
+      convert(name, Mockito.mock(CommandDispatcher.class));
+   }
+
+   private void convert(String name, CommandDispatcher dispatcher) throws Exception {
       RuntimeViewsheet rvs = vsResource.getRuntimeViewsheet();
       ComposerVSTableService service = new ComposerVSTableService(
          Mockito.mock(CoreLifecycleService.class), Mockito.mock(VSObjectTreeService.class),
@@ -276,7 +334,7 @@ class ComposerVSTableConvertTest {
       event.setName(name);
       Principal principal = ThreadContext.getPrincipal();
       service.convertToFreehandTable(rvs.getID(), event, principal, "http://localhost:8080/sree",
-                                     Mockito.mock(CommandDispatcher.class));
+                                     dispatcher);
    }
 
    private CrosstabVSAssembly crosstab(Viewsheet vs, String[] rows, String[] cols,
