@@ -324,7 +324,8 @@ public class WizCubeController {
       return new WizCubeDetails.Hierarchy(
          dim.getName(), caption == null ? dim.getName() : caption,
          dim instanceof HierDimension h && h.isUserDefined(),
-         dim instanceof Dimension d && d.isOriginalOrder(), levels);
+         dim instanceof Dimension d && d.isOriginalOrder(), levels,
+         dim instanceof Dimension d2 && d2.isParentChild());
    }
 
    /**

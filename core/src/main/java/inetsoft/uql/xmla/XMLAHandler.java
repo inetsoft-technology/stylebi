@@ -195,6 +195,7 @@ public class XMLAHandler extends XHandler {
             hdim.setParentCaption(dim.getCaption());
             hdim.setHierCaption(hierarchy[3]);
             hdim.setUserDefined((origin & MD_USER_DEFINED) != 0);
+            hdim.setParentChild(DiscoverHandler.isParentChild(hierarchy));
             hdim.setLevels(getLevels(hdim.getUniqueName(), hierarchy[2], cubeName));
             dimensions.add(hdim);
          }

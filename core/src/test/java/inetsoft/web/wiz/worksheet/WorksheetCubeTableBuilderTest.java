@@ -221,6 +221,26 @@ class WorksheetCubeTableBuilderTest {
    }
 
    @Test
+   void aParentChildHierarchyIsRefusedWithTheFieldNamedAndOthersStillWork() throws Exception {
+      HierDimension employees = hierarchy("Employees", "[Employees]", DataRef.CUBE_DIMENSION,
+                                          "Level 01", "Level 02");
+      employees.setParentChild(true);
+      HierDimension ragged = hierarchy("Store", "[Store]", DataRef.CUBE_DIMENSION,
+                                       "Country", "State");
+      Cube cube = cube(employees, ragged);
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> WorksheetCubeTableBuilder.build(worksheet(), null, cube, DS,
+            levels(bare("Employees", "Level 02")), List.of(), null, new Checks()));
+
+      assertTrue(ex.getMessage().startsWith("levels[0].dimension:") &&
+                    ex.getMessage().contains("parent-child"), ex.getMessage());
+      assertEquals(List.of("Country"), attributes(WorksheetCubeTableBuilder.build(
+         worksheet(), null, cube, DS, levels(bare("Store", "Country")), List.of(), null,
+         new Checks())));
+   }
+
+   @Test
    void aCaptionOrDifferentCaseIsAccepted() throws Exception {
       AbstractTableAssembly table = build(worksheet(), new Checks(), "sales",
          List.of(new WorksheetMutationSupport.CubeLevelSpec(
@@ -452,6 +472,10 @@ class WorksheetCubeTableBuilderTest {
    }
 
    private static Cube cube() {
+      return cube(new HierDimension[0]);
+   }
+
+   private static Cube cube(HierDimension... extra) {
       Cube cube = new Cube();
       cube.setName("Sales");
       cube.setCaption("Sales");
@@ -462,7 +486,9 @@ class WorksheetCubeTableBuilderTest {
                                        "Year", "Week", "Day");
       HierDimension product = hierarchy("Product", "[Product]", DataRef.CUBE_DIMENSION,
                                         "Family", "Name");
-      cube.setDimensions(List.of(time, weekly, product));
+      List<HierDimension> dims = new ArrayList<>(List.of(time, weekly, product));
+      dims.addAll(List.of(extra));
+      cube.setDimensions(dims);
       cube.setMeasures(List.of(measure("Unit Sales", false), measure("Profit", true)));
 
       return cube;

@@ -60,9 +60,12 @@ public record WizCubeDetails(String datasource, String name, String caption, Str
     * @param originalOrder whether this hierarchy keeps the cube's original member order (the
     *                    Portal's "Keep Original Order").
     * @param levels      the levels, in level order.
+    * @param parentChild whether the hierarchy is parent-child (unbalanced), which cannot be
+    *                    represented as fixed level columns and is refused by add_cube_table. Only
+    *                    known after the cubes were refreshed with this flag in place.
     */
    public record Hierarchy(String entity, String caption, boolean userDefined,
-                           boolean originalOrder, List<Level> levels)
+                           boolean originalOrder, List<Level> levels, boolean parentChild)
    {
    }
 
