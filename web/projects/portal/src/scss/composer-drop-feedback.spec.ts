@@ -151,6 +151,9 @@ const sourceGates = (file: string): number =>
 
 const prefixes = (css: string): number => (css.match(new RegExp(escape(PREFIX), "g")) || []).length;
 
+// the stylesheet text without its block and line comments
+const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/mg, "");
+
 describe("composer drop feedback", () => {
    it("dropZoneIsTwoToneWithTodaysFallback", () => {
       const zone = declarationsOf(compile(EDITOR), ".object.bd-highlight-med");
@@ -304,6 +307,58 @@ describe("composer drop feedback", () => {
       const zone = all.find(r => r.selectors.includes(".object.bd-highlight-med[_ngcontent-c1]"));
       expect(zone, "the drop-zone rule").toBeDefined();
       expect(none[0].index, "after the drop-zone rule").toBeGreaterThan(zone.index);
+   });
+
+   it("dropTargetHidesHandles", () => {
+      const hidden = rules(compile(EDITOR)).filter(r => r.selectors.includes(`${GATE} .handle.bg-highlight-color:not(.move)`));
+      expect(hidden, "one gated rule hides the handles of a drop target").toHaveLength(1);
+      expect(hidden[0].body.trim()).toBe("display: none;");
+   });
+
+   it("themedPageKeepsTodaysDropHandles", () => {
+      // every rule in src/ that names .bg-highlight-color on a .handle: without the count, "every such
+      // rule is gated" would pass on none
+      const onHandle = scssFiles(src).flatMap(file => rules(stripComments(read(file)))
+         .filter(r => r.selectors.some(s => s.includes(".handle") && s.includes(".bg-highlight-color"))));
+      expect(onHandle, "exactly one rule hides a drop target's handles").toHaveLength(1);
+
+      const scoped = rules(encapsulated(EDITOR)).filter(r => r.selectors.some(s => s.includes(".bg-highlight-color")));
+      expect(scoped).toHaveLength(1);
+      expect(scoped[0].selectors.every(s => s.startsWith(PREFIX) && s.includes("[_nghost-c1]")),
+         "it keeps the bare ancestor gate, so a themed page never matches it").toBe(true);
+
+      // the global rule a themed page keeps, pinned as the epic (9d673f2596) has it
+      const themeable = read(__dirname, "_themeable.scss").replace(/\r\n/g, "\n").split("\n");
+      expect(themeable.slice(256, 259).join("\n")).toBe(
+         ".bg-highlight-color {\n" +
+         "  background-color: var(--inet-drag-drop-highlight-color);\n" +
+         "}");
+   });
+
+   it("lineSnapIsTwoToneAndThemedKeepsGreen", () => {
+      const snap = declarationsOf(compile(EDITOR), ".dragover-handle-border");
+      expect(snap, "the outline is the token, falling back to the whole old shorthand")
+         .toMatch(/outline:\s*var\(--inet-composer-drop-snap,\s*#00FF00 solid thick\)/);
+      expect(snap, "the halo has no fallback, so a themed page computes none")
+         .toMatch(/box-shadow:\s*0 0 0 4px var\(--inet-composer-overlay-halo\)\s*(;|$)/);
+   });
+
+   it("dropTokensDeclaredOnceBehindTheGate", () => {
+      // Task 5 appends the drop-region pair
+      const tokens = ["--inet-composer-drop-snap"];
+      const overlay = join(__dirname, "_composer-overlay.scss");
+      const overlayText = stripComments(read(overlay));
+      const gated = block(overlayText, /^:root:where\(:not\(\.custom-theme\)\) \{/m);
+
+      for(const token of tokens) {
+         const declaration = new RegExp(`${escape(token)}\s*:`, "g");
+         const found = scssFiles(src).filter(f => stripComments(read(f)).search(declaration) >= 0);
+         expect(found, `${token}: declared only in _composer-overlay.scss`).toEqual([overlay]);
+         expect(overlayText.match(declaration), `${token}: declared once`).toHaveLength(1);
+         expect(gated.match(declaration), `${token}: inside the gated :root block`).toHaveLength(1);
+         expect(overlayText, `${token}: not under .shell-dark or in a mixin`)
+            .not.toMatch(new RegExp(`(\.shell-dark|@mixin)[^{]*\{[^}]*${escape(token)}\s*:`));
+      }
    });
 
    it("composerGatesSurviveEncapsulation", () => {

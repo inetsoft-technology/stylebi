@@ -28,6 +28,9 @@
   // the layout pane draws its indicator as a band (border): solid halo here, while a themed page
   // falls back to the old dotted or dashed border in the assembly outline colour
   --inet-composer-overlay-band: solid;
+  // the line-end snap ring's outline (editable-object-container): the whole shorthand, so a themed page
+  // falls back to the old green outline as one value
+  --inet-composer-drop-snap: 2px solid var(--inet-composer-overlay-stroke);
 }
 
 // The move handles' glyph (an icon font) draws in var(--inet-icon-color), set on the icon class in

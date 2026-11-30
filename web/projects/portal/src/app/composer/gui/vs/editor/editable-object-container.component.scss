@@ -68,6 +68,15 @@
   justify-content: center;
 }
 
+// A drop target has no resize handles: it reads as a drop target by its solid outline, halo and wash
+// (the drop target is not a selection), and the handles would sit over the wash. Every handle binds
+// bg-highlight-color only while isDropTarget; the move handle never does, so :not(.move) is defensive
+// and it keeps today's behaviour. Gated, so a themed page keeps its solid .bg-highlight-color handles
+// (_themeable.scss).
+:host-context(:root:where(:not(.custom-theme))) .handle.bg-highlight-color:not(.move) {
+  display: none;
+}
+
 .handle.move-only {
   cursor: move;
 }
@@ -266,7 +275,11 @@
 }
 
 .dragover-handle-border {
-   outline: #00FF00 solid thick;
+   // the line-end snap ring: two-tone (a 2px stroke outline over a 4px halo ring) on a plain page. The
+   // token holds the whole outline shorthand, so a themed page, which leaves it undeclared, falls back
+   // to today's green as one value. The halo has no fallback, so a themed page computes none.
+   outline: var(--inet-composer-drop-snap, #00FF00 solid thick);
+   box-shadow: 0 0 0 4px var(--inet-composer-overlay-halo);
 }
 
 .not-selected {
