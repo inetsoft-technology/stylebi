@@ -37,6 +37,8 @@ export class DropHighlightDirective implements AfterViewInit, OnDestroy {
    @Input() disabled: boolean = false;
    elem: HTMLElement;
    oldBorder: string;
+   oldBoxShadow: string;
+   private active = false;
    private dragOverFn = (event) => this.dragOver(event);
 
    constructor(element: ElementRef,
@@ -47,6 +49,7 @@ export class DropHighlightDirective implements AfterViewInit, OnDestroy {
 
    ngAfterViewInit() {
       this.oldBorder = this.elem.style.border;
+      this.oldBoxShadow = this.elem.style.boxShadow;
 
       if(!this.oldBorder) {
          this.elem.style.border = this.oldBorder = "2px solid transparent";
@@ -62,18 +65,18 @@ export class DropHighlightDirective implements AfterViewInit, OnDestroy {
    }
 
    addActiveStyle() {
-      if(!this.disabled) {
-         const border = "2px solid #66DD66";
-
-         if(this.elem.style.border != border) {
-            this.elem.style.border = border;
-            this.changeRef.detectChanges();
-         }
+      if(!this.disabled && !this.active) {
+         this.active = true;
+         this.elem.style.border = "2px solid var(--inet-composer-overlay-stroke, #66DD66)";
+         this.elem.style.boxShadow = "0 0 0 2px var(--inet-composer-overlay-halo)";
+         this.changeRef.detectChanges();
       }
    }
 
    removeActiveStyle() {
+      this.active = false;
       this.elem.style.border = this.oldBorder;
+      this.elem.style.boxShadow = this.oldBoxShadow;
    }
 
    @HostListener("dragleave", ["$event"])
