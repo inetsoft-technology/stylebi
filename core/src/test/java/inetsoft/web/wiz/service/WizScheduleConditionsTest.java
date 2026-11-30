@@ -1,0 +1,806 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.wiz.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import inetsoft.sree.schedule.CompletionCondition;
+import inetsoft.sree.schedule.ScheduleManager;
+import inetsoft.sree.schedule.ScheduleTask;
+import inetsoft.sree.schedule.TimeCondition;
+import inetsoft.sree.schedule.TimeRange;
+import inetsoft.sree.schedule.ViewsheetAction;
+import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.ResourceAction;
+import inetsoft.sree.security.ResourceType;
+import inetsoft.sree.security.SRPrincipal;
+import inetsoft.sree.security.SecurityEngine;
+import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.viewsheet.VSBookmark;
+import inetsoft.uql.viewsheet.VSBookmarkInfo;
+import inetsoft.uql.util.XSessionService;
+import inetsoft.util.Catalog;
+import inetsoft.util.MessageException;
+import inetsoft.web.admin.model.NameLabelTuple;
+import inetsoft.web.admin.schedule.ScheduleConditionService;
+import inetsoft.web.admin.schedule.ScheduleService;
+import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
+import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.admin.schedule.model.ScheduleTaskNamesModel;
+import inetsoft.web.viewsheet.model.dialog.schedule.TimeConditionModel;
+import inetsoft.web.wiz.service.WizScheduleService.ConditionSpec;
+import inetsoft.web.wiz.service.WizScheduleService.ConditionView;
+import inetsoft.web.wiz.service.WizScheduleService.TaskRequest;
+import inetsoft.web.wiz.service.WizScheduleService.TaskView;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
+
+import java.security.Principal;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.Vector;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Redmine #82563, the Condition tab of the Schedule page through the dashboard schedule tools:
+ * hourly, chained, several conditions, a time range, the nth weekday of the month and the months
+ * of a monthly condition. Pins the editor rules (end after start, at least one day or month,
+ * only the days the page offers), the refusal of what the user's schedule options hide, that the
+ * single read returns what a write takes, and that the short fields and {@code conditions} are
+ * never both given.
+ */
+@Tag("core")
+class WizScheduleConditionsTest {
+   private static final String ORG = "org1";
+   private static final IdentityID BOB = new IdentityID("bob", ORG);
+   private static final IdentityID ALICE = new IdentityID("alice", ORG);
+   private static final TimeRange MORNING = new TimeRange("Morning", "06:00", "12:00", false);
+   private static final TimeRange NIGHT = new TimeRange("Overnight", "00:00", "06:00", true);
+
+   private MockedStatic<XSessionService> sessionStatic;
+   private MockedStatic<Catalog> catalogStatic;
+
+   @BeforeEach
+   void mockStatics() {
+      sessionStatic = mockStatic(XSessionService.class);
+      sessionStatic.when(XSessionService::getService).thenReturn(mock(XSessionService.class));
+      Catalog catalog = mock(Catalog.class);
+      catalogStatic = mockStatic(Catalog.class);
+      catalogStatic.when(() -> Catalog.getCatalog(any(Principal.class))).thenReturn(catalog);
+      catalogStatic.when(Catalog::getCatalog).thenReturn(catalog);
+   }
+
+   @AfterEach
+   void closeStatics() {
+      catalogStatic.close();
+      sessionStatic.close();
+   }
+
+   @Test
+   void anHourlyConditionTakesTheWindowTheIntervalAndTheDays() throws Exception {
+      Fixture f = new Fixture();
+
+      f.service.create(request("t", spec("hourly").startTime("08:00").endTime("18:00")
+                                  .everyHours(2.0).weekdays(2, 3, 4, 5, 6).build()),
+                       f.wiz, "u/");
+
+      TimeCondition c = (TimeCondition) f.stored().getCondition(0);
+      assertEquals(TimeCondition.EVERY_HOUR, c.getType());
+      assertEquals(8, c.getHour());
+      assertEquals(0, c.getMinute());
+      assertEquals(18, c.getHourEnd());
+      assertEquals(0, c.getMinuteEnd());
+      assertEquals(2.0f, c.getHourlyInterval());
+      assertArrayEquals(new int[] { 2, 3, 4, 5, 6 }, c.getDaysOfWeek());
+   }
+
+   @Test
+   void anHourlyWindowThatDoesNotEndAfterItStartsIsRefusedNamingTheField() {
+      Fixture f = new Fixture();
+
+      for(String[] window : new String[][] { { "18:00", "08:00" }, { "08:00", "08:00" } }) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> f.service.validateCreate(
+               request("t", spec("hourly").startTime(window[0]).endTime(window[1]).everyHours(1.0)
+                          .weekdays(2).build()), f.wiz, "u/"));
+         assertTrue(e.getMessage().contains("conditions[0].endTime"), e.getMessage());
+      }
+   }
+
+   @Test
+   void anHourlyConditionNeedsItsIntervalAndAtLeastOneDay() {
+      Fixture f = new Fixture();
+      ConditionSpec noInterval = spec("hourly").startTime("08:00").endTime("09:00").weekdays(2)
+         .build();
+      ConditionSpec noDays = spec("hourly").startTime("08:00").endTime("09:00").everyHours(1.0)
+         .build();
+      ConditionSpec zero = spec("hourly").startTime("08:00").endTime("09:00").everyHours(0.0)
+         .weekdays(2).build();
+
+      assertRefused(f, noInterval, "conditions[0].everyHours");
+      assertRefused(f, noDays, "conditions[0].weekdays");
+      assertRefused(f, zero, "conditions[0].everyHours");
+   }
+
+   @Test
+   void severalConditionsAreStoredInOrderWithTheNthWeekdayAndTheChosenMonths() throws Exception {
+      Fixture f = new Fixture();
+
+      f.service.create(request("t",
+         spec("weekly").time("08:30").weekdays(2, 4).interval(2).build(),
+         spec("monthly").time("09:00").weekOfMonth(1).dayOfWeek(6).months(1, 7).build()),
+         f.wiz, "u/");
+
+      ScheduleTask task = f.stored();
+      assertEquals(2, task.getConditionCount());
+      TimeCondition weekly = (TimeCondition) task.getCondition(0);
+      assertEquals(TimeCondition.EVERY_WEEK, weekly.getType());
+      assertEquals(2, weekly.getInterval());
+      TimeCondition monthly = (TimeCondition) task.getCondition(1);
+      assertEquals(TimeCondition.EVERY_MONTH, monthly.getType());
+      assertEquals(1, monthly.getWeekOfMonth());
+      assertEquals(6, monthly.getDayOfWeek());
+      assertArrayEquals(new int[] { 0, 6 }, monthly.getMonthsOfYear());
+   }
+
+   @Test
+   void aMonthlyConditionRunsEveryMonthWhenNoneIsNamed() throws Exception {
+      Fixture f = new Fixture();
+
+      f.service.create(request("t", spec("monthly").time("09:00").dayOfMonth(-2).build()),
+                       f.wiz, "u/");
+
+      TimeCondition monthly = (TimeCondition) f.stored().getCondition(0);
+      assertEquals(-2, monthly.getDayOfMonth());
+      assertArrayEquals(new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
+                        monthly.getMonthsOfYear());
+   }
+
+   @Test
+   void theMonthlyRulesOfThePageAreEnforcedNamingTheField() {
+      Fixture f = new Fixture();
+
+      assertRefused(f, spec("monthly").time("09:00").dayOfMonth(30).build(),
+                    "conditions[0].dayOfMonth");
+      assertRefused(f, spec("monthly").time("09:00").build(), "conditions[0].dayOfMonth");
+      assertRefused(f, spec("monthly").time("09:00").dayOfMonth(5).weekOfMonth(1).dayOfWeek(2)
+                       .build(), "conditions[0].dayOfMonth");
+      assertRefused(f, spec("monthly").time("09:00").weekOfMonth(1).build(),
+                    "conditions[0].dayOfWeek");
+      assertRefused(f, spec("monthly").time("09:00").weekOfMonth(6).dayOfWeek(2).build(),
+                    "conditions[0].weekOfMonth");
+      assertRefused(f, spec("monthly").time("09:00").weekOfMonth(1).dayOfWeek(8).build(),
+                    "conditions[0].dayOfWeek");
+      assertRefused(f, spec("monthly").time("09:00").dayOfMonth(5).months().build(),
+                    "conditions[0].months");
+      assertRefused(f, spec("monthly").time("09:00").dayOfMonth(5).months(13).build(),
+                    "conditions[0].months");
+   }
+
+   @Test
+   void aFieldTheKindOfConditionDoesNotUseIsRefusedNotDropped() {
+      Fixture f = new Fixture();
+
+      assertRefused(f, spec("daily").time("08:30").weekdays(2).build(), "conditions[0].weekdays");
+      assertRefused(f, spec("weekly").time("08:30").weekdays(2).dayOfMonth(3).build(),
+                    "conditions[0].dayOfMonth");
+      assertRefused(f, spec("once").runAt("2030-01-01T08:30").time("08:30").build(),
+                    "conditions[0].time");
+      assertRefused(f, spec("chained").after("Nightly Load").time("08:30").build(),
+                    "conditions[0].time");
+      assertRefused(f, spec("hourly").startTime("08:00").endTime("09:00").everyHours(1.0)
+                       .weekdays(2).interval(2).build(), "conditions[0].interval");
+   }
+
+   @Test
+   void aKindOfConditionTheServerDoesNotKnowIsRefusedWithTheValidOnes() {
+      Fixture f = new Fixture();
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(request("t", spec("yearly").build()), f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("conditions[0].type"), e.getMessage());
+      assertTrue(e.getMessage().contains("once, daily, weekly, monthly, hourly, chained"),
+                 e.getMessage());
+   }
+
+   @Test
+   void aChainedConditionWaitsOnATaskTheRunAfterListOffers() throws Exception {
+      Fixture f = new Fixture();
+      f.runAfter(BOB.convertToKey() + ":Nightly Load", ALICE.convertToKey() + ":Her load",
+                 "Backup Cycle");
+
+      f.service.create(request("t", spec("chained").after("Nightly Load").build()), f.wiz, "u/");
+
+      assertEquals(BOB.convertToKey() + ":Nightly Load",
+                   ((CompletionCondition) f.stored().getCondition(0)).getTaskName());
+   }
+
+   @Test
+   void aChainedConditionNamesTheOwnerOfAnotherUsersTaskAndASystemTaskHasNone()
+      throws Exception
+   {
+      Fixture f = new Fixture();
+      f.runAfter(BOB.convertToKey() + ":Nightly Load", ALICE.convertToKey() + ":Her load",
+                 "Backup Cycle");
+
+      f.service.create(request("a", spec("chained").after("Her load").afterOwner("alice").build()),
+                       f.wiz, "u/");
+      assertEquals(ALICE.convertToKey() + ":Her load",
+                   ((CompletionCondition) f.stored().getCondition(0)).getTaskName());
+
+      Fixture g = new Fixture();
+      g.runAfter(BOB.convertToKey() + ":Nightly Load", "Backup Cycle");
+      g.service.create(request("b", spec("chained").after("Backup Cycle").build()), g.wiz, "u/");
+      assertEquals("Backup Cycle",
+                   ((CompletionCondition) g.stored().getCondition(0)).getTaskName());
+   }
+
+   @Test
+   void aChainedConditionOnATaskTheUserCannotSeeIsRefusedListingWhatIsOffered() {
+      Fixture f = new Fixture();
+      f.runAfter(BOB.convertToKey() + ":Nightly Load");
+
+      // another user's task that the Run After list does not offer, and a task that is not there
+      for(ConditionSpec spec : List.of(spec("chained").after("Her load").afterOwner("alice").build(),
+                                       spec("chained").after("Her load").build(),
+                                       spec("chained").after("Nope").build()))
+      {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> f.service.validateCreate(request("t", spec), f.wiz, "u/"));
+         assertTrue(e.getMessage().contains("conditions[0].after"), e.getMessage());
+         assertTrue(e.getMessage().contains("Nightly Load"), e.getMessage());
+      }
+
+      assertRefused(f, spec("chained").build(), "conditions[0].after");
+   }
+
+   @Test
+   void aChainedConditionCannotWaitOnItsOwnTaskOrFormACycle() {
+      Fixture f = new Fixture();
+      f.runAfter(BOB.convertToKey() + ":t", BOB.convertToKey() + ":u");
+      IllegalArgumentException self = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(request("t", spec("chained").after("t").build()),
+                                        f.wiz, "u/"));
+      assertTrue(self.getMessage().contains("itself"), self.getMessage());
+
+      // the portal's own loop check refuses a cycle with a message
+      f.cycleOn(BOB.convertToKey() + ":u");
+      IllegalArgumentException cycle = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(request("t", spec("chained").after("u").build()),
+                                        f.wiz, "u/"));
+      assertTrue(cycle.getMessage().startsWith("conditions[0]:"), cycle.getMessage());
+      assertTrue(cycle.getMessage().contains("cycle"), cycle.getMessage());
+   }
+
+   @Test
+   void aTimeRangeIsResolvedByNameAndTheTaskIsBalancedAfterItIsStored() throws Exception {
+      Fixture f = new Fixture();
+
+      f.service.create(request("t", spec("daily").timeRange("morning").build()), f.wiz, "u/");
+
+      TimeCondition c = (TimeCondition) f.stored().getCondition(0);
+      assertEquals(MORNING, c.getTimeRange());
+      assertEquals(6, c.getHour());
+      assertEquals(List.of(Set.of(MORNING)), f.balanced);
+   }
+
+   @Test
+   void aTaskWithoutATimeRangeIsNotBalanced() throws Exception {
+      Fixture f = new Fixture();
+
+      f.service.create(request("t", spec("daily").time("08:30").build()), f.wiz, "u/");
+
+      assertEquals(List.of(Set.<TimeRange>of()), f.balanced);
+   }
+
+   @Test
+   void aDryRunNeverBalances() throws Exception {
+      Fixture f = new Fixture();
+
+      f.service.validateCreate(request("t", spec("daily").timeRange("Morning").build()), f.wiz,
+                               "u/");
+
+      assertTrue(f.balanced.isEmpty());
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(AssetEntry.class), any());
+   }
+
+   @Test
+   void aTimeRangeTheUserMayNotUseOrDoesNotKnowIsRefusedNamingTheField() {
+      Fixture f = new Fixture();
+      assertRefused(f, spec("daily").timeRange("Lunch").build(), "conditions[0].timeRange");
+      assertRefused(f, spec("daily").timeRange("Morning").time("08:30").build(),
+                    "conditions[0].time");
+      assertRefused(f, spec("daily").timeRange("Morning").timeZone("Europe/Berlin").build(),
+                    "conditions[0].timeZone");
+
+      f.timeRangeOption = false;
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(request("t", spec("daily").timeRange("Morning").build()),
+                                        f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("conditions[0].timeRange"), e.getMessage());
+      assertTrue(e.getMessage().contains("time range schedule option"), e.getMessage());
+   }
+
+   @Test
+   void aUserWithoutTheStartTimeOptionIsRefusedOnceHourlyAndAnExplicitTime() {
+      Fixture f = new Fixture();
+      f.startTimeOption = false;
+
+      IllegalArgumentException once = refusal(f, spec("once").runAt("2030-01-01T08:30").build());
+      assertTrue(once.getMessage().contains("conditions[0].type"), once.getMessage());
+      assertTrue(once.getMessage().contains("start time schedule option"), once.getMessage());
+      IllegalArgumentException hourly = refusal(f, spec("hourly").startTime("08:00")
+                                                    .endTime("09:00").everyHours(1.0).weekdays(2)
+                                                    .build());
+      assertTrue(hourly.getMessage().contains("conditions[0].type"), hourly.getMessage());
+      IllegalArgumentException daily = refusal(f, spec("daily").time("08:30").build());
+      assertTrue(daily.getMessage().contains("conditions[0].time"), daily.getMessage());
+      assertTrue(daily.getMessage().contains("start time schedule option"), daily.getMessage());
+   }
+
+   @Test
+   void aUserWhoCanSetNeitherATimeNorARangeGetsThePagesDefaultStartTime() throws Exception {
+      Fixture f = new Fixture();
+      f.startTimeOption = false;
+      f.timeRangeOption = false;
+
+      f.service.create(request("t", spec("daily").build()), f.wiz, "u/");
+
+      TimeCondition c = (TimeCondition) f.stored().getCondition(0);
+      assertEquals(1, c.getHour());
+      assertEquals(30, c.getMinute());
+   }
+
+   @Test
+   void aUserWhoCanSetATimeMustGiveOneOrARange() {
+      Fixture f = new Fixture();
+
+      IllegalArgumentException e = refusal(f, spec("daily").build());
+      assertTrue(e.getMessage().contains("conditions[0]"), e.getMessage());
+      assertTrue(e.getMessage().contains("'time'"), e.getMessage());
+      assertTrue(e.getMessage().contains("'timeRange'"), e.getMessage());
+   }
+
+   @Test
+   void theRulesRunOnTheRealUserNotTheWizPrincipal() throws Exception {
+      Fixture f = new Fixture();
+
+      f.service.validateCreate(request("t", spec("daily").time("08:30").build()), f.wiz, "u/");
+
+      ArgumentCaptor<Principal> startTime = ArgumentCaptor.forClass(Principal.class);
+      ArgumentCaptor<Principal> timeRange = ArgumentCaptor.forClass(Principal.class);
+      verify(f.tasks).isStartTimeEnabled(startTime.capture());
+      verify(f.tasks).isTimeRangeEnabled(timeRange.capture());
+      assertFalse(SRPrincipal.isWizPrincipal(startTime.getValue()));
+      assertFalse(SRPrincipal.isWizPrincipal(timeRange.getValue()));
+   }
+
+   @Test
+   void aOnceConditionTakesItsDateInTheGivenTimeZone() throws Exception {
+      Fixture f = new Fixture();
+
+      f.service.create(request("t", spec("once").runAt("2030-01-01T08:30")
+                                  .timeZone("America/New_York").build()), f.wiz, "u/");
+
+      TimeCondition c = (TimeCondition) f.stored().getCondition(0);
+      assertEquals(TimeCondition.AT, c.getType());
+      assertEquals("America/New_York", c.getTimeZone().getID());
+      assertEquals(java.time.ZonedDateTime.of(2030, 1, 1, 8, 30, 0, 0,
+                                              java.time.ZoneId.of("America/New_York"))
+                      .toInstant(), c.getDate().toInstant());
+   }
+
+   @Test
+   void conditionsAndTheShortScheduleFieldsAreNeverBothGiven() {
+      Fixture f = new Fixture();
+      TaskRequest both = new TaskRequest("t", "Sales/Overview", null, null, null, "daily",
+                                         "08:30", null, null, null, null, null, null,
+                                         List.of("a@x.com"), null, null, null, null, null, null,
+                                         List.of(spec("daily").time("09:00").build()));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(both, f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("'conditions' and the flat schedule fields"),
+                 e.getMessage());
+      assertTrue(e.getMessage().contains("'frequency'") && e.getMessage().contains("'time'"),
+                 e.getMessage());
+      f.store(taskWith("mine", TimeCondition.at(8, 30, 0)));
+      IllegalArgumentException update = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateUpdate("mine", both, f.wiz, "u/"));
+      assertTrue(update.getMessage().contains("'conditions' and the flat schedule fields"),
+                 update.getMessage());
+   }
+
+   @Test
+   void anEmptyConditionsListIsRefusedRatherThanKeepingOrClearingTheSchedule() {
+      Fixture f = new Fixture();
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(request("t"), f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("'conditions' needs at least one condition"),
+                 e.getMessage());
+   }
+
+   @Test
+   void theSecondConditionIsNamedByItsPosition() {
+      Fixture f = new Fixture();
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(request("t", spec("daily").time("08:30").build(),
+                                                spec("weekly").time("08:30").build()),
+                                        f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("conditions[1].weekdays"), e.getMessage());
+   }
+
+   @Test
+   void updateReplacesTheWholeConditionListAndKeepsTheBalancedTimeOfASameRange() throws Exception {
+      Fixture f = new Fixture();
+      TimeCondition balanced = TimeCondition.at(7, 15, 0);
+      balanced.setTimeRange(MORNING);
+      f.store(taskWith("mine", balanced));
+
+      f.service.update("mine", update(spec("daily").timeRange("Morning").build(),
+                                      spec("weekly").time("08:30").weekdays(2).build()),
+                       f.wiz, "u/");
+
+      ArgumentCaptor<ScheduleTask> captured = ArgumentCaptor.forClass(ScheduleTask.class);
+      verify(f.manager).setScheduleTask(anyString(), captured.capture(), any(), any());
+      assertEquals(2, captured.getValue().getConditionCount());
+      assertEquals(TimeCondition.EVERY_DAY,
+                   ((TimeCondition) captured.getValue().getCondition(0)).getType());
+      assertEquals(List.of(Set.of(MORNING)), f.balanced);
+   }
+
+   @Test
+   void aTaskOfSeveralConditionsStillRefusesTheShortFieldPatch() {
+      Fixture f = new Fixture();
+      ScheduleTask task = taskWith("mine", TimeCondition.at(8, 30, 0));
+      task.addCondition(TimeCondition.atDaysOfWeek(new int[] { 2 }, 9, 0, 0));
+      f.store(task);
+      TaskRequest patch = new TaskRequest(null, null, null, null, null, null, "09:30", null, null,
+                                          null, null, null, null, null, null, null, null, null,
+                                          null, null);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateUpdate("mine", patch, f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("2 conditions"), e.getMessage());
+   }
+
+   @Test
+   void aChangeTheSaveRulesWouldMakeIsRefusedNotDelivered() {
+      Fixture f = new Fixture();
+      // what sanitizeConditions does to a user without the start time option
+      doAnswer(inv -> {
+         ((TimeCondition) ((ScheduleTask) inv.getArgument(0)).getCondition(0)).setHour(1);
+         return null;
+      }).when(f.tasks).sanitizeConditions(any(ScheduleTask.class), any(ScheduleTask.class),
+                                          any());
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(request("t", spec("daily").time("08:30").build()),
+                                        f.wiz, "u/"));
+      assertTrue(e.getMessage().startsWith("conditions[0] would be changed when saved"),
+                 e.getMessage());
+
+      // the same change under the short fields is named as the schedule
+      TaskRequest flat = new TaskRequest("t", "Sales/Overview", null, null, null, "daily",
+                                         "08:30", null, null, null, null, null, null,
+                                         List.of("a@x.com"), null, null, null, null, null, null);
+      IllegalArgumentException shortForm = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(flat, f.wiz, "u/"));
+      assertTrue(shortForm.getMessage().startsWith("the schedule would be changed when saved"),
+                 shortForm.getMessage());
+   }
+
+   @Test
+   void theSingleReadReturnsTheConditionInTheShapeAWriteTakes() throws Exception {
+      Fixture f = new Fixture();
+      TaskView created = f.service.validateCreate(request("t",
+         spec("hourly").startTime("08:00").endTime("18:00").everyHours(2.0).weekdays(2, 6)
+            .build(),
+         spec("monthly").time("09:00").weekOfMonth(1).dayOfWeek(6).months(1, 7).build(),
+         spec("daily").timeRange("Morning").build(),
+         spec("weekly").time("08:30").weekdays(2, 4).interval(2).timeZone("Europe/Berlin").build(),
+         spec("once").runAt("2030-01-01T08:30").timeZone("America/New_York").build()),
+         f.wiz, "u/");
+
+      assertTrue(created.conditions().stream().allMatch(c -> c.time() == null &&
+         c.startTime() == null), "a list-shaped view carries no condition fields");
+
+      ScheduleTask task = f.lastPrepared();
+      List<ConditionView> read = f.views.view(task, f.wiz, true).conditions();
+
+      assertEquals(spec("hourly").startTime("08:00").endTime("18:00").everyHours(2.0)
+                      .weekdays(2, 6).timeZoneOf(read.get(0)).build(), toSpec(read.get(0)));
+      assertEquals(spec("monthly").time("09:00").weekOfMonth(1).dayOfWeek(6).months(1, 7)
+                      .timeZoneOf(read.get(1)).build(), toSpec(read.get(1)));
+      assertEquals("Morning", read.get(2).timeRange());
+      assertNull(read.get(2).time());
+      assertNull(read.get(2).timeZone());
+      assertEquals(spec("weekly").time("08:30").weekdays(2, 4).interval(2)
+                      .timeZone("Europe/Berlin").build(), toSpec(read.get(3)));
+      assertEquals(spec("once").runAt("2030-01-01T08:30").timeZone("America/New_York").build(),
+                   toSpec(read.get(4)));
+
+      // and what was read is accepted back as it is
+      Fixture again = new Fixture();
+      again.service.validateCreate(request("t", read.stream().map(WizScheduleConditionsTest::toSpec)
+                                              .toArray(ConditionSpec[]::new)), again.wiz, "u/");
+   }
+
+   @Test
+   void aChainedConditionIsReadAsTheTaskItWaitsOn() throws Exception {
+      Fixture f = new Fixture();
+      f.runAfter(ALICE.convertToKey() + ":Her load");
+      f.service.validateCreate(request("t", spec("chained").after("Her load").afterOwner("alice")
+                                          .build()), f.wiz, "u/");
+
+      ConditionView read = f.views.view(f.lastPrepared(), f.wiz, true).conditions().get(0);
+
+      assertEquals("chained", read.type());
+      assertEquals("Her load", read.after());
+      assertEquals("alice", read.afterOwner());
+      assertEquals(spec("chained").after("Her load").afterOwner("alice").build(), toSpec(read));
+   }
+
+   @Test
+   void theServerAdvertisesTheConditionsFeature() {
+      Fixture f = new Fixture();
+
+      assertTrue(f.service.getFormatOptions(f.wiz).features().contains("conditions"));
+   }
+
+   @Test
+   void aRequestWithAMisspelledKeyFailsToReadInsteadOfBeingIgnored() throws Exception {
+      ObjectMapper mapper = new ObjectMapper();
+
+      TaskRequest ok = mapper.readValue(
+         "{\"name\":\"t\",\"path\":\"Sales/Overview\",\"conditions\":[{\"type\":\"hourly\"," +
+         "\"startTime\":\"08:00\",\"everyHours\":1.5,\"weekdays\":[2,3]}]}", TaskRequest.class);
+      assertEquals("hourly", ok.conditions().get(0).type());
+      assertEquals(1.5, ok.conditions().get(0).everyHours());
+      assertEquals(List.of(2, 3), ok.conditions().get(0).weekdays());
+
+      assertEquals("daily", mapper.readValue("{\"name\":\"t\",\"frequency\":\"daily\"}",
+                                             TaskRequest.class).frequency());
+      assertThrows(com.fasterxml.jackson.databind.JsonMappingException.class,
+                   () -> mapper.readValue("{\"name\":\"t\",\"conditon\":[]}", TaskRequest.class));
+      assertThrows(com.fasterxml.jackson.databind.JsonMappingException.class,
+                   () -> mapper.readValue("{\"conditions\":[{\"type\":\"daily\",\"hour\":8}]}",
+                                          TaskRequest.class));
+   }
+
+   private static void assertRefused(Fixture f, ConditionSpec spec, String field) {
+      IllegalArgumentException e = refusal(f, spec);
+      assertTrue(e.getMessage().contains(field), e.getMessage());
+   }
+
+   private static IllegalArgumentException refusal(Fixture f, ConditionSpec spec) {
+      return assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(request("t", spec), f.wiz, "u/"));
+   }
+
+   private static TaskRequest request(String name, ConditionSpec... conditions) {
+      return new TaskRequest(name, "Sales/Overview", null, null, null, null, null, null, null,
+                             null, null, null, null, List.of("a@x.com"), null, null, null, null,
+                             null, null, Arrays.asList(conditions));
+   }
+
+   private static TaskRequest update(ConditionSpec... conditions) {
+      return new TaskRequest(null, null, null, null, null, null, null, null, null, null, null,
+                             null, null, null, null, null, null, null, null, null,
+                             Arrays.asList(conditions));
+   }
+
+   private static Spec spec(String type) {
+      return new Spec(type);
+   }
+
+   /** The condition view as the request that would make it. */
+   private static ConditionSpec toSpec(ConditionView v) {
+      return new ConditionSpec(v.type(), v.runAt(), v.time(), v.timeRange(), v.interval(),
+                               v.weekdayOnly(), v.weekdays(), v.dayOfMonth(), v.weekOfMonth(),
+                               v.dayOfWeek(), v.months(), v.startTime(), v.endTime(),
+                               v.everyHours(), v.after(), v.afterOwner(), v.timeZone());
+   }
+
+   private static ScheduleTask taskWith(String name, TimeCondition condition) {
+      ScheduleTask task = new ScheduleTask();
+      task.setName(name);
+      task.setOwner(BOB);
+      task.setEnabled(true);
+      task.addCondition(condition);
+      ViewsheetAction action = new ViewsheetAction();
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "Sales/Overview", null, ORG);
+      action.setViewsheet(entry.toIdentifier());
+      action.setEmails("a@x.com");
+      action.setFileFormat("Excel");
+      task.addAction(action);
+      return task;
+   }
+
+   /** Builds a {@link ConditionSpec} one field at a time. */
+   private static final class Spec {
+      private final String type;
+      private String runAt, time, timeRange, startTime, endTime, after, afterOwner, timeZone;
+      private Integer interval, dayOfMonth, weekOfMonth, dayOfWeek;
+      private Boolean weekdayOnly;
+      private List<Integer> weekdays, months;
+      private Double everyHours;
+
+      Spec(String type) {
+         this.type = type;
+      }
+
+      Spec runAt(String v) { runAt = v; return this; }
+      Spec time(String v) { time = v; return this; }
+      Spec timeRange(String v) { timeRange = v; return this; }
+      Spec startTime(String v) { startTime = v; return this; }
+      Spec endTime(String v) { endTime = v; return this; }
+      Spec after(String v) { after = v; return this; }
+      Spec afterOwner(String v) { afterOwner = v; return this; }
+      Spec timeZone(String v) { timeZone = v; return this; }
+      Spec interval(int v) { interval = v; return this; }
+      Spec dayOfMonth(int v) { dayOfMonth = v; return this; }
+      Spec weekOfMonth(int v) { weekOfMonth = v; return this; }
+      Spec dayOfWeek(int v) { dayOfWeek = v; return this; }
+      Spec everyHours(double v) { everyHours = v; return this; }
+      Spec weekdays(Integer... v) { weekdays = List.of(v); return this; }
+      Spec months(Integer... v) { months = List.of(v); return this; }
+
+      /** The zone the view reports, so a read-back is compared with what was asked. */
+      Spec timeZoneOf(ConditionView view) {
+         timeZone = view.timeZone();
+         return this;
+      }
+
+      ConditionSpec build() {
+         return new ConditionSpec(type, runAt, time, timeRange, interval, weekdayOnly, weekdays,
+                                  dayOfMonth, weekOfMonth, dayOfWeek, months, startTime, endTime,
+                                  everyHours, after, afterOwner, timeZone);
+      }
+   }
+
+   /** The service with every collaborator a mock and the portal's condition conversion real. */
+   private static final class Fixture {
+      final SecurityEngine engine = mock(SecurityEngine.class);
+      final AssetRepository assets = mock(AssetRepository.class);
+      final ScheduleManager manager = mock(ScheduleManager.class);
+      final ScheduleTaskService tasks = mock(ScheduleTaskService.class);
+      final ScheduleService scheduleService = mock(ScheduleService.class);
+      final ScheduleTaskFolderService folders = mock(ScheduleTaskFolderService.class);
+      final WizDashboardAccess access = new WizDashboardAccess(assets, engine);
+      final WizScheduleViews views = new WizScheduleViews(
+         scheduleService, tasks, access, condition -> condition.getClass().getSimpleName());
+      /** The time range sets each create or update asked to balance, in order. */
+      final List<Set<TimeRange>> balanced = new ArrayList<>();
+      final WizScheduleService service = new WizScheduleService(
+         access, manager, tasks, scheduleService, folders, views,
+         new WizScheduleConditions(scheduleService, tasks),
+         new WizScheduleService.Environment() {
+            @Override
+            public VSBookmarkInfo[] bookmarks(AssetEntry entry, IdentityID caller) {
+               return new VSBookmarkInfo[] {
+                  new VSBookmarkInfo(VSBookmark.HOME_BOOKMARK, VSBookmarkInfo.ALLSHARE, caller,
+                                     false, 1L) };
+            }
+
+            @Override
+            public String sender(IdentityID caller) {
+               return "bob@x.com";
+            }
+
+            @Override
+            public void balance(ScheduleTask task, Set<TimeRange> ranges) {
+               balanced.add(ranges);
+            }
+         });
+      final SRPrincipal wiz;
+      final List<ScheduleTask> prepared = new ArrayList<>();
+      boolean startTimeOption = true;
+      boolean timeRangeOption = true;
+      /** A task id whose loop check fails, as the portal's own cycle check does. */
+      private String cycleTask;
+
+      Fixture() {
+         wiz = new SRPrincipal(BOB, new IdentityID[0], new String[0], ORG, 42L);
+         wiz.setProperty("wiz", "true");
+
+         try {
+            when(engine.checkPermission(any(), any(ResourceType.class), anyString(),
+                                        any(ResourceAction.class))).thenReturn(true);
+            when(assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
+            when(tasks.getVSMailFormatNames()).thenReturn(List.of("Excel", "PDF", "CSV"));
+            when(manager.getScheduleTasks(any(Principal.class))).thenReturn(new Vector<>());
+            when(tasks.isStartTimeEnabled(any())).thenAnswer(inv -> startTimeOption);
+            when(tasks.isTimeRangeEnabled(any())).thenAnswer(inv -> timeRangeOption);
+            when(tasks.getAllowedTimeRanges(any())).thenReturn(List.of(NIGHT, MORNING));
+            when(scheduleService.getScheduleTaskNamesModel(any())).thenReturn(
+               ScheduleTaskNamesModel.builder().build());
+            // the portal's setTaskCondition: the real model conversion, then the task gets it
+            when(scheduleService.setTaskCondition(anyString(), anyInt(), any(), any(),
+                                                  any(ScheduleTask.class), any()))
+               .thenAnswer(inv -> {
+                  Object model = inv.getArgument(2);
+                  ScheduleTask task = inv.getArgument(4);
+                  Object condition = new ScheduleConditionService().getConditionFromModel(
+                     (inetsoft.web.admin.schedule.model.ScheduleConditionModel) model);
+
+                  if(condition instanceof CompletionCondition completion &&
+                     completion.getTaskName().equals(cycleTask))
+                  {
+                     throw new MessageException("The task would depend on itself: dependency " +
+                                                "cycle");
+                  }
+
+                  task.addCondition((inetsoft.sree.schedule.ScheduleCondition) condition);
+                  return condition instanceof TimeCondition time ? time.getTimeRange() : null;
+               });
+            doAnswer(inv -> {
+               prepared.add(inv.getArgument(0));
+               return null;
+            }).when(tasks).sanitizeConditions(any(ScheduleTask.class), any(ScheduleTask.class),
+                                              any());
+         }
+         catch(Exception e) {
+            throw new IllegalStateException(e);
+         }
+      }
+
+      /** The Run After list: the ids the portal's names model returns. */
+      void runAfter(String... ids) {
+         ScheduleTaskNamesModel.Builder builder = ScheduleTaskNamesModel.builder();
+
+         for(String id : ids) {
+            builder.addAllTasks(NameLabelTuple.builder().name(id).label(id).build());
+         }
+
+         when(scheduleService.getScheduleTaskNamesModel(any())).thenReturn(builder.build());
+      }
+
+      void cycleOn(String id) {
+         cycleTask = id;
+      }
+
+      void store(ScheduleTask task) {
+         when(manager.getScheduleTask(task.getTaskId())).thenReturn(task);
+      }
+
+      /** The task of the last create or update that reached the store. */
+      ScheduleTask stored() throws Exception {
+         ArgumentCaptor<ScheduleTask> captured = ArgumentCaptor.forClass(ScheduleTask.class);
+         verify(manager).setScheduleTask(anyString(), captured.capture(), any(), any());
+         return captured.getValue();
+      }
+
+      /** The task the last dry run built (it reached the portal's condition sanitizer). */
+      ScheduleTask lastPrepared() {
+         return prepared.get(prepared.size() - 1);
+      }
+   }
+}

@@ -18,8 +18,6 @@
 package inetsoft.web.wiz.service;
 
 import inetsoft.analytic.composition.ViewsheetService;
-import inetsoft.sree.schedule.ScheduleManager;
-import inetsoft.sree.schedule.ScheduleTaskMetaData;
 import inetsoft.sree.schedule.TimeRange;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
@@ -239,19 +237,8 @@ public class WizScheduleOptionsService {
       List<ChainableTask> tasks = new ArrayList<>();
 
       for(NameLabelTuple tuple : scheduleService.getScheduleTaskNamesModel(real).allTasks()) {
-         String id = tuple.name();
-
-         // a system task (a data cycle, a backup) has no owner; its listed name is the id
-         if(ScheduleManager.isInternalTask(id) || id.indexOf(':') < 0) {
-            tasks.add(new ChainableTask(id, null, true));
-            continue;
-         }
-
-         ScheduleTaskMetaData meta = ScheduleManager.getTaskMetaData(id);
-         IdentityID owner = IdentityID.getIdentityIDFromKey(meta.getTaskOwnerId());
-         tasks.add(new ChainableTask(meta.getTaskName(),
-                                     owner == null ? meta.getTaskOwnerId() : owner.getName(),
-                                     false));
+         WizScheduleConditions.ChainRef ref = WizScheduleConditions.chainRef(tuple.name());
+         tasks.add(new ChainableTask(ref.name(), ref.owner(), ref.system()));
       }
 
       return tasks;
