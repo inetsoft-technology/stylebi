@@ -134,7 +134,8 @@ public class ComposerControllerErrorHandler {
          new WorksheetEngine.ExceptionKey(e, runtimeViewsheetRef.getRuntimeId());
       WorksheetEngine.ExceptionKey key2 = WorksheetEngine.exceptionMap.get(key);
 
-      if(key2 == null || key2.isTimeout()) {
+      // a refused edit must always tell the user why, even when it is repeated
+      if(e instanceof AlwaysShownMessageException || key2 == null || key2.isTimeout()) {
          WorksheetEngine.exceptionMap.put(key, key);
          sendMessageCommand(e, commandDispatcher, MessageCommand.Type.fromCode(e.getWarningLevel()));
 

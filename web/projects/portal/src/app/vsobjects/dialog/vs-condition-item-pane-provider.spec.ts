@@ -37,4 +37,39 @@ describe("VSConditionItemPaneProvider", () => {
    it("keeps both expression types for a non-highlight condition", () => {
       expect(types(false)).toEqual([ExpressionType.JS, ExpressionType.SQL]);
    });
+
+   // Bug #82270: the value of a text operator on a number column is converted to the column
+   // type and pushed to SQL, so the operators are not offered there. A highlight is evaluated
+   // in memory.
+   describe("text operators", () => {
+      const textOps = [ConditionOperation.STARTING_WITH, ConditionOperation.CONTAINS,
+                       ConditionOperation.LIKE];
+      const operations = (dataType: string, isHighlight: boolean) => {
+         const provider = new VSConditionItemPaneProvider(
+            {} as any, "rt1", "Table1", "Table1", [], isHighlight, []);
+         const condition = <Condition> {
+            field: {attribute: "col", dataType: dataType},
+            operation: ConditionOperation.EQUAL_TO, values: []
+         };
+         return provider.getConditionOperations(condition);
+      };
+
+      it("does not offer them on a number column", () => {
+         for(let type of ["integer", "double", "long", "float", "short", "byte"]) {
+            const ops = operations(type, false);
+            expect(ops).toContain(ConditionOperation.EQUAL_TO);
+            expect(ops.filter(op => textOps.includes(op))).toEqual([]);
+         }
+      });
+
+      it("keeps them on a string column", () => {
+         const ops = operations("string", false);
+         expect(textOps.every(op => ops.includes(op))).toBe(true);
+      });
+
+      it("keeps them on a number column of a highlight", () => {
+         const ops = operations("double", true);
+         expect(textOps.every(op => ops.includes(op))).toBe(true);
+      });
+   });
 });

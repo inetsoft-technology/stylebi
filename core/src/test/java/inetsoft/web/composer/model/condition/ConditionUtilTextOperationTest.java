@@ -1,0 +1,183 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.composer.model.condition;
+
+import inetsoft.test.*;
+import inetsoft.uql.ConditionItem;
+import inetsoft.uql.ConditionList;
+import inetsoft.uql.JunctionOperator;
+import inetsoft.uql.XCondition;
+import inetsoft.uql.asset.AssetCondition;
+import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.util.AlwaysShownMessageException;
+import inetsoft.util.MessageException;
+import inetsoft.web.binding.drm.ColumnRefModel;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Bug #82270: starting with, contains and like on a number or date column are refused when
+ * a condition dialog is saved (worksheet and viewsheet), because a pushed-down condition
+ * rewrites the value to the column type. A condition item already stored on the assembly is
+ * carried through untouched.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = BaseTestConfiguration.class,
+                      initializers = ConfigurationContextInitializer.class)
+@SreeHome
+@Tag("core")
+class ConditionUtilTextOperationTest {
+   private static ConditionItem item(String col, String type, int op, boolean negated,
+                                     String value)
+   {
+      AssetCondition cond = new AssetCondition();
+      List<Object> vals = new ArrayList<>();
+      vals.add(value);
+      cond.setValues(vals);
+      cond.setOperation(op);
+      cond.setType(type);
+      cond.setNegated(negated);
+      return new ConditionItem(new AttributeRef(col), cond, 0);
+   }
+
+   private static ConditionList list(ConditionItem... items) {
+      ConditionList list = new ConditionList();
+
+      for(ConditionItem item : items) {
+         if(list.getSize() > 0) {
+            list.append(new JunctionOperator(JunctionOperator.AND, 0));
+         }
+
+         list.append(item);
+      }
+
+      return list;
+   }
+
+   private static ConditionList list(String type, int op, boolean negated) {
+      return list(item("col", type, op, negated, "2"));
+   }
+
+   @ParameterizedTest
+   @CsvSource({
+      "integer, 6, false", "double, 7, false", "long, 13, true", "float, 6, true",
+      "decimal, 6, false", "date, 6, false", "timeInstant, 7, false", "time, 13, true"
+   })
+   void refusesTextOperationOnNumberAndDate(String type, int op, boolean negated) {
+      MessageException ex = assertThrows(AlwaysShownMessageException.class,
+         () -> ConditionUtil.checkTextOperations(list(type, op, negated), null));
+      assertTrue(ex.getMessage().contains("col"), ex.getMessage());
+   }
+
+   @ParameterizedTest
+   @CsvSource({
+      "string, 6", "string, 7", "string, 13", "integer, 1", "integer, 2", "date, 1",
+      "double, 3"
+   })
+   void keepsOtherCombinations(String type, int op) {
+      assertDoesNotThrow(() -> ConditionUtil.checkTextOperations(list(type, op, false), null));
+   }
+
+   @Test
+   void ignoresNullAndEmptyLists() {
+      assertDoesNotThrow(() -> ConditionUtil.checkTextOperations(null, new ConditionList()));
+      assertDoesNotThrow(
+         () -> ConditionUtil.checkTextOperations(new ConditionList(), new ConditionList()));
+      assertEquals(XCondition.STARTING_WITH, 6);
+      assertEquals(XCondition.CONTAINS, 7);
+      assertEquals(XCondition.LIKE, 13);
+      assertEquals("integer", XSchema.INTEGER);
+   }
+
+   /** A legacy item is carried through, even when an unrelated item is added next to it. */
+   @Test
+   void unchangedLegacyItemPasses() {
+      ConditionList stored = list(
+         item("PRICE", "double", XCondition.STARTING_WITH, false, "1"));
+      ConditionList edited = list(
+         item("PRICE", "double", XCondition.STARTING_WITH, false, "1"),
+         item("NAME", "string", XCondition.EQUAL_TO, false, "a"));
+
+      assertDoesNotThrow(() -> ConditionUtil.checkTextOperations(edited, stored));
+      assertDoesNotThrow(() -> ConditionUtil.checkTextOperations(stored, stored));
+   }
+
+   @Test
+   void changedLegacyItemIsRefused() {
+      ConditionList stored = list(
+         item("PRICE", "double", XCondition.STARTING_WITH, false, "1"));
+
+      assertThrows(MessageException.class, () -> ConditionUtil.checkTextOperations(
+         list(item("PRICE", "double", XCondition.STARTING_WITH, false, "2")), stored));
+      assertThrows(MessageException.class, () -> ConditionUtil.checkTextOperations(
+         list(item("PRICE", "double", XCondition.CONTAINS, false, "1")), stored));
+      assertThrows(MessageException.class, () -> ConditionUtil.checkTextOperations(
+         list(item("PRICE", "double", XCondition.STARTING_WITH, true, "1")), stored));
+      assertThrows(MessageException.class, () -> ConditionUtil.checkTextOperations(
+         list(item("COST", "double", XCondition.STARTING_WITH, false, "1")), stored));
+   }
+
+   @Test
+   void newItemNextToLegacyItemIsRefused() {
+      ConditionList stored = list(
+         item("PRICE", "double", XCondition.STARTING_WITH, false, "1"));
+      ConditionList edited = list(
+         item("PRICE", "double", XCondition.STARTING_WITH, false, "1"),
+         item("ID", "integer", XCondition.LIKE, false, "2"));
+
+      MessageException ex = assertThrows(
+         MessageException.class, () -> ConditionUtil.checkTextOperations(edited, stored));
+      assertTrue(ex.getMessage().contains("ID"), ex.getMessage());
+   }
+
+   /** The model of a condition dialog (worksheet or viewsheet) goes through the same check. */
+   @Test
+   void modelOfNumberColumnIsRefused() throws Exception {
+      ColumnRef col = new ColumnRef(new AttributeRef(null, "PRICE"));
+      col.setDataType(XSchema.DOUBLE);
+      ConditionModel model = new ConditionModel();
+      model.setField(new ColumnRefModel(col));
+      model.setOperation(XCondition.STARTING_WITH);
+      ConditionValueModel value = new ConditionValueModel();
+      value.setType(ConditionValueModel.VALUE);
+      value.setValue("1");
+      model.setValues(new ConditionValueModel[] { value });
+
+      ConditionList converted = ConditionUtil.fromModelToConditionList(
+         new Object[] { model }, null, null, null);
+
+      assertThrows(MessageException.class,
+                   () -> ConditionUtil.checkTextOperations(converted, null));
+      // saved again unchanged: the stored list is the converted one
+      assertDoesNotThrow(() -> ConditionUtil.checkTextOperations(
+         ConditionUtil.fromModelToConditionList(new Object[] { model }, null, null, null),
+         converted));
+   }
+}
