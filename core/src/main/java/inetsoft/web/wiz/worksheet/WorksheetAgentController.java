@@ -1708,6 +1708,13 @@ public class WorksheetAgentController {
          Map<String, Object> contractParams = new java.util.LinkedHashMap<>(contractExtras);
          contractParams.put(identityKey, namedConnector ? req.endpoint() : req.suffix());
 
+         // A POST endpoint's body was set by applyEndpointContract above; restated here so this
+         // call, which resets an omitted body to the template, keeps it.
+         if(namedConnector) {
+            contractParams = TabularEndpointBindingSupport.withBoundRequestBody(
+               query, pmap, contractParams);
+         }
+
          TabularQuerySchema extraSchema =
             new TabularSchemaExtractor().extract(query, dataSource.getType());
          String rawApplied = TabularQueryContractSupport.applyQueryContract(
@@ -2170,6 +2177,12 @@ public class WorksheetAgentController {
             String identityKey = namedConnector ? "endpoint" : "suffix";
             Map<String, Object> contractParams = new java.util.LinkedHashMap<>(contractExtras);
             contractParams.put(identityKey, namedConnector ? req.endpoint() : req.suffix());
+
+            // See addTabularTable: keeps the POST body applyEndpointContract set.
+            if(namedConnector && hasEndpoint) {
+               contractParams = TabularEndpointBindingSupport.withBoundRequestBody(
+                  scratchQuery, pmap, contractParams);
+            }
 
             TabularQuerySchema extraSchema =
                new TabularSchemaExtractor().extract(scratchQuery, dataSource.getType());
