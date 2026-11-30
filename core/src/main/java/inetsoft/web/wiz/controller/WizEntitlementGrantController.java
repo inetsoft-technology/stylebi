@@ -54,9 +54,11 @@ import java.util.stream.Collectors;
  * always the caller's, never a request value.
  * <p>
  * It also lists the users, groups and organization roles the caller may name in a grant, for the
- * Wiz portal's name suggestions: exactly what the Enterprise Manager's "Add Permission" dialog
- * shows the same user (identities it administers; no global roles, no organization administrator
- * role), flattened to the caller's organization.
+ * Wiz portal's name suggestions: the identities the caller administers, flattened to the caller's
+ * organization. In multi-tenant mode the built-in, org-less "Organization Administrator" role is
+ * listed too, as not grantable, so an organization administrator can see which roles inherit it
+ * (the same read-only visibility {@code DefaultCheckPermissionStrategy} gives that role, lines
+ * 887-895); no other global role is listed.
  */
 @RestController
 public class WizEntitlementGrantController {
@@ -92,9 +94,11 @@ public class WizEntitlementGrantController {
 
    /**
     * The names the caller may grant to: the identities of the caller's organization the caller
-    * administers, as the Enterprise Manager's "Add Permission" dialog lists them. Global roles are
-    * left out (a grant to one is refused), and so is the organization administrator role. A name
-    * missing here may still exist; the grant itself remains the judge.
+    * administers. Global roles are left out (a grant to one is refused) except, in multi-tenant
+    * mode, the built-in Organization Administrator role, which is listed with
+    * {@code grantable=false}: it already holds every organization-grantable Wiz permission, and a
+    * grant to it is still refused. A name missing here may still exist; the grant itself remains
+    * the judge.
     */
    @GetMapping("/api/wiz/v1/entitlements/principals")
    public PrincipalList getPrincipals(Principal principal)
@@ -107,7 +111,7 @@ public class WizEntitlementGrantController {
       try {
          // The real user, never the wiz principal: the tree filters every identity by the caller's
          // own SECURITY_* ADMIN grants, which the wiz delegation strategy would approve wholesale.
-         tree = securityTreeServer.getSecurityTree(null, real, true, false, true, false);
+         tree = securityTreeServer.getSecurityTree(null, real, true, false, false, false);
       }
       catch(RuntimeException e) {
          LOG.error("Failed to list the principals of organization {}", orgId, e);
@@ -120,7 +124,8 @@ public class WizEntitlementGrantController {
 
    /**
     * Flattens an EM security tree into the caller's organization's users, groups (with the
-    * enclosing group of a nested one) and organization roles. Covers both tree shapes: the
+    * enclosing group of a nested one) and organization roles (with their direct parent roles).
+    * Covers both tree shapes: the
     * single-tenant one (top-level users/groups/roles folders, global and organization roles mixed)
     * and the multi-tenant one (an organization node holding the folders, plus a top-level roles
     * folder of global roles). Folders are root nodes and the organization node is not an
@@ -137,7 +142,7 @@ public class WizEntitlementGrantController {
          tree.users(), tree.groups(), tree.roles(), tree.organizations() })
       {
          if(root != null) {
-            collect(root, null, orgId, provider, users, groups, roles);
+            collect(root, null, orgId, provider, tree.isMultiTenant(), users, groups, roles);
          }
       }
 
@@ -150,15 +155,23 @@ public class WizEntitlementGrantController {
     * walk meets; the parent is display-only (a hint in the name picker), never used for a grant.
     */
    private static void collect(SecurityTreeNode node, String parentGroup, String orgId,
-                               SecurityProvider provider, Map<String, PrincipalRef> users,
-                               Map<String, PrincipalRef> groups, Map<String, PrincipalRef> roles)
+                               SecurityProvider provider, boolean multiTenant,
+                               Map<String, PrincipalRef> users, Map<String, PrincipalRef> groups,
+                               Map<String, PrincipalRef> roles)
    {
       boolean folder = node.root() || node.type() == Identity.ORGANIZATION;
       IdentityID id = node.identityID();
       String childParent = parentGroup;
 
+      // The built-in Organization Administrator role has no organization. Multi-tenant only: a
+      // single-tenant deployment has no organization administrator tier.
+      if(!folder && multiTenant && node.type() == Identity.ROLE && id != null &&
+         id.getOrgID() == null && provider.isOrgAdministratorRole(id))
+      {
+         roles.putIfAbsent(id.getName(), role(id, orgId, provider, false));
+      }
       // a user can also appear under each group it belongs to: the first occurrence is kept
-      if(!folder && id != null && orgId.equals(id.getOrgID())) {
+      else if(!folder && id != null && orgId.equals(id.getOrgID())) {
          String name = id.getName();
 
          switch(node.type()) {
@@ -168,8 +181,10 @@ public class WizEntitlementGrantController {
             childParent = name;
          }
          case Identity.ROLE -> {
-            if(!provider.isOrgAdministratorRole(id)) {
-               roles.putIfAbsent(name, new PrincipalRef(name, null));
+            // single tenant keeps leaving out an org-admin-flag role; multi-tenant lists it as an
+            // ordinary organization role
+            if(multiTenant || !provider.isOrgAdministratorRole(id)) {
+               roles.putIfAbsent(name, role(id, orgId, provider, true));
             }
          }
          default -> {
@@ -178,8 +193,36 @@ public class WizEntitlementGrantController {
       }
 
       for(SecurityTreeNode child : node.children()) {
-         collect(child, childParent, orgId, provider, users, groups, roles);
+         collect(child, childParent, orgId, provider, multiTenant, users, groups, roles);
       }
+   }
+
+   private static PrincipalRef role(IdentityID id, String orgId, SecurityProvider provider,
+                                    boolean grantable)
+   {
+      return new PrincipalRef(id.getName(), null, inherits(id, orgId, provider), grantable);
+   }
+
+   /**
+    * The direct parent roles of a role, by name: those of the caller's organization and the
+    * built-in Organization Administrator role. Other global parents (the site administrator role)
+    * are not offered to an organization caller, so they are not named either. The tree repeats a
+    * role under each parent, so the parents come from the role itself, not from the walk.
+    */
+   private static List<String> inherits(IdentityID id, String orgId, SecurityProvider provider) {
+      Role role = provider.getRole(id);
+      IdentityID[] parents = role == null ? null : role.getRoles();
+
+      if(parents == null) {
+         return List.of();
+      }
+
+      return Arrays.stream(parents)
+         .filter(p -> p != null && (orgId.equals(p.getOrgID()) ||
+            (p.getOrgID() == null && provider.isOrgAdministratorRole(p))))
+         .map(IdentityID::getName)
+         .distinct()
+         .toList();
    }
 
    private static List<PrincipalRef> sorted(Map<String, PrincipalRef> refs) {
@@ -595,12 +638,22 @@ public class WizEntitlementGrantController {
    }
 
    /**
-    * @param name   the organization-local name, as {@code POST .../grants} takes it.
-    * @param parent the enclosing group of a nested group; null (and left out of the JSON)
-    *               otherwise.
+    * @param name      the organization-local name, as {@code POST .../grants} takes it.
+    * @param parent    the enclosing group of a nested group; null (and left out of the JSON)
+    *                  otherwise.
+    * @param inherits  roles only: the names of the role's direct parent roles; null (left out of
+    *                  the JSON) for a user or group.
+    * @param grantable roles only: false for the built-in Organization Administrator role, which
+    *                  is shown but cannot be granted; null (left out of the JSON) for a user or
+    *                  group.
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
-   public record PrincipalRef(String name, String parent) {
+   public record PrincipalRef(String name, String parent, List<String> inherits,
+                              Boolean grantable)
+   {
+      public PrincipalRef(String name, String parent) {
+         this(name, parent, null, null);
+      }
    }
 
    private static final int MAX_PRINCIPAL_LENGTH = 256;
