@@ -596,7 +596,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
       }
 
       List<Object> list = getSelectedObjects();
-      return VSUtil.createConditionList(ref, list);
+      return VSUtil.createSelectionConditionList(ref, list);
    }
 
    /**
@@ -614,7 +614,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
          if(level == length - 1) {
             if(refs[level] != null) {
                List<Object> objs = getSelectedObjects(refs[level], slist, level);
-               result = VSUtil.createConditionList(refs[level], objs);
+               result = VSUtil.createSelectionConditionList(refs[level], objs);
             }
          }
          else {
@@ -667,12 +667,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
          String vstr = sval.getValue();
          String dtype = ref.getDataType();
          Object obj = Tool.getData(dtype, vstr, true);
-         Condition cond = new Condition();
-         cond.setOperation(obj == null ? Condition.NULL : Condition.EQUAL_TO);
-         cond.setType(ref.getDataType());
-         cond.addValue(obj);
-         ConditionItem citem = new ConditionItem(ref, cond, 0);
-         conds.append(citem);
+         conds = VSUtil.createSelectionCondition(ref, obj);
       }
 
       if(sval instanceof CompositeSelectionValue) {

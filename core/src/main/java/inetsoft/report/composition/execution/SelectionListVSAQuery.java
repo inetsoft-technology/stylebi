@@ -172,6 +172,7 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
             .collect(Collectors.toList());
 
       boolean findSelected = false;
+      Set<String> timeValues = new HashSet<>();
       // the value types (number, date, boolean, other) found in the column
       int valueTypes = 0;
 
@@ -196,6 +197,12 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
          String value = obj == null ? null : Tool.getDataString(obj);
          String label = VSCubeTableLens.getDisplayValue(
             obj == null ? "" : obj instanceof MemberObject ? obj : value, rtype);
+
+         // the value of a time is formatted as HH:mm:ss, so the rows that differ only in the
+         // milliseconds are the same item (82586)
+         if(obj instanceof java.sql.Time && !timeValues.add(value)) {
+            continue;
+         }
 
          SelectionValue svalue = new SelectionValue(label, value);
 

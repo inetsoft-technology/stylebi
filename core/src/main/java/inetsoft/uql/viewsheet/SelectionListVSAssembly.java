@@ -281,7 +281,7 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
          return null;
       }
 
-      return VSUtil.createConditionList(ref, list);
+      return VSUtil.createSelectionConditionList(ref, list);
    }
 
    /**
