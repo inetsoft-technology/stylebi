@@ -2060,12 +2060,15 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       // the type of the column as resolved from the table, the aggregate's own copy of the
       // reference may not carry the type (Bug #82390)
       DataRef dref = aggregate.getDataRef();
+      boolean expression = false;
 
       if(dref instanceof ColumnRef) {
-         dref = findColumn(dref);
+         ColumnRef found = findColumn(dref);
+         expression = found.isExpression();
+         dref = found;
       }
 
-      return aggregate.getExpression(ahelper, dref == null ? null : dref.getDataType());
+      return aggregate.getExpression(ahelper, dref == null ? null : dref.getDataType(), expression);
    }
 
    /**

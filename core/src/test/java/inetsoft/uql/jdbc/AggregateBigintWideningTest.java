@@ -148,6 +148,74 @@ class AggregateBigintWideningTest {
    }
 
    /**
+    * Bug #82569, the declared type of an expression column does not tell the type of its value,
+    * a decimal expression declared Integer must keep its fraction: the expression is widened by
+    * a BIGINT zero, not narrowed by a cast. A physical column keeps the cast.
+    */
+   @Test
+   void expressionColumnIsWidenedNotNarrowed() {
+      AggregateRef sum = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.SUM);
+      AggregateRef avg = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.AVG);
+
+      for(String db : new String[] { "sql server", "db2", "derby" }) {
+         for(String type : new String[] { XSchema.INTEGER, XSchema.SHORT, XSchema.BYTE }) {
+            assertEquals("SUM((t.v) + CAST(0 AS BIGINT))", sum.getExpression(helper(db), type, true));
+            assertEquals("AVG((t.v) + CAST(0 AS BIGINT))", avg.getExpression(helper(db), type, true));
+            assertEquals("SUM(CAST(t.v AS BIGINT))", sum.getExpression(helper(db), type, false));
+         }
+
+         assertEquals("SUM(t.v)", sum.getExpression(helper(db), XSchema.DOUBLE, true));
+         assertEquals("SUM(t.v)", sum.getExpression(helper(db), null, true));
+      }
+
+      assertEquals("SUM(t.v)", sum.getExpression(helper("oracle"), XSchema.INTEGER, true));
+      assertEquals("SUM(t.v)", sum.getExpression(helper("informix"), XSchema.INTEGER, true));
+   }
+
+   /**
+    * The widened expression text is kept as it is in the select, having and order by clause on
+    * every widened helper, and it is not taken for the widened column of a physical column.
+    */
+   @ParameterizedTest
+   @ValueSource(strings = { "sql server", "db2", "derby" })
+   void widenedExpressionTextRoundTrips(String db) {
+      String agg = "SUM((CAST(1.5 AS DECIMAL(5,2))) + CAST(0 AS BIGINT))";
+      String generated = regenerate(aggregateSql(db, agg, null, true, true));
+      assertEquals("select " + agg + ", t.k from t group by t.k having " + agg + " > 0 order by " +
+                      agg + " desc",
+                   generated);
+
+      String avg = "AVG((t.v * 2 + t.s) + CAST(0 AS BIGINT))";
+      generated = regenerate(aggregateSql(db, avg, null, true, true));
+      assertEquals("select " + avg + ", t.k from t group by t.k having " + avg + " > 0 order by " +
+                      avg + " desc",
+                   generated);
+   }
+
+   /**
+    * A decimal expression declared Integer sums to the decimal total on Derby, and the integer
+    * expression over the int range does not overflow.
+    */
+   @Test
+   void derbyExecutesWidenedExpression() throws Exception {
+      String dec = regenerate(aggregateSql(
+         "derby", "SUM((CAST(1.5 AS DECIMAL(5,2))) + CAST(0 AS BIGINT))", null, true, true));
+
+      try(ResultSet rs = stmt.executeQuery(dec)) {
+         assertTrue(rs.next(), dec);
+         assertEquals(0, new java.math.BigDecimal("9.00").compareTo(rs.getBigDecimal(1)), dec);
+      }
+
+      String big = regenerate(aggregateSql(
+         "derby", "SUM((CAST(2000000000 AS INTEGER)) + CAST(0 AS BIGINT))", null, true, true));
+
+      try(ResultSet rs = stmt.executeQuery(big)) {
+         assertTrue(rs.next(), big);
+         assertEquals(12000000000L, rs.getLong(1), big);
+      }
+   }
+
+   /**
     * A plain column written quoted: the select, order by and having text are the same widened
     * text, and the quoted MixedCase column is kept as written.
     */
