@@ -290,6 +290,19 @@
   bottom: -3px;
 }
 
+// The first and last rows of the clipping scroller have their dots moved inward by 4px: the exception to
+// "dot centred on the bar". A field insert below the last child (its host is the row before the padding
+// row): 1px mirrors the first child's top: 1px, so the dot still overlaps the bar (stroke y -2..0 on the
+// editor's bottom, ring -10..0). An unselected child's .object is as tall as its content, so its 2px
+// bottom border is added below the host's fixed height and the editor ends 2px below the host. In an
+// exactly full container that host is flush with the bottom of the clip, so the stroke itself is
+// clipped (as in the epic: the same .object border) and the ring loses its bottom 2px with it. A larger
+// offset would save those 2px but detach the dot from the visible bar in the usual tall-padding case.
+// Gated; after the generic rule above and more specific, so it wins.
+:host-context(:root:where(:not(.custom-theme)) .scrollbar-container-inner > editable-object-container:has(+ .scrollbar-vertical-padding)) .object-editor:has(> .object.bb-highlight-med)::before {
+  bottom: 1px;
+}
+
 .dragover-handle-border {
    // the line-end snap ring: two-tone (a 2px stroke outline over a 4px halo ring) on a plain page. The
    // token holds the whole outline shorthand, so a themed page, which leaves it undeclared, falls back

@@ -93,11 +93,22 @@ current-selection.bb-highlight-med {
   top: -5px;
 }
 
+// The first and last rows of the clipping scroller have their dots moved inward by 4px: the exception to
+// "dot centred on the bar". The bar's own outer 1px halo edge stays clipped there, which is accepted.
+
+// The padding row of a container with rows sits at the bottom of the scroller; in a full container it is
+// only its 2px border, so a dot at -5px (y -5..3 on the padding box) would lose its bottom half and ring.
+// It moves inward (upward) by 4px (y -9..-1, ring -10..0). CSS can't see the padding height, so it moves
+// in a tall-padding container too. :not(:first-child) leaves the empty container to the first-row rule
+// below, so the two never both apply. Gated. After the generic rule above and more specific, so it wins.
+:host-context(:root:where(:not(.custom-theme))) .scrollbar-vertical-padding:not(:first-child).bt-highlight-med::before {
+  top: -9px;
+}
+
 // Whichever row is first in the clipping scroller (a title row, a child host when there are no title
 // rows, or the padding row of an empty container) is flush with its top, so a dot at -5px would lose its
-// top half and ring. It moves inward by 4px here (y 1..9, ring 0..10) and is no longer centred on the
-// bar: the one exception to "dot centred on the bar". The bar's own outer 1px halo edge stays clipped
-// there, which is accepted. Gated. After the generic rules above and more specific, so it wins.
+// top half and ring. It moves inward by 4px here (y 1..9, ring 0..10). Gated. After the generic rules
+// above and more specific, so it wins.
 :host-context(:root:where(:not(.custom-theme))) :is(current-selection, editable-object-container, .scrollbar-vertical-padding):first-child.bt-highlight-med::before {
   top: -1px;
 }
@@ -106,4 +117,12 @@ current-selection.bb-highlight-med {
 :host-context(:root:where(:not(.custom-theme))) current-selection.bb-highlight-med::before {
   @include terminal-dot;
   bottom: -5px;
+}
+
+// The last child host (the padding row always follows it, so not :last-child) is flush with the bottom of
+// the clipping scroller in a full container, so its dot moves inward (upward) by 4px (ring 0..10 above
+// the host's bottom edge). Like the padding row's, it moves whatever the padding height. Gated. After
+// the generic rule above and more specific, so it wins.
+:host-context(:root:where(:not(.custom-theme))) editable-object-container:has(+ .scrollbar-vertical-padding).bb-highlight-med::before {
+  bottom: -1px;
 }

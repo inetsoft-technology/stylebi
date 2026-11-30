@@ -226,9 +226,10 @@ describe("composer drop feedback", () => {
 
    it("terminalDotIsGated", () => {
       const dots = (file: string) => rules(compile(file))
-         // a dot rule is a ::before rule whose body sets content:. The first-child nudges set only an offset and
-         // drop out on their own (firstRowDotMovesInsideTheScroller and firstChildEditorDotMovesInsideTheScroller
-         // cover them), so a future full dot rule written with :first-child still has to be in the list
+         // a dot rule is a ::before rule whose body sets content:. The first- and last-row nudges set only an offset
+         // and drop out on their own (firstRowDotMovesInsideTheScroller, firstChildEditorDotMovesInsideTheScroller
+         // and lastRowDotMovesInsideTheScroller cover them), so a future full dot rule written with :first-child
+         // or :has(+ .scrollbar-vertical-padding) still has to be in the list
          .filter(r => r.selectors.some(s => s.includes("::before")) && /(^|[;\s])content\s*:/.test(r.body));
       const expected: [string, string, string, string][] = [
          [EDITOR, `${GATE} .object-editor:has(> .object.bt-highlight-med)::before`, "top: -3px", "151"],
@@ -354,6 +355,64 @@ describe("composer drop feedback", () => {
          /:root:where\(:not\(\.custom-theme\)\)\s+\.scrollbar-container-inner\s+>\s+editable-object-container:first-child\[_nghost-c1\]\s+[^{]*\.object-editor[^{]*::before\s*\{[^}]*top:\s*1px/);
    });
 
+   it("lastRowDotMovesInsideTheScroller", () => {
+      // the last child host and the padding row sit at the bottom of the clipping scroller in a full container,
+      // so their dots move inward (upward) by 4px, as the first row's move down
+      const children = rules(compile(CHILDREN));
+      const at = (all: Rule[], selector: string) => all.filter(r => r.selectors.includes(selector));
+      const offsetOnly = (r: Rule, offset: RegExp) => {
+         // a nudge sets one offset and nothing else: no content, so it can't draw a dot of its own
+         const declarations = r.body.split(";").map(d => d.trim()).filter(d => d.length > 0);
+         expect(declarations, `${r.selectors.join(", ")}: a single declaration`).toHaveLength(1);
+         expect(declarations[0], `${r.selectors.join(", ")}: the offset`).toMatch(offset);
+      };
+
+      // B1: the reorder bar under the last child (the padding row always follows it, so not :last-child)
+      const lastHost = `${GATE} editable-object-container:has(+ .scrollbar-vertical-padding).bb-highlight-med::before`;
+      const b1 = at(children, lastHost);
+      expect(b1, "one gated last-child host dot rule").toHaveLength(1);
+      offsetOnly(b1[0], /^bottom:\s*-1px$/);
+      const hostDot = at(children, `${GATE} editable-object-container.bb-highlight-med::before`)[0];
+      expect(hostDot.body).toMatch(/bottom:\s*-5px/);
+      expect(b1[0].index, "after the generic -5px (and more specific), so it wins").toBeGreaterThan(hostDot.index);
+
+      // M1: the padding row's bar when the padding row is not first (an empty container keeps top: -1px)
+      const padding = `${GATE} .scrollbar-vertical-padding:not(:first-child).bt-highlight-med::before`;
+      const m1 = at(children, padding);
+      expect(m1, "one gated padding-row dot rule for a container with rows").toHaveLength(1);
+      offsetOnly(m1[0], /^top:\s*-9px$/);
+      const paddingDot = at(children, `${GATE} .scrollbar-vertical-padding.bt-highlight-med::before`)[0];
+      expect(paddingDot.body).toMatch(/top:\s*-5px/);
+      expect(m1[0].index, "after the generic -5px (and more specific), so it wins").toBeGreaterThan(paddingDot.index);
+      // it and the first-row rule can't both apply: one needs :first-child, the other :not(:first-child)
+      const first = children.find(r => r.selectors.some(s => s.includes(":first-child.bt-highlight-med::before") &&
+         !s.includes(":not(:first-child)")));
+      expect(first.selectors[0]).toContain(".scrollbar-vertical-padding):first-child.bt-highlight-med::before");
+      expect(m1[0].selectors[0]).toContain(".scrollbar-vertical-padding:not(:first-child).bt-highlight-med::before");
+
+      // B2: the field-insert bar under the last child, on the editor: its host is the row before the padding row
+      const lastEditor = `${GATE.slice(0, -1)} .scrollbar-container-inner > editable-object-container:has(+ .scrollbar-vertical-padding)) .object-editor:has(> .object.bb-highlight-med)::before`;
+      const editor = rules(compile(EDITOR));
+      const b2 = at(editor, lastEditor);
+      expect(b2, "one gated last-child editor dot rule").toHaveLength(1);
+      // the mirror of the first child's top: 1px, so the dot overlaps the visible bar; in an exactly full container
+      // the ring loses 2px together with the clipped stroke (ruling)
+      offsetOnly(b2[0], /^bottom:\s*1px$/);
+      const editorDot = at(editor, `${GATE} .object-editor:has(> .object.bb-highlight-med)::before`)[0];
+      expect(editorDot.body).toMatch(/bottom:\s*-3px/);
+      expect(b2[0].index, "after the generic -3px (and more specific), so it wins").toBeGreaterThan(editorDot.index);
+
+      // encapsulation: the sibling inside :has() stays unscoped (the padding row belongs to the parent component),
+      // and the host attribute lands on the last child host, in both the compound and descendant forms
+      const scopedChildren = encapsulated(CHILDREN);
+      expect(scopedChildren).toMatch(
+         /:root:where\(:not\(\.custom-theme\)\)\s+\[_nghost-c1\]\s+editable-object-container\[_ngcontent-c1\]:has\(\+ \.scrollbar-vertical-padding\)\.bb-highlight-med::before\s*\{\s*bottom:\s*-1px/);
+      expect(scopedChildren).toMatch(
+         /:root:where\(:not\(\.custom-theme\)\)\s+\[_nghost-c1\]\s+\.scrollbar-vertical-padding\[_ngcontent-c1\]:not\(:first-child\)\.bt-highlight-med::before\s*\{\s*top:\s*-9px/);
+      expect(encapsulated(EDITOR), "survives encapsulation as the host before the padding row").toMatch(
+         /:root:where\(:not\(\.custom-theme\)\)\s+\.scrollbar-container-inner\s+>\s+editable-object-container:has\(\+ \.scrollbar-vertical-padding\)\s+\[_nghost-c1\]\s+\.object-editor\[_ngcontent-c1\]:has\(> \.object\.bb-highlight-med\)::before\s*\{\s*bottom:\s*1px/);
+   });
+
    it("dropTargetHidesHandles", () => {
       const hidden = rules(compile(EDITOR)).filter(r => r.selectors.includes(`${GATE} .handle.bg-highlight-color:not(.move)`));
       expect(hidden, "one gated rule hides the handles of a drop target").toHaveLength(1);
@@ -432,10 +491,12 @@ describe("composer drop feedback", () => {
 
    it("composerGatesSurviveEncapsulation", () => {
       const sheets: [string, string, number][] = [
-         // the row raise rule, the padding dot, the child-host dot pair, the title-row dot pair and the first row's dot
-         ["children", CHILDREN, 7],
-         // the drop-target outline, the wash pair, the editor dot pair, Task 3's hidden handles and the child zone frame and the first child's dot
-         ["editor", EDITOR, 8],
+         // the row raise rule, the padding dot, the child-host dot pair, the title-row dot pair, the first row's dot,
+         // and the last rows' dots (the padding row in a container with rows, the last child host)
+         ["children", CHILDREN, 9],
+         // the drop-target outline, the wash pair, the editor dot pair, Task 3's hidden handles and the child zone frame,
+         // the first child's dot and the last child's dot
+         ["editor", EDITOR, 9],
       ];
 
       for(const [, file] of sheets) {
