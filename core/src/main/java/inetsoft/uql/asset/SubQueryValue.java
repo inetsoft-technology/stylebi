@@ -355,9 +355,12 @@ public class SubQueryValue implements AssetObject {
                if(result == 0) {
                   values.add(stable.getObject(i, col));
 
-                  // for performance reason, at present we do not linger for
-                  // more values, but we may support the feature if requried
-                  if(op != XCondition.ONE_OF) {
+                  // a comparison (<, >) is true if any value of the sub query satisfies
+                  // it (Bug #82567), so all matching rows are needed. other operators
+                  // use the first value only, for performance reason
+                  if(op != XCondition.ONE_OF && op != XCondition.LESS_THAN &&
+                     op != XCondition.GREATER_THAN)
+                  {
                      return values;
                   }
                }
