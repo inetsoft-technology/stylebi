@@ -763,6 +763,20 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       return this.scrollTop ? this.scrollTop : 0;
    }
 
+   /**
+    * The rows the area shows above its layout bounds. On a modern chart the first row of bottom
+    * x axis tiles also holds the row above the axis, where the axis line can lie, so the area
+    * grows up by that row while its canvas and contents stay in place. A classic chart's plot
+    * paints that line, so its tiles start at the axis bounds.
+    */
+   get topBleed(): number {
+      return this.vizModern && this.chartObject?.areaName === "bottom_x_axis" ? 1 : 0;
+   }
+
+   getTileTop(tile: ChartTile): number {
+      return tile.row === 0 ? tile.bounds.y - this.topBleed : tile.bounds.y;
+   }
+
    get showSortIcon(): boolean {
       // "none" means the axis cannot be sorted (a time axis, say), so there is nothing to show
       return !this.hideSortIcon && (this.drillVisible || this.onTitle) &&

@@ -19,10 +19,10 @@
   <div #axisArea
     class="chart-axis-area"
     [class.cursor-pointer]="isShowPointer && !altDown"
-    [style.top.px]="chartObject.layoutBounds.y"
+    [style.top.px]="chartObject.layoutBounds.y - topBleed"
     [style.left.px]="chartObject.layoutBounds.x"
     [style.width.px]="chartObject.layoutBounds.width + 1"
-    [style.height.px]="chartObject.layoutBounds.height + 1"
+    [style.height.px]="chartObject.layoutBounds.height + 1 + topBleed"
     [style.min-width.px]="minWidth"
     [class.prevent-drag]="resizeCursor"
     [class.no-actions]="chartObject.layoutBounds.width < 3 || chartObject.layoutBounds.height < 3"
@@ -40,12 +40,12 @@
     <!-- add 1 to match size in VGraphPair.getSubGraphic -->
     <div class="chart-axis-area-scroll-container"
       [style.left.px]="-scrollLeft"
-      [style.top.px]="-scrollTop"
+      [style.top.px]="topBleed - scrollTop"
       (scroll)="onScroll($event)">
       @for (tile of chartObject.tiles; track trackByFn($index, tile)) {
         <img class="chart-axis-area__tile"
           [chartImage]="getSrc(tile, container)"
-          [style.top.px]="tile.bounds.y"
+          [style.top.px]="getTileTop(tile)"
           [style.left.px]="tile.bounds.x"
           (onLoading)="loading(tile)"
           (onLoaded)="loaded(true, tile)"
@@ -72,7 +72,7 @@
         <div
           class="axis__sort-icon axis__sort-icon--surface"
           [class.axis__sort-icon--horizontal]="chartObject.axisType != 'y'"
-          [style.top.px]="getSortIconTop()"
+          [style.top.px]="getSortIconTop() + topBleed"
           title="_#(Sort Axis)"
           (click)="clickSort($event)">
           <span class="floating-icon" [class.sort-icon]="chartObject.sortOp === ''"
