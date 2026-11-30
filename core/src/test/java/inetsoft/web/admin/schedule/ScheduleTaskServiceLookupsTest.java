@@ -19,7 +19,10 @@ package inetsoft.web.admin.schedule;
 
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.schedule.TimeRange;
+import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.Organization;
 import inetsoft.sree.security.ResourceAction;
+import inetsoft.sree.security.SRPrincipal;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.sree.security.SecurityProvider;
@@ -185,6 +188,25 @@ class ScheduleTaskServiceLookupsTest {
          .when(scheduleService).getServerLocations(any());
 
       assertEquals(List.of("Reports share"), service.getServerLocationLabels(principal));
+   }
+
+   @Test
+   void executeAsNeedsSecurityAndAUserOutsideTheSelfOrganization() {
+      SRPrincipal member = new SRPrincipal(new IdentityID("bob", "org1"), new IdentityID[0],
+                                           new String[0], "org1", 42L);
+      SRPrincipal selfUser = new SRPrincipal(new IdentityID("sue", Organization.getSelfOrganizationID()),
+                                             new IdentityID[0], new String[0],
+                                             Organization.getSelfOrganizationID(), 43L);
+
+      when(securityProvider.isVirtual()).thenReturn(true);
+      assertFalse(service.isExecuteAsEnabled(member), "security is off");
+
+      when(securityProvider.isVirtual()).thenReturn(false);
+      assertTrue(service.isExecuteAsEnabled(member));
+      assertFalse(service.isExecuteAsEnabled(selfUser), "the self organization");
+      assertTrue(service.isSelfOrganization(selfUser));
+      assertFalse(service.isSelfOrganization(member));
+      assertFalse(service.isSelfOrganization(principal), "not a StyleBI principal");
    }
 
    private ScheduleTaskService service;

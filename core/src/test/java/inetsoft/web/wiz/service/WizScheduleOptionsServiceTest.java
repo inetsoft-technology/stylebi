@@ -107,6 +107,7 @@ class WizScheduleOptionsServiceTest {
       when(tasks.getActionFeatures(any())).thenReturn(new ActionFeatures(true, true, true, true));
       when(tasks.isStartTimeEnabled(any())).thenReturn(true);
       when(tasks.isTimeRangeEnabled(any())).thenReturn(true);
+      when(tasks.isExecuteAsEnabled(any())).thenReturn(true);
    }
 
    @AfterEach
@@ -291,6 +292,23 @@ class WizScheduleOptionsServiceTest {
    }
 
    @Test
+   void theExecuteAsPickerIsTheOptionsTabsRuleAndNeverNamesTheCallerWhenItIsOff() throws Exception {
+      when(tasks.isExecuteAsEnabled(any())).thenReturn(false);
+
+      Map<String, Object> options = service.getOptions(null, null, List.of("executeAs"), wiz);
+
+      Unavailable unavailable = section(options, "executeAs");
+      assertFalse(unavailable.available());
+      assertTrue(unavailable.reason().contains("Execute As"));
+      assertTrue(unavailable.reason().contains("security"));
+      verify(tasks, never()).getExecuteAsUsers(any(), any());
+      verify(tasks, never()).getExecuteAsGroups(any(), any());
+      ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
+      verify(tasks).isExecuteAsEnabled(asked.capture());
+      assertFalse(SRPrincipal.isWizPrincipal(asked.getValue()));
+   }
+
+   @Test
    void theFoldersAreTheReadableOnesWithTheirWriteRightFromTheRealUser() throws Exception {
       when(folders.getBrowserFolder(eq("/"), eq(false), any())).thenReturn(browser("Reports"));
       when(folders.getBrowserFolder(eq("Reports"), eq(false), any()))
@@ -471,14 +489,49 @@ class WizScheduleOptionsServiceTest {
    }
 
    @Test
-   void nothingIsClosedWhenTheDashboardCannotBeOpened() throws Exception {
-      dashboard();
+   void aDashboardThatCannotBeOpenedLosesOnlyTheSectionsThatNeedIt() throws Exception {
+      AssetEntry entry = dashboard();
       when(viewsheets.openViewsheet(any(AssetEntry.class), any(), anyBoolean()))
          .thenThrow(new IllegalStateException("cannot open"));
+      when(actions.getBookmarks(eq(entry.toIdentifier()), eq(false), any())).thenReturn(List.of(
+         VSBookmarkInfoModel.builder().name("Home").owner(BOB).type(VSBookmarkInfo.ALLSHARE)
+            .label("Home").build()));
 
-      assertThrows(IllegalStateException.class, () -> service.getOptions(
-         "Sales/Overview", null, List.of("highlights"), wiz));
+      Map<String, Object> options = service.getOptions("Sales/Overview", null, List.of(
+         "permissions", "bookmarks", "parameters", "highlights", "tableAssemblies"), wiz);
+
+      assertTrue(section(options, "permissions") instanceof Permissions);
+      assertEquals(List.of(new BookmarkView("Home", "bob", "all", "Home")),
+                   section(options, "bookmarks"));
+
+      for(String name : List.of("parameters", "highlights", "tableAssemblies")) {
+         Unavailable unavailable = section(options, name);
+         assertFalse(unavailable.available());
+         assertTrue(unavailable.reason().contains(name));
+         assertTrue(unavailable.reason().contains("cannot open"));
+      }
+
       verify(proxy, never()).closeViewsheet(any(), any());
+      verifyNoInteractions(proxy);
+   }
+
+   @Test
+   void theDashboardIsReadAsTheWizPrincipalAfterTheRealUsersReadCheck() throws Exception {
+      AssetEntry entry = dashboard();
+      when(viewsheets.openViewsheet(any(AssetEntry.class), any(), anyBoolean()))
+         .thenReturn(RUNTIME);
+      when(actions.getBookmarks(eq(entry.toIdentifier()), eq(false), any())).thenReturn(List.of());
+
+      service.getOptions("Sales/Overview", null, List.of(
+         "bookmarks", "parameters", "highlights", "tableAssemblies"), wiz);
+
+      verify(access).requireReadableDashboard(eq("Sales/Overview"), any(), same(wiz));
+      verify(actions).getBookmarks(eq(entry.toIdentifier()), eq(false), same(wiz));
+      verify(viewsheets).openViewsheet(any(AssetEntry.class), same(wiz), eq(false));
+      verify(proxy).getViewsheetParameters(eq(RUNTIME), same(wiz));
+      verify(proxy).getViewsheetHighlights(eq(RUNTIME), same(wiz));
+      verify(proxy).getViewsheetTableDataAssemblies(eq(RUNTIME), same(wiz));
+      verify(proxy).closeViewsheet(eq(RUNTIME), same(wiz));
    }
 
    @Test

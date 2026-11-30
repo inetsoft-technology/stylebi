@@ -60,9 +60,13 @@ import java.util.Set;
  * the identities a task may run as, the task folders, the recipients the Select Emails dialog
  * lists and, for one dashboard, its bookmarks, parameters, highlights and table assemblies.
  *
- * <p>Every list comes from the service that fills the same dropdown of the portal Schedule page
- * and is evaluated on the real user ({@link WizDashboardAccess#realUser}), never on the wiz
- * principal, which every permission check approves. A section the user is not allowed to use is
+ * <p>Every general list comes from the service that fills the same dropdown of the portal
+ * Schedule page and is evaluated on the real user ({@link WizDashboardAccess#realUser}), never on
+ * the wiz principal, which every permission check approves. The dashboard sections (bookmarks,
+ * parameters, highlights, table assemblies) read the dashboard as the wiz principal, like the rest
+ * of the wiz delivery code, after the real user's READ right on that dashboard was checked
+ * ({@link WizDashboardAccess#requireReadableDashboard}); a dashboard that cannot be opened makes
+ * only the three sections that need it unavailable. A section the user is not allowed to use is
  * answered with {@code {available: false, reason}} instead of an empty list, so the caller can
  * tell "none exist" from "not yours to use". Nothing secret is returned: a save location is
  * named by its label only.</p>
@@ -253,8 +257,18 @@ public class WizScheduleOptionsService {
       return tasks;
    }
 
-   /** The users and groups the Execute As picker offers when the caller is the task's owner. */
-   private ExecuteAsView executeAs(Principal real) {
+   /**
+    * The users and groups the Execute As picker offers when the caller is the task's owner. The
+    * Options tab enables the picker only when security is enabled and the caller is not in the
+    * self organization; otherwise the section says so (the server's own list would still name the
+    * caller).
+    */
+   private Object executeAs(Principal real) {
+      if(!scheduleTaskService.isExecuteAsEnabled(real)) {
+         return unavailable("Execute As is available only when security is enabled and you are " +
+                            "not in the self organization.");
+      }
+
       IdentityID caller = WizDashboardAccess.caller(real);
       List<String> users = scheduleTaskService.getExecuteAsUsers(caller, real).stream()
          .map(IdentityID::getName).toList();
@@ -318,7 +332,23 @@ public class WizScheduleOptionsService {
          return result;
       }
 
-      String runtimeId = viewsheetService.openViewsheet(entry, user, false);
+      String runtimeId;
+
+      try {
+         runtimeId = viewsheetService.openViewsheet(entry, user, false);
+      }
+      catch(Exception e) {
+         // a dashboard that cannot be opened loses only the sections that need it
+         LOG.warn("Schedule options could not open dashboard {}", entry.getPath(), e);
+
+         for(String section : wanted) {
+            if(!"bookmarks".equals(section)) {
+               result.put(section, unreadable(section, e));
+            }
+         }
+
+         return result;
+      }
 
       try {
          if(wanted.contains("parameters")) {
@@ -382,10 +412,13 @@ public class WizScheduleOptionsService {
       }
       catch(Exception e) {
          LOG.warn("Schedule options section \"{}\" could not be read", section, e);
-         return unavailable("The " + section + " of this dashboard could not be read: " +
-                            (e.getMessage() == null ? e.getClass().getSimpleName() :
-                             e.getMessage()));
+         return unreadable(section, e);
       }
+   }
+
+   private static Unavailable unreadable(String section, Exception e) {
+      return unavailable("The " + section + " of this dashboard could not be read: " +
+                         (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
    }
 
    private void close(String runtimeId, Principal user) {

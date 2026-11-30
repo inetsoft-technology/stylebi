@@ -358,6 +358,23 @@ public class ScheduleTaskService {
    }
 
    /**
+    * Whether the user is in the self organization (a user of a self-registered account).
+    */
+   public boolean isSelfOrganization(Principal principal) {
+      return principal instanceof SRPrincipal &&
+         OrganizationManager.getInstance().getCurrentOrgID(principal)
+            .equals(Organization.getSelfOrganizationID());
+   }
+
+   /**
+    * Whether the Options tab lets the user pick the identity a task runs as (Execute As): only
+    * when security is enabled and the user is not in the self organization.
+    */
+   public boolean isExecuteAsEnabled(Principal principal) {
+      return isSecurityEnabled() && !isSelfOrganization(principal);
+   }
+
+   /**
     * The server time ranges the user may use, in the order the Schedule dialog lists them (the
     * per-range access right filters the list).
     */
@@ -1447,7 +1464,7 @@ public class ScheduleTaskService {
       }
 
       if(principal instanceof SRPrincipal) {
-         model.selfOrg(OrganizationManager.getInstance().getCurrentOrgID(principal).equals(Organization.getSelfOrganizationID()));
+         model.selfOrg(isSelfOrganization(principal));
 
          IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
          if(!OrganizationManager.getInstance().isSiteAdmin(principal)) {
