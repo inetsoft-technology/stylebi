@@ -22,6 +22,7 @@ import inetsoft.report.internal.Util;
 import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.report.io.csv.CSVConfig;
 import inetsoft.sree.*;
+import inetsoft.sree.internal.DataCycleManager;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.schedule.*;
 import java.time.LocalTime;
@@ -580,6 +581,109 @@ public class ScheduleService {
       }
 
       return engine.taskHasShareGroupPermission(task.getOwner(), principal);
+   }
+
+   /**
+    * Keeps the tasks the portal Schedule page lists for a user: the tasks that are the user's own,
+    * the data cycle tasks for an administrator, and the tasks shared by the group of their owner,
+    * leaving out the internal tasks and the tasks of a backup or batch action.
+    *
+    * @param taskList  the tasks the user may read, as {@link #getScheduleTaskList} returns them.
+    * @param principal the user the portal list is built for.
+    *
+    * @return the list without the tasks the portal does not show.
+    */
+   public ScheduleTaskList filterPortalVisible(ScheduleTaskList taskList, Principal principal) {
+      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
+      final boolean isAdmin = isSystemAdministratorRole(pId) || isOrgAdministratorRole(pId);
+
+      List<ScheduleTaskModel> filteredList = taskList.tasks().stream()
+         .filter(t -> isPortalVisible(t, pId, isAdmin, principal))
+         .collect(Collectors.toList());
+      return ScheduleTaskList.builder()
+         .from(taskList)
+         .tasks(filteredList)
+         .build();
+   }
+
+   /**
+    * Whether the portal Schedule page lists one task for a user; the rule of
+    * {@link #filterPortalVisible} for a single task.
+    */
+   public boolean isPortalVisible(ScheduleTaskModel task, Principal principal) {
+      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
+      boolean isAdmin = isSystemAdministratorRole(pId) || isOrgAdministratorRole(pId);
+      return isPortalVisible(task, pId, isAdmin, principal);
+   }
+
+   private boolean isPortalVisible(ScheduleTaskModel t, IdentityID pId, boolean isAdmin,
+                                   Principal principal)
+   {
+      return isVisibleInPortal(t) &&
+         (Objects.equals(pId, t.owner())
+            || !Objects.isNull(t.name()) && t.name().contains(DataCycleManager.TASK_PREFIX) && isAdmin
+            || isGroupShare(t, principal));
+   }
+
+   private boolean isSystemAdministratorRole(IdentityID userName) {
+      AuthenticationProvider authentication = securityProvider.getAuthenticationProvider();
+
+      if(authentication.isVirtual()) {
+         User user = authentication.getUser(userName);
+
+         if(user != null && user.getRoles() != null) {
+            return Arrays.stream(user.getRoles()).anyMatch(securityProvider::isSystemAdministratorRole);
+         }
+      }
+
+      for(IdentityID str : authentication.getRoles(userName)) {
+         if(authentication.isSystemAdministratorRole(str)) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private boolean isOrgAdministratorRole(IdentityID userName) {
+      AuthenticationProvider authentication = securityProvider.getAuthenticationProvider();
+
+      for(IdentityID str : authentication.getRoles(userName)) {
+         if(authentication.isOrgAdministratorRole(str)) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * @param taskModel the task model to check
+    *
+    * @return true if the task should be visible in the portal, false otherwise
+    */
+   private boolean isVisibleInPortal(ScheduleTaskModel taskModel) {
+      String taskName = taskModel.name();
+
+      if(ScheduleManager.isInternalTask(taskName)) {
+         return false;
+      }
+
+      final IdentityID owner = taskModel.owner();
+
+      if(owner != null && !taskName.startsWith(owner.convertToKey() + ":")) {
+         taskName = owner.convertToKey() + ":" + taskName;
+      }
+
+      final ScheduleTask scheduleTask = scheduleManager.getScheduleTask(taskName);
+
+      if(scheduleTask != null) {
+         return scheduleTask.getActionStream()
+            .noneMatch((action) -> action instanceof IndividualAssetBackupAction ||
+               action instanceof BatchAction);
+      }
+
+      return true;
    }
 
    /**

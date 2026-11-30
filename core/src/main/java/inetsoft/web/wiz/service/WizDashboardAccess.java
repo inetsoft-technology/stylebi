@@ -119,6 +119,18 @@ public class WizDashboardAccess {
                                             ResourceAction.READ);
    }
 
+   /** Whether the real user holds the write right of a schedule task, by its id. */
+   public boolean hasTaskWrite(Principal user, String taskId) {
+      return allowed(WizUtil.toolbarCheckPrincipal(user), ResourceType.SCHEDULE_TASK, taskId,
+                     ResourceAction.WRITE);
+   }
+
+   /** Whether the real user holds a right on a schedule task folder, by its path. */
+   public boolean hasFolderRight(Principal user, String path, ResourceAction action) {
+      return allowed(WizUtil.toolbarCheckPrincipal(user), ResourceType.SCHEDULE_TASK_FOLDER, path,
+                     action);
+   }
+
    /** Requires the Schedule portal tab and the scheduler access right for the real user. */
    public void requireScheduleAccess(Principal user) {
       Principal real = WizUtil.toolbarCheckPrincipal(user);

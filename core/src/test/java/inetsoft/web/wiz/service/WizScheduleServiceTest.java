@@ -32,7 +32,11 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
+import inetsoft.web.admin.schedule.ScheduleService;
+import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.admin.schedule.model.ScheduleTaskList;
+import inetsoft.web.admin.schedule.model.ScheduleTaskModel;
 import inetsoft.web.wiz.service.WizScheduleService.TaskRequest;
 import inetsoft.web.wiz.service.WizScheduleService.TaskView;
 import inetsoft.uql.util.XSessionService;
@@ -158,8 +162,8 @@ class WizScheduleServiceTest {
          .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)));
 
       assertThrows(SecurityException.class, () -> f.service.create(daily("t"), f.wiz, "u/"));
-      assertThrows(SecurityException.class, () -> f.service.list(null, null, f.wiz));
-      assertThrows(SecurityException.class, () -> f.service.get("t", f.wiz));
+      assertThrows(SecurityException.class, () -> f.service.list(null, null, null, null, f.wiz));
+      assertThrows(SecurityException.class, () -> f.service.get("t", null, f.wiz));
       assertThrows(SecurityException.class, () -> f.service.update("t", daily("t"), f.wiz, "u/"));
       assertThrows(SecurityException.class, () -> f.service.delete("t", f.wiz));
       assertThrows(SecurityException.class, () -> f.service.getFormatOptions(f.wiz));
@@ -188,11 +192,228 @@ class WizScheduleServiceTest {
       noDashboard.setOwner(BOB);
       when(f.manager.getScheduleTasks(any(Principal.class)))
          .thenReturn(new Vector<>(List.of(mine, theirs, noDashboard)));
+      // the portal lists the caller's two tasks; the task of the other user is not listed for them
+      f.portalLists(mine, noDashboard);
 
-      List<TaskView> views = f.service.list(null, null, f.wiz);
+      List<TaskView> views = f.service.list(null, null, null, null, f.wiz);
 
-      assertEquals(1, views.size());
-      assertEquals("mine", views.get(0).name());
+      assertEquals(List.of("mine", "plain"), views.stream().map(TaskView::name).toList());
+      TaskView plain = views.get(1);
+      assertEquals("bob", plain.owner());
+      assertTrue(plain.ownerIsYou());
+      assertEquals("/", plain.folder());
+      // a task without a dashboard action is listed, with no dashboard fields
+      assertNull(plain.path());
+      assertEquals(List.of(), plain.actions());
+   }
+
+   @Test
+   void listAsksThePortalAsTheRealUserNotAsTheWizPrincipal() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      f.portalLists(mine);
+
+      f.service.list(null, null, null, null, f.wiz);
+
+      ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
+      verify(f.scheduleService).getScheduleTaskList(eq(""), eq(""), isNull(), asked.capture());
+      assertFalse(SRPrincipal.isWizPrincipal(asked.getValue()));
+      assertEquals(f.wiz.getName(), asked.getValue().getName());
+      // the portal filter sees the same real user
+      verify(f.scheduleService).filterPortalVisible(any(ScheduleTaskList.class),
+                                                    same(asked.getValue()));
+   }
+
+   @Test
+   void listShowsTheTasksOfOtherOwnersThePortalListsAndFiltersThemByOwner() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      ScheduleTask shared = task("shared", ALICE);
+      f.portalLists(mine, shared);
+
+      List<TaskView> all = f.service.list(null, null, null, null, f.wiz);
+
+      assertEquals(List.of("mine", "shared"), all.stream().map(TaskView::name).toList());
+      assertFalse(all.get(1).ownerIsYou());
+      assertEquals("alice", all.get(1).owner());
+
+      assertEquals(List.of("shared"), f.service.list(null, null, null, "alice", f.wiz).stream()
+         .map(TaskView::name).toList());
+      assertEquals(List.of("shared"), f.service.list(null, null, null, "alice~;~org1", f.wiz)
+         .stream().map(TaskView::name).toList());
+      assertEquals(List.of("mine"), f.service.list(null, null, null, "bob", f.wiz).stream()
+         .map(TaskView::name).toList());
+   }
+
+   @Test
+   void listFiltersByDashboardOnAnyActionOfTheTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask sales = task("sales", BOB);
+      ScheduleTask other = task("other", BOB);
+      ((ViewsheetAction) other.getAction(0)).setViewsheet(new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "Other/Board", null, ORG)
+                                                             .toIdentifier());
+      f.portalLists(sales, other);
+
+      List<TaskView> views = f.service.list("Sales/Overview", null, null, null, f.wiz);
+
+      assertEquals(List.of("sales"), views.stream().map(TaskView::name).toList());
+   }
+
+   @Test
+   void listOfAFolderAsksThePortalForThatFolderOnly() throws Exception {
+      Fixture f = new Fixture(BOB);
+      when(f.folders.checkFolderExists("Reports/Daily")).thenReturn(true);
+      f.portalLists(task("mine", BOB));
+
+      f.service.list(null, null, "/Reports/Daily/", null, f.wiz);
+
+      ArgumentCaptor<AssetEntry> parent = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(f.scheduleService).getScheduleTaskList(eq(""), eq(""), parent.capture(), any());
+      assertEquals("Reports/Daily", parent.getValue().getPath());
+      assertEquals(AssetEntry.Type.SCHEDULE_TASK_FOLDER, parent.getValue().getType());
+   }
+
+   @Test
+   void listOfTheRootFolderNeedsNoFolderLookup() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.portalLists(task("mine", BOB));
+
+      f.service.list(null, null, "/", null, f.wiz);
+
+      ArgumentCaptor<AssetEntry> parent = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(f.scheduleService).getScheduleTaskList(eq(""), eq(""), parent.capture(), any());
+      assertEquals("/", parent.getValue().getPath());
+      verify(f.folders, never()).checkFolderExists(anyString());
+   }
+
+   @Test
+   void aMissingOrUnreadableFolderIsRefusedTheSameWayAndListsNothing() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.portalLists(task("mine", BOB));
+      when(f.folders.checkFolderExists("Reports")).thenReturn(true);
+      when(f.engine.checkPermission(any(), eq(ResourceType.SCHEDULE_TASK_FOLDER), eq("Reports"),
+                                    eq(ResourceAction.READ))).thenReturn(false);
+
+      // a folder that does not exist would make the portal list every task of the server
+      for(String folder : new String[] { "Missing", "Reports" }) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> f.service.list(null, null, folder, null, f.wiz), folder);
+         assertTrue(e.getMessage().contains("that you can read"), e.getMessage());
+      }
+
+      assertThrows(IllegalArgumentException.class,
+                   () -> f.service.list(null, null, "a/../b", null, f.wiz));
+      verify(f.scheduleService, never()).getScheduleTaskList(anyString(), anyString(), any(),
+                                                              any());
+   }
+
+   @Test
+   void listNeedsTheScheduleTab() throws Exception {
+      Fixture f = new Fixture(BOB);
+      when(f.engine.checkPermission(any(), eq(ResourceType.PORTAL_TAB), eq("Schedule"),
+                                    any(ResourceAction.class))).thenReturn(false);
+
+      assertThrows(SecurityException.class,
+                   () -> f.service.list(null, null, null, null, f.wiz));
+      assertThrows(SecurityException.class, () -> f.service.get("mine", null, f.wiz));
+   }
+
+   @Test
+   void getReadsAVisibleTaskOfAnotherOwnerInFull() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask theirs = task("theirs", ALICE);
+      theirs.setTimeZone("Europe/Berlin");
+      theirs.setDeleteIfNoMoreRun(true);
+      theirs.setStartDate(Date.from(Instant.parse("2026-12-01T10:00:00Z")));
+      f.store(theirs);
+      f.portalShows(theirs, true);
+      when(f.tasks.canDeleteTask(eq(theirs), any())).thenReturn(false);
+      when(f.engine.checkPermission(any(), eq(ResourceType.SCHEDULE_TASK),
+                                    eq(theirs.getTaskId()), eq(ResourceAction.WRITE)))
+         .thenReturn(false);
+
+      TaskView view = f.service.get("theirs", "alice", f.wiz);
+
+      assertEquals("theirs", view.name());
+      assertEquals("alice", view.owner());
+      assertFalse(view.ownerIsYou());
+      assertFalse(view.editable());
+      assertNotNull(view.options());
+      assertTrue(view.options().deleteIfNotScheduled());
+      assertEquals("Europe/Berlin", view.options().timeZone());
+      assertEquals("2026-12-01", view.options().startFrom());
+      assertNull(view.options().stopOn());
+   }
+
+   @Test
+   void aTaskOfAnotherOwnerIsEditableWithTheTaskWriteRightOrWhenThePortalLetsThemEditIt() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask theirs = task("theirs", ALICE);
+      f.store(theirs);
+      f.portalShows(theirs, true);
+
+      when(f.tasks.canDeleteTask(eq(theirs), any())).thenReturn(true);
+      assertTrue(f.service.get("theirs", "alice", f.wiz).editable());
+
+      when(f.tasks.canDeleteTask(eq(theirs), any())).thenReturn(false);
+      when(f.engine.checkPermission(any(), eq(ResourceType.SCHEDULE_TASK),
+                                    eq(theirs.getTaskId()), eq(ResourceAction.WRITE)))
+         .thenReturn(true);
+      assertTrue(f.service.get("theirs", "alice", f.wiz).editable());
+   }
+
+   @Test
+   void aTaskThePortalDoesNotListForTheCallerIsNotFoundOnARead() {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask theirs = task("theirs", ALICE);
+      f.store(theirs);
+      f.portalShows(theirs, false);
+
+      IllegalArgumentException hidden = assertThrows(IllegalArgumentException.class,
+         () -> f.service.get("theirs", "alice", f.wiz));
+      IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
+         () -> f.service.get("nothing", "alice", f.wiz));
+      // a hidden task and a missing one read alike
+      assertEquals(hidden.getMessage().replace("theirs", "x"),
+                   missing.getMessage().replace("nothing", "x"));
+   }
+
+   @Test
+   void aTaskInAFolderTheCallerCannotReadIsNotFoundOnARead() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask theirs = task("theirs", ALICE);
+      theirs.setPath("Secret");
+      f.store(theirs);
+      f.portalShows(theirs, true);
+      when(f.engine.checkPermission(any(), eq(ResourceType.SCHEDULE_TASK_FOLDER), eq("Secret"),
+                                    eq(ResourceAction.READ))).thenReturn(false);
+
+      assertThrows(IllegalArgumentException.class,
+                   () -> f.service.get("theirs", "alice", f.wiz));
+   }
+
+   @Test
+   void getWithoutAnOwnerReadsTheCallersOwnTaskAndReportsItsFolder() {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      mine.setPath("Reports/Daily");
+      f.store(mine);
+      f.portalShows(mine, true);
+
+      TaskView view = f.service.get("mine", null, f.wiz);
+
+      assertEquals("Reports/Daily", view.folder());
+      assertTrue(view.ownerIsYou());
+      assertTrue(view.editable());
+      assertEquals("Sales/Overview", view.path());
+   }
+
+   @Test
+   void formatOptionsAnnounceTheListV2Feature() {
+      Fixture f = new Fixture(BOB);
+
+      assertTrue(f.service.getFormatOptions(f.wiz).features().contains("list-v2"));
    }
 
    @Test
@@ -203,7 +424,7 @@ class WizScheduleServiceTest {
       f.store(task("alice~;~org1:theirs", ALICE));
 
       for(String name : new String[] { "theirs", "alice~;~org1:theirs", "missing" }) {
-         assertThrows(IllegalArgumentException.class, () -> f.service.get(name, f.wiz));
+         assertThrows(IllegalArgumentException.class, () -> f.service.get(name, null, f.wiz));
          assertThrows(IllegalArgumentException.class,
                       () -> f.service.update(name, daily(name), f.wiz, "u/"));
          assertThrows(IllegalArgumentException.class, () -> f.service.delete(name, f.wiz));
@@ -1001,10 +1222,16 @@ class WizScheduleServiceTest {
       final AssetRepository assets = mock(AssetRepository.class);
       final ScheduleManager manager = mock(ScheduleManager.class);
       final ScheduleTaskService tasks = mock(ScheduleTaskService.class);
+      final ScheduleService scheduleService = mock(ScheduleService.class);
+      final ScheduleTaskFolderService folders = mock(ScheduleTaskFolderService.class);
+      final WizDashboardAccess access = new WizDashboardAccess(assets, engine);
+      /** The condition text needs the server environment; a test names the condition's class. */
+      final WizScheduleViews views = new WizScheduleViews(
+         scheduleService, tasks, access, condition -> condition.getClass().getSimpleName());
       /** What the Schedule tab offers: Home first (all-share, owned by the caller). */
       final List<VSBookmarkInfo> offered = new java.util.ArrayList<>();
       final WizScheduleService service = new WizScheduleService(
-         new WizDashboardAccess(assets, engine), manager, tasks,
+         access, manager, tasks, scheduleService, folders, views,
          new WizScheduleService.Environment() {
             @Override
             public VSBookmarkInfo[] bookmarks(AssetEntry entry, IdentityID caller) {
@@ -1038,6 +1265,50 @@ class WizScheduleServiceTest {
 
       void store(ScheduleTask task) {
          when(manager.getScheduleTask(task.getTaskId())).thenReturn(task);
+      }
+
+      /**
+       * The tasks the portal's own list returns for the caller (after its visibility filter):
+       * stored, and listed by the id the portal model carries.
+       */
+      void portalLists(ScheduleTask... listed) {
+         List<ScheduleTaskModel> models = new java.util.ArrayList<>();
+
+         for(ScheduleTask task : listed) {
+            store(task);
+            ScheduleTaskModel model = mock(ScheduleTaskModel.class);
+            when(model.name()).thenReturn(task.getTaskId());
+            when(model.owner()).thenReturn(task.getOwner());
+            models.add(model);
+         }
+
+         ScheduleTaskList list = mock(ScheduleTaskList.class);
+         when(list.tasks()).thenReturn(models);
+
+         try {
+            when(scheduleService.getScheduleTaskList(anyString(), anyString(), any(), any()))
+               .thenReturn(list);
+         }
+         catch(Exception e) {
+            throw new IllegalStateException(e);
+         }
+
+         when(scheduleService.filterPortalVisible(any(), any())).thenAnswer(
+            inv -> inv.getArgument(0));
+      }
+
+      /** Whether the portal's visibility rule lists this stored task for the caller. */
+      void portalShows(ScheduleTask task, boolean visible) {
+         ScheduleTaskModel model = mock(ScheduleTaskModel.class);
+
+         try {
+            when(scheduleService.createTaskModel(eq(task), any(), any(), any())).thenReturn(model);
+         }
+         catch(Exception e) {
+            throw new IllegalStateException(e);
+         }
+
+         when(scheduleService.isPortalVisible(eq(model), any())).thenReturn(visible);
       }
    }
 }

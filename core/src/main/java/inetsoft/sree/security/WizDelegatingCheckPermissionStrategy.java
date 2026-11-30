@@ -94,7 +94,10 @@ import java.security.Principal;
  * {@code ExportExpandComponents} toolbar actions, the {@code Schedule} portal tab and scheduler
  * access, the schedule options, and the {@code SHARE} target. Ownership of a schedule task is
  * decided by comparing the caller's identity with the task owner, never by the security provider,
- * so a user can list, change and delete only their own tasks. The work itself still runs as the wiz
+ * so a user can change and delete only their own tasks. Redmine #82563: listing and reading show
+ * the tasks the portal Schedule page lists for the user, through
+ * {@code ScheduleService.filterPortalVisible} and the task folder read right, both evaluated on
+ * the same de-tagged principal. The work itself still runs as the wiz
  * principal. This strategy is unchanged, and the native wiz email and share controllers
  * ({@code WizEmailController}, {@code WizShareController}) are not covered by this carve-out.
  * <p>
