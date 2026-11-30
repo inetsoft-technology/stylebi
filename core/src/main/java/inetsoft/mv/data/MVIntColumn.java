@@ -175,6 +175,11 @@ public class MVIntColumn extends DictDimIndex implements MVMeasureColumn {
       int cnt = 0;
 
       for(int i = 0; i < vals.length; i++) {
+         // a fractional member can never equal a whole number stored in this column
+         if(isFractional(Double.longBitsToDouble(vals[i]))) {
+            continue;
+         }
+
          long val = getInternalValue(vals[i]);
 
          // a member outside the stored keys matches no row. It must be dropped, never narrowed
@@ -212,6 +217,7 @@ public class MVIntColumn extends DictDimIndex implements MVMeasureColumn {
    {
       long lowest = getLowestKey();
       long highest = getHighestKey();
+      boolean fractional = false;
 
       if(from == Integer.MIN_VALUE) {
          from = hasMin ? 1 : 0;
@@ -220,6 +226,15 @@ public class MVIntColumn extends DictDimIndex implements MVMeasureColumn {
          from = (int) getInternalValue(from);
       }
       else {
+         double d = Double.longBitsToDouble(from);
+
+         // a fractional lower bound: the first whole number it admits is its ceiling, inclusive
+         if(isFractional(d)) {
+            from = Double.doubleToLongBits(Math.ceil(d));
+            fincluded = true;
+            fractional = true;
+         }
+
          long b = getInternalValue(from);
 
          if(b > highest) {
@@ -241,6 +256,15 @@ public class MVIntColumn extends DictDimIndex implements MVMeasureColumn {
          to = (int) getInternalValue(to);
       }
       else {
+         double d = Double.longBitsToDouble(to);
+
+         // a fractional upper bound: the last whole number it admits is its floor, inclusive
+         if(isFractional(d)) {
+            to = Double.doubleToLongBits(Math.floor(d));
+            tincluded = true;
+            fractional = true;
+         }
+
          long b = getInternalValue(to);
 
          if(b < lowest) {
@@ -255,7 +279,19 @@ public class MVIntColumn extends DictDimIndex implements MVMeasureColumn {
          }
       }
 
+      // e.g. between 2.2 and 2.8 holds no whole number
+      if(fractional && from > to) {
+         return new BitSet();
+      }
+
       return super.getRows(from, fincluded, to, tincluded, cnull);
+   }
+
+   /**
+    * Check if a value has a fractional part. NaN and infinities are not fractional.
+    */
+   private static boolean isFractional(double d) {
+      return !Double.isNaN(d) && !Double.isInfinite(d) && d != Math.floor(d);
    }
 
    /**
