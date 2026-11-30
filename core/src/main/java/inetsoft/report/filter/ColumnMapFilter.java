@@ -1007,8 +1007,18 @@ public class ColumnMapFilter extends AbstractTableLens
          }
          else {
             String header = paths[0];
+            minfo = null;
 
             if(!containsColumn(table, header)) {
+               // a header of this filter that the base table doesn't have (e.g. an
+               // alias copy of a column), use the meta of the mapped base column
+               String bheader = getMappedBaseHeader(header);
+
+               if(bheader != null) {
+                  minfo = descriptor.getXMetaInfo(new TableDataPath(path.getLevel(),
+                     path.getType(), path.getDataType(), new String[] {bheader}));
+               }
+
                int index = header.lastIndexOf('.');
 
                if(index >= 0) {
@@ -1016,9 +1026,11 @@ public class ColumnMapFilter extends AbstractTableLens
                }
             }
 
-            TableDataPath opath = new TableDataPath(path.getLevel(),
-               path.getType(), path.getDataType(), new String[] {header});
-            minfo = descriptor.getXMetaInfo(opath);
+            if(minfo == null) {
+               TableDataPath opath = new TableDataPath(path.getLevel(),
+                  path.getType(), path.getDataType(), new String[] {header});
+               minfo = descriptor.getXMetaInfo(opath);
+            }
 
             if(minfo == null && !DateComparisonUtil.isDCCalcDatePartRef(header)) {
                int start = header.indexOf('(');
@@ -1028,7 +1040,7 @@ public class ColumnMapFilter extends AbstractTableLens
                   header = header.substring(start + 1, end);
                }
 
-               opath = new TableDataPath(path.getLevel(),
+               TableDataPath opath = new TableDataPath(path.getLevel(),
                   path.getType(), path.getDataType(), new String[] {header});
                minfo = descriptor.getXMetaInfo(opath);
             }
@@ -1047,6 +1059,30 @@ public class ColumnMapFilter extends AbstractTableLens
          }
 
          return list;
+      }
+
+      /**
+       * Get the header of the base table column that a column of this filter with
+       * the specified header is mapped to.
+       * @return the base column header, or null if this filter has no such column.
+       */
+      private String getMappedBaseHeader(String header) {
+         if(table == null || header == null) {
+            return null;
+         }
+
+         for(int c = 0; c < map.length; c++) {
+            Object fheader = Util.getHeader(ColumnMapFilter.this, c);
+
+            if(fheader != null && header.equals(fheader.toString()) &&
+               map[c] >= 0 && map[c] < table.getColCount())
+            {
+               Object bheader = Util.getHeader(table, map[c]);
+               return bheader == null ? null : bheader.toString();
+            }
+         }
+
+         return null;
       }
 
       /**
