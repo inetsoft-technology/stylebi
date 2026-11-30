@@ -316,6 +316,9 @@ class PreConditionFloatValueTest {
       return Stream.of(
          Arguments.of("= 0.15", XCondition.EQUAL_TO, false, new String[] { "0.15" }, false),
          Arguments.of(">= 0.15", XCondition.GREATER_THAN, true, new String[] { "0.15" }, false),
+         Arguments.of("< 0.15", XCondition.LESS_THAN, false, new String[] { "0.15" }, false),
+         Arguments.of("between 0.15 and 0.2", XCondition.BETWEEN, false,
+                      new String[] { "0.15", "0.2" }, false),
          Arguments.of("one of 0.15, 0.2", XCondition.ONE_OF, false,
                       new String[] { "0.15", "0.2" }, false),
          Arguments.of("one of $(multi)", XCondition.ONE_OF, false,
@@ -389,6 +392,8 @@ class PreConditionFloatValueTest {
       return Stream.of(
          Arguments.of("= 0.2", XCondition.EQUAL_TO, false, new String[] { "0.2" }, false),
          Arguments.of(">= 0.2", XCondition.GREATER_THAN, true, new String[] { "0.2" }, false),
+         Arguments.of("between 0.2 and 0.3", XCondition.BETWEEN, false,
+                      new String[] { "0.2", "0.3" }, false),
          Arguments.of("one of 0.15, 0.2", XCondition.ONE_OF, false,
                       new String[] { "0.15", "0.2" }, false),
          Arguments.of("one of $(multi)", XCondition.ONE_OF, false,
