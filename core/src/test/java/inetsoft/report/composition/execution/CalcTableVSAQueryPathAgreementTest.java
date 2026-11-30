@@ -35,6 +35,7 @@ import inetsoft.uql.viewsheet.internal.CalcTableVSAssemblyInfo;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.ObjectProvider;
@@ -2143,6 +2144,49 @@ class CalcTableVSAQueryPathAgreementTest {
       for(int i = 0; i < expected.length; i++) {
          assertEquals(expected[i], ((Number) rows.get(i + 1).get(col)).doubleValue(), 1e-9,
                       path + ", column " + col + ", group row " + (i + 1));
+      }
+   }
+
+   /**
+    * Bug #82584: the groups of a Long column with values above Integer.MAX_VALUE must each
+    * show their own sum on both paths.
+    */
+   @ParameterizedTest(name = "long groups from {0}")
+   @ValueSource(longs = { 10L, 2147483645L, 2147483648L, 5000000000L })
+   void aLongGroupColumnGivesTheSumOfEachGroupOnBothPaths(long base) throws Exception {
+      double[] sums = { 10, 30, 20, 5, 15, 25 };
+      Object[][] data = new Object[13][];
+      data[0] = new Object[] { "G", "V" };
+
+      for(int i = 0; i < 6; i++) {
+         data[1 + 2 * i] = new Object[] { base + i, sums[i] / 2 };
+         data[2 + 2 * i] = new Object[] { base + i, sums[i] / 2 };
+      }
+
+      Scenario sc = new Scenario("long", new String[] { XSchema.LONG, XSchema.DOUBLE }, data, 2,
+                                 false, l -> {
+         l.setCellBinding(0, 0, new TableCellBinding(CellBinding.BIND_TEXT, "G"));
+         l.setCellBinding(0, 1, new TableCellBinding(CellBinding.BIND_TEXT, "V"));
+         l.setCellBinding(1, 0, group("G"));
+         l.setCellBinding(1, 1, summary("V", "Sum"));
+      });
+
+      for(boolean script : new boolean[] { false, true }) {
+         List<List<Object>> rows = run(sc, script);
+         Map<String, Double> actual = new TreeMap<>();
+
+         for(int r = 1; r < rows.size(); r++) {
+            actual.put(String.valueOf(rows.get(r).get(0)),
+                       ((Number) rows.get(r).get(1)).doubleValue());
+         }
+
+         Map<String, Double> expected = new TreeMap<>();
+
+         for(int i = 0; i < 6; i++) {
+            expected.put(String.valueOf(base + i), sums[i]);
+         }
+
+         assertEquals(expected, actual, (script ? "script" : "quick") + " path");
       }
    }
 

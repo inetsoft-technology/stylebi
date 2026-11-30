@@ -48,6 +48,17 @@ public class FastDouble2String {
          return nzero;
       }
 
+      // (int) saturates at Integer.MAX_VALUE, so every larger value would get the same text
+      if(Math.abs(val) > Integer.MAX_VALUE && !Double.isInfinite(val)) {
+         if(val == (long) val) {
+            return Long.toString((long) val);
+         }
+
+         synchronized(numFmt) {
+            return numFmt.format(val);
+         }
+      }
+
       int intval = (int) val;
 
       // optimization, most numbers are integer so handle it as a special case
