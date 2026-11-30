@@ -153,6 +153,82 @@ class ConditionListHandlerNumericPatternTest {
       }
    }
 
+   /**
+    * Feedback round 2: the condition dialog OK, a javascript expression value and a variable
+    * entered in the prompt converted 2% to 0 (LIKE '0'), 12% to 0.12 or 0.0, and _1 to no
+    * value (LIKE '' or the condition dropped) before the value reached the sql generator.
+    */
+   @ParameterizedTest
+   @CsvSource({
+      "dialog, n, i, integer, 2%", "dialog, n, i, integer, _1", "dialog, r, l, long, 2%",
+      "dialog, r, l, long, _1", "dialog, r, d, double, 12%", "dialog, r, d, double, _1",
+      "expression, n, i, integer, 2%", "expression, n, i, integer, _1",
+      "expression, r, l, long, 2%", "expression, r, d, double, 12%",
+      "variable, n, i, integer, 2%", "variable, n, i, integer, _1",
+      "variable, r, l, long, 2%", "variable, r, l, long, _1",
+      "variable, r, d, double, 12%", "variable, r, d, double, _1",
+      "dialogVariable, n, i, integer, 2%", "dialogVariable, n, i, integer, _1",
+      "dialogVariable, r, d, double, 12%"
+   })
+   void channelNonNumericPatternMatchesNoRow(String channel, String table, String col,
+                                             String type, String value) throws Exception
+   {
+      for(int op : new int[] { XCondition.LIKE, XCondition.STARTING_WITH,
+                               XCondition.CONTAINS })
+      {
+         Condition cond = channel(channel, type, op, value);
+         String msg = channel + " " + type + " op " + op + ": ";
+
+         assertFalse(cond.isIgnored(), msg);
+         Statement0 stmt = generate(cond, table, col);
+         assertFalse(stmt.sql().toUpperCase().contains("LIKE"), msg + stmt.sql());
+         assertTrue(stmt.sql().contains("<>"), msg + stmt.sql());
+         assertEquals(List.of(), sqlRows(stmt), msg + stmt.sql());
+      }
+   }
+
+   /**
+    * A number, and the other operators, still reach sql as numbers through every channel.
+    */
+   @Test
+   void channelNumbersAndOtherOperatorsUnchanged() throws Exception {
+      for(String channel : new String[] { "dialog", "expression", "dialogVariable" }) {
+         Statement0 like = generate(channel(channel, XSchema.INTEGER, XCondition.LIKE, "2"));
+         assertTrue(like.sql().toUpperCase().contains("LIKE"), channel + ": " + like.sql());
+         assertFalse(like.sql().contains("<>"), channel + ": " + like.sql());
+
+         Statement0 eq = generate(channel(channel, XSchema.INTEGER, XCondition.EQUAL_TO, "2"));
+         assertEquals(List.of(2), sqlRows(eq), channel + ": " + eq.sql());
+
+         Statement0 oneOf =
+            generate(channel(channel, XSchema.INTEGER, XCondition.ONE_OF, "20"));
+         assertEquals(List.of(20), sqlRows(oneOf), channel + ": " + oneOf.sql());
+      }
+
+      // equal to keeps the percent conversion of the dialog and the prompt: 2% is 0
+      for(String channel : new String[] { "dialog", "dialogVariable" }) {
+         Statement0 eq = generate(channel(channel, XSchema.INTEGER, XCondition.EQUAL_TO, "2%"));
+         assertEquals(List.of(0), sqlRows(eq), channel + ": " + eq.sql());
+      }
+   }
+
+   private static Condition channel(String channel, String type, int op, String value)
+      throws Exception
+   {
+      switch(channel) {
+      case "dialog":
+         return NumericPatternChannels.dialog(type, op, value);
+      case "expression":
+         return NumericPatternChannels.expression(type, op, value);
+      case "variable":
+         return NumericPatternChannels.variable(type, op, value, false);
+      case "dialogVariable":
+         return NumericPatternChannels.variable(type, op, value, true);
+      default:
+         throw new IllegalArgumentException(channel);
+      }
+   }
+
    private static Condition roundTrip(Condition cond) throws Exception {
       java.io.StringWriter sw = new java.io.StringWriter();
       java.io.PrintWriter pw = new java.io.PrintWriter(sw);

@@ -18,7 +18,11 @@
 package inetsoft.mv.data;
 
 import inetsoft.test.*;
+import inetsoft.uql.Condition;
+import inetsoft.uql.NumericPatternChannels;
+import inetsoft.uql.XCondition;
 import inetsoft.uql.jdbc.XBinaryCondition;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.jdbc.XExpression;
 import inetsoft.util.Tool;
 import org.junit.jupiter.api.Tag;
@@ -34,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -75,6 +80,56 @@ class SubMVNumericPatternTest {
       assertEquals(List.of(0), eval(intColumn(), "LIKE", "0", false));
       assertEquals(List.of(2, 3, 4), eval(intColumn(), "STARTSWITH", "2", false));
       assertEquals(List.of(2), eval(doubleColumn(), "LIKE", 2d, false));
+   }
+
+   /**
+    * Feedback round 2: the value the condition dialog, a javascript expression or a variable
+    * prompt stores in the condition reaches the mv as the condition value. It was 0 (the 0
+    * row matched), 0.12 or null; it is the pattern now, which matches no row.
+    */
+   @ParameterizedTest
+   @CsvSource({
+      "dialog, integer, 2%", "dialog, integer, _1", "dialog, double, 12%",
+      "expression, integer, 2%", "expression, integer, _1", "expression, double, 12%",
+      "variable, integer, 2%", "variable, integer, _1", "variable, double, 12%"
+   })
+   void channelNonNumericPatternMatchesNoRow(String channel, String type, String value)
+      throws Exception
+   {
+      int[] ops = { XCondition.LIKE, XCondition.STARTING_WITH, XCondition.CONTAINS };
+      String[] mvOps = { "LIKE", "STARTSWITH", "CONTAINS" };
+
+      for(int i = 0; i < ops.length; i++) {
+         Condition cond = channel(channel, type, ops[i], value);
+         XDimIndex dim = XSchema.DOUBLE.equals(type) ? doubleColumn() : intColumn();
+         String msg = channel + " " + type + " " + mvOps[i];
+
+         assertFalse(cond.isIgnored(), msg);
+         assertEquals(List.of(), eval(dim, mvOps[i], cond.getValue(0), false), msg);
+         assertEquals(List.of(0, 2, 3, 4, 5, 6), eval(dim, mvOps[i], cond.getValue(0), true),
+                      msg);
+      }
+   }
+
+   @Test
+   void channelNumberStillMatches() throws Exception {
+      for(String channel : new String[] { "dialog", "expression", "variable" }) {
+         Condition cond = channel(channel, XSchema.INTEGER, XCondition.LIKE, "2");
+         assertEquals(List.of(2), eval(intColumn(), "LIKE", cond.getValue(0), false), channel);
+      }
+   }
+
+   private static Condition channel(String channel, String type, int op, String value)
+      throws Exception
+   {
+      switch(channel) {
+      case "dialog":
+         return NumericPatternChannels.dialog(type, op, value);
+      case "expression":
+         return NumericPatternChannels.expression(type, op, value);
+      default:
+         return NumericPatternChannels.variable(type, op, value, false);
+      }
    }
 
    private static List<Integer> eval(XDimIndex dim, String op, Object val, boolean not)

@@ -341,9 +341,40 @@ public class Condition extends AbstractCondition {
     * @return <code>true</code> if the value matches no row of the numeric column.
     */
    public boolean isNonNumericPatternValue(Object val) {
-      return (op == LIKE || op == STARTING_WITH || op == CONTAINS) && ctype &&
-         val instanceof String && XSchema.isNumericType(getType()) &&
-         !isNumberString(getType(), (String) val);
+      return ctype && isNonNumericPatternValue(op, getType(), val);
+   }
+
+   /**
+    * Check if a value is a like, starting with or contains value that can't be compared
+    * with a numeric type: a string that is not a number. Such a value is kept as text
+    * instead of being converted to the numeric type, so it matches no row (bug #82491).
+    * @param op the condition operation.
+    * @param type the data type of the condition.
+    * @param val the value.
+    * @return <code>true</code> if the value must be kept as text.
+    */
+   public static boolean isNonNumericPatternValue(int op, String type, Object val) {
+      return isNumericPatternOperation(op, type) && val instanceof String &&
+         !isNumberString(type, (String) val);
+   }
+
+   /**
+    * Check if the operation is like, starting with or contains on a numeric type. The
+    * value of such a condition is a text pattern, not a number (bug #82491).
+    */
+   private static boolean isNumericPatternOperation(int op, String type) {
+      return (op == LIKE || op == STARTING_WITH || op == CONTAINS) &&
+         XSchema.isNumericType(type);
+   }
+
+   /**
+    * Get the type of a variable used as a value of this condition. A like, starting with
+    * or contains pattern on a numeric column is text (e.g. 2% or _1), so its variable is
+    * a string. Converting the entered text to a number would turn 2% into 0 and _1 into
+    * no value (bug #82491).
+    */
+   protected String getVariableType() {
+      return isNumericPatternOperation(op, type) ? XSchema.STRING : type;
    }
 
    /**
@@ -481,7 +512,7 @@ public class Condition extends AbstractCondition {
 
             uvar.setName(name);
             uvar.setAlias(name);
-            uvar.setTypeNode(XSchema.createPrimitiveType(type));
+            uvar.setTypeNode(XSchema.createPrimitiveType(getVariableType()));
 
             if(!list.contains(uvar)) {
                list.add(uvar);
@@ -489,7 +520,7 @@ public class Condition extends AbstractCondition {
          }
          else if(val instanceof UserVariable) {
             uvar = (UserVariable) val;
-            uvar.setTypeNode(XSchema.createPrimitiveType(type));
+            uvar.setTypeNode(XSchema.createPrimitiveType(getVariableType()));
 
             if(VariableTable.isBuiltinVariable(uvar.getName())) {
                continue;
@@ -2391,7 +2422,7 @@ public class Condition extends AbstractCondition {
          }
          else {
             UserVariable uvar = (UserVariable) val;
-            uvar.setTypeNode(XSchema.createPrimitiveType(type));
+            uvar.setTypeNode(XSchema.createPrimitiveType(getVariableType()));
          }
       }
 

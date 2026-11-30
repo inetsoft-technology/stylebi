@@ -4385,6 +4385,10 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       if(cond.getOperation() == Condition.DATE_IN && val instanceof String) {
          return val;
       }
+      else if(isNonNumericPatternScriptValue(val, cond)) {
+         // Bug #82491: keep a pattern such as 2% or _1 as text, it matches no row
+         return val.toString();
+      }
       else if(val instanceof Object[]) {
          Object[] objs = (Object[]) val;
 
@@ -4397,6 +4401,18 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       }
 
       return val;
+   }
+
+   /**
+    * Check if a script result is a like, starting with or contains value of a numeric
+    * condition that is not a number (e.g. 2% or _1). It is kept as text instead of being
+    * converted to the default number 0, so it matches no row (bug #82491).
+    * @param val value returned from javascript.
+    * @param cond the condition the value is computed for.
+    */
+   public static boolean isNonNumericPatternScriptValue(Object val, XCondition cond) {
+      return val instanceof CharSequence && cond instanceof Condition &&
+         ((Condition) cond).isNonNumericPatternValue(val.toString());
    }
 
    /**

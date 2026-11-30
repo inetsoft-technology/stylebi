@@ -4767,7 +4767,12 @@ public abstract class AssetQuery extends PreAssetQuery {
                            FormulaContext.setRestricted(restricted);
                         }
 
-                        if(val instanceof Object[]) {
+                        if(PreAssetQuery.isNonNumericPatternScriptValue(val, cond)) {
+                           // Bug #82491: keep a pattern such as 2% or _1 as text,
+                           // it matches no row
+                           val = val.toString();
+                        }
+                        else if(val instanceof Object[]) {
                            Object[] objs = (Object[]) val;
 
                            for(int k = 0; k < objs.length; k++) {

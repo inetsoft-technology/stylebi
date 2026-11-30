@@ -209,7 +209,8 @@ public class AssetCondition extends Condition implements AssetObject {
 
             uvar.setName(name);
             uvar.setAlias(name);
-            uvar.setTypeNode(XSchema.createPrimitiveType(type));
+            // a pattern on a numeric column is text (bug #82491)
+            uvar.setTypeNode(XSchema.createPrimitiveType(getVariableType()));
 
             if(!v.contains(uvar)) {
                v.add(uvar);
