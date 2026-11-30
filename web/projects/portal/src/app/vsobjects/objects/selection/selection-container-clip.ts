@@ -14,6 +14,7 @@
  *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
 
 /**
  * The geometry of a selection container's children body, all in px.
@@ -53,7 +54,11 @@ export function selectionContainerClipPath(spec: SelectionContainerClipSpec): st
    const w = Math.max(0, spec.bodyWidth - spec.borderLeft - spec.borderRight);
    const h = Math.max(0, spec.bodyHeight - spec.borderTop - spec.borderBottom);
    const total = spec.bodyWidth + spec.scrollbarWidth;
-   const r = spec.radius;
+   // like CSS border-radius, scale all radii down when adjacent ones would overlap on a side
+   const scale = Math.min(1,
+      spec.bodyWidth > 0 ? spec.bodyWidth / (2 * spec.radius) : 0,
+      spec.bodyHeight > 0 ? spec.bodyHeight / ((spec.roundTop ? 2 : 1) * spec.radius) : 0);
+   const r = spec.radius * scale;
    const inner = (side: number, vert: number) =>
       [Math.max(0, r - side), Math.max(0, r - vert)];
    const [tlx, tly] = spec.roundTop ? inner(spec.borderLeft, spec.borderTop) : [0, 0];
