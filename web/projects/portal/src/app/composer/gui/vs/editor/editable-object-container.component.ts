@@ -2091,6 +2091,32 @@ export class EditableObjectContainer extends AbstractActionComponent
          (this.vsObject.objectType !== "VSChart" || (<any> this.objectComponent)?.emptyChart);
    }
 
+   /**
+    * The label of the button in the plot area of an empty chart, or null when there is none. It
+    * does not look at the chart component, as showEdit does, since the chart only draws the button
+    * while it is empty.
+    */
+   get emptyChartActionLabel(): string {
+      const empty = !!this.vsObject && (<any> this.vsObject).empty &&
+         !this.dragService.currentlyDragging && !(<any> this.vsObject).changedByScript;
+      return empty ? this.editButtonLabel : null;
+   }
+
+   /**
+    * The label of the button on an empty object. Objects with a binding editor name it as their
+    * menu does ("Binding..."); the rest, such as a text or an image, have only properties to edit.
+    */
+   get editButtonLabel(): string {
+      switch(this.vsObject?.objectType) {
+      case "VSChart":
+      case "VSTable":
+      case "VSCrosstab":
+         return "_#(js:Binding)...";
+      default:
+         return "_#(js:Edit)";
+      }
+   }
+
    setMovingResizing(flag: boolean) {
       if(flag) {
          this.objectEditor.nativeElement.classList.add("moving-resizing");

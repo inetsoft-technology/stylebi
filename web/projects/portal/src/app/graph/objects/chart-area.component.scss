@@ -39,9 +39,35 @@
   border-radius: var(--inet-radius-md);
 }
 
+// The X and Y placeholders are drop zones. A neutral fill matched the canvas behind the object and
+// read as holes in the card, so they take a tint of the primary colour and a dashed border, which
+// no finished chart has, and the strong tint and solid border while a field is dragged over one.
 .chart-area__axis-surface {
-  background: var(--inet-shell-surface-subtle);
-  border: 1px solid var(--inet-default-border-color);
+  background: color-mix(in srgb, var(--inet-primary-soft-color) 40%, transparent);
+  border: 1px dashed var(--inet-primary-color);
+  border-radius: var(--inet-radius-sm, 4px);
+  overflow: hidden;
+
+  .label {
+    display: block;
+    padding: 0 var(--inet-space-2, 4px);
+    font-size: 0.9em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &.bd-selected {
+    background: var(--inet-selected-item-bg-color);
+    border: 1px solid var(--inet-primary-color);
+  }
+
+  // where nothing can be dropped (the wizard) the areas only mark where the axes will be, with the
+  // plain look the placeholders had before, not the dashed look that invites a drop
+  &.chart-area__axis-surface--static {
+    background: var(--inet-shell-surface-subtle);
+    border: 1px solid var(--inet-default-border-color);
+  }
 }
 
 .chart-legends-container {
@@ -165,6 +191,30 @@
     position: relative;
     top: calc(50% - 10px);
     height: 20px;
+  }
+
+  // The button sits in the middle of the plot area: the free space right of the Y zone (which ends
+  // at 34% of the width) and above the X zone (which starts at 66% of the height), a 15px gap away
+  // from each, like the zones' own inset. The box lets drops through to the zones.
+  .empty-chart__action {
+    position: absolute;
+    left: calc(34% + 15px);
+    right: 15px;
+    top: 15px;
+    bottom: calc(34% + 15px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+
+    button {
+      width: 60%;
+      min-width: 64px;
+      max-width: 100%;
+      height: auto;
+      min-height: 28px;
+      pointer-events: all;
+    }
   }
 }
 

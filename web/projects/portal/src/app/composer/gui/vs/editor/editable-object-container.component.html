@@ -79,10 +79,11 @@
   @let slideout = hasSlideout();
   @let minHeight = getMinHeight();
 
-  <div class="editor-overlay" *ngIf="showEdit">
+  <!-- an empty chart shows its button in its own plot area -->
+  <div class="editor-overlay" *ngIf="showEdit && vsObject.objectType != 'VSChart'">
     <button class="form-control"
             (click)="clickEditButton()">
-      _#(Edit)
+      {{editButtonLabel}}
     </button>
   </div>
 
@@ -234,6 +235,8 @@
               [variableValues]="variableValuesFunction" [model]="vsObject"
               [selected]="selected"
               [goToWizardVisible]="goToWizardVisible"
+              [emptyActionLabel]="emptyChartActionLabel"
+              (onEmptyAction)="clickEditButton()"
               [container]="vsPaneRef"
               (onOpenEditPane)="openEditPane()"
               (onOpenWizardPane)="onOpenWizardPane.emit($event)"

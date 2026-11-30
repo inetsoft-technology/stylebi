@@ -129,6 +129,13 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    @Input() pan: boolean = false;
    @Input() dateComparisonDefined: boolean = false;
    @Input() emptyPlotLinkTooltip: string = null;
+   // the label of a button shown in the plot area of an empty chart, e.g. to open its binding; no
+   // button when null
+   @Input() emptyActionLabel: string = null;
+   // whether fields can be dropped onto the X and Y areas of an empty chart; false where they are
+   // chosen some other way, as in the wizard
+   @Input() dropEnabled: boolean = true;
+   @Output() onEmptyAction = new EventEmitter<void>();
    @ViewChild("axisResize") axisResize_: ElementRef;
    onTitle: boolean = false;
 
