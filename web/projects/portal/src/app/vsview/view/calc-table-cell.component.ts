@@ -71,7 +71,7 @@ export class CalcTableCellComponent {
 
    getDivStyle() {
       const dragOver: boolean = this.cell.isDragOver || this.spanCell && this.spanCell.isDragOver;
-      const style = {
+      const style: {[key: string]: string} = {
          "overflow": "hidden",
          "width": this.columnWidth + "px",
          "height": this.rowHeight + "px",
@@ -79,10 +79,10 @@ export class CalcTableCellComponent {
          "font": this.cellFormat.font ? this.cellFormat.font : "11px arial",
          "text-align": this.cellFormat.hAlign,
          "cursor": "default",
-         "border-top": dragOver ? "2px solid #66DD66" : "2px solid transparent",
-         "border-left": dragOver ? "2px solid #66DD66" : "2px solid transparent",
-         "border-bottom": dragOver ? "2px solid #66DD66" : "2px solid transparent",
-         "border-right": dragOver ? "2px solid #66DD66" : "2px solid transparent",
+         "border-top": dragOver ? "2px solid var(--inet-composer-overlay-stroke, #66DD66)" : "2px solid transparent",
+         "border-left": dragOver ? "2px solid var(--inet-composer-overlay-stroke, #66DD66)" : "2px solid transparent",
+         "border-bottom": dragOver ? "2px solid var(--inet-composer-overlay-stroke, #66DD66)" : "2px solid transparent",
+         "border-right": dragOver ? "2px solid var(--inet-composer-overlay-stroke, #66DD66)" : "2px solid transparent",
          "text-decoration": this.cellFormat.decoration
       };
 
@@ -111,6 +111,30 @@ export class CalcTableCellComponent {
          if(this.cell.span.height > 1) {
             style["border-bottom"] = "none";
          }
+      }
+
+      if(dragOver) {
+         // inset halo on each kept side only, so merged cells show no seams inside the frame
+         const halo = "var(--inet-composer-overlay-halo)";
+         const shadows: string[] = [];
+
+         if(style["border-left"] !== "none") {
+            shadows.push(`inset 3px 0 0 ${halo}`);
+         }
+
+         if(style["border-right"] !== "none") {
+            shadows.push(`inset -3px 0 0 ${halo}`);
+         }
+
+         if(style["border-top"] !== "none") {
+            shadows.push(`inset 0 3px 0 ${halo}`);
+         }
+
+         if(style["border-bottom"] !== "none") {
+            shadows.push(`inset 0 -3px 0 ${halo}`);
+         }
+
+         style["box-shadow"] = shadows.join(", ");
       }
 
       return style;
