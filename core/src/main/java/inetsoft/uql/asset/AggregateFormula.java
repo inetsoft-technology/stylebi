@@ -25,10 +25,9 @@ import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.util.Catalog;
 import inetsoft.util.OrderedSet;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
-
 import java.io.Serializable;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Aggregate formula represents an aggregate formula in SQL.
@@ -3216,8 +3215,10 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
          !exp.substring(7, exp.length() - 2).contains("'");
    }
 
-   private static AggregateFormula[] formulas;
-   private static List<String> ids = null;
-   private static Map<String, AggregateFormula> fmap = new Object2ObjectOpenHashMap<>();
+   // shared by every thread and filled lazily on first use, so it must be safe for concurrent
+   // reads and writes, and the lazy fields must be published safely (Bug #82549)
+   private static volatile AggregateFormula[] formulas;
+   private static volatile List<String> ids = null;
+   private static final Map<String, AggregateFormula> fmap = new ConcurrentHashMap<>();
    private transient boolean composite = false;
 }
