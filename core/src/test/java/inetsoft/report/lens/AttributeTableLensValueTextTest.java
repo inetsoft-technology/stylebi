@@ -118,7 +118,23 @@ class AttributeTableLensValueTextTest {
       return ((BarPresenter) painter.getPresenter()).valueText();
    }
 
+   @Test
+   void aPlainLensGivesNoTextUnlessItEnablesIt() {
+      // Bug #82517: the text belongs to a modern table; the base lens (reports, worksheets) is off
+      AttributeTableLens lens = lens(false);
+      lens.setFormat(SALES, new DecimalFormat("#,##0.0"));
+      PresenterPainter negative = (PresenterPainter) lens.getObject(1, SALES);
+
+      assertNull(((BarPresenter) negative.getPresenter()).valueText());
+   }
+
    private static AttributeTableLens lens() {
+      return lens(true);
+   }
+
+   // the base lens has the text off; a lens for a modern table (VSFormatTableLens) turns it on,
+   // so these tests turn it on the same way
+   private static AttributeTableLens lens(boolean valueText) {
       AttributeTableLens lens = new AttributeTableLens(new DefaultTableLens(new Object[][] {
          { "Name", "Sales" },
          { "a", -1013.7 },
@@ -128,7 +144,12 @@ class AttributeTableLensValueTextTest {
          { "e", "n/a" },
          { "f", "2024-01-01" },
          { "g", null },
-      }));
+      })) {
+         @Override
+         protected boolean isPresenterValueTextEnabled() {
+            return valueText;
+         }
+      };
       lens.setPresenter(SALES, new BarPresenter());
       return lens;
    }
