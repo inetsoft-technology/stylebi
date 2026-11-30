@@ -17,6 +17,8 @@
  */
 package inetsoft.web.wiz.controller;
 
+import inetsoft.sree.security.ResourceAction;
+import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.AssetEntry;
@@ -35,8 +37,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -61,13 +66,18 @@ class WizDatabaseControllerCheckDependenciesRequestBindingTest {
    private DatasourcesService datasourcesService;
 
    @BeforeEach
-   void setUp() {
+   void setUp() throws Exception {
       datasourcesService = mock(DatasourcesService.class);
+
+      SecurityEngine securityEngine = mock(SecurityEngine.class);
+      // this test covers request binding, not permissions: the caller may delete
+      when(securityEngine.checkPermission(any(), any(ResourceType.class), anyString(),
+                                          any(ResourceAction.class))).thenReturn(true);
 
       WizDatabaseController controller = new WizDatabaseController(
          mock(DataSourceBrowserService.class), mock(DataSourceStatusService.class),
          mock(DatabaseDatasourcesService.class), mock(DatabaseTypeService.class),
-         mock(SecurityEngine.class), mock(Config.class), mock(XRepository.class),
+         securityEngine, mock(Config.class), mock(XRepository.class),
          mock(EndpointCatalogReader.class), datasourcesService);
 
       mvc = standaloneSetup(controller).build();

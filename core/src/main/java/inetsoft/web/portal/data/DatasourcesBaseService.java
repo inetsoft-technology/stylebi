@@ -35,6 +35,7 @@ import inetsoft.uql.tabular.oauth.Tokens;
 import inetsoft.uql.util.*;
 import inetsoft.util.*;
 import inetsoft.util.audit.ActionRecord;
+import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.admin.security.ConnectionStatus;
 import inetsoft.web.composer.model.ws.TabularOAuthParams;
 import inetsoft.web.portal.service.datasource.DataSourceStatusService;
@@ -448,8 +449,9 @@ public abstract class DatasourcesBaseService {
       for(String source : sources) {
          // the folder delete refuses a source the user can't delete, so don't report its
          // dependencies
-         if(securityEngine.checkPermission(
-            principal, ResourceType.DATA_SOURCE, source, ResourceAction.DELETE))
+         // a wiz-tagged principal is checked as the real user (Redmine #82431)
+         if(WizUtil.checkPermission(
+            securityEngine, principal, ResourceType.DATA_SOURCE, source, ResourceAction.DELETE))
          {
             checkDataSourceOuterDependencies(source);
          }

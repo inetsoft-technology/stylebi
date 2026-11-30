@@ -21,6 +21,7 @@ import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.sree.security.SecurityException;
+import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.admin.content.plugins.PluginsService;
 import inetsoft.web.admin.content.plugins.model.CreateDriverPluginRequest;
 import inetsoft.web.admin.content.plugins.model.PluginModel;
@@ -163,8 +164,9 @@ public class WizDriverController {
    }
 
    private void checkUploadDrivers(Principal principal) throws SecurityException {
-      if(!securityEngine.checkPermission(
-         principal, ResourceType.UPLOAD_DRIVERS, "*", ResourceAction.ACCESS))
+      // the engine approves a wiz-tagged principal, so check the real user (Redmine #82431)
+      if(!WizUtil.checkPermission(
+         securityEngine, principal, ResourceType.UPLOAD_DRIVERS, "*", ResourceAction.ACCESS))
       {
          throw new SecurityException("You do not have permission to upload drivers.");
       }
