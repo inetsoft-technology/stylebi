@@ -253,7 +253,7 @@ class DefaultAxisZeroLineTest {
    }
 
    @Test
-   void aSeparateSecondaryScaleKeepsItsZeroGridLine() {
+   void aSeparateSecondaryScaleLeavesOutTheZeroGridLineUnderTheZeroLine() {
       Object[][] rows = { { "State", "Quantity", "Other" }, { "A", -50.0, -10.0 },
                           { "B", 100.0, 10.0 }, { "C", 20.0, 5.0 } };
       RectCoord coord = coord(ZERO, GraphConstants.THIN_LINE);
@@ -265,8 +265,33 @@ class DefaultAxisZeroLineTest {
       graph.addElement(new IntervalElement("State", "Other"));
       graph.setCoordinate(coord);
       Setup s = layout(graph, rows);
+      GridLine zero = s.left().getZeroLine();
 
-      assertNotNull(s.left().getZeroLine());
+      assertNotNull(zero);
+      assertTrue(s.grid().getGridLineCount() > 0, "premise: the secondary axis draws the grid");
+      assertEquals(0, countColor(s.grid(), darkGrid()));
+      double zeroY = zero.getShape().getBounds2D().getY();
+
+      for(int i = 0; i < s.grid().getGridLineCount(); i++) {
+         assertNotEquals(zeroY, s.grid().getGridLine(i).getShape().getBounds2D().getY(), 0.5);
+      }
+   }
+
+   @Test
+   void aSeparateSecondaryScaleWithoutAZeroLineKeepsItsZeroGridLine() {
+      Object[][] rows = { { "State", "Quantity", "Other" }, { "A", -50.0, -10.0 },
+                          { "B", 100.0, 10.0 }, { "C", 20.0, 5.0 } };
+      RectCoord coord = coord(null, GraphConstants.THIN_LINE);
+      LinearScale y2 = new LinearScale("Other");
+      y2.getAxisSpec().setGridStyle(GraphConstants.THIN_LINE);
+      coord.setYScale2(y2);
+      EGraph graph = new EGraph();
+      graph.addElement(new IntervalElement("State", "Quantity"));
+      graph.addElement(new IntervalElement("State", "Other"));
+      graph.setCoordinate(coord);
+      Setup s = layout(graph, rows);
+
+      assertNull(s.left().getZeroLine());
       assertEquals(1, countColor(s.grid(), darkGrid()));
    }
 

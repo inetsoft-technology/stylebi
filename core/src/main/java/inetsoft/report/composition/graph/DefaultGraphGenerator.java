@@ -525,8 +525,10 @@ public class DefaultGraphGenerator extends GraphGenerator {
          ((RectCoord) coord).setYScale(yscale);
       }
 
-      // the grid follows the primary axis ticks
-      if(vizContext.modern) {
+      // the grid follows the primary axis ticks, unless only the secondary axis shows labels
+      if(vizContext.modern &&
+         (yfields.size() == 0 || isLabelShown(yscale) || !isLabelShown(scale2)))
+      {
          scale2.getAxisSpec().setGridStyle(GraphConstants.NONE);
          yscale.getAxisSpec().setEdgeGridTrimmed(true);
       }
@@ -557,6 +559,12 @@ public class DefaultGraphGenerator extends GraphGenerator {
             }
          }
       }
+   }
+
+   // whether a value axis draws its labels
+   private static boolean isLabelShown(Scale scale) {
+      AxisSpec spec = scale.getAxisSpec();
+      return spec.isLabelVisible() && spec.getAxisStyle() != AxisSpec.AXIS_NONE;
    }
 
    /**
