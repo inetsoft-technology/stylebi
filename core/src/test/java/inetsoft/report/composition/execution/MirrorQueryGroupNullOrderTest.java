@@ -162,6 +162,35 @@ class MirrorQueryGroupNullOrderTest {
                    run(true, 5, false, XConstants.SORT_ASC));
    }
 
+   @Test
+   void detailSortOverMVFollowsDialect() throws Exception {
+      for(String dialect : new String[] { "db2", "oracle", "postgresql" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                      run(false, 0, true, XConstants.SORT_ASC), dialect);
+         assertEquals(List.of("null", "0.15", "0.1", "0.05", "0.01", "0.0"),
+                      run(false, 0, true, XConstants.SORT_DESC), dialect);
+      }
+   }
+
+   @Test
+   void detailSortOverMVNullsLowDialectIsUnchanged() throws Exception {
+      DialectTable.helper = SQLHelper.getSQLHelper("mysql");
+
+      assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
+                   run(false, 0, true, XConstants.SORT_ASC));
+   }
+
+   @Test
+   void detailSortWithoutMVIsUnchanged() throws Exception {
+      // merged into SQL (database sorts), no in-memory sort is applied
+      DialectTable.helper = SQLHelper.getSQLHelper("db2");
+
+      assertEquals(List.of("0.15", "0.05", "null", "0.0", "0.1", "0.01"),
+                   run(false, 0, false, XConstants.SORT_ASC));
+   }
+
    /**
     * Builds Query1 (a mirror of ORDERS, grouped by DISCOUNT with a count, max rows), creates the
     * query like a viewsheet does and applies the sorts and max rows of the mirror query to six
@@ -189,7 +218,11 @@ class MirrorQueryGroupNullOrderTest {
       AggregateInfo ainfo = new AggregateInfo();
       ainfo.addGroup(new GroupRef(discount));
       ainfo.addAggregate(new AggregateRef(id, AggregateFormula.COUNT_ALL));
-      root.setAggregateInfo(ainfo);
+
+      if(grouped) {
+         root.setAggregateInfo(ainfo);
+      }
+
       SortInfo sinfo = new SortInfo();
       SortRef sort = new SortRef(discount);
       sort.setOrder(order);
@@ -225,7 +258,7 @@ class MirrorQueryGroupNullOrderTest {
       // the mirror query's own table carries the grouping, sort and max rows (the clone made
       // by the query does not keep the aggregate set on the assembly above)
       TableAssembly qtable = (TableAssembly) invoke(query, "getTable");
-      qtable.setAggregateInfo(ainfo);
+      qtable.setAggregateInfo(grouped ? ainfo : new AggregateInfo());
       qtable.setSortInfo(sinfo);
       qtable.setMaxRows(maxRows);
 
