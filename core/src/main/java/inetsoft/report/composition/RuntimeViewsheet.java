@@ -305,6 +305,38 @@ public class RuntimeViewsheet extends RuntimeSheet {
    }
 
    /**
+    * Rebuild the runtime item list (values, labels, formats) of the list inputs, which a saved
+    * state and a checkpoint do not contain. The same execution fills the list on a normal
+    * reset. It runs queries, so it is called outside the runtime sheet cache lock.
+    */
+   @Override
+   void refillListInputs() {
+      final ViewsheetSandbox box = this.box;
+
+      if(vs == null || box == null) {
+         return;
+      }
+
+      box.lockWrite();
+
+      try {
+         for(Assembly assembly : vs.getAssemblies(true)) {
+            if(assembly instanceof ListInputVSAssembly) {
+               try {
+                  box.executeView(assembly.getAbsoluteName(), true);
+               }
+               catch(Exception e) {
+                  LOG.warn("Failed to restore the list of {}", assembly.getAbsoluteName(), e);
+               }
+            }
+         }
+      }
+      finally {
+         box.unlockWrite();
+      }
+   }
+
+   /**
     * Re-apply scale to screen from saved state properties.
     */
    private void reapplyScaleFromState() {
@@ -2069,6 +2101,10 @@ public class RuntimeViewsheet extends RuntimeSheet {
    public void rollback() {
       if(points.size() > 0) {
          restoreCheckpoint0(points.size() - 1, false);
+
+         // unlike undo/redo, nothing refreshes the sheet after a rollback, and the checkpoint
+         // has no runtime item list of list inputs (Bug #82546)
+         refillListInputs();
       }
    }
 
@@ -2847,8 +2883,11 @@ public class RuntimeViewsheet extends RuntimeSheet {
       state.setHashImage(saveXml(imageHashService));
       state.setBoxRid(this.box == null ? null : this.box.getID());
 
-      String originalVsXml = saveXml(originalVs);
-      String vsXml = saveXml(vs);
+      // the runtime item list of list inputs is rebuilt on restore, do not serialize it, it
+      // can hold every distinct value of a bound column (Bug #82546)
+      String originalVsXml = ListInputVSAssemblyInfo.skipRuntimeList(() -> saveXml(originalVs));
+      String vsXml = ListInputVSAssemblyInfo.skipRuntimeList(() -> saveXml(vs));
+
       state.setOriginalVs(originalVsXml);
 
       // Use VCDIFF delta encoding: store vs as a delta from originalVs

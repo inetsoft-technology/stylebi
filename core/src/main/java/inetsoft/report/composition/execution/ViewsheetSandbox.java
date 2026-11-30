@@ -5653,7 +5653,13 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             if(data instanceof ListData) {
                VSAQuery query = VSAQuery.createVSAQuery(this, lassembly, DataMap.NORMAL);
                executeScript(assembly);
-               ListData ldata = (ListData) ((ListInputVSAssembly) assembly).getRListData().clone();
+               // a checkpoint has no runtime list data; the cached data is what the query
+               // would set as the runtime list data again (Bug #82546)
+               if(lassembly.getRListData() == null) {
+                  lassembly.setRListData((ListData) data);
+               }
+
+               ListData ldata = (ListData) lassembly.getRListData().clone();
                ((InputVSAQuery) query).refreshView(ldata);
                Object[] values = ldata.getValues();
                lassembly.setLabels(ldata.getLabels());

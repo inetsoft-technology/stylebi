@@ -518,6 +518,13 @@ public abstract class RuntimeSheet {
    }
 
    /**
+    * Called after the sheet was rebuilt from its saved state, outside the cache lock, to rebuild
+    * runtime data that the saved state does not contain.
+    */
+   void refillListInputs() {
+   }
+
+   /**
     * Check if is disposed.
     * @return <tt>true</tt> if disposed, <tt>false</tt> otherwise.
     */
