@@ -296,18 +296,7 @@ public class TreemapElement extends GraphElement {
       }
 
       double t = 1 - Math.pow(0.62, Math.min(k - levelStepBase, 3));
-      double[] from = OKLab.fromColor(color);
-      double[] to = OKLab.fromColor(levelStepCard);
-      double[] mix = new double[3];
-
-      for(int i = 0; i < mix.length; i++) {
-         mix[i] = from[i] + (to[i] - from[i]) * t;
-      }
-
-      double[] lch = OKLab.toLCH(mix);
-      Color stepped = OKLab.toColorInGamut(lch[0], lch[1], lch[2]);
-
-      return new Color(stepped.getRed(), stepped.getGreen(), stepped.getBlue(), color.getAlpha());
+      return OKLab.mix(color, levelStepCard, t);
    }
 
    protected VisualModel createVisualModel(DataSet data) {
