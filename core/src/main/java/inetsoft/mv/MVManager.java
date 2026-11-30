@@ -207,6 +207,24 @@ public final class MVManager implements MessageListener {
 
       final String key = entry + ":" + user;
       long mvTS = rmv != null ? rmv.getMVLastUpdateTime() : 0;
+      boolean expiredRemoved = false;
+      final long expiredTS = mvTS;
+
+      // an mv past mv.maxAge is removed when it is looked up (what the periodic cleanup would
+      // do) and then handled as a missing mv. if a rebuild is already pending, it is not deleted
+      // again, the viewer just waits as for a missing mv.
+      if(rmv != null && runtime && MVRule.isExpired(mvTS)) {
+         MVDef expiredDef = mv != null ? mv : smv;
+
+         if(!pending.containsKey(key) && expiredDef != null) {
+            MVRule.removeIfExpired(this, expiredDef);
+         }
+
+         rmv = null;
+         expiredRemoved = true;
+      }
+
+      final boolean expiredRemovedFinal = expiredRemoved;
       final boolean stale = rmv != null && runtime && MVRule.isStale(mvTS) &&
          !pending.containsKey(key);
       final boolean columnMissing = "true".equals(entry.getProperty("mv_column_missing"));
@@ -243,12 +261,10 @@ public final class MVManager implements MessageListener {
                }
             }
 
-            boolean expired = runtime && MVRule.isExpired(mvTS);
-
             if(!contains) {
-               if(expired) {
+               if(expiredRemovedFinal) {
                   LOG.info("Recreating MV as it exceeds max age: {} updated at {}",
-                           entry, new Date(mvTS));
+                           entry, new Date(expiredTS));
                }
                else if(stale) {
                   LOG.info("Recreating MV as it exceeds freshness: {} updated at {}",
@@ -265,7 +281,8 @@ public final class MVManager implements MessageListener {
                         // don't ues stale cache data if updating stale mv. in this case
                         // the stale mv is used and the update in background should get the
                         // most up-to-date data
-                        ThreadContext.setSessionInfo("data.cache.no.stale", stale + "");
+                        ThreadContext.setSessionInfo("data.cache.no.stale",
+                                                      (stale || expiredRemovedFinal) + "");
                         // make sure runtime refs are populated
                         vbox.setMVDisabled(columnMissing || mvMissing);
 
@@ -323,7 +340,7 @@ public final class MVManager implements MessageListener {
 
             // if data is cached, don't wait for MV, proceed and use the cached data.
             // and build the MV in background
-            if((mvMissing || expired) && !Drivers.getInstance().isDataCached()) {
+            if(mvMissing && !Drivers.getInstance().isDataCached()) {
                // thread exception if waiting for MV, and the viewer will refresh
                // and wait for MV to complete
                throwCheckMV(entry);
