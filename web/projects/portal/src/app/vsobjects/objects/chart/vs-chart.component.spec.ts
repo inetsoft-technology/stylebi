@@ -17,7 +17,7 @@
  */
 
 import { HttpClientTestingModule } from "@angular/common/http/testing";
-import { Component, NO_ERRORS_SCHEMA, Optional } from "@angular/core";
+import { Component, EventEmitter, NO_ERRORS_SCHEMA, Optional } from "@angular/core";
 import { waitForAsync, TestBed } from "@angular/core/testing";
 import { FormsModule } from "@angular/forms";
 import { By } from "@angular/platform-browser";
@@ -216,6 +216,24 @@ describe("VSChart Tests", () => {
 
       expect(newModel.annotationScrollLeft).toBe(37);
       expect(newModel.annotationScrollTop).toBe(52);
+   });
+
+   // OnPush: the sliders must draw when Resize Plot is picked, not at the next event inside the chart
+   it("should draw the plot resizers as soon as Resize Plot is chosen", () => {
+      let fixture = TestBed.createComponent(VSChart);
+      let chartComponent: any = fixture.componentInstance;
+      let model: VSChartModel = TestUtils.createMockVSChartModel("Chart1");
+      model.sheetMaxMode = true;
+      chartComponent.model = model;
+      let actions: any = { onAssemblyActionEvent: new EventEmitter<any>() };
+      chartComponent.actions = actions;
+      let detectChanges = vi.spyOn(chartComponent.changeDetectorRef, "detectChanges")
+         .mockImplementation(() => {});
+
+      actions.onAssemblyActionEvent.emit({ id: "chart resize-plot" });
+
+      expect(model.showPlotResizers).toBe(true);
+      expect(detectChanges).toHaveBeenCalled();
    });
 
    it.skip("should run callbacks for visible icons", () => {
