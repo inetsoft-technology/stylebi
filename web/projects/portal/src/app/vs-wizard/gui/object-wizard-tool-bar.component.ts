@@ -18,15 +18,9 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from "@angular/common/http";
 import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { AiAssistantService } from "../../../../../shared/ai-assistant/ai-assistant.service";
-import { AiAssistantDialogService } from "../../common/services/ai-assistant-dialog.service";
-import { ContextProvider } from "../../vsobjects/context-provider.service";
+import { EditorTitleBar } from "../../binding/editor/editor-title-bar.component";
 import { VSObjectModel } from "../../vsobjects/model/vs-object-model";
 import { ComponentTool } from "../../common/util/component-tool";
-import { ToolbarAction } from "../../widget/toolbar/toolbar-action";
-import { ToolbarActionGroup } from "../../widget/toolbar/toolbar-action-group";
-import { HelpLinkDirective } from "../../widget/help-link/help-link.directive";
-import { ToolbarGroup } from "../../widget/toolbar/toolbar-group/toolbar-group.component";
 
 /**
  * The assembly the full editor opens, as the server resolved it.
@@ -36,45 +30,35 @@ interface FullEditorAssembly {
    objectType: string;
 }
 
+/**
+ * The header of the recommender. It is the header of the full editor, so that Back, the trail of
+ * where we are and the Cancel and Done buttons are the same in both; what is its own is how the
+ * full editor is opened from here.
+ */
 @Component({
     selector: "object-wizard-tool-bar",
-    templateUrl: "../../binding/editor/editor-title-bar.component.html",
-    styleUrls: ["../../binding/editor/editor-title-bar.component.scss",
-        "../../composer/gui/toolbar/composer-toolbar.component.scss"],
-    imports: [ToolbarGroup, HelpLinkDirective]
+    templateUrl: "object-wizard-tool-bar.component.html",
+    imports: [EditorTitleBar]
 })
 export class ObjectWizardToolBarComponent {
    @Input() runtimeId: string;
    @Input() sourceName: string;
+   /** The name of the dashboard being edited, for the trail beside Back. */
+   @Input() sheetName: string;
    @Input() assemblyType: number;
    @Input() vsObject: VSObjectModel;
    @Input() isFullEditorVisible: boolean = false;
    @Output() onClose: EventEmitter<boolean> = new EventEmitter<boolean>();
    @Output() onFullEditor = new EventEmitter<VSObjectModel>();
-   elementName: string = "_#(js:Visualization Recommender)";
+   elementName: string = "_#(js:Recommender)";
 
-   constructor(public aiAssistantDialogService: AiAssistantDialogService,
-               private aiAssistantService: AiAssistantService,
-               private context: ContextProvider,
-               private http: HttpClient,
+   constructor(private http: HttpClient,
                private modalService: NgbModal)
    {
    }
 
    get helpLink(): string {
       return "CreatingaViewsheet";
-   }
-
-   done() {
-      this.close(true);
-   }
-
-   cancel() {
-      this.close(false);
-   }
-
-   private close(ok: boolean) {
-      this.onClose.emit(ok);
    }
 
    openFullEditor() {
@@ -111,83 +95,5 @@ export class ObjectWizardToolBarComponent {
       }
 
       return null;
-   }
-
-   getAssemblyTypeIcon(): string {
-      if(!this.vsObject) {
-         return "";
-      }
-
-      switch (this.vsObject.objectType) {
-         case "VSChart":
-            return "chart-icon";
-         case "VSCrosstab":
-            return "crosstab-icon";
-         case "VSTable":
-            return "table-icon";
-         case "VSGauge":
-            return "gauge-icon";
-         case "VSText":
-            return "text-icon";
-         case "VSSelectionList":
-            return "selection-list-icon";
-         case "VSSelectionTree":
-            return "selection-tree-icon";
-         case "VSCalendar":
-            return "calendar-icon";
-         case "VSRangeSlider":
-            return "range-slider-icon";
-         default:
-            return "";
-      }
-   }
-
-   get actionGroup(): ToolbarActionGroup {
-      return <ToolbarActionGroup> {
-         label: "",
-         iconClass: "",
-         buttonClass: "",
-         enabled: () => true,
-         visible: () => true,
-         action: () => {},
-         actions: this.actions
-      };
-   }
-
-   actions: ToolbarAction[] =
-      [
-         {
-            label: "_#(js:Full Editor)",
-            iconClass: "edit-icon",
-            buttonClass: "full-editor-button",
-            tooltip: () => "<b>_#(js:Go To Full Editor)</b>",
-            enabled: () => true,
-            visible: () => this.isFullEditorVisible,
-            action: () => this.openFullEditor()
-         },
-         {
-            label: "_#(js:Finish)",
-            iconClass: "submit-icon",
-            buttonClass: "finish-button",
-            tooltip: () => "<b>_#(js:Finish Editing)</b>",
-            enabled: () => true,
-            visible: () => true,
-            action: () => this.done()
-         },
-         {
-            label: "_#(js:Cancel)",
-            iconClass: "close-icon",
-            buttonClass: "close-button",
-            tooltip: () => "<b>_#(js:Cancel)</b>",
-            enabled: () => true,
-            visible: () => true,
-            action: () => this.cancel()
-         }
-      ];
-
-   openAiAssistantDialog(): void {
-      this.aiAssistantService.lastBindingObject =
-         !!this.vsObject ? this.vsObject.objectType + "^^" + this.vsObject.absoluteName : "";
-      this.aiAssistantDialogService.openAiAssistantDialog();
    }
 }

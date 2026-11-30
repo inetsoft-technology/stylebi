@@ -122,6 +122,7 @@ class ObjectWizardPaneStub {
    @Input() originalName: any;
    @Input() oldOriginalName: any;
    @Input() viewer: any;
+   @Input() assetId: any;
    @Input() aiAssistantPermission: any;
    @Output() onClose = new EventEmitter<any>();
    @Output() onFullEditor = new EventEmitter<any>();

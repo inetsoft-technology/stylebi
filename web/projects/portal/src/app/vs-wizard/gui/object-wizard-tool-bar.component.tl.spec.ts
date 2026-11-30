@@ -1,6 +1,6 @@
 /*
  * This file is part of StyleBI.
- * Copyright (C) 2026  InetSoft Technology
+ * Copyright (C) 2024  InetSoft Technology
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -19,13 +19,16 @@
 /**
  * ObjectWizardToolBarComponent — single pass
  *
+ * The toolbar is the header of the full editor (EditorTitleBar) with what is the recommender's
+ * own: how the full editor is opened from it. Back, Cancel and Done are the header's and are
+ * covered with it.
+ *
  * Risk-first coverage:
- *   Group 1  [Risk 2] — openFullEditor(): runtimeId + assemblyName params built correctly;
- *                        onFullEditor emitted after HTTP success
- *   Group 2  [baseline] — done() / cancel(): onClose output contracts
- *   Group 3  [baseline] — getAssemblyTypeIcon(): 9-type switch (all branches including default)
- *   Group 4  [baseline] — helpLink getter
- *   Group 5  [baseline] — openAiAssistantDialog(): sets lastBindingObject + calls dialog service
+ *   Group 1 [Risk 2] — openFullEditor(): runtimeId + assemblyName params built correctly;
+ *                       onFullEditor emitted after HTTP success
+ *   Group 2 [baseline] — the header it fills in: the Recommender title, the trail, the Full Editor
+ *                       button, the help topic and the object the AI assistant is asked about; its
+ *                       exit buttons are passed on as onClose
  *
  * Confirmed bugs (it.fails): none
  *
@@ -35,46 +38,36 @@
  *   response arrives, the subscribe callback will fire on the destroyed instance. Angular's
  *   HttpClient observables complete on response so the risk is low in normal usage, but long
  *   network delays could trigger a post-destroy emit.
- *
- * Out of scope:
- *   actionGroup getter — structural wrapper; action closures covered by done/cancel/openFullEditor
- *   actions array — covered transitively via openFullEditor/done/cancel groups
  */
 
 // Must be first import: @angular/common/http's PlatformLocation uses ɵɵngDeclareInjectable
 // which requires the JIT compiler when running outside the Angular builder pipeline.
 import "@angular/compiler";
-import { Component, Directive, Input, NO_ERRORS_SCHEMA } from "@angular/core";
+import { Component, EventEmitter, Input, NO_ERRORS_SCHEMA, Output } from "@angular/core";
 import { HttpClient, HttpErrorResponse, HttpParams } from "@angular/common/http";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { render } from "@testing-library/angular";
 import { of, throwError } from "rxjs";
 
 import { ObjectWizardToolBarComponent } from "./object-wizard-tool-bar.component";
-import { ToolbarGroup } from "../../widget/toolbar/toolbar-group/toolbar-group.component";
-import { HelpLinkDirective } from "../../widget/help-link/help-link.directive";
-import { AiAssistantDialogService } from "../../common/services/ai-assistant-dialog.service";
-import { AiAssistantService } from "../../../../../shared/ai-assistant/ai-assistant.service";
-import { ContextProvider } from "../../vsobjects/context-provider.service";
+import { EditorTitleBar } from "../../binding/editor/editor-title-bar.component";
 import { VSObjectModel } from "../../vsobjects/model/vs-object-model";
 import { ComponentTool } from "../../common/util/component-tool";
 
-@Component({ selector: "toolbar-group", template: "", standalone: true })
-class ToolbarGroupStub {
-   @Input() actionGroup: any;
-   @Input() showTooltips: any;
-   @Input() asMenu: any;
-}
-
-@Directive({ selector: "[helpLink]", standalone: true })
-class HelpLinkStub {
-   @Input() helpLink: any;
+@Component({ selector: "editor-title-bar", template: "", standalone: true })
+class EditorTitleBarStub {
+   @Input() elementName: any;
+   @Input() sourceName: any;
+   @Input() sheetName: any;
+   @Input() objectType: any;
+   @Input() aiObjectName: any;
+   @Input() helpLinkName: any;
+   @Input() fullEditorVisible: any;
+   @Output() onOpenFullEditor = new EventEmitter<void>();
+   @Output() onClose = new EventEmitter<boolean>();
 }
 
 const HTTP_MOCK = { get: vi.fn() };
-const AI_DIALOG_MOCK = { openAiAssistantDialog: vi.fn() };
-const AI_SERVICE_MOCK = { lastBindingObject: "" };
-const CONTEXT_MOCK = { vsWizard: true };
 const MODAL_MOCK = { open: vi.fn() };
 
 function makeVsObject(objectType: string): VSObjectModel {
@@ -85,35 +78,34 @@ async function renderComponent(opts: {
    runtimeId?: string;
    vsObject?: VSObjectModel | null;
    isFullEditorVisible?: boolean;
+   sourceName?: string;
+   sheetName?: string;
 } = {}) {
    const result = await render(ObjectWizardToolBarComponent, {
       inputs: {
          runtimeId: opts.runtimeId ?? "rt-test",
          vsObject: opts.vsObject !== undefined ? opts.vsObject : makeVsObject("VSChart"),
          isFullEditorVisible: opts.isFullEditorVisible ?? false,
+         sourceName: opts.sourceName ?? null,
+         sheetName: opts.sheetName ?? null,
       },
       providers: [
          { provide: HttpClient, useValue: HTTP_MOCK },
-         { provide: AiAssistantDialogService, useValue: AI_DIALOG_MOCK },
-         { provide: AiAssistantService, useValue: AI_SERVICE_MOCK },
-         { provide: ContextProvider, useValue: CONTEXT_MOCK },
          { provide: NgbModal, useValue: MODAL_MOCK },
       ],
       importOverrides: [
-         { replace: ToolbarGroup, with: ToolbarGroupStub },
-         { replace: HelpLinkDirective, with: HelpLinkStub },
+         { replace: EditorTitleBar, with: EditorTitleBarStub },
       ],
       schemas: [NO_ERRORS_SCHEMA],
    });
-   return { comp: result.fixture.componentInstance, fixture: result.fixture };
+   const header = result.fixture.debugElement.children[0].componentInstance as EditorTitleBarStub;
+   return { comp: result.fixture.componentInstance, fixture: result.fixture, header };
 }
 
 beforeEach(() => {
    vi.restoreAllMocks();
    HTTP_MOCK.get.mockClear();
    HTTP_MOCK.get.mockReturnValue(of({}));
-   AI_DIALOG_MOCK.openAiAssistantDialog.mockClear();
-   AI_SERVICE_MOCK.lastBindingObject = "";
    MODAL_MOCK.open.mockClear();
 });
 
@@ -191,97 +183,71 @@ describe("ObjectWizardToolBarComponent — openFullEditor()", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Group 2 — done() / cancel() [baseline]
+// Group 2 — the header [baseline]
 // ---------------------------------------------------------------------------
 
-describe("ObjectWizardToolBarComponent — done() / cancel()", () => {
-   it("done() should emit onClose with true", async () => {
-      const { comp } = await renderComponent();
-      const emitted: boolean[] = [];
-      comp.onClose.subscribe((v: boolean) => emitted.push(v));
+describe("ObjectWizardToolBarComponent — the header", () => {
+   it("should title the header Recommender and give it the trail of the dashboard and source", async () => {
+      const { header } = await renderComponent({ sheetName: "Presenter Image Demo", sourceName: "VIZ_TEST_DATA" });
 
-      comp.done();
-
-      expect(emitted).toEqual([true]);
+      expect(header.elementName).toBe("_#(js:Recommender)");
+      expect(header.sheetName).toBe("Presenter Image Demo");
+      expect(header.sourceName).toBe("VIZ_TEST_DATA");
    });
 
-   it("cancel() should emit onClose with false", async () => {
-      const { comp } = await renderComponent();
-      const emitted: boolean[] = [];
-      comp.onClose.subscribe((v: boolean) => emitted.push(v));
+   it("should not offer the Full Editor button when the full editor is not visible", async () => {
+      const { header } = await renderComponent({ isFullEditorVisible: false });
 
-      comp.cancel();
-
-      expect(emitted).toEqual([false]);
-   });
-});
-
-// ---------------------------------------------------------------------------
-// Group 3 — getAssemblyTypeIcon() [baseline]
-// ---------------------------------------------------------------------------
-
-describe("ObjectWizardToolBarComponent — getAssemblyTypeIcon()", () => {
-   const cases: [string, string][] = [
-      ["VSChart", "chart-icon"],
-      ["VSCrosstab", "crosstab-icon"],
-      ["VSTable", "table-icon"],
-      ["VSGauge", "gauge-icon"],
-      ["VSText", "text-icon"],
-      ["VSSelectionList", "selection-list-icon"],
-      ["VSSelectionTree", "selection-tree-icon"],
-      ["VSCalendar", "calendar-icon"],
-      ["VSRangeSlider", "range-slider-icon"],
-   ];
-
-   for(const [objectType, expectedIcon] of cases) {
-      it(`should return "${expectedIcon}" for objectType "${objectType}"`, async () => {
-         const { comp } = await renderComponent({ vsObject: makeVsObject(objectType) });
-         expect(comp.getAssemblyTypeIcon()).toBe(expectedIcon);
-      });
-   }
-
-   it("should return empty string for unrecognized objectType", async () => {
-      const { comp } = await renderComponent({ vsObject: makeVsObject("VSUnknown") });
-      expect(comp.getAssemblyTypeIcon()).toBe("");
+      expect(header.fullEditorVisible).toBe(false);
    });
 
-   it("should return empty string when vsObject is null", async () => {
-      const { comp } = await renderComponent({ vsObject: null });
-      expect(comp.getAssemblyTypeIcon()).toBe("");
+   it("should offer the Full Editor button when the full editor is visible", async () => {
+      const { header } = await renderComponent({ isFullEditorVisible: true });
+
+      expect(header.fullEditorVisible).toBe(true);
    });
-});
 
-// ---------------------------------------------------------------------------
-// Group 4 — helpLink getter [baseline]
-// ---------------------------------------------------------------------------
-
-describe("ObjectWizardToolBarComponent — helpLink getter", () => {
-   it("should return the CreatingaViewsheet help link key", async () => {
-      const { comp } = await renderComponent();
-      expect(comp.helpLink).toBe("CreatingaViewsheet");
-   });
-});
-
-// ---------------------------------------------------------------------------
-// Group 5 — openAiAssistantDialog() [baseline]
-// ---------------------------------------------------------------------------
-
-describe("ObjectWizardToolBarComponent — openAiAssistantDialog()", () => {
-   it("should set lastBindingObject to objectType^^absoluteName before opening dialog", async () => {
+   it("should open the full editor when the header's Full Editor button is clicked", async () => {
       const vsObject = makeVsObject("VSChart");
-      const { comp } = await renderComponent({ vsObject });
+      const { comp, header } = await renderComponent({ vsObject, isFullEditorVisible: true });
+      const emitted: VSObjectModel[] = [];
+      comp.onFullEditor.subscribe((v: VSObjectModel) => emitted.push(v));
 
-      comp.openAiAssistantDialog();
+      header.onOpenFullEditor.emit();
 
-      expect(AI_SERVICE_MOCK.lastBindingObject).toBe("VSChart^^TestObj");
-      expect(AI_DIALOG_MOCK.openAiAssistantDialog).toHaveBeenCalledOnce();
+      expect(HTTP_MOCK.get).toHaveBeenCalledOnce();
+      expect(emitted).toEqual([vsObject]);
    });
 
-   it("should set lastBindingObject to empty string when vsObject is null", async () => {
-      const { comp } = await renderComponent({ vsObject: null });
+   it("should pass the exit buttons of the header on as onClose", async () => {
+      const { comp, header } = await renderComponent();
+      const emitted: boolean[] = [];
+      comp.onClose.subscribe((v: boolean) => emitted.push(v));
 
-      comp.openAiAssistantDialog();
+      header.onClose.emit(true);
+      header.onClose.emit(false);
 
-      expect(AI_SERVICE_MOCK.lastBindingObject).toBe("");
+      expect(emitted).toEqual([true, false]);
+   });
+
+   it("should keep the CreatingaViewsheet help topic", async () => {
+      const { comp, header } = await renderComponent({ vsObject: makeVsObject("VSGauge") });
+
+      expect(comp.helpLink).toBe("CreatingaViewsheet");
+      expect(header.helpLinkName).toBe("CreatingaViewsheet");
+   });
+
+   it("should ask the AI assistant about the object being edited, not the Recommender label", async () => {
+      const { header } = await renderComponent({ vsObject: makeVsObject("VSChart") });
+
+      expect(header.objectType).toBe("VSChart");
+      expect(header.aiObjectName).toBe("TestObj");
+   });
+
+   it("should give the header no object when none is being edited", async () => {
+      const { header } = await renderComponent({ vsObject: null });
+
+      expect(header.objectType).toBeFalsy();
+      expect(header.aiObjectName).toBeFalsy();
    });
 });
