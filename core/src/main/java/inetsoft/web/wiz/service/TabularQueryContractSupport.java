@@ -270,10 +270,12 @@ public final class TabularQueryContractSupport {
 
       warnInapplicable(query, queryParams.keySet(), dsName);
 
-      // POST REFUSAL, after the whole fill: updatePagination(endpoint), a side effect of
-      // writing endpoint above, is what decides requestType. Only a query whose body is a plain,
-      // directly settable property (the generic REST query) may be POST: a catalogue connector's
-      // body comes from a template its dialog button fills, and a query that overrides
+      // POST CHECK, after the whole fill: updatePagination(endpoint), a side effect of writing
+      // endpoint above, is what decides requestType. A catalogue connector's POST endpoint takes
+      // queryParams.requestBody (written above) or, when that is absent, the catalogue template
+      // its dialog button would copy in; it is refused by name only when both are empty, so it is
+      // never sent with an empty body. Otherwise only a query whose body is a plain, directly
+      // settable property (the generic REST query) may be POST: a query that overrides
       // getRequestBody builds the body from other properties, so a body written here would never
       // be sent.
       PropertyMeta requestTypeProp = pmap.get("requestType");
@@ -285,12 +287,15 @@ public final class TabularQueryContractSupport {
             : "The query on '" + dsName + "'";
 
          if(pmap.get("endpoint") != null) {
-            throw new IllegalArgumentException(
-               subject + " is a POST endpoint, which cannot be created this way yet: its request " +
-               "body comes from a template that only the connector's own dialog populates.");
-         }
+            PropertyMeta bodyProp = pmap.get(TabularEndpointBindingSupport.REQUEST_BODY_PROPERTY);
 
-         if(!(query instanceof DerivedRequestBodyQuery) &&
+            if(bodyProp != null && isBlank(bodyProp.getValue(query))) {
+               TabularEndpointBindingSupport.populateBodyTemplate(query);
+            }
+
+            TabularEndpointBindingSupport.requirePostRequestBody(query, pmap, subject);
+         }
+         else if(!(query instanceof DerivedRequestBodyQuery) &&
             !hasPlainRequestBody(pmap.get("requestBody")))
          {
             throw new IllegalArgumentException(

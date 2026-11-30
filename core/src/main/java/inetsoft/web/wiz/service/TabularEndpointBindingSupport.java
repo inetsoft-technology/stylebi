@@ -135,16 +135,12 @@ public final class TabularEndpointBindingSupport {
       applyEndpointSettings(query, pmap, trimmedEndpoint, extraProperties, dsName);
 
       // Read AFTER the endpoint is set, because that is when the connector's updatePagination has
-      // decided it. A POST endpoint is refused rather than attempted: the body it needs is carried
-      // on a private field of the connector's query and is only moved into the request body by a
-      // dialog BUTTON method this property-based path never runs.
+      // decided it. A POST endpoint gets its request body here: the caller's, else the catalogue
+      // template the connector's dialog button would copy in. Never sent with an empty body.
       PropertyMeta requestTypeProp = pmap.get("requestType");
 
       if(requestTypeProp != null && "POST".equals(requestTypeProp.getValue(query))) {
-         throw new IllegalArgumentException(
-            "Endpoint '" + trimmedEndpoint + "' of '" + dsName + "' is a POST endpoint, which " +
-            "cannot be created this way yet: its request body comes from a template that only " +
-            "the connector's own dialog populates. Choose a GET endpoint.");
+         applyPostRequestBody(query, pmap, trimmedEndpoint, extraProperties, dsName);
       }
 
       PropertyMeta paramProp = pmap.get("parameters");
@@ -285,7 +281,170 @@ public final class TabularEndpointBindingSupport {
       Map<String, Object> rest = new LinkedHashMap<>(extraProperties);
       rest.remove(CUSTOM_ENDPOINT_PROPERTY);
       rest.remove(ADDITIONAL_PARAMETERS_PROPERTY);
+      rest.remove(REQUEST_BODY_PROPERTY);
       return rest;
+   }
+
+   /** The query property a POST endpoint's request body is carried in. */
+   public static final String REQUEST_BODY_PROPERTY = "requestBody";
+
+   /**
+    * The connector method that copies the selected endpoint's catalogue body template
+    * ({@code bodyTemplate} in its {@code endpoints.json}) into {@value #REQUEST_BODY_PROPERTY}:
+    * the Composer dialog's "populate request body template" button (Copper, Clockify, Google
+    * Search Console, 42matters). The template is held on a private field the property path cannot
+    * reach, so the button method is called by name, as the dialog does. Core cannot reference the
+    * connector classes, so this is a literal, like the other connector-side facts in this file.
+    */
+   static final String POPULATE_BODY_TEMPLATE_METHOD = "populateRequestBodyTemplate";
+
+   /**
+    * Give a POST catalogue endpoint its request body, read back, and refuse by name an endpoint
+    * that would otherwise be sent with an empty body.
+    *
+    * <ul>
+    *   <li>{@code extraProperties.requestBody} given: that body (a string, or a JSON object/array
+    *       that is serialized).</li>
+    *   <li>Not given, and the request restates its extra properties ({@code extraProperties}
+    *       non-null) or the query holds no body yet: the connector's catalogue template, when it
+    *       ships one.</li>
+    *   <li>Not given and {@code extraProperties} null (an edit that does not manage them): the
+    *       body the query already holds is kept.</li>
+    * </ul>
+    */
+   private static void applyPostRequestBody(TabularQuery query, Map<String, PropertyMeta> pmap,
+                                            String endpoint, Map<String, Object> extraProperties,
+                                            String dsName)
+   {
+      String subject = "Endpoint '" + endpoint + "' of '" + dsName + "'";
+      PropertyMeta bodyProp = requireRequestBodyProperty(pmap, subject);
+      Object supplied = extraProperties == null ? null : extraProperties.get(REQUEST_BODY_PROPERTY);
+
+      if(supplied != null) {
+         String body = requestBodyText(supplied, subject);
+
+         // Refused before the write: PropertyMeta stores a blank string as null, so the read-back
+         // below would report a reflection failure instead of the real cause.
+         if(body.isBlank()) {
+            throw new IllegalArgumentException(
+               REQUEST_BODY_PROPERTY + " of " + subject + " is blank; pass the JSON the API " +
+               "expects, or omit it to use the connector's body template.");
+         }
+
+         bodyProp.setValue(query, body);
+
+         if(!body.equals(bodyProp.getValue(query))) {
+            throw new IllegalStateException(
+               "Setting " + REQUEST_BODY_PROPERTY + " on " + subject + " had no effect; see the " +
+               "server log for the reflection failure.");
+         }
+      }
+      else if(extraProperties != null || isBlankBody(bodyProp.getValue(query))) {
+         populateBodyTemplate(query);
+      }
+
+      requirePostRequestBody(query, pmap, subject);
+   }
+
+   /**
+    * Refuse a POST catalogue endpoint whose request body is still empty, naming the field that
+    * supplies one. Shared with {@link TabularQueryContractSupport#applyQueryContract}, whose
+    * queryParams form reaches the same endpoints.
+    */
+   static void requirePostRequestBody(TabularQuery query, Map<String, PropertyMeta> pmap,
+                                      String subject)
+   {
+      PropertyMeta bodyProp = requireRequestBodyProperty(pmap, subject);
+
+      if(isBlankBody(bodyProp.getValue(query))) {
+         throw new IllegalArgumentException(
+            subject + " is a POST endpoint and its connector ships no request body template " +
+            "for it, so the body has to be supplied: pass the JSON the API expects as " +
+            REQUEST_BODY_PROPERTY + " (extraProperties." + REQUEST_BODY_PROPERTY + " with " +
+            "endpoint, or queryParams." + REQUEST_BODY_PROPERTY + ").");
+      }
+   }
+
+   private static PropertyMeta requireRequestBodyProperty(Map<String, PropertyMeta> pmap,
+                                                          String subject)
+   {
+      PropertyMeta bodyProp = pmap.get(REQUEST_BODY_PROPERTY);
+
+      if(bodyProp == null || bodyProp.getDescriptor().getWriteMethod() == null) {
+         throw new IllegalArgumentException(
+            subject + " is a POST endpoint, but its connector has no settable " +
+            REQUEST_BODY_PROPERTY + " property, so its request body cannot be set this way. " +
+            "Choose a GET endpoint.");
+      }
+
+      return bodyProp;
+   }
+
+   /**
+    * Copy the selected endpoint's catalogue body template into the request body, when the
+    * connector has the dialog's template button. A connector without it is left as it is.
+    */
+   static void populateBodyTemplate(TabularQuery query) {
+      java.lang.reflect.Method method;
+      Object[] args;
+
+      try {
+         method = query.getClass().getMethod(POPULATE_BODY_TEMPLATE_METHOD, String.class);
+         args = new Object[] { null };
+      }
+      catch(NoSuchMethodException ex) {
+         try {
+            method = query.getClass().getMethod(POPULATE_BODY_TEMPLATE_METHOD);
+            args = new Object[0];
+         }
+         catch(NoSuchMethodException none) {
+            return;
+         }
+      }
+
+      try {
+         method.invoke(query, args);
+      }
+      catch(java.lang.reflect.InvocationTargetException ex) {
+         throw new IllegalStateException(
+            "Could not fill the request body template of " + query.getClass().getSimpleName() +
+            ": " + ex.getCause(), ex.getCause());
+      }
+      catch(ReflectiveOperationException ex) {
+         throw new IllegalStateException(
+            "Could not fill the request body template of " + query.getClass().getSimpleName() +
+            ".", ex);
+      }
+   }
+
+   /**
+    * The request body text for a supplied value. A JSON object or array (what a caller naturally
+    * sends for a JSON API) is serialized rather than refused, since its meaning is unambiguous;
+    * any other non-string value is refused by name.
+    */
+   static String requestBodyText(Object value, String subject) {
+      if(value instanceof String s) {
+         return s;
+      }
+
+      if(value instanceof Map || value instanceof Collection) {
+         try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(value);
+         }
+         catch(com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new IllegalArgumentException(
+               REQUEST_BODY_PROPERTY + " of " + subject + " could not be written as JSON: " +
+               ex.getOriginalMessage());
+         }
+      }
+
+      throw new IllegalArgumentException(
+         REQUEST_BODY_PROPERTY + " of " + subject + " must be the request body text (or a JSON " +
+         "object/array), got " + value.getClass().getSimpleName() + ".");
+   }
+
+   private static boolean isBlankBody(Object body) {
+      return !(body instanceof String s) || s.isBlank();
    }
 
    /**
