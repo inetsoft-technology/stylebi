@@ -60,7 +60,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class ModernZeroLabelTest {
-   // below 80 the axis has under 5px a tick and layout skips labels before thinning
+   // below 80 the layout skips labels before the thinning, covered by the scan below
    private static final int[] HEIGHTS = { 80, 100, 120, 140, 160, 180, 200, 240 };
 
    @AfterEach
@@ -83,6 +83,21 @@ class ModernZeroLabelTest {
       }
 
       assertTrue(classicLost, "premise: a classic card that loses 0");
+   }
+
+   @Test
+   void aMarkedBarKeepsZeroWhereTheLayoutSkipsLabels() {
+      int found = 0;
+
+      // scanned, since the heights shift with the font's line height
+      for(int h = 40; h <= 100; h++) {
+         if(List.of(-300.0, 100.0).equals(shown(null, h))) {
+            assertTrue(shown(VizMark.MODERN_LIGHT, h).contains(0.0), "height " + h);
+            found++;
+         }
+      }
+
+      assertTrue(found > 0, "premise: a classic card that shows only -300 and 100");
    }
 
    // the value axis labels of a bar over -300..300 by 100 at 300 x height

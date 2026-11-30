@@ -145,6 +145,37 @@ class DefaultAxisZeroLabelTest {
    }
 
    @Test
+   void anAxisTooShortForEveryLabelKeepsZero() {
+      // under 10px a label the layout skips labels before the thinning
+      assertKeepsZeroWhereClassicShows(-225, 295, List.of(-300.0, 100.0));
+      assertKeepsZeroWhereClassicShows(-2099.8, 2463.2, List.of(-3000.0, 1000.0));
+   }
+
+   @Test
+   void anAxisThatCannotShowZeroKeepsClassicLabels() {
+      // keeping 0 never costs labels where 0 itself cannot show
+      for(double[] r : CROSSING) {
+         for(int h = 30; h <= 90; h++) {
+            List<Double> modern = shown(bar(r[0], r[1], ZERO, 300, h));
+
+            if(!modern.contains(0.0)) {
+               assertEquals(shown(bar(r[0], r[1], null, 300, h)), modern,
+                            r[0] + ".." + r[1] + " height " + h);
+            }
+         }
+
+         for(int w = 40; w <= 120; w++) {
+            List<Double> modern = shown(hbar(r[0], r[1], ZERO, w));
+
+            if(!modern.contains(0.0)) {
+               assertEquals(shown(hbar(r[0], r[1], null, w)), modern,
+                            r[0] + ".." + r[1] + " width " + w);
+            }
+         }
+      }
+   }
+
+   @Test
    void aHorizontalValueAxisKeepsZero() {
       assertEquals(List.of(-200.0, 0.0, 200.0), shown(hbar(-225, 295, ZERO, 140)));
 
