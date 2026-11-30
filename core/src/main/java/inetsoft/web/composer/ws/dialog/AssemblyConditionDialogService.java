@@ -36,6 +36,7 @@ import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Catalog;
+import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.VSScriptableController;
 import inetsoft.web.binding.drm.*;
@@ -285,6 +286,8 @@ public class AssemblyConditionDialogService extends WorksheetControllerService {
          principal, rws);
       checkSubqueryTables(ws, principal, preConds, postConds, rankConds, mvUpdatePreConds,
                           mvUpdatePostConds, mvDeletePreConds, mvDeletePostConds);
+      checkTextOperations(preConds, postConds, rankConds, mvUpdatePreConds, mvUpdatePostConds,
+                          mvDeletePreConds, mvDeletePostConds);
       VSUtil.removeVariable(variableTable, (ConditionList) tableAssembly.getPreConditionList(), preConds);
       VSUtil.removeVariable(variableTable, (ConditionList) tableAssembly.getPostConditionList(), postConds);
       VSUtil.removeVariable(variableTable, (ConditionList) tableAssembly.getRankingConditionList(), rankConds);
@@ -355,6 +358,43 @@ public class AssemblyConditionDialogService extends WorksheetControllerService {
     * stored. A subquery resolves its table by name, so a cube table name in one is checked like
     * any other client-supplied table name (Bug #77462).
     */
+   /**
+    * Refuse starting with, contains and like (and their negations) on a number or date
+    * column. A pushed-down condition converts the value to the column type before it is
+    * put into the LIKE pattern ('2' becomes 2.0, '2001' becomes today), so it would not
+    * match the rows the same condition gives in memory (Bug #82270).
+    *
+    * @throws MessageException if a condition uses such an operator on such a column.
+    */
+   static void checkTextOperations(ConditionList... lists) throws MessageException {
+      for(ConditionList list : lists) {
+         if(list == null) {
+            continue;
+         }
+
+         for(int i = 0; i < list.getSize(); i++) {
+            XCondition cond = list.getXCondition(i);
+
+            if(cond != null && isTextOperationOnNonTextType(cond)) {
+               DataRef ref = list.getAttribute(i);
+               String name = ref == null ? "" : ref.getAttribute();
+               throw new MessageException(
+                  "The starting with, contains and like operators are not supported on the " +
+                  cond.getType() + " column " + name +
+                  ". Use equal to, one of, between or another operator for a number or date " +
+                  "column.");
+            }
+         }
+      }
+   }
+
+   static boolean isTextOperationOnNonTextType(XCondition cond) {
+      int op = cond.getOperation();
+      String type = cond.getType();
+      return (op == XCondition.STARTING_WITH || op == XCondition.CONTAINS ||
+         op == XCondition.LIKE) && (XSchema.isNumericType(type) || XSchema.isDateType(type));
+   }
+
    private void checkSubqueryTables(Worksheet ws, Principal principal, ConditionList... lists) {
       Set<AssemblyRef> refs = new HashSet<>();
 
