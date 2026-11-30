@@ -231,6 +231,15 @@
   background: color-mix(in srgb, var(--inet-composer-overlay-halo) 13%, transparent);
 }
 
+// A container child's drop zone: the wash above paints over the child's .object outline (and its
+// halo is off, see .container-child > .object.bd-highlight-med), so the stroke would read at about
+// 1.1:1. Draw the frame on the wash's own ::after instead, so it sits above the wash fill. Inset,
+// so it stays inside the child, which the scroller clips: a 2px stroke at the edge with a 2px
+// white band inside it. Gated: a themed page keeps the .object outline.
+:host-context(:root:where(:not(.custom-theme))) .object-editor.container-child:has(> .object.bd-highlight-med)::after {
+  box-shadow: inset 0 0 0 2px var(--inet-composer-overlay-stroke), inset 0 0 0 4px var(--inet-composer-overlay-halo);
+}
+
 // Selection-container insertion bar for a field insert, on the child's .object: a 2px stroke bar
 // with a 1px halo edge outside it and one inside it. !important on the border beats the global
 // .bt/.bb-highlight-med (!important, _themeable.scss), which it falls back to. !important on the

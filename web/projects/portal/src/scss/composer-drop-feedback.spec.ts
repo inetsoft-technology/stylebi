@@ -177,7 +177,7 @@ describe("composer drop feedback", () => {
 
    it("washIsAGatedOverlay", () => {
       const css = compile(EDITOR);
-      const washes = rules(css).filter(r => r.selectors.some(s => s.includes("::after")));
+      const washes = rules(css).filter(r => r.selectors.some(s => s.includes("::after")) && /content:/.test(r.body));
       expect(washes.flatMap(r => r.selectors), "exactly the two gated wash selectors").toEqual([
          `${GATE} .object-editor:has(> .object.drop-target)::after`,
          `${GATE} .object-editor:has(> .object.bd-highlight-med)::after`,
@@ -227,7 +227,9 @@ describe("composer drop feedback", () => {
    });
 
    it("terminalDotIsGated", () => {
-      const dots = (file: string) => rules(compile(file)).filter(r => r.selectors.some(s => s.includes("::before")));
+      const dots = (file: string) => rules(compile(file))
+         // the first title row's nudge sets only an offset; firstTitleRowDotMovesInsideTheScroller covers it
+         .filter(r => r.selectors.some(s => s.includes("::before") && !s.includes(":first-child")));
       const expected: [string, string, string, string][] = [
          [EDITOR, `${GATE} .object-editor:has(> .object.bt-highlight-med)::before`, "top: -3px", "151"],
          [EDITOR, `${GATE} .object-editor:has(> .object.bb-highlight-med)::before`, "bottom: -3px", "151"],
@@ -309,6 +311,34 @@ describe("composer drop feedback", () => {
       expect(none[0].index, "after the drop-zone rule").toBeGreaterThan(zone.index);
    });
 
+   it("childDropZoneFrameIsDrawnOnTheWash", () => {
+      const frame = `${GATE} .object-editor.container-child:has(> .object.bd-highlight-med)::after`;
+      const css = compile(EDITOR);
+      const mine = rules(css).filter(r => r.selectors.includes(frame));
+      expect(mine, "one gated frame rule on the container child's wash").toHaveLength(1);
+      expect(mine[0].body.replace(/\s+/g, " ")).toContain(
+         "box-shadow: inset 0 0 0 2px var(--inet-composer-overlay-stroke), inset 0 0 0 4px var(--inet-composer-overlay-halo)");
+      const wash = rules(css).find(r => r.selectors.includes(
+         `${GATE} .object-editor:has(> .object.bd-highlight-med)::after`));
+      expect(mine[0].index, "after the wash rule").toBeGreaterThan(wash.index);
+      const out = encapsulated(EDITOR);
+      expect(out, "the frame survives encapsulation behind the gate").toMatch(
+         /:root:where\(:not\(\.custom-theme\)\)[^{]*container-child[^{]*:has\(> \.object\.bd-highlight-med[^{]*::after\s*\{[^}]*inset 0 0 0 4px/);
+   });
+
+   it("firstTitleRowDotMovesInsideTheScroller", () => {
+      const css = compile(CHILDREN);
+      const generic = `${GATE} current-selection.bt-highlight-med::before`;
+      const first = `${GATE} current-selection:first-child.bt-highlight-med::before`;
+      const all = rules(css);
+      const g = all.find(r => r.selectors.includes(generic));
+      const f = all.filter(r => r.selectors.includes(first));
+      expect(g.body).toMatch(/top:\s*-5px/);
+      expect(f, "one gated first-child rule").toHaveLength(1);
+      expect(f[0].body).toMatch(/top:\s*-1px/);
+      expect(f[0].index, "wins by coming later with higher specificity").toBeGreaterThan(g.index);
+   });
+
    it("dropTargetHidesHandles", () => {
       const hidden = rules(compile(EDITOR)).filter(r => r.selectors.includes(`${GATE} .handle.bg-highlight-color:not(.move)`));
       expect(hidden, "one gated rule hides the handles of a drop target").toHaveLength(1);
@@ -384,10 +414,10 @@ describe("composer drop feedback", () => {
 
    it("composerGatesSurviveEncapsulation", () => {
       const sheets: [string, string, number][] = [
-         // the row raise rule, the padding dot, the child-host dot pair and the title-row dot pair
-         ["children", CHILDREN, 6],
-         // the drop-target outline, the wash pair, the editor dot pair and Task 3's hidden handles
-         ["editor", EDITOR, 6],
+         // the row raise rule, the padding dot, the child-host dot pair, the title-row dot pair and the first title row's dot
+         ["children", CHILDREN, 7],
+         // the drop-target outline, the wash pair, the editor dot pair, Task 3's hidden handles and the child zone frame
+         ["editor", EDITOR, 7],
       ];
 
       for(const [, file] of sheets) {

@@ -93,6 +93,14 @@ current-selection.bb-highlight-med {
   top: -5px;
 }
 
+// The first title row is flush with the top of the clipping scroller, so a dot at -5px would lose its
+// top half and ring. It moves inward by 4px here (y 1..9, ring 0..10) and is no longer centred on the
+// bar: the one exception to "dot centred on the bar", like the first-child and last-child bars. Gated.
+// After the generic rule above and more specific, so it wins.
+:host-context(:root:where(:not(.custom-theme))) current-selection:first-child.bt-highlight-med::before {
+  top: -1px;
+}
+
 :host-context(:root:where(:not(.custom-theme))) editable-object-container.bb-highlight-med::before,
 :host-context(:root:where(:not(.custom-theme))) current-selection.bb-highlight-med::before {
   @include terminal-dot;
