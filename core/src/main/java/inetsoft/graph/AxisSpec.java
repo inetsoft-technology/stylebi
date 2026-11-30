@@ -101,11 +101,22 @@ public class AxisSpec implements Cloneable, Serializable {
          return style;
       }
 
-      // a single axis has one line, so relocating its labels moves the axis itself rather than
-      // leaving the original behind; a double axis has both lines already, so only labels move.
-      return (style & AXIS_DOUBLE) == AXIS_SINGLE
+      // modern look only: a single axis has one line, so relocating its labels moves the axis
+      // itself rather than leaving the original behind; a double axis has both lines already,
+      // so only labels move. The classic look keeps the original behavior. (Bug #82505)
+      return modernSingle && (style & AXIS_DOUBLE) == AXIS_SINGLE
          ? (style & ~AXIS_SINGLE) | AXIS_SINGLE2
          : style | AXIS_LABEL_OPPOSITE_SIDE;
+   }
+
+   /**
+    * Use the modern single axis: one axis line per direction, and a single axis whose labels
+    * are moved to the opposite side moves along with them. The default (classic) style is
+    * AXIS_DOUBLE, which draws the plot frame. (Bug #82505)
+    */
+   public void setModernSingleAxis() {
+      this.style = AXIS_SINGLE;
+      this.modernSingle = true;
    }
 
    /**
@@ -713,6 +724,7 @@ public class AxisSpec implements Cloneable, Serializable {
          gridOnTop == axisSpec.gridOnTop && gridBetween == axisSpec.gridBetween &&
          labelBetween == axisSpec.labelBetween && facetGrid == axisSpec.facetGrid &&
          labelOnSecondaryAxis == axisSpec.labelOnSecondaryAxis &&
+         modernSingle == axisSpec.modernSingle &&
          Double.compare(asize, axisSpec.asize) == 0 && minPadding == axisSpec.minPadding &&
          maxPadding == axisSpec.maxPadding && maxLabelSpacing == axisSpec.maxLabelSpacing &&
          Double.compare(labelLimit, axisSpec.labelLimit) == 0 &&
@@ -735,7 +747,7 @@ public class AxisSpec implements Cloneable, Serializable {
       return Objects.hash(style, tickVisible, labelVisible, lineVisible, lineColor, line2Color,
                           labelGap, textFrame, colorFrame, fontFrame, textSpec, abbreviate,
                           allTick, truncate, inPlot, lastOrAll, gridColor, gridStyle, gridAsShape,
-                          gridOnTop, gridBetween, labelBetween, facetGrid, labelOnSecondaryAxis, asize,
+                          gridOnTop, gridBetween, labelBetween, facetGrid, labelOnSecondaryAxis, modernSingle, asize,
                           minPadding, maxPadding, maxLabelSpacing, labelLimit, compactDates,
                           displayTexts, zeroLineColor, zeroLineCrossing, edgeGridTrimmed);
    }
@@ -777,7 +789,7 @@ public class AxisSpec implements Cloneable, Serializable {
       return null;
    }
 
-   private int style = AXIS_SINGLE;
+   private int style = AXIS_DOUBLE;
 
    private boolean tickVisible = true;
    private boolean labelVisible = true;
@@ -814,6 +826,7 @@ public class AxisSpec implements Cloneable, Serializable {
    private int maxPadding = 0;
    private int maxLabelSpacing = 2;
    private boolean labelOnSecondaryAxis = false;
+   private boolean modernSingle = false;
 
    private static final long serialVersionUID = 1L;
 }

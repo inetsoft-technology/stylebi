@@ -2624,7 +2624,7 @@ public abstract class GraphGenerator {
          Scale[] scales = coord.getScales();
 
          for(int i = 0; i < scales.length; i++) {
-            AxisSpec axis = new AxisSpec();
+            AxisSpec axis = newAxisSpec();
             Scale scale = scales[i];
 
             if(scale.getFields() == null || scale.getFields().length <= 0) {
@@ -2989,12 +2989,26 @@ public abstract class GraphGenerator {
       }
    }
 
+   /**
+    * Create an axis spec with the style of the chart's look. The engine default is the classic
+    * double axis (plot frame); only a modern chart asks for the single axis. (Bug #82505)
+    */
+   protected final AxisSpec newAxisSpec() {
+      AxisSpec spec = new AxisSpec();
+
+      if(vizContext.modern) {
+         spec.setModernSingleAxis();
+      }
+
+      return spec;
+   }
+
    // Create AxisSpec from AxisDescriptor and PlotDescriptor
    protected AxisSpec createAxisSpec(AxisDescriptor xdesc, PlotDescriptor plotdesc,
                                      String[] flds, Scale scale, boolean secondary,
                                      boolean inner, boolean x)
    {
-      AxisSpec spec = new AxisSpec();
+      AxisSpec spec = newAxisSpec();
       boolean inverted = info.isInvertedGraph();
 
       if(x) {

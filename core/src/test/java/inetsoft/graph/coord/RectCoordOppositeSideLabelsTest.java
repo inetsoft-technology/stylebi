@@ -49,11 +49,22 @@ class RectCoordOppositeSideLabelsTest {
    @Test
    void singleStyleResolvesToSecondaryAxisStyle() {
       AxisSpec spec = new AxisSpec();
-      spec.setAxisStyle(AxisSpec.AXIS_SINGLE);
+      spec.setModernSingleAxis();
       spec.setLabelOnSecondaryAxis(true);
 
       assertEquals(AxisSpec.AXIS_SINGLE2, spec.getAxisStyle(),
                    "single axis with relocated labels is the secondary axis, not a second axis");
+   }
+
+   // Bug #82505: the single-axis relocation is the modern look only; a classic spec that was
+   // given SINGLE explicitly (e.g. by a script) resolves as it does on main.
+   @Test
+   void classicSingleStyleKeepsMainBehavior() {
+      AxisSpec spec = new AxisSpec();
+      spec.setAxisStyle(AxisSpec.AXIS_SINGLE);
+      spec.setLabelOnSecondaryAxis(true);
+
+      assertEquals(AxisSpec.AXIS_SINGLE | AxisSpec.AXIS_LABEL_OPPOSITE_SIDE, spec.getAxisStyle());
    }
 
    @Test
@@ -154,11 +165,11 @@ class RectCoordOppositeSideLabelsTest {
       egraph.addElement(new LineElement("Year", "Price"));
 
       Scale xscale = new CategoricalScale("Year");
-      xscale.getAxisSpec().setAxisStyle(AxisSpec.AXIS_SINGLE);
+      xscale.getAxisSpec().setModernSingleAxis();
       xscale.getAxisSpec().setLabelOnSecondaryAxis(xOpposite);
 
       Scale yscale = new LinearScale("Price");
-      yscale.getAxisSpec().setAxisStyle(AxisSpec.AXIS_SINGLE);
+      yscale.getAxisSpec().setModernSingleAxis();
       yscale.getAxisSpec().setLabelOnSecondaryAxis(yOpposite);
 
       RectCoord coord = new RectCoord(xscale, yscale);
