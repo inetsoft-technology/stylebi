@@ -309,6 +309,66 @@ class WizScheduleConditionsTest {
    }
 
    @Test
+   void aUserWithTheTimeRangeOptionButNotTheStartTimeOptionCanStillScheduleInARange()
+      throws Exception
+   {
+      Fixture f = new Fixture();
+      f.startTimeOption = false;
+      // what the portal's sanitizeConditions does for that user: a condition that replaces none
+      // gets the default 01:30, which the balancer then moves inside the range
+      doAnswer(inv -> {
+         ScheduleTask task = inv.getArgument(0);
+
+         for(int i = 0; i < task.getConditionCount(); i++) {
+            if(task.getCondition(i) instanceof TimeCondition tc &&
+               tc.getType() != TimeCondition.AT && tc.getType() != TimeCondition.EVERY_HOUR)
+            {
+               tc.setHour(1);
+               tc.setMinute(30);
+               tc.setSecond(0);
+            }
+         }
+
+         return null;
+      }).when(f.tasks).sanitizeConditions(any(ScheduleTask.class), any(ScheduleTask.class), any());
+
+      f.service.create(request("t", spec("daily").timeRange("Morning").build()), f.wiz, "u/");
+
+      assertEquals(MORNING, ((TimeCondition) f.stored().getCondition(0)).getTimeRange());
+      assertEquals(List.of(Set.of(MORNING)), f.balanced);
+
+      // the same reset on a plain time is still refused: nothing balances it
+      Fixture g = new Fixture();
+      doAnswer(inv -> {
+         ((TimeCondition) ((ScheduleTask) inv.getArgument(0)).getCondition(0)).setHour(1);
+         return null;
+      }).when(g.tasks).sanitizeConditions(any(ScheduleTask.class), any(ScheduleTask.class), any());
+      assertThrows(IllegalArgumentException.class,
+                   () -> g.service.create(request("t", spec("daily").time("08:30").build()),
+                                          g.wiz, "u/"));
+   }
+
+   @Test
+   void theViewAfterATimeRangeSaveIsTheTaskAsBalancedNotAsPrepared() throws Exception {
+      Fixture f = new Fixture();
+      ScheduleTask balanced = taskWith("t", TimeCondition.at(7, 15, 0));
+      balanced.setDescription("as stored after balancing");
+      when(f.manager.getScheduleTask(anyString())).thenReturn(null, balanced);
+
+      TaskView view = f.service.create(request("t", spec("daily").timeRange("Morning").build()),
+                                       f.wiz, "u/");
+
+      assertEquals("as stored after balancing", view.description());
+
+      // a task in no range is shown as prepared and not read back
+      Fixture g = new Fixture();
+      TaskView plain = g.service.create(request("t", spec("daily").time("08:30").build()), g.wiz,
+                                        "u/");
+      assertNull(plain.description());
+      verify(g.manager, times(1)).getScheduleTask(anyString());
+   }
+
+   @Test
    void aTaskWithoutATimeRangeIsNotBalanced() throws Exception {
       Fixture f = new Fixture();
 

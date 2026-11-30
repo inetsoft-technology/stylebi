@@ -364,7 +364,20 @@ public class WizScheduleService {
       Prepared prepared = prepareCreate(request, user, linkUri);
       scheduleManager.setScheduleTask(prepared.task().getTaskId(), prepared.task(), null, user);
       environment.balance(prepared.task(), prepared.ranges());
-      return views.view(prepared.task(), user, false);
+      return views.view(afterBalance(prepared), user, false);
+   }
+
+   /**
+    * The task as it is stored once its start times were spread over the time ranges, which moves
+    * the time of a task in a range; the task as prepared otherwise.
+    */
+   private ScheduleTask afterBalance(Prepared prepared) {
+      if(prepared.ranges().isEmpty()) {
+         return prepared.task();
+      }
+
+      ScheduleTask balanced = scheduleManager.getScheduleTask(prepared.task().getTaskId());
+      return balanced == null ? prepared.task() : balanced;
    }
 
    /**
@@ -451,7 +464,7 @@ public class WizScheduleService {
       scheduleManager.setScheduleTask(prepared.task().getTaskId(), prepared.task(),
                                       prepared.folder(), user);
       environment.balance(prepared.task(), prepared.ranges());
-      return views.view(prepared.task(), user, false);
+      return views.view(afterBalance(prepared), user, false);
    }
 
    /**

@@ -577,6 +577,11 @@ public class WizScheduleConditions {
       }
 
       ScheduleTaskMetaData meta = ScheduleManager.getTaskMetaData(taskId);
+
+      if(meta == null || meta.getTaskOwnerId() == null) {
+         return new ChainRef(taskId, null, true);
+      }
+
       IdentityID owner = IdentityID.getIdentityIDFromKey(meta.getTaskOwnerId());
       return new ChainRef(meta.getTaskName(),
                           owner == null ? meta.getTaskOwnerId() : owner.getName(), false);
@@ -600,10 +605,15 @@ public class WizScheduleConditions {
    private static String fingerprint(ScheduleCondition condition) {
       if(condition instanceof TimeCondition t) {
          TimeRange range = t.getTimeRange();
+         // the start time inside a time range is the balancer's to place after the save, so the
+         // portal accepts whatever the sanitizer leaves there
+         boolean ranged = range != null;
          return String.join("|", "T", String.valueOf(t.getType()),
                             String.valueOf(t.getDate() == null ? null : t.getDate().getTime()),
-                            String.valueOf(t.getHour()), String.valueOf(t.getMinute()),
-                            String.valueOf(t.getSecond()), String.valueOf(t.getHourEnd()),
+                            ranged ? "" : String.valueOf(t.getHour()),
+                            ranged ? "" : String.valueOf(t.getMinute()),
+                            ranged ? "" : String.valueOf(t.getSecond()),
+                            String.valueOf(t.getHourEnd()),
                             String.valueOf(t.getMinuteEnd()), String.valueOf(t.getSecondEnd()),
                             String.valueOf(t.getDayOfMonth()), String.valueOf(t.getDayOfWeek()),
                             String.valueOf(t.getWeekOfMonth()),
