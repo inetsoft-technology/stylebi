@@ -80,6 +80,7 @@ const VIEWER_CHILDREN = join(app, "vsobjects/objects/selection/vs-selection-cont
 
 const GATE = ":host-context(:root:where(:not(.custom-theme)))";
 const PREFIX = ":root:where(:not(.custom-theme))";
+const DESCENDANT_GATE = /^:root:where\(:not\(\.custom-theme\)\)\s+\[_nghost-c1\]/;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const STROKE_BAR = /2px solid var\(--inet-composer-overlay-stroke,\s*var\(--inet-drag-drop-highlight-color\)\)\s*!important/;
 
@@ -251,6 +252,9 @@ describe("composer drop feedback", () => {
          expect(dot).toMatch(/pointer-events:\s*none/);
          expect(dot, `${selector}: inside the scroller's clip (R4-1)`).toMatch(/left:\s*1px/);
          expect(dot, `${selector}: centred on the bar (R4-4)`).toMatch(new RegExp(`(^|[;\\s])${offset};`));
+         // a dot sets one side only: a top dot with a bottom offset (or the reverse) would stretch or move it
+         const other = offset.startsWith("top") ? "bottom" : "top";
+         expect(dot, `${selector}: no ${other} offset`).not.toMatch(new RegExp(`(^|[;\\s])${other}:`));
          expect(dot, `${selector}: z-index ${z}`).toMatch(new RegExp(`z-index:\\s*${z};`));
       }
    });
@@ -317,6 +321,19 @@ describe("composer drop feedback", () => {
          for(const s of rules(out).flatMap(r => r.selectors).filter(sel => sel.includes(PREFIX))) {
             expect(s.startsWith(PREFIX) && s.includes("[_nghost-c1]"), `${s}: a bare ancestor gate`).toBe(true);
          }
+
+         // the compound form (:root…[_nghost-c1] X) never matches on the page, since the host is never the
+         // root: every gated source selector must also yield the descendant form (:root… [_nghost-c1] X).
+         // Encapsulation maps rules one to one, so the rules line up by position.
+         const source = rules(compile(file));
+         const scoped = rules(out);
+         expect(scoped.length, "encapsulation keeps one rule per source rule").toBe(source.length);
+         source.forEach((r, i) => {
+            const gated = r.selectors.filter(sel => sel.startsWith(GATE)).length;
+            const descendant = scoped[i].selectors.filter(sel => DESCENDANT_GATE.test(sel)).length;
+            expect(descendant, `${r.selectors.join(", ")}: the descendant gate form per gated selector`)
+               .toBe(gated);
+         });
       }
 
       for(const [name, file, count] of sheets) {
