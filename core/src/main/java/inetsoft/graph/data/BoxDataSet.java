@@ -344,13 +344,16 @@ public class BoxDataSet extends AbstractDataSet {
    }
 
    /**
-    * Get the value at the index if it's an integer, or the average of the
-    * two adjacent values if not.
+    * Get the value at a (0-based, possibly fractional) position of the sorted values. A
+    * fractional position is linearly interpolated between the two adjacent values, weighted
+    * by the distance to each (R type 7, the same definition as Excel QUARTILE.INC).
     */
    private double getValue2(DoubleList values, double idx) {
-      return (idx == Math.ceil(idx))
-         ? values.getDouble((int) idx)
-         : (values.getDouble((int) Math.floor(idx)) + values.getDouble((int) Math.ceil(idx))) / 2;
+      int lo = (int) Math.floor(idx);
+      int hi = (int) Math.ceil(idx);
+      double lov = values.getDouble(lo);
+
+      return lo == hi ? lov : lov + (idx - lo) * (values.getDouble(hi) - lov);
    }
 
    /**

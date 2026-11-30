@@ -237,9 +237,9 @@ class BoxDataSetTest {
 
    // -----------------------------------------------------------------------
    // Even-count group — values 1,2,3,4
-   // n=3, medium = (values[1]+values[2])/2 = (2+3)/2 = 2.5
-   // q25 = values[0.75] = (1+2)/2 = 1.5
-   // q75 = values[2.25] = (3+4)/2 = 3.5
+   // n=3, medium = values[1.5] = 2.5
+   // q25 = values[0.75] = 1 + 0.75 * (2-1) = 1.75 (weighted, not the mean of 1 and 2)
+   // q75 = values[2.25] = 3 + 0.25 * (4-3) = 3.25
    // -----------------------------------------------------------------------
 
    @Test
@@ -253,9 +253,9 @@ class BoxDataSetTest {
       int medIdx = box.indexOfHeader(BoxDataSet.MEDIUM_PREFIX + "val");
       int q75Idx = box.indexOfHeader(BoxDataSet.Q75_PREFIX    + "val");
 
-      assertEquals(1.5f,  ((Number) box.getData(q25Idx, 0)).floatValue(), 0.01f);
+      assertEquals(1.75f, ((Number) box.getData(q25Idx, 0)).floatValue(), 0.001f);
       assertEquals(2.5f,  ((Number) box.getData(medIdx, 0)).floatValue(), 0.01f);
-      assertEquals(3.5f,  ((Number) box.getData(q75Idx, 0)).floatValue(), 0.01f);
+      assertEquals(3.25f, ((Number) box.getData(q75Idx, 0)).floatValue(), 0.001f);
    }
 
    // -----------------------------------------------------------------------
@@ -446,6 +446,67 @@ class BoxDataSetTest {
       assertEquals(2, box.getRowCount());
       assertNull(box.getData(box.indexOfHeader("m1"), 1));
       assertEquals(100.0, ((Number) box.getData(box.indexOfHeader("m2"), 1)).doubleValue(), 1e-6);
+   }
+
+   // -----------------------------------------------------------------------
+   // Bug #82058: quartiles use R type 7 (Excel QUARTILE.INC) interpolation
+   // -----------------------------------------------------------------------
+
+   @Test
+   @DisplayName("1..6 gives Q25=2.25 and Q75=4.75, the median stays 3.5")
+   void sixValues_quartilesAreWeightedInterpolation() {
+      BoxDataSet box = boxOf(buildSingleGroupDataset(1, 2, 3, 4, 5, 6));
+
+      assertEquals(1, box.getRowCount());
+      assertEquals(1.0, stat(box, BoxDataSet.MIN_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(2.25, stat(box, BoxDataSet.Q25_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(3.5, stat(box, BoxDataSet.MEDIUM_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(4.75, stat(box, BoxDataSet.Q75_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(6.0, stat(box, BoxDataSet.MAX_PREFIX, 0).doubleValue(), 1e-9);
+   }
+
+   @Test
+   @DisplayName("unsorted input and uneven gaps interpolate between the sorted neighbours")
+   void unevenValues_interpolateBetweenSortedNeighbours() {
+      // sorted 1, 2, 4, 10: q25 pos 0.75 -> 1+0.75*1=1.75, q75 pos 2.25 -> 4+0.25*6=5.5
+      BoxDataSet box = boxOf(buildSingleGroupDataset(10, 1, 4, 2));
+
+      assertEquals(1.75, stat(box, BoxDataSet.Q25_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(3.0, stat(box, BoxDataSet.MEDIUM_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(5.5, stat(box, BoxDataSet.Q75_PREFIX, 0).doubleValue(), 1e-9);
+   }
+
+   @Test
+   @DisplayName("three values: positions 0.5 and 1.5")
+   void threeValues_quartiles() {
+      BoxDataSet box = boxOf(buildSingleGroupDataset(1, 2, 3));
+
+      assertEquals(1.5, stat(box, BoxDataSet.Q25_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(2.5, stat(box, BoxDataSet.Q75_PREFIX, 0).doubleValue(), 1e-9);
+   }
+
+   @Test
+   @DisplayName("whiskers and outliers use 1.5 x IQR from the interpolated quartiles")
+   void whiskersUseInterpolatedQuartiles() {
+      // sorted 1..6, 100: q25 pos 1.5 -> 2.5, q75 pos 4.5 -> 5.5, iqr=3, upper fence 10
+      BoxDataSet box = boxOf(buildSingleGroupDataset(1, 2, 3, 4, 5, 6, 100));
+
+      assertEquals(2, box.getRowCount());
+      assertEquals(2.5, stat(box, BoxDataSet.Q25_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(5.5, stat(box, BoxDataSet.Q75_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(10.0, stat(box, BoxDataSet.MAX_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(1.0, stat(box, BoxDataSet.MIN_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(100.0, ((Number) box.getData(box.indexOfHeader("val"), 1)).doubleValue(), 1e-9);
+   }
+
+   @Test
+   @DisplayName("two values keep the existing special case")
+   void twoValues_edgesAreTheValues() {
+      BoxDataSet box = boxOf(buildSingleGroupDataset(2, 8));
+
+      assertEquals(2.0, stat(box, BoxDataSet.Q25_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(5.0, stat(box, BoxDataSet.MEDIUM_PREFIX, 0).doubleValue(), 1e-9);
+      assertEquals(8.0, stat(box, BoxDataSet.Q75_PREFIX, 0).doubleValue(), 1e-9);
    }
 
    @ParameterizedTest(name = "seed {0}")
