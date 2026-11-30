@@ -23,6 +23,9 @@ import inetsoft.mv.data.*;
 import inetsoft.mv.fs.BlockFile;
 import inetsoft.mv.fs.internal.CacheBlockFile;
 import inetsoft.report.*;
+import inetsoft.report.composition.execution.AssetTableLens;
+import inetsoft.report.composition.execution.PostProcessor;
+import inetsoft.report.filter.*;
 import inetsoft.report.internal.table.TableFormat;
 import inetsoft.report.lens.DefaultTableDataDescriptor;
 import inetsoft.report.lens.DefaultTableLens;
@@ -147,6 +150,37 @@ class MVAggregateDateFormatTest {
 
       assertEquals("#,##0", pattern(data.getDefaultFormat(last, 1)));
       assertEquals("#,##0", pattern(data.getDefaultFormat(last, 2)));
+   }
+
+   // the number range slider over a crosstab aggregate Sum(QP) whose binding table runs on
+   // the MV: the slider mirror adds alias columns Sum(QP)__MAX/__MIN of Sum(QP) and does
+   // MAX/MIN in memory (PostProcessor.formula + tableSummary + mapColumn, as AssetQuery
+   // does) over the MV result, which has no detail column QP
+   @Test
+   void sliderMaxMinOverMVSumKeepsNumberFormat() throws Exception {
+      AliasDataRef sumRef = new AliasDataRef("Sum(QP)", column("QP", "double"));
+      ColumnRef sumCol = new ColumnRef(sumRef);
+      sumCol.setDataType("double");
+      TableLens mvSum = exec(new GroupRef[] { new GroupRef(column("PAID", "string")) },
+         new AggregateRef(sumCol, AggregateFormula.SUM));
+      TableLens base = new SortFilter(new AssetTableLens(mvSum), new int[] { 0 }, true);
+
+      TableLens alias = PostProcessor.formula(base,
+         new String[] { "Sum(QP)__MAX", "Sum(QP)__MIN" },
+         new String[] { "field['Sum(QP)']", "field['Sum(QP)']" }, null, null, null, "M",
+         new ArrayList<>(), List.<Class<?>>of(Double.class, Double.class), new boolean[2]);
+      assertInstanceOf(ColumnMapFilter.class, alias);
+      int n = alias.getColCount();
+      TableLens slider = PostProcessor.mapColumn(
+         PostProcessor.tableSummary(alias, new int[] { n - 2, n - 1 },
+            new Formula[] { new MaxFormula(), new MinFormula() }), new int[] { n - 2, n - 1 });
+      slider.moreRows(XTable.EOT);
+      int last = slider.getRowCount() - 1;
+
+      assertEquals(3650.0, ((Number) slider.getObject(last, 0)).doubleValue());
+      assertEquals(3000.0, ((Number) slider.getObject(last, 1)).doubleValue());
+      assertEquals("#,##0", pattern(slider.getDefaultFormat(last, 0)));
+      assertEquals("#,##0", pattern(slider.getDefaultFormat(last, 1)));
    }
 
    private TableLens exec(GroupRef[] groups, AggregateRef... aggrs) throws Exception {
