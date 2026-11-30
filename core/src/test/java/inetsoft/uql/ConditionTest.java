@@ -500,6 +500,59 @@ class ConditionTest {
       assertFalse(p.matcher("axxb").find());
    }
 
+   // Bug #82572: wildcards must match line breaks like SQL LIKE, and the match is exact (a
+   // trailing line terminator is not ignored).
+   private static final String[] LINE_BREAKS = { "\n", "\r\n", "\r", "\u0085", " ", " " };
+
+   @Test
+   void getLikePattern_percentMatchesLineBreaks() {
+      for(String lb : LINE_BREAKS) {
+         String desc = "U+" + Integer.toHexString(lb.charAt(0));
+         String v = "a" + lb + "b\\c";
+         assertTrue(Condition.getLikePattern("%", true).matcher(v).find(), desc);
+         assertTrue(Condition.getLikePattern("%", false).matcher(v).find(), desc);
+         assertTrue(Condition.getLikePattern("%b%", true).matcher(v).find(), desc);
+         assertTrue(Condition.getLikePattern("%b%", false).matcher(v).find(), desc);
+         // '\' is a literal character, not an escape
+         assertTrue(Condition.getLikePattern("%\\%", true).matcher(v).find(), desc);
+         assertFalse(Condition.getLikePattern("%\\%", true).matcher("a" + lb + "b").find(), desc);
+      }
+   }
+
+   @Test
+   void getLikePattern_singleCharWildcardsMatchLineBreak() {
+      for(String lb : new String[] { "\n", "\r", "\u0085", " ", " " }) {
+         assertTrue(Condition.getLikePattern("a_b", true).matcher("a" + lb + "b").find());
+         assertTrue(Condition.getLikePattern("a?b", false).matcher("a" + lb + "b").find());
+      }
+   }
+
+   @Test
+   void getLikePattern_exactMatchIgnoresNoTrailingLineBreak() {
+      for(String lb : LINE_BREAKS) {
+         assertFalse(Condition.getLikePattern("a", true).matcher("a" + lb).find());
+         assertFalse(Condition.getLikePattern("%x", true).matcher("ax" + lb).find());
+         assertFalse(Condition.getLikePattern("%x", false).matcher("ax" + lb).find());
+         assertTrue(Condition.getLikePattern("%x%", true).matcher("ax" + lb).find());
+      }
+   }
+
+   @Test
+   void like_multiLineValue_matchesAndNegatedDoesNot() {
+      String v = "line1\\x\nline2";
+      Condition like = new Condition(XSchema.STRING);
+      like.setOperation(XCondition.LIKE);
+      like.addValue("%\\%");
+      assertTrue(like.evaluate(v));
+
+      Condition notLike = new Condition(XSchema.STRING);
+      notLike.setOperation(XCondition.LIKE);
+      notLike.setNegated(true);
+      notLike.addValue("%\\%");
+      assertFalse(notLike.evaluate(v));
+      assertTrue(notLike.evaluate("no backslash\nhere"));
+   }
+
    // ---- NULL: value nullity/emptiness, independent of any comparer -----------------------------
 
    @Test
