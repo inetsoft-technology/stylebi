@@ -34,6 +34,7 @@ import inetsoft.web.admin.schedule.ScheduleTaskActionServiceProxy;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
 import inetsoft.web.admin.schedule.ScheduleTaskService.ActionFeatures;
+import inetsoft.web.admin.schedule.ScheduleTaskService.ExecuteAsChoices;
 import inetsoft.web.admin.schedule.ScheduleTaskService.LocaleOption;
 import inetsoft.web.admin.schedule.model.ScheduleAlertModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskNamesModel;
@@ -62,6 +63,7 @@ import org.mockito.MockedStatic;
 import java.security.Principal;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -107,7 +109,6 @@ class WizScheduleOptionsServiceTest {
       when(tasks.getActionFeatures(any())).thenReturn(new ActionFeatures(true, true, true, true));
       when(tasks.isStartTimeEnabled(any())).thenReturn(true);
       when(tasks.isTimeRangeEnabled(any())).thenReturn(true);
-      when(tasks.isExecuteAsEnabled(any())).thenReturn(true);
    }
 
    @AfterEach
@@ -132,8 +133,7 @@ class WizScheduleOptionsServiceTest {
    void everySectionIsAnsweredOnTheRealUserAndNotOnTheWizPrincipal() throws Exception {
       when(scheduleService.getScheduleTaskNamesModel(any()))
          .thenReturn(ScheduleTaskNamesModel.builder().build());
-      when(tasks.getExecuteAsUsers(any(), any())).thenReturn(List.of());
-      when(tasks.getExecuteAsGroups(any(), any())).thenReturn(List.of());
+      when(tasks.getExecuteAsChoices(any())).thenReturn(Optional.empty());
       when(folders.getBrowserFolder(eq("/"), eq(false), any()))
          .thenReturn(TaskFolderBrowserModel.builder().build());
 
@@ -146,7 +146,7 @@ class WizScheduleOptionsServiceTest {
       verify(tasks, atLeastOnce()).isTimeRangeEnabled(timeRange.capture());
       assertFalse(SRPrincipal.isWizPrincipal(timeRange.getValue()));
       ArgumentCaptor<Principal> executeAs = ArgumentCaptor.forClass(Principal.class);
-      verify(tasks).getExecuteAsGroups(anyString(), executeAs.capture());
+      verify(tasks).getExecuteAsChoices(executeAs.capture());
       assertFalse(SRPrincipal.isWizPrincipal(executeAs.getValue()));
       ArgumentCaptor<Principal> chain = ArgumentCaptor.forClass(Principal.class);
       verify(scheduleService).getScheduleTaskNamesModel(chain.capture());
@@ -277,23 +277,24 @@ class WizScheduleOptionsServiceTest {
    }
 
    @Test
-   void theExecuteAsPickerIsAskedForTheCallerAsOwner() throws Exception {
-      when(tasks.getExecuteAsUsers(any(), any())).thenReturn(
-         List.of(new IdentityID("alice", ORG), BOB));
-      when(tasks.getExecuteAsGroups(any(), any())).thenReturn(
-         List.of(new IdentityID("sales", ORG)));
+   void theExecuteAsPickerListsWhatThePortalPickerListsAndNothingElse() throws Exception {
+      when(tasks.getExecuteAsChoices(any())).thenReturn(Optional.of(new ExecuteAsChoices(
+         List.of(new IdentityID("alice", ORG), new IdentityID("carol", ORG)),
+         List.of(new IdentityID("sales", ORG)))));
 
       Map<String, Object> options = service.getOptions(null, null, List.of("executeAs"), wiz);
 
-      assertEquals(new ExecuteAsView(List.of("alice", "bob"), List.of("sales")),
+      assertEquals(new ExecuteAsView(List.of("alice", "carol"), List.of("sales")),
                    section(options, "executeAs"));
-      verify(tasks).getExecuteAsUsers(eq(BOB), any());
-      verify(tasks).getExecuteAsGroups(eq(BOB.convertToKey()), any());
+      verify(tasks, never()).getExecuteAsUsers(any(), any());
+      verify(tasks, never()).getExecuteAsGroups(any(), any());
    }
 
    @Test
-   void theExecuteAsPickerIsTheOptionsTabsRuleAndNeverNamesTheCallerWhenItIsOff() throws Exception {
-      when(tasks.isExecuteAsEnabled(any())).thenReturn(false);
+   void theExecuteAsPickerIsUnavailableWhereThePortalDisablesItAndIsAskedOnTheRealUser()
+      throws Exception
+   {
+      when(tasks.getExecuteAsChoices(any())).thenReturn(Optional.empty());
 
       Map<String, Object> options = service.getOptions(null, null, List.of("executeAs"), wiz);
 
@@ -301,10 +302,9 @@ class WizScheduleOptionsServiceTest {
       assertFalse(unavailable.available());
       assertTrue(unavailable.reason().contains("Execute As"));
       assertTrue(unavailable.reason().contains("security"));
-      verify(tasks, never()).getExecuteAsUsers(any(), any());
-      verify(tasks, never()).getExecuteAsGroups(any(), any());
+      assertTrue(unavailable.reason().contains("administer"));
       ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
-      verify(tasks).isExecuteAsEnabled(asked.capture());
+      verify(tasks).getExecuteAsChoices(asked.capture());
       assertFalse(SRPrincipal.isWizPrincipal(asked.getValue()));
    }
 

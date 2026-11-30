@@ -367,11 +367,30 @@ public class ScheduleTaskService {
    }
 
    /**
-    * Whether the Options tab lets the user pick the identity a task runs as (Execute As): only
-    * when security is enabled and the user is not in the self organization.
+    * What the portal's Execute As picker offers the user, or empty when the Options tab disables
+    * the picker: security is off, the user is in the self organization, or the user can administer
+    * no user at all (the users model then has no admin name). When enabled, the picker lists the
+    * users and groups of the same users model the portal loads for it, nothing else (not the
+    * owner that {@link #getExecuteAsUsers} appends, which only guards a save).
     */
-   public boolean isExecuteAsEnabled(Principal principal) {
-      return isSecurityEnabled() && !isSelfOrganization(principal);
+   public Optional<ExecuteAsChoices> getExecuteAsChoices(Principal principal) {
+      if(!isSecurityEnabled() || isSelfOrganization(principal)) {
+         return Optional.empty();
+      }
+
+      UsersModel model = scheduleService.getUsersModel(principal);
+
+      if(Tool.isEmptyString(model.adminName())) {
+         return Optional.empty();
+      }
+
+      return Optional.of(new ExecuteAsChoices(
+         Arrays.stream(model.owners()).map(IdentityIDWithLabel::getIdentityID).toList(),
+         Arrays.asList(model.groups())));
+   }
+
+   /** The users and groups the portal's Execute As picker lists. */
+   public record ExecuteAsChoices(List<IdentityID> users, List<IdentityID> groups) {
    }
 
    /**

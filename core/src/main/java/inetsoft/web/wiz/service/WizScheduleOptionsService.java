@@ -258,23 +258,18 @@ public class WizScheduleOptionsService {
    }
 
    /**
-    * The users and groups the Execute As picker offers when the caller is the task's owner. The
-    * Options tab enables the picker only when security is enabled and the caller is not in the
-    * self organization; otherwise the section says so (the server's own list would still name the
-    * caller).
+    * What the portal's Execute As picker lists, from the same users model, and only where the
+    * Options tab enables the picker: security is on, the caller is not in the self organization
+    * and can administer at least one user. Otherwise the section says so.
     */
    private Object executeAs(Principal real) {
-      if(!scheduleTaskService.isExecuteAsEnabled(real)) {
-         return unavailable("Execute As is available only when security is enabled and you are " +
-                            "not in the self organization.");
-      }
-
-      IdentityID caller = WizDashboardAccess.caller(real);
-      List<String> users = scheduleTaskService.getExecuteAsUsers(caller, real).stream()
-         .map(IdentityID::getName).toList();
-      List<String> groups = scheduleTaskService.getExecuteAsGroups(real.getName(), real).stream()
-         .map(IdentityID::getName).toList();
-      return new ExecuteAsView(users, groups);
+      return scheduleTaskService.getExecuteAsChoices(real)
+         .<Object>map(choices -> new ExecuteAsView(
+            choices.users().stream().map(IdentityID::getName).toList(),
+            choices.groups().stream().map(IdentityID::getName).toList()))
+         .orElseGet(() -> unavailable(
+            "Execute As is available only when security is enabled, you are not in the self " +
+            "organization and you can administer at least one user."));
    }
 
    /** The task folders the caller can read, with whether each can also be written. */

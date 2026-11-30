@@ -20,6 +20,7 @@ package inetsoft.web.admin.schedule;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.schedule.TimeRange;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.IdentityIDWithLabel;
 import inetsoft.sree.security.Organization;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.SRPrincipal;
@@ -32,7 +33,9 @@ import inetsoft.test.IntegrationTestConfiguration;
 import inetsoft.test.SreeHome;
 import inetsoft.web.admin.deploy.DeployService;
 import inetsoft.web.admin.schedule.ScheduleTaskService.ActionFeatures;
+import inetsoft.web.admin.schedule.ScheduleTaskService.ExecuteAsChoices;
 import inetsoft.web.admin.schedule.model.ServerLocation;
+import inetsoft.web.admin.schedule.model.UsersModel;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -190,23 +193,89 @@ class ScheduleTaskServiceLookupsTest {
       assertEquals(List.of("Reports share"), service.getServerLocationLabels(principal));
    }
 
+   private SRPrincipal member() {
+      return new SRPrincipal(new IdentityID("bob", "org1"), new IdentityID[0], new String[0],
+                             "org1", 42L);
+   }
+
+   private static UsersModel users(String adminName, IdentityIDWithLabel[] owners,
+                                   IdentityID[] groups)
+   {
+      return UsersModel.builder().adminName(adminName).owners(owners).groups(groups)
+         .ssoEnable(false).build();
+   }
+
    @Test
-   void executeAsNeedsSecurityAndAUserOutsideTheSelfOrganization() {
-      SRPrincipal member = new SRPrincipal(new IdentityID("bob", "org1"), new IdentityID[0],
-                                           new String[0], "org1", 42L);
+   void theExecuteAsPickerIsOffWhenSecurityIsOff() {
+      when(securityProvider.isVirtual()).thenReturn(true);
+
+      assertTrue(service.getExecuteAsChoices(member()).isEmpty());
+      verify(scheduleService, never()).getUsersModel(any());
+   }
+
+   @Test
+   void theExecuteAsPickerIsOffInTheSelfOrganization() {
       SRPrincipal selfUser = new SRPrincipal(new IdentityID("sue", Organization.getSelfOrganizationID()),
                                              new IdentityID[0], new String[0],
                                              Organization.getSelfOrganizationID(), 43L);
-
-      when(securityProvider.isVirtual()).thenReturn(true);
-      assertFalse(service.isExecuteAsEnabled(member), "security is off");
-
       when(securityProvider.isVirtual()).thenReturn(false);
-      assertTrue(service.isExecuteAsEnabled(member));
-      assertFalse(service.isExecuteAsEnabled(selfUser), "the self organization");
+
+      assertTrue(service.getExecuteAsChoices(selfUser).isEmpty());
       assertTrue(service.isSelfOrganization(selfUser));
-      assertFalse(service.isSelfOrganization(member));
+      assertFalse(service.isSelfOrganization(member()));
       assertFalse(service.isSelfOrganization(principal), "not a StyleBI principal");
+      verify(scheduleService, never()).getUsersModel(any());
+   }
+
+   @Test
+   void theExecuteAsPickerIsOffForAUserWhoCanAdministerNoIdentity() {
+      when(securityProvider.isVirtual()).thenReturn(false);
+      SRPrincipal bob = member();
+      doReturn(users(null, new IdentityIDWithLabel[0], new IdentityID[0]))
+         .when(scheduleService).getUsersModel(same(bob));
+
+      assertTrue(service.getExecuteAsChoices(bob).isEmpty(),
+                 "the portal disables the picker without an admin name");
+   }
+
+   @Test
+   void theExecuteAsPickerListsTheUsersAndGroupsOfThePortalsUsersModelOnly() {
+      when(securityProvider.isVirtual()).thenReturn(false);
+      SRPrincipal bob = member();
+      IdentityID alice = new IdentityID("alice", "org1");
+      IdentityID carol = new IdentityID("carol", "org1");
+      IdentityID sales = new IdentityID("sales", "org1");
+      doReturn(users("bob~;~org1",
+                     new IdentityIDWithLabel[] { new IdentityIDWithLabel(alice, "Alice A"),
+                                                 new IdentityIDWithLabel(carol, null) },
+                     new IdentityID[] { sales }))
+         .when(scheduleService).getUsersModel(same(bob));
+
+      ExecuteAsChoices choices = service.getExecuteAsChoices(bob).orElseThrow();
+
+      // bob, the caller, is not added: the portal picker lists only what the model holds
+      assertEquals(List.of(alice, carol), choices.users());
+      assertEquals(List.of(sales), choices.groups());
+   }
+
+   @Test
+   void anAdministratorGetsEveryUserAndGroupTheModelHolds() {
+      when(securityProvider.isVirtual()).thenReturn(false);
+      SRPrincipal admin = member();
+      IdentityID bob = new IdentityID("bob", "org1");
+      IdentityID alice = new IdentityID("alice", "org1");
+      IdentityID sales = new IdentityID("sales", "org1");
+      IdentityID ops = new IdentityID("ops", "org1");
+      doReturn(users("bob~;~org1",
+                     new IdentityIDWithLabel[] { new IdentityIDWithLabel(alice, null),
+                                                 new IdentityIDWithLabel(bob, null) },
+                     new IdentityID[] { ops, sales }))
+         .when(scheduleService).getUsersModel(same(admin));
+
+      ExecuteAsChoices choices = service.getExecuteAsChoices(admin).orElseThrow();
+
+      assertEquals(List.of(alice, bob), choices.users());
+      assertEquals(List.of(ops, sales), choices.groups());
    }
 
    private ScheduleTaskService service;
