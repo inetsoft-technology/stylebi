@@ -79,6 +79,13 @@ public class ExpandedJsonTable extends BaseJsonTable {
 
       Object jsonObject = prepareData(json);
 
+      // An empty page (e.g. the empty page a Relay cursor API returns after its last data
+      // page) carries no records and must not become a row; processJson would otherwise
+      // add one empty row before it looks at the list.
+      if(jsonObject instanceof List && ((List<?>) jsonObject).isEmpty()) {
+         return;
+      }
+
       // A bare JSON array at the document root is a paginated envelope that
       // spends the query's one expansion level entering it, so a record's own
       // array fields are examined one level in. A single JSON object at the
