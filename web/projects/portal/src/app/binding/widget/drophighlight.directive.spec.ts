@@ -91,13 +91,23 @@ describe("DropHighlightDirective", () => {
    it("noDetectChangesStormOnRepeatedDragover", () => {
       create();
 
-      for(let i = 0; i < 5; i++) {
+      dragOver();
+      expect(elem.style.border).toBe(ACTIVE_BORDER);
+
+      // model a browser: it reads a var() shorthand back in a normalised form
+      Object.defineProperty(elem.style, "border", {
+         configurable: true,
+         get: () => "2px solid var(--inet-composer-overlay-stroke,#66DD66)",
+         set: () => {}
+      });
+
+      for(let i = 0; i < 4; i++) {
          dragOver();
       }
 
-      expect(elem.style.border).toBe(ACTIVE_BORDER);
       expect(detectChanges).toHaveBeenCalledTimes(1);
 
+      delete (elem.style as any).border;
       directive.dragLeave(null);
       dragOver();
       expect(detectChanges).toHaveBeenCalledTimes(2);
