@@ -18,11 +18,15 @@
 package inetsoft.report.composition.graph;
 
 import inetsoft.graph.EGraph;
+import inetsoft.graph.Plotter;
+import inetsoft.graph.VGraph;
 import inetsoft.graph.aesthetic.ColorFrame;
 import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.*;
+import inetsoft.graph.guide.legend.LegendGroup;
+import inetsoft.graph.guide.legend.LegendItem;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.BaseTestConfiguration;
@@ -42,7 +46,9 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Color;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -61,6 +67,7 @@ class ModernMarkBrightnessTest {
    private static final Color MODERN_2 = new Color(0xFF5A35);
    private static final Color DARK_1 = new Color(0x4FA5FF);
    private static final Color DARK_2 = new Color(0xFF8367);
+   private static final String MILESTONE = "Max(Due)";
 
    @AfterEach
    void reset() {
@@ -82,6 +89,19 @@ class ModernMarkBrightnessTest {
       Drawn gantt = gantt(VizMark.MODERN_LIGHT, MODERN_1, MODERN_2);
 
       assertEquals(MODERN_2, gantt.legendMilestone());
+   }
+
+   // the milestone keeps its own frame, so the legend still takes the bars' opacity
+   @Test
+   void aModernGanttsLegendSwatchesStayOpaque() {
+      for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK, null }) {
+         Color start = mark == null ? LEGACY_1 : mark == VizMark.MODERN_DARK ? DARK_1 : MODERN_1;
+         Color milestone = mark == null ? LEGACY_1 : mark == VizMark.MODERN_DARK ? DARK_2 : MODERN_2;
+
+         for(Color swatch : ganttLegendSwatches(mark, start, milestone)) {
+            assertEquals(255, swatch.getAlpha(), mark + " swatch " + swatch);
+         }
+      }
    }
 
    @Test
@@ -140,31 +160,32 @@ class ModernMarkBrightnessTest {
    private record Drawn(Color bar, Color milestone, Color legendMilestone) {
    }
 
+   // the plotted colour legend's swatch colours, alpha included
+   private static List<Color> ganttLegendSwatches(VizMark mark, Color start, Color milestone) {
+      GraphGenerator gen = ganttGenerator(mark, start, milestone);
+      VGraph vgraph = Plotter.getPlotter(gen.createEGraph())
+         .plotAndLayout(gen.getData(), 0, 0, 400, 300);
+      LegendGroup legends = vgraph.getLegendGroup();
+      List<Color> swatches = new ArrayList<>();
+
+      assertNotNull(legends, "premise: a legend");
+
+      for(int i = 0; i < legends.getLegendCount(); i++) {
+         for(LegendItem[] row : legends.getLegend(i).getItems()) {
+            for(LegendItem item : row) {
+               if(item != null) {
+                  swatches.add(item.getSymbolColor());
+               }
+            }
+         }
+      }
+
+      assertEquals(2, swatches.size(), "premise: the bars' and the milestone's entries");
+      return swatches;
+   }
+
    private static Drawn gantt(VizMark mark, Color start, Color milestone) {
-      VSChartDimensionRef task = dim("Task");
-      VSChartAggregateRef startRef = agg("Start", "Min", start);
-      VSChartAggregateRef endRef = agg("End", "Max", start);
-      VSChartAggregateRef milestoneRef = agg("Due", "Max", milestone);
-      GanttVSChartInfo info = new GanttVSChartInfo();
-      info.setChartType(GraphTypes.CHART_GANTT);
-      info.setRTChartType(GraphTypes.CHART_GANTT);
-      info.addYField(task);
-      info.setStartField(startRef);
-      info.setEndField(endRef);
-      info.setMilestoneField(milestoneRef);
-      info.setRTYFields(new ChartRef[] { task });
-      info.setRTStartField(startRef);
-      info.setRTEndField(endRef);
-      info.setRTMilestoneField(milestoneRef);
-      String milestoneName = GraphUtil.getName(milestoneRef);
-      Object[][] rows = {
-         { "Task", GraphUtil.getName(startRef), GraphUtil.getName(endRef), milestoneName },
-         { "Plan", new Date(1_700_000_000_000L), new Date(1_700_600_000_000L),
-           new Date(1_700_300_000_000L) },
-         { "Build", new Date(1_700_600_000_000L), new Date(1_701_800_000_000L),
-           new Date(1_701_000_000_000L) },
-      };
-      GraphGenerator gen = generator(info, rows, mark);
+      GraphGenerator gen = ganttGenerator(mark, start, milestone);
       EGraph graph = gen.createEGraph();
       DataSet data = gen.getData();
       Color bar = null;
@@ -182,7 +203,34 @@ class ModernMarkBrightnessTest {
       }
 
       assertNotNull(point, "premise: a milestone point element");
-      return new Drawn(bar, point, legendColor(graph, milestoneName));
+      return new Drawn(bar, point, legendColor(graph, MILESTONE));
+   }
+
+   private static GraphGenerator ganttGenerator(VizMark mark, Color start, Color milestone) {
+      VSChartDimensionRef task = dim("Task");
+      VSChartAggregateRef startRef = agg("Start", "Min", start);
+      VSChartAggregateRef endRef = agg("End", "Max", start);
+      VSChartAggregateRef milestoneRef = agg("Due", "Max", milestone);
+      GanttVSChartInfo info = new GanttVSChartInfo();
+      info.setChartType(GraphTypes.CHART_GANTT);
+      info.setRTChartType(GraphTypes.CHART_GANTT);
+      info.addYField(task);
+      info.setStartField(startRef);
+      info.setEndField(endRef);
+      info.setMilestoneField(milestoneRef);
+      info.setRTYFields(new ChartRef[] { task });
+      info.setRTStartField(startRef);
+      info.setRTEndField(endRef);
+      info.setRTMilestoneField(milestoneRef);
+      assertEquals(MILESTONE, GraphUtil.getName(milestoneRef), "premise: the milestone column");
+      Object[][] rows = {
+         { "Task", GraphUtil.getName(startRef), GraphUtil.getName(endRef), MILESTONE },
+         { "Plan", new Date(1_700_000_000_000L), new Date(1_700_600_000_000L),
+           new Date(1_700_300_000_000L) },
+         { "Build", new Date(1_700_600_000_000L), new Date(1_701_800_000_000L),
+           new Date(1_701_000_000_000L) },
+      };
+      return generator(info, rows, mark);
    }
 
    // the colour of the measure's entry in the chart's colour legend

@@ -5007,11 +5007,16 @@ public abstract class GraphGenerator {
 
             // darken color for line and points so they stand out more; direction colours draw as is
             if(!info.isColorChanged(elem.getVars()) && !GraphTypeUtil.isHeatMap(info) &&
-               dateComparison == null && !directionColors && !keepsPaletteBrightness(elem))
+               dateComparison == null && !directionColors)
             {
                // multi element should not share a darken color frame
                ColorFrame color0 = (ColorFrame) (all ? acolor : frame).clone();
-               setColorFrameBrightness(elem, frame, color0);
+
+               // kept as its own frame even undarkened, so the legend keeps its element
+               if(!keepsPaletteBrightness(elem)) {
+                  setColorFrameBrightness(elem, frame, color0);
+               }
+
                elem.setColorFrame(color0);
             }
          }
