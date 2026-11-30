@@ -54,6 +54,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import inetsoft.uql.XConstants;
+import inetsoft.report.CellBinding;
+import org.junit.jupiter.api.Disabled;
 import java.security.Principal;
 import java.util.HashSet;
 import java.util.Set;
@@ -303,8 +306,8 @@ class ComposerVSTableConvertTest {
    void sortByValueTogetherWithTopNByAnotherAggregateKeepsTheOrderAndTheGroups() throws Exception {
       VSAggregateRef sum = aggregate("wind", "Sum", null, "0");
       VSAggregateRef avg = aggregate("wind", "Average", null, "0");
-      int asc = inetsoft.uql.XConstants.SORT_VALUE_ASC;
-      int desc = inetsoft.uql.XConstants.SORT_VALUE_DESC;
+      int asc = XConstants.SORT_VALUE_ASC;
+      int desc = XConstants.SORT_VALUE_DESC;
       int[][] orders = { { asc, asc }, { asc, desc }, { desc, desc } };
       String[] sortBys = { "Average(wind)", "Sum(wind)" };
 
@@ -383,6 +386,254 @@ class ComposerVSTableConvertTest {
       assertConvertKeepsTheData("type by Min(wind) with ties",
          new DataRef[] { ranked("type", 2, "Min(wind)", true, 0, null) },
          new DataRef[0], true, sum, min);
+   }
+
+   // ---- the layout of the converted table. The data checks above compare the cells; a formula or a
+   // group condition that is written wrong can give the same cells on this data and other cells on
+   // other data. Every cell of the converted layout is written out and compared: its kind, the
+   // value, its name, the group it summarizes (rowGroup, colGroup), the expansion, the formula and
+   // the Top N and the order of a group. A cell without a binding is left out.
+
+   /** The layout of the freehand table, one line per cell: "[row,col] kind value" and the settings. */
+   private static String describeLayout(Viewsheet vs) {
+      CalcTableVSAssembly calc = (CalcTableVSAssembly) vs.getAssembly(CROSSTAB);
+      TableLayout layout = calc.getTableLayout();
+      StringBuilder sb = new StringBuilder();
+
+      for(int r = 0; r < layout.getRowCount(); r++) {
+         for(int c = 0; c < layout.getColCount(); c++) {
+            CellBinding b = layout.getCellBinding(r, c);
+
+            if(b == null) {
+               continue;
+            }
+
+            StringBuilder line = new StringBuilder("[" + r + "," + c + "] ");
+
+            if(b.getType() == CellBinding.BIND_TEXT) {
+               line.append("text ").append(b.getValue());
+            }
+            else if(b.getBType() == TableCellBinding.GROUP) {
+               line.append("group ").append(b.getValue());
+            }
+            else if(b.getBType() == TableCellBinding.SUMMARY) {
+               line.append("summary ").append(b.getValue());
+            }
+            else {
+               line.append("type=").append(b.getType()).append(" btype=").append(b.getBType())
+                  .append(" ").append(b.getValue());
+            }
+
+            if(b instanceof TableCellBinding) {
+               TableCellBinding tb = (TableCellBinding) b;
+
+               if(tb.getCellName() != null) {
+                  line.append(" name=").append(tb.getCellName());
+               }
+
+               if(!TableCellBinding.DEFAULT_GROUP.equals(tb.getRowGroup())) {
+                  line.append(" rowGroup=").append(tb.getRowGroup());
+               }
+
+               if(!TableCellBinding.DEFAULT_GROUP.equals(tb.getColGroup())) {
+                  line.append(" colGroup=").append(tb.getColGroup());
+               }
+
+               if(tb.getExpansion() == TableCellBinding.EXPAND_V) {
+                  line.append(" expand=V");
+               }
+               else if(tb.getExpansion() == TableCellBinding.EXPAND_H) {
+                  line.append(" expand=H");
+               }
+
+               if(tb.getFormula() != null) {
+                  line.append(" formula=").append(tb.getFormula());
+               }
+
+               if(tb.getTopN(false) != null && tb.getTopN(false).getTopN() > 0) {
+                  line.append(" topN=").append(tb.getTopN(false).getTopN())
+                     .append(tb.getTopN(false).isOthers() ? "+Others" : "")
+                     .append("/col=").append(tb.getTopN(false).getTopNSummaryCol());
+               }
+
+               if(tb.getOrderInfo(false) != null &&
+                  tb.getOrderInfo(false).getOrder() != XConstants.SORT_ASC && b.getBType() ==
+                  TableCellBinding.GROUP)
+               {
+                  line.append(" order=").append(tb.getOrderInfo(false).getOrder());
+               }
+            }
+
+            sb.append(line.toString().replaceAll("\\s+$", "")).append('\n');
+         }
+      }
+
+      return sb.toString();
+   }
+
+   /** Builds the crosstab, converts it, and returns the layout of the freehand table. */
+   private String convertedLayout(DataRef[] rows, DataRef[] cols, boolean totals,
+                                  VSAggregateRef... aggregates)
+      throws Exception
+   {
+      Viewsheet vs = box().getViewsheet();
+
+      if(vs.getAssembly(CROSSTAB) != null) {
+         vs.removeAssembly(CROSSTAB);
+      }
+
+      SourceInfo source =
+         (SourceInfo) ((TableVSAssembly) vs.getAssembly(TABLE)).getSourceInfo().clone();
+      CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, CROSSTAB);
+      crosstab.setSourceInfo(source);
+      VSCrosstabInfo cinfo = crosstab.getVSCrosstabInfo();
+      cinfo.setDesignRowHeaders(rows);
+      cinfo.setDesignColHeaders(cols);
+      cinfo.setDesignAggregates(aggregates);
+      cinfo.setRowTotalVisibleValue(Boolean.toString(totals));
+      cinfo.setColTotalVisibleValue(Boolean.toString(totals));
+      vs.addAssembly(crosstab);
+      convert(CROSSTAB);
+      assertInstanceOf(CalcTableVSAssembly.class, vs.getAssembly(CROSSTAB));
+      return describeLayout(vs);
+   }
+
+   private static String layout(String... lines) {
+      return String.join("\n", lines) + "\n";
+   }
+
+   @Test
+   void layoutOfOneRowDimensionAndOneAggregate() throws Exception {
+      assertEquals(layout(
+         "[0,0] text type",
+         "[0,1] text Sum(wind)",
+         "[1,0] group type name=type expand=V",
+         "[1,1] summary Sum(wind) rowGroup=type formula=Sum"),
+         convertedLayout(dimensions(new String[] { "type" }), new DataRef[0], false,
+                         aggregate("wind", "Sum", null, "0")));
+   }
+
+   @Test
+   void layoutOfTwoNestedRowDimensionsTheInnerOneSummarizesIntoTheOuterOne() throws Exception {
+      assertEquals(layout(
+         "[0,0] text year",
+         "[0,1] text type",
+         "[0,2] text Count(wind)",
+         "[1,0] group year name=year expand=V",
+         "[1,1] group type name=type rowGroup=year expand=V",
+         "[1,2] summary Count(wind) rowGroup=type formula=Count"),
+         convertedLayout(dimensions(new String[] { "year", "type" }), new DataRef[0], false,
+                         aggregate("wind", "Count", null, "0")));
+   }
+
+   @Test
+   void layoutOfARowAndAColumnDimensionWithTotals() throws Exception {
+      assertEquals(layout(
+         "[0,0] text year",
+         "[0,1] group type name=type expand=H",
+         "[0,2] text Grand Total",
+         "[1,0] group year name=year expand=V",
+         "[1,1] summary Sum(wind) rowGroup=year colGroup=type formula=Sum",
+         "[1,2] summary Sum(wind) rowGroup=year formula=Sum",
+         "[2,0] text Grand Total",
+         "[2,1] summary Sum(wind) colGroup=type formula=Sum",
+         "[2,2] summary Sum(wind) formula=Sum"),
+         convertedLayout(dimensions(new String[] { "year" }), dimensions(new String[] { "type" }),
+                         true, aggregate("wind", "Sum", null, "0")));
+   }
+
+   @Test
+   void layoutOfATopNOnTheOuterRowDimension() throws Exception {
+      assertEquals(layout(
+         "[0,0] text year",
+         "[0,1] text name",
+         "[0,2] text Sum(wind)",
+         "[1,0] group year name=year expand=V topN=2/col=0",
+         "[1,1] group name name=name rowGroup=year expand=V",
+         "[1,2] summary Sum(wind) rowGroup=name formula=Sum"),
+         convertedLayout(new DataRef[] { ranked("year", 2, "Sum(wind)", false, 0, null),
+                                         dimensions(new String[] { "name" })[0] },
+                         new DataRef[0], false, aggregate("wind", "Sum", null, "0")));
+   }
+
+   @Test
+   void layoutOfATopNWithOthersOnTheInnerRowDimensionWithTotals() throws Exception {
+      assertEquals(layout(
+         "[0,0] text year",
+         "[0,1] text name",
+         "[0,2] text Sum(wind)",
+         "[0,3] text Grand Total",
+         "[1,0] group year name=year expand=V",
+         "[1,1] group name name=name rowGroup=year expand=V topN=2+Others/col=0",
+         "[1,2] summary Sum(wind) rowGroup=name formula=Sum",
+         "[1,3] summary Sum(wind) rowGroup=name formula=Sum",
+         "[2,0] text Grand Total",
+         "[2,2] summary Sum(wind) formula=Sum",
+         "[2,3] summary Sum(wind) formula=Sum"),
+         convertedLayout(new DataRef[] { dimensions(new String[] { "year" })[0],
+                                         ranked("name", 2, "Sum(wind)", true, 0, null) },
+                         new DataRef[0], true, aggregate("wind", "Sum", null, "0")));
+   }
+
+   @Test
+   void layoutOfTwoAggregatesTheSecondOneAPercentOfTheGrandTotal() throws Exception {
+      assertEquals(layout(
+         "[0,0] text year",
+         "[0,1] text",
+         "[0,2] text Sum(wind)/Average(wind)",
+         "[1,0] group year name=year expand=V",
+         "[1,1] text Sum(wind)",
+         "[1,2] summary Sum(wind) rowGroup=year formula=Sum",
+         "[2,1] text Average(wind)",
+         "[2,2] summary Average(wind) rowGroup=year formula=Average<32>"),
+         convertedLayout(dimensions(new String[] { "year" }), new DataRef[0], false,
+                         aggregate("wind", "Sum", null, "0"),
+                         aggregate("wind", "Average", null, "2")));
+   }
+
+   @Test
+   void layoutOfATopNWithOthersSortedByValueDescending() throws Exception {
+      assertEquals(layout(
+         "[0,0] text year",
+         "[0,1] text Sum(wind)",
+         "[1,0] group year name=year expand=V topN=2+Others/col=0 order=18",
+         "[1,1] summary Sum(wind) rowGroup=year formula=Sum"),
+         convertedLayout(new DataRef[] { ranked("year", 2, "Sum(wind)", true,
+                                                XConstants.SORT_VALUE_DESC, "Sum(wind)") },
+                         new DataRef[0], false, aggregate("wind", "Sum", null, "0")));
+   }
+
+   /** The ranking aggregate is the second one: the Top N points at the summary column 1. */
+   @Test
+   void layoutOfATopNRankedByTheSecondAggregate() throws Exception {
+      assertEquals(layout(
+         "[0,0] text year",
+         "[0,1] text name",
+         "[0,2] text",
+         "[0,3] text Sum(wind)/Average(wind)",
+         "[1,0] group year name=year expand=V topN=2/col=1",
+         "[1,1] group name name=name rowGroup=year expand=V",
+         "[1,2] text Sum(wind)",
+         "[1,3] summary Sum(wind) rowGroup=name formula=Sum",
+         "[2,2] text Average(wind)",
+         "[2,3] summary Average(wind) rowGroup=name formula=Average"),
+         convertedLayout(new DataRef[] { ranked("year", 2, "Average(wind)", false, 0, null),
+                                         dimensions(new String[] { "name" })[0] },
+                         new DataRef[0], false, aggregate("wind", "Sum", null, "0"),
+                         aggregate("wind", "Average", null, "0")));
+   }
+
+   /**
+    * Bug #82584: groups on a numeric column with values above 2147483647 are merged. The column
+    * datetime of the Hurricane sample has values like 1.9860605E11, so the Crosstab shows 30, 30,
+    * 30, 30, 35 ... and the converted table 45 in every row.
+    */
+   @Disabled("Bug #82584: groups on a numeric column with values above 2147483647 are merged")
+   @Test
+   void crosstabGroupedByALargeNumericColumnKeepsItsDataWhenConverted() throws Exception {
+      assertConvertKeepsTheData("rows datetime (Double, 1.98e11)",
+                                dimensions(new String[] { "datetime" }), new DataRef[0], false,
+                                aggregate("wind", "Sum", null, "0"));
    }
 
    private void assertConvertKeepsTheData(String config, DataRef[] rows, DataRef[] cols,

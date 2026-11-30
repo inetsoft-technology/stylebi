@@ -32,6 +32,8 @@ import inetsoft.uql.util.QueryManager;
 import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.CalcTableVSAssemblyInfo;
+import inetsoft.util.Tool;
+import inetsoft.util.XMLSerializable;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -42,14 +44,26 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.w3c.dom.Element;
 
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
 import java.sql.Date;
+import java.sql.Time;
 import java.sql.Timestamp;
+import java.text.SimpleDateFormat;
+import java.time.*;
+import java.time.temporal.ChronoUnit;
+import java.time.zone.ZoneOffsetTransition;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -81,15 +95,18 @@ class CalcTableVSAQueryPathAgreementTest {
    static class TestConfig {
       @Bean
       public MVManager mvManager() {
-         return mock(MVManager.class);
+         return mock(MVManager.class, withSettings().stubOnly());
       }
 
       @Bean
       @SuppressWarnings("unchecked")
       public AssetDataCache assetDataCache() {
-         ObjectProvider<DistributedTableCacheStore> provider = mock(ObjectProvider.class);
-         when(provider.getObject()).thenReturn(mock(DistributedTableCacheStore.class));
-         return new AssetDataCache(mock(DataSourceRegistry.class), provider);
+         ObjectProvider<DistributedTableCacheStore> provider =
+            mock(ObjectProvider.class, withSettings().stubOnly());
+         when(provider.getObject()).thenReturn(
+            mock(DistributedTableCacheStore.class, withSettings().stubOnly()));
+         return new AssetDataCache(mock(DataSourceRegistry.class, withSettings().stubOnly()),
+                                  provider);
       }
    }
 
@@ -163,6 +180,140 @@ class CalcTableVSAQueryPathAgreementTest {
       script.stream().skip(1).forEach(r -> sums.put(r.get(0), r.get(1)));
       assertEquals(1.0, ((Number) sums.get(null)).doubleValue(), "null group, script path");
       assertEquals(2.0, ((Number) sums.get("")).doubleValue(), "empty group, script path");
+   }
+
+   // ---- saved and opened again. A freehand table is stored as XML; a binding attribute that is
+   // not written or not read back (a Top N, a sort by value, a row group, a formula) changes the
+   // table only after the viewsheet is saved and opened, which no other test here does. Every
+   // scenario is run as it is and on the assembly (layout, conditions, options) after an XML
+   // round trip; the cells, on both paths, must be the same, and so must the path that ran.
+
+   private static final int ROUND_TRIP_NONE = 0;
+   private static final int ROUND_TRIP_ASSEMBLY = 1;
+
+   private int roundTrip = ROUND_TRIP_NONE;
+
+   private static String toXml(XMLSerializable obj) {
+      StringWriter buf = new StringWriter();
+      PrintWriter writer = new PrintWriter(buf);
+      obj.writeXML(writer);
+      writer.flush();
+      return buf.toString();
+   }
+
+   private static Element parseElement(String xml) throws Exception {
+      return Tool.parseXML(new StringReader(xml)).getDocumentElement();
+   }
+
+   private static TableLayout layoutAfterXml(TableLayout layout) throws Exception {
+      TableLayout parsed = new TableLayout();
+      parsed.parseXML(parseElement(toXml(layout)));
+      return parsed;
+   }
+
+   private static CalcTableVSAssembly assemblyAfterXml(Viewsheet vs, CalcTableVSAssembly calc)
+      throws Exception
+   {
+      CalcTableVSAssembly parsed = new CalcTableVSAssembly(vs, calc.getName());
+      parsed.parseXML(parseElement(toXml(calc)));
+      return parsed;
+   }
+
+   private Object cellsAfterRoundTrip(Scenario sc, boolean script, int mode) {
+      roundTrip = mode;
+
+      try {
+         return cellsOrError(sc, script);
+      }
+      finally {
+         roundTrip = ROUND_TRIP_NONE;
+      }
+   }
+
+   private void assertSameAfterRoundTrip(Scenario sc, int mode, String what) {
+      for(boolean script : new boolean[] { false, true }) {
+         Object before = cellsOrError(sc, script);
+         boolean quickBefore = boundTables.stream().anyMatch(
+            n -> n.startsWith(CalcTableVSAQuery.TEMP_ASSEMBLY_PREFIX));
+         Object after = cellsAfterRoundTrip(sc, script, mode);
+         boolean quickAfter = boundTables.stream().anyMatch(
+            n -> n.startsWith(CalcTableVSAQuery.TEMP_ASSEMBLY_PREFIX));
+         String where = sc.name + " " + (script ? "script" : "quick") + " path, " + what;
+
+         assertNull(firstDifference(before, after), where);
+         assertEquals(quickBefore, quickAfter, where + ": the quick path ran");
+      }
+   }
+
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("scenarios")
+   void everyScenarioGivesTheSameCellsAfterTheAssemblyIsWrittenAndReadAsXml(Scenario sc) {
+      assertSameAfterRoundTrip(sc, ROUND_TRIP_ASSEMBLY, "assembly written and read as XML");
+   }
+
+   @Test
+   void aLayoutWrittenAfterReadingItIsTheSameXml() throws Exception {
+      List<String> changed = new ArrayList<>();
+
+      for(Scenario sc : scenarios().collect(Collectors.toList())) {
+         TableLayout layout = new TableLayout();
+         layout.setColCount(sc.cols + 1);
+         sc.layout.accept(layout);
+         String xml = toXml(layout);
+
+         if(!xml.equals(toXml(layoutAfterXml(layout)))) {
+            changed.add(sc.name);
+         }
+      }
+
+      assertEquals(List.of(), changed, "the layouts whose XML changes when read and written again");
+   }
+
+   @Test
+   void severalThreadsReadingTheSameLayoutXmlGetTheSameLayout() throws Exception {
+      List<Scenario> all = scenarios().collect(Collectors.toList());
+      Map<String, String> xml = new LinkedHashMap<>();
+
+      for(Scenario sc : all) {
+         TableLayout layout = new TableLayout();
+         layout.setColCount(sc.cols + 1);
+         sc.layout.accept(layout);
+         xml.put(sc.name, toXml(layout));
+      }
+
+      final int threads = 8;
+      CyclicBarrier start = new CyclicBarrier(threads);
+      AtomicReference<String> wrong = new AtomicReference<>();
+      Thread[] workers = new Thread[threads];
+
+      for(int t = 0; t < threads; t++) {
+         workers[t] = new Thread(() -> {
+            try {
+               start.await();
+
+               for(int round = 0; round < 3; round++) {
+                  for(Map.Entry<String, String> e : xml.entrySet()) {
+                     TableLayout parsed = new TableLayout();
+                     parsed.parseXML(parseElement(e.getValue()));
+
+                     if(!e.getValue().equals(toXml(parsed))) {
+                        wrong.compareAndSet(null, e.getKey());
+                     }
+                  }
+               }
+            }
+            catch(Throwable ex) {
+               wrong.compareAndSet(null, "exception " + causes(ex));
+            }
+         });
+         workers[t].start();
+      }
+
+      for(Thread worker : workers) {
+         worker.join();
+      }
+
+      assertNull(wrong.get(), "a layout read from XML by several threads came out different");
    }
 
    // ---- toList in a Freehand formula cell, end to end: the formula cell, the script engine and
@@ -330,15 +481,15 @@ class CalcTableVSAQueryPathAgreementTest {
    // box showed the placeholder again, Bug #80507 on the 13.x line). The cell is read from the
    // view table, the way the viewer shows it.
 
-   static Stream<org.junit.jupiter.params.provider.Arguments> tableScripts() {
+   static Stream<Arguments> tableScripts() {
       return Stream.of(
-         org.junit.jupiter.params.provider.Arguments.of(
+         Arguments.of(
             "table[0][0] = ComboBox1.selectedLabel;", "Label B"),
-         org.junit.jupiter.params.provider.Arguments.of(
+         Arguments.of(
             "this.table[0][0] = ComboBox1.selectedLabel;", "Label B"),
-         org.junit.jupiter.params.provider.Arguments.of(
+         Arguments.of(
             "table[0][0] = RadioButton1.selectedObject;", "r2"),
-         org.junit.jupiter.params.provider.Arguments.of(
+         Arguments.of(
             "table[0][0] = 'Chosen Label';", "Chosen Label"));
    }
 
@@ -476,11 +627,11 @@ class CalcTableVSAQueryPathAgreementTest {
    void weekGroupStartsOnTheWeekStartOnBothPaths(String weekStart) throws Exception {
       withWeekStart(weekStart, () -> {
          // expected: the first day of the week of each date -> sum of the totals
-         Map<java.time.LocalDate, Double> expected = new TreeMap<>();
+         Map<LocalDate, Double> expected = new TreeMap<>();
          int first = firstDayOf(weekStart);
 
          for(int i = 0; i < WEEK_DATES.length; i++) {
-            java.time.LocalDate day = java.time.LocalDate.parse(WEEK_DATES[i]);
+            LocalDate day = LocalDate.parse(WEEK_DATES[i]);
             int dow = day.getDayOfWeek().getValue() % 7 + 1;   // Calendar numbering, Sunday = 1
             expected.merge(day.minusDays(Math.floorMod(dow - first, 7)), (double) (1 << i),
                            Double::sum);
@@ -494,7 +645,7 @@ class CalcTableVSAQueryPathAgreementTest {
             assertEquals(expected.size() + 1, rows.size(), path + ": " + rows);
             int i = 1;
 
-            for(Map.Entry<java.time.LocalDate, Double> e : expected.entrySet()) {
+            for(Map.Entry<LocalDate, Double> e : expected.entrySet()) {
                assertTrue(same(Date.valueOf(e.getKey()), rows.get(i).get(0)),
                           path + " row " + i + ": expected " + e.getKey() + " in " + rows);
                assertTrue(same(e.getValue(), rows.get(i).get(1)), path + " row " + i + ": " + rows);
@@ -503,6 +654,180 @@ class CalcTableVSAQueryPathAgreementTest {
          });
          quickPathAndScriptPathGiveTheSameCells(sc);
       });
+   }
+
+   // ---- date groups at the edges of the JVM's time zone. The group of a date is the local year,
+   // quarter, month, day or hour, so a row near midnight, new year or a clock change must land
+   // in the group of its local time, on both paths. The rows are the instants around a few local
+   // boundaries (the leap day, the end of a quarter and of a year) and around the first two clock
+   // changes of 2025 in the zone, if it has any; the expected groups are computed with java.time
+   // in the same zone. The zone is the JVM's (America/New_York in the build); to try another zone
+   // run the class with _JAVA_OPTIONS=-Duser.timezone=Asia/Tokyo, which overrides the build's.
+
+   private static List<ZonedDateTime> zoneEdges() {
+      ZoneId zone = TimeZone.getDefault().toZoneId();
+      List<ZonedDateTime> list = new ArrayList<>();
+
+      for(String local : new String[] { "2024-02-29T23:59:59", "2024-03-01T00:00:00",
+                                        "2025-03-31T23:59:59", "2025-04-01T00:00:00",
+                                        "2025-12-31T23:59:59", "2026-01-01T00:00:00",
+                                        "2026-01-04T12:00:00" })
+      {
+         list.add(LocalDateTime.parse(local).atZone(zone));
+      }
+
+      Instant end = LocalDate.of(2026, 1, 1).atStartOfDay(zone).toInstant();
+      ZoneOffsetTransition t = zone.getRules().nextTransition(
+         LocalDate.of(2025, 1, 1).atStartOfDay(zone).toInstant());
+
+      for(int k = 0; k < 2 && t != null && t.getInstant().isBefore(end); k++) {
+         for(long seconds : new long[] { -1, 0, 1800, 3660, 5400 }) {
+            list.add(t.getInstant().plusSeconds(seconds).atZone(zone));
+         }
+
+         t = zone.getRules().nextTransition(t.getInstant());
+      }
+
+      return list;
+   }
+
+   /** The local value that the level groups by, as a number that orders like the group. */
+   private static long dateKey(int level, ZonedDateTime z) {
+      switch(level) {
+      case XConstants.YEAR_DATE_GROUP: return z.getYear();
+      case XConstants.QUARTER_DATE_GROUP: return z.getYear() * 10L + (z.getMonthValue() - 1) / 3;
+      case XConstants.MONTH_DATE_GROUP: return z.getYear() * 100L + z.getMonthValue();
+      case XConstants.DAY_DATE_GROUP: return z.toLocalDate().toEpochDay();
+      case XConstants.HOUR_DATE_GROUP:
+         return z.toLocalDateTime().truncatedTo(ChronoUnit.HOURS).toEpochSecond(ZoneOffset.UTC);
+      case XConstants.QUARTER_OF_YEAR_DATE_GROUP: return (z.getMonthValue() - 1) / 3;
+      case XConstants.MONTH_OF_YEAR_DATE_GROUP: return z.getMonthValue();
+      case XConstants.DAY_OF_MONTH_DATE_GROUP: return z.getDayOfMonth();
+      case XConstants.DAY_OF_WEEK_DATE_GROUP: return z.getDayOfWeek().getValue() % 7;
+      case XConstants.HOUR_OF_DAY_DATE_GROUP: return z.getHour();
+      case XConstants.MINUTE_DATE_GROUP:
+         return z.toLocalDateTime().truncatedTo(ChronoUnit.MINUTES).toEpochSecond(ZoneOffset.UTC);
+      case XConstants.MINUTE_OF_HOUR_DATE_GROUP: return z.getMinute();
+      default: throw new IllegalArgumentException("level " + level);
+      }
+   }
+
+   static Stream<Arguments> timestampLevels() {
+      return Stream.of(
+         Arguments.of("year", XConstants.YEAR_DATE_GROUP),
+         Arguments.of("quarter", XConstants.QUARTER_DATE_GROUP),
+         Arguments.of("month", XConstants.MONTH_DATE_GROUP),
+         Arguments.of("day", XConstants.DAY_DATE_GROUP),
+         Arguments.of("hour", XConstants.HOUR_DATE_GROUP),
+         Arguments.of("quarter of year", XConstants.QUARTER_OF_YEAR_DATE_GROUP),
+         Arguments.of("month of year", XConstants.MONTH_OF_YEAR_DATE_GROUP),
+         Arguments.of("day of month", XConstants.DAY_OF_MONTH_DATE_GROUP),
+         Arguments.of("day of week", XConstants.DAY_OF_WEEK_DATE_GROUP),
+         Arguments.of("hour of day", XConstants.HOUR_OF_DAY_DATE_GROUP),
+         Arguments.of("minute", XConstants.MINUTE_DATE_GROUP),
+         Arguments.of("minute of hour", XConstants.MINUTE_OF_HOUR_DATE_GROUP));
+   }
+
+   /** The levels a date (without a time) can be grouped by. */
+   static Stream<Arguments> dateLevels() {
+      Set<Integer> withTime = Set.of(XConstants.HOUR_DATE_GROUP, XConstants.HOUR_OF_DAY_DATE_GROUP,
+                                     XConstants.MINUTE_DATE_GROUP,
+                                     XConstants.MINUTE_OF_HOUR_DATE_GROUP);
+      return timestampLevels().filter(a -> !withTime.contains((int) a.get()[1]));
+   }
+
+   /**
+    * The two paths differ by one thing here that is not a difference of the table: the hour that
+    * a clock change repeats has one label, "01:00", but each path may pick another of its two
+    * instants. The labels are the same when they read the same in the zone.
+    */
+   private static List<String> labelDiffs(List<List<Object>> quick, List<List<Object>> script) {
+      List<String> diffs = new ArrayList<>();
+
+      if(quick.size() != script.size()) {
+         diffs.add("row count: quick " + quick.size() + " script " + script.size());
+         return diffs;
+      }
+
+      SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+
+      for(int r = 0; r < quick.size(); r++) {
+         Object a = quick.get(r).get(0);
+         Object b = script.get(r).get(0);
+         boolean sameLabel = same(a, b) ||
+            a instanceof java.util.Date && b instanceof java.util.Date &&
+            format.format(a).equals(format.format(b));
+
+         if(!sameLabel) {
+            diffs.add("[" + r + ",0] quick=" + show(a) + " script=" + show(b));
+         }
+
+         if(!same(quick.get(r).get(1), script.get(r).get(1))) {
+            diffs.add("[" + r + ",1] quick=" + show(quick.get(r).get(1)) + " script=" +
+                      show(script.get(r).get(1)));
+         }
+      }
+
+      return diffs;
+   }
+
+   private void assertDateGroupsAtTheZoneEdges(String type, int level) throws Exception {
+      List<ZonedDateTime> edges = zoneEdges();
+
+      if(level == XConstants.HOUR_DATE_GROUP) {
+         // The group time is built from the local fields (the hour at minute 0). When a clock
+         // change is not a whole hour (Pacific/Chatham, 02:45 to 03:45) a row in the partial hour
+         // after it, 03:45, has the group time 03:00, which does not exist; it is moved to 04:00
+         // and joins the rows of that hour, on both paths. Not covered here.
+         edges.removeIf(z -> TimeZone.getDefault().toZoneId().getRules()
+            .getValidOffsets(z.toLocalDateTime().truncatedTo(ChronoUnit.HOURS)).isEmpty());
+      }
+
+      Object[][] data = new Object[edges.size() + 1][];
+      data[0] = new Object[] { "When", "Total" };
+      Map<Long, Double> expected = new TreeMap<>();
+
+      for(int i = 0; i < edges.size(); i++) {
+         ZonedDateTime z = edges.get(i);
+         double weight = 1L << i;
+         Object when = type.equals(XSchema.DATE) ? Date.valueOf(z.toLocalDate())
+            : Timestamp.from(z.toInstant());
+         data[i + 1] = new Object[] { when, weight };
+         expected.merge(dateKey(level, z), weight, Double::sum);
+      }
+
+      Scenario sc = new Scenario("zone edges " + type + " " + level, new String[] { type,
+                                 XSchema.DOUBLE }, data, 2, false, l -> {
+         l.setCellBinding(1, 0, dateGroup(level, 1));
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+      });
+      String where = TimeZone.getDefault().getID() + ", " + type + ", level " + level;
+      List<List<Object>> quick = run(sc, false);
+      List<List<Object>> script = run(sc, true);
+      assertEquals(List.of(), labelDiffs(quick, script), where + ": quick path vs script path");
+
+      for(List<List<Object>> rows : List.of(quick, script)) {
+         List<Double> sums = rows.subList(1, rows.size()).stream()
+            .map(r -> numberOf(r.get(1))).collect(Collectors.toList());
+         assertEquals(new ArrayList<>(expected.values()), sums,
+                      where + (rows == quick ? ", quick path: " : ", script path: ") + rows);
+      }
+   }
+
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("timestampLevels")
+   void aTimestampIsGroupedByItsLocalTimeAtTheEdgesOfTheZoneOnBothPaths(String name, int level)
+      throws Exception
+   {
+      assertDateGroupsAtTheZoneEdges(XSchema.TIME_INSTANT, level);
+   }
+
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("dateLevels")
+   void aDateIsGroupedByItsLocalDayAtTheEdgesOfTheZoneOnBothPaths(String name, int level)
+      throws Exception
+   {
+      assertDateGroupsAtTheZoneEdges(XSchema.DATE, level);
    }
 
    // ---- the percent options of a summary cell. The Freehand editor offers Row Group (4), Row
@@ -1056,17 +1381,6 @@ class CalcTableVSAQueryPathAgreementTest {
       mismatches.addAll(sweepAll("topn2others",
                                  sweepNames("O'Brien", "a,b", "(x", "Say \"hi\""), true));
       mismatches.addAll(sweepAll("sortval", sweepNames("O'Brien", "a,b", "(x"), true));
-      assertEquals(List.of(), mismatches);
-   }
-
-   @Test
-   void topNAndSortByValueOnColumnNamesWithAnApostropheCommaOrParenthesis() throws Exception {
-      List<String> mismatches = new ArrayList<>();
-
-      for(String kind : new String[] { "topn2", "topn2others", "sortval" }) {
-         mismatches.addAll(sweepAll(kind, List.of("O'Brien", "a,b", "(x"), true));
-      }
-
       assertEquals(List.of(), mismatches);
    }
 
@@ -2050,9 +2364,9 @@ class CalcTableVSAQueryPathAgreementTest {
       RuntimeCalcTableLens calc = openRuntimeLens(false);
       String[] expected = { "x", "y", "x", "y" };
       int[] rows = { 4, 5, 4, 5 };
-      java.util.concurrent.atomic.AtomicReference<String> wrong =
-         new java.util.concurrent.atomic.AtomicReference<>();
-      java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(4);
+      AtomicReference<String> wrong =
+         new AtomicReference<>();
+      CyclicBarrier start = new CyclicBarrier(4);
       Thread[] threads = new Thread[4];
 
       for(int t = 0; t < threads.length; t++) {
@@ -2201,6 +2515,481 @@ class CalcTableVSAQueryPathAgreementTest {
                  String.join("\n", new ArrayList<>(problems).subList(0, Math.min(10, problems.size()))));
    }
 
+   /**
+    * Bug #82479 keeps the percent of an empty row/column pair blank. With "fill blank with zero" on
+    * the pair is 0 on both paths, as a plain Sum of it is.
+    */
+   @ParameterizedTest(name = "Sum<{0}>")
+   @ValueSource(ints = { 4, 8, 16, 32 })
+   void percentOfAnEmptyIntersectionIsZeroOnBothPathsWithFillBlankWithZero(int code)
+      throws Exception
+   {
+      Scenario sc = new Scenario("fill blank percent " + code, nestedTypes(), percentNested(), 4,
+                                 true, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         TableCellBinding cat = TableCellBinding.getGroupBinding("Cat");
+         cat.setCellName("g2");
+         cat.setExpansion(TableCellBinding.EXPAND_H);
+         l.setCellBinding(0, 1, cat);
+         TableCellBinding cell = summary("Total", "Sum<" + code + ">");
+         cell.setRowGroup(GROUP_CELL);
+         cell.setColGroup("g2");
+         l.setCellBinding(1, 1, cell);
+      });
+      List<List<Object>> quick = run(sc, false);
+      List<List<Object>> script = run(sc, true);
+      assertEquals(List.of(), diff(quick, script, sc.cols, false), "quick path against script path");
+
+      // rows East, North, West, columns x, y, z: East/z, North/x and North/y have no data
+      for(List<List<Object>> rows : List.of(quick, script)) {
+         assertTrue(same(0.0, rows.get(1).get(3)), "East/z: " + rows);
+         assertTrue(same(0.0, rows.get(2).get(1)), "North/x: " + rows);
+         assertTrue(same(0.0, rows.get(2).get(2)), "North/y: " + rows);
+      }
+   }
+
+   // ---- the type of the group column. The values of the groups are computed by hand from the data
+   // (not taken from the other path, so a table that is wrong on both paths shows). Aggregates:
+   // Sum, Count, Average and Max. Layouts: a plain group, Top 2, Top 2 with Others, sort by value,
+   // sort by the group value descending.
+
+   /** The group values of the matrix: name, schema type, the value of the group number i. */
+   static Stream<Arguments> groupTypes() {
+      return Stream.of(
+         Arguments.of("string", XSchema.STRING, (IntFunction<Object>) i -> "Group" + i),
+         Arguments.of("integer", XSchema.INTEGER, (IntFunction<Object>) i -> 10 + i),
+         Arguments.of("integer near the limit", XSchema.INTEGER,
+                      (IntFunction<Object>) i -> Integer.MAX_VALUE - i),
+         Arguments.of("short", XSchema.SHORT, (IntFunction<Object>) i -> (short) (10 + i)),
+         Arguments.of("byte", XSchema.BYTE, (IntFunction<Object>) i -> (byte) (10 + i)),
+         Arguments.of("long", XSchema.LONG, (IntFunction<Object>) i -> 10L + i),
+         Arguments.of("float", XSchema.FLOAT, (IntFunction<Object>) i -> 1.5f + i),
+         Arguments.of("double", XSchema.DOUBLE, (IntFunction<Object>) i -> 1.5 + i),
+         Arguments.of("decimal", XSchema.DECIMAL,
+                      (IntFunction<Object>) i -> new BigDecimal("1.25").add(
+                         BigDecimal.valueOf(i))),
+         Arguments.of("boolean", XSchema.BOOLEAN, (IntFunction<Object>) i -> i % 2 == 0),
+         Arguments.of("date", XSchema.DATE,
+                      (IntFunction<Object>) i -> Date.valueOf(
+                         LocalDate.of(2025, 1 + i, 10))),
+         Arguments.of("timestamp", XSchema.TIME_INSTANT,
+                      (IntFunction<Object>) i -> Timestamp.valueOf("2025-01-10 08:0" + i + ":00")),
+         Arguments.of("time", XSchema.TIME,
+                      (IntFunction<Object>) i -> Time.valueOf("0" + (1 + i) + ":30:00")));
+   }
+
+   private static final String[] MATRIX_FORMULAS = { "Sum", "Count", "Average", "Max" };
+
+   /**
+    * Six groups with 2, 6, 4, 1, 3 and 5 rows; the rows of group i are base_i, base_i + 1, ... so
+    * that the Sum, the Count, the Average and the Max of the six groups are all different (no tie
+    * for the Top N). A group of null with two rows of 7 comes last.
+    */
+   private static final int[] GROUP_ROWS = { 2, 6, 4, 1, 3, 5 };
+   private static final double[] GROUP_BASE = { 50, 10, 70, 30, 90, 20 };
+
+   private static Object[][] typedData(IntFunction<Object> value) {
+      List<Object[]> rows = new ArrayList<>();
+      rows.add(new Object[] { "g", "v" });
+
+      for(int i = 0; i < GROUP_ROWS.length; i++) {
+         for(int j = 0; j < GROUP_ROWS[i]; j++) {
+            rows.add(new Object[] { value.apply(i), GROUP_BASE[i] + j });
+         }
+      }
+
+      rows.add(new Object[] { null, 7.0 });
+      rows.add(new Object[] { null, 7.0 });
+      return rows.toArray(new Object[0][]);
+   }
+
+   /** The same key for the same group on both paths (the null group is "" on the quick path). */
+   private static String groupKey(Object o) {
+      if(o == null || "".equals(o)) {
+         return "null";
+      }
+
+      if(o instanceof java.util.Date) {
+         return "t" + ((java.util.Date) o).getTime();
+      }
+
+      if(o instanceof Number) {
+         return new BigDecimal(o.toString()).stripTrailingZeros().toPlainString();
+      }
+
+      return String.valueOf(o).trim();
+   }
+
+   /** The number of a cell; NaN for an empty cell, which then shows as a wrong value. */
+   private static double numberOf(Object cell) {
+      return cell instanceof Number ? ((Number) cell).doubleValue() : Double.NaN;
+   }
+
+   private static double aggregateOf(String formula, List<Double> values) {
+      switch(formula) {
+      case "Sum": return values.stream().mapToDouble(Double::doubleValue).sum();
+      case "Count": return values.size();
+      case "Average": return values.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+      case "Max": return values.stream().mapToDouble(Double::doubleValue).max().orElse(0);
+      default: throw new IllegalArgumentException(formula);
+      }
+   }
+
+   private static Scenario typedScenario(String name, String type, IntFunction<Object> value,
+                                         String formula, String layout)
+   {
+      return new Scenario("types " + name + " " + formula + " " + layout,
+                          new String[] { type, XSchema.DOUBLE }, typedData(value), 2, false, l -> {
+         TableCellBinding g = group("g");
+
+         switch(layout) {
+         case "top2": g.setTopN(topN(2, false)); break;
+         case "top2others": g.setTopN(topN(2, true)); break;
+         case "valdesc": g.getOrderInfo(true).setOrder(XConstants.SORT_VALUE_DESC); break;
+         case "groupdesc": g.getOrderInfo(true).setOrder(XConstants.SORT_DESC); break;
+         default: break;
+         }
+
+         l.setCellBinding(1, 0, g);
+         l.setCellBinding(1, 1, summary("v", formula));
+      });
+   }
+
+   /** The problems of a table against the values computed from the data, empty when it is right. */
+   private static List<String> typedProblems(List<List<Object>> table, IntFunction<Object> value,
+                                             String formula, String layout)
+   {
+      Object[][] data = typedData(value);
+      Map<String, List<Double>> byGroup = new LinkedHashMap<>();
+
+      for(int i = 1; i < data.length; i++) {
+         byGroup.computeIfAbsent(groupKey(data[i][0]), k -> new ArrayList<>()).add((Double) data[i][1]);
+      }
+
+      Map<String, Double> expected = new LinkedHashMap<>();
+      byGroup.forEach((k, v) -> expected.put(k, aggregateOf(formula, v)));
+      List<String> problems = new ArrayList<>();
+      List<List<Object>> rows = table.subList(1, table.size());
+      List<String> best = new ArrayList<>(expected.keySet());
+      best.sort((a, b) -> Double.compare(expected.get(b), expected.get(a)));
+
+      if(layout.equals("top2") || layout.equals("top2others")) {
+         boolean others = layout.equals("top2others");
+
+         if(rows.size() != (others ? 3 : 2)) {
+            problems.add("row count " + rows.size() + ": " + rows);
+            return problems;
+         }
+
+         for(int i = 0; i < 2; i++) {
+            String key = groupKey(rows.get(i).get(0));
+            double cell = numberOf(rows.get(i).get(1));
+
+            if(!best.subList(0, 2).contains(key) || !same(expected.get(key), cell)) {
+               problems.add("row " + i + " " + key + "=" + cell + ", expected a top 2 group (" +
+                            best.subList(0, 2) + ") with its own value: " + rows);
+            }
+         }
+
+         if(others) {
+            // the rows of every other group, the null group included
+            List<Double> rest = new ArrayList<>();
+            byGroup.forEach((k, v) -> {
+               if(!best.subList(0, 2).contains(k)) {
+                  rest.addAll(v);
+               }
+            });
+            double want = aggregateOf(formula, rest);
+
+            if(!same(want, rows.get(2).get(1))) {
+               problems.add("Others " + rows.get(2).get(1) + ", expected " + want);
+            }
+         }
+
+         return problems;
+      }
+
+      if(rows.size() != expected.size()) {
+         problems.add("row count " + rows.size() + ", expected " + expected.size() + ": " + rows);
+         return problems;
+      }
+
+      double last = Double.MAX_VALUE;
+
+      for(List<Object> row : rows) {
+         String key = groupKey(row.get(0));
+         double cell = numberOf(row.get(1));
+
+         if(!expected.containsKey(key) || !same(expected.get(key), cell)) {
+            problems.add(key + "=" + cell + ", expected " + expected.get(key) + ": " + rows);
+            break;
+         }
+
+         if(layout.equals("valdesc") && cell > last) {
+            problems.add("not sorted by value: " + rows);
+            break;
+         }
+
+         last = cell;
+      }
+
+      return problems;
+   }
+
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("groupTypes")
+   void everyTypeOfTheGroupColumnGivesTheValuesOfItsGroupsOnBothPaths(String name, String type,
+                                                                     IntFunction<Object> value)
+      throws Exception
+   {
+      assertTypedGroupValues(name, type, value);
+   }
+
+   @Disabled("Bug #82584: groups on a Long column with values above 2147483647 are merged")
+   @Test
+   void aLongGroupColumnAboveTheIntRangeGivesTheValuesOfItsGroupsOnBothPaths() throws Exception {
+      assertTypedGroupValues("long above the int range", XSchema.LONG, i -> 5_000_000_000L + i);
+   }
+
+   @Disabled("Bug #82584: groups on a Double column with values above 2147483647 are merged")
+   @Test
+   void aDoubleGroupColumnAboveTheIntRangeGivesTheValuesOfItsGroupsOnBothPaths() throws Exception {
+      assertTypedGroupValues("double above the int range", XSchema.DOUBLE,
+                             i -> 198_606_050_000.0 + i * 6);
+   }
+
+   @Disabled("Bug #82584: groups on a Decimal column with values above 2147483647 are merged on " +
+             "the quick path")
+   @Test
+   void aDecimalGroupColumnAboveTheIntRangeGivesTheValuesOfItsGroupsOnBothPaths() throws Exception {
+      assertTypedGroupValues("decimal above the int range", XSchema.DECIMAL,
+                             i -> new BigDecimal("5000000000").add(
+                                BigDecimal.valueOf(i)));
+   }
+
+   @Disabled("Bug #82585: a Top N on a Character group shows no values on the script path")
+   @Test
+   void aCharacterGroupColumnGivesTheValuesOfItsGroupsOnBothPaths() throws Exception {
+      assertTypedGroupValues("character", XSchema.CHARACTER, i -> (char) ('a' + i));
+   }
+
+   private void assertTypedGroupValues(String name, String type, IntFunction<Object> value)
+      throws Exception
+   {
+      List<String> problems = new ArrayList<>();
+
+      for(String formula : MATRIX_FORMULAS) {
+         for(String layout : new String[] { "plain", "top2", "top2others", "valdesc", "groupdesc" }) {
+            Scenario sc = typedScenario(name, type, value, formula, layout);
+
+            for(boolean script : new boolean[] { false, true }) {
+               String where = formula + " " + layout + (script ? " script" : " quick");
+               Object result = cellsOrError(sc, script);
+
+               if(result instanceof String) {
+                  problems.add(where + ": " + result);
+                  continue;
+               }
+
+               @SuppressWarnings("unchecked")
+               List<List<Object>> table = (List<List<Object>>) result;
+
+               for(String p : typedProblems(table, value, formula, layout)) {
+                  problems.add(where + ": " + p);
+               }
+            }
+         }
+      }
+
+      assertEquals(List.of(), problems, "group column of type " + name);
+   }
+
+   // ---- the type of the aggregated column. The group column is a string; the value column has the
+   // type of the matrix. Every group (and the cell without a group, the grand total) is compared
+   // with the value computed by hand from the data, on both paths. A short or a byte that adds up
+   // above its range, an int near its limit and a long above the int range are in the matrix on
+   // purpose: the sum must not wrap around.
+
+   private static final int[][] VALUE_ROWS = { { 0, 1, 2 }, { 3 }, { 1, 1 }, { 4, 0, 2, 2 } };
+
+   /** The value column types: name, schema type, the value number k, the aggregates to check. */
+   static Stream<Arguments> valueTypes() {
+      String[] numeric = { "Sum", "Average", "Max", "Min", "Count", "DistinctCount" };
+      String[] ordered = { "Max", "Min", "Count", "DistinctCount" };
+      String[] counted = { "Count", "DistinctCount" };
+      return Stream.of(
+         Arguments.of("integer", XSchema.INTEGER, (IntFunction<Object>) k -> 10 + k, numeric),
+         Arguments.of("integer near the limit", XSchema.INTEGER,
+                      (IntFunction<Object>) k -> Integer.MAX_VALUE - k, numeric),
+         Arguments.of("short", XSchema.SHORT, (IntFunction<Object>) k -> (short) (30000 + k),
+                      numeric),
+         Arguments.of("byte", XSchema.BYTE, (IntFunction<Object>) k -> (byte) (100 + k), numeric),
+         Arguments.of("long", XSchema.LONG, (IntFunction<Object>) k -> 10L + k, numeric),
+         Arguments.of("long above the int range", XSchema.LONG,
+                      (IntFunction<Object>) k -> 5_000_000_000L + k, numeric),
+         Arguments.of("float", XSchema.FLOAT, (IntFunction<Object>) k -> 1.5f + k, numeric),
+         Arguments.of("double", XSchema.DOUBLE, (IntFunction<Object>) k -> 1.5 + k, numeric),
+         Arguments.of("decimal", XSchema.DECIMAL,
+                      (IntFunction<Object>) k -> new BigDecimal("1.25").add(BigDecimal.valueOf(k)),
+                      numeric),
+         Arguments.of("string", XSchema.STRING, (IntFunction<Object>) k -> "v" + k, ordered),
+         Arguments.of("date", XSchema.DATE,
+                      (IntFunction<Object>) k -> Date.valueOf(LocalDate.of(2025, 1 + k, 10)),
+                      ordered),
+         Arguments.of("timestamp", XSchema.TIME_INSTANT,
+                      (IntFunction<Object>) k -> Timestamp.valueOf("2025-01-10 08:0" + k + ":00"),
+                      ordered),
+         Arguments.of("time", XSchema.TIME,
+                      (IntFunction<Object>) k -> Time.valueOf("0" + (1 + k) + ":30:00"), ordered),
+         Arguments.of("boolean", XSchema.BOOLEAN, (IntFunction<Object>) k -> k % 2 == 0, counted),
+         Arguments.of("character", XSchema.CHARACTER, (IntFunction<Object>) k -> (char) ('a' + k),
+                      ordered));
+   }
+
+   private static Object[][] valueData(IntFunction<Object> value) {
+      List<Object[]> rows = new ArrayList<>();
+      rows.add(new Object[] { "g", "v" });
+
+      for(int g = 0; g < VALUE_ROWS.length; g++) {
+         for(int k : VALUE_ROWS[g]) {
+            rows.add(new Object[] { String.valueOf((char) ('A' + g)), value.apply(k) });
+         }
+      }
+
+      return rows.toArray(new Object[0][]);
+   }
+
+   /** The value as it is compared: a number as a double, a date as its time, the rest as text. */
+   private static Object comparable(Object o) {
+      if(o instanceof Number) {
+         return ((Number) o).doubleValue();
+      }
+
+      if(o instanceof java.util.Date) {
+         return ((java.util.Date) o).getTime();
+      }
+
+      return String.valueOf(o);
+   }
+
+   /** The aggregate of the values of one group, computed here. */
+   @SuppressWarnings({ "unchecked", "rawtypes" })
+   private static Object expectedAggregate(String formula, List<Object> values) {
+      switch(formula) {
+      case "Count":
+         return (double) values.size();
+      case "DistinctCount":
+         return (double) values.stream().map(CalcTableVSAQueryPathAgreementTest::comparable)
+            .distinct().count();
+      case "Sum":
+         return values.stream().mapToDouble(v -> ((Number) v).doubleValue()).sum();
+      case "Average":
+         return values.stream().mapToDouble(v -> ((Number) v).doubleValue()).average().orElse(0);
+      case "Max":
+      case "Min": {
+         Object best = null;
+
+         for(Object v : values) {
+            Comparable c = (Comparable) comparable(v);
+
+            if(best == null || (formula.equals("Max") ? c.compareTo(best) > 0
+                                : c.compareTo(best) < 0))
+            {
+               best = c;
+            }
+         }
+
+         return best;
+      }
+      default:
+         throw new IllegalArgumentException(formula);
+      }
+   }
+
+   /** The expected value is already in the form of {@link #comparable}; the cell is converted. */
+   private static boolean valueMatches(Object expected, Object actual) {
+      Object cell = actual == null ? null : comparable(actual);
+
+      if(expected instanceof Number) {
+         return cell instanceof Number &&
+            same(((Number) expected).doubleValue(), ((Number) cell).doubleValue());
+      }
+
+      return expected.equals(cell);
+   }
+
+   private void assertValueAggregates(String name, String type, IntFunction<Object> value,
+                                      String[] formulas)
+      throws Exception
+   {
+      Object[][] data = valueData(value);
+      Map<String, List<Object>> byGroup = new LinkedHashMap<>();
+      List<Object> all = new ArrayList<>();
+
+      for(int i = 1; i < data.length; i++) {
+         byGroup.computeIfAbsent((String) data[i][0], k -> new ArrayList<>()).add(data[i][1]);
+         all.add(data[i][1]);
+      }
+
+      List<String> problems = new ArrayList<>();
+
+      for(String formula : formulas) {
+         Scenario sc = new Scenario("value types " + name + " " + formula,
+                                    new String[] { XSchema.STRING, type }, data, 3, false, l -> {
+            l.setCellBinding(1, 0, group("g"));
+            l.setCellBinding(1, 1, summary("v", formula));
+            TableCellBinding total = summary("v", formula);
+            total.setRowGroup(null);
+            l.setCellBinding(1, 2, total);
+         });
+
+         for(boolean script : new boolean[] { false, true }) {
+            String where = formula + (script ? " script" : " quick");
+            Object result = cellsOrError(sc, script);
+
+            if(result instanceof String) {
+               problems.add(where + ": " + result);
+               continue;
+            }
+
+            @SuppressWarnings("unchecked")
+            List<List<Object>> table = (List<List<Object>>) result;
+
+            if(table.size() != byGroup.size() + 1) {
+               problems.add(where + ": " + table.size() + " rows: " + table);
+               continue;
+            }
+
+            Object grandExpected = expectedAggregate(formula, all);
+
+            for(List<Object> row : table.subList(1, table.size())) {
+               List<Object> values = byGroup.get(String.valueOf(row.get(0)));
+               Object want = values == null ? null : expectedAggregate(formula, values);
+
+               if(want == null || !valueMatches(want, row.get(1))) {
+                  problems.add(where + ": group " + row.get(0) + " expected " + want + " got " +
+                               show(row.get(1)));
+               }
+
+               if(!valueMatches(grandExpected, row.get(2))) {
+                  problems.add(where + ": the cell without a group (group " + row.get(0) +
+                               ") expected " + grandExpected + " got " + show(row.get(2)));
+               }
+            }
+         }
+      }
+
+      assertEquals(List.of(), problems, "value column of type " + name);
+   }
+
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("valueTypes")
+   void everyTypeOfTheAggregatedColumnGivesTheValuesOfItsGroupsOnBothPaths(
+      String name, String type, IntFunction<Object> value, String[] formulas) throws Exception
+   {
+      assertValueAggregates(name, type, value, formulas);
+   }
+
    @Test
    void fieldPositionOfAParentGroupIsTheSameRuntimeRowAndTheGroupColumn() throws Exception {
       for(boolean script : new boolean[] { false, true }) {
@@ -2290,10 +3079,12 @@ class CalcTableVSAQueryPathAgreementTest {
    // option parser, so the rows were wrong or the script failed. The quick path was always
    // right, so both paths must give the same rows.
 
-   /** The names that broke the script path, then the names that always worked as controls. */
+   /**
+    * The names that broke the script path, and two controls. The other special characters are
+    * covered in every layout by specialColumnNamesWorkInEveryLayoutWhereTheyDo.
+    */
    static Stream<String> columnNames() {
-      return Stream.of("O'Brien", "a,b", "(x", "\"q", "x)y(z", ")a(", "a',b", "a b'",
-                       "plain", "x)y", "a)", "a(b)c", "a=b", "a:b", "[x", "100%", "a|b",
+      return Stream.of("O'Brien", "a,b", "(x", "\"q", "x)y(z", ")a(", "a',b", "plain",
                        "Year(Date)");
    }
 
@@ -2537,6 +3328,10 @@ class CalcTableVSAQueryPathAgreementTest {
          layout.setCellBinding(0, sc.cols, new TableCellBinding(CellBinding.BIND_FORMULA, "1"));
       }
 
+      if(roundTrip == ROUND_TRIP_ASSEMBLY) {
+         calc = assemblyAfterXml(vs, calc);
+      }
+
       vs.addAssembly(calc);
       openSandbox(vs, true);
 
@@ -2773,6 +3568,127 @@ class CalcTableVSAQueryPathAgreementTest {
          vs.addCalcField("D", detailCalc("CF_Q", "field['Qty']", XSchema.DOUBLE));
          vs.addCalcField("D", detailCalc("CF_T", "field['Total']", XSchema.DOUBLE));
       });
+   }
+
+   // ---- G20: a calc field of each return type as the group, and as a detail column. The rows:
+   // (East, 1, 10) (West, 2, 20) (East, 3, 30) (North, 4, 5) (West, 5, 15); CF_T is Total.
+
+   /** Name, expression, return type, the sum of CF_T and the row count of each group key. */
+   static Stream<Arguments> calcFieldGroupTypes() {
+      return Stream.of(
+         Arguments.of("string", "field['Region'] + '-x'", XSchema.STRING,
+                      Map.of("East-x", List.of(40.0, 2.0), "North-x", List.of(5.0, 1.0),
+                             "West-x", List.of(35.0, 2.0))),
+         Arguments.of("double", "field['Qty'] % 2", XSchema.DOUBLE,
+                      Map.of("0", List.of(25.0, 2.0), "1", List.of(55.0, 3.0))),
+         Arguments.of("integer", "field['Qty'] % 2", XSchema.INTEGER,
+                      Map.of("0", List.of(25.0, 2.0), "1", List.of(55.0, 3.0))),
+         Arguments.of("boolean", "field['Qty'] > 2", XSchema.BOOLEAN,
+                      Map.of("false", List.of(30.0, 2.0), "true", List.of(50.0, 3.0))));
+   }
+
+   private static Object[][] calcFieldSales() {
+      return percentPlain();
+   }
+
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("calcFieldGroupTypes")
+   void aCalcFieldOfEveryReturnTypeAsTheGroupGivesTheSumsOfItsGroupsOnBothPaths(
+      String name, String expression, String type, Map<String, List<Double>> expected)
+      throws Exception
+   {
+      Scenario sc = new Scenario("calc field group " + name, calcFieldSales(), 3, false, l -> {
+         l.setCellBinding(1, 0, group("CF_G"));
+         l.setCellBinding(1, 1, summary("CF_T", "Sum"));
+         l.setCellBinding(1, 2, summary("CF_T", "Count"));
+      }).setup((vs, calc) -> {
+         vs.addCalcField("D", detailCalc("CF_G", expression, type));
+         vs.addCalcField("D", detailCalc("CF_T", "field['Total']", XSchema.DOUBLE));
+      });
+
+      for(boolean script : new boolean[] { false, true }) {
+         List<List<Object>> rows = run(sc, script);
+         Map<String, List<Double>> actual = new LinkedHashMap<>();
+
+         for(List<Object> r : rows.subList(1, rows.size())) {
+            actual.put(groupKey(r.get(0)), List.of(numberOf(r.get(1)), numberOf(r.get(2))));
+         }
+
+         assertEquals(expected, actual, (script ? "script path: " : "quick path: ") + rows);
+      }
+   }
+
+   /** A calc field as the only detail cell: one row per row of the table, in the table's order. */
+   @ParameterizedTest(name = "{0}")
+   @CsvSource({ "CF_R", "CF_Q", "CF_T" })
+   void aCalcFieldAsADetailCellGivesTheRowsOfTheTableOnBothPaths(String field) throws Exception {
+      Scenario sc = new Scenario("calc field detail " + field, calcFieldSales(), 1, false, l -> {
+         TableCellBinding d = new TableCellBinding(CellBinding.BIND_COLUMN, field);
+         d.setBType(CellBinding.DETAIL);
+         d.setExpansion(TableCellBinding.EXPAND_V);
+         l.setCellBinding(1, 0, d);
+      }).setup((vs, calc) -> {
+         vs.addCalcField("D", detailCalc("CF_R", "field['Region']", XSchema.STRING));
+         vs.addCalcField("D", detailCalc("CF_Q", "field['Qty']", XSchema.DOUBLE));
+         vs.addCalcField("D", detailCalc("CF_T", "field['Total']", XSchema.DOUBLE));
+      });
+      Object[] expected = { "East", "West", "East", "North", "West" };
+
+      if(field.equals("CF_Q")) {
+         expected = new Object[] { 1.0, 2.0, 3.0, 4.0, 5.0 };
+      }
+      else if(field.equals("CF_T")) {
+         expected = new Object[] { 10.0, 20.0, 30.0, 5.0, 15.0 };
+      }
+
+      for(boolean script : new boolean[] { false, true }) {
+         List<List<Object>> rows = run(sc, script);
+         String where = field + (script ? ", script path: " : ", quick path: ") + rows;
+         assertEquals(6, rows.size(), where);
+
+         for(int i = 0; i < 5; i++) {
+            assertTrue(same(expected[i], rows.get(i + 1).get(0)), where);
+         }
+      }
+   }
+
+   /**
+    * Three detail cells side by side: with the left cell as their group ("(default)") they give
+    * one row per row of the table. A cell without a group (null, the default of a new binding) is
+    * an independent list, so three of them give every combination.
+    */
+   @Test
+   void detailCellsSideBySideGiveTheRowsOfTheTableWhenTheyShareTheLeftCellAsGroup()
+      throws Exception
+   {
+      String[] cols = { "CF_R", "CF_Q", "CF_T" };
+      Scenario sc = new Scenario("side by side detail cells", calcFieldSales(), 3, false, l -> {
+         for(int c = 0; c < 3; c++) {
+            TableCellBinding d = new TableCellBinding(CellBinding.BIND_COLUMN, cols[c]);
+            d.setBType(CellBinding.DETAIL);
+            d.setExpansion(TableCellBinding.EXPAND_V);
+            d.setRowGroup(c == 0 ? null : TableCellBinding.DEFAULT_GROUP);
+            l.setCellBinding(1, c, d);
+         }
+      }).setup((vs, calc) -> {
+         vs.addCalcField("D", detailCalc("CF_R", "field['Region']", XSchema.STRING));
+         vs.addCalcField("D", detailCalc("CF_Q", "field['Qty']", XSchema.DOUBLE));
+         vs.addCalcField("D", detailCalc("CF_T", "field['Total']", XSchema.DOUBLE));
+      });
+      String[] regions = { "East", "West", "East", "North", "West" };
+      double[] totals = { 10.0, 20.0, 30.0, 5.0, 15.0 };
+
+      for(boolean script : new boolean[] { false, true }) {
+         List<List<Object>> rows = run(sc, script);
+         String where = (script ? "script path: " : "quick path: ") + rows;
+         assertEquals(6, rows.size(), where);
+
+         for(int i = 0; i < 5; i++) {
+            assertEquals(regions[i], rows.get(i + 1).get(0), where);
+            assertEquals(i + 1.0, numberOf(rows.get(i + 1).get(1)), 1e-9, where);
+            assertEquals(totals[i], numberOf(rows.get(i + 1).get(2)), 1e-9, where);
+         }
+      }
    }
 
    private static Scenario calcOfCalcScenario(String name) {
@@ -3644,6 +4560,126 @@ class CalcTableVSAQueryPathAgreementTest {
                        show(rows.get(1).get(2)));
          }
       });
+   }
+
+   // ---- the script functions in a formula cell (G19). A formula cell next to a group cell runs
+   // with data = the rows of its group, so sum(data['Total']) is the sum of the group. The
+   // functions are covered by CalcTableScopeTest on arrays; these check the wiring in a table:
+   // the arguments the formula cell hands them, the group rows, and the value that comes back.
+   // The expected values are the same as the summary cells above, computed by hand from the rows
+   // of functionData.
+
+   /**
+    * The formula cell of the group, in the order East, North, West; the rows of functionData.
+    * A plain data['Col'] is the column of the whole table; the range of the group is
+    * data['Col@Region:$g1'], where $g1 is the group cell.
+    */
+   private static Scenario formulaScenario(String formula, boolean nulls, Object... expected) {
+      String script = formula.replaceAll("data\\['(\\w+)'\\]", "data['$1@Region:\\$g1']");
+      Scenario sc = new Scenario((nulls ? "formula-null " : "formula ") + formula, FUNCTION_TYPES,
+                                 functionData(nulls), 2, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         TableCellBinding cell = new TableCellBinding(CellBinding.BIND_FORMULA, script);
+         l.setCellBinding(1, 1, cell);
+      }).fallsBack().expect((rows, path) -> {
+         String[] names = { "East", "North", "West" };
+         assertEquals(4, rows.size(), path + ": " + rows);
+
+         for(int i = 0; i < 3; i++) {
+            assertEquals(names[i], rows.get(i + 1).get(0), path);
+            assertTrue(same(expected[i], rows.get(i + 1).get(1)),
+                       path + " " + names[i] + ": expected " + show(expected[i]) + " but was " +
+                       show(rows.get(i + 1).get(1)));
+         }
+      });
+
+      return sc;
+   }
+
+   static Stream<Scenario> formulaScenarios() {
+      return Stream.of(
+         // the functions of the summary cell, now written as a script
+         formulaScenario("sum(data['Total'])", false, 60.0, 5.0, 35.0),
+         formulaScenario("average(data['Total'])", false, 20.0, 5.0, 17.5),
+         formulaScenario("count(data['Total'])", false, 3.0, 1.0, 2.0),
+         formulaScenario("countDistinct(data['Label'])", false, 2.0, 1.0, 1.0),
+         formulaScenario("max(data['Total'])", false, 30.0, 5.0, 20.0),
+         formulaScenario("min(data['Total'])", false, 10.0, 5.0, 15.0),
+         formulaScenario("product(data['Total'])", false, 6000.0, 5.0, 300.0),
+         formulaScenario("variance(data['Total'])", false, 100.0, 0.0, 12.5),
+         formulaScenario("standardDeviation(data['Total'])", false, 10.0, 0.0, Math.sqrt(12.5)),
+         formulaScenario("populationVariance(data['Total'])", false, 200.0 / 3, 0.0, 6.25),
+         formulaScenario("populationStandardDeviation(data['Total'])", false,
+                         Math.sqrt(200.0 / 3), 0.0, 2.5),
+         formulaScenario("median(data['Total'])", false, 20.0, 5.0, 17.5),
+         // the array comes first, then N, as in the global functions (tableLens, n, column); a
+         // single value has no second largest
+         formulaScenario("nthLargest(data['Total'], 2)", false, 20.0, null, 15.0),
+         formulaScenario("nthSmallest(data['Total'], 2)", false, 20.0, null, 20.0),
+         formulaScenario("nthMostFrequent(data['Label'], 1)", false, "a", "c", "b"),
+         formulaScenario("mode(data['Label'])", false, "a", "c", "b"),
+         // two columns: the second column is the second array
+         formulaScenario("correlation(data['Total'], data['Qty'])", false, 1.0, null, -1.0),
+         formulaScenario("covariance(data['Total'], data['Qty'])", false, 20.0 / 3, 0.0, -3.75),
+         formulaScenario("weightedAverage(data['Total'], data['Qty'])", false, 140.0 / 6, 5.0,
+                         115.0 / 7),
+         formulaScenario("first(data['Total'], data['Qty'])", false, 10.0, 5.0, 20.0),
+         formulaScenario("last(data['Total'], data['Qty'])", false, 30.0, 5.0, 15.0),
+         // a condition on the rows of the group
+         formulaScenario("sum(data['Total@Region:$g1?Qty > 1'])", false, 50.0, 5.0, 35.0),
+         formulaScenario("count(data['Total@Region:$g1?Qty > 2'])", false, 1.0, 1.0, 1.0),
+         // control flow and arithmetic around the functions
+         formulaScenario("sum(data['Total']) > 30 ? 'big' : 'small'", false, "big", "small",
+                         "big"),
+         formulaScenario("sum(data['Total']) / count(data['Total'])", false, 20.0, 5.0, 17.5),
+         formulaScenario("(function() { var s = 0; for(var i = 0; i < data['Total'].length; i++)" +
+                         " { s += data['Total'][i]; } return s; })()", false, 60.0, 5.0, 35.0),
+         // West has no value at all, East has one null row
+         formulaScenario("sum(data['Total'])", true, 40.0, 5.0, null),
+         formulaScenario("count(data['Total'])", true, 2.0, 1.0, 0.0),
+         formulaScenario("average(data['Total'])", true, 20.0, 5.0, null),
+         formulaScenario("max(data['Total'])", true, 30.0, 5.0, null),
+         formulaScenario("median(data['Total'])", true, 20.0, 5.0, null));
+   }
+
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("formulaScenarios")
+   void aFormulaCellCallsTheScriptFunctionsOnTheRowsOfItsGroup(Scenario sc) throws Exception {
+      List<List<Object>> rows = run(sc, true);
+      sc.expect.accept(rows, "script path");
+   }
+
+   /**
+    * pthPercentile, nthLargest and nthSmallest take a cell range, "[row,col]:[row,col]", of the
+    * table itself (they do not take the array of data['Col']): the sums of East, North and West
+    * are 60, 5 and 35, in the rows 1 to 3 of column 1.
+    */
+   @ParameterizedTest(name = "{0}")
+   @CsvSource({ "'nthLargest(2, \"[1,1]:[3,1]\")', 35.0",
+                "'nthLargest(1, \"[1,1]:[3,1]\")', 60.0",
+                "'nthSmallest(2, \"[1,1]:[3,1]\")', 35.0",
+                "'nthSmallest(1, \"[1,1]:[3,1]\")', 5.0",
+                "'pthPercentile(50, \"[1,1]:[3,1]\")', 35.0",
+                "'median(\"[1,1]:[3,1]\")', 35.0",
+                "'sum(\"[1,1]:[3,1]\")', 100.0",
+                "'max(\"[1,1]:[3,1]\")', 60.0" })
+   void aFormulaCellSummarizesACellRangeOfTheTable(String formula, double expected)
+      throws Exception
+   {
+      Scenario sc = new Scenario("cell range " + formula, FUNCTION_TYPES, functionData(false), 3,
+                                 false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+         l.setCellBinding(1, 2, new TableCellBinding(CellBinding.BIND_FORMULA, formula));
+      });
+      List<List<Object>> rows = run(sc, true);
+      assertEquals(4, rows.size(), rows.toString());
+
+      for(int i = 1; i < rows.size(); i++) {
+         assertTrue(same(expected, rows.get(i).get(2)),
+                    formula + ", row " + i + ": expected " + expected + " but was " +
+                    show(rows.get(i).get(2)));
+      }
    }
 
    /**
