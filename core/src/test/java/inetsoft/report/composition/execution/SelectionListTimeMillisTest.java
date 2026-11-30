@@ -19,6 +19,7 @@ package inetsoft.report.composition.execution;
 
 import inetsoft.mv.MVManager;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.filter.*;
 import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.test.*;
 import inetsoft.uql.*;
@@ -167,8 +168,9 @@ class SelectionListTimeMillisTest {
       objs.add(Time.valueOf("08:00:00"));
       ConditionList conds = VSUtil.createSelectionConditionList(ref, objs);
 
-      // one item for the second, one for null, and the junction
-      assertEquals(3, conds.getSize());
+      // the second (>= and <, grouped), or, null
+      assertEquals(5, conds.getSize());
+      assertTrue(matches(conds, null));
       assertTrue(matches(conds, ms("08:00:00", 500)));
       assertNull(VSUtil.createSelectionConditionList(ref, new ArrayList<>()));
 
@@ -181,16 +183,12 @@ class SelectionListTimeMillisTest {
                    ((ConditionItem) strConds.getItem(0)).getXCondition().getOperation());
    }
 
+   /** Evaluates the condition list in memory, with the filter that applies a selection. */
    private static boolean matches(ConditionList conds, Time time) {
-      for(int i = 0; i < conds.getSize(); i += 2) {
-         XCondition cond = ((ConditionItem) conds.getItem(i)).getXCondition();
-
-         if(cond.evaluate(time)) {
-            return true;
-         }
-      }
-
-      return false;
+      DefaultTableLens lens = new DefaultTableLens(new Object[][] { { COL }, { time } });
+      ConditionFilter filter = new ConditionFilter(
+         lens, new ConditionGroup(conds, Map.of(COL, 0)));
+      return filter.moreRows(1);
    }
 
    private static Time ms(String time, int millis) {

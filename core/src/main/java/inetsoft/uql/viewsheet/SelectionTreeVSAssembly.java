@@ -667,9 +667,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
          String vstr = sval.getValue();
          String dtype = ref.getDataType();
          Object obj = Tool.getData(dtype, vstr, true);
-         Condition cond = VSUtil.createSelectionCondition(ref, obj);
-         ConditionItem citem = new ConditionItem(ref, cond, 0);
-         conds.append(citem);
+         conds = VSUtil.createSelectionCondition(ref, obj);
       }
 
       if(sval instanceof CompositeSelectionValue) {

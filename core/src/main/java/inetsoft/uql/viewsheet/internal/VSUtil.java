@@ -691,8 +691,8 @@ public final class VSUtil {
          return createConditionList(ref, objs);
       }
 
-      ConditionList list = new ConditionList();
-      Set<Long> seconds = new HashSet<>();
+      List<Object> others = new ArrayList<>();
+      Set<Long> seconds = new LinkedHashSet<>();
       boolean hasNull = false;
 
       for(Object val : objs) {
@@ -703,74 +703,98 @@ public final class VSUtil {
          if(val == null) {
             hasNull = true;
          }
-         else if(val instanceof java.sql.Time &&
-                 seconds.add(Math.floorDiv(((java.sql.Time) val).getTime(), 1000L)))
-         {
-            if(list.getSize() > 0) {
-               list.append(new JunctionOperator(JunctionOperator.OR, 0));
-            }
-
-            list.append(new ConditionItem(ref, createSelectionCondition(ref, val), 0));
+         else if(val instanceof java.sql.Time) {
+            seconds.add(Math.floorDiv(((java.sql.Time) val).getTime(), 1000L));
          }
-         else if(!(val instanceof java.sql.Time)) {
-            // not a time, keep the exact comparison
-            Condition cond = new Condition(false, false);
-            cond.setOperation(Condition.EQUAL_TO);
-            cond.setType(ref.getDataType());
-            cond.addValue(val);
-
-            if(list.getSize() > 0) {
-               list.append(new JunctionOperator(JunctionOperator.OR, 0));
-            }
-
-            list.append(new ConditionItem(ref, cond, 0));
+         else {
+            others.add(val);
          }
       }
 
-      if(hasNull) {
-         Condition cond = new Condition();
-         cond.setOperation(Condition.NULL);
+      List<ConditionList> groups = new ArrayList<>();
 
+      for(Long second : seconds) {
+         groups.add(createSelectionCondition(ref, new java.sql.Time(second * 1000L)));
+      }
+
+      if(!others.isEmpty()) {
+         // not a time, keep the exact comparison
+         groups.add(createConditionList(ref, others));
+      }
+
+      if(hasNull) {
+         groups.add(createSelectionCondition(ref, null));
+      }
+
+      if(groups.isEmpty()) {
+         return null;
+      }
+
+      ConditionList list = new ConditionList();
+
+      for(ConditionList group : groups) {
          if(list.getSize() > 0) {
             list.append(new JunctionOperator(JunctionOperator.OR, 0));
          }
 
-         list.append(new ConditionItem(ref, cond, 0));
+         // keep the group together when it is or-ed with the others
+         int add = groups.size() > 1 && group.getSize() > 1 ? 1 : 0;
+
+         for(int i = 0; i < group.getSize(); i++) {
+            HierarchyItem item = group.getItem(i);
+            item.setLevel(item.getLevel() + add);
+            list.append(item);
+         }
       }
 
-      return list.getSize() == 0 ? null : list;
+      return list;
    }
 
    /**
-    * Create the condition of a value selected in a selection assembly. The value of a time item
-    * is formatted as HH:mm:ss, so a time value is matched as the whole second (from the value
-    * to the value + 999 milliseconds, which can't wrap at 23:59:59), so the rows that differ
-    * only in the milliseconds are all selected (bug #82586). The other values are matched
-    * exactly.
+    * Create the condition list of a value selected in a selection assembly. The value of a time
+    * item is formatted as HH:mm:ss, so a time value is matched as the whole second, so the rows
+    * that differ only in the milliseconds are all selected (bug #82586). That is
+    * <tt>value &gt;= second and value &lt; second + 1s</tt>, which doesn't depend on the
+    * database or its driver keeping the milliseconds of the upper bound (a SQL Server datetime
+    * would round a .999 bound). At 23:59:59 the upper bound would wrap to 00:00:00 so it is
+    * left out. The other values are matched exactly.
     * @param ref the comparison column.
     * @param val the selected value.
-    * @return the condition.
+    * @return the condition list.
     */
-   public static Condition createSelectionCondition(DataRef ref, Object val) {
+   public static ConditionList createSelectionCondition(DataRef ref, Object val) {
+      ConditionList list = new ConditionList();
+
+      if(val instanceof java.sql.Time && XSchema.TIME.equals(ref.getDataType())) {
+         long time = ((java.sql.Time) val).getTime();
+         java.sql.Time start = new java.sql.Time(time - Math.floorMod(time, 1000L));
+         java.sql.Time end = new java.sql.Time(start.getTime() + 1000L);
+
+         Condition lower = new Condition(ref.getDataType());
+         lower.setOperation(Condition.GREATER_THAN);
+         lower.setEqual(true);
+         lower.addValue(start);
+         list.append(new ConditionItem(ref, lower, 0));
+
+         // the end of the day: nothing is later than 23:59:59.999
+         if(end.toLocalTime().isAfter(start.toLocalTime())) {
+            Condition upper = new Condition(ref.getDataType());
+            upper.setOperation(Condition.LESS_THAN);
+            upper.setEqual(false);
+            upper.addValue(end);
+            list.append(new JunctionOperator(JunctionOperator.AND, 0));
+            list.append(new ConditionItem(ref, upper, 0));
+         }
+
+         return list;
+      }
+
       Condition cond = new Condition();
       cond.setType(ref.getDataType());
-
-      if(val == null) {
-         cond.setOperation(Condition.NULL);
-      }
-      else if(val instanceof java.sql.Time && XSchema.TIME.equals(ref.getDataType())) {
-         long time = ((java.sql.Time) val).getTime();
-         long start = time - Math.floorMod(time, 1000L);
-         cond.setOperation(Condition.BETWEEN);
-         cond.addValue(new java.sql.Time(start));
-         cond.addValue(new java.sql.Time(start + 999L));
-      }
-      else {
-         cond.setOperation(Condition.EQUAL_TO);
-         cond.addValue(val);
-      }
-
-      return cond;
+      cond.setOperation(val == null ? Condition.NULL : Condition.EQUAL_TO);
+      cond.addValue(val);
+      list.append(new ConditionItem(ref, cond, 0));
+      return list;
    }
 
    /**
