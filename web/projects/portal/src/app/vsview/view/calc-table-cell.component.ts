@@ -134,7 +134,9 @@ export class CalcTableCellComponent {
             shadows.push(`inset 0 -3px 0 ${halo}`);
          }
 
-         style["box-shadow"] = shadows.join(", ");
+         if(shadows.length > 0) {
+            style["box-shadow"] = shadows.join(", ");
+         }
       }
 
       return style;

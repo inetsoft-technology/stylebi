@@ -18,7 +18,7 @@
 
 /**
  * CalcTableCellComponent.getDivStyle: two-tone drop grid (teal stroke, per-side white halo).
- * Asserts on the returned style object; jsdom drops var() shorthands on real elements.
+ * Asserts on the returned style object (jsdom may drop var() shorthands on real elements).
  */
 
 import "@angular/compiler";
@@ -83,6 +83,13 @@ describe("CalcTableCellComponent.getDivStyle", () => {
       const style = create(cell({ isDragOver: true })).getDivStyle();
       expect(style["box-shadow"]).toBe(shadowFor(SIDES));
       expect(style["box-shadow"]).not.toMatch(/halo\s*,\s*#/);
+   });
+
+   it("spanCentrePartHasNoHalo", () => {
+      const anchorCell = cell({ isDragOver: true, span: { width: 3, height: 3 } as any });
+      const centre = create(cell({ row: 1, col: 1 }), anchorCell).getDivStyle();
+      SIDES.forEach(s => expect(centre["border-" + s]).toBe("none"));
+      expect(Object.keys(centre)).not.toContain("box-shadow");
    });
 
    it("spanCellInnerSidesStayNone", () => {
