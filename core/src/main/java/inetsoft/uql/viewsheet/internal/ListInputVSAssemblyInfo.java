@@ -89,6 +89,24 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
    }
 
    /**
+    * Drop the runtime (data derived) item list: values, labels, formats and, unless this is a
+    * form input whose runtime list data cannot be rebuilt from the cached data, the runtime
+    * list data. The list is rebuilt by the sandbox from the data source on the next reset, so
+    * snapshots that are always followed by a reset (undo/redo checkpoints) need not hold it.
+    * The arrays are replaced, never emptied in place, since a shallow clone shares them with
+    * the live assembly.
+    */
+   public void clearRuntimeList() {
+      values = new Object[0];
+      labels = new String[0];
+      formats = new VSCompositeFormat[0];
+
+      if(!form) {
+         rdata = null;
+      }
+   }
+
+   /**
     * Get the source type.
     * @return the source type of this assembly info.
     */
@@ -414,7 +432,10 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          binding.writeXML(writer);
       }
 
-      if(values != null && values.length > 0) {
+      // the runtime list is rebuilt by the sandbox, so a state snapshot may omit it
+      final boolean writeList = !SKIP_RUNTIME_LIST.get();
+
+      if(writeList && values != null && values.length > 0) {
          writer.print("<values>");
 
          for(int i = 0; i < values.length; i++) {
@@ -427,7 +448,7 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          writer.println("</values>");
       }
 
-      if(labels != null && labels.length > 0) {
+      if(writeList && labels != null && labels.length > 0) {
          writer.print("<labels>");
 
          for(int i = 0; i < labels.length; i++) {
@@ -439,7 +460,7 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          writer.println("</labels>");
       }
 
-      if(formats != null && formats.length > 0) {
+      if(writeList && formats != null && formats.length > 0) {
          // the items usually share one format object, so write each distinct format once
          // and the index of its format for each item (-1 for no format)
          Map<VSCompositeFormat, Integer> distinct = new IdentityHashMap<>();
@@ -905,4 +926,12 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
    private VSCompositeFormat[] formats;
    private static final Logger LOG =
       LoggerFactory.getLogger(ListInputVSAssemblyInfo.class);
+
+   /**
+    * Set on the writing thread while a runtime sheet state snapshot is serialized, so that
+    * {@link #writeContents(PrintWriter)} omits the runtime values/labels/formats, which can hold
+    * every distinct value of a bound column. Saving the asset never sets it.
+    */
+   public static final ThreadLocal<Boolean> SKIP_RUNTIME_LIST =
+      ThreadLocal.withInitial(() -> Boolean.FALSE);
 }
