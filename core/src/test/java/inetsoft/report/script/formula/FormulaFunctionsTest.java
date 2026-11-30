@@ -1110,4 +1110,19 @@ public class FormulaFunctionsTest {
       assertTrue(FormulaFunctions.inArray(2.5, 2.5));
       assertTrue(FormulaFunctions.inArray(true, true));
    }
+
+   // Bug #82585: the script engine hands a Character back as a one-character String
+   @org.junit.jupiter.api.Test
+   void inArrayMatchesACharacterAndAOneCharacterString() {
+      assertTrue(FormulaFunctions.inArray(new Object[] { 'a', 'b' }, "b"));
+      assertTrue(FormulaFunctions.inArray(new Object[] { "a", "b" }, 'b'));
+      assertTrue(FormulaFunctions.inArray(new Object[] { 'a', 'b' }, 'b'));
+      assertFalse(FormulaFunctions.inArray(new Object[] { 'a', 'b' }, "c"));
+      assertFalse(FormulaFunctions.inArray(new Object[] { 'a', 'b' }, "bb"));
+      assertFalse(FormulaFunctions.inArray(new Object[] { 'a', 'b' }, 'c'));
+      assertTrue(FormulaFunctions.inArray(new DefaultTableLens(new Object[][] {
+         { 'a' }, { 'b' } }), "b"));
+      assertFalse(FormulaFunctions.inArray(new DefaultTableLens(new Object[][] {
+         { 'a' }, { 'b' } }), "c"));
+   }
 }

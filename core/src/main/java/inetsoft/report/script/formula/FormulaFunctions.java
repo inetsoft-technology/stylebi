@@ -1610,7 +1610,7 @@ public class FormulaFunctions {
          Object[] arr = (Object[]) arr2;
 
          for(int i = 0; i < arr.length; i++) {
-            if(Tool.equals(arr[i], val)) {
+            if(scriptValueEquals(arr[i], val)) {
                return true;
             }
          }
@@ -1620,7 +1620,7 @@ public class FormulaFunctions {
 
          for(int i = 0; tbl.moreRows(i); i++) {
             for(int j = 0; j < tbl.getColCount(); j++) {
-               if(Tool.equals(tbl.getObject(i, j), val)) {
+               if(scriptValueEquals(tbl.getObject(i, j), val)) {
                   return true;
                }
             }
@@ -1628,6 +1628,22 @@ public class FormulaFunctions {
       }
 
       return false;
+   }
+
+   /**
+    * Compare a value read in a script with a value held on the java side. The
+    * script engine hands a Character back as a one-character String, so the two
+    * are treated as equal here (Character.equals(String) is always false).
+    */
+   private static boolean scriptValueEquals(Object v1, Object v2) {
+      if(v1 instanceof Character && v2 instanceof String) {
+         v1 = v1.toString();
+      }
+      else if(v1 instanceof String && v2 instanceof Character) {
+         v2 = v2.toString();
+      }
+
+      return Tool.equals(v1, v2);
    }
 
    /**
@@ -1931,7 +1947,7 @@ public class FormulaFunctions {
                      boolean found = false;
 
                      for(Object gv : group.getValues()) {
-                        if(gv != val && Tool.equals(gv, values.get(i))) {
+                        if(gv != val && scriptValueEquals(gv, values.get(i))) {
                            found = true;
                            break;
                         }
@@ -1941,7 +1957,7 @@ public class FormulaFunctions {
                         continue nextCell;
                      }
                   }
-                  else if(!Tool.equals(val, values.get(i))) {
+                  else if(!scriptValueEquals(val, values.get(i))) {
                      continue nextCell;
                   }
                }

@@ -2190,6 +2190,125 @@ class CalcTableVSAQueryPathAgreementTest {
       }
    }
 
+   /**
+    * Bug #82585: the script engine returns a Character as a String, so the Top N group cells of
+    * the script path (inGroups, inArray) never matched the Character group values. Both paths
+    * must show the same groups and values for every aggregate, with and without Others.
+    */
+   @ParameterizedTest(name = "character group {0} others={1}")
+   @MethodSource("characterGroupCases")
+   void aCharacterGroupWithTopNAgreesOnBothPaths(String formula, boolean others) throws Exception {
+      Scenario sc = characterScenario(formula, others);
+      List<List<Object>> quick = run(sc, false);
+      List<List<Object>> script = run(sc, true);
+      assertEquals(normalizeOthers(quick), normalizeOthers(script), formula);
+      // the two shown groups carry a value, not blank
+      assertNotNull(script.get(1).get(1), formula);
+      assertNotNull(script.get(2).get(1), formula);
+
+      if(formula.equals("Sum")) {
+         Map<String, Double> groups = new LinkedHashMap<>();
+         groups(script).forEach((k, d) -> groups.put(k.trim(), d));
+         Map<String, Double> expected = new LinkedHashMap<>();
+         expected.put("b", 30.0);
+         expected.put("f", 25.0);
+
+         if(others) {
+            expected.put("Others", 57.0);
+         }
+
+         assertEquals(expected, groups, "script path");
+      }
+   }
+
+   static Stream<Arguments> characterGroupCases() {
+      List<Arguments> list = new ArrayList<>();
+
+      for(String formula : new String[] { "Sum", "Count", "Average", "Max" }) {
+         list.add(Arguments.of(formula, false));
+         list.add(Arguments.of(formula, true));
+      }
+
+      return list.stream();
+   }
+
+   private static Scenario characterScenario(String formula, boolean others) {
+      double[] sums = { 10, 30, 20, 5, 15, 25 };
+      int[] counts = { 1, 4, 2, 1, 1, 3 };
+      List<Object[]> rows = new ArrayList<>();
+      rows.add(new Object[] { "G", "V" });
+
+      for(int i = 0; i < 6; i++) {
+         for(int j = 0; j < counts[i]; j++) {
+            rows.add(new Object[] { (char) ('a' + i), sums[i] / counts[i] });
+         }
+      }
+
+      rows.add(new Object[] { null, 7.0 });
+      return new Scenario("character " + formula, new String[] { XSchema.CHAR, XSchema.DOUBLE },
+                          rows.toArray(new Object[0][]), 2, false, l -> {
+         l.setCellBinding(0, 0, new TableCellBinding(CellBinding.BIND_TEXT, "G"));
+         l.setCellBinding(0, 1, new TableCellBinding(CellBinding.BIND_TEXT, "V"));
+         TableCellBinding g = group("G");
+         g.setTopN(topN(2, others));
+         l.setCellBinding(1, 0, g);
+         l.setCellBinding(1, 1, summary("V", formula));
+      });
+   }
+
+   /** The cells as text; the script path labels the rest "Others " with a trailing space. */
+   private static List<List<String>> normalizeOthers(List<List<Object>> rows) {
+      List<List<String>> res = new ArrayList<>();
+
+      for(List<Object> row : rows) {
+         List<String> cells = new ArrayList<>();
+
+         for(int c = 0; c < row.size(); c++) {
+            Object o = row.get(c);
+            cells.add(o == null ? null : o instanceof Number n && c > 0 ?
+               String.valueOf(n.doubleValue()) : o.toString().trim());
+         }
+
+         res.add(cells);
+      }
+
+      return res;
+   }
+
+   /** Bug #82585: a Character outer group with Top N and a nested group agrees on both paths. */
+   @ParameterizedTest(name = "character outer group top 2 others={0}")
+   @ValueSource(booleans = { false, true })
+   void aCharacterOuterGroupWithTopNAndAnInnerGroupAgreesOnBothPaths(boolean others)
+      throws Exception
+   {
+      Object[][] data = nested(nrow("A", "x", 1, 100.0), nrow("A", "y", 1, 50.0),
+                               nrow("B", "x", 1, 90.0), nrow("B", "z", 1, 40.0),
+                               nrow("C", "x", 1, 80.0), nrow("C", "y", 1, 30.0),
+                               nrow("D", "z", 1, 20.0), nrow("E", "y", 1, 10.0));
+
+      for(int i = 1; i < data.length; i++) {
+         data[i][0] = ((String) data[i][0]).charAt(0);
+      }
+
+      Scenario sc = new Scenario("character outer top 2", new String[] {
+         XSchema.CHAR, XSchema.STRING, XSchema.INTEGER, XSchema.DOUBLE }, data, 3, false, l -> {
+         TableCellBinding outer = group("Region");
+         outer.setTopN(topN(2, others));
+         l.setCellBinding(1, 0, outer);
+         TableCellBinding inner = TableCellBinding.getGroupBinding("Cat");
+         inner.setCellName("g2");
+         inner.setRowGroup(GROUP_CELL);
+         l.setCellBinding(1, 1, inner);
+         TableCellBinding s = summary("Total", "Sum");
+         s.setRowGroup("g2");
+         l.setCellBinding(1, 2, s);
+      });
+
+      List<List<Object>> script = run(sc, true);
+      assertEquals(normalizeOthers(run(sc, false)), normalizeOthers(script));
+      assertFalse(script.stream().skip(1).anyMatch(r -> r.get(2) == null), "blank sums");
+   }
+
    static final class Scenario {
       Scenario(String name, Object[][] data, int cols, boolean fillBlank,
                Consumer<TableLayout> layout)
