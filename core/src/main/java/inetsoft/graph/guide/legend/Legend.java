@@ -641,7 +641,7 @@ public abstract class Legend extends BoundedContainer {
 
       band = new ColorLegendBand((LinearColorFrame) frame);
 
-      if(elem != null) {
+      if(elem != null && !graph.isLegendOpaque()) {
          Object alpha = elem.getHint(GraphElement.HINT_ALPHA);
 
          if(alpha != null) {
@@ -781,7 +781,7 @@ public abstract class Legend extends BoundedContainer {
             item.setSymbolColor(frame.getLegendSpec().getSymbolFallbackColor());
          }
 
-         if(elem != null) {
+         if(elem != null && !graph.isLegendOpaque()) {
             Object alpha = elem.getHint(GraphElement.HINT_ALPHA);
 
             if(alpha != null) {
