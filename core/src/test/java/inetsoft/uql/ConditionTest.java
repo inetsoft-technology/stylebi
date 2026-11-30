@@ -502,7 +502,7 @@ class ConditionTest {
 
    // Bug #82572: wildcards must match line breaks like SQL LIKE, and the match is exact (a
    // trailing line terminator is not ignored).
-   private static final String[] LINE_BREAKS = { "\n", "\r\n", "\r", "\u0085", " ", " " };
+   private static final String[] LINE_BREAKS = { "\n", "\r\n", "\r", "\u0085", "\u2028", "\u2029" };
 
    @Test
    void getLikePattern_percentMatchesLineBreaks() {
@@ -521,7 +521,7 @@ class ConditionTest {
 
    @Test
    void getLikePattern_singleCharWildcardsMatchLineBreak() {
-      for(String lb : new String[] { "\n", "\r", "\u0085", " ", " " }) {
+      for(String lb : new String[] { "\n", "\r", "\u0085", "\u2028", "\u2029" }) {
          assertTrue(Condition.getLikePattern("a_b", true).matcher("a" + lb + "b").find());
          assertTrue(Condition.getLikePattern("a?b", false).matcher("a" + lb + "b").find());
       }
