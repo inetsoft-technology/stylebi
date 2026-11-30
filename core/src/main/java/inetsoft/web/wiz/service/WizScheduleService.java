@@ -875,10 +875,19 @@ public class WizScheduleService {
          LocalTime time = timeOfDay(request);
          Integer day = request.dayOfMonth();
 
-         if(day == null || (day != TimeCondition.LAST_DAY_OF_MONTH && (day < 1 || day > 31))) {
+         if(day == null) {
             throw new IllegalArgumentException(
-               "'dayOfMonth' is required for a monthly schedule: 1 to 31, or -1 for the last " +
-               "day of the month.");
+               "'dayOfMonth' is required for a monthly schedule: 1-29, -1 (last day) or -2 (day " +
+               "before last).");
+         }
+
+         // the Schedule page offers 1-29, the day before last and the last day, nothing else
+         if(day != TimeCondition.LAST_DAY_OF_MONTH && day != TimeCondition.LAST_DAY_OF_MONTH - 1 &&
+            (day < 1 || day > 29))
+         {
+            throw new IllegalArgumentException(
+               "'dayOfMonth' " + day + " is not a day the Schedule page offers; use 1-29, -1 " +
+               "(last day) or -2 (day before last).");
          }
 
          condition = TimeCondition.atDayOfMonth(day, time.getHour(), time.getMinute(), 0);
