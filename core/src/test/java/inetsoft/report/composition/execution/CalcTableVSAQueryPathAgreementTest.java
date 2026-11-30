@@ -47,8 +47,10 @@ import java.lang.reflect.Method;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -2081,6 +2083,122 @@ class CalcTableVSAQueryPathAgreementTest {
       }
 
       assertNull(wrong.get(), "the key-value pairs of a cell came back with the groups of another");
+   }
+
+   // ---- the actions of one scheduled task run at the same time in one JVM, each in a sandbox of
+   // its own, and share every static of the product (Bug #82549, #82417 were found that way). The
+   // worker threads run all the scenarios in another order each; every table must be the same as
+   // when it is run by one thread alone.
+
+   /** The cells of the scenario's table, or the cause chain of the exception it throws. */
+   private Object cellsOrError(Scenario sc, boolean script) {
+      try {
+         return run(sc, script);
+      }
+      catch(Throwable e) {
+         return "ERROR: " + causes(e);
+      }
+   }
+
+   /** The first difference between two results of {@link #cellsOrError}, null when they agree. */
+   @SuppressWarnings("unchecked")
+   private static String firstDifference(Object expected, Object actual) {
+      if(expected instanceof String || actual instanceof String) {
+         return Objects.equals(expected, actual) ? null : "expected " + expected + ", got " + actual;
+      }
+
+      List<List<Object>> e = (List<List<Object>>) expected;
+      List<List<Object>> a = (List<List<Object>>) actual;
+
+      if(e.size() != a.size()) {
+         return "row count " + e.size() + ", got " + a.size();
+      }
+
+      for(int r = 0; r < e.size(); r++) {
+         for(int c = 0; c < e.get(r).size(); c++) {
+            if(!same(e.get(r).get(c), a.get(r).get(c))) {
+               return "[" + r + "," + c + "] expected " + show(e.get(r).get(c)) + ", got " +
+                  show(a.get(r).get(c));
+            }
+         }
+      }
+
+      return null;
+   }
+
+   @Test
+   void severalThreadsRunningTheScenariosGiveTheSameTablesAsOneThread() throws Exception {
+      final int threads = 8;
+      final int rounds = 2;
+      List<Scenario> all = scenarios().collect(Collectors.toList());
+      Map<String, Object> expected = new LinkedHashMap<>();
+      int unstable = 0;
+
+      // the reference: one thread, twice; a table that is not the same twice cannot be compared
+      for(Scenario sc : all) {
+         for(boolean script : new boolean[] { false, true }) {
+            Object first = cellsOrError(sc, script);
+            Object second = cellsOrError(sc, script);
+
+            if(firstDifference(first, second) == null) {
+               expected.put(sc.name + (script ? " | script" : " | quick"), first);
+            }
+            else {
+               unstable++;
+            }
+         }
+      }
+
+      assertEquals(0, unstable, "tables that differ between two runs of one thread");
+      assertTrue(expected.size() > 100, "scenarios compared: " + expected.size());
+
+      Queue<String> problems = new ConcurrentLinkedQueue<>();
+      CyclicBarrier start = new CyclicBarrier(threads);
+      ExecutorService pool = Executors.newFixedThreadPool(threads);
+      List<Future<?>> done = new ArrayList<>();
+
+      for(int t = 0; t < threads; t++) {
+         int id = t;
+         done.add(pool.submit(() -> {
+            CalcTableVSAQueryPathAgreementTest worker = new CalcTableVSAQueryPathAgreementTest();
+            List<Scenario> mine = new ArrayList<>(all);
+            Collections.shuffle(mine, new Random(id));
+
+            try {
+               start.await();
+
+               for(int round = 0; round < rounds; round++) {
+                  for(Scenario sc : mine) {
+                     for(boolean script : new boolean[] { false, true }) {
+                        String key = sc.name + (script ? " | script" : " | quick");
+                        String diff = firstDifference(expected.get(key),
+                                                      worker.cellsOrError(sc, script));
+
+                        if(diff != null) {
+                           problems.add("thread " + id + " round " + round + ", " + key +
+                                        ": " + diff);
+                        }
+                     }
+                  }
+               }
+            }
+            catch(Throwable e) {
+               problems.add("thread " + id + " failed: " + e);
+            }
+            finally {
+               worker.tearDown();
+            }
+         }));
+      }
+
+      for(Future<?> f : done) {
+         f.get(10, TimeUnit.MINUTES);
+      }
+
+      pool.shutdownNow();
+      assertTrue(problems.isEmpty(), problems.size() + " tables differ from the single-thread " +
+                 "result, the first ones:\n" +
+                 String.join("\n", new ArrayList<>(problems).subList(0, Math.min(10, problems.size()))));
    }
 
    @Test
