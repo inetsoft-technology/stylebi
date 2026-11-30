@@ -833,13 +833,18 @@ public class ConditionListHandler {
     * 0.15f = 0.15000000596..., which some databases (e.g. Derby) then compare at that
     * precision and so never match a DECIMAL 0.15. Bind it as the decimal the user typed
     * when the field is a DECIMAL, NUMERIC, DOUBLE or FLOAT (double precision) column
-    * (bug #82410). A REAL field or a field without a known sql type is left alone. The
-    * elements of an array (a multi-value variable of one of) are converted into a new
+    * (bug #82410). A REAL field is left alone. A field without a known sql type (an
+    * expression) is converted only when it is marked with XExpression.setFloatAsDecimal().
+    * The elements of an array (a multi-value variable of one of) are converted into a new
     * array, the condition's own value is not changed.
     */
    static Object toDecimalValue(XExpression field, Object condValue) {
-      if(field == null || !field.isSqlTypeSet()) {
+      if(field == null) {
          return condValue;
+      }
+
+      if(!field.isSqlTypeSet()) {
+         return field.isFloatAsDecimal() ? toDecimalValues(condValue) : condValue;
       }
 
       switch(field.getSqlType()) {
@@ -852,6 +857,10 @@ public class ConditionListHandler {
          return condValue;
       }
 
+      return toDecimalValues(condValue);
+   }
+
+   private static Object toDecimalValues(Object condValue) {
       if(condValue instanceof Object[] arr) {
          Object[] converted = null;
 

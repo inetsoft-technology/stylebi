@@ -27,6 +27,7 @@ import inetsoft.uql.schema.*;
 import inetsoft.uql.util.XUtil;
 import inetsoft.util.*;
 import inetsoft.util.pojava.datetime.DateTime;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.Element;
@@ -1822,6 +1823,13 @@ public class Condition extends AbstractCondition {
          value = Float.valueOf(value.toString());
       }
       else if(value instanceof Float && target instanceof Number && !(target instanceof Float)) {
+         value = toDecimalDouble((Float) value);
+      }
+      // a numeric string (e.g. a String-typed script column) is compared as the Double it
+      // parses to (CoreTool.compare), so read the Float as its decimal as well (bug #82410)
+      else if(value instanceof Float && target instanceof String &&
+         NumberUtils.isCreatable((String) target))
+      {
          value = toDecimalDouble((Float) value);
       }
 
