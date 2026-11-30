@@ -1164,6 +1164,17 @@ public class WizDatabaseController {
          }
 
          try {
+            // as the native check, only the user who may delete the item learns its
+            // dependencies; the item is left out otherwise, as the delete reports it denied
+            ResourceType type = item.folder()
+               ? ResourceType.DATA_SOURCE_FOLDER : ResourceType.DATA_SOURCE;
+
+            if(!WizUtil.checkPermission(
+               securityEngine, principal, type, item.path(), ResourceAction.DELETE))
+            {
+               continue;
+            }
+
             if(item.folder()) {
                datasourcesService.checkDataSourceFolderOuterDependencies(item.path(), principal);
             }

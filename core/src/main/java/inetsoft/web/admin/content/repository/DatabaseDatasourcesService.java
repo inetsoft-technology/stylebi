@@ -38,6 +38,7 @@ import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.util.credential.Credential;
 import inetsoft.util.credential.PasswordCredential;
+import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.admin.content.database.*;
 import inetsoft.web.admin.content.database.types.AccessDatabaseType;
 import inetsoft.web.admin.content.database.types.CustomDatabaseType;
@@ -1233,8 +1234,9 @@ public class DatabaseDatasourcesService {
 
    public boolean isUploadEnabled(Principal principal) {
       try {
-         return securityEngine.checkPermission(
-            principal, ResourceType.UPLOAD_DRIVERS, "*", ResourceAction.ACCESS);
+         // a wiz-tagged principal is checked as the real user (Redmine #82431)
+         return WizUtil.checkPermission(
+            securityEngine, principal, ResourceType.UPLOAD_DRIVERS, "*", ResourceAction.ACCESS);
       }
       catch(SecurityException e) {
          LOG.warn("Failed to check permission", e);
