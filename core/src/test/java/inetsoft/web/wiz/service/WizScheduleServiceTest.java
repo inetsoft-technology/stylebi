@@ -440,6 +440,13 @@ class WizScheduleServiceTest {
    }
 
    @Test
+   void formatOptionsAnnounceTheOptionsFeature() {
+      Fixture f = new Fixture(BOB);
+
+      assertTrue(f.service.getFormatOptions(f.wiz).features().contains("options"));
+   }
+
+   @Test
    void anotherUsersTaskIsReportedAsNotFoundWhateverTheOperation() throws Exception {
       Fixture f = new Fixture(BOB);
       f.store(task("theirs", ALICE));
