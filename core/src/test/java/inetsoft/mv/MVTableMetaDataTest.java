@@ -20,6 +20,7 @@ package inetsoft.mv;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.execution.*;
 import inetsoft.test.*;
+import inetsoft.mv.trans.TableMetaDataTransformer;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.XTable;
 import inetsoft.uql.asset.*;
@@ -32,8 +33,10 @@ import inetsoft.uql.viewsheet.ColumnNotFoundException;
 import inetsoft.uql.viewsheet.SelectionVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.SelectionSet;
+import inetsoft.util.CoreTool;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.MockedStatic;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -343,6 +346,110 @@ class MVTableMetaDataTest {
       Object conds = method.invoke(meta, Map.of("E.Region", List.of("East")), erefs("Product"),
                                    mirror);
       assertTrue(String.valueOf(conds).contains("Region"), String.valueOf(conds));
+   }
+
+   // Bug #82573: a union with a selection on only some of its children has no usable mv
+   // (needRecreate=false). The list values come from the query without mv, with no error and
+   // no user message, as AssetQuery does for the data of the table
+   @Test
+   void noUsableMVFallsBackToTheQueryWithoutMVForTheColumnTable() throws Exception {
+      MVTableMetaData meta = metaData();
+
+      try(MockedStatic<MVTransformer> mv = noUsableMV(false);
+          MockedStatic<CoreTool> tool = mockStatic(CoreTool.class, CALLS_REAL_METHODS))
+      {
+         XTable table = meta.getColumnTable("List1", new String[] { "Region" });
+
+         assertNotNull(table);
+         assertEquals(Set.of("East", "West", "North"), new HashSet<>(column(table, 0)));
+         mv.verify(() -> MVTransformer.transform(any(), any()));
+         tool.verify(() -> CoreTool.addUserMessage(anyString()), never());
+      }
+   }
+
+   @Test
+   void noUsableMVFallsBackToTheQueryWithoutMVForTheAssociatedValues() throws Exception {
+      MVTableMetaData meta = metaData();
+
+      try(MockedStatic<MVTransformer> mv = noUsableMV(false)) {
+         SelectionSet values = meta.getAssociatedValues(
+            "List1", Map.of("Region", List.of("East")), refs("Product"), null, aggregation());
+
+         assertEquals(Set.of("Chair", "Desk"), singles(values));
+         mv.verify(() -> MVTransformer.transform(any(), any()));
+      }
+   }
+
+   // with an association mv the transformation fails first for the association mirror, then
+   // the full table is queried without mv; the shared selection table gets its mv back
+   @Test
+   void noUsableMVFallsBackFromTheAssociationMV() throws Exception {
+      associationMV("Region", "Product");
+      MVTableMetaData meta = metaData();
+      Worksheet ws = sandbox.getWorksheet();
+      TableAssembly otable = (TableAssembly) ws.getAssembly(Assembly.SELECTION + "T");
+      RuntimeMV before = otable.getRuntimeMV();
+
+      try(MockedStatic<MVTransformer> mv = noUsableMV(false);
+          MockedStatic<TableMetaDataTransformer> mirror = mirrorOfTheSelectionTable())
+      {
+         SelectionSet values = meta.getAssociatedValues(
+            "List1", Map.of("Region", List.of("East")), refs("Product"), null, aggregation());
+
+         assertEquals(Set.of("Chair", "Desk"), singles(values));
+         // the association mirror, then the table on the full mv
+         mv.verify(() -> MVTransformer.transform(any(), any()), times(2));
+      }
+
+      assertSame(before, otable.getRuntimeMV());
+   }
+
+   // a failure that asks for a recreation of the mv is still reported
+   @Test
+   void noUsableMVThatNeedsRecreationIsStillThrown() throws Exception {
+      try(MockedStatic<MVTransformer> mv = noUsableMV(true)) {
+         assertThrows(MVExecutionException.class, () -> metaData().getAssociatedValues(
+            "List1", Map.of("Region", List.of("East")), refs("Product"), null, aggregation()));
+      }
+   }
+
+   @Test
+   void noUsableMVThatNeedsRecreationIsStillThrownFromTheAssociationMV() throws Exception {
+      associationMV("Region", "Product");
+      MVTableMetaData meta = metaData();
+      Worksheet ws = sandbox.getWorksheet();
+      TableAssembly otable = (TableAssembly) ws.getAssembly(Assembly.SELECTION + "T");
+      RuntimeMV before = otable.getRuntimeMV();
+
+      try(MockedStatic<MVTransformer> mv = noUsableMV(true);
+          MockedStatic<TableMetaDataTransformer> mirror = mirrorOfTheSelectionTable())
+      {
+         assertThrows(MVExecutionException.class, () -> meta.getAssociatedValues(
+            "List1", Map.of("Region", List.of("East")), refs("Product"), null, aggregation()));
+      }
+
+      // restored even though the transformation failed
+      assertSame(before, otable.getRuntimeMV());
+   }
+
+   // the association mirror is a copy of the selection table (the fixture has no real mv table)
+   private MockedStatic<TableMetaDataTransformer> mirrorOfTheSelectionTable() {
+      MockedStatic<TableMetaDataTransformer> mirror =
+         mockStatic(TableMetaDataTransformer.class, CALLS_REAL_METHODS);
+      mirror.when(() -> TableMetaDataTransformer.createMirror(any())).thenAnswer(
+         inv -> ((TableAssembly) inv.getArgument(0)).copyAssembly("ASSOCIATION_MIRROR"));
+      return mirror;
+   }
+
+   // the transformation of the table finds no usable mv
+   private static MockedStatic<MVTransformer> noUsableMV(boolean recreate) {
+      MockedStatic<MVTransformer> mv = mockStatic(MVTransformer.class, CALLS_REAL_METHODS);
+      mv.when(() -> MVTransformer.transform(any(), any())).thenAnswer(inv -> {
+         MVExecutionException ex = new MVExecutionException("No sub-mv found for: test.");
+         ex.setNeedRecreate(recreate);
+         throw ex;
+      });
+      return mv;
    }
 
    // ---------------------------------------------------------------- fixture

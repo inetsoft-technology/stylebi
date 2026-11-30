@@ -228,8 +228,28 @@ public final class MVTableMetaData extends TableMetaData {
 
          table.setRuntimeMV(meta_rmv);
          table.setProperty("force.transform", "true");
-         table = MVTransformer.transform(user, table);
-         otable.setRuntimeMV(ormv0);
+         boolean noMV = false;
+
+         try {
+            table = MVTransformer.transform(user, table);
+         }
+         catch(MVExecutionException mex) {
+            // the association mv can't answer this selection (e.g. a union with a selection
+            // on only some of its children, 82573), query the full mv or no mv instead
+            if(mex.isNeedRecreateMV()) {
+               throw mex;
+            }
+
+            noMV = true;
+         }
+         finally {
+            // restore the shared selection table even if the transformation fails
+            otable.setRuntimeMV(ormv0);
+         }
+
+         if(noMV) {
+            return createTempTable(vname, name, null);
+         }
       }
       else {
          String tname = VSAssembly.SELECTION + oname;
@@ -248,7 +268,18 @@ public final class MVTableMetaData extends TableMetaData {
          }
 
          // Bug #53708, transform so that RuntimeMV is set on sub tables
-         table = MVTransformer.transform(user, table);
+         try {
+            table = MVTransformer.transform(user, table);
+         }
+         catch(MVExecutionException mex) {
+            // no usable mv for this selection (e.g. a union with a selection on only some of
+            // its children, 82573), fall back to the query without mv as AssetQuery does
+            if(mex.isNeedRecreateMV()) {
+               throw mex;
+            }
+
+            MVTransformer.removeMV(table);
+         }
       }
 
       VSAQuery.normalizeTable(table);
