@@ -488,8 +488,8 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
    }
 
    private boolean isBlank(SelectionValue value) {
-      return value.isNull() || value.getValue() == null ||
-             "".equals(value.getValue());
+      // the text "null" is a value, not a blank
+      return value.getValue() == null || "".equals(value.getValue());
    }
 
    /**
