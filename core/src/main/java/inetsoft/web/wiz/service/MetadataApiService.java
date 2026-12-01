@@ -125,7 +125,17 @@ public class MetadataApiService {
          // Not relational, but the connector may still be able to describe its own catalog
          // through TabularCatalogProvider. No line below this branch runs for a non-JDBC source,
          // and none of it changed.
-         return tabularCatalogService.describeTable(dsName, data.getTableName());
+         Map<String, String> options = new java.util.LinkedHashMap<>();
+
+         if(data.getEncoding() != null && !data.getEncoding().isBlank()) {
+            options.put("encoding", data.getEncoding());
+         }
+
+         if(data.getFirstRowHeader() != null) {
+            options.put("firstRowHeader", data.getFirstRowHeader().toString());
+         }
+
+         return tabularCatalogService.describeTable(dsName, data.getTableName(), options);
       }
 
       return MetadataCallGuard.call(dsName, () -> getJdbcMetaData(data, dsName, jdbcDataSource));

@@ -50,6 +50,15 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
       return ServerFileCatalog.describeDataset((ServerFileDataSource) dataSource, datasetId);
    }
 
+   @Override
+   public TabularDatasetSchema describeDataset(TabularDataSource<?> dataSource, String datasetId,
+                                               java.util.Map<String, String> options)
+      throws Exception
+   {
+      return ServerFileCatalog.describeDataset((ServerFileDataSource) dataSource, datasetId,
+                                               options);
+   }
+
    public XTableNode runQuery(TabularQuery query, VariableTable params) {
       ServerFileQuery sfQuery = (ServerFileQuery) query;
       File dataFile = sfQuery.getFileFolder();
@@ -103,7 +112,7 @@ public class ServerFileRuntime extends TabularRuntime implements TabularCatalogP
                   delimiter = sfQuery.getDelimiter();
                }
 
-               header = ServerFileUtil.getTextHeader(file, sfQuery.getEncoding(),
+               header = ServerFileUtil.getTextHeader(file, sfQuery.resolveEncoding(),
                   delimiter, sfQuery.isRemoveQuotation(), sfQuery.isFirstRowHeader());
             }
 
