@@ -70,7 +70,10 @@ class VSChartBindingHandlerGanttColorTest {
    private static final Color LEGACY_1 = CategoricalColorFrame.COLOR_PALETTE.get(0);
    private static final Color LEGACY_3 = CategoricalColorFrame.COLOR_PALETTE.get(2);
    private static final Color MODERN_1 = new Color(0x0490FF);
+   private static final Color MODERN_2 = new Color(0xFF5A35);
+   private static final Color MODERN_3 = new Color(0x241C4F);
    private static final Color DARK_1 = new Color(0x4FA5FF);
+   private static final Color DARK_2 = new Color(0xFF8367);
    private static final Color AUTHOR = new Color(0x123456);
 
    @BeforeEach
@@ -86,16 +89,70 @@ class VSChartBindingHandlerGanttColorTest {
       when(rvs.getViewsheet()).thenReturn(viewsheet);
    }
 
-   // the binding tree's Start, End and Milestone drops
+   // the binding tree's Start and End drops
    @ParameterizedTest
-   @ValueSource(ints = { ChartConstants.DROP_REGION_START, ChartConstants.DROP_REGION_END,
-                         ChartConstants.DROP_REGION_MILESTONE })
+   @ValueSource(ints = { ChartConstants.DROP_REGION_START, ChartConstants.DROP_REGION_END })
    void aDateFromTheTreeOnAMarkedGanttTakesTheModernSlotOne(int region) throws Exception {
       ChartVSAssembly chart = chart(gantt(), VizMark.MODERN_LIGHT);
 
       drop(chart, date("Start"), region);
 
       assertEquals(MODERN_1, defaultColor(slot(chart, region)));
+   }
+
+   // the milestone holds the second slot by measure order, with or without bars
+   @Test
+   void aMilestoneOnAnEmptyMarkedGanttTakesTheModernSlotTwo() throws Exception {
+      ChartVSAssembly chart = chart(gantt(), VizMark.MODERN_LIGHT);
+
+      drop(chart, date("Due"), ChartConstants.DROP_REGION_MILESTONE);
+
+      assertEquals(MODERN_2, defaultColor(slot(chart, ChartConstants.DROP_REGION_MILESTONE)));
+   }
+
+   @Test
+   void aMilestoneNextToTheBarsTakesTheModernSlotTwo() throws Exception {
+      ChartVSAssembly chart = chart(gantt(), VizMark.MODERN_LIGHT);
+
+      drop(chart, date("Start"), ChartConstants.DROP_REGION_START);
+      drop(chart, date("End"), ChartConstants.DROP_REGION_END);
+      drop(chart, date("Due"), ChartConstants.DROP_REGION_MILESTONE);
+
+      assertEquals(MODERN_1, defaultColor(slot(chart, ChartConstants.DROP_REGION_START)));
+      assertEquals(MODERN_2, defaultColor(slot(chart, ChartConstants.DROP_REGION_MILESTONE)));
+   }
+
+   @Test
+   void aMilestoneSkipsTheSlotTheAuthorGaveTheBars() throws Exception {
+      GanttVSChartInfo info = gantt();
+      VSChartAggregateRef start = measure("Start", MODERN_1);
+      frame(start).setUserColor(MODERN_2);
+      info.setStartField(start);
+      ChartVSAssembly chart = chart(info, VizMark.MODERN_LIGHT);
+
+      drop(chart, date("Due"), ChartConstants.DROP_REGION_MILESTONE);
+
+      assertEquals(MODERN_3, defaultColor(slot(chart, ChartConstants.DROP_REGION_MILESTONE)));
+   }
+
+   @Test
+   void aDarkMilestoneTakesTheDarkSlotTwo() throws Exception {
+      ChartVSAssembly chart = chart(gantt(), VizMark.MODERN_DARK);
+
+      drop(chart, date("Due"), ChartConstants.DROP_REGION_MILESTONE);
+
+      assertEquals(DARK_2, defaultColor(slot(chart, ChartConstants.DROP_REGION_MILESTONE)));
+   }
+
+   @Test
+   void aStartDroppedNextToAMilestoneKeepsTheModernSlotOne() throws Exception {
+      ChartVSAssembly chart = chart(gantt(), VizMark.MODERN_LIGHT);
+
+      drop(chart, date("Due"), ChartConstants.DROP_REGION_MILESTONE);
+      drop(chart, date("Start"), ChartConstants.DROP_REGION_START);
+
+      assertEquals(MODERN_1, defaultColor(slot(chart, ChartConstants.DROP_REGION_START)));
+      assertEquals(MODERN_2, defaultColor(slot(chart, ChartConstants.DROP_REGION_MILESTONE)));
    }
 
    @Test
@@ -120,9 +177,9 @@ class VSChartBindingHandlerGanttColorTest {
       assertEquals(MODERN_1, defaultColor(start));
    }
 
-   // the binding pane's move from one Gantt slot to another
+   // the binding pane's move from one Gantt slot to another; the moved field leaves the bars
    @Test
-   void aStartMovedToMilestoneOnAMarkedGanttTakesTheModernSlotOne() throws Exception {
+   void aStartMovedToMilestoneOnAMarkedGanttTakesTheModernSlotTwo() throws Exception {
       GanttVSChartInfo info = gantt();
       VSChartAggregateRef start = measure("Start", LEGACY_1);
       info.setStartField(start);
@@ -132,7 +189,20 @@ class VSChartBindingHandlerGanttColorTest {
 
       assertNull(info.getStartField());
       assertSame(start, info.getMilestoneField());
-      assertEquals(MODERN_1, defaultColor(start));
+      assertEquals(MODERN_2, defaultColor(start));
+   }
+
+   @Test
+   void aMilestoneMovedToStartTakesTheModernSlotOne() throws Exception {
+      GanttVSChartInfo info = gantt();
+      VSChartAggregateRef due = measure("Due", MODERN_2);
+      info.setMilestoneField(due);
+      ChartVSAssembly chart = chart(info, VizMark.MODERN_LIGHT);
+
+      move(chart, due, ChartConstants.DROP_REGION_MILESTONE, ChartConstants.DROP_REGION_START);
+
+      assertSame(due, info.getStartField());
+      assertEquals(MODERN_1, defaultColor(due));
    }
 
    @Test
@@ -158,6 +228,19 @@ class VSChartBindingHandlerGanttColorTest {
       assertEquals(LEGACY_1, defaultColor(start));
       assertEquals(xml(new VSChartAggregateRef().getColorFrameWrapper()),
                    xml(start.getColorFrameWrapper()));
+   }
+
+   @Test
+   void aClassicMilestoneDropKeepsTheLegacyColourAndItsFrameBytes() throws Exception {
+      ChartVSAssembly chart = chart(gantt(), null);
+
+      drop(chart, date("Start"), ChartConstants.DROP_REGION_START);
+      drop(chart, date("Due"), ChartConstants.DROP_REGION_MILESTONE);
+
+      ChartAggregateRef milestone = slot(chart, ChartConstants.DROP_REGION_MILESTONE);
+      assertEquals(LEGACY_1, defaultColor(milestone));
+      assertEquals(xml(new VSChartAggregateRef().getColorFrameWrapper()),
+                   xml(milestone.getColorFrameWrapper()));
    }
 
    // a classic Gantt drop never re-picked a colour

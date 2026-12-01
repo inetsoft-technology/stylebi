@@ -5011,7 +5011,12 @@ public abstract class GraphGenerator {
             {
                // multi element should not share a darken color frame
                ColorFrame color0 = (ColorFrame) (all ? acolor : frame).clone();
-               setColorFrameBrightness(elem, frame, color0);
+
+               // kept as its own frame even undarkened, so the legend keeps its element
+               if(!keepsPaletteBrightness(elem)) {
+                  setColorFrameBrightness(elem, frame, color0);
+               }
+
                elem.setColorFrame(color0);
             }
          }
@@ -5483,6 +5488,12 @@ public abstract class GraphGenerator {
       while(var != null && !var.equals(prev));
 
       return var;
+   }
+
+   // a modern dark chart and a modern Gantt milestone draw the palette colour as is
+   private boolean keepsPaletteBrightness(GraphElement elem) {
+      return vizContext.modern && (vizContext.dark ||
+         "true".equals(elem.getHint(PointElement.HINT_GANTT_MILESTONE)));
    }
 
    private void setColorFrameBrightness(GraphElement elem, ColorFrame frame, ColorFrame color0) {

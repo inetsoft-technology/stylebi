@@ -392,6 +392,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
    // moves each static default colour to the same position in the mark's palette
    private void seedMeasureColors(VSChartInfo info, VizContext ctx) {
+      // the classic branch reads the modern milestone slot before the mapping moves it
+      if(!ctx.modern) {
+         seedMilestoneColor(info, ctx);
+      }
+
       for(boolean runtime : new boolean[]{ false, true }) {
          for(ChartRef ref : info.getBindingRefs(runtime)) {
             if(ref instanceof ChartAggregateRef) {
@@ -400,7 +405,44 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          }
       }
 
+      if(ctx.modern) {
+         seedMilestoneColor(info, ctx);
+      }
+
       seedNodeColor(info, ctx);
+   }
+
+   // a modern Gantt milestone on slot one takes the second slot, off the bars' colour; a classic
+   // one on the modern second slot goes back to the classic slot one
+   private void seedMilestoneColor(VSChartInfo info, VizContext ctx) {
+      if(!(info instanceof GanttChartInfo)) {
+         return;
+      }
+
+      GanttChartInfo gantt = (GanttChartInfo) info;
+      Color slotOne = VSChartPaletteDefaults.staticPalette(ctx)[0];
+
+      for(boolean runtime : new boolean[]{ false, true }) {
+         ChartRef ref = runtime ? gantt.getRTMilestoneField() : gantt.getMilestoneField();
+
+         if(!(ref instanceof ChartAggregateRef) ||
+            !(((ChartAggregateRef) ref).getColorFrameWrapper() instanceof StaticColorFrameWrapper))
+         {
+            continue;
+         }
+
+         ChartAggregateRef milestone = (ChartAggregateRef) ref;
+         StaticColorFrameWrapper sw = (StaticColorFrameWrapper) milestone.getColorFrameWrapper();
+
+         if(ctx.modern && slotOne.equals(sw.getDefaultColor())) {
+            GraphUtil.fixMilestoneColor(milestone, gantt, runtime, ctx);
+         }
+         else if(!ctx.modern &&
+            VSChartPaletteDefaults.isModernSecondSlotColor(sw.getDefaultColor()))
+         {
+            sw.setDefaultColor(slotOne);
+         }
+      }
    }
 
    // the relation node frame; a fresh relation info starts it at the classic slot one
