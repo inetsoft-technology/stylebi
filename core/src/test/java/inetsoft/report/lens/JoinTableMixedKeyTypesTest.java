@@ -167,6 +167,9 @@ class JoinTableMixedKeyTypesTest {
    /**
     * An inner join of (ID, V) with (ID, W) on ID, on the hash engine (forceHash) or on the
     * merge engine (forceHash off and the swapper reporting low memory while the lens is created).
+    * The merge engine is reached through what {@code JoinTableLens.createDelegate} reads, the
+    * {@code join.table.forceHash} property and {@code XSwapper.getSwapper().getMemoryState()};
+    * if that selection changes, this helper has to follow it.
     */
    private JoinTableLens join(Object[][] left, Object[][] right, boolean hash) {
       TableLens l = new DefaultTableLens(withHeader(left, "ID", "V"));

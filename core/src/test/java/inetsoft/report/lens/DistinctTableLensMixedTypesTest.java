@@ -80,7 +80,9 @@ class DistinctTableLensMixedTypesTest {
 
    @Test
    void hashDistinctMergesNonNegativeIntegerAndLong() {
-      // Integer and Long of the same non-negative value have the same hash code
+      // characterization: the result is right today only because Integer and Long of the same
+      // non-negative value happen to have the same hash code (negative ones do not, see
+      // KnownBugs); a fix of #82621 must keep it
       assertEquals(1, count(oneColumn(1, 1L, 1), new int[] { 0 }, false));
       assertEquals(1, count(oneColumn(0, 0L), new int[] { 0 }, false));
    }
