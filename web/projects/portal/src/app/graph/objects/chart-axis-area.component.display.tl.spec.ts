@@ -29,9 +29,15 @@
  */
 
 import { ChartAxisArea } from "./chart-axis-area.component";
-import { createComponent, makeAxis } from "./chart-axis-area.component.test-helpers";
+import { createComponent, makeAxis, makeModel } from "./chart-axis-area.component.test-helpers";
 
 afterEach(() => vi.restoreAllMocks());
+
+// The axis these specs vary on: a modern chart (model.vizModern) gets the pill geometry, a classic
+// chart keeps main's. Cases below that don't say otherwise are modern.
+function modernModel() {
+   return makeModel({ vizModern: true } as any);
+}
 
 // ---------------------------------------------------------------------------
 // Group 1: cursor getter [Risk 1]
@@ -268,12 +274,13 @@ describe("ChartAxisArea — getDrillIconPosition", () => {
 
 describe("ChartAxisArea — getDrillIconLeft", () => {
    it("should delegate to getDrillIconPosition for a y axis", () => {
-      const { comp } = createComponent({ axis: makeAxis({ axisType: "y", axisSizes: [10, 25] }) });
+      const { comp } = createComponent({ model: modernModel(), axis: makeAxis({ axisType: "y", axisSizes: [10, 25] }) });
       expect(comp.getDrillIconLeft(1)).toBe(comp.getDrillIconPosition(1));
    });
 
    it("should put the pill at the trailing end of an x axis", () => {
       const { comp } = createComponent({
+         model: modernModel(),
          axis: makeAxis({ axisType: "x", layoutBounds: { x: 5, y: 0, width: 300, height: 10 } as any })
       });
       expect(comp.getDrillIconLeft(0)).toBe(300 - ChartAxisArea.DRILL_PILL_LENGTH);
@@ -281,25 +288,26 @@ describe("ChartAxisArea — getDrillIconLeft", () => {
 
    it("should not put the pill before the start of a short x axis", () => {
       const { comp } = createComponent({
+         model: modernModel(),
          axis: makeAxis({ axisType: "x", layoutBounds: { x: 50, y: 0, width: 10, height: 10 } as any })
       });
       expect(comp.getDrillIconLeft(0)).toBe(0);
    });
 
    it("should return null for an axis type that is neither x nor y", () => {
-      const { comp } = createComponent({ axis: makeAxis({ axisType: "z" as any }) });
+      const { comp } = createComponent({ model: modernModel(), axis: makeAxis({ axisType: "z" as any }) });
       expect(comp.getDrillIconLeft(0)).toBeNull();
    });
 });
 
 describe("ChartAxisArea — getDrillIconTop", () => {
    it("should put the pill at the top of a y axis", () => {
-      const { comp } = createComponent({ axis: makeAxis({ axisType: "y", axisSizes: [10, 25] }) });
+      const { comp } = createComponent({ model: modernModel(), axis: makeAxis({ axisType: "y", axisSizes: [10, 25] }) });
       expect(comp.getDrillIconTop(1)).toBe(0);
    });
 
    it("should centre the pill on the labels of the field's row on an x axis", () => {
-      const { comp } = createComponent({ axis: makeAxis({ axisType: "x", axisSizes: [10, 25] }) });
+      const { comp } = createComponent({ model: modernModel(), axis: makeAxis({ axisType: "x", axisSizes: [10, 25] }) });
       expect(comp.getDrillIconTop(0)).toBeCloseTo(0 + 10 * 0.7);
       expect(comp.getDrillIconTop(1)).toBeCloseTo(comp.getDrillIconPosition(1) + 25 * 0.7);
    });
@@ -308,6 +316,7 @@ describe("ChartAxisArea — getDrillIconTop", () => {
 describe("ChartAxisArea — getSortIconTop", () => {
    it("should put the sort icon at the bottom of a y axis, whether or not drill is visible", () => {
       const { comp } = createComponent({
+         model: modernModel(),
          axis: makeAxis({ axisType: "y", layoutBounds: { x: 0, y: 0, width: 10, height: 100 } as any })
       });
 
@@ -319,6 +328,7 @@ describe("ChartAxisArea — getSortIconTop", () => {
 
    it("should put the sort icon on the label centre of an x axis, whether or not drill is visible", () => {
       const { comp } = createComponent({
+         model: modernModel(),
          axis: makeAxis({ axisType: "x", layoutBounds: { x: 0, y: 0, width: 10, height: 100 } as any })
       });
 
@@ -330,6 +340,7 @@ describe("ChartAxisArea — getSortIconTop", () => {
 
    it("should keep the sort icon of a short x axis row inside the axis area", () => {
       const { comp } = createComponent({
+         model: modernModel(),
          axis: makeAxis({ axisType: "x", layoutBounds: { x: 0, y: 0, width: 10, height: 24 } as any })
       });
       // 24 * 0.7 = 16.8 would put the 18px icon below the row
@@ -373,8 +384,8 @@ describe("ChartAxisArea — showSortIcon", () => {
       expect(comp.showSortIcon).toBe(true);
    });
 
-   it("should be false when the axis cannot be sorted (sort op none)", () => {
-      const { comp } = createComponent();
+   it("should be false when the axis cannot be sorted (sort op none) on a modern chart", () => {
+      const { comp } = createComponent({ model: modernModel() });
       comp.hideSortIcon = false;
       (comp as any).drillVisible = true;
       (comp.chartObject as any).sortFieldIsCalc = false;
@@ -385,6 +396,15 @@ describe("ChartAxisArea — showSortIcon", () => {
          (comp.chartObject as any).sortOp = op;
          expect(comp.showSortIcon).toBe(true);
       }
+   });
+
+   it("should stay true on a classic chart when the sort op is none, as on main", () => {
+      const { comp } = createComponent();
+      comp.hideSortIcon = false;
+      (comp as any).drillVisible = true;
+      (comp.chartObject as any).sortFieldIsCalc = false;
+      (comp.chartObject as any).sortOp = "none";
+      expect(comp.showSortIcon).toBe(true);
    });
 
    it("should be true via onTitle alone when there is no chartObject to check sortFieldIsCalc", () => {
@@ -449,5 +469,56 @@ describe("ChartAxisArea — canvasX / canvasY", () => {
       const { comp } = createComponent({ axis: makeAxis({ axisType: "y" }) });
       comp.scrollTop = 25;
       expect((comp as any).canvasY).toBe(25);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Classic chart (no vizModern): geometry of main, Bug #82935
+// ---------------------------------------------------------------------------
+
+describe("ChartAxisArea — classic chart geometry (Bug #82935)", () => {
+   it("should not be modern without a vizModern flag", () => {
+      expect(createComponent().comp.vizModern).toBe(false);
+      expect(createComponent({ model: modernModel() }).comp.vizModern).toBe(true);
+   });
+
+   it("should place the x-axis drill icon at -min(layoutBounds.x, 18)", () => {
+      const { comp } = createComponent({
+         axis: makeAxis({ axisType: "x", layoutBounds: { x: 5, y: 0, width: 300, height: 10 } as any })
+      });
+      expect(comp.getDrillIconLeft(0)).toBe(-5);
+      (comp.chartObject as any).layoutBounds = { x: 50, y: 0, width: 300, height: 10 };
+      expect(comp.getDrillIconLeft(0)).toBe(-18);
+   });
+
+   it("should place the drill icon at height - 22 on a y axis and at the row position on an x axis", () => {
+      const y = createComponent({
+         axis: makeAxis({ axisType: "y", layoutBounds: { x: 0, y: 0, width: 10, height: 100 } as any })
+      });
+      expect(y.comp.getDrillIconTop(0)).toBe(78);
+
+      const x = createComponent({ axis: makeAxis({ axisType: "x", axisSizes: [10, 25] }) });
+      expect(x.comp.getDrillIconTop(1)).toBe(x.comp.getDrillIconPosition(1));
+   });
+
+   it("should put the sort icon above the drill icon only when a drill icon is visible", () => {
+      const { comp } = createComponent({
+         axis: makeAxis({ axisType: "y", axisOps: ["+", ""],
+                          layoutBounds: { x: 0, y: 0, width: 10, height: 100 } as any })
+      });
+      (comp as any).drillVisible = true;
+      expect(comp.getSortIconTop(comp.chartObject.axisOps)).toBe(100 - 22 - 20);
+      expect(comp.getSortIconTop()).toBe(100 - 22 - 20);
+      (comp as any).drillVisible = false;
+      expect(comp.getSortIconTop(comp.chartObject.axisOps)).toBe(78);
+   });
+
+   it("should put the x-axis sort icon at the full height, as main", () => {
+      const { comp } = createComponent({
+         axis: makeAxis({ axisType: "x", axisOps: ["", ""],
+                          layoutBounds: { x: 0, y: 0, width: 10, height: 30 } as any })
+      });
+      (comp as any).drillVisible = true;
+      expect(comp.getSortIconTop(["", ""])).toBe(30);
    });
 });
