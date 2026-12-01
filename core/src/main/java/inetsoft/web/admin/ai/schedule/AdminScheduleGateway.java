@@ -37,6 +37,14 @@ import inetsoft.util.dep.XAssetUtil;
 import inetsoft.web.admin.deploy.XAssetExportPermission;
 import inetsoft.web.admin.schedule.*;
 import inetsoft.web.admin.schedule.model.AddParameterDialogModel;
+import inetsoft.web.admin.schedule.model.BackupActionModel;
+import inetsoft.web.admin.schedule.model.GeneralActionModel;
+import inetsoft.web.admin.schedule.model.ScheduleActionModel;
+import inetsoft.web.admin.schedule.model.ScheduleConditionModel;
+import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
+import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
+import inetsoft.web.admin.schedule.model.TaskOptionsPaneModel;
+import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
 import inetsoft.web.api.schedule.*;
 // Single-type imports: these simple names exist in BOTH inetsoft.web.api.schedule (the wildcard
 // above) and inetsoft.sree.schedule (this file's own internal-type package, always referenced
@@ -220,13 +228,135 @@ public class AdminScheduleGateway {
       task = buildNewTask(taskMetaData, owner, enabled, deleteIfNotScheduledToRun, startDate,
                           endDate, description, locale, executeAsID, conditions, actions, linkUri,
                           timeZone, emailZipPasswords, user);
+      // Bug #82615, the task is created by the save the Schedule tab and the Enterprise Manager
+      // use, so the same task is stored and the same input is refused the same way
+      scheduleTaskService.createTask(toEditorModel(task, null, user), folder, linkUri, user,
+                                     true, ScheduleTaskScope.PERMITTED, true);
+   }
 
-      if(folder == null) {
-         scheduleManager.setScheduleTask(task.getTaskId(), task, user);
+   /**
+    * The model the Schedule tab's save takes for a task this gateway built from the request,
+    * so the task is stored by that save. The request has been checked and translated; the model
+    * carries what the task holds where the model the tab reads would not:
+    * <ul>
+    *    <li>the passwords, the model the tab reads only holds a placeholder for them;</li>
+    *    <li>the owners of the bookmarks, the model the tab reads gives the home bookmark to the
+    *    reader;</li>
+    *    <li>the organization of the owner, which a site admin's task may be in.</li>
+    * </ul>
+    * An action the tab has no editor for and a locale the server does not offer can't be saved
+    * that way, so they are refused instead of being dropped.
+    *
+    * @param storedId the id the task is stored with, null for a new task, whose items are then
+    *                 all new.
+    */
+   ScheduleTaskEditorModel toEditorModel(inetsoft.sree.schedule.ScheduleTask task,
+                                         String storedId, Principal user)
+      throws Exception
+   {
+      ScheduleTaskEditorModel read = scheduleTaskService.getEditorModel(task, user);
+      List<ScheduleConditionModel> conditions = new ArrayList<>();
+      List<ScheduleActionModel> actions = new ArrayList<>();
+      Set<Integer> modelled = new HashSet<>();
+
+      for(ScheduleConditionModel condition : read.conditions()) {
+         conditions.add(storedId == null ?
+            ScheduleTaskService.withOriginalIndex(condition, -1) : condition);
       }
-      else {
-         scheduleManager.setScheduleTask(task.getTaskId(), task, folder, user);
+
+      for(ScheduleActionModel model : read.actions()) {
+         int index = model.originalIndex();
+         modelled.add(index);
+         ScheduleActionModel action = withTaskValues(model, task.getAction(index));
+         actions.add(storedId == null ? ScheduleTaskService.withOriginalIndex(action, -1) : action);
       }
+
+      for(int i = 0; i < task.getActionCount(); i++) {
+         if(!modelled.contains(i)) {
+            throw new MessageException("actions[" + i + "]: a " +
+               task.getAction(i).getClass().getSimpleName() + " can't be saved by the schedule " +
+               "task editor");
+         }
+      }
+
+      TaskOptionsPaneModel options = read.options();
+
+      if(!Tool.isEmptyString(task.getLocale()) && Tool.isEmptyString(options.locale())) {
+         throw new MessageException("locale: \"" + task.getLocale() + "\" is not a locale " +
+            "the server offers for schedule tasks");
+      }
+
+      IdentityID owner = task.getOwner();
+
+      return ScheduleTaskEditorModel.builder().from(read)
+         .oldTaskName(storedId == null ? "" : storedId)
+         .conditions(conditions)
+         .actions(actions)
+         .orgId(owner == null ? null : owner.getOrgID())
+         .itemsIdentified(true)
+         .build();
+   }
+
+   /**
+    * The model of an action with the passwords and bookmark owners of the action itself.
+    */
+   private static ScheduleActionModel withTaskValues(ScheduleActionModel model,
+                                                     inetsoft.sree.schedule.ScheduleAction action)
+   {
+      if(model instanceof GeneralActionModel general &&
+         action instanceof inetsoft.sree.schedule.AbstractAction abstractAction)
+      {
+         GeneralActionModel.Builder builder = GeneralActionModel.builder().from(general);
+
+         if(!abstractAction.isUseCredential()) {
+            builder.password(abstractAction.getPassword());
+         }
+
+         if(action instanceof inetsoft.sree.schedule.ViewsheetAction vs) {
+            if(general.serverFilePaths() != null) {
+               builder.serverFilePaths(general.serverFilePaths().stream()
+                  .map(path -> withPassword(path, vs.getFilePathInfo(path.oldFormat())))
+                  .toList());
+            }
+
+            if(general.bookmarks() != null && vs.getBookmarkUsers() != null &&
+               general.bookmarks().size() == vs.getBookmarkUsers().length)
+            {
+               List<VSBookmarkInfoModel> bookmarks = new ArrayList<>();
+
+               for(int i = 0; i < general.bookmarks().size(); i++) {
+                  bookmarks.add(VSBookmarkInfoModel.builder().from(general.bookmarks().get(i))
+                                   .owner(vs.getBookmarkUsers()[i]).build());
+               }
+
+               builder.bookmarks(bookmarks);
+            }
+         }
+
+         return builder.build();
+      }
+
+      if(model instanceof BackupActionModel backup &&
+         action instanceof inetsoft.sree.schedule.IndividualAssetBackupAction backupAction &&
+         backup.backupServerPath() != null)
+      {
+         return BackupActionModel.builder().from(backup)
+            .backupServerPath(withPassword(backup.backupServerPath(),
+                                           backupAction.getServerPath()))
+            .build();
+      }
+
+      return model;
+   }
+
+   private static ServerPathInfoModel withPassword(ServerPathInfoModel model,
+                                                   inetsoft.sree.schedule.ServerPathInfo info)
+   {
+      if(info == null || model.useCredential()) {
+         return model;
+      }
+
+      return ServerPathInfoModel.builder().from(model).password(info.getPassword()).build();
    }
 
    /**
@@ -422,21 +552,32 @@ public class AdminScheduleGateway {
          }
       }
 
-      return candidate;
+      // Bug #82615, the task is the one the save of the Schedule tab and the Enterprise Manager
+      // makes of the update, with that save's refusals
+      return scheduleTaskService.validateTask(toEditorModel(candidate, taskId, user), linkUri,
+                                              user, true, ScheduleTaskScope.PERMITTED);
    }
 
    /**
-    * Stores the task {@link #buildUpdatedTask} built, in the folder it is in, since a task saved
-    * without a folder entry goes to the root folder.
+    * Stores the task {@link #buildUpdatedTask} built.
     */
    public void storeUpdatedTask(String taskId, inetsoft.sree.schedule.ScheduleTask candidate,
                                 Principal user)
       throws Exception
    {
-      inetsoft.sree.schedule.ScheduleTask stored = repository.getScheduleTask(taskId);
-      scheduleManager.setScheduleTask(
-         taskId, candidate,
-         ScheduleChangesetApplyService.getFolderEntry(stored, stored.getOwner().getOrgID()), user);
+      storeUpdatedTask(taskId, candidate, null, user);
+   }
+
+   /**
+    * Stores the task {@link #buildUpdatedTask} built through the save of the Schedule tab and
+    * the Enterprise Manager, which keeps the task in its folder.
+    */
+   public void storeUpdatedTask(String taskId, inetsoft.sree.schedule.ScheduleTask candidate,
+                                String linkUri, Principal user)
+      throws Exception
+   {
+      scheduleTaskService.saveTask(toEditorModel(candidate, taskId, user), linkUri, user, true,
+                                   ScheduleTaskScope.PERMITTED);
    }
 
    /**
@@ -1172,6 +1313,9 @@ public class AdminScheduleGateway {
       inetsoft.sree.schedule.ScheduleTask task = buildNewTask(taskMetaData, owner, enabled,
          deleteIfNotScheduledToRun, startDate, endDate, description, locale, executeAsID,
          conditions, actions, linkUri, null, emailZipPasswords, user);
+      // Bug #82615, the refusals of the save the task is created with, then the task it builds
+      task = scheduleTaskService.createTask(toEditorModel(task, null, user), null, linkUri, user,
+                                            true, ScheduleTaskScope.PERMITTED, false);
       scheduleManager.checkScheduleTaskSave(task.getTaskId(), task, user);
    }
 

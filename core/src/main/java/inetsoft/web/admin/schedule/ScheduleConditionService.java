@@ -107,10 +107,19 @@ public class ScheduleConditionService {
     * Checks the time of day of a condition model before anything is written (Bug #79236), so a
     * refused condition leaves what is stored untouched.
     *
-    * @throws MessageException if a time field is out of range.
+    * @throws MessageException if a time field is out of range, or the condition type has no
+    *                          conversion.
     */
    public void validateModel(ScheduleConditionModel model) throws Exception {
-      getConditionFromModel(model, true);
+      // Bug #82615, a time condition type the switch does not convert became a null condition,
+      // which failed only when the task was written, after the save had started
+      if(getConditionFromModel(model, true) == null) {
+         Object type = model instanceof TimeConditionModel ?
+            ((TimeConditionModel) model).type() : null;
+         throw new MessageException(
+            Catalog.getCatalog().getString("em.schedule.condition.typeUnsupported", type),
+            LogLevel.WARN, false);
+      }
    }
 
    /**

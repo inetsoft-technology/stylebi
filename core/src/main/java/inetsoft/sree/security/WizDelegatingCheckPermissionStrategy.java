@@ -97,7 +97,9 @@ import java.security.Principal;
  * so a user can change and delete only their own tasks. Redmine #82563: listing and reading show
  * the tasks the portal Schedule page lists for the user, through
  * {@code ScheduleService.filterPortalVisible} and the task folder read right, both evaluated on
- * the same de-tagged principal. The work itself still runs as the wiz
+ * the same de-tagged principal. Redmine #82615: a schedule task is saved through the portal
+ * Schedule tab's own save ({@code ScheduleTaskService}) on the de-tagged principal, so its
+ * permission checks are those of the real user. The other work still runs as the wiz
  * principal. This strategy is unchanged, and the native wiz email and share controllers
  * ({@code WizEmailController}, {@code WizShareController}) are not covered by this carve-out.
  * <p>

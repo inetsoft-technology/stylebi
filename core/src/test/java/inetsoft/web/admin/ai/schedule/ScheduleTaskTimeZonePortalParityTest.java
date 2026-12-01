@@ -71,9 +71,12 @@ class ScheduleTaskTimeZonePortalParityTest {
       ScheduleTaskService portalService = new ScheduleTaskService(
          repository, scheduleManager, mock(ScheduleService.class), null, securityProvider, null,
          null);
+      ScheduleTaskService scheduleTaskService =
+         mock(ScheduleTaskService.class, withSettings().lenient());
+      ScheduleSaveStandIn.install(scheduleTaskService, scheduleManager);
       AdminScheduleGateway gateway = new AdminScheduleGateway(
-         repository, scheduleManager, mock(ScheduleService.class), null,
-         mock(ScheduleTaskService.class, withSettings().lenient()), securityEngine);
+         repository, scheduleManager, mock(ScheduleService.class), null, scheduleTaskService,
+         securityEngine);
 
       ScheduleTaskMetaData meta = new ScheduleTaskMetaData("zoned", owner.convertToKey());
       gateway.addScheduleTask(meta, true, false, -1, -1, null, null, null,
