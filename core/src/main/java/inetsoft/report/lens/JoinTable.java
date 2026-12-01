@@ -728,7 +728,7 @@ abstract class JoinTable extends PagedTableLens {
          value = normalizeNumber((Number) value);
       }
       else if(value instanceof Date) {
-         value = ((Date) value).getTime() / 1000;
+         value = ((Date) value).getTime();
       }
       else if(!(value instanceof Object[])) {
          value = value.toString().trim();
