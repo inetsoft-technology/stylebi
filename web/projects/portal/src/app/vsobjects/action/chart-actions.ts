@@ -632,10 +632,11 @@ export class ChartActions extends AbstractVSActions<VSChartModel> implements Ann
    }
 
    /**
-    * Where the axis drill buttons are not shown, the actions are not either.
+    * Where the axis drill buttons are not shown, the actions are not either. They are modern-only:
+    * a classic chart keeps the main action lists (its axis drill stays on the axis hover buttons).
     */
    private axisDrillAllowed(): boolean {
-      return !this.vsWizardPreview && !this.contextProvider.vsWizard &&
+      return this.model.vizModern && !this.vsWizardPreview && !this.contextProvider.vsWizard &&
          !this.model.dateComparisonDefined && !this.isDataTip() && !this.isPopComponent();
    }
 
