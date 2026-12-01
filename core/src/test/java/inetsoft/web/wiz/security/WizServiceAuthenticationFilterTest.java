@@ -20,6 +20,7 @@ package inetsoft.web.wiz.security;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import inetsoft.sree.RepletRepository;
@@ -28,8 +29,10 @@ import inetsoft.sree.security.*;
 import inetsoft.sree.web.SessionLicenseServiceProvider;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.util.PasswordEncryption;
+import inetsoft.web.wiz.controller.WizTokenRevokeController;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -44,6 +47,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.interfaces.RSAPublicKey;
 import java.util.Date;
 import java.util.List;
 
@@ -96,6 +100,7 @@ class WizServiceAuthenticationFilterTest {
       when(mockProvider.getAuthenticationProvider()).thenReturn(mockProvider);
       securityEngineMock.when(SecurityEngine::getSecurity).thenReturn(mockEngine);
 
+      WizTokenDenylist.setMapForTesting(new java.util.concurrent.ConcurrentHashMap<>());
       filter = new WizServiceAuthenticationFilter(licenseProvider, authService);
 
       // @PostConstruct never fires on a plain "new" in a unit test, so ssoKeyPair starts null;
@@ -118,6 +123,7 @@ class WizServiceAuthenticationFilterTest {
 
    @AfterEach
    void tearDown() {
+      WizTokenDenylist.setMapForTesting(null);
       sreeEnvMock.close();
       securityEngineMock.close();
    }
@@ -239,6 +245,8 @@ class WizServiceAuthenticationFilterTest {
       verify(chain).doFilter(passed.capture(), any());
       assertEquals(exp, passed.getValue().getAttribute(
          WizServiceAuthenticationFilter.VERIFIED_TOKEN_EXPIRATION_ATTR));
+      assertEquals(WizTokenDenylist.hash(jwt), passed.getValue().getAttribute(
+         WizServiceAuthenticationFilter.VERIFIED_TOKEN_HASH_ATTR));
    }
 
    @Test
@@ -403,6 +411,137 @@ class WizServiceAuthenticationFilterTest {
 
       assertEquals(401, response.getStatus());
       assertEquals("{\"error\":\"Authentication error\"}", response.getContentAsString());
+   }
+
+   // ── Bug #82841: a revoked token is rejected ───────────────────────────────
+
+   @Test
+   void doFilter_revokedToken_reportsTokenRevoked_neverFallsThroughToActiveSession()
+      throws Exception
+   {
+      String token = signed(keyPair, "wiz-service", "alice", 3600L);
+      WizTokenDenylist.revoke(WizTokenDenylist.hash(token),
+                              System.currentTimeMillis() + 3600_000L);
+      MockHttpServletRequest request = wizPathRequest();
+      request.addHeader("Authorization", "Bearer " + token);
+      SRPrincipal principal = activePrincipal();
+      request.getSession(true).setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      when(mockEngine.isActiveUser(principal)).thenReturn(true);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      filter.doFilter(request, response, chain);
+
+      assertEquals(401, response.getStatus());
+      assertEquals(REASON_PREFIX + "token-revoked\"}", response.getContentAsString());
+      verify(chain, never()).doFilter(any(), any());
+   }
+
+   @Test
+   void doFilter_sessionCreatedByRevokedToken_isInvalidatedForCookieOnlyRequest()
+      throws Exception
+   {
+      String token = signed(keyPair, "wiz-service", "alice", 3600L);
+      MockHttpServletRequest first = wizPathRequest();
+      first.addHeader("Authorization", "Bearer " + token);
+      XSessionService sessionService = mock(XSessionService.class);
+      when(sessionService.createSessionID(anyString(), any())).thenReturn("test-session-id");
+
+      try(MockedStatic<XSessionService> xss = mockStatic(XSessionService.class)) {
+         xss.when(XSessionService::getService).thenReturn(sessionService);
+         filter.doFilter(first, new MockHttpServletResponse(), chain);
+      }
+
+      MockHttpSession session = (MockHttpSession) first.getSession(false);
+      assertNotNull(session.getAttribute(RepletRepository.PRINCIPAL_COOKIE));
+
+      WizTokenDenylist.revoke(WizTokenDenylist.hash(token),
+                              System.currentTimeMillis() + 3600_000L);
+      MockHttpServletRequest cookieOnly = wizPathRequest();
+      cookieOnly.setSession(session);
+      filter.doFilter(cookieOnly, new MockHttpServletResponse(), chain);
+
+      assertTrue(session.isInvalid(), "the session minted by the revoked token must be invalidated");
+   }
+
+   @Test
+   void doFilter_signatureVariantOfRevokedToken_isRejectedAsRevoked() throws Exception {
+      String token = signed(keyPair, "wiz-service", "alice", 3600L);
+      String variant = signatureVariant(token);
+      assertNotEquals(token, variant);
+      assertTrue(SignedJWT.parse(variant).verify(
+         new RSASSAVerifier((RSAPublicKey) keyPair.getPublic())),
+         "precondition: the re-encoded variant still verifies");
+      assertEquals(WizTokenDenylist.hash(token), WizTokenDenylist.hash(variant));
+
+      WizTokenDenylist.revoke(WizTokenDenylist.hash(token),
+                              System.currentTimeMillis() + 3600_000L);
+
+      assertEquals(REASON_PREFIX + "token-revoked\"}", rejectedBody(variant));
+   }
+
+   @Test
+   void doFilter_tokenRevokedThroughFilterAndController_rejectsSignatureVariant()
+      throws Exception
+   {
+      String token = signed(keyPair, "wiz-service", "alice", 3600L);
+      MockHttpServletRequest revokeRequest = wizPathRequest();
+      revokeRequest.addHeader("Authorization", "Bearer " + token);
+      MockHttpServletResponse revokeResponse = new MockHttpServletResponse();
+      FilterChain revokeChain = (req, res) -> {
+         int status = new WizTokenRevokeController().revoke((HttpServletRequest) req)
+            .getStatusCode().value();
+         ((MockHttpServletResponse) res).setStatus(status);
+      };
+      XSessionService sessionService = mock(XSessionService.class);
+      when(sessionService.createSessionID(anyString(), any())).thenReturn("test-session-id");
+
+      try(MockedStatic<XSessionService> xss = mockStatic(XSessionService.class)) {
+         xss.when(XSessionService::getService).thenReturn(sessionService);
+         filter.doFilter(revokeRequest, revokeResponse, revokeChain);
+      }
+
+      assertEquals(200, revokeResponse.getStatus());
+      assertEquals(REASON_PREFIX + "token-revoked\"}", rejectedBody(signatureVariant(token)));
+   }
+
+   @Test
+   void doFilter_sessionCreatedBySignatureVariant_isInvalidatedWhenOriginalRevoked()
+      throws Exception
+   {
+      String token = signed(keyPair, "wiz-service", "alice", 3600L);
+      MockHttpServletRequest first = wizPathRequest();
+      first.addHeader("Authorization", "Bearer " + signatureVariant(token));
+      XSessionService sessionService = mock(XSessionService.class);
+      when(sessionService.createSessionID(anyString(), any())).thenReturn("test-session-id");
+
+      try(MockedStatic<XSessionService> xss = mockStatic(XSessionService.class)) {
+         xss.when(XSessionService::getService).thenReturn(sessionService);
+         filter.doFilter(first, new MockHttpServletResponse(), chain);
+      }
+
+      MockHttpSession session = (MockHttpSession) first.getSession(false);
+      assertNotNull(session.getAttribute(RepletRepository.PRINCIPAL_COOKIE));
+
+      WizTokenDenylist.revoke(WizTokenDenylist.hash(token),
+                              System.currentTimeMillis() + 3600_000L);
+      MockHttpServletRequest cookieOnly = wizPathRequest();
+      cookieOnly.setSession(session);
+      filter.doFilter(cookieOnly, new MockHttpServletResponse(), chain);
+
+      assertTrue(session.isInvalid(),
+                 "the session minted by a variant of the revoked token must be invalidated");
+   }
+
+   /**
+    * Returns the token with the last signature character changed in an unused low bit only. A
+    * 2048-bit RS256 signature is 342 base64url characters, whose last character carries just 2
+    * of its 6 bits, so the result decodes to the same signature bytes and still verifies.
+    */
+   private static String signatureVariant(String token) {
+      String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+      int last = token.length() - 1;
+      int index = alphabet.indexOf(token.charAt(last));
+      return token.substring(0, last) + alphabet.charAt(index ^ 1);
    }
 
    private String rejectedBody(String token) throws Exception {
