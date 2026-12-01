@@ -205,8 +205,9 @@
 .viz-dark,
 .viz-shell-dark {
   --inet-viz-hover-bg: var(--inet-viz-hover-bg-dark);
-  // paired with the fill: surfaces that stay light (worksheet detail table, combo-box list)
-  // would otherwise keep their dark foreground under the dark hover fill.
+  // paired with the fill: surfaces that stay light (worksheet detail table, an unmarked combo-box
+  // list under a dark org) would otherwise keep their dark foreground under the dark hover fill.
+  // A marked combo-box list carries viz-dark only on its dark surface (Bug #82946).
   --inet-viz-hover-text: var(--inet-viz-hover-text-dark);
   --inet-viz-selected-bg: var(--inet-viz-selected-bg-dark);
   --inet-viz-selected-text: var(--inet-viz-selected-text-dark);

@@ -298,8 +298,10 @@ $dashboard-content: ".vs-pane, .viewer-root, .wizard-preview-container .assembly
 // report (Power BI and Tableau dark mode docs, Power BI slicer dropdown theme colors). App command
 // menus attached to body (context menus, the mini-toolbar More menu) and tooltips stay shell chrome.
 // A dark-marked assembly's calendar is the exception: it follows its assembly's mark in both shells
-// (the .dropdown-datepicker.viz-dark block at the end of _shell-dark.scss). The combo box list stays
-// light when marked.
+// (the .dropdown-datepicker.viz-dark block at the end of _shell-dark.scss). So does a dark-marked
+// combo box list whose format background does not cover it (unset, or alpha below 100%): it takes
+// the dark surface (.vs-combo-box__list.viz-dark, same file). With an opaque format fill the list
+// stays light, hover and selected included (Bug #82946).
 $content-popup: ".vs-combo-box__list, .dropdown-datepicker";
 // The hidden-annotation tooltip and the visible annotation's overflow tooltip. Other tooltips are
 // body-attached shell chrome and go dark, but these show the annotation's own rich text on the

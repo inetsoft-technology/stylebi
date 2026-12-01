@@ -159,6 +159,14 @@ input[type="number"] {
   overflow: hidden;
 }
 
+// A light modern list's hover fill is light (#EEF4F6), but .viz-modern declares no hover ink, so
+// under a dark org (body .viz-shell-dark) the list would inherit the dark hover ink (#E6E0E9) onto
+// it. Pin the ink to the list's own text. Only where the hover fill is light: an unmarked list
+// under a dark org keeps the org's dark hover fill and its paired ink (Bug #82946).
+.vs-combo-box__list.viz-modern:not(.viz-dark) {
+  --inet-viz-hover-text: var(--inet-text-color);
+}
+
 .dropdown-viewport {
   min-height: 350px;
   width: 100%;
@@ -169,9 +177,12 @@ input[type="number"] {
   cursor: pointer;
   color: var(--inet-text-color);
 
-  // the panel itself stays light, so the text must flip with the fill. :host-context cannot scope
-  // this — the dropdown is appended to document.body, outside the host subtree — so .dropdown-container
-  // carries viz-modern/viz-dark itself, resolved from this assembly's own mark rather than the shell.
+  // The state colors follow the panel fill. :host-context cannot scope this — the dropdown is
+  // appended to document.body, outside the host subtree — so .dropdown-container carries
+  // viz-modern/viz-dark itself, resolved from this assembly's own mark rather than the shell.
+  // viz-dark is bound only on the dark surface (a see-through format background on a dark mark,
+  // the .vs-combo-box__list.viz-dark block in _shell-dark.scss); an opaque fill keeps the list light
+  // (Bug #82946).
   &:hover {
     background-color: var(--inet-viz-hover-bg);
     color: var(--inet-viz-hover-text);
