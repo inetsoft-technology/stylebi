@@ -27,6 +27,7 @@
  *   Group 5 [Risk 2] — selectValue() updates _value and emits valueChange
  *   Group 6 [Risk 2] — getCurrentValue() branching: editable / label / values lookup
  *   Group 7 [Risk 1] — isValueEnabled, isExampleEnable, isValuesDefinedAndNotEmpty
+ *   Group 8 [Risk 1] — the value type toggle: the plain f glyph, and no toggle for a value-only box
  *
  * Old spec ported (Risk 3):
  *   Bug #17341: isVariableEnabled() = false when variables = []
@@ -340,5 +341,35 @@ describe("DynamicComboBox — boolean helpers", () => {
    it("should return false from isValuesDefinedAndNotEmpty when values is empty", async () => {
       const comp = await renderComponent({ values: [] });
       expect(comp.isValuesDefinedAndNotEmpty()).toBe(false);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 8: the value type toggle [Risk 1]
+// ---------------------------------------------------------------------------
+
+describe("DynamicComboBox — value type toggle", () => {
+   async function renderToggle(props: Partial<Record<string, any>> = {}) {
+      const { container } = await render(DynamicComboBox, {
+         schemas: [NO_ERRORS_SCHEMA],
+         providers: [{ provide: NgbModal, useValue: MODAL_MOCK }],
+         componentProperties: { variables: [], values: [], grayedOutValues: [], ...props },
+      });
+      return container.querySelector("button.type-toggle");
+   }
+
+   // the toggle is a bordered button, so its glyph has no frame of its own (the framed
+   // function-and-variable glyph drew a box inside the box), at the size of the field icon buttons
+   it("should show the plain f glyph, 18px like the field icon buttons, in the toggle", async () => {
+      const toggle = await renderToggle();
+      const glyph = toggle.querySelector("i");
+
+      expect(glyph.classList.contains("formula-icon")).toBe(true);
+      expect(glyph.classList.contains("icon-size-small")).toBe(true);
+      expect(glyph.classList.contains("function-and-variable-icon")).toBe(false);
+   });
+
+   it("should not show the toggle for a value-only box", async () => {
+      expect(await renderToggle({ valueOnly: true })).toBeNull();
    });
 });

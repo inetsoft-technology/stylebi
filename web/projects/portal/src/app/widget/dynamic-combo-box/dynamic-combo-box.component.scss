@@ -138,8 +138,9 @@ button.form-control {
       background-color: var(--inet-ui-neutral-hover-bg-color);
     }
 
-    // The icon font sits the f(x) glyph high in its box. The old padding-top: 0.1em hid that;
-    // with the padding gone, move the glyph down to the middle.
+    // The glyph is the plain ƒ, with no frame of its own, like the sort and summary glyphs of the
+    // field icon buttons beside it, at their 18px. The icon font sits it about 1px high in its
+    // box; the old padding-top: 0.1em hid that, so with the padding gone, move it down to the middle.
     > i {
       position: relative;
       top: 1px;
