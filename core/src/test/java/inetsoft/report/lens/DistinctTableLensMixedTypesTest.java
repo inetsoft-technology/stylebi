@@ -26,6 +26,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.Timestamp;
 import java.util.Date;
 
@@ -78,11 +79,37 @@ class DistinctTableLensMixedTypesTest {
       assertEquals(1, count(twoColumns(EQUAL_DATES), new int[] { 0, 1 }, true));
    }
 
+   /**
+    * Bug #82621: the hash path keyed a row by the sum of the values' hashCode(), so values that
+    * {@code Tool.equals} calls equal but that hash differently (1 and 1.0, 2.5 and 2.50, -1 and
+    * -1L) were never compared and stayed separate rows.
+    */
+   @Test
+   void hashDistinctMergesEqualNumbersOfDifferentTypes() {
+      for(Object[] group : EQUAL_NUMBERS) {
+         assertEquals(1, count(oneColumn(group), new int[] { 0 }, false), describe(group));
+         assertEquals(1, count(twoColumns(group), new int[] { 0, 1 }, true),
+                      "stable " + describe(group));
+      }
+
+      assertEquals(EQUAL_NUMBERS.length, count(oneColumn(all()), new int[] { 0 }, false));
+   }
+
+   /** Bug #82621: the hash follows Tool.equals at the edges of the double range too. */
+   @Test
+   void hashDistinctMergesEqualExactAndSignedZeroNumbers() {
+      long big = (1L << 53) + 1; // not exactly representable as a double
+
+      assertEquals(1, count(oneColumn(0.0d, -0.0d, 0, 0L), new int[] { 0 }, false));
+      assertEquals(1, count(oneColumn(big, new BigDecimal(big), BigInteger.valueOf(big),
+                                      new BigDecimal(big).setScale(2)), new int[] { 0 }, false));
+      // equal as doubles, but exact values that differ
+      assertEquals(2, count(oneColumn(big, big - 1, BigInteger.valueOf(big)), new int[] { 0 },
+                            false));
+   }
+
    @Test
    void hashDistinctMergesNonNegativeIntegerAndLong() {
-      // characterization: the result is right today only because Integer and Long of the same
-      // non-negative value happen to have the same hash code (negative ones do not, see
-      // KnownBugs); a fix of #82621 must keep it
       assertEquals(1, count(oneColumn(1, 1L, 1), new int[] { 0 }, false));
       assertEquals(1, count(oneColumn(0, 0L), new int[] { 0 }, false));
    }
@@ -94,30 +121,6 @@ class DistinctTableLensMixedTypesTest {
       assertEquals(4, count(oneColumn(values), new int[] { 0 }, false));
       assertEquals(4, count(twoColumns(values), new int[] { 0, 1 }, false));
       assertEquals(4, count(twoColumns(values), new int[] { 0, 1 }, true));
-   }
-
-   /**
-    * Behaviors that are bugs: the tests state the expected result and are disabled until the
-    * bug is fixed.
-    */
-   @Nested
-   @Tag("known-bug")
-   @DisplayName("Known bugs")
-   class KnownBugs {
-      /**
-       * Bug #82621: the hash path keys a row by the sum of the values' hashCode(), so values
-       * that {@code Tool.equals} calls equal but that hash differently (1 and 1.0, 2.5 and
-       * 2.50, -1 and -1L) are never compared and stay separate rows.
-       */
-      @Test
-      @Disabled("Bug #82621: one-column distinct keeps equal numbers of different types apart")
-      void hashDistinctMergesEqualNumbersOfDifferentTypes() {
-         for(Object[] group : EQUAL_NUMBERS) {
-            assertEquals(1, count(oneColumn(group), new int[] { 0 }, false), describe(group));
-            assertEquals(1, count(twoColumns(group), new int[] { 0, 1 }, true),
-                         "stable " + describe(group));
-         }
-      }
    }
 
    // ----------------------------------------------------------------------------------------

@@ -1483,8 +1483,23 @@ public class DistinctTableLens extends AbstractTableLens
 
          for(int i = 0; i < arr.length; i++) {
             arr[i] = table.getObject(row, cols[i]);
-            hash += arr[i] == null ? 0 : arr[i].hashCode();
+            hash += hash(arr[i]);
          }
+      }
+
+      /**
+       * The hash of a value, consistent with Tool.equals: numbers that are equal in value but
+       * of different types (1, 1L, 1.0, 1.00) hash alike (bug #82621).
+       */
+      private static int hash(Object val) {
+         if(val instanceof Number) {
+            // equal integral or exact big values have the same (correctly rounded) double
+            double d = ((Number) val).doubleValue();
+            // 0.0 == -0.0
+            return Double.hashCode(d == 0 ? 0d : d);
+         }
+
+         return val == null ? 0 : val.hashCode();
       }
 
       public int hashCode() {
