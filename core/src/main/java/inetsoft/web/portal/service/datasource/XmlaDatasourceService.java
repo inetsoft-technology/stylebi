@@ -426,8 +426,8 @@ public class XmlaDatasourceService extends DatasourcesBaseService {
       catch(Exception ex) {
          LOG.info("Failed to load the XMLA cube metadata of {}: {}", path, ex.getMessage());
 
-         // only an HTTP answer from the endpoint is an endpoint error; every other failure is
-         // reported as not reaching it
+         // an answer from the endpoint (an HTTP error status, or an error or fault in the body)
+         // is an endpoint error; every other failure is reported as not reaching it
          String reason = ex instanceof XMLAHandler.EndpointErrorException ?
             CubeRefreshResult.ENDPOINT_ERROR : CubeRefreshResult.CONNECTION_FAILED;
 
