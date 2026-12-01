@@ -162,6 +162,17 @@ class MongoCatalogTest {
    }
 
    @Test
+   void describeDataset_isSampleable() throws Exception {
+      // Bug #82630: the columns are inferred from a sample, so annotation needs sample rows too.
+      MongoDatabase db = fakeDb();
+      stubSample(db, "orders", List.of(new BsonDocument("_id", new BsonObjectId(new ObjectId()))));
+
+      assertTrue(MongoCatalog.describeDataset(db, "orders").sampleable());
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(MongoQuery.class));
+   }
+
+   @Test
    void describeDataset_idPresent_reportedAsKeyColumn() throws Exception {
       MongoDatabase db = fakeDb();
       BsonDocument doc = new BsonDocument()

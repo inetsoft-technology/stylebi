@@ -52,6 +52,19 @@ public class AerospikeRuntime extends TabularRuntime implements TabularCatalogPr
       try{
          conn = getConnection(ds);
          Statement stmt = conn.createStatement();
+         // Bound the read at the driver, so a capped read (a sandbox sample, bug #82630) stops
+         // the server-side scan too, not only the reader.
+         int maxRows = TabularUtil.getMaxRows(query0, params);
+
+         if(maxRows > 0) {
+            try {
+               stmt.setMaxRows(maxRows);
+            }
+            catch(SQLException ex) {
+               LOG.debug("Driver does not support setMaxRows, reading unbounded", ex);
+            }
+         }
+
          res = stmt.executeQuery(sql);
          return new AerospikeTable(res);
       }

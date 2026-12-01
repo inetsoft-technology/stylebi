@@ -151,6 +151,12 @@ final class MongoCatalog {
          // Every column above came from this same bounded scan, never from declared,
          // source-published metadata -- MongoDB has none to read instead. Same position
          // AerospikeCatalog takes; this connector has no path that would make it false.
+         true,
+         null,
+         // sampleable: the column list above is itself inferred from a sample, so without sample
+         // rows annotation has no values, statistics or uniqueness to work from (bug #82630).
+         // wiz probes it once per dataset through the generic tabular probe, which pushes its
+         // sample limit onto the query, so one bounded read of the collection.
          true);
    }
 

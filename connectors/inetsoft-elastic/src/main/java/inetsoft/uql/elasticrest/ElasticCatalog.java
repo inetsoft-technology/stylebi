@@ -249,9 +249,12 @@ final class ElasticCatalog {
       // keyColumns empty: a document's _id is its key, and _id is not in _source, so it is not one
       // of the columns above and cannot be named here. columnsMayBeIncomplete false: _mapping is
       // the schema the index declares, not a bounded scan.
+      // sampleable: _mapping declares types but no values, so without sample rows annotation has
+      // no real values, statistics or uniqueness to work from (bug #82630). wiz probes it once per
+      // dataset through the generic tabular probe, which pushes its sample limit onto the search.
       return new TabularDatasetSchema(datasetId, columns, List.of(), params, false,
          datasetDescription(ds, datasetId, mappings, columns, unaddressable, arrays,
-                            unrecognizedTypes));
+                            unrecognizedTypes), true);
    }
 
    /**

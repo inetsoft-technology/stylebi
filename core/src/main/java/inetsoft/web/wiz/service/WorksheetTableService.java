@@ -43,6 +43,7 @@ import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.tabular.PropertyMeta;
+import inetsoft.uql.tabular.SandboxSampleableQuery;
 import inetsoft.uql.tabular.SelectableTabularQuery;
 import inetsoft.uql.tabular.TabularDataSource;
 import inetsoft.uql.tabular.TabularQuery;
@@ -461,11 +462,15 @@ public class WorksheetTableService {
          query = info.getQuery();
       }
 
-      // Selectable (file-shaped) only. Sampling here means running the table a second time, which
-      // is free for a local file and is a second metered call for anything else; a connector whose
-      // runner samples its own response still reports rows through that path, exactly as an
-      // endpoint does.
-      if(query == null || !SelectableTabularQuery.class.isAssignableFrom(query.getClass())) {
+      // Selectable (file-shaped), or a connector query that opted in with SandboxSampleableQuery.
+      // Sampling here means running the table a second time, which is free for a local file and
+      // one more bounded read of the source for an opted-in connector (bugs #82630/#82632: without
+      // it a database or API source gave annotation no sample values at all). Every other
+      // connector is still excluded; one whose runner samples its own response still reports rows
+      // through that path, exactly as an endpoint does.
+      if(query == null || !SelectableTabularQuery.class.isAssignableFrom(query.getClass()) &&
+         !(query instanceof SandboxSampleableQuery))
+      {
          return 0;
       }
 

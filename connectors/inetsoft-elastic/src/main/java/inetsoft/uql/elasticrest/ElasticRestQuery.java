@@ -33,7 +33,9 @@ import org.w3c.dom.*;
    @View1(value = "expandedPath", visibleMethod = "isExpanded"),
    @View1(type = ViewType.LABEL, text = "Example: $.store.book", col = 1)
 })
-public class ElasticRestQuery extends TabularQuery {
+// Opted into sandbox sampling (bug #82630): its catalog marks datasets sampleable and its
+// runtime bounds the read by getMaxRows(). See SandboxSampleableQuery.
+public class ElasticRestQuery extends TabularQuery implements SandboxSampleableQuery {
    public ElasticRestQuery() {
       super(ElasticRestDataSource.TYPE);
    }
