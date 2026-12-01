@@ -737,16 +737,27 @@ public final class VSUtil {
    }
 
    /**
+    * Check if a selected value of the column is matched as the whole second: a timestamp
+    * column, not a cube member (82932).
+    */
+   private static boolean isTimestampSelectionRef(DataRef ref) {
+      return XSchema.TIME_INSTANT.equals(ref.getDataType()) &&
+         (ref.getRefType() & DataRef.CUBE) == 0;
+   }
+
+   /**
     * Create a condition list for the values selected in a selection assembly. It is the same
-    * as {@link #createConditionList(DataRef, List)}, except that a time value stands for the
-    * whole second (see {@link #createSelectionCondition(DataRef, Object)}), and the blank item
-    * (null) of a string column matches '' as well as null.
+    * as {@link #createConditionList(DataRef, List)}, except that a time or timestamp value
+    * stands for the whole second (see {@link #createSelectionCondition(DataRef, Object)}), and
+    * the blank item (null) of a string column matches '' as well as null.
     * @param ref the comparison column.
     * @param objs the selected values.
     * @return the created condition list if any, <tt>null</tt> otherwise.
     */
    public static ConditionList createSelectionConditionList(DataRef ref, List<Object> objs) {
-      if(!XSchema.TIME.equals(ref.getDataType())) {
+      boolean time = XSchema.TIME.equals(ref.getDataType());
+
+      if(!time && !isTimestampSelectionRef(ref)) {
          return createConditionList(ref, objs, true);
       }
 
@@ -762,8 +773,8 @@ public final class VSUtil {
          if(val == null) {
             hasNull = true;
          }
-         else if(val instanceof java.sql.Time) {
-            seconds.add(Math.floorDiv(((java.sql.Time) val).getTime(), 1000L));
+         else if(time ? val instanceof java.sql.Time : val instanceof java.util.Date) {
+            seconds.add(Math.floorDiv(((java.util.Date) val).getTime(), 1000L));
          }
          else {
             others.add(val);
@@ -773,11 +784,12 @@ public final class VSUtil {
       List<ConditionList> groups = new ArrayList<>();
 
       for(Long second : seconds) {
-         groups.add(createSelectionCondition(ref, new java.sql.Time(second * 1000L)));
+         groups.add(createSelectionCondition(ref, time ? new java.sql.Time(second * 1000L)
+            : new java.sql.Timestamp(second * 1000L)));
       }
 
       if(!others.isEmpty()) {
-         // not a time, keep the exact comparison
+         // not a time (timestamp), keep the exact comparison
          groups.add(createConditionList(ref, others));
       }
 
@@ -816,7 +828,10 @@ public final class VSUtil {
     * <tt>value &gt;= second and value &lt; second + 1s</tt>, which doesn't depend on the
     * database or its driver keeping the milliseconds of the upper bound (a SQL Server datetime
     * would round a .999 bound). At 23:59:59 the upper bound would wrap to 00:00:00 so it is
-    * left out. The other values are matched exactly. The blank item (null) of a string column
+    * left out. A timestamp (TIME_INSTANT) item is formatted as yyyy-MM-dd HH:mm:ss, so it is
+    * matched the same way, with timestamp bounds (the next second always exists), except on a
+    * cube column, whose member is passed to the cube query as is (bug #82932).
+    * The other values are matched exactly. The blank item (null) of a string column
     * is <tt>is null or = ''</tt>.
     * The list may have more than one item at level 0, so a caller that ands it with other
     * conditions must nest it.
@@ -848,6 +863,26 @@ public final class VSUtil {
             list.append(new ConditionItem(ref, upper, 0));
          }
 
+         return list;
+      }
+
+      if(val instanceof java.util.Date && isTimestampSelectionRef(ref)) {
+         long time = ((java.util.Date) val).getTime();
+         java.sql.Timestamp start = new java.sql.Timestamp(time - Math.floorMod(time, 1000L));
+         java.sql.Timestamp end = new java.sql.Timestamp(start.getTime() + 1000L);
+
+         Condition lower = new Condition(ref.getDataType());
+         lower.setOperation(Condition.GREATER_THAN);
+         lower.setEqual(true);
+         lower.addValue(start);
+         list.append(new ConditionItem(ref, lower, 0));
+
+         Condition upper = new Condition(ref.getDataType());
+         upper.setOperation(Condition.LESS_THAN);
+         upper.setEqual(false);
+         upper.addValue(end);
+         list.append(new JunctionOperator(JunctionOperator.AND, 0));
+         list.append(new ConditionItem(ref, upper, 0));
          return list;
       }
 
