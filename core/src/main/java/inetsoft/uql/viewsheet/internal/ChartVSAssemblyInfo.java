@@ -73,6 +73,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    implements TipVSAssemblyInfo, ContentObject, TitledVSAssemblyInfo, DateCompareAbleAssemblyInfo
 {
    /**
+    * The title of a new chart, before it gets one from its binding or from its author.
+    */
+   public static final String DEFAULT_TITLE = "Chart";
+
+   /**
     * Constructor.
     */
    public ChartVSAssemblyInfo() {
@@ -4000,7 +4005,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private Hyperlink emptyPlotLinkValue;
    private String cubeType = null;
    private DimensionD scalingRatio = new DimensionD(1.0, 1.0);
-   private TitleInfo titleInfo = new TitleInfo("Chart");
+   private TitleInfo titleInfo = new TitleInfo(DEFAULT_TITLE);
    private final ChartTree chartTree = new ChartTree();
    private DrillFilterInfo drillFilter = new DrillFilterInfo();
    private String comparisonShareFrom;
