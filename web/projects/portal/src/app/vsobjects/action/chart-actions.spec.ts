@@ -1940,6 +1940,7 @@ describe("ChartActions", () => {
 
       it("puts the drill up and down of a single field in the toolbar and in the menu", () => {
          const model = createModel();
+         model.vizModern = true;
          model.axes = [axisOf(["Month(OrderDate)"], ["-+"])];
          const actions = new ChartActions(model, popService, viewerContext);
 
@@ -1962,6 +1963,7 @@ describe("ChartActions", () => {
 
       it("shows only the direction the op allows", () => {
          const model = createModel();
+         model.vizModern = true;
          model.axes = [axisOf(["Year(OrderDate)"], ["+"])];
          const actions = new ChartActions(model, popService, viewerContext);
          const visible = axisDrillGroup(actions.toolbarActions).actions.filter(a => a.visible());
@@ -1971,6 +1973,7 @@ describe("ChartActions", () => {
 
       it("falls back to a label without a level when the server named no target", () => {
          const model = createModel();
+         model.vizModern = true;
          model.axes = [axisOf(["Year(OrderDate)"], ["+"], { axisDownLevels: [""] })];
          const actions = new ChartActions(model, popService, viewerContext);
          const down = axisDrillGroup(actions.toolbarActions).actions
@@ -1981,6 +1984,7 @@ describe("ChartActions", () => {
 
       it("keeps several fields out of the toolbar and names each in the menu", () => {
          const model = createModel();
+         model.vizModern = true;
          model.axes = [axisOf(["Month(OrderDate)", "Country"], ["-+", "+"])];
          const actions = new ChartActions(model, popService, viewerContext);
 
@@ -1996,6 +2000,7 @@ describe("ChartActions", () => {
 
       it("is hidden where the axis drill buttons are", () => {
          const model = createModel();
+         model.vizModern = true;
          model.axes = [axisOf(["Month(OrderDate)"], ["-+"])];
          const actions = new ChartActions(model, popService, viewerContext);
          const visibleIds = () => axisDrillGroup(actions.toolbarActions).actions
@@ -2013,6 +2018,7 @@ describe("ChartActions", () => {
 
       it("reads the model when asked, not when the actions were built", () => {
          const model = createModel();
+         model.vizModern = true;
          const actions = new ChartActions(model, popService, viewerContext);
          const group = axisDrillGroup(actions.toolbarActions);
 
@@ -2022,8 +2028,30 @@ describe("ChartActions", () => {
          expect(group.actions.filter(a => a.visible()).length).toBe(2);
       });
 
+      it("shows no axis drill action on a classic chart, in the toolbar or in the menu", () => {
+         const model = createModel();
+         model.vizModern = false;
+         model.axes = [axisOf(["Month(OrderDate)"], ["-+"])];
+         const actions = new ChartActions(model, popService, viewerContext);
+
+         for(const groups of [actions.toolbarActions, actions.menuActions]) {
+            const visibleIds = groups.flatMap(g => g.actions.filter(a => a.visible()))
+               .map(a => a.id());
+
+            expect(visibleIds.filter(id => id.startsWith("chart axis-drill"))).toEqual([]);
+            expect(groups.filter(g => g.visible &&
+               g.actions.some(a => a.id().startsWith("chart axis-drill")))).toEqual([]);
+         }
+
+         // the modern mark turns them on without rebuilding the lists
+         model.vizModern = true;
+         expect(axisDrillGroup(actions.toolbarActions).actions.filter(a => a.visible()).length)
+            .toBe(2);
+      });
+
       it("leaves the selection drill actions as they were", () => {
          const model = createModel();
+         model.vizModern = true;
          const actions = new ChartActions(model, popService, viewerContext);
          const ids = actions.toolbarActions.flatMap(g => g.actions.map(a => a.id()));
 
