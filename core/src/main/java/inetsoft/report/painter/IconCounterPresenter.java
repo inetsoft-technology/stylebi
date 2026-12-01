@@ -131,10 +131,11 @@ public class IconCounterPresenter implements Presenter {
             return;
          }
 
-         // an icon bigger than the cell is scaled down to it, keeping its shape. At its own size
-         // an icon wider than the cell fits no star, so the cell drew empty, and one taller than
-         // the cell was cut off.
-         double scale = Math.min(1.0, Math.min((h - 2) / (double) ih, (w - 4) / (double) iw));
+         // on a modern table an icon bigger than the cell is scaled down to it, keeping its shape.
+         // At its own size an icon wider than the cell fits no star, so the cell drew empty, and
+         // one taller than the cell was cut off. A classic table keeps the icon at its own size.
+         double scale = modernColor == null ? 1.0 :
+            Math.min(1.0, Math.min((h - 2) / (double) ih, (w - 4) / (double) iw));
          int sw = Math.max(1, (int) Math.round(iw * scale));
          int sh = Math.max(1, (int) Math.round(ih * scale));
          int top = y + (h - sh) / 2;
