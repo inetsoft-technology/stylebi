@@ -144,6 +144,35 @@ class HttpHandlerTest {
    }
 
    @Test
+   void aPostBodyWithNonAsciiTextIsSentAsUtf8() throws Exception {
+      // e with acute, CJK, and a character outside the BMP
+      String body = "{\"name\":\"Carla Gómez 上海 😀\"}";
+
+      for(String contentType : new String[] { "application/json", "application/xml",
+                                              "application/x-www-form-urlencoded",
+                                              "text/plain", "text/xml" })
+      {
+         received.clear();
+         respond(200, "[]");
+         RestJsonQuery query = query("/search");
+         query.setRequestType("POST");
+         query.setContentType(contentType);
+         query.setRequestBody(body);
+
+         try(HttpHandler http = new HttpHandler()) {
+            http.executeRequest(RestRequest.fromQuery(query));
+         }
+
+         Received request = received.get(0);
+         assertArrayEquals(body.getBytes(StandardCharsets.UTF_8), request.rawBody(), contentType);
+         assertTrue(request.header("Content-Type").startsWith(contentType),
+                    request.header("Content-Type"));
+         assertTrue(request.header("Content-Type").toLowerCase().contains("charset=utf-8"),
+                    request.header("Content-Type"));
+      }
+   }
+
+   @Test
    void aPostWithoutABodySendsAnEmptyOne() throws Exception {
       respond(200, "[]");
       RestJsonQuery query = query("/search");
@@ -275,9 +304,9 @@ class HttpHandlerTest {
       exchange.getRequestHeaders().forEach((k, v) -> headers.put(k.toLowerCase(), v.get(0)));
 
       try {
-         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+         byte[] raw = exchange.getRequestBody().readAllBytes();
          return new Received(exchange.getRequestMethod(), exchange.getRequestURI().toString(),
-                             headers, body);
+                             headers, new String(raw, StandardCharsets.UTF_8), raw);
       }
       catch(IOException e) {
          throw new IllegalStateException(e);
@@ -289,7 +318,7 @@ class HttpHandlerTest {
    }
 
    private record Received(String method, String target, Map<String, String> headers,
-                           String body)
+                           String body, byte[] rawBody)
    {
       String header(String name) {
          return headers.get(name.toLowerCase());
