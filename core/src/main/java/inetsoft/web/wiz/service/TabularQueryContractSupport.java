@@ -435,6 +435,45 @@ public final class TabularQueryContractSupport {
    }
 
    /**
+    * Second pass of {@link #resetOmittedToDefaults}, run after {@link #applyQueryContract}: put
+    * every omitted settable param whose default is derived from the params it {@code dependsOn}
+    * back to that default, now computed from the values the request has applied. ServerFile's
+    * delimiter is detected from the file in fileFolder, so before the request is applied the
+    * default is the detection on the file being replaced; an omitted delimiter would then keep
+    * the old file's value, or the explicit one that matches it, and the new file would be read
+    * with it. A param that does not depend on others, a supplied param and a composite are not
+    * touched, and when the dependencies did not change the pass writes nothing.
+    */
+   public static void resetOmittedDerivedDefaults(TabularQuery query,
+                                                  Map<String, PropertyMeta> pmap,
+                                                  TabularQuerySchema schema,
+                                                  Map<String, Object> queryParams)
+   {
+      TabularQuery fresh = defaultsOf(query);
+
+      for(TabularQuerySchema.Param param : schema.getParams()) {
+         PropertyMeta prop = pmap.get(param.getName());
+
+         if(prop == null || prop.getDescriptor().getWriteMethod() == null ||
+            queryParams.containsKey(param.getName()))
+         {
+            continue;
+         }
+
+         Class<?> type = prop.getDescriptor().getPropertyType();
+         String[] dependsOn = prop.getDependsOn();
+
+         if((TabularSchemaExtractor.isCompositeType(type) && type != File.class) ||
+            dependsOn == null || dependsOn.length == 0)
+         {
+            continue;
+         }
+
+         resetToDefault(query, defaultsFor(query, fresh, pmap, prop), prop);
+      }
+   }
+
+   /**
     * The defaults to compare {@code prop} against. A property whose default is derived from the
     * params it {@code dependsOn} (ServerFile's delimiter, detected from the file in fileFolder)
     * has no default of its own on a bare instance, so such a property is read off a fresh
