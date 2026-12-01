@@ -24,6 +24,7 @@ import inetsoft.test.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.jdbc.XExpression;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
@@ -379,6 +380,76 @@ class TimeSliderLongPrecisionTest {
 
       assertEquals(List.of(expected.split("\\|")), inMemory, "in-memory rows");
       assertEquals(List.of(expected.split("\\|")), inSql, "sql rows (modelled)");
+   }
+
+   /**
+    * A DOUBLE column beyond the long range gets its ticks from the double grid, where a tick
+    * string such as "50000000000000000000000" is not the exact value of the double 5e22. Its
+    * bounds stay Doubles, so a row equal to a selected tick is still selected.
+    */
+   @Test
+   void doubleColumnBeyondLongRangeKeepsRowsOnTicks() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 0, true);
+      query(vs, new Object[] { 0.0, 5e23 });
+      select(ts, doubleIndexOf(ts, 5e22), doubleIndexOf(ts, 7e22));
+
+      assertEquals(List.of(5e22, 6e22, 7e22),
+                   selectedDoubleRows(ts.getConditionList(), 4e22, 5e22, 6e22, 7e22, 8e22));
+      assertInstanceOf(Double.class, ts.getSelectedMin());
+      assertInstanceOf(Double.class, ts.getSelectedMax());
+   }
+
+   /**
+    * Single-valued DOUBLE data beyond 2^63: the only tick is the raw value, and the row equal
+    * to it passes the condition a shared filter builds from the slider.
+    */
+   @Test
+   void singleDoubleValueBeyondLongRangeIsSelected() throws Exception {
+      double v = 18446744073709551616.0; // 2^64
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 0, true);
+      query(vs, new Object[] { v, v });
+      int idx = doubleIndexOf(ts, v);
+      select(ts, idx, idx);
+
+      DataRef ref = ((SingleTimeInfo) ts.getTimeInfo()).getDataRef();
+      ConditionList conds = ts.getConditionList(new DataRef[] { ref }, true);
+      assertEquals(List.of(v), selectedDoubleRows(conds, v));
+      assertInstanceOf(Double.class, ts.getSelectedMin());
+   }
+
+   private static List<Double> selectedDoubleRows(ConditionList conds, double... rows) {
+      List<Condition> list = conditions(conds);
+      assertFalse(list.isEmpty(), "no conditions");
+      List<Double> result = new ArrayList<>();
+
+      for(double v : rows) {
+         final Double row = v;
+
+         if(list.stream().allMatch(c -> c.evaluate(row))) {
+            result.add(v);
+         }
+      }
+
+      return result;
+   }
+
+   private static int doubleIndexOf(TimeSliderVSAssembly ts, double value) {
+      SelectionList list = ts.getSelectionList();
+      List<String> ticks = new ArrayList<>();
+
+      for(int i = 0; i < list.getSelectionValueCount(); i++) {
+         String tick = list.getSelectionValue(i).getValue();
+         ticks.add(tick);
+
+         if(Double.parseDouble(tick) == value) {
+            return i;
+         }
+      }
+
+      fail(value + " is not a tick: " + ticks);
+      return -1;
    }
 
    /**

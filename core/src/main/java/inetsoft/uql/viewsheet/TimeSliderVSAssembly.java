@@ -821,14 +821,19 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
          // bug #82941: a whole number of 2^53 or more (e.g. a tick of a DECIMAL(19,0) column)
          // is kept as an exact BigDecimal, even when a double holds it: a DOUBLE sql parameter
          // makes MySQL/SQL Server compare a DECIMAL column in double precision, where 2^53 and
-         // 2^53 + 1 are equal. Fractional and smaller values stay a Double.
+         // 2^53 + 1 are equal. Fractional and smaller values stay a Double. So does a value
+         // beyond the long range: its tick comes from the double grid, and its string (e.g.
+         // "50000000000000000000000") is not the exact value of the double (5e22) that the
+         // column's rows hold, so only the Double compares equal to them.
          Double dval = Double.valueOf(val);
 
          if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0) {
             try {
                BigDecimal bd = new BigDecimal(val.trim());
 
-               if(bd.stripTrailingZeros().scale() <= 0) {
+               if(bd.stripTrailingZeros().scale() <= 0 &&
+                  bd.compareTo(LONG_MIN_DECIMAL) >= 0 && bd.compareTo(LONG_MAX_DECIMAL) <= 0)
+               {
                   return bd;
                }
             }
@@ -1917,4 +1922,6 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
    private Boolean placeholderFull;
 
    private static final Logger LOG = LoggerFactory.getLogger(TimeSliderVSAssembly.class);
+   private static final BigDecimal LONG_MIN_DECIMAL = BigDecimal.valueOf(Long.MIN_VALUE);
+   private static final BigDecimal LONG_MAX_DECIMAL = BigDecimal.valueOf(Long.MAX_VALUE);
 }
