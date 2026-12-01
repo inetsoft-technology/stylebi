@@ -601,6 +601,86 @@ class TimeSliderLongPrecisionTest {
       assertEquals(inetsoft.util.Tool.toString(1234.5), TimeSliderVSAssembly.getTickValue(1234.5));
    }
 
+   /**
+    * A state saved before the double tick strings in the long range became exact (e.g. a
+    * bookmark applied to a running viewsheet) holds the shortest strings. It keeps its
+    * segment: the old strings are mapped to the ticks, and the rows on them are kept.
+    */
+   @ParameterizedTest
+   @CsvSource({ "-3, -1", "10, 14", "0, 1" })
+   void oldShortestTickStringsKeepTheirSegment(int from, int to) throws Exception {
+      double lo = 413426738744471900.0;
+      double hi = 8386540684481380000.0;
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 0, true);
+      query(vs, new Object[] { lo, hi });
+      int n = ts.getSelectionList().getSelectionValueCount();
+      int a = from < 0 ? n + from : from;
+      int b = to < 0 ? n + to : to;
+      select(ts, a, b);
+      List<String> fresh = stateValues(ts);
+      SelectionList old = new SelectionList();
+      boolean changed = false;
+
+      for(String v : fresh) {
+         String shortest = inetsoft.util.Tool.toString(Double.parseDouble(v));
+         changed = changed || !shortest.equals(v);
+         SelectionValue ov = new SelectionValue(shortest, shortest);
+         ov.setState(SelectionValue.STATE_SELECTED);
+         old.addSelectionValue(ov);
+      }
+
+      assertTrue(changed, "no old-form string in " + fresh);
+      ts.setStateSelectionList(old);
+
+      assertEquals(a, ts.getCurrentPos());
+      assertEquals(fresh, stateValues(ts));
+
+      query(vs, new Object[] { lo, hi });
+
+      assertEquals(fresh, stateValues(ts));
+      double first = Double.parseDouble(fresh.get(0));
+      double end = Double.parseDouble(fresh.get(fresh.size() - 1));
+      assertEquals(List.of(first, end), selectedDoubleRows(ts.getConditionList(), first, end));
+   }
+
+   /**
+    * An exact long tick whose string is also the shortest string of a double tick (here
+    * 8386540684481380000) is kept as is when its state is applied again.
+    */
+   @Test
+   void exactLongTickStringIsNotMapped() throws Exception {
+      long lo = 8386540684481380000L;
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.LONG, 1, true);
+      query(vs, new Object[] { lo - 2, lo + 6 });
+      select(ts, indexOf(ts, lo), indexOf(ts, lo + 2));
+      List<String> values = stateValues(ts);
+      assertEquals("8386540684481380000", values.get(0));
+      assertEquals(2, indexOf(ts, lo));
+
+      // apply it to another slider on the same data, as a bookmark is
+      Viewsheet vs2 = new Viewsheet();
+      TimeSliderVSAssembly ts2 = createSlider(vs2, XSchema.LONG, 1, true);
+      query(vs2, new Object[] { lo - 2, lo + 6 });
+      ts2.setStateSelectionList((SelectionList) ts.getStateSelectionList().clone());
+
+      assertEquals(values, stateValues(ts2));
+      assertEquals(indexOf(ts2, lo), ts2.getCurrentPos());
+      assertEquals(lo, ts2.getSelectedMin());
+   }
+
+   private static List<String> stateValues(TimeSliderVSAssembly ts) {
+      SelectionList state = ts.getStateSelectionList();
+      List<String> values = new ArrayList<>();
+
+      for(int i = 0; i < state.getSelectionValueCount(); i++) {
+         values.add(state.getSelectionValue(i).getValue());
+      }
+
+      return values;
+   }
+
    private static boolean isEvenGrid(List<BigDecimal> bounds) {
       if(bounds.size() < 2) {
          return true;

@@ -823,6 +823,86 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
    }
 
    /**
+    * Map the state values of a number slider that were written before bug #82941 to the
+    * view's tick strings. A double tick of 2^53 or more in the long range used to be written
+    * as its shortest string (e.g. "8386540684481380000") and is now its exact decimal
+    * ("8386540684481380352", see getTickValue). A state saved before that (e.g. a bookmark
+    * applied to a running viewsheet) would match no tick by string, so the slider would lose
+    * its position. Such a value is replaced by the tick string it stands for, only when it
+    * matches no view value as is and that tick string is in the view list; so an exact long
+    * tick (Long.toString) and every value that already matches are kept.
+    * @return the list itself, or a copy with the old values replaced.
+    */
+   private SelectionList normalizeOldTickValues(SelectionList list, SelectionList vlist) {
+      TimeInfo info = getTimeInfo();
+
+      if(!(info instanceof SingleTimeInfo) ||
+         ((SingleTimeInfo) info).getRangeType() != TimeInfo.NUMBER)
+      {
+         return list;
+      }
+
+      Set<String> values = null;
+      SelectionList result = list;
+
+      for(int j = 0; j < list.getSelectionValueCount(); j++) {
+         SelectionValue sval = list.getSelectionValue(j);
+         String tick = getOldTickValue(sval.getValue());
+
+         if(tick == null) {
+            continue;
+         }
+
+         if(values == null) {
+            values = new HashSet<>();
+
+            for(int i = 0; i < vlist.getSelectionValueCount(); i++) {
+               values.add(vlist.getSelectionValue(i).getValue());
+            }
+         }
+
+         if(values.contains(sval.getValue()) || !values.contains(tick)) {
+            continue;
+         }
+
+         if(result == list) {
+            result = (SelectionList) list.clone();
+         }
+
+         SelectionValue nval = (SelectionValue) sval.clone();
+         nval.setValue(tick);
+         result.setSelectionValue(j, nval);
+      }
+
+      return result;
+   }
+
+   /**
+    * Get the current tick string of a value written as the shortest string of a double tick
+    * before bug #82941, or null if the value is not such a string or is written the same way
+    * now.
+    */
+   static String getOldTickValue(String val) {
+      if(val == null) {
+         return null;
+      }
+
+      try {
+         double d = Double.parseDouble(val);
+
+         if(Double.isNaN(d) || Double.isInfinite(d) || !Tool.toString(d).equals(val)) {
+            return null;
+         }
+
+         String tick = getTickValue(d);
+         return tick.equals(val) ? null : tick;
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
+   }
+
+   /**
     * Parse a string into number.
     */
    private Number parseNumber(String val) {
@@ -1092,8 +1172,13 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
          return NONE_CHANGED;
       }
 
-      this.slist = list;
       SelectionList vlist = getSelectionList();
+
+      if(vlist != null && list != null) {
+         list = normalizeOldTickValues(list, vlist);
+      }
+
+      this.slist = list;
 
       // keep the state of selection list in sync
       if(vlist != null) {
