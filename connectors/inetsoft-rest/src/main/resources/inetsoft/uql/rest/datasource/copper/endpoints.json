@@ -37,7 +37,8 @@
     }, 
     {
       "post": "true", 
-      "paged": "false", 
+      "paged": "true", 
+      "pageInBody": "true",
       "name": "Lead Activites", 
       "bodyTemplate": "{\n  \"activity_types\": [\n    {\n      \"id\": 1,\n      \"category\": \"user\"\n    }\n  ]\n}", 
       "suffix": "/v1/leads/{Lead ID}/activities"
@@ -79,7 +80,8 @@
     }, 
     {
       "post": "true", 
-      "paged": "false", 
+      "paged": "true", 
+      "pageInBody": "true",
       "name": "Person Activity", 
       "bodyTemplate": "{\n  \"activity_types\": [\n    {\n      \"id\": 1,\n      \"category\": \"user\"\n    }\n  ]\n}", 
       "suffix": "/v1/people/{Person ID}/activities"
@@ -107,7 +109,8 @@
     }, 
     {
       "post": "true", 
-      "paged": "false", 
+      "paged": "true", 
+      "pageInBody": "true",
       "name": "Company Activities", 
       "bodyTemplate": "{\n  \"activity_types\": [\n    {\n      \"id\": 1,\n      \"category\": \"user\"\n    }\n  ]\n}", 
       "suffix": "/v1/companies/{Company ID}/activities"

@@ -183,6 +183,19 @@ public class JsonTotalCountAndPageIteratorStrategy extends HttpRestDataIteratorS
             .build();
          return handleRequest(request).getHandledResult();
       }
+      else if(spec.getPageNumberParamToWrite().getType() == PaginationParamType.JSON_PATH &&
+         "application/json".equals(query.getContentType()))
+      {
+         // the page number belongs in the JSON request body (e.g. Copper POST endpoints)
+         final RestJsonQuery newQuery = (RestJsonQuery) query.clone();
+         final String body = isEmpty(query.getRequestBody()) ? "{}" : query.getRequestBody();
+         newQuery.setRequestBody(
+            transformer.updateOutputString(body, pgNumberParam, pageNumber));
+         final RestRequest request = RestRequest.builder()
+            .query(newQuery)
+            .build();
+         return handleRequest(request).getHandledResult();
+      }
       else {
          final RestRequest request = RestRequest.builder()
             .query(query)

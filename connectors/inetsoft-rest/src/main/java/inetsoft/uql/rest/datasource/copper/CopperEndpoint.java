@@ -30,6 +30,18 @@ public class CopperEndpoint extends AbstractEndpoint {
       this.post = post;
    }
 
+   /**
+    * Gets whether the page number and page size are read from the JSON request body instead of
+    * the query string.
+    */
+   public boolean isPageInBody() {
+      return pageInBody;
+   }
+
+   public void setPageInBody(boolean pageInBody) {
+      this.pageInBody = pageInBody;
+   }
+
    public String getBodyTemplate() {
       return bodyTemplate;
    }
@@ -45,14 +57,16 @@ public class CopperEndpoint extends AbstractEndpoint {
       if(!super.equals(o)) return false;
       CopperEndpoint that = (CopperEndpoint) o;
       return post == that.post &&
+         pageInBody == that.pageInBody &&
          Objects.equals(bodyTemplate, that.bodyTemplate);
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(super.hashCode(), post, bodyTemplate);
+      return Objects.hash(super.hashCode(), post, pageInBody, bodyTemplate);
    }
 
    private boolean post;
+   private boolean pageInBody;
    private String bodyTemplate;
 }
