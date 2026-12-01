@@ -771,6 +771,7 @@ public class ScheduleTaskService {
       throws Exception
    {
       checkScope(model, existingTask, oldTaskName, owner, principal, scope);
+      checkOwnTaskId(taskName, owner, principal, scope);
 
       if(!canDeleteTask(existingTask, principal)) {
          throw new inetsoft.sree.security.SecurityException(String.format(
@@ -809,6 +810,38 @@ public class ScheduleTaskService {
          owner != null && !caller.equals(owner) ||
          !Tool.isEmptyString(model.orgId()) && !Tool.equals(model.orgId(), caller.getOrgID()))
       {
+         throw new inetsoft.sree.security.SecurityException(String.format(
+            "Unauthorized access to resource \"%s\" by %s", taskName, principal));
+      }
+   }
+
+   /**
+    * Refuses, in the {@link ScheduleTaskScope#OWN} scope, a task name that resolves to an id in
+    * another owner's namespace. A name that carries an owner key keeps that owner when it is
+    * resolved, so saving or creating a task with it would move the task to that owner. An id
+    * without an owner key (security disabled) has no namespace to leave.
+    *
+    * @param owner the owner the client sent, null if it is not changed.
+    */
+   private void checkOwnTaskId(String taskName, IdentityID owner, Principal principal,
+                               ScheduleTaskScope scope)
+      throws inetsoft.sree.security.SecurityException
+   {
+      if(scope != ScheduleTaskScope.OWN) {
+         return;
+      }
+
+      String taskId = scheduleService.resolveTaskId(taskName, owner, principal);
+
+      if(taskId == null || !taskId.contains(IdentityID.KEY_DELIMITER)) {
+         return;
+      }
+
+      IdentityID caller = principal == null ? null :
+         IdentityID.getIdentityIDFromKey(principal.getName());
+      String taskOwner = ScheduleManager.getTaskMetaData(taskId).getTaskOwnerId();
+
+      if(caller == null || !caller.convertToKey().equals(taskOwner)) {
          throw new inetsoft.sree.security.SecurityException(String.format(
             "Unauthorized access to resource \"%s\" by %s", taskName, principal));
       }

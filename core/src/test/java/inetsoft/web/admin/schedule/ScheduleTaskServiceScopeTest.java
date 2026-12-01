@@ -109,6 +109,12 @@ class ScheduleTaskServiceScopeTest {
       when(scheduleService.resolveTaskId(any(), any(), any())).thenAnswer(inv -> {
          IdentityID owner = inv.getArgument(1);
          String name = inv.getArgument(0);
+
+         // as ScheduleService.getTaskName: a name that carries an owner key is kept
+         if(owner == null && name.contains(IdentityID.KEY_DELIMITER)) {
+            return name;
+         }
+
          String key = owner != null ? owner.convertToKey() : CALLER.convertToKey();
          return name.startsWith(key + ":") ? name : key + ":" + name;
       });
@@ -401,6 +407,63 @@ class ScheduleTaskServiceScopeTest {
 
       assertEquals(new IdentityID(OTHER.getName(), "orgb"), built.getOwner());
       assertNull(OrganizationContextHolder.getCurrentOrgId());
+   }
+
+   // A name carrying another owner's key resolves to that owner's task id; renaming the own task
+   // to it would move the task into the other owner's namespace.
+   @Test
+   void ownScopeRefusesARenameIntoAnotherOwnersNamespace() throws Exception {
+      store(TASK_ID, CALLER);
+      ScheduleTaskEditorModel model = named(model(TASK_ID, options(null)),
+                                            OTHER.convertToKey() + ":Task9");
+
+      assertThrows(SecurityException.class, () -> service.validateTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+      assertThrows(SecurityException.class, () -> service.saveTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+      assertNothingWritten();
+   }
+
+   @Test
+   void ownScopeRenamesTheOwnTaskWithinTheCallersNamespace() throws Exception {
+      store(TASK_ID, CALLER);
+
+      ScheduleTask plain = service.validateTask(named(model(TASK_ID, options(null)), "Task2"),
+                                                "", principal, false, ScheduleTaskScope.OWN);
+      ScheduleTask keyed = service.validateTask(
+         named(model(TASK_ID, options(null)), CALLER.convertToKey() + ":Task2"), "", principal,
+         false, ScheduleTaskScope.OWN);
+
+      assertEquals(CALLER, plain.getOwner());
+      assertEquals(CALLER, keyed.getOwner());
+   }
+
+   @Test
+   void permittedScopeKeepsItsRenameChecks() throws Exception {
+      store(TASK_ID, CALLER);
+      ScheduleTaskEditorModel model = named(model(TASK_ID, options(null)),
+                                            OTHER.convertToKey() + ":Task9");
+
+      // the portal and the Enterprise Manager are not changed by the OWN scope's name check
+      assertNotNull(service.validateTask(model, "", principal, false,
+                                         ScheduleTaskScope.PERMITTED));
+   }
+
+   // The new task is stored under the caller's id, then the model is saved over it with its
+   // name; a name carrying another owner's key would rename it into that owner's namespace.
+   @Test
+   void ownScopeRefusesCreatingATaskNamedWithAnotherOwnersKey() throws Exception {
+      ScheduleTaskEditorModel model = named(model("ignored", options(null)),
+                                            OTHER.convertToKey() + ":Task9");
+
+      assertThrows(SecurityException.class, () -> service.createTask(
+         model, null, "", principal, ScheduleTaskScope.OWN, true));
+      verify(scheduleManager, never()).setScheduleTask(anyString(), any(), any(), any());
+      assertNothingWritten();
+   }
+
+   private static ScheduleTaskEditorModel named(ScheduleTaskEditorModel model, String taskName) {
+      return ScheduleTaskEditorModel.builder().from(model).taskName(taskName).build();
    }
 
    private void allowAssigning(IdentityID owner) {
