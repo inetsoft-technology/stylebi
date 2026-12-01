@@ -198,9 +198,9 @@ public class SelectionListVSAQuery extends AbstractSelectionVSAQuery {
          String label = VSCubeTableLens.getDisplayValue(
             obj == null ? "" : obj instanceof MemberObject ? obj : value, rtype);
 
-         // the value of a time is formatted as HH:mm:ss, so the rows that differ only in the
-         // milliseconds are the same item (82586)
-         if(obj instanceof java.sql.Time && !timeValues.add(value)) {
+         // the value of a time (timestamp) is formatted as HH:mm:ss (yyyy-MM-dd HH:mm:ss), so
+         // the rows that differ only in the milliseconds are the same item (82586, 82932)
+         if(obj instanceof java.util.Date && !timeValues.add(value)) {
             continue;
          }
 

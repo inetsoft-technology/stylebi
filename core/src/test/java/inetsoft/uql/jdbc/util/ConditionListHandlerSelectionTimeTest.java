@@ -34,6 +34,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.sql.Time;
+import java.sql.Timestamp;
 import java.util.*;
 import java.util.regex.*;
 
@@ -45,6 +46,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * v < second + 1s}, so it doesn't depend on a driver or a column type keeping the milliseconds of
  * an upper bound (a SQL Server datetime would round .999 up to .997, a driver may drop the
  * milliseconds of a java.sql.Time). At 23:59:59 there is no upper bound.
+ *
+ * <p>Bug #82932: the same for a timestamp (TIME_INSTANT) item (yyyy-MM-dd HH:mm:ss), with
+ * timestamp bounds; the next second always exists, so there is always an upper bound.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class,
@@ -182,5 +186,61 @@ class ConditionListHandlerSelectionTimeTest {
       for(Object bind : r.binds) {
          assertEquals(0, ((Time) bind).getTime() % 1000);
       }
+   }
+
+   private static final Timestamp TS1 = Timestamp.valueOf("2026-01-01 08:00:00");
+   private static final Timestamp TS1_END = Timestamp.valueOf("2026-01-01 08:00:01");
+   private static final Timestamp TS2 = Timestamp.valueOf("2026-01-01 13:45:30");
+   private static final Timestamp TS2_END = Timestamp.valueOf("2026-01-01 13:45:31");
+
+   private static ConditionList timestampSelection(Timestamp... values) {
+      ColumnRef ref = new ColumnRef(new AttributeRef("t", "v"));
+      ref.setDataType(XSchema.TIME_INSTANT);
+      List<Object> objs = new ArrayList<>(Arrays.asList((Object[]) values));
+      return VSUtil.createSelectionConditionList(ref, objs);
+   }
+
+   @Test
+   void mysqlTimestampSecondIsHalfOpenRange() throws Exception {
+      Result r = generate(mysql(), timestampSelection(TS1));
+      assertEquals("t.v >= ? and t.v < ?", r.text);
+      assertEquals(List.of(TS1, TS1_END), r.binds);
+   }
+
+   @Test
+   void postgresTimestampSecondIsHalfOpenRange() throws Exception {
+      Result r = generate(postgres(), timestampSelection(TS1));
+      assertEquals("t.v >= ? and t.v < ?", r.text);
+      assertEquals(List.of(TS1, TS1_END), r.binds);
+   }
+
+   @Test
+   void sqlServerTimestampSecondIsHalfOpenRange() throws Exception {
+      Result r = generate(sqlServer(), timestampSelection(TS1));
+      assertEquals("t.v >= ? and t.v < ?", r.text);
+      assertEquals(List.of(TS1, TS1_END), r.binds);
+   }
+
+   @Test
+   void severalTimestampSecondsAreOredRanges() throws Exception {
+      Result r = generate(mysql(), timestampSelection(TS1, TS2, TS1));
+      assertEquals("(t.v >= ? and t.v < ?) or (t.v >= ? and t.v < ?)", r.text);
+      // the order of the or-ed ranges is not defined
+      assertEquals(Set.of(TS1, TS1_END, TS2, TS2_END), new HashSet<>(r.binds));
+      assertEquals(4, r.binds.size());
+   }
+
+   @Test
+   void lastSecondOfTheDayTimestampHasUpperBound() throws Exception {
+      Result r = generate(mysql(), timestampSelection(Timestamp.valueOf("2026-01-01 23:59:59")));
+      assertEquals("t.v >= ? and t.v < ?", r.text);
+      assertEquals(List.of(Timestamp.valueOf("2026-01-01 23:59:59"),
+                           Timestamp.valueOf("2026-01-02 00:00:00")), r.binds);
+   }
+
+   @Test
+   void timestampBindsHaveNoMilliseconds() throws Exception {
+      Result r = generate(mysql(), timestampSelection(new Timestamp(TS1.getTime() + 500)));
+      assertEquals(List.of(TS1, TS1_END), r.binds);
    }
 }

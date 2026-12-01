@@ -48,6 +48,16 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
             obj = new java.sql.Time(truncated);
          }
       }
+      // the same for a timestamp (Tool.normalize returns a timestamp as a java.util.Date), the
+      // item value is formatted as yyyy-MM-dd HH:mm:ss (82932)
+      else if(obj != null && obj.getClass() == java.util.Date.class) {
+         long time = ((java.util.Date) obj).getTime();
+         long truncated = time - Math.floorMod(time, 1000L);
+
+         if(truncated != time) {
+            obj = new java.util.Date(truncated);
+         }
+      }
 
       // if a tuple contains a single value, treat it as the same as the object
       if(obj instanceof Tuple) {
