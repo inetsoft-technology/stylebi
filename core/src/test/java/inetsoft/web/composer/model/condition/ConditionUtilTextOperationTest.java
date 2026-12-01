@@ -33,12 +33,15 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -155,6 +158,145 @@ class ConditionUtilTextOperationTest {
       MessageException ex = assertThrows(
          MessageException.class, () -> ConditionUtil.checkTextOperations(edited, stored));
       assertTrue(ex.getMessage().contains("ID"), ex.getMessage());
+   }
+
+   private static ConditionItem storedItem(String col, String type, int op, boolean negated,
+                                           Object value)
+   {
+      AssetCondition cond = new AssetCondition();
+      List<Object> vals = new ArrayList<>();
+      vals.add(value);
+      cond.setValues(vals);
+      cond.setOperation(op);
+      cond.setType(type);
+      cond.setNegated(negated);
+      return new ConditionItem(new AttributeRef(col), cond, 0);
+   }
+
+   /**
+    * The condition list the dialog builds from the model it sent for an item, through the
+    * real model to condition conversion.
+    */
+   private static ConditionList dialogList(Object... colTypeOpNegValue) throws Exception {
+      List<Object> models = new ArrayList<>();
+
+      for(int i = 0; i < colTypeOpNegValue.length; i += 5) {
+         if(!models.isEmpty()) {
+            JunctionOperatorModel and = new JunctionOperatorModel();
+            and.setType(JunctionOperator.AND);
+            models.add(and);
+         }
+
+         ColumnRef col = new ColumnRef(new AttributeRef(null, (String) colTypeOpNegValue[i]));
+         col.setDataType((String) colTypeOpNegValue[i + 1]);
+         ConditionModel model = new ConditionModel();
+         model.setField(new ColumnRefModel(col));
+         model.setOperation((Integer) colTypeOpNegValue[i + 2]);
+         model.setNegated((Boolean) colTypeOpNegValue[i + 3]);
+         ConditionValueModel value = new ConditionValueModel();
+         value.setType(ConditionValueModel.VALUE);
+         value.setValue(colTypeOpNegValue[i + 4]);
+         model.setValues(new ConditionValueModel[] { value });
+         models.add(model);
+      }
+
+      return ConditionUtil.fromModelToConditionList(models.toArray(), null, null, null);
+   }
+
+   /** The value the dialog model carries for a stored value (fromConditionListToModel). */
+   private static Object modelValue(Object stored) {
+      return stored instanceof java.util.Date ?
+         inetsoft.uql.AbstractCondition.getValueString(stored) : stored;
+   }
+
+   /**
+    * A legacy item (made by changing the operation of an equal to item in the exported XML
+    * and importing it) keeps its value as text. Saving the dialog again sends the model of
+    * the stored item, whose value is converted to the column type. That must still count as
+    * the stored item, for every type whose converted text differs from the stored text.
+    */
+   @ParameterizedTest
+   @MethodSource("legacyValues")
+   void unchangedLegacyItemPassesThroughRealConversion(String type, Object storedValue)
+      throws Exception
+   {
+      ConditionList stored = list(
+         storedItem("COL", type, XCondition.STARTING_WITH, false, storedValue));
+      ConditionList unchanged = dialogList(
+         "COL", type, XCondition.STARTING_WITH, false, modelValue(storedValue));
+      ConditionList withUnrelated = dialogList(
+         "COL", type, XCondition.STARTING_WITH, false, modelValue(storedValue),
+         "ORDER_ID", XSchema.INTEGER, XCondition.GREATER_THAN, false, "0");
+
+      assertDoesNotThrow(() -> ConditionUtil.checkTextOperations(unchanged, stored));
+      assertDoesNotThrow(() -> ConditionUtil.checkTextOperations(withUnrelated, stored));
+   }
+
+   static Stream<Arguments> legacyValues() {
+      return Stream.of(
+         Arguments.of(XSchema.TIME_INSTANT, "{ts '2001-01-01 00:00:00'}"),
+         Arguments.of(XSchema.TIME_INSTANT,
+                      java.sql.Timestamp.valueOf("2001-01-01 00:00:00")),
+         Arguments.of(XSchema.DATE, "{d '2001-01-01'}"),
+         Arguments.of(XSchema.DATE, java.sql.Date.valueOf("2001-01-01")),
+         Arguments.of(XSchema.TIME, "{t '13:45:30'}"),
+         Arguments.of(XSchema.TIME, java.sql.Time.valueOf("13:45:30")),
+         Arguments.of(XSchema.DOUBLE, "1"),
+         Arguments.of(XSchema.DOUBLE, "1.50"),
+         Arguments.of(XSchema.DOUBLE, 1.0D),
+         Arguments.of(XSchema.FLOAT, "1"),
+         Arguments.of(XSchema.DECIMAL, new java.math.BigDecimal("1.00")),
+         Arguments.of(XSchema.DECIMAL, "1"),
+         Arguments.of(XSchema.LONG, "2"),
+         Arguments.of(XSchema.LONG, 2L),
+         Arguments.of(XSchema.INTEGER, "1"),
+         Arguments.of(XSchema.INTEGER, 1));
+   }
+
+   @ParameterizedTest
+   @MethodSource("legacyValues")
+   void changedLegacyItemIsRefusedThroughRealConversion(String type, Object storedValue)
+      throws Exception
+   {
+      ConditionList stored = list(
+         storedItem("COL", type, XCondition.STARTING_WITH, false, storedValue));
+      String other = XSchema.isDateType(type) ?
+         (XSchema.TIME.equals(type) ? "{t '01:02:03'}" : "{d '2020-05-05'}") : "7";
+
+      // another value
+      ConditionList value = dialogList("COL", type, XCondition.STARTING_WITH, false, other);
+      assertThrows(MessageException.class,
+                   () -> ConditionUtil.checkTextOperations(value, stored));
+      // another operator
+      ConditionList op = dialogList(
+         "COL", type, XCondition.CONTAINS, false, modelValue(storedValue));
+      assertThrows(MessageException.class, () -> ConditionUtil.checkTextOperations(op, stored));
+      // negated
+      ConditionList neg = dialogList(
+         "COL", type, XCondition.STARTING_WITH, true, modelValue(storedValue));
+      assertThrows(MessageException.class,
+                   () -> ConditionUtil.checkTextOperations(neg, stored));
+      // another column
+      ConditionList column = dialogList(
+         "OTHER", type, XCondition.STARTING_WITH, false, modelValue(storedValue));
+      assertThrows(MessageException.class,
+                   () -> ConditionUtil.checkTextOperations(column, stored));
+      // a new item next to the unchanged legacy one
+      ConditionList added = dialogList(
+         "COL", type, XCondition.STARTING_WITH, false, modelValue(storedValue),
+         "NEW_COL", type, XCondition.STARTING_WITH, false, modelValue(storedValue));
+      MessageException ex = assertThrows(MessageException.class,
+                                         () -> ConditionUtil.checkTextOperations(added, stored));
+      assertTrue(ex.getMessage().contains("NEW_COL"), ex.getMessage());
+   }
+
+   @Test
+   void newItemWithoutStoredListIsRefusedThroughRealConversion() throws Exception {
+      assertThrows(MessageException.class, () -> ConditionUtil.checkTextOperations(
+         dialogList("COL", XSchema.TIME_INSTANT, XCondition.STARTING_WITH, false,
+                    "{ts '2001-01-01 00:00:00'}"), new ConditionList()));
+      assertThrows(MessageException.class, () -> ConditionUtil.checkTextOperations(
+         dialogList("COL", XSchema.DOUBLE, XCondition.STARTING_WITH, false, "1"), null));
    }
 
    /** The model of a condition dialog (worksheet or viewsheet) goes through the same check. */
