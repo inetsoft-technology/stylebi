@@ -70,13 +70,43 @@ public class RangeCondition {
 
       final TimeInfo tinfo = assembly.getTimeInfo();
       // splitSelectedMax already accounts for upper inclusivity for composite time sliders
-      final boolean upperInclusive =
+      boolean upperInclusive =
          assembly.isUpperInclusive() || tinfo instanceof CompositeTimeInfo;
       final boolean lowerInclusive = true;
+
+      // An inclusive upper bound ends at the last millisecond of its unit (e.g. 23:59:59.999).
+      // Truncated to a date it becomes midnight, which drops the rows of that day that have a
+      // time of day when the condition is pushed to SQL. Use the half-open bound (col < next
+      // day) instead; it selects the whole day on both the SQL and in-memory paths.
+      if(upperInclusive && !(tinfo instanceof CompositeTimeInfo) && refs != null &&
+         nmaxes.length == 1 && refs.length == 1 && isDateType(refs[0]) &&
+         maxes[0] instanceof java.util.Date && hasTimeOfDay((java.util.Date) maxes[0]))
+      {
+         final Calendar calendar = Calendar.getInstance();
+         calendar.setTime((java.util.Date) maxes[0]);
+         calendar.set(Calendar.HOUR_OF_DAY, 0);
+         calendar.set(Calendar.MINUTE, 0);
+         calendar.set(Calendar.SECOND, 0);
+         calendar.set(Calendar.MILLISECOND, 0);
+         calendar.add(Calendar.DATE, 1);
+         nmaxes = new Object[] { new java.sql.Date(calendar.getTimeInMillis()) };
+         upperInclusive = false;
+      }
       final boolean nullable = tinfo instanceof CompositeTimeInfo;
 
       return new RangeCondition(nmins, nmaxes, refs, lowerInclusive, upperInclusive, nullable,
                                 assembly.getName());
+   }
+
+   private static boolean isDateType(DataRef ref) {
+      return XSchema.DATE.equals(ref.getDataType());
+   }
+
+   private static boolean hasTimeOfDay(java.util.Date date) {
+      final Calendar calendar = Calendar.getInstance();
+      calendar.setTime(date);
+      return calendar.get(Calendar.HOUR_OF_DAY) != 0 || calendar.get(Calendar.MINUTE) != 0 ||
+         calendar.get(Calendar.SECOND) != 0 || calendar.get(Calendar.MILLISECOND) != 0;
    }
 
    private static Object[] getFixedDateValues(Object[] values, DataRef[] refs) {
