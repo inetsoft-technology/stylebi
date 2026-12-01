@@ -30,8 +30,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.awt.Point;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -178,6 +178,29 @@ public class CrosstabGroupSelectorTest {
       assertEquals(RangeProcessor.YES, selector.match(mockCrossFilter, 0, 0));
    }
 
+   // Bug #82915: a group value * resolved at run time ($cell) selects the * group; only a *
+   // typed in the range text selects all the groups.
+   @Test
+   void aRuntimeGroupValueAsteriskSelectsOnlyTheAsteriskGroup() {
+      when(mockCrossFilter.moreRows(anyInt())).thenReturn(true, true, false);
+      when(mockCrossFilter.getColCount()).thenReturn(3);
+      when(mockCrossFilter.getKeyValuePairs(anyInt(), anyInt(), any())).thenAnswer(
+         inv -> Map.of("g", (int) inv.getArgument(0) == 0 ? "*" : "East"));
+      mockHeaderRow("col1");
+
+      groupSpecs.put("g", new NamedCellRange.GroupSpec((Object) "*"));
+      CrosstabGroupSelector selector = CrosstabGroupSelector.getSelector(
+         "col1", mockCrossFilter, groupSpecs);
+      assertNotNull(selector.getGroupCells(), "the * group was dropped as a wildcard");
+      assertEquals(Set.of(new Point(0, 0), new Point(1, 0), new Point(2, 0)),
+                   new HashSet<>(selector.getGroupCells()));
+
+      groupSpecs.put("g", new NamedCellRange.GroupSpec("*"));
+      selector = CrosstabGroupSelector.getSelector("col1", mockCrossFilter, groupSpecs);
+      // no group left: every cell of the column is eligible
+      assertNull(selector.getGroupCells());
+   }
+
    // Helper methods
    private void setupGroupSpec(String groupName, String value, boolean isByValue) {
       NamedCellRange.GroupSpec mockSpec = mock(NamedCellRange.GroupSpec.class);
@@ -190,6 +213,7 @@ public class CrosstabGroupSelectorTest {
       NamedCellRange.GroupSpec mockSpec = mock(NamedCellRange.GroupSpec.class);
       when(mockSpec.getValue()).thenReturn("*");
       when(mockSpec.isByValue()).thenReturn(true);
+      when(mockSpec.isWildCard()).thenReturn(true);
       groupSpecs.put(groupName, mockSpec);
    }
 

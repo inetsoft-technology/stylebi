@@ -336,8 +336,10 @@ public class NamedCellRange extends CellRange {
                }
                else if(str.startsWith("=")) {
                   Object rc = FormulaEvaluator.exec(str.substring(1), null);
-
-                  groups.put(gname, new GroupSpec(rc));
+                  GroupSpec rspec = new GroupSpec(rc);
+                  // an expression that returns * keeps selecting all groups, as before
+                  rspec.wildcard = "*".equals(rc);
+                  groups.put(gname, rspec);
                }
             }
          }
@@ -589,6 +591,10 @@ public class NamedCellRange extends CellRange {
                byValue = true;
             }
          }
+
+         // only a * typed in the range text selects all groups. A group value that is
+         // resolved at run time ($cell, cell context) and happens to be * is a real value
+         wildcard = byValue && "*".equals(value);
       }
 
       public GroupSpec(CalcCellContext context, CalcCellContext.Group group) {
@@ -650,15 +656,17 @@ public class NamedCellRange extends CellRange {
       }
 
       /**
-       * Check if this is a wildcard specification.
+       * Check if this is a wildcard specification, a * written in the range text
+       * (e.g. data['col@group:*']) that selects all groups. A group value resolved at
+       * run time is never a wildcard, even if the value is *.
        */
       public boolean isWildCard() {
-         return "*".equals(value);
+         return wildcard;
       }
 
       public String toString() {
          return "GroupSpec[" + value + "," + index + "," + relative + "," +
-            byValue + "," + byPosition + "]";
+            byValue + "," + byPosition + "," + wildcard + "]";
       }
 
       public boolean equals(Object obj) {
@@ -672,7 +680,8 @@ public class NamedCellRange extends CellRange {
             index == spec.index &&
             relative == spec.relative &&
             byValue == spec.byValue &&
-            byPosition == spec.byPosition;
+            byPosition == spec.byPosition &&
+            wildcard == spec.wildcard;
       }
 
       private Object value = null; // group value
@@ -680,6 +689,7 @@ public class NamedCellRange extends CellRange {
       private boolean relative = false;
       private boolean byValue = false;
       private boolean byPosition = false;
+      private boolean wildcard = false; // true for a * in the range text, see isWildCard()
    }
 
    private String range;

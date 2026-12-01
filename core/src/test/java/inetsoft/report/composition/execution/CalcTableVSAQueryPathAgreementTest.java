@@ -1232,6 +1232,63 @@ class CalcTableVSAQueryPathAgreementTest {
       return sb.toString();
    }
 
+   // Bug #82915: a group value that is exactly * was taken for the * wildcard of the range
+   // (data['v@g:*'] = all groups), so on the quick path the * row got the crosstab's Grand Total.
+   @Test
+   void aGroupValueThatIsAnAsteriskIsAGroupOfItsOwnInEveryLayout() throws Exception {
+      run(sweepScenario("plain", "plain", new String[] { "*", "West", "North" }), false);
+      assertTrue(boundTables.stream().anyMatch(
+                    n -> n.startsWith(CalcTableVSAQuery.TEMP_ASSEMBLY_PREFIX)),
+                 "the quick path ran no temp crosstab: " + boundTables);
+
+      List<String> mismatches = new ArrayList<>();
+
+      for(String kind : new String[] { "plain", "topn2", "topn2others", "sortval", "manual" }) {
+         // * as the biggest group, and as the smallest one
+         mismatches.addAll(sweepAll(kind, List.of("*"), false));
+
+         for(String m : sweepMismatches(kind, "plain", new String[] { "East", "West", "*" })) {
+            mismatches.add(kind + " value * (smallest) " + m);
+         }
+      }
+
+      assertEquals(List.of(), mismatches);
+   }
+
+   // Bug #82915: * as the outer and as the inner group value of a nested layout.
+   @Test
+   void aNestedGroupValueThatIsAnAsteriskIsAGroupOfItsOwn() throws Exception {
+      Scenario sc = nestedSumScenario("nested *", nested(
+         nrow("*", "a", 1, 10.0), nrow("*", "b", 2, 20.0), nrow("East", "a", 3, 1.0),
+         nrow("East", "*", 4, 2.0), nrow("West", "a", 5, 100.0)));
+      assertBothPaths(sc, List.of(row(null, null, null, null),
+                                  row("*", "a", 10.0, 30.0), row("*", "b", 20.0, 30.0),
+                                  row("East", "*", 2.0, 3.0), row("East", "a", 1.0, 3.0),
+                                  row("West", "a", 100.0, 100.0)));
+   }
+
+   // Bug #82915: $s['g1:$g1'] in the * row is the sum of the * group, while a * typed in the
+   // range ($s['g1:*']) still means all the groups. A formula cell runs on the script path.
+   @Test
+   void aCellReferenceQualifiedByTheAsteriskGroupValueSelectsOnlyThatGroup() throws Exception {
+      Scenario sc = new Scenario("$s * group", new String[] { XSchema.STRING, XSchema.DOUBLE },
+                                 new Object[][] {
+         { "g", "v" }, { "*", 10.0 }, { "West", 20.0 }, { "*", 30.0 }, { "North", 5.0 },
+         { "West", 15.0 } }, 3, false, l -> {
+         l.setCellBinding(0, 2, new TableCellBinding(CellBinding.BIND_FORMULA,
+                                                     "sum($s['g1:*'])"));
+         l.setCellBinding(1, 0, group("g"));
+         TableCellBinding s = summary("v", "Sum");
+         s.setCellName("s");
+         l.setCellBinding(1, 1, s);
+         TableCellBinding f = new TableCellBinding(CellBinding.BIND_FORMULA, "sum($s['g1:$g1'])");
+         f.setRowGroup(GROUP_CELL);
+         l.setCellBinding(1, 2, f);
+      });
+      assertBothPaths(sc, List.of(row(null, null, (Object) 80.0), row("*", 40.0, 40.0),
+                                  row("North", 5.0, 5.0), row("West", 35.0, 35.0)));
+   }
+
    // ---- special characters in names and values of the generated script (escape sweep). The
    // layouts: plain group, Top N, Top N with Others, sort by value, manual order, named group.
 
