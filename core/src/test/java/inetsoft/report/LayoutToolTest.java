@@ -18,6 +18,7 @@
 package inetsoft.report;
 
 import inetsoft.report.internal.binding.OrderInfo;
+import inetsoft.report.internal.binding.SimpleNamedGroupInfo;
 import inetsoft.report.internal.binding.TopNInfo;
 import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.report.script.formula.FormulaFunctions;
@@ -38,6 +39,8 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -401,6 +404,80 @@ class LayoutToolTest {
       String cond = groupCond(group, false);
       assertEquals("@=toList(rowValue[\"d\"], \"rounddate=year,interval=1.0\"):$g", cond);
       assertEquals(1, groupKeys(cond).size());
+   }
+
+   // Bug #82916: the rowValue[..] read of the group column, in the group spec (named group, date
+   // group with an interval) or in the condition (Top N with Others, sub-top-N inGroups), must not
+   // hold a '?', ';' or '@' that NamedCellRange takes for a marker of the range.
+   @ParameterizedTest
+   @ValueSource(strings = { "?", "a?b", "?x", "a;b", "a@b", "a@b?c;d" })
+   void createGroupCondKeepsTheMarkersOfTheColumnNameOutOfTheRowValueRead(String name)
+      throws Exception
+   {
+      GroupRef named = group(name);
+      SNamedGroupInfo info = new SimpleNamedGroupInfo();
+      info.setGroupValue("Coast", new ArrayList<>(List.of("East")));
+      named.getOrderInfo().setNamedGroupInfo(info);
+      named.getOrderInfo().setOthers(OrderInfo.GROUP_OTHERS);
+
+      GroupRef others = group(name);
+      others.setTopN(topN(true));
+      GroupRef subTopN = group(name);
+      subTopN.setTopN(topN(false));
+
+      ColumnRef col = new ColumnRef(new AttributeRef(name));
+      col.setDataType(XSchema.DATE);
+      GroupRef date = new GroupRef(col);
+      OrderInfo order = new OrderInfo();
+      order.setInterval(2, DateRangeRef.YEAR_INTERVAL);
+      date.setOrderInfo(order);
+
+      Map<String, String> conds = Map.of(
+         "named", groupCond(named, false), "top N with Others", groupCond(others, false),
+         "sub-top-N", groupCond(subTopN, true), "date interval 2", groupCond(date, false));
+
+      for(Map.Entry<String, String> e : conds.entrySet()) {
+         String cond = e.getValue();
+         assertTrue(cond.contains("rowValue["), e.getKey() + ": " + cond);
+         NamedCellRange range = new NamedCellRange("col" + evalLiteral(cond));
+         assertEquals("col", range.getColumn(), e.getKey() + ": " + cond);
+         // the read must still be of this column: decode every rowValue[..] back to the name
+         List<String> reads = rowValueNames(evalLiteral(cond));
+         assertFalse(reads.isEmpty(), e.getKey() + ": " + cond);
+         assertEquals(cond.split("rowValue\\[", -1).length - 1, reads.size(),
+                      e.getKey() + ": every rowValue read is decodable: " + cond);
+         reads.forEach(read -> assertEquals(name, read, e.getKey() + ": " + cond));
+      }
+
+      assertEquals(1, groupKeys(evalLiteral(conds.get("named"))).size());
+      assertEquals(1, groupKeys(evalLiteral(conds.get("date interval 2"))).size());
+   }
+
+   /**
+    * The column names read by the rowValue[..] expressions of a condition, decoded from a
+    * String.fromCharCode(..) argument or a plain double-quoted literal.
+    */
+   private static List<String> rowValueNames(String cond) {
+      List<String> names = new ArrayList<>();
+      java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+         "rowValue\\[(?:String\\.fromCharCode\\(([0-9,]+)\\)|\"([A-Za-z0-9 _.-]*)\")\\]").matcher(cond);
+
+      while(m.find()) {
+         if(m.group(1) != null) {
+            StringBuilder buf = new StringBuilder();
+
+            for(String code : m.group(1).split(",")) {
+               buf.append((char) Integer.parseInt(code));
+            }
+
+            names.add(buf.toString());
+         }
+         else {
+            names.add(m.group(2));
+         }
+      }
+
+      return names;
    }
 
    @Test
