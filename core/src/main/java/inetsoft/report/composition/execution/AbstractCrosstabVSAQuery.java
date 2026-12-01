@@ -2004,7 +2004,10 @@ public abstract class AbstractCrosstabVSAQuery extends CubeVSAQuery
       }
 
       // Bug #56918, incorrect avg result, handle in post
-      if(topN && AggregateFormula.AVG.equals(formula)) {
+      // Bug #82921, top n others merges several pre-aggregated groups into one cell, which
+      // the parent formula (sum for a formula without one) can't re-aggregate correctly for
+      // median, distinct count, variance, etc. Handle them in post too.
+      if(topN && (AggregateFormula.AVG.equals(formula) || formula.getParentFormula() == null)) {
          return false;
       }
 
