@@ -22,6 +22,7 @@ import inetsoft.uql.*;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
@@ -171,7 +172,9 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
          String str = Tool.toString(inc);
          int dot = str.indexOf('.');
          int dp = str.length() - dot - 1;
-         double factor = Math.pow(10, dp);
+         // bug #82645: an integral increment ("1", "1000") has no '.', and scaling an
+         // integral grid by 10^length only loses precision (123456789012999.98)
+         double factor = isWhole(inc) && isWhole(mind) ? 1 : Math.pow(10, dp);
          BigInteger binc0 = roundToBigInteger(inc * factor);
          double mind0 = mind * factor;
          double inc0 = binc0.doubleValue();
@@ -196,11 +199,65 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
    }
 
    /**
+    * Get the linear ticks of an integral range with an integral increment, computed exactly
+    * (bug #82645: a double can't hold every long above 2^53). The same grid as
+    * {@link #getPreferredTicks(double, double, int, boolean, boolean, double)}.
+    * @throws ArithmeticException if the range overflows a long.
+    */
+   public static long[] getPreferredTicks(long min, long max, boolean excludeRight, long inc) {
+      if(inc <= 0) {
+         throw new IllegalArgumentException("Increment must be positive: " + inc);
+      }
+
+      long span = Math.subtractExact(max, min);
+      long len = span / inc;
+
+      if(span % inc != 0) {
+         len++;
+      }
+      else if(excludeRight) {
+         len++;
+      }
+
+      len++;
+
+      if(len <= 2) {
+         return new long[] { min, max };
+      }
+
+      if(len > Integer.MAX_VALUE - 8) {
+         throw new ArithmeticException("Too many ticks: " + len);
+      }
+
+      long[] ticks = new long[(int) len];
+
+      for(int i = 0; i < ticks.length; i++) {
+         ticks[i] = Math.addExact(min, Math.multiplyExact(inc, (long) i));
+      }
+
+      return ticks;
+   }
+
+   /**
+    * Check if a number is a finite whole number.
+    */
+   private static boolean isWhole(double val) {
+      return !Double.isInfinite(val) && val == Math.rint(val);
+   }
+
+   /**
     * Find an increment to produce nice numbers on a number scale.
     */
    public static double[] getNiceNumbers(double mind, double maxd, int tickNo) {
       double[] nums = GTool.getNiceNumbers(mind, maxd, Double.NaN,
                                            Double.NaN, tickNo, false);
+
+      // bug #82645: for a narrow range at a high magnitude (1e14+1 .. 1e14+5) GTool's
+      // candidates overflow (long) (min / inc) and one collapses to min == max outside the
+      // data. GTool is shared with chart axes, so only the slider falls back here.
+      if(mind < maxd && !isNiceRange(nums, mind, maxd)) {
+         nums = getFallbackNiceNumbers(mind, maxd, tickNo);
+      }
 
       if(nums[0] == nums[1] && mind == maxd) {
          nums[0] = mind;
@@ -254,6 +311,36 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
       }
 
       return nums;
+   }
+
+   /**
+    * Check if nice numbers (min, max, increment) are a usable grid for [mind, maxd].
+    */
+   private static boolean isNiceRange(double[] nums, double mind, double maxd) {
+      if(nums == null || nums.length < 3 || !Double.isFinite(nums[0]) ||
+         !Double.isFinite(nums[1]) || !(nums[2] > 0) || Double.isInfinite(nums[2]))
+      {
+         return false;
+      }
+
+      double tolerance = (maxd - mind) * 1e-6;
+      return nums[0] < nums[1] && nums[0] <= mind + tolerance && nums[1] >= maxd - tolerance;
+   }
+
+   /**
+    * Nice numbers with a 1, 2 or 5 * 10^n increment, aligned to the increment.
+    */
+   private static double[] getFallbackNiceNumbers(double mind, double maxd, int tickNo) {
+      int count = tickNo > 0 ? tickNo : 10;
+      double raw = (maxd - mind) / count;
+      int exp = (int) Math.floor(Math.log10(raw));
+      double ratio = raw / Math.pow(10, exp);
+      int digit = ratio <= 1 ? 1 : ratio <= 2 ? 2 : ratio <= 5 ? 5 : 10;
+      double inc = BigDecimal.valueOf(digit).scaleByPowerOfTen(exp).doubleValue();
+      double min = Math.floor(mind / inc) * inc;
+      double max = Math.ceil(maxd / inc) * inc;
+
+      return new double[] { Math.min(min, mind), Math.max(max, maxd), inc };
    }
 
    /**
@@ -719,8 +806,18 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
    /**
     * Parse a string into number.
     */
-   private Double parseNumber(String val) {
+   private Number parseNumber(String val) {
       try {
+         // bug #82645: a long column's bound compares exactly (in memory and as a sql
+         // parameter) only as a Long; a double can't hold every long above 2^53
+         if(isLongColumn()) {
+            Long lval = toExactLong(val);
+
+            if(lval != null) {
+               return lval;
+            }
+         }
+
          return Double.valueOf(val);
       }
       catch(Exception ex) {
@@ -728,6 +825,47 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
       }
 
       return null;
+   }
+
+   /**
+    * Check if the slider is bound to a long column.
+    */
+   private boolean isLongColumn() {
+      TimeInfo info = getTimeInfo();
+      DataRef ref = info instanceof SingleTimeInfo ? ((SingleTimeInfo) info).getDataRef() : null;
+      return ref != null && ref.isDataTypeSet() && XSchema.LONG.equals(ref.getDataType());
+   }
+
+   /**
+    * Get the exact long value of a whole number (a Byte/Short/Integer/Long, a whole
+    * BigInteger/BigDecimal, or a string of one, e.g. "9007199254740993" or "1.0E3") in the
+    * long range, or null.
+    */
+   public static Long toExactLong(Object val) {
+      try {
+         if(val instanceof Long || val instanceof Integer || val instanceof Short ||
+            val instanceof Byte)
+         {
+            return ((Number) val).longValue();
+         }
+
+         BigDecimal dec = null;
+
+         if(val instanceof BigInteger) {
+            dec = new BigDecimal((BigInteger) val);
+         }
+         else if(val instanceof BigDecimal) {
+            dec = (BigDecimal) val;
+         }
+         else if(val instanceof String) {
+            dec = new BigDecimal(((String) val).trim());
+         }
+
+         return dec == null ? null : dec.longValueExact();
+      }
+      catch(ArithmeticException | NumberFormatException ex) {
+         return null;
+      }
    }
 
    /**

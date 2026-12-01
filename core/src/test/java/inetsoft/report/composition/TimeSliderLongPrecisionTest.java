@@ -1,0 +1,322 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package inetsoft.report.composition;
+
+import inetsoft.report.composition.execution.TimeSliderVSAQuery;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.test.*;
+import inetsoft.uql.*;
+import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.jdbc.XExpression;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.*;
+import inetsoft.web.viewsheet.service.VSSelectionService;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.lang.reflect.Method;
+import java.sql.Types;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * Bug #82645: a number range slider on a long column with values above 2^53 must have a tick
+ * for every value and filter with exact (Long) bounds.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
+                      initializers = ConfigurationContextInitializer.class)
+@SreeHome
+@Tag("core")
+class TimeSliderLongPrecisionTest {
+   @ParameterizedTest
+   @CsvSource({ "true", "false" })
+   void longTicksHaveEveryValueOnce(boolean upperInclusive) throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.LONG, 1, upperInclusive);
+      query(vs, new Object[] { P53 - 1, P53 + 3 });
+
+      List<Long> ticks = longValues(ts);
+      assertEquals(new HashSet<>(ticks).size(), ticks.size(), "duplicate ticks " + ticks);
+
+      for(int i = 1; i < ticks.size(); i++) {
+         assertEquals(1, ticks.get(i) - ticks.get(i - 1), "ticks " + ticks);
+      }
+
+      for(long v = P53 - 1; v <= P53 + 3; v++) {
+         assertTrue(ticks.contains(v), v + " is not a tick: " + ticks);
+      }
+
+      SelectionList list = ts.getSelectionList();
+
+      for(int i = 0; i < list.getSelectionValueCount(); i++) {
+         assertEquals(list.getSelectionValue(i).getValue(),
+                      list.getSelectionValue(i).getLabel(), "label of tick " + i);
+      }
+   }
+
+   @Test
+   void inclusiveSelectionComparesExactly() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.LONG, 1, true);
+      query(vs, new Object[] { P53 - 2, P53 + 3 });
+      select(ts, indexOf(ts, P53 - 2), indexOf(ts, P53));
+
+      ConditionList conds = ts.getConditionList();
+      assertEquals(List.of(P53 - 2, P53 - 1, P53), selectedRows(conds));
+   }
+
+   @Test
+   void exclusiveSelectionComparesExactly() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.LONG, 1, false);
+      query(vs, new Object[] { P53 - 2, P53 + 3 });
+      // 994 -> 996: the last selected tick is the exclusive end
+      select(ts, indexOf(ts, P53 + 2), indexOf(ts, P53 + 4));
+
+      ConditionList conds = ts.getConditionList();
+      Condition max = conditions(conds).stream()
+         .filter(c -> c.getOperation() == XCondition.LESS_THAN).findFirst().orElseThrow();
+      assertFalse(max.isEqual(), "exclusive upper bound " + max);
+      assertEquals(P53 + 4, max.getValue(0));
+      assertEquals(List.of(P53 + 2, P53 + 3), selectedRows(conds));
+   }
+
+   /**
+    * The bounds handed to the condition (and so to the sql parameter) are Longs, and a BIGINT
+    * field passes them through unconverted. Not verified against a database.
+    */
+   @Test
+   void boundsOfLongColumnAreLongs() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.LONG, 1, true);
+      query(vs, new Object[] { P53 - 2, P53 + 3 });
+      select(ts, indexOf(ts, P53 - 1), indexOf(ts, P53 + 1));
+
+      assertEquals(P53 - 1, ts.getSelectedMin());
+      assertEquals(P53 + 1, ts.getSelectedMax());
+
+      List<Condition> list = conditions(ts.getConditionList());
+      assertEquals(2, list.size(), "conditions " + list);
+      XExpression field = new XExpression("orders.id", XExpression.FIELD);
+      field.setSqlType(Types.BIGINT);
+      Method toDecimal = Class.forName("inetsoft.uql.jdbc.util.ConditionListHandler")
+         .getDeclaredMethod("toDecimalValue", XExpression.class, Object.class);
+      toDecimal.setAccessible(true);
+
+      for(Condition cond : list) {
+         Object value = cond.getValue(0);
+         assertInstanceOf(Long.class, value, "bound of " + cond);
+         assertSame(value, toDecimal.invoke(null, field, value));
+      }
+   }
+
+   /**
+    * A double column keeps its Double bounds.
+    */
+   @Test
+   void boundsOfDoubleColumnStayDoubles() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 1, true);
+      query(vs, new Object[] { 0.0, 10.0 });
+      select(ts, 1, 3);
+
+      assertInstanceOf(Double.class, ts.getSelectedMin());
+      assertInstanceOf(Double.class, ts.getSelectedMax());
+   }
+
+   /**
+    * A selected tick above 2^53 is found again when the slider is refreshed.
+    */
+   @Test
+   void selectionIsRestoredOnRefresh() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.LONG, 1, true);
+      query(vs, new Object[] { P53 - 2, P53 + 6 });
+      select(ts, indexOf(ts, P53 + 1), indexOf(ts, P53 + 3));
+      assertEquals(P53 + 1, ts.getSelectedMin());
+
+      query(vs, new Object[] { P53 - 2, P53 + 6 });
+
+      assertEquals(P53 + 1, ts.getSelectedMin());
+   }
+
+   /**
+    * An integral increment steps without fractional noise (123456789012999.98).
+    */
+   @ParameterizedTest
+   @CsvSource({
+      "123456789012000, 123456789017000, 1000",
+      "473000000000, 478000000000, 1000000000",
+      "2000000000000001, 2000000000000005, 1"
+   })
+   void preferredTicksWithIntegralIncrementAreWhole(double min, double max, double inc) {
+      double[] ticks = TimeSliderVSAssembly.getPreferredTicks(min, max, 0, false, false, inc);
+
+      assertTrue(ticks.length > 2, Arrays.toString(ticks));
+
+      for(int i = 0; i < ticks.length; i++) {
+         assertEquals(min + inc * i, ticks[i], 0, "tick " + i + " " + Arrays.toString(ticks));
+      }
+   }
+
+   /**
+    * A double column slider with an integral increment at 1.2e14 gets whole ticks too.
+    */
+   @Test
+   void doubleColumnTicksWithIntegralIncrementAreWhole() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 1000, true);
+      query(vs, new Object[] { 123456789012000.0, 123456789017000.0 });
+
+      SelectionList list = ts.getSelectionList();
+      assertTrue(list.getSelectionValueCount() > 2);
+
+      for(int i = 0; i < list.getSelectionValueCount(); i++) {
+         double v = Double.parseDouble(list.getSelectionValue(i).getValue());
+         assertEquals(Math.rint(v), v, 0, "tick " + i + " " + v);
+      }
+   }
+
+   /**
+    * A narrow range at a high magnitude with an automatic increment doesn't collapse to one
+    * tick outside the data (GTool's nice numbers overflow there).
+    */
+   @ParameterizedTest
+   @CsvSource({
+      "9007199254740992, 9007199254740996",
+      "100000000000001, 100000000000005",
+      "1800000000000001, 1800000000000041"
+   })
+   void autoIncrementCoversNarrowHighRange(long min, long max) throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.LONG, 0, true);
+      query(vs, new Object[] { min, max });
+
+      List<Long> ticks = longValues(ts);
+      assertTrue(ticks.size() > 2, "ticks " + ticks);
+      assertTrue(ticks.get(0) <= min, "first tick above the data min: " + ticks);
+      assertTrue(ticks.get(ticks.size() - 1) >= max, "last tick below the data max: " + ticks);
+      assertEquals(new HashSet<>(ticks).size(), ticks.size(), "duplicate ticks " + ticks);
+
+      if(max - min <= 5) {
+         for(long v = min; v <= max; v++) {
+            assertTrue(ticks.contains(v), v + " is not a tick: " + ticks);
+         }
+      }
+   }
+
+   private static List<Long> selectedRows(ConditionList conds) {
+      List<Condition> list = conditions(conds);
+      assertFalse(list.isEmpty(), "no conditions");
+      List<Long> rows = new ArrayList<>();
+
+      for(long v = P53 - 2; v <= P53 + 5; v++) {
+         final Long row = v;
+
+         if(list.stream().allMatch(c -> c.evaluate(row))) {
+            rows.add(v);
+         }
+      }
+
+      return rows;
+   }
+
+   private static List<Condition> conditions(ConditionList conds) {
+      assertNotNull(conds, "a partial selection filters");
+      List<Condition> list = new ArrayList<>();
+
+      for(int i = 0; i < conds.getSize(); i++) {
+         if(conds.getItem(i) instanceof ConditionItem item &&
+            item.getXCondition() instanceof Condition cond)
+         {
+            list.add(cond);
+         }
+      }
+
+      return list;
+   }
+
+   private static List<Long> longValues(TimeSliderVSAssembly ts) {
+      SelectionList list = ts.getSelectionList();
+      List<Long> v = new ArrayList<>();
+
+      for(int i = 0; i < list.getSelectionValueCount(); i++) {
+         v.add(Long.parseLong(list.getSelectionValue(i).getValue()));
+      }
+
+      return v;
+   }
+
+   private static int indexOf(TimeSliderVSAssembly ts, long value) {
+      int idx = longValues(ts).indexOf(value);
+      assertTrue(idx >= 0, value + " is not a tick: " + longValues(ts));
+      return idx;
+   }
+
+   private static TimeSliderVSAssembly createSlider(Viewsheet vs, String type, double rangeSize,
+                                                    boolean upperInclusive)
+   {
+      TimeSliderVSAssembly ts = new TimeSliderVSAssembly(vs, SLIDER);
+      SingleTimeInfo tinfo = new SingleTimeInfo();
+      ColumnRef ref = new ColumnRef(new AttributeRef("Order", "ID"));
+      ref.setDataType(type);
+      tinfo.setDataRef(ref);
+      tinfo.setRangeTypeValue(TimeInfo.NUMBER);
+      tinfo.setRangeSizeValue(rangeSize);
+      ts.setTimeInfo(tinfo);
+      ts.setUpperInclusiveValue(upperInclusive);
+      vs.addAssembly(ts);
+      return ts;
+   }
+
+   private static void query(Viewsheet vs, Object[] minMax) throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(box.getID()).thenReturn("vs1");
+      when(box.getViewsheet()).thenReturn(vs);
+      when(box.getMode()).thenReturn(RuntimeViewsheet.VIEWSHEET_RUNTIME_MODE);
+      new TimeSliderVSAQuery(box, SLIDER).refreshSelectionValue(minMax);
+   }
+
+   // the same selection the client's ApplySelectionEvent makes (selected = start <= i <= end)
+   private static void select(TimeSliderVSAssembly ts, int from, int to) throws Exception {
+      SelectionList slist = ts.getSelectionList();
+
+      for(int i = 0; i < slist.getSelectionValueCount(); i++) {
+         slist.getSelectionValue(i).setSelected(i >= from && i <= to);
+      }
+
+      Method apply = VSSelectionService.class.getDeclaredMethod(
+         "applySelection", SelectionVSAssembly.class, SelectionList.class, boolean.class);
+      apply.setAccessible(true);
+      apply.invoke(mock(VSSelectionService.class), ts, slist, true);
+   }
+
+   private static final long P53 = 9007199254740992L; // 2^53
+   private static final String SLIDER = "RangeSlider1";
+}
