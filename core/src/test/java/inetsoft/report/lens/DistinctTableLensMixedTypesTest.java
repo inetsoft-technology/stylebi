@@ -1,0 +1,171 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.lens;
+
+import inetsoft.report.TableLens;
+import inetsoft.test.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.util.Date;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * Distinct over a column whose values have different Java types for the same value, as after
+ * a union all of columns from different data sources. SQL keeps one row per value, so the
+ * expected row counts do not depend on the Java types. {@link DistinctTableLens} has two
+ * paths: a sort for two or more columns, a hash for one column or a stable distinct.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
+                      initializers = ConfigurationContextInitializer.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@SreeHome
+@Tag("core")
+class DistinctTableLensMixedTypesTest {
+   /** Each group holds one value in several Java types. */
+   private static final Object[][] EQUAL_NUMBERS = {
+      { 1, 1L, 1.0d, new BigDecimal("1"), new BigDecimal("1.00") },
+      { 2.5d, new BigDecimal("2.5"), new BigDecimal("2.50") },
+      { -1, -1L, -1.0d },
+      { 0, 0L, new BigDecimal("0.0") }
+   };
+
+   private static final Object[] EQUAL_DATES = {
+      java.sql.Date.valueOf("2020-01-01"), Timestamp.valueOf("2020-01-01 00:00:00"),
+      new Date(Timestamp.valueOf("2020-01-01 00:00:00").getTime())
+   };
+
+   @Test
+   void sortDistinctMergesEqualNumbersOfDifferentTypes() {
+      for(Object[] group : EQUAL_NUMBERS) {
+         assertEquals(1, count(twoColumns(group), new int[] { 0, 1 }, false), describe(group));
+      }
+
+      assertEquals(EQUAL_NUMBERS.length, count(twoColumns(all()), new int[] { 0, 1 }, false));
+   }
+
+   @Test
+   void sortDistinctMergesTheSameInstantOfDifferentDateTypes() {
+      assertEquals(1, count(twoColumns(EQUAL_DATES), new int[] { 0, 1 }, false));
+   }
+
+   @Test
+   void hashDistinctMergesTheSameInstantOfDifferentDateTypes() {
+      // java.util.Date.hashCode depends on getTime() only, so the hash path merges them too
+      assertEquals(1, count(oneColumn(EQUAL_DATES), new int[] { 0 }, false));
+      assertEquals(1, count(twoColumns(EQUAL_DATES), new int[] { 0, 1 }, true));
+   }
+
+   @Test
+   void hashDistinctMergesNonNegativeIntegerAndLong() {
+      // characterization: the result is right today only because Integer and Long of the same
+      // non-negative value happen to have the same hash code (negative ones do not, see
+      // KnownBugs); a fix of #82621 must keep it
+      assertEquals(1, count(oneColumn(1, 1L, 1), new int[] { 0 }, false));
+      assertEquals(1, count(oneColumn(0, 0L), new int[] { 0 }, false));
+   }
+
+   @Test
+   void distinctKeepsDifferentNumbersApart() {
+      Object[] values = { 2L, 2.5d, new BigDecimal("2.05"), 3 };
+
+      assertEquals(4, count(oneColumn(values), new int[] { 0 }, false));
+      assertEquals(4, count(twoColumns(values), new int[] { 0, 1 }, false));
+      assertEquals(4, count(twoColumns(values), new int[] { 0, 1 }, true));
+   }
+
+   /**
+    * Behaviors that are bugs: the tests state the expected result and are disabled until the
+    * bug is fixed.
+    */
+   @Nested
+   @Tag("known-bug")
+   @DisplayName("Known bugs")
+   class KnownBugs {
+      /**
+       * Bug #82621: the hash path keys a row by the sum of the values' hashCode(), so values
+       * that {@code Tool.equals} calls equal but that hash differently (1 and 1.0, 2.5 and
+       * 2.50, -1 and -1L) are never compared and stay separate rows.
+       */
+      @Test
+      @Disabled("Bug #82621: one-column distinct keeps equal numbers of different types apart")
+      void hashDistinctMergesEqualNumbersOfDifferentTypes() {
+         for(Object[] group : EQUAL_NUMBERS) {
+            assertEquals(1, count(oneColumn(group), new int[] { 0 }, false), describe(group));
+            assertEquals(1, count(twoColumns(group), new int[] { 0, 1 }, true),
+                         "stable " + describe(group));
+         }
+      }
+   }
+
+   // ----------------------------------------------------------------------------------------
+   // helpers
+
+   private static Object[] all() {
+      return java.util.Arrays.stream(EQUAL_NUMBERS).flatMap(java.util.Arrays::stream).toArray();
+   }
+
+   /** A table with column K holding the values. */
+   private static TableLens oneColumn(Object... values) {
+      Object[][] rows = new Object[values.length + 1][];
+      rows[0] = new Object[] { "K" };
+
+      for(int i = 0; i < values.length; i++) {
+         rows[i + 1] = new Object[] { values[i] };
+      }
+
+      return new DefaultTableLens(rows);
+   }
+
+   /** A table with column K holding the values and a constant column C. */
+   private static TableLens twoColumns(Object... values) {
+      Object[][] rows = new Object[values.length + 1][];
+      rows[0] = new Object[] { "K", "C" };
+
+      for(int i = 0; i < values.length; i++) {
+         rows[i + 1] = new Object[] { values[i], "x" };
+      }
+
+      return new DefaultTableLens(rows);
+   }
+
+   /** The data rows (the header excluded) of the distinct table. */
+   private static int count(TableLens base, int[] cols, boolean stable) {
+      DistinctTableLens distinct = new DistinctTableLens(base, cols, stable);
+      distinct.moreRows(TableLens.EOT);
+      return distinct.getRowCount() - distinct.getHeaderRowCount();
+   }
+
+   private static String describe(Object[] values) {
+      StringBuilder text = new StringBuilder();
+
+      for(Object value : values) {
+         text.append(text.length() == 0 ? "" : ", ").append(value.getClass().getSimpleName())
+            .append(' ').append(value);
+      }
+
+      return text.toString();
+   }
+}
