@@ -485,7 +485,7 @@ class ChartColorTypeSeedTest {
       assertNotEquals(before, chartXml(info), "premise: Modernize moved a colour");
 
       VizModernizeUtil.revert(vs);
-      assertEquals(before, chartXml(info));
+      assertEquals(withKeptTitles(before), chartXml(info));
    }
 
    // a classic chart of each kind, holding the colours a classic binding leaves
@@ -523,6 +523,12 @@ class ChartColorTypeSeedTest {
       default:
          fail("unknown chart kind " + kind);
       }
+   }
+
+   // Keep writes each axis title the classic chart shows as the author's show
+   private static String withKeptTitles(String xml) {
+      return xml.replaceAll("(<(?:X|X2|Y|Y2)TitleDescriptor>\\s*<titleDescriptor visible=)\"\"",
+                            "$1\"true\"");
    }
 
    // the chart info and the chart descriptor as saved
