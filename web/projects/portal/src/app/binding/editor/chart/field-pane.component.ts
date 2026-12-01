@@ -23,6 +23,7 @@ import {
 import { DragEvent } from "../../../common/data/drag-event";
 import { ChartRef } from "../../../common/data/chart-ref";
 import { ChartEditorService } from "../../services/chart/chart-editor.service";
+import { GuiTool } from "../../../common/util/gui-tool";
 import { BindingDropTarget, ObjectType } from "../../../common/data/dnd-transfer";
 import { BindingService } from "../../services/binding.service";
 import { DndService } from "../../../common/dnd/dnd.service";
@@ -40,6 +41,11 @@ import { OutOfZoneDirective } from "../../../widget/directive/out-of-zone.direct
     imports: [OutOfZoneDirective, ChartFieldmc]
 })
 export class FieldPane {
+   // org-level modern switch: with it off the pane keeps the main branch border
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() field: ChartRef;
    @Input() fieldType: string;
    @Input() displayLabel: string;

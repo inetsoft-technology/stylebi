@@ -19,7 +19,8 @@
 <form ngNoForm (submit)="$event.preventDefault()" class="container-fluid">
   <fieldset>
     <legend>_#(Tip)</legend>
-    <div class="row shell-form-row--field" *ngIf="model.chart || tooltipOnly">
+    <div class="row" [class.shell-form-row--field]="vizShell" [class.form-row-float-label]="!vizShell"
+         *ngIf="model.chart || tooltipOnly">
       <div class="col-3">
         <div class="radio">
           <div *ngIf="!tooltipOnly" class="form-check">
@@ -51,7 +52,8 @@
           _#(Customize)</button>
       </div>
     </div>
-    <div *ngIf="!tooltipOnly" class="row shell-form-row--field data_tip_view_id">
+    <div *ngIf="!tooltipOnly" class="row data_tip_view_id"
+         [class.shell-form-row--field]="vizShell" [class.form-row-float-label]="!vizShell">
       <div class="col-3">
         <div class="radio">
           <label *ngIf="!model.chart" class="form-check-label">
@@ -85,7 +87,8 @@
         </div>
       </div>
     </div>
-    <div class="row shell-form-row--field" *ngIf="!tooltipOnly && (model.chart || model.dataViewEnabled)">
+    <div class="row" [class.shell-form-row--field]="vizShell" [class.form-row-float-label]="!vizShell"
+         *ngIf="!tooltipOnly && (model.chart || model.dataViewEnabled)">
       <div class="col">
         <div class="form-check">
           <input type="checkbox" class="form-check-input" [(ngModel)]="model.tipOnClick"
@@ -94,7 +97,8 @@
         </div>
       </div>
     </div>
-    <div *ngIf=alphaInvalid class="shell-alert shell-alert--danger">
+    <div *ngIf=alphaInvalid [class.shell-alert]="vizShell" [class.shell-alert--danger]="vizShell"
+         [class.alert]="!vizShell" [class.alert-danger]="!vizShell">
       _#(viewer.flash.format.invalidTransparencyError)
     </div>
   </fieldset>
@@ -103,10 +107,11 @@
   <!-- The large-form-field below has no bottom margin, unlike the form row that ends other groups.
        mb-4, not mb-3: this margin collapses with the 8px under the form, so 1.5rem is what
        gives the same 24px group gap. -->
-  <fieldset class="mb-4">
+  <fieldset [class.mb-4]="vizShell">
     <legend>_#(Flyover)</legend>
     <w-large-form-field>
-      <div class="bordered-box p-1 flyover_list_id tip-pane__flyover-surface" largeFieldElement>
+      <div class="bordered-box p-1 flyover_list_id" [class.tip-pane__flyover-surface]="vizShell"
+           [class.bd-gray]="!vizShell" largeFieldElement>
         <div class="flyover-item" *ngFor="let component of model.flyoverComponents; let i = index">
           <div class="form-check">
             <input type="checkbox" class="form-check-input" [id]="'component' + i"

@@ -16,3 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 // The button group is styled by .chart-toolbar-group / .chart-toolbar-btn in _themeable.scss.
+// With the organization's modern switch off the toolbar keeps the main branch's separate buttons.
+.chart-nav-bar-item {
+  padding-left: 0px;
+  padding-right: 10px;
+}

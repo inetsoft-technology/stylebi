@@ -1642,3 +1642,19 @@ input[type="number"] {
   }
 }
 
+// Classic (the organization's modern switch off): buttons take the thin primary ring of the main
+// branch (the tokens are set on body.viz-classic in _variables.scss), not the 2px ring and the
+// 2px surface gap of the shell (Bug #82528).
+body.viz-classic {
+  .btn-secondary, .btn-default, .btn-primary {
+    &:focus-visible {
+      box-shadow: var(--inet-focus-ring);
+    }
+  }
+
+  .btn.btn-primary#{$outside-content}, .btn.btn-danger#{$outside-content} {
+    &:focus-visible {
+      box-shadow: var(--inet-focus-ring);
+    }
+  }
+}

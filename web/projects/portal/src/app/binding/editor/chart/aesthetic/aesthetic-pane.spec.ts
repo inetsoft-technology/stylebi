@@ -60,6 +60,9 @@ import { TextFieldMc } from "./text-field-mc.component";
 import { TextureItem } from "./texture-item.component";
 
 describe("Aesthetic Pane Unit Test", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    beforeAll(() => {
       vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
          font: "",

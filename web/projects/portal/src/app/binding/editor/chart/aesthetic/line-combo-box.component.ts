@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, Output, EventEmitter } from "@angular/core";
 import { StaticLinePane } from "./static-line-pane.component";
 import { LineItem } from "./line-item.component";
@@ -28,6 +29,11 @@ import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-
     imports: [FixedDropdownDirective, LineItem, StaticLinePane]
 })
 export class LineComboBox {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() index: number;
    @Input() line: number;
    @Output() lineChanged: EventEmitter<number> = new EventEmitter<number>();

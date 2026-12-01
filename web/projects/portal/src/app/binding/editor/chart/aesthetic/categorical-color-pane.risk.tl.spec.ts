@@ -123,6 +123,9 @@ async function renderPane(mappingModel?: ColorMappingDialogModel, customFrames: 
 }
 
 describe("CategoricalColorPane — shareColorsChange [Group 1, Risk 3]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should reload mapping model and sync frame maps after enabling share", async () => {
       const { modelService, fixture } = await renderPane();
 
@@ -142,6 +145,9 @@ describe("CategoricalColorPane — shareColorsChange [Group 1, Risk 3]", () => {
 });
 
 describe("CategoricalColorPane — resetted emit guard [Group 2, Risk 3]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should not emit resetted when committed maps equal current maps", async () => {
       const mappingModel = createSyncedMappingModel();
       const { fixture } = await renderPane(mappingModel);
@@ -162,6 +168,9 @@ describe("CategoricalColorPane — resetted emit guard [Group 2, Risk 3]", () =>
 });
 
 describe("CategoricalColorPane — openDialog false timing [Group 3, Risk 3]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should emit openDialog false on next tick after palette dialog commit", async () => {
       vi.useFakeTimers();
       const { fixture } = await renderPane();
@@ -181,6 +190,9 @@ describe("CategoricalColorPane — openDialog false timing [Group 3, Risk 3]", (
 });
 
 describe("CategoricalColorPane — constructor subscription [Group 4, Risk 3]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should load custom chart frames in constructor but not implement ngOnDestroy", async () => {
       const editorService = {
          getCustomChartFrames: vi.fn().mockReturnValue(of(["ColorValueColorFrame"]))

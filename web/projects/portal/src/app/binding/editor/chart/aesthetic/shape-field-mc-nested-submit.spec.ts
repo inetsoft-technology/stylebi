@@ -95,6 +95,9 @@ function combinedBinding(chartType: number) {
 }
 
 describe("ShapeFieldMc nested texture/line pick submit (Bug #78604)", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    let fixture: ComponentFixture<ShapeFieldMc>;
    let changeChartAesthetic: ReturnType<typeof vi.fn>;
 

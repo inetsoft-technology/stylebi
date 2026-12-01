@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input } from "@angular/core";
 import { StaticTextureModel } from "../../../../common/data/visual-frame-model";
 import * as Visual from "../../../../common/data/visual-frame-model";
@@ -26,6 +27,11 @@ import { FormsModule } from "@angular/forms";
 })
 
 export class LinearTexturePane {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() frameModel: Visual.TextureFrameModel;
    leftTiltModel: Visual.LeftTiltTextureModel;
    rightTiltModel: Visual.RightTiltTextureModel;

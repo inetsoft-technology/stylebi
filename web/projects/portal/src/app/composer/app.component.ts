@@ -140,6 +140,8 @@ export class ComposerAppComponent implements OnInit, OnDestroy {
       const body: HTMLElement = document.body;
       const modern: boolean = !!model.modernVisualization;
       body.classList.toggle(this.VIZ_SHELL_CLASS, modern);
+      // the organization's modern switch is off: restores the main branch primary colour and focus ring
+      body.classList.toggle("viz-classic", !modern);
       body.classList.remove(...this.VIZ_DENSITY_CLASSES);
       const densityClass = `viz-density-${model.vizDensity}`;
 

@@ -20,6 +20,9 @@ import * as V from "../../../../common/data/visual-frame-model";
 import { ShapeCell } from "./shape-cell.component";
 
 describe("ShapeCell", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    let fixture: ComponentFixture<ShapeCell>;
 
    function render(frame: V.VisualFrameModel, isMixed: boolean = false): HTMLElement {

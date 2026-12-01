@@ -98,6 +98,9 @@ async function renderTextFieldMc(options: {
 }
 
 describe("TextFieldMc — initMeasures [Group 1, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should populate measures and set editorService.measureName on init", async () => {
       const { editorService, container } = await renderTextFieldMc();
 
@@ -142,6 +145,9 @@ describe("TextFieldMc — initMeasures [Group 1, Risk 2]", () => {
 });
 
 describe("TextFieldMc — openTextFormatPane [Group 2, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should clear chart selection and emit showTextFormat when edit enabled", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       const field = {
@@ -163,6 +169,9 @@ describe("TextFieldMc — openTextFormatPane [Group 2, Risk 2]", () => {
 });
 
 describe("TextFieldMc — measure roller navigation [Group 3, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should wrap prev/next and emit showTextFormat for each measure", async () => {
       const { fixture, container } = await renderTextFieldMc();
       const emitted = vi.fn();
@@ -182,6 +191,9 @@ describe("TextFieldMc — measure roller navigation [Group 3, Risk 2]", () => {
 });
 
 describe("TextFieldMc — isMeasureRollerEnabled [Group 4, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should enable roller without multiStyles and without bound text field", async () => {
       const { fixture } = await renderTextFieldMc();
 
@@ -204,6 +216,9 @@ describe("TextFieldMc — isMeasureRollerEnabled [Group 4, Risk 2]", () => {
 });
 
 describe("TextFieldMc — isEditEnabled [Group 5, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should allow edit for tree chart even when showValues is false", async () => {
       const { fixture } = await renderTextFieldMc({ chartType: GraphTypes.CHART_TREE });
 

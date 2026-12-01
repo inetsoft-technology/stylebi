@@ -30,7 +30,7 @@
     @for (idx of aggrsNum; track idx) {
       <static-color-editor
         [aggrName]="frameInfos[idx].name"
-        class="row shell-form-row--field"
+        class="row" [class.shell-form-row--field]="vizShell" [class.form-row-float-label]="!vizShell"
         [(color)]="frameInfos[idx].frame.color"
         (colorChanged)="changeColor($event, idx)">
       </static-color-editor>

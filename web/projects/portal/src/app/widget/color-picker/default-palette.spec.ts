@@ -22,11 +22,16 @@ const MODERN_HEAD = ["#0490ff", "#ff5a35", "#241c4f", "#03d9b3", "#9a2ddc", "#ff
                      "#8ed604"];
 
 describe("DefaultPalette picker grids", () => {
-   const grids = [DefaultPalette.palette, DefaultPalette.fgWithTransparent,
-                  DefaultPalette.bgWithTransparent, DefaultPalette.bgWithNoTransparent];
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   function grids() {
+      return [DefaultPalette.palette, DefaultPalette.fgWithTransparent,
+              DefaultPalette.bgWithTransparent, DefaultPalette.bgWithNoTransparent];
+   }
 
    it("every grid is 5 rows of 8 cells", () => {
-      for(const grid of grids) {
+      for(const grid of grids()) {
          expect(grid.length).toBe(5);
          grid.forEach((row) => expect(row.length).toBe(8));
       }
@@ -61,5 +66,22 @@ describe("DefaultPalette picker grids", () => {
 
    it("the chart grid is still the legacy palette", () => {
       expect(DefaultPalette.chart[0][0]).toBe("#518db9");
+   });
+
+   it("picker is the neutral grid on a modern shell", () => {
+      expect(DefaultPalette.picker).toBe(DefaultPalette.palette);
+   });
+});
+
+describe("DefaultPalette with the modern switch off", () => {
+   it("keeps the Office grids and the chart grid of the main branch", () => {
+      expect(document.body.classList.contains("viz-shell")).toBe(false);
+      expect(DefaultPalette.palette[0][0]).toBe("#000000");
+      expect(DefaultPalette.palette[0][1]).toBe("#993300");
+      expect(DefaultPalette.fgWithTransparent[0][0]).toBe("");
+      expect(DefaultPalette.fgWithTransparent[1]).toEqual(DefaultPalette.palette[1]);
+      expect(DefaultPalette.bgWithTransparent[0][1]).toBe("#ffffff");
+      expect(DefaultPalette.bgWithNoTransparent[0][7]).toBe("#888888");
+      expect(DefaultPalette.picker).toBe(DefaultPalette.chart);
    });
 });

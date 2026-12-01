@@ -20,7 +20,8 @@
     @case ('StaticColorModel') {
       <div>
         @if (!isMixed) {
-          <div class="visual-cell hover-bg-neutral color-cell__surface" [class.bd-gray]="!colors[0]"
+          <div class="visual-cell" [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell"
+            [class.color-cell__surface]="vizShell" [class.bd-gray]="!colors[0]"
             [style.background-color]="colors[0]">
           </div>
         }
@@ -72,7 +73,7 @@
     }
     @default {
       <div>
-        @if (frameType === 'CategoricalColorModel') {
+        @if (vizShell && frameType === 'CategoricalColorModel') {
           <!-- The first four colours of the modern palette, in legend order, instead of the
                pastel raster this used to be, so the tile matches the shell around it. -->
           <svg class="color-cell__categorical" width="20" height="20" viewBox="0 0 20 20"

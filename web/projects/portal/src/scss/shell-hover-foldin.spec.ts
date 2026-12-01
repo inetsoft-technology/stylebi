@@ -58,7 +58,7 @@ describe("Data tab search clear", () => {
 });
 
 describe("binding field option icon", () => {
-   const fieldEditIcon = () => block(read("app/binding/editor/fieldmc.component.scss"), ".fieldEditIcon");
+   const fieldEditIcon = () => block(read("app/binding/editor/fieldmc.component.scss"), ":host-context(.viz-shell) .fieldEditIcon");
 
    it("hovers with the neutral chip and a stronger glyph, like the sort and eye buttons", () => {
       const hover = fieldEditIcon().match(/&:hover[^{]*\{[\s\S]*?\n {2}\}/);

@@ -19,7 +19,8 @@
   <div class="color-picker-palette" blockMouse>
     <form class="form" novalidate>
       <div class="color-picker-toolbar">
-        <button type="button" class="color-picker-swatch current-color-swatch color-picker-palette__toolbar-swatch"
+        <button type="button" class="color-picker-swatch current-color-swatch"
+          [class.color-picker-palette__toolbar-swatch]="vizShell" [class.bd-gray]="!vizShell"
           [style.background-color]="color">
           <span class="visually-hidden">{{color}}</span>
         </button>
@@ -35,12 +36,14 @@
           (click)="openColorEditor()">
       </div>
       @if (showRecentColors) {
-        <div class="shell-form-row--field color-picker-palette-row color-picker-recent">
+        <div class="color-picker-palette-row color-picker-recent"
+             [class.shell-form-row--field]="vizShell" [class.form-row-float-label]="!vizShell">
           <table>
-            <tr class="color-picker-palette__recent-row">
+            <tr [class.color-picker-palette__recent-row]="vizShell" [class.bb-gray]="!vizShell">
               @for (swatch of recentColors; track $index) {
                 <td>
-                  <button type="button" class="color-picker-swatch color-picker-palette__swatch"
+                  <button type="button" class="color-picker-swatch"
+                    [class.color-picker-palette__swatch]="vizShell" [class.bd-gray]="!vizShell"
                     [class.transparent-swatch]="swatch === ''"
                     [class.disable-actions]="(swatch === '' || !swatch) && !allowNullColors"
                     (mousedown)="selectColor(swatch)" blockMouse
@@ -54,12 +57,14 @@
         </div>
       }
       @for (row of palette; track $index) {
-        <div class="shell-form-row--field color-picker-palette-row">
+        <div class="color-picker-palette-row"
+             [class.shell-form-row--field]="vizShell" [class.form-row-float-label]="!vizShell">
           <table>
             <tr>
               @for (swatch of row; track $index) {
                 <td>
-                  <button type="button" class="color-picker-swatch color-picker-palette__swatch"
+                  <button type="button" class="color-picker-swatch"
+                    [class.color-picker-palette__swatch]="vizShell"
                     [ngClass]="{'color-picker-selected bd-selected' : color == swatch || !color && !swatch,
                                 'border-0' : !(color == swatch || !color && !swatch)}"
                     [class.transparent-swatch]="swatch === ''"

@@ -19,6 +19,7 @@ import { Component, EventEmitter, Input, Output, TemplateRef, ViewChild,
          ElementRef } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { ColorPalette, RecentColorPalette } from "./color-classes";
+import { GuiTool } from "../../common/util/gui-tool";
 import { DefaultPalette } from "./default-palette";
 import { RecentColorService } from "./recent-color.service";
 import { ColorPane } from "./cp-color-pane.component";
@@ -43,6 +44,11 @@ export class GradientColorPicker {
    @Output() gradientColorChanged: EventEmitter<GradientColor> = new EventEmitter<GradientColor>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
    open: boolean = false;
+
+   // org-level modern switch: with it off the picker keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    selectColor(value: GradientColor): void {
       this.gradientColor = value;

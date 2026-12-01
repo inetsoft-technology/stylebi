@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { NgClass } from "@angular/common";
 import { HttpParams } from "@angular/common/http";
 import {
    Component,
@@ -36,6 +37,7 @@ import {
 } from "../../../../common/data/visual-frame-model";
 import { UIContextService } from "../../../../common/services/ui-context.service";
 import { Tool } from "../../../../../../../shared/util/tool";
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { ComponentTool } from "../../../../common/util/component-tool";
 import { ModelService } from "../../../../widget/services/model.service";
 import { AestheticInfo } from "../../../data/chart/aesthetic-info";
@@ -56,7 +58,7 @@ const COLOR_MAPPING_URI: string = "../api/composer/vs/getColorMappingDialogModel
     selector: "categorical-color-pane",
     templateUrl: "categorical-color-pane.component.html",
     styleUrls: ["categorical-pane.scss", "categorical-color-pane.component.scss"],
-    imports: [FormsModule, StaticColorEditor, PaletteDialog]
+    imports: [FormsModule, NgClass, StaticColorEditor, PaletteDialog]
 })
 export class CategoricalColorPane extends CategoricalFramePane implements OnInit {
    @Input() vsId: string;
@@ -239,6 +241,12 @@ export class CategoricalColorPane extends CategoricalFramePane implements OnInit
       }
 
       return this.frameModel.colors.length;
+   }
+
+   // org-level modern switch: with it off the pane keeps the main branch layout (icon toolbar
+   // and paged editors)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    /**

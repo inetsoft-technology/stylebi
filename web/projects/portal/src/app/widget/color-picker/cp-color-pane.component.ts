@@ -19,6 +19,7 @@ import { Component, EventEmitter, Input, Output, OnInit, TemplateRef,
          ViewChild } from "@angular/core";
 import { NgbModal, NgbModalOptions } from "@ng-bootstrap/ng-bootstrap";
 import { ColorPalette, RecentColorPalette } from "./color-classes";
+import { GuiTool } from "../../common/util/gui-tool";
 import { DefaultPalette } from "./default-palette";
 import { RecentColorService } from "./recent-color.service";
 import { getColorHex } from "./color-utils";
@@ -35,7 +36,13 @@ import { NgClass } from "@angular/common";
 })
 export class ColorPane implements OnInit {
    @Input() color: string = "#000000";
-   @Input() palette: ColorPalette = DefaultPalette.palette;
+   @Input() palette: ColorPalette = DefaultPalette.picker;
+
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() recent: RecentColorPalette = null;
    @Input() showRecentColors: boolean = true;
    @Input() clearEnabled: boolean = false;

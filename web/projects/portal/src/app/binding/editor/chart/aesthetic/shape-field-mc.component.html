@@ -17,11 +17,11 @@
 -->
 <div dropHighlight (drop)="drop($event)" [disabled]="!_isEnabled"
   outOfZone (onDragover)="dragOver($event)">
-  <div class="field-pane field-pane--surface" [class.disabled-grayout]="!_isEnabled">
+  <div class="field-pane" [class.field-pane--surface]="vizShell" [class.bd-gray]="!vizShell" [class.disabled-grayout]="!_isEnabled">
     <div class="field-container" data-test="shape-field-container">
       <!--shape cells-->
       <div [fixedDropdown]="dropdownMenu" [autoClose]="false" [zIndex]="10000"
-        class="field-icon hover-bg-neutral" (openChange)="openChanged($event)">
+        class="field-icon" [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell" (openChange)="openChanged($event)">
         @if (_isEditEnabled) {
           <div class="visual-cell-container" title="_#(Edit Shape)">
             @for (f of frames; track $index; let i = $index) {
@@ -37,15 +37,21 @@
         @if (!_isEditEnabled) {
           <div class="visual-edit-icon no-caret"
             [class.icon-disabled]="!_isEditEnabled">
-            <!-- the same triangle, circle and square as the from-data tile, faded: the tile is
-                 unavailable, not a different kind of thing -->
-            <svg class="shape-glyph shape-glyph--off" width="20" height="20" viewBox="0 0 20 20"
-                 aria-hidden="true" fill="currentColor">
-              <title>_#(Edit Shape)</title>
-              <polygon points="10,0.7 16.2,10 3.8,10"/>
-              <circle cx="5.8" cy="15.3" r="4.5"/>
-              <rect x="11" y="11.3" width="8" height="8" rx="0.5"/>
-            </svg>
+            @if (vizShell) {
+              <!-- the same triangle, circle and square as the from-data tile, faded: the tile is
+                   unavailable, not a different kind of thing -->
+              <svg class="shape-glyph shape-glyph--off" width="20" height="20" viewBox="0 0 20 20"
+                   aria-hidden="true" fill="currentColor">
+                <title>_#(Edit Shape)</title>
+                <polygon points="10,0.7 16.2,10 3.8,10"/>
+                <circle cx="5.8" cy="15.3" r="4.5"/>
+                <rect x="11" y="11.3" width="8" height="8" rx="0.5"/>
+              </svg>
+            } @else {
+              <i class="shapes-overview-icon icon-size-large" aria-hidden="true"
+                title="_#(Edit Shape)">
+              </i>
+            }
           </div>
         }
         <!--fake cell to keep align with textfield-->
