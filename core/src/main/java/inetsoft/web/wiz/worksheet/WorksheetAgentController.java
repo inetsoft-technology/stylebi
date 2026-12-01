@@ -2095,6 +2095,10 @@ public class WorksheetAgentController {
                scratchQuery, pmap, schema, req.queryParams());
             applied = TabularQueryContractSupport.applyQueryContract(
                scratchQuery, pmap, schema, req.queryParams(), dsName);
+            // a default derived from other params (ServerFile's delimiter, detected from the
+            // file in fileFolder) is only known once the request's own values are applied.
+            TabularQueryContractSupport.resetOmittedDerivedDefaults(
+               scratchQuery, pmap, schema, req.queryParams());
             target = dsName;
 
             if(req.maxRows() != null) {
