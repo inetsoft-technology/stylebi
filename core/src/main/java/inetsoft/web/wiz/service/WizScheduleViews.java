@@ -159,16 +159,20 @@ public class WizScheduleViews {
 
    /**
     * The text of a condition in the legacy {@code schedule} list. The earlier wording stays for
-    * the kinds the first plugin versions could make (run once, daily, weekly, monthly on a day,
-    * all at a start time); every other kind (hourly, the nth weekday, a time range, chained) is
+    * the kinds the first plugin versions could make (run once, daily, weekly every week, monthly
+    * on a day in every month, all at a start time); every other kind (hourly, the nth weekday, a
+    * time range, chained) is
     * described by the condition's own text, which is what the Schedule page shows. A time range's
     * start time is balanced after the save, so no clock time is read from the task for it.
     */
    private String scheduleText(ScheduleCondition condition) {
       if(condition instanceof TimeCondition time && time.getTimeRange() == null) {
          boolean legacy = switch(time.getType()) {
-         case TimeCondition.AT, TimeCondition.EVERY_DAY, TimeCondition.EVERY_WEEK -> true;
-         case TimeCondition.EVERY_MONTH -> time.getWeekOfMonth() <= 0;
+         case TimeCondition.AT, TimeCondition.EVERY_DAY -> true;
+         // the legacy weekly wording has no interval, the monthly one no months
+         case TimeCondition.EVERY_WEEK -> time.getInterval() <= 1;
+         case TimeCondition.EVERY_MONTH -> time.getWeekOfMonth() <= 0 &&
+            time.getMonthsOfYear().length == 12;
          default -> false;
          };
 

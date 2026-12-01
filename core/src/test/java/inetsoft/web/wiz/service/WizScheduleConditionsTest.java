@@ -408,6 +408,31 @@ class WizScheduleConditionsTest {
    }
 
    @Test
+   void theLegacyTextIsUsedOnlyWhenItSaysEverythingTheConditionDoes() throws Exception {
+      Fixture f = new Fixture();
+
+      // a monthly day in chosen months and a weekly one every N weeks say more than the old wording
+      for(ConditionSpec spec : List.of(
+         spec("monthly").time("09:00").dayOfMonth(5).months(1, 7).build(),
+         spec("weekly").time("08:30").weekdays(2).interval(2).build()))
+      {
+         assertEquals(List.of("text of TimeCondition"),
+                      f.service.validateCreate(request("t", spec), f.wiz, "u/").schedule());
+      }
+
+      // every month and every week keep the old wording
+      TaskView view = f.service.validateCreate(request("t",
+         spec("monthly").time("09:00").dayOfMonth(5).months(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+            .build(),
+         spec("monthly").time("09:00").dayOfMonth(5).build(),
+         spec("weekly").time("08:30").weekdays(2).interval(1).build(),
+         spec("weekly").time("08:30").weekdays(2).build()), f.wiz, "u/");
+      assertEquals(List.of("monthly on day 5 at 09:00", "monthly on day 5 at 09:00",
+                           "weekly on days [2] at 08:30", "weekly on days [2] at 08:30"),
+                   view.schedule());
+   }
+
+   @Test
    void severalConditionsEachGetTheirOwnLine() throws Exception {
       Fixture f = new Fixture();
 
