@@ -1333,8 +1333,8 @@ class CalcTableVSAQueryPathAgreementTest {
 
    private static final String[] SWEEP_PLAIN_VALUES = { "East", "West", "North" };
 
-   /** Column names with @, ; or a backslash: no data in any layout, Bug #82472. */
-   private static final Set<String> SWEEP_UNSUPPORTED_NAMES = Set.of("back\\slash", "a;b", "a@b");
+   /** Column names with a backslash: no data in any layout, Bug #82472. */
+   private static final Set<String> SWEEP_UNSUPPORTED_NAMES = Set.of("back\\slash");
 
    private static List<String> sweepNames(String... exclude) {
       Set<String> skip = new HashSet<>(SWEEP_UNSUPPORTED_NAMES);
@@ -1400,6 +1400,113 @@ class CalcTableVSAQueryPathAgreementTest {
    @Test
    void namedGroupOnAColumnNameWithADoubleQuote() throws Exception {
       assertEquals(List.of(), sweepAll("named", List.of("Say \"hi\""), true));
+   }
+
+   // ---- Bug #82916: the group column name was also written, unescaped, into the rowValue[..]
+   // read of the group spec (named group, date group with an interval > 1) or of the condition
+   // (Top N with Others, the grand total under a Top N) of the data['..'] key, where
+   // NamedCellRange cut the key at a '?' or ';' (group spec) or an '@' (condition): no data.
+
+   private static final List<String> BUG_82916_NAMES =
+      List.of("?", "a?b", "?x", "a;b", "a@b", "a@b?c;d");
+
+   // Bug #82916
+   @Test
+   void namedGroupOnAColumnNameWithAQuestionMarkSemicolonOrAt() throws Exception {
+      assertEquals(List.of(), sweepAll("named", BUG_82916_NAMES, true));
+   }
+
+   // Bug #82916
+   @Test
+   void topNWithOthersOnAColumnNameWithAQuestionMarkSemicolonOrAt() throws Exception {
+      assertEquals(List.of(), sweepAll("topn2others", BUG_82916_NAMES, true));
+   }
+
+   // Bug #82916: the other layouts did not write the name twice; they must keep working.
+   @Test
+   void otherLayoutsOnAColumnNameWithAQuestionMarkSemicolonOrAt() throws Exception {
+      List<String> mismatches = new ArrayList<>();
+
+      for(String kind : new String[] { "plain", "topn2", "sortval", "manual" }) {
+         mismatches.addAll(sweepAll(kind, BUG_82916_NAMES, true));
+      }
+
+      assertEquals(List.of(), mismatches);
+   }
+
+   // Bug #82916: the grand total under a Top N group reads its rows with inGroups(..), whose
+   // rowValue[..] read is in the condition of the key.
+   @Test
+   void topNGrandTotalOnAColumnNameWithAQuestionMarkSemicolonOrAt() throws Exception {
+      List<String> mismatches = new ArrayList<>();
+
+      for(String name : BUG_82916_NAMES) {
+         String group = "g " + name;
+         String value = "v " + name;
+         Object[][] data = {
+            { group, value },
+            { "East", 10.0 }, { "West", 20.0 }, { "East", 30.0 }, { "North", 5.0 },
+            { "West", 15.0 } };
+         Scenario sc = new Scenario("top 2 grand total " + name,
+                                    new String[] { XSchema.STRING, XSchema.DOUBLE }, data, 3,
+                                    false, l -> {
+            TableCellBinding g = group(group);
+            g.setTopN(topN(2, false));
+            l.setCellBinding(1, 0, g);
+            l.setCellBinding(1, 1, summary(value, "Sum"));
+            TableCellBinding all = summary(value, "Sum");
+            all.setRowGroup(null);
+            l.setCellBinding(1, 2, all);
+         });
+
+         for(boolean script : new boolean[] { false, true }) {
+            List<List<Object>> rows = run(sc, script);
+            List<String> totals = new ArrayList<>();
+
+            for(List<Object> r : rows.subList(1, rows.size())) {
+               totals.add(String.valueOf(r.get(2)));
+            }
+
+            if(!totals.equals(List.of("75.0", "75.0"))) {
+               mismatches.add(name + " " + (script ? "script" : "crosstab") + ": " + totals);
+            }
+         }
+      }
+
+      assertEquals(List.of(), mismatches);
+   }
+
+   // Bug #82916: a date group with an interval > 1 reads its bucket with toList(rowValue[..]) in
+   // the group spec of the key.
+   @Test
+   void dateIntervalGroupOnAColumnNameWithAQuestionMarkSemicolonOrAt() throws Exception {
+      List<String> mismatches = new ArrayList<>();
+
+      for(String name : BUG_82916_NAMES) {
+         String date = "d " + name;
+         String value = "t " + name;
+         Object[][] data = intervalData();
+         data[0] = new Object[] { date, value };
+         Scenario sc = new Scenario("year every 2 " + name, datedTypes(), data, 2, false, l -> {
+            TableCellBinding g = group(date);
+            g.getOrderInfo(true).setInterval(2, XConstants.YEAR_DATE_GROUP);
+            l.setCellBinding(1, 0, g);
+            l.setCellBinding(1, 1, summary(value, "Sum"));
+         }).fallsBack();
+
+         try {
+            Map<String, Double> g = groups(run(sc, false));
+
+            if(!Map.of("2018-1", 1.0, "2020-1", 14.0, "2022-1", 48.0).equals(g)) {
+               mismatches.add(name + ": " + g);
+            }
+         }
+         catch(Throwable e) {
+            mismatches.add(name + ": exception " + causes(e));
+         }
+      }
+
+      assertEquals(List.of(), mismatches);
    }
 
    // ---- named groups. A named group is never run as a temp crosstab, so both runs use the
