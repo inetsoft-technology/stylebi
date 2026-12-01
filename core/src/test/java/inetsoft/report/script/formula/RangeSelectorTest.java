@@ -76,6 +76,34 @@ class RangeSelectorTest {
    }
 
    @Test
+   void longKeysAtTheNegativeEdgesAreExact() {
+      assertEquals("-9223372036854775808", key(Long.MIN_VALUE));
+      assertEquals(key(BigInteger.valueOf(Long.MIN_VALUE)), key(Long.MIN_VALUE));
+      assertEquals("-9007199254740993", key(-P53 - 1));
+      assertEquals(key(BigInteger.valueOf(-P53 - 1)), key(-P53 - 1));
+      // -2^53 itself is still a distinct double and keeps the double key
+      assertEquals("-9007199254740992", key(-P53));
+      assertEquals(key((double) -P53), key(-P53));
+      assertEquals("-2147483648", key(Integer.MIN_VALUE));
+   }
+
+   @Test
+   void equalsGroupOnlyParsesAsciiDigitsExactly() {
+      // full-width and Arabic-Indic digits are rejected by Double.parseDouble, as before #82617
+      assertFalse(selector.equalsGroup(1L, "１"));
+      assertFalse(selector.equalsGroup("１", 1));
+      assertFalse(selector.equalsGroup(BigInteger.ONE, "١"));
+      assertTrue(selector.equalsGroup(1L, "+1"));
+      assertTrue(selector.equalsGroup(-1L, "-1"));
+      assertTrue(selector.equalsGroup(Long.MIN_VALUE, "-9223372036854775808"));
+      assertFalse(selector.equalsGroup(1L, "1.5"));
+      assertFalse(selector.equalsGroup(1L, "+"));
+      assertFalse(selector.equalsGroup(1L, ""));
+      // beyond long range a string never equals a long
+      assertFalse(selector.equalsGroup(Long.MAX_VALUE, "9223372036854775808"));
+   }
+
+   @Test
    void numbersOfEveryTypeWithTheSameValueShareTheKey() {
       Object[] ones = { 1, 1L, (short) 1, (byte) 1, 1.0d, 1.0f, "1", BigInteger.ONE,
                         new BigDecimal("1.00") };

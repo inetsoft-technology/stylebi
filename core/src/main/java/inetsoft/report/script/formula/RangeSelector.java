@@ -73,16 +73,28 @@ public abstract class RangeSelector {
     * @param obj2 the number.
     */
    private boolean equalsNumber(String obj1, Number obj2) {
-      BigInteger exact = exactInteger(obj2);
-
       // a whole number is compared exactly with an integer string, doubles lose the
-      // difference above 2^53. A Double/Float keeps the double comparison.
-      if(exact != null) {
-         try {
-            return new BigInteger(obj1.trim()).equals(exact);
-         }
-         catch(NumberFormatException ignore) {
-            // not an integer string such as "1.0", compare as doubles
+      // difference above 2^53. A Double/Float keeps the double comparison, and any other
+      // string (such as "1.0") is compared as doubles.
+      if(isExactType(obj2)) {
+         String str = obj1.trim();
+
+         if(isAsciiInteger(str)) {
+            if(isPrimitiveWhole(obj2)) {
+               try {
+                  return Long.parseLong(str) == obj2.longValue();
+               }
+               catch(NumberFormatException ex) {
+                  // out of long range, never equal to a long
+                  return false;
+               }
+            }
+
+            BigInteger exact = exactInteger(obj2);
+
+            if(exact != null) {
+               return new BigInteger(str).equals(exact);
+            }
          }
       }
 
@@ -103,15 +115,44 @@ public abstract class RangeSelector {
    }
 
    /**
+    * Check if a number is a Long, Integer, Short or Byte.
+    */
+   private static boolean isPrimitiveWhole(Object obj) {
+      return obj instanceof Long || obj instanceof Integer || obj instanceof Short ||
+         obj instanceof Byte;
+   }
+
+   /**
+    * Check if a string is an optional sign followed by one or more ASCII digits. Non-ASCII
+    * digits (such as full-width ones) are rejected, as Double.parseDouble rejects them.
+    */
+   private static boolean isAsciiInteger(String str) {
+      int len = str.length();
+      int i = len > 0 && (str.charAt(0) == '+' || str.charAt(0) == '-') ? 1 : 0;
+
+      if(i >= len) {
+         return false;
+      }
+
+      for(; i < len; i++) {
+         char c = str.charAt(i);
+
+         if(c < '0' || c > '9') {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /**
     * Get the exact value of a whole number that is not a Double/Float and fits a long.
     * @return the value, or null if the number is floating, has a fraction or is out of range.
     */
    private static BigInteger exactInteger(Object obj) {
       BigInteger value;
 
-      if(obj instanceof Long || obj instanceof Integer || obj instanceof Short ||
-         obj instanceof Byte)
-      {
+      if(isPrimitiveWhole(obj)) {
          return BigInteger.valueOf(((Number) obj).longValue());
       }
       else if(obj instanceof BigInteger) {
@@ -180,13 +221,23 @@ public abstract class RangeSelector {
          }
 
          if(obj instanceof Number) {
-            BigInteger exact = exactInteger(obj);
-
             // a whole number above 2^53 keys as its exact digits, as a double it would share
             // the key of a neighbor. A Double that large holds a whole number and
             // double2String prints its digits, so equal values still share the key.
-            if(exact != null && exact.abs().compareTo(MAX_EXACT_DOUBLE) > 0) {
-               return super.add(exact.toString());
+            if(isPrimitiveWhole(obj)) {
+               // per row/cell hot path, no allocation for ordinary values
+               long value = ((Number) obj).longValue();
+
+               if(value > MAX_EXACT_LONG || value < -MAX_EXACT_LONG) {
+                  return super.add(Long.toString(value));
+               }
+            }
+            else if(obj instanceof BigInteger || obj instanceof BigDecimal) {
+               BigInteger exact = exactInteger(obj);
+
+               if(exact != null && exact.abs().compareTo(MAX_EXACT_DOUBLE) > 0) {
+                  return super.add(exact.toString());
+               }
             }
 
             obj = ((Number) obj).doubleValue();
@@ -225,7 +276,8 @@ public abstract class RangeSelector {
    }
 
    // 2^53, the largest whole number up to which every whole number is a distinct double
-   private static final BigInteger MAX_EXACT_DOUBLE = BigInteger.ONE.shiftLeft(53);
+   private static final long MAX_EXACT_LONG = 1L << 53;
+   private static final BigInteger MAX_EXACT_DOUBLE = BigInteger.valueOf(MAX_EXACT_LONG);
    protected boolean processCalc = false;
    private static FastDouble2String doubleFmt = new FastDouble2String(50);
 }
