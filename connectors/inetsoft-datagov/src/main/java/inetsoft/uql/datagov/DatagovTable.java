@@ -61,6 +61,7 @@ class DatagovTable extends XTableNode {
          .getJsonArray("columns");
       types = new Class[columns.size()];
       dataGovTypes = new String[columns.size()];
+      epochSeconds = new boolean[columns.size()];
 
       for(int i = 0; i < columns.size(); i++) {
          String name =
@@ -70,6 +71,8 @@ class DatagovTable extends XTableNode {
          names.add(name);
          types[i] = getClassName(jsonClass);
          dataGovTypes[i] = jsonClass;
+         epochSeconds[i] = DatagovCatalog.isEpochSecondsColumn(jsonClass, columns.getJsonObject(i),
+                                                               name);
       }
    }
 
@@ -100,8 +103,9 @@ class DatagovTable extends XTableNode {
          JsonArray colArray = dataArray.getJsonArray(i);
 
          for(int j = 0; j < names.size(); j++) {
-            data[i][j] = parseValueType(colArray.get(j), types[j],
-                                        dataGovTypes[j]);
+            data[i][j] = epochSeconds[j]
+               ? parseEpochSeconds(colArray.get(j))
+               : parseValueType(colArray.get(j), types[j], dataGovTypes[j]);
 
             if(query.getColumnType((names.get(j))) != null)
             {
@@ -225,6 +229,24 @@ class DatagovTable extends XTableNode {
       }
 
       return jsonValue;
+   }
+
+   /**
+    * Converts Socrata epoch seconds (UTC) to a date-time, the type the catalog reports for these
+    * columns.
+    *
+    * @return the instant, null for a JSON null, or the original text if it is not a number.
+    */
+   private static Object parseEpochSeconds(JsonValue val) {
+      if(val == null || val.getValueType() == JsonValue.ValueType.NULL) {
+         return null;
+      }
+
+      if(val.getValueType() == JsonValue.ValueType.NUMBER) {
+         return new Date(((JsonNumber) val).bigDecimalValue().multiply(MILLIS).longValue());
+      }
+
+      return TextUtil.stripOffQuote(val.toString());
    }
 
    /**
@@ -365,6 +387,8 @@ class DatagovTable extends XTableNode {
    private Class[] declaredTypes;
    private int curr = -1;
    private String[] dataGovTypes;
+   private boolean[] epochSeconds;
+   private static final java.math.BigDecimal MILLIS = java.math.BigDecimal.valueOf(1000);
    private static final DateTimeFormatter TIMESTAMP_PARSER = DateTimeFormatter.ISO_DATE_TIME;
    private static final Logger LOG = LoggerFactory.getLogger(DatagovTable.class.getName());
 }

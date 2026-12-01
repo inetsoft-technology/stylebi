@@ -337,7 +337,7 @@ class DatagovSodaTest {
 
          XTableNode table = new DatagovTable(json, 0, queryFor(ds));
          assertTrue(table.next());
-         assertEquals(new BigDecimal("1583020800"), table.getObject(8));
+         assertEquals(new java.util.Date(1583020800000L), table.getObject(8));
          assertEquals("(41.85, -87.69)", table.getObject(11));
          assertEquals("http://a.example/x", table.getObject(12));
          assertEquals("555-0100", table.getObject(13));

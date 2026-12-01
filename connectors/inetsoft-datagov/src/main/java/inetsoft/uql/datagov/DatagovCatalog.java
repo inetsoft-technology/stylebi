@@ -175,7 +175,8 @@ final class DatagovCatalog {
 
          String dataTypeName = getString(col, "dataTypeName");
          String xtype = "meta_data".equals(dataTypeName)
-            ? (NUMERIC_META_COLUMNS.contains(metaColumnKey(col, name))
+            ? (isEpochSecondsColumn(dataTypeName, col, name) ? XSchema.TIME_INSTANT
+               : NUMERIC_META_COLUMNS.contains(metaColumnKey(col, name))
                ? XSchema.DECIMAL : XSchema.STRING)
             : TYPES.get(dataTypeName);
 
@@ -344,8 +345,9 @@ final class DatagovCatalog {
     * to {@code TIME_INSTANT} (a full timestamp), not a bare {@code DATE}. {@code fixed_timestamp}
     * and {@code floating_timestamp} map to {@code STRING} because the connector builds a String
     * for them (its {@code getClassName} only knows calendar_date as a date); {@code date} (epoch
-    * seconds) maps to {@code DECIMAL} because the connector builds a BigDecimal from the JSON
-    * number. {@code meta_data} is resolved per column, see {@link #NUMERIC_META_COLUMNS}.
+    * seconds, UTC) maps to {@code TIME_INSTANT} too: {@code DatagovTable} converts the JSON
+    * number to a date-time (Bug #82648), so a filter or month grouping on it works as on any date.
+    * {@code meta_data} is resolved per column, see {@link #NUMERIC_META_COLUMNS}.
     */
    private static final Map<String, String> TYPES = Map.ofEntries(
       Map.entry("text", XSchema.STRING),
@@ -356,7 +358,7 @@ final class DatagovCatalog {
       Map.entry("calendar_date", XSchema.TIME_INSTANT),
       Map.entry("fixed_timestamp", XSchema.STRING),
       Map.entry("floating_timestamp", XSchema.STRING),
-      Map.entry("date", XSchema.DECIMAL),
+      Map.entry("date", XSchema.TIME_INSTANT),
       Map.entry("point", XSchema.STRING),
       Map.entry("location", XSchema.STRING),
       Map.entry("phone", XSchema.STRING),
@@ -375,15 +377,31 @@ final class DatagovCatalog {
       Map.entry("meta_data", XSchema.STRING));
 
    /**
-    * The Socrata system columns whose values are JSON numbers (epoch seconds for the two
-    * timestamps), keyed without the leading colon of their {@code fieldName}. The other system
-    * columns (sid, id, created_meta, updated_meta, meta) are strings or null; the sid
-    * is a string such as "row-ypma~p3md-z6du".
+    * The Socrata system columns whose values are JSON numbers, keyed without the leading colon of
+    * their {@code fieldName}. {@code created_at}/{@code updated_at} are epoch seconds and are
+    * reported as {@code TIME_INSTANT} (see {@link #EPOCH_SECONDS_META_COLUMNS}); {@code position}
+    * stays a number. The other system columns (sid, id, created_meta, updated_meta, meta) are
+    * strings or null; the sid is a string such as "row-ypma~p3md-z6du".
     */
    private static final Set<String> NUMERIC_META_COLUMNS =
       Set.of("position", "created_at", "updated_at");
 
-   private static String metaColumnKey(JsonObject col, String name) {
+   /** System columns whose JSON numbers are epoch seconds (UTC). */
+   private static final Set<String> EPOCH_SECONDS_META_COLUMNS =
+      Set.of("created_at", "updated_at");
+
+   /**
+    * @return true if the column's JSON values are epoch seconds, so {@code DatagovTable} converts
+    *         them to dates: Socrata {@code date}, and the {@code created_at}/{@code updated_at}
+    *         system columns. Shared by the catalog (type) and the table (values) so the two agree.
+    */
+   static boolean isEpochSecondsColumn(String dataTypeName, JsonObject col, String name) {
+      return "date".equals(dataTypeName) ||
+         "meta_data".equals(dataTypeName) &&
+         EPOCH_SECONDS_META_COLUMNS.contains(metaColumnKey(col, name));
+   }
+
+   static String metaColumnKey(JsonObject col, String name) {
       String fieldName = getString(col, "fieldName");
       String key = fieldName == null || fieldName.isBlank() ? name : fieldName;
       return key.startsWith(":") ? key.substring(1) : key;

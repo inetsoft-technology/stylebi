@@ -139,7 +139,11 @@ class DatagovRuntimeTest {
                   if(i == 7) {
                      rowData[i] = null; // JSON null in rows.json is a real null
                   }
-                  else if(i == 0 || i == 2 || i == 3 || i == 5) {
+                  else if(i == 3 || i == 5) {
+                     // created_at/updated_at: epoch seconds, read as dates (Bug #82648)
+                     rowData[i] = new java.util.Date(Long.parseLong(row[i]) * 1000L);
+                  }
+                  else if(i == 0 || i == 2) {
                      rowData[i] = new BigDecimal(row[i]);
                   }
                   else {
@@ -167,8 +171,8 @@ class DatagovRuntimeTest {
             }
 
             assertNotNull(value);
-            Class<?> expectedType = (i == 0 || i == 2 || i == 3 || i == 5) ?
-               BigDecimal.class : String.class;
+            Class<?> expectedType = (i == 3 || i == 5) ? java.util.Date.class
+               : (i == 0 || i == 2) ? BigDecimal.class : String.class;
             assertThat(value, instanceOf(expectedType));
             row[i] = value;
          }
