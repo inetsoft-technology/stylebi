@@ -53,6 +53,13 @@ public class JsonTable extends BaseJsonTable {
    @Override
    public void loadStreamed(Object json) {
       Object jsonObject = prepareData(json);
+
+      // A null selection (e.g. a REST API that answers {"data": null} for an empty list)
+      // carries no records; it must not become a row with a synthetic "Column" field.
+      if(jsonObject == null) {
+         return;
+      }
+
       List<Object> dataList;
 
       if(jsonObject instanceof List) {

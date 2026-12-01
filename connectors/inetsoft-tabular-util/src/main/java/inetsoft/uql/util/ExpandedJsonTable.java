@@ -80,9 +80,10 @@ public class ExpandedJsonTable extends BaseJsonTable {
       Object jsonObject = prepareData(json);
 
       // An empty page (e.g. the empty page a Relay cursor API returns after its last data
-      // page) carries no records and must not become a row; processJson would otherwise
-      // add one empty row before it looks at the list.
-      if(jsonObject instanceof List && ((List<?>) jsonObject).isEmpty()) {
+      // page) or a null selection (e.g. a REST API that answers {"data": null} for an empty
+      // list) carries no records and must not become a row; processJson would otherwise
+      // add one row, with a synthetic "Column" field for null, before it looks at the data.
+      if(jsonObject == null || jsonObject instanceof List && ((List<?>) jsonObject).isEmpty()) {
          return;
       }
 
