@@ -36,6 +36,8 @@ import { TreeNodeModel } from "../tree/tree-node-model";
 import { TreeComponent } from "../tree/tree.component";
 import { ImagePreviewPaneModel } from "./image-preview-pane-model";
 import { ImagePreviewPane } from "./image-preview-pane.component";
+import { render } from "@testing-library/angular";
+import { NO_ERRORS_SCHEMA } from "@angular/core";
 
 function createModel(): ImagePreviewPaneModel {
    return {
@@ -268,5 +270,47 @@ describe("ImagePreviewPane — deleteUpload [Group 3, Risk 3]", () => {
       await Promise.resolve();
 
       expect(http.delete).not.toHaveBeenCalled();
+   });
+});
+
+describe("ImagePreviewPane — shell label (#82944)", () => {
+   // body classes are shared with the other specs of the worker (isolate: false)
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   async function renderPane(): Promise<HTMLElement> {
+      const { fixture } = await render(ImagePreviewPane, {
+         schemas: [NO_ERRORS_SCHEMA],
+         providers: [
+            { provide: HttpClient, useValue: { post: vi.fn(), delete: vi.fn(() => of(true)) } },
+            { provide: NgbModal, useValue: {} },
+         ],
+         componentInputs: { model: createModel(), runtimeId: "runtime-1" },
+      });
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+   }
+
+   it("should name an empty selection emptyimage.gif in a classic context", async () => {
+      document.body.classList.remove("viz-shell");
+      const el = await renderPane();
+
+      expect(el.textContent).toContain("emptyimage.gif");
+   });
+
+   it("should name an empty selection None in the modern shell", async () => {
+      document.body.classList.add("viz-shell");
+      const el = await renderPane();
+
+      expect(el.textContent).not.toContain("emptyimage.gif");
+      expect(el.textContent).toContain("None");
+   });
+
+   it("should read the shell class on each change detection", () => {
+      const { comp } = createPane();
+
+      document.body.classList.remove("viz-shell");
+      expect(comp.vizShell).toBe(false);
+      document.body.classList.add("viz-shell");
+      expect(comp.vizShell).toBe(true);
    });
 });
