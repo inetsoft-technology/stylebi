@@ -25,7 +25,6 @@ import inetsoft.uql.XConstants;
 import inetsoft.uql.viewsheet.internal.*;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +37,7 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -153,32 +153,31 @@ class DateComparisonCustomChangeTest {
    }
 
    /**
-    * Bug #79140 finding 1: with Change, the units of a range that the next range has no unit for
-    * are missing from the data set; with Value they are there. The combinations this affects are
-    * skipped by {@link #earlierRangeIsLonger}.
+    * Bug #79140 finding 1, closed as intended: with Change, the units of a range that the next
+    * range has no unit for are not in the data set; with Value they are. The combinations this
+    * affects are skipped by {@link #earlierRangeIsLonger}. This pins the intended result.
     */
    @Test
-   @Disabled("Bug #79140 (finding 1): Change drops the units of an earlier range that the next range has no unit for")
-   void changeKeepsTheUnitsOfAnEarlierLongerRange() {
+   void changeDropsTheUnitsOfAnEarlierLongerRange() {
       // January 1-31 and February 1-29 by day: January 30 and 31 have no counterpart
       List<String> problems = problems(new Case(3, DateComparisonInfo.DAY, "sunday",
                                                 DateComparisonInfo.CHANGE));
 
-      assertTrue(problems.isEmpty(), problems.toString());
+      assertEquals(List.of("range 0 has 29 rows, expected 31"), problems);
    }
 
    /**
-    * Bug #79140 finding 2: the overlapping set is only run here, so the matrix does not skip
-    * anything for it. Enable this test when the finding is fixed.
+    * Bug #79140 finding 2: the dialog rejects overlapping fixed-date ranges (#7789), the data
+    * layer is unchanged. A saved overlapping set still gives the shared days to the first range
+    * only (range membership is first match in list order). This pins that result.
     */
    @Test
-   @Disabled("Bug #79140 (finding 2): the days two overlapping Custom Periods share belong to the first one only")
-   void overlappingRangesEachKeepTheirDays() {
+   void overlappingRangesGiveTheSharedDaysToTheFirstRange() {
       // Jan 1 - Mar 31 and Feb 15 - May 15: the second range loses Feb 15 - Mar 31, with Value too
       List<String> problems = problems(new Case(OVERLAPPING_SET, DateComparisonInfo.ALL, "sunday",
                                                 DateComparisonInfo.VALUE));
 
-      assertTrue(problems.isEmpty(), problems.toString());
+      assertEquals(List.of("range 1 unit 0 value 21011.0, the days add up to 39798.0"), problems);
    }
 
    private List<String> problems(Case c) {

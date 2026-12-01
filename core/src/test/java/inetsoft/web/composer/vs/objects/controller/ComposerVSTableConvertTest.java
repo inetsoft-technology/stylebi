@@ -60,7 +60,6 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import inetsoft.uql.XConstants;
 import inetsoft.report.CellBinding;
-import org.junit.jupiter.api.Disabled;
 import java.security.Principal;
 import java.util.HashSet;
 import java.util.List;
@@ -633,7 +632,6 @@ class ComposerVSTableConvertTest {
     * datetime of the Hurricane sample has values like 1.9860605E11, so the Crosstab shows 30, 30,
     * 30, 30, 35 ... and the converted table 45 in every row.
     */
-   @Disabled("Bug #82584: groups on a numeric column with values above 2147483647 are merged")
    @Test
    void crosstabGroupedByALargeNumericColumnKeepsItsDataWhenConverted() throws Exception {
       assertConvertKeepsTheData("rows datetime (Double, 1.98e11)",

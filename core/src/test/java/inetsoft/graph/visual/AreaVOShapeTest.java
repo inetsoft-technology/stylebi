@@ -258,7 +258,7 @@ class AreaVOShapeTest {
    }
 
    @Test
-   @Disabled("Bug #75419: Bottom of area chart missing in tiled plots: the fix 2d67f5576d is on other branches, not on main; it is ported in PR #8637, which must remove this @Disabled")
+   @Disabled("Bug #75419: the fix is on epic-74519 (2d67f5576d, #4017) and on origin/bug-75419-area-bottom-strip, not on main; enable this test when either is merged")
    @DisplayName("bounds contain the filled area down to the base line")
    void boundsContainFilledArea() throws Exception {
       AreaVO vo = area(40.0, 80.0, 20.0, 60.0);

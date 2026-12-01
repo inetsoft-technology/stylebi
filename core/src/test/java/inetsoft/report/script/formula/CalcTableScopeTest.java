@@ -407,8 +407,8 @@ public class CalcTableScopeTest {
       assertEquals(4.0, calcTableScope.sum(objData, "id", "id==2"));
    }
 
-   @Disabled("Bug #81084: count and countDistinct of an empty array return null on the script " +
-             "path; expected 0.0, as for a null input (testCountAndDistinct)")
+   @Disabled("Bug #82783 (follow-up of #81084): count and countDistinct of an empty array return null " +
+             "on the script path; fixed on origin/bug-82783, enable this test when it is merged")
    @ParameterizedTest
    @ValueSource(booleans = { false, true })
    void countAndCountDistinctOfAnEmptyArrayAreZero(boolean fill) {
@@ -503,9 +503,9 @@ public class CalcTableScopeTest {
       { 0.0, 0.0 }
    };
 
-   // The inputs on which the script path and the crosstab path still give different values
-   // (Redmine #81084), by family. Each family is asserted by its own disabled test below and is
-   // left out of scriptAndCrosstabPathsAgree. A key is built by caseKey.
+   // The inputs on which the script path and the crosstab path give different values. Redmine
+   // #81084 was closed with these differences accepted. Each family pins the two values by its
+   // own test below and is left out of scriptAndCrosstabPathsAgree. A key is built by caseKey.
    private static final Map<String, Set<String>> KNOWN_MISMATCH_FAMILIES = new HashMap<>();
 
    private static void mismatch(String family, String aggregate, Object[] values, boolean fill) {
@@ -629,81 +629,76 @@ public class CalcTableScopeTest {
       return bothPaths(formula, script, values, fill);
    }
 
-   @Disabled("Bug #81084: median of strings: script path gives no value, crosstab path gives the middle " +
-             "string ('b' for a,b,a); expected: both paths give no value")
+   /** Accepted in #81084: the script path gives no value, the crosstab path the middle string. */
    @ParameterizedTest
    @MethodSource("provideKnownMismatchCases")
-   void medianOfStringsGivesNoValueOnBothPaths(String name, Supplier<Formula> formula,
+   void medianOfStringsDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
                                                ScriptAggregate script, Object[] values,
                                                boolean fill)
    {
       String[] paths = bothPathsOfFamily("medianOfStrings", name, formula, script, values, fill);
       assertEquals("null", paths[0], "script path");
-      assertEquals("null", paths[1], "crosstab path");
+      assertEquals("b", paths[1], "crosstab path");
    }
 
-   @Disabled("Bug #81084: median of dates: script path gives no value, crosstab path gives the middle date; " +
-             "expected: both paths give the middle date")
+   /** Accepted in #81084: the script path gives no value, the crosstab path the middle date. */
    @ParameterizedTest
    @MethodSource("provideKnownMismatchCases")
-   void medianOfDatesGivesTheMiddleDateOnBothPaths(String name, Supplier<Formula> formula,
+   void medianOfDatesDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
                                                    ScriptAggregate script, Object[] values,
                                                    boolean fill)
    {
       String[] paths = bothPathsOfFamily("medianOfDates", name, formula, script, values, fill);
-      assertEquals(DATE_2.toString(), paths[0], "script path");
+      assertEquals("null", paths[0], "script path");
       assertEquals(DATE_2.toString(), paths[1], "crosstab path");
    }
 
-   @Disabled("Bug #81084: mode of numeric looking strings: script path gives the number (1.0000), crosstab " +
-             "path gives the string (1); expected: the same text on both paths")
+   /** Accepted in #81084: the script path gives the number, the crosstab path the string. */
    @ParameterizedTest
    @MethodSource("provideKnownMismatchCases")
-   void modeOfNumericStringsAgreesOnBothPaths(String name, Supplier<Formula> formula,
+   void modeOfNumericStringsDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
                                               ScriptAggregate script, Object[] values,
                                               boolean fill)
    {
-      assertPathsAgree("modeOfNumericStrings", name, formula, script, values, fill);
+      String[] paths = bothPathsOfFamily("modeOfNumericStrings", name, formula, script, values, fill);
+      assertEquals("1.0000", paths[0], "script path");
+      assertEquals("1", paths[1], "crosstab path");
    }
 
-   @Disabled("Bug #81084: median of a string among numbers ({a, 1}): script path gives 1.0000, crosstab path " +
-             "gives no value; expected: the same on both paths")
+   /** Accepted in #81084: the script path gives the number, the crosstab path no value. */
    @ParameterizedTest
    @MethodSource("provideKnownMismatchCases")
-   void medianOfAStringAmongNumbersAgreesOnBothPaths(String name, Supplier<Formula> formula,
+   void medianOfAStringAmongNumbersDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
                                                      ScriptAggregate script, Object[] values,
                                                      boolean fill)
    {
-      assertPathsAgree("medianOfAStringAmongNumbers", name, formula, script, values, fill);
+      String[] paths = bothPathsOfFamily("medianOfAStringAmongNumbers", name, formula, script, values, fill);
+      assertEquals("1.0000", paths[0], "script path");
+      assertEquals("null", paths[1], "crosstab path");
    }
 
-   @Disabled("Bug #81084: mode of {\"1\", 2}: script path gives 1.0000, crosstab path gives the string (1); " +
-             "expected: the same on both paths")
+   /** Accepted in #81084: the script path gives the number, the crosstab path the string. */
    @ParameterizedTest
    @MethodSource("provideKnownMismatchCases")
-   void modeOfANumericStringAndANumberAgreesOnBothPaths(String name, Supplier<Formula> formula,
+   void modeOfANumericStringAndANumberDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
                                                         ScriptAggregate script, Object[] values,
                                                         boolean fill)
    {
-      assertPathsAgree("modeOfANumericStringAndANumber", name, formula, script, values, fill);
+      String[] paths = bothPathsOfFamily("modeOfANumericStringAndANumber", name, formula, script, values, fill);
+      assertEquals("1.0000", paths[0], "script path");
+      assertEquals("1", paths[1], "crosstab path");
    }
 
-   @Disabled("Bug #81084: fill blank with zero, max/min/median/mode of an all-null group: script " +
-             "path gives no value, crosstab path gives 0; expected: the same on both paths")
+   /** Accepted in #81084: with fill blank, the script path gives no value, the crosstab path 0. */
    @ParameterizedTest
    @MethodSource("provideKnownMismatchCases")
-   void fillBlankOfAnAllNullGroupAgreesOnBothPaths(String name, Supplier<Formula> formula,
+   void fillBlankOfAnAllNullGroupDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
                                                    ScriptAggregate script, Object[] values,
                                                    boolean fill)
    {
-      assertPathsAgree("fillBlankOfAnAllNullGroup", name, formula, script, values, fill);
-   }
-
-   private void assertPathsAgree(String family, String name, Supplier<Formula> formula,
-                                 ScriptAggregate script, Object[] values, boolean fill)
-   {
-      String[] paths = bothPathsOfFamily(family, name, formula, script, values, fill);
-      assertEquals(paths[0], paths[1], caseKey(name, values, fill));
+      String[] paths = bothPathsOfFamily("fillBlankOfAnAllNullGroup", name, formula, script, values, fill);
+      assertEquals("null", paths[0], "script path");
+      assertEquals("0.0000", paths[1], "crosstab path");
    }
 
    private static final Object[][] GROUPED_ROWS = {
