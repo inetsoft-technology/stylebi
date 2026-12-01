@@ -86,11 +86,17 @@ $stacking-order: (
   line-height: 11px;
   text-align: center;
   border-radius: 6px;
-  background: var(--inet-primary-color);
-  color: var(--inet-shell-surface-default, #fff);
+  // classic colours exactly as on main: toolbar fill, text inherited from the icon
+  background: var(--inet-toolbar-bg-color);
   font-size: 9px;
   font-weight: bold;
   font-family: arial;
+}
+
+// the accent badge belongs to the modern table only; it follows the assembly mark, not the shell
+:host-context(.viz-modern) .sort-number {
+  background: var(--inet-primary-color);
+  color: var(--inet-shell-surface-default, #fff);
 }
 
 // at rest the sort icon shows faintly in wide columns, so a header reads as sortable; in a narrow
