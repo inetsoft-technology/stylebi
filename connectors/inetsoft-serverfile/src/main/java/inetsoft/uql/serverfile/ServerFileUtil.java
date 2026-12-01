@@ -116,6 +116,24 @@ public class ServerFileUtil {
    static final int ENCODING_DETECT_BYTES = 64 * 1024;
 
    /**
+    * The spelling the readers compare against: any alias of UTF-8 (utf8, Utf8, utf-8, UTF-8, ...)
+    * becomes {@code UTF8}, the only literal {@code DelimitedFileReader} tests (to strip the BOM).
+    * Every other name is returned as given, an unknown one included.
+    */
+   static String canonicalEncoding(String encoding) {
+      try {
+         if(java.nio.charset.StandardCharsets.UTF_8.equals(java.nio.charset.Charset.forName(encoding))) {
+            return "UTF8";
+         }
+      }
+      catch(IllegalArgumentException ignore) {
+         // unsupported or illegal name: leave it for the reader to report
+      }
+
+      return encoding;
+   }
+
+   /**
     * Detects a text file's charset from its first {@link #ENCODING_DETECT_BYTES} bytes, using the
     * same detector and name mapping as {@code CSVInfo.getFileEncode} (UTF-16 to Unicode, GB2312/
     * GB18030 to GBK). An undetected file (pure ASCII, empty, unreadable) is {@code UTF8}.
@@ -147,9 +165,7 @@ public class ServerFileUtil {
             return "UTF8";
          }
          else if(encode.equalsIgnoreCase("UTF-8")) {
-            // the readers compare against the literal "UTF8" (DelimitedFileReader.importHeader
-            // strips the BOM only for it), so the detector's "UTF-8" must be renamed
-            return "UTF8";
+            return canonicalEncoding(encode);
          }
          else if(encode.startsWith("UTF-16")) {
             return "Unicode";

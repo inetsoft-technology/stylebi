@@ -191,7 +191,7 @@ public class ServerFileQuery extends SelectableTabularQuery {
     */
    String resolveEncoding() {
       if(encoding != null && !encoding.isEmpty()) {
-         return encoding.equalsIgnoreCase("UTF-8") ? "UTF8" : encoding;
+         return ServerFileUtil.canonicalEncoding(encoding);
       }
 
       String detected = detectedEncoding;

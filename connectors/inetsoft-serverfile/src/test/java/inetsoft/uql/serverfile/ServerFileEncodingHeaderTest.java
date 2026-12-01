@@ -215,6 +215,20 @@ class ServerFileEncodingHeaderTest {
                    names(ServerFileCatalog.describeDataset(ds, "bomascii.csv")));
    }
 
+   @org.junit.jupiter.params.ParameterizedTest
+   @org.junit.jupiter.params.provider.ValueSource(
+      strings = {"UTF-8", "utf-8", "utf8", "Utf8", "UTF8"})
+   void everyUtf8Spelling_stripsTheBom(String spelling) throws Exception {
+      byte[] all = new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 'i', 'd', ',', 'n', '\n',
+                               '1', ',', '2', '\n'};
+      Files.write(new File(root, "bom3.csv").toPath(), all);
+
+      TabularDatasetSchema schema = ServerFileCatalog.describeDataset(
+         ds, "bom3.csv", Map.of("encoding", spelling));
+
+      assertEquals(List.of("id", "n"), names(schema));
+   }
+
    @Test
    void explicitUtf8Spelling_alsoStripsTheBom() throws Exception {
       byte[] all = new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 'i', 'd', ',', 'n', '\n',
