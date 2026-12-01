@@ -7346,9 +7346,11 @@ public abstract class GraphGenerator {
    }
 
    // the plot width an X axis draws in: the graph less padding, the Y labels, title and legend
-   private double estimateAxisLength(Scale primaryY) {
+   double estimateAxisLength(Scale primaryY) {
       double width = graphSize != null ? graphSize.width : 1000;
-      Insets padding = VSDensityDefaults.chartPadding(vizContext);
+      // the chart's own padding, as the layout uses
+      Insets padding = chartPadding != null ? chartPadding
+         : VSDensityDefaults.chartPadding(vizContext);
       double length = width - padding.left - padding.right;
 
       if(primaryY != null) {
