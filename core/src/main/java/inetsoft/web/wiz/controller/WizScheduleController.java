@@ -17,6 +17,7 @@
  */
 package inetsoft.web.wiz.controller;
 
+import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
 import inetsoft.web.viewsheet.service.LinkUri;
 import inetsoft.web.wiz.service.WizScheduleOptionsService;
 import inetsoft.web.wiz.service.WizScheduleService;
@@ -140,6 +141,63 @@ public class WizScheduleController {
    {
       service.delete(name, principal);
       return Map.of("deleted", true, "name", name);
+   }
+
+   /**
+    * The Schedule tab's editor model of one of the caller's own tasks (Redmine #82615): every
+    * condition, action and option, in the vocabulary the portal Schedule tab and the Enterprise
+    * Manager save.
+    */
+   @GetMapping(value = "/tasks/{name}/editor", produces = MediaType.APPLICATION_JSON_VALUE)
+   public ScheduleTaskEditorModel getEditorModel(@PathVariable("name") String name,
+                                                 Principal principal)
+      throws Exception
+   {
+      return service.getEditorModel(name, principal);
+   }
+
+   /** Saves the editor model over one of the caller's own tasks, as the Schedule tab does. */
+   @PutMapping(value = "/tasks/{name}/editor", produces = MediaType.APPLICATION_JSON_VALUE)
+   public TaskView saveEditorModel(@PathVariable("name") String name,
+                                   @RequestBody ScheduleTaskEditorModel model,
+                                   Principal principal, @LinkUri String linkUri)
+      throws Exception
+   {
+      return service.saveEditorModel(name, null, model, true, principal, linkUri);
+   }
+
+   /** What the matching editor save would store; refuses what it would refuse, stores nothing. */
+   @PutMapping(value = "/tasks/{name}/editor/validate",
+               produces = MediaType.APPLICATION_JSON_VALUE)
+   public TaskView validateEditorModel(@PathVariable("name") String name,
+                                       @RequestBody ScheduleTaskEditorModel model,
+                                       Principal principal, @LinkUri String linkUri)
+      throws Exception
+   {
+      return service.saveEditorModel(name, null, model, false, principal, linkUri);
+   }
+
+   /** Creates a task of the caller from an editor model, in a task folder they can read. */
+   @PostMapping(value = "/editor", produces = MediaType.APPLICATION_JSON_VALUE)
+   public TaskView createFromEditorModel(@RequestBody ScheduleTaskEditorModel model,
+                                         @RequestParam(value = "folder", required = false)
+                                         String folder,
+                                         Principal principal, @LinkUri String linkUri)
+      throws Exception
+   {
+      return service.saveEditorModel(null, folder, model, true, principal, linkUri);
+   }
+
+   /** What the matching editor create would store; refuses what it would refuse, stores nothing. */
+   @PostMapping(value = "/editor/validate", produces = MediaType.APPLICATION_JSON_VALUE)
+   public TaskView validateCreateFromEditorModel(@RequestBody ScheduleTaskEditorModel model,
+                                                 @RequestParam(value = "folder",
+                                                               required = false)
+                                                 String folder,
+                                                 Principal principal, @LinkUri String linkUri)
+      throws Exception
+   {
+      return service.saveEditorModel(null, folder, model, false, principal, linkUri);
    }
 
    private final WizScheduleService service;
