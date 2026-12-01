@@ -2746,21 +2746,17 @@ class CalcTableVSAQueryPathAgreementTest {
       assertTypedGroupValues(name, type, value);
    }
 
-   @Disabled("Bug #82584: groups on a Long column with values above 2147483647 are merged")
    @Test
    void aLongGroupColumnAboveTheIntRangeGivesTheValuesOfItsGroupsOnBothPaths() throws Exception {
       assertTypedGroupValues("long above the int range", XSchema.LONG, i -> 5_000_000_000L + i);
    }
 
-   @Disabled("Bug #82584: groups on a Double column with values above 2147483647 are merged")
    @Test
    void aDoubleGroupColumnAboveTheIntRangeGivesTheValuesOfItsGroupsOnBothPaths() throws Exception {
       assertTypedGroupValues("double above the int range", XSchema.DOUBLE,
                              i -> 198_606_050_000.0 + i * 6);
    }
 
-   @Disabled("Bug #82584: groups on a Decimal column with values above 2147483647 are merged on " +
-             "the quick path")
    @Test
    void aDecimalGroupColumnAboveTheIntRangeGivesTheValuesOfItsGroupsOnBothPaths() throws Exception {
       assertTypedGroupValues("decimal above the int range", XSchema.DECIMAL,
@@ -2768,7 +2764,6 @@ class CalcTableVSAQueryPathAgreementTest {
                                 BigDecimal.valueOf(i)));
    }
 
-   @Disabled("Bug #82585: a Top N on a Character group shows no values on the script path")
    @Test
    void aCharacterGroupColumnGivesTheValuesOfItsGroupsOnBothPaths() throws Exception {
       assertTypedGroupValues("character", XSchema.CHARACTER, i -> (char) ('a' + i));

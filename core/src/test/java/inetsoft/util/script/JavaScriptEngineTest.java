@@ -750,7 +750,8 @@ class JavaScriptEngineTest {
    }
 
    @Test
-   @Disabled("Redmine #79674 (closed, fix version 13.8, PR #1189, not in this tree): split(\"a-b--c\", \"--\", null) returns 3 parts and split(\"a-b\", \"--\", null) 2 parts, expected [a-b, c] and [a-b] (delimiter taken as one string)")
+   @Disabled("Redmine #79674 was closed for fix version 13.8 only; StyleBI has no fix: split(\"a-b--c\", \"--\", null) returns 3 parts and "
+             + "split(\"a-b\", \"--\", null) 2 parts, expected [a-b, c] and [a-b] (delimiter taken as one string)")
    void splitWithMultiCharDelimiterTreatsItAsOneDelimiter() {
       assertArrayEquals(new String[] { "a-b", "c" },
                         JavaScriptEngine.split("a-b--c", "--", null));
