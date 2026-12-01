@@ -18,6 +18,7 @@
 
 package inetsoft.web.wiz.controller;
 
+import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.sree.security.support.SecurityTestDataBuilder;
@@ -99,6 +100,8 @@ class WizEntitlementGrantControllerTest {
          .addRole("r1", ORG_A)
          .addRole("orgAdminRole", ORG_A)
          .addOrgAdminRole("orgAdminRole", ORG_A)
+         .addRole("orgAdminChild", ORG_A)
+         .addRoleParent("orgAdminChild", "orgAdminRole", ORG_A)
          .addUser("orgadmin", ORG_A, "password")
          .addUserToRole("orgadmin", "orgAdminRole", ORG_A)
          .addSysAdminRole("siteAdminRole", ORG_A)
@@ -1040,6 +1043,35 @@ class WizEntitlementGrantControllerTest {
       return new PrincipalRef(name, parent);
    }
 
+   private static PrincipalRef role(String name, boolean grantable, String... inherits) {
+      return new PrincipalRef(name, null, List.of(inherits), grantable);
+   }
+
+   private static final IdentityID GLOBAL_ORG_ADMIN =
+      new IdentityID("Organization Administrator", null);
+
+   /**
+    * A provider that knows the built-in org-less Organization Administrator role, the given
+    * org-scoped org-admin-flag roles and the direct parents of the given roles.
+    */
+   private static SecurityProvider rolesProvider(Set<String> orgAdminNames,
+                                                 Map<IdentityID, IdentityID[]> parents)
+   {
+      SecurityProvider provider = mock(SecurityProvider.class);
+      when(provider.isOrgAdministratorRole(argThat(
+         id -> id != null && (orgAdminNames.contains(id.getName()) ||
+            GLOBAL_ORG_ADMIN.equals(id)))))
+         .thenReturn(true);
+
+      for(Map.Entry<IdentityID, IdentityID[]> e : parents.entrySet()) {
+         Role r = mock(Role.class);
+         when(r.getRoles()).thenReturn(e.getValue());
+         when(provider.getRole(e.getKey())).thenReturn(r);
+      }
+
+      return provider;
+   }
+
    private static List<String> names(List<PrincipalRef> refs) {
       return refs.stream().map(PrincipalRef::name).toList();
    }
@@ -1079,13 +1111,6 @@ class WizEntitlementGrantControllerTest {
       return new SecurityTreeServer(providers, server, engine, users);
    }
 
-   private static SecurityProvider orgAdminRoleIs(String name) {
-      SecurityProvider provider = mock(SecurityProvider.class);
-      when(provider.isOrgAdministratorRole(argThat(id -> id != null && name.equals(id.getName()))))
-         .thenReturn(true);
-      return provider;
-   }
-
    @Test
    void principalsNeedEntitlementWriteOnTheRealUser() {
       // reader holds entitlement.read only; the wiz principal itself would pass every check
@@ -1119,7 +1144,7 @@ class WizEntitlementGrantControllerTest {
 
       ArgumentCaptor<Principal> caller = ArgumentCaptor.forClass(Principal.class);
       verify(treeServer).getSecurityTree(isNull(), caller.capture(), eq(true), eq(false),
-                                         eq(true), eq(false));
+                                         eq(false), eq(false));
       assertFalse(SRPrincipal.isWizPrincipal(caller.getValue()));
       assertEquals(writer.getName(), caller.getValue().getName());
    }
@@ -1148,15 +1173,20 @@ class WizEntitlementGrantControllerTest {
          folder("Roles", ORG_A, Identity.ROLE,
                 node("r1", ORG_A, Identity.ROLE, node("r2", ORG_A, Identity.ROLE)),
                 node("globalr", null, Identity.ROLE),
+                node("Organization Administrator", null, Identity.ROLE),
                 node("orgAdminRole", ORG_A, Identity.ROLE)),
          null);
 
-      PrincipalList list =
-         WizEntitlementGrantController.flatten(model, ORG_A, orgAdminRoleIs("orgAdminRole"));
+      PrincipalList list = WizEntitlementGrantController.flatten(
+         model, ORG_A, rolesProvider(Set.of("orgAdminRole"), Map.of()));
 
       assertEquals(List.of(ref("alice", null), ref("bob", null)), list.users());
       assertEquals(List.of(ref("Company", null), ref("Sales", "Company")), list.groups());
-      assertEquals(List.of(ref("r1", null), ref("r2", null)), list.roles());
+      // single tenant: no organization administrator tier, so neither the built-in role nor an
+      // org-admin-flag role is offered, exactly as before
+      assertEquals(List.of(role("r1", true), role("r2", true)), list.roles());
+      assertNull(list.users().get(0).inherits());
+      assertNull(list.groups().get(0).grantable());
    }
 
    @Test
@@ -1174,12 +1204,83 @@ class WizEntitlementGrantControllerTest {
       SecurityTreeRootModel model = tree(true, null, null,
          folder("Roles", ORG_A, Identity.ROLE, node("sysglobal", null, Identity.ROLE)), org);
 
-      PrincipalList list =
-         WizEntitlementGrantController.flatten(model, ORG_A, orgAdminRoleIs("orgAdminRole"));
+      PrincipalList list = WizEntitlementGrantController.flatten(
+         model, ORG_A, rolesProvider(Set.of("orgAdminRole"), Map.of()));
 
       assertEquals(List.of(ref("carol", null)), list.users());
       assertEquals(List.of(ref("g1", null)), list.groups());
-      assertEquals(List.of(ref("r1", null)), list.roles());
+      // the org-scoped org-admin-flag role is an ordinary, grantable organization role
+      assertEquals(List.of(role("orgAdminRole", true), role("r1", true)), list.roles());
+   }
+
+   private static SecurityTreeNode orgNode(SecurityTreeNode... children) {
+      return SecurityTreeNode.builder()
+         .identityID(new IdentityID("wizGrantOrgAName", ORG_A)).label("wizGrantOrgAName")
+         .type(Identity.ORGANIZATION).root(false).addAllChildren(Arrays.asList(children)).build();
+   }
+
+   @Test
+   void multiTenantListsTheBuiltInOrgAdminRoleAsNotGrantableWithItsInheritorsAndDirectParents() {
+      SecurityTreeRootModel model = tree(true, null, null, null, orgNode(
+         folder("Organization Roles", ORG_A, Identity.ROLE,
+            node("Organization Administrator", null, Identity.ROLE,
+                 node("rB", ORG_A, Identity.ROLE, node("rC", ORG_A, Identity.ROLE))),
+            node("sysglobal", null, Identity.ROLE))));
+      Map<IdentityID, IdentityID[]> parents = new HashMap<>();
+      parents.put(GLOBAL_ORG_ADMIN, new IdentityID[0]);
+      parents.put(new IdentityID("rB", ORG_A), new IdentityID[] { GLOBAL_ORG_ADMIN });
+      parents.put(new IdentityID("rC", ORG_A), new IdentityID[] { new IdentityID("rB", ORG_A) });
+
+      PrincipalList list = WizEntitlementGrantController.flatten(
+         model, ORG_A, rolesProvider(Set.of(), parents));
+
+      // C inherits B (its direct parent only), B inherits the built-in role; no other global role
+      assertEquals(List.of(role("Organization Administrator", false),
+                           role("rB", true, "Organization Administrator"),
+                           role("rC", true, "rB")),
+                   list.roles());
+   }
+
+   @Test
+   void aRoleWithSeveralParentsListsEveryDirectParentButNoOtherGlobalRole() {
+      SecurityTreeRootModel model = tree(true, null, null, null, orgNode(
+         folder("Organization Roles", ORG_A, Identity.ROLE,
+            node("Organization Administrator", null, Identity.ROLE,
+                 node("rD", ORG_A, Identity.ROLE)),
+            node("r1", ORG_A, Identity.ROLE, node("rD", ORG_A, Identity.ROLE)))));
+      Map<IdentityID, IdentityID[]> parents = new HashMap<>();
+      parents.put(new IdentityID("rD", ORG_A), new IdentityID[] {
+         GLOBAL_ORG_ADMIN, new IdentityID("r1", ORG_A), new IdentityID("Administrator", null) });
+
+      PrincipalList list = WizEntitlementGrantController.flatten(
+         model, ORG_A, rolesProvider(Set.of(), parents));
+
+      assertEquals(List.of("Organization Administrator", "r1"),
+                   byName(list, "rD").inherits());
+   }
+
+   @Test
+   void aGlobalRoleThatIsNotTheOrgAdminRoleStaysOut() {
+      SecurityTreeRootModel model = tree(true, null, null, null, orgNode(
+         folder("Organization Roles", ORG_A, Identity.ROLE,
+            node("Administrator", null, Identity.ROLE), node("r1", ORG_A, Identity.ROLE))));
+
+      PrincipalList list = WizEntitlementGrantController.flatten(
+         model, ORG_A, rolesProvider(Set.of(), Map.of()));
+
+      assertEquals(List.of("r1"), names(list.roles()));
+   }
+
+   @Test
+   void postingTheBuiltInOrgAdminRoleIsStillRefused() throws Exception {
+      SRPrincipal writer = wiz("writer", ORG_A);
+
+      ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+         () -> post(request("config.read", "role", "Organization Administrator", true), writer));
+      assertEquals(400, ex.getStatusCode().value());
+      assertEquals("principal: global roles cannot be granted Wiz permissions; " +
+                   "use an organization role", ex.getReason());
+      assertTrue(entry(controller.getGrants(writer), "config.read").roles().isEmpty());
    }
 
    @Test
@@ -1234,6 +1335,64 @@ class WizEntitlementGrantControllerTest {
       assertTrue(roles.contains("r1"), roles::toString);
       assertFalse(roles.contains("globalr"), roles::toString);
       assertFalse(roles.contains("orgAdminRole"), roles::toString);
+      assertFalse(roles.contains("Organization Administrator"), roles::toString);
+   }
+
+   private PrincipalList multiTenantPrincipals(String user) {
+      SecurityEngine engine = SecurityEngine.getSecurity();
+      controller = new WizEntitlementGrantController(engine, realTreeServer(engine));
+      SRPrincipal caller = wiz(user, ORG_A);
+
+      try(MockedStatic<SUtil> mocked = Mockito.mockStatic(SUtil.class, Mockito.CALLS_REAL_METHODS);
+          MockedStatic<LicenseManager> license =
+             Mockito.mockStatic(LicenseManager.class, Mockito.CALLS_REAL_METHODS))
+      {
+         mocked.when(SUtil::isMultiTenant).thenReturn(true);
+         license.when(LicenseManager::isEnterprise).thenReturn(true);
+         return principals(caller);
+      }
+   }
+
+   private static PrincipalRef byName(PrincipalList list, String name) {
+      return list.roles().stream().filter(r -> r.name().equals(name)).findFirst().orElse(null);
+   }
+
+   @Test
+   void aMultiTenantOrganizationAdministratorSeesTheBuiltInRoleAndItsInheritors() {
+      post(request("entitlement.write", "user", "orgadmin", true), wiz("writer", ORG_A));
+
+      PrincipalList list = multiTenantPrincipals("orgadmin");
+
+      PrincipalRef builtIn = byName(list, "Organization Administrator");
+      assertNotNull(builtIn, () -> names(list.roles()).toString());
+      assertEquals(Boolean.FALSE, builtIn.grantable());
+      assertNull(byName(list, "globalr"));
+      assertNull(byName(list, "siteAdminRole"));
+      assertNull(byName(list, "Administrator"));
+      // an organization role inheriting the org-admin-flag role is an ordinary grantable role
+      assertEquals(role("orgAdminChild", true, "orgAdminRole"), byName(list, "orgAdminChild"));
+   }
+
+   @Test
+   void aMultiTenantSiteAdministratorGetsTheBuiltInRoleOnlyAsNotGrantable() {
+      post(request("entitlement.write", "user", "siteadmin", true), wiz("writer", ORG_A));
+
+      PrincipalList list = multiTenantPrincipals("siteadmin");
+
+      PrincipalRef builtIn = byName(list, "Organization Administrator");
+      assertNotNull(builtIn, () -> names(list.roles()).toString());
+      assertEquals(Boolean.FALSE, builtIn.grantable());
+      assertNull(byName(list, "globalr"));
+      assertTrue(list.roles().stream().filter(r -> !r.name().equals("Organization Administrator"))
+                    .allMatch(r -> Boolean.TRUE.equals(r.grantable())));
+   }
+
+   @Test
+   void aMultiTenantNonAdminWithEntitlementWriteDoesNotSeeTheBuiltInRole() {
+      PrincipalList list = multiTenantPrincipals("writer");
+
+      assertNull(byName(list, "Organization Administrator"), () -> names(list.roles()).toString());
+      assertNull(byName(list, "orgAdminRole"));
    }
 
    private GrantEntry post(GrantRequest request, Principal caller) {
