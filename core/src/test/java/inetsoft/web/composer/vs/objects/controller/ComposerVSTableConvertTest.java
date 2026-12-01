@@ -909,7 +909,6 @@ class ComposerVSTableConvertTest {
     * (Count: blank becomes 0; Max, Min, Median with Fill blank with zero: 0 becomes blank). One
     * aggregate, or two different ones, convert correctly. Bug #82922.
     */
-   @Disabled("Convert with the same aggregate twice changes the empty cells (Bug #82922)")
    @Test
    void theSameAggregateTwiceKeepsTheEmptyCellsWhenConverted() throws Exception {
       List<String> problems = new ArrayList<>();
@@ -945,8 +944,44 @@ class ComposerVSTableConvertTest {
       assertEquals(List.of(), problems);
    }
 
+   @Test
+   void theSameAggregateRepeatedKeepsTheEmptyCellsWhenConverted() throws Exception {
+      DataRef[] rows = dimensions(new String[] { "year" });
+      DataRef[] cols = dimensions(new String[] { "type" });
+      assertConvertKeepsTheData("Count(wind) twice, fill blank off", rows, cols, false, false,
+                                aggregate("wind", "Count", null, "0"),
+                                aggregate("wind", "Count", null, "0"));
+      assertConvertKeepsTheData("Max(wind) twice, fill blank on", rows, cols, false, true,
+                                aggregate("wind", "Max", null, "0"),
+                                aggregate("wind", "Max", null, "0"));
+      assertConvertKeepsTheData("Count(wind) three times", rows, cols, false, false,
+                                aggregate("wind", "Count", null, "0"),
+                                aggregate("wind", "Count", null, "0"),
+                                aggregate("wind", "Count", null, "0"));
+      assertConvertKeepsTheData("Count, Max, Count", rows, cols, false, false,
+                                aggregate("wind", "Count", null, "0"),
+                                aggregate("wind", "Max", null, "0"),
+                                aggregate("wind", "Count", null, "0"));
+   }
+
+   @Test
+   void theSameAggregateTwiceWithoutAColumnDimensionKeepsTheData() throws Exception {
+      assertConvertKeepsTheData("Count(wind) twice, no column dimension",
+                                dimensions(new String[] { "year" }), new DataRef[0], false,
+                                aggregate("wind", "Count", null, "0"),
+                                aggregate("wind", "Count", null, "0"));
+   }
+
    private void assertConvertKeepsTheData(String config, DataRef[] rows, DataRef[] cols,
                                           boolean totals, VSAggregateRef... aggregates)
+      throws Exception
+   {
+      assertConvertKeepsTheData(config, rows, cols, totals, false, aggregates);
+   }
+
+   private void assertConvertKeepsTheData(String config, DataRef[] rows, DataRef[] cols,
+                                          boolean totals, boolean fillBlankWithZero,
+                                          VSAggregateRef... aggregates)
       throws Exception
    {
       Viewsheet vs = box().getViewsheet();
@@ -965,6 +1000,7 @@ class ComposerVSTableConvertTest {
       cinfo.setDesignAggregates(aggregates);
       cinfo.setRowTotalVisibleValue(Boolean.toString(totals));
       cinfo.setColTotalVisibleValue(Boolean.toString(totals));
+      cinfo.setFillBlankWithZeroValue(fillBlankWithZero);
       vs.addAssembly(crosstab);
 
       String before = cells(box().getData(CROSSTAB));

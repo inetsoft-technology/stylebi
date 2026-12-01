@@ -776,6 +776,14 @@ public class CalcTableVSAQuery extends DataVSAQuery {
             hcols++;
          }
 
+         // the same aggregate used more than once is merged into one crosstab aggregate, so
+         // the header columns are the columns before the first summary cell of the layout
+         int summaryCol = getFirstSummaryCol(parentLayout, crosstab.getDesignAggregates().length);
+
+         if(summaryCol >= 0) {
+            hcols = summaryCol;
+         }
+
          // even if there is no row header, a column is added to show
          // aggregate name as a header column
          hcols = Math.max(hcols, 1);
@@ -1698,6 +1706,32 @@ public class CalcTableVSAQuery extends DataVSAQuery {
             }
          }
       }
+   }
+
+   /**
+    * Get the index of the first column that contains a summary cell, or -1 if the layout has no
+    * more summary cells than the crosstab has aggregates (no aggregate was merged).
+    */
+   private int getFirstSummaryCol(TableLayout layout, int aggCount) {
+      int col = -1;
+      int count = 0;
+
+      for(BaseLayout.Region region : layout.getRegions()) {
+         for(int r = 0; r < region.getRowCount(); r++) {
+            for(int c = 0; c < region.getColCount(); c++) {
+               TableCellBinding cell = (TableCellBinding) region.getCellBinding(r, c);
+
+               if(cell != null && cell.getType() == CellBinding.BIND_COLUMN &&
+                  cell.getBType() == CellBinding.SUMMARY)
+               {
+                  count++;
+                  col = col < 0 ? c : Math.min(col, c);
+               }
+            }
+         }
+      }
+
+      return count > aggCount ? col : -1;
    }
 
    /**
