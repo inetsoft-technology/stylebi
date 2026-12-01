@@ -290,17 +290,20 @@
   bottom: -3px;
 }
 
-// The first and last rows of the clipping scroller have their dots moved inward by 4px: the exception to
-// "dot centred on the bar". A field insert below the last child (its host is the row before the padding
-// row): 1px mirrors the first child's top: 1px, so the dot still overlaps the bar (stroke y -2..0 on the
-// editor's bottom, ring -10..0). An unselected child's .object is as tall as its content, so its 2px
-// bottom border is added below the host's fixed height and the editor ends 2px below the host. In an
-// exactly full container that host is flush with the bottom of the clip, so the stroke itself is
-// clipped (as in the epic: the same .object border) and the ring loses its bottom 2px with it. A larger
-// offset would save those 2px but detach the dot from the visible bar in the usual tall-padding case.
+// The first row of the clipping scroller, and the last row of a nearly full one, have their dots moved
+// inward: the exception to "dot centred on the bar". A field insert below the last child (its host is the
+// row before the padding row), only when that padding row carries .padding-tight (the padding is below
+// N = 6px, set in composer-selection-container-children.component.html), where the last child is at or
+// near the bottom of the clip; otherwise the dot stays centred on the bar. An overflowing container
+// clamps its padding to 0, so the class applies there too, which is right when its last child is
+// scrolled flush with the bottom. An unselected child's .object is as tall as its content, so its 2px
+// bottom border is added below the host's fixed height and the editor ends 2px below the host. 3px keeps
+// the whole ring inside the clip when the host is flush with it (ring -12..-2 on the editor's bottom,
+// the stroke itself clipped there, as in the epic: the same .object border), and at the largest tight
+// padding (5px) the ring still ends at the visible stroke's top, so the dot stays attached to the bar.
 // Gated; after the generic rule above and more specific, so it wins.
-:host-context(:root:where(:not(.custom-theme)) .scrollbar-container-inner > editable-object-container:has(+ .scrollbar-vertical-padding)) .object-editor:has(> .object.bb-highlight-med)::before {
-  bottom: 1px;
+:host-context(:root:where(:not(.custom-theme)) .scrollbar-container-inner > editable-object-container:has(+ .scrollbar-vertical-padding.padding-tight)) .object-editor:has(> .object.bb-highlight-med)::before {
+  bottom: 3px;
 }
 
 .dragover-handle-border {

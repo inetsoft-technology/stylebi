@@ -470,3 +470,33 @@ describe("ComposerSelectionContainerChildren card layer", () => {
       expect(layer.style.backgroundColor).toBe("");
    });
 });
+
+// ---------------------------------------------------------------------------
+// paddingHeight -> .padding-tight class binding (the field binding itself; getPaddingHeight() is out of scope)
+// ---------------------------------------------------------------------------
+
+describe("ComposerSelectionContainerChildren — padding-tight class binding on paddingHeight", () => {
+   // the last row's terminal dot is nudged inward only under .padding-tight: N = 6 is the smallest padding
+   // at which every bottom-edge dot is whole without the nudge
+   const padding = (fixture: any) =>
+      fixture.nativeElement.querySelector(".scrollbar-vertical-padding") as HTMLElement;
+
+   it("adds padding-tight when paddingHeight is below 6", async () => {
+      const { comp, fixture } = await renderComponent();
+      comp.paddingHeight = 6 - 1;
+      fixture.detectChanges();
+
+      expect(padding(fixture)).not.toBeNull();
+      expect(padding(fixture).classList.contains("padding-tight")).toBe(true);
+   });
+
+   it("drops padding-tight when paddingHeight is 6", async () => {
+      const { comp, fixture } = await renderComponent();
+      comp.paddingHeight = 6 - 1;
+      fixture.detectChanges();
+      comp.paddingHeight = 6;
+      fixture.detectChanges();
+
+      expect(padding(fixture).classList.contains("padding-tight")).toBe(false);
+   });
+});
