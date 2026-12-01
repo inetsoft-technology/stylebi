@@ -4887,6 +4887,63 @@ class CalcTableVSAQueryPathAgreementTest {
    }
 
    /**
+    * Bug #82617: Long group values above 2^53 that differ by 1 round to the same double. Each
+    * group must still show its own sum on both paths, in a formula cell over the rows of the
+    * group, and in a calc-cell reference by group value.
+    */
+   @Test
+   void longGroupsAbove2Pow53ThatDifferBy1StayApartOnBothPaths() throws Exception {
+      Object[][] data = {
+         { "G", "V" },
+         { 9007199254740992L, 1.0 }, { 9007199254740993L, 2.0 }, { 9007199254740994L, 4.0 } };
+      double[] sums = { 1, 2, 4 };
+      // the group and its summary only: the quick path stays available
+      Scenario plain = new Scenario("long 2^53", new String[] { XSchema.LONG, XSchema.DOUBLE },
+                                    data, 2, false, l -> {
+         l.setCellBinding(0, 0, new TableCellBinding(CellBinding.BIND_TEXT, "G"));
+         l.setCellBinding(0, 1, new TableCellBinding(CellBinding.BIND_TEXT, "V"));
+         l.setCellBinding(1, 0, group("G"));
+         l.setCellBinding(1, 1, summary("V", "Sum"));
+      });
+
+      for(boolean script : new boolean[] { false, true }) {
+         String path = script ? "script path" : "quick path";
+         List<List<Object>> rows = run(plain, script);
+         assertEquals(4, rows.size(), path + " " + rows);
+
+         for(int i = 0; i < 3; i++) {
+            List<Object> row = rows.get(i + 1);
+            assertEquals(String.valueOf(9007199254740992L + i), String.valueOf(row.get(0)), path);
+            assertEquals(sums[i], ((Number) row.get(1)).doubleValue(), path + " " + rows);
+         }
+      }
+
+      // a formula over the rows of the group, and a reference to the summary by group value
+      Scenario refs = new Scenario("long 2^53 refs",
+                                   new String[] { XSchema.LONG, XSchema.DOUBLE }, data, 4, false,
+                                   l -> {
+         l.setCellBinding(1, 0, group("G"));
+         TableCellBinding s = summary("V", "Sum");
+         s.setCellName("s1");
+         l.setCellBinding(1, 1, s);
+         l.setCellBinding(1, 2, new TableCellBinding(CellBinding.BIND_FORMULA,
+                                                     "sum(data['V@G:$g1'])"));
+         l.setCellBinding(1, 3, new TableCellBinding(CellBinding.BIND_FORMULA,
+                                                     "sum($s1['g1:9007199254740993'])"));
+      });
+      List<List<Object>> rows = run(refs, true);
+      assertEquals(4, rows.size(), rows.toString());
+
+      for(int i = 0; i < 3; i++) {
+         List<Object> row = rows.get(i + 1);
+         assertEquals(String.valueOf(9007199254740992L + i), String.valueOf(row.get(0)));
+         assertEquals(sums[i], ((Number) row.get(1)).doubleValue(), "summary " + rows);
+         assertEquals(sums[i], ((Number) row.get(2)).doubleValue(), "formula " + rows);
+         assertEquals(2.0, ((Number) row.get(3)).doubleValue(), "reference " + rows);
+      }
+   }
+
+   /**
     * Bug #82585: the script engine returns a Character as a String, so the Top N group cells of
     * the script path (inGroups, inArray) never matched the Character group values. Both paths
     * must show the same groups and values for every aggregate, with and without Others.

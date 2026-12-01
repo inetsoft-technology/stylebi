@@ -21,6 +21,8 @@ import inetsoft.report.internal.FastDouble2String;
 import inetsoft.uql.XTable;
 import inetsoft.util.Tool;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.*;
 
 /**
@@ -42,6 +44,12 @@ public abstract class RangeSelector {
       }
 
       if(obj1 instanceof Number && obj2 instanceof Number) {
+         // Tool.equals already compared two whole-number types exactly; their double values
+         // can be equal above 2^53 although the numbers differ
+         if(isExactType(obj1) && isExactType(obj2)) {
+            return false;
+         }
+
          return ((Number) obj1).doubleValue() == ((Number) obj2).doubleValue();
       }
 
@@ -65,12 +73,71 @@ public abstract class RangeSelector {
     * @param obj2 the number.
     */
    private boolean equalsNumber(String obj1, Number obj2) {
+      BigInteger exact = exactInteger(obj2);
+
+      // a whole number is compared exactly with an integer string, doubles lose the
+      // difference above 2^53. A Double/Float keeps the double comparison.
+      if(exact != null) {
+         try {
+            return new BigInteger(obj1.trim()).equals(exact);
+         }
+         catch(NumberFormatException ignore) {
+            // not an integer string such as "1.0", compare as doubles
+         }
+      }
+
       try {
          return Double.parseDouble(obj1) == obj2.doubleValue();
       }
       catch(Exception e) {
          return false;
       }
+   }
+
+   /**
+    * Check if a number is of a whole-number type that Tool.equals compares exactly.
+    */
+   private static boolean isExactType(Object obj) {
+      return obj instanceof Long || obj instanceof Integer || obj instanceof Short ||
+         obj instanceof Byte || obj instanceof BigInteger || obj instanceof BigDecimal;
+   }
+
+   /**
+    * Get the exact value of a whole number that is not a Double/Float and fits a long.
+    * @return the value, or null if the number is floating, has a fraction or is out of range.
+    */
+   private static BigInteger exactInteger(Object obj) {
+      BigInteger value;
+
+      if(obj instanceof Long || obj instanceof Integer || obj instanceof Short ||
+         obj instanceof Byte)
+      {
+         return BigInteger.valueOf(((Number) obj).longValue());
+      }
+      else if(obj instanceof BigInteger) {
+         value = (BigInteger) obj;
+      }
+      else if(obj instanceof BigDecimal) {
+         BigDecimal decimal = (BigDecimal) obj;
+
+         if(decimal.signum() == 0) {
+            return BigInteger.ZERO;
+         }
+
+         decimal = decimal.stripTrailingZeros();
+
+         // a fraction, or more digits than a long holds
+         if(decimal.scale() > 0 || decimal.precision() - decimal.scale() > 19) {
+            return null;
+         }
+
+         value = decimal.toBigInteger();
+      }
+      else {
+         return null;
+      }
+
+      return value.bitLength() <= 63 ? value : null;
    }
 
    public void setProcessCalc(boolean calc) {
@@ -113,6 +180,15 @@ public abstract class RangeSelector {
          }
 
          if(obj instanceof Number) {
+            BigInteger exact = exactInteger(obj);
+
+            // a whole number above 2^53 keys as its exact digits, as a double it would share
+            // the key of a neighbor. A Double that large holds a whole number and
+            // double2String prints its digits, so equal values still share the key.
+            if(exact != null && exact.abs().compareTo(MAX_EXACT_DOUBLE) > 0) {
+               return super.add(exact.toString());
+            }
+
             obj = ((Number) obj).doubleValue();
          }
 
@@ -148,6 +224,8 @@ public abstract class RangeSelector {
       private final Set<String> groupKeys;
    }
 
+   // 2^53, the largest whole number up to which every whole number is a distinct double
+   private static final BigInteger MAX_EXACT_DOUBLE = BigInteger.ONE.shiftLeft(53);
    protected boolean processCalc = false;
    private static FastDouble2String doubleFmt = new FastDouble2String(50);
 }
