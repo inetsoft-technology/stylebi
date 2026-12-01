@@ -18,10 +18,14 @@
 package inetsoft.web.portal;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
+import jakarta.servlet.http.HttpServletRequest;
+import org.apache.hc.core5.net.InetAddressUtils;
 
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Whether the portal shows the floating button that opens the standalone Wiz portal in a new
@@ -34,6 +38,10 @@ public final class WizPortalEntry {
     * opens it and the SSO token endpoint accepts Wiz callbacks only under it.
     */
    public static final String WIZ_SERVICE_URL = "wiz.service.url";
+
+   private static final String ORG_LOCATION = "security.login.orgLocation";
+   private static final Pattern DNS_LABEL =
+      Pattern.compile("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?");
 
    private WizPortalEntry() {
    }
@@ -51,6 +59,70 @@ public final class WizPortalEntry {
     */
    public static String getUrl() {
       return normalizeUrl(SreeEnv.getProperty(WIZ_SERVICE_URL));
+   }
+
+   /**
+    * The Wiz gateway address for a portal request. When organizations are told apart by subdomain
+    * and the request names one, the same subdomain is put in front of the gateway host, so the
+    * Wiz portal and its SSO sign-in stay in that organization instead of falling back to the host
+    * organization. Otherwise this is {@link #getUrl()}.
+    */
+   public static String getUrl(HttpServletRequest request) {
+      String url = getUrl();
+
+      if(url == null || request == null || !isOrganizationInDomain()) {
+         return url;
+      }
+
+      return withOrganizationSubdomain(url, SUtil.getLoginOrganization(request));
+   }
+
+   /**
+    * True when the server is multi-tenant and a login names its organization by the lowest-level
+    * subdomain of the host ({@code security.login.orgLocation=domain}, the default), which is how
+    * {@link SUtil#getLoginOrganization(HttpServletRequest)} reads it.
+    */
+   public static boolean isOrganizationInDomain() {
+      return SUtil.isMultiTenant() &&
+         "domain".equals(SreeEnv.getProperty(ORG_LOCATION, "domain"));
+   }
+
+   /**
+    * {@code url} with {@code orgId} as an extra lowest-level subdomain of its host, the form
+    * {@link SUtil#getLoginOrganization(HttpServletRequest)} reads the organization from. The url
+    * is returned unchanged when there is no organization, when the organization is not a single
+    * DNS label, when the host is an IP address (which carries no subdomain), or when the host
+    * already starts with that organization.
+    */
+   public static String withOrganizationSubdomain(String url, String orgId) {
+      if(url == null || orgId == null || !DNS_LABEL.matcher(orgId).matches()) {
+         return url;
+      }
+
+      int authority = url.indexOf("://");
+      String host;
+
+      try {
+         host = new URI(url).getHost();
+      }
+      catch(URISyntaxException ex) {
+         return url;
+      }
+
+      if(authority < 0 || host == null || host.startsWith("[") ||
+         InetAddressUtils.isIPv4Address(host))
+      {
+         return url;
+      }
+
+      String label = orgId.toLowerCase(Locale.ROOT);
+
+      if(host.toLowerCase(Locale.ROOT).startsWith(label + ".")) {
+         return url;
+      }
+
+      authority += 3;
+      return url.substring(0, authority) + label + "." + url.substring(authority);
    }
 
    /**

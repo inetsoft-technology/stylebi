@@ -18,7 +18,10 @@
 package inetsoft.web.wiz.controller;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.security.IdentityID;
+import inetsoft.uql.XPrincipal;
 import inetsoft.web.assistant.AIAssistantController;
+import inetsoft.web.portal.WizPortalEntry;
 import inetsoft.web.security.DefaultAuthorizationFilter;
 import inetsoft.web.viewsheet.service.LinkUriArgumentResolver;
 import inetsoft.web.wiz.security.SSOTokenService;
@@ -127,7 +130,7 @@ public class SSOTokenController {
       // requesting access" would only confuse a user who is already signed in to StyleBI. Every
       // other caller (plugins, OAuth bindings carrying a nonce) keeps the explicit consent page.
       String html = buildAutoSubmitForm(
-         callback, token, redirectUrl, csrfToken, isFirstPartyWizCallback(callback));
+         callback, token, redirectUrl, csrfToken, isFirstPartyWizCallback(callback, request));
 
       response.setStatus(HttpServletResponse.SC_OK);
       response.setContentType(MediaType.TEXT_HTML_VALUE);
@@ -171,7 +174,7 @@ public class SSOTokenController {
          return true;
       }
 
-      List<String> allowedCallbacks = getAllowedCallbacks();
+      List<String> allowedCallbacks = getAllowedCallbacks(request);
 
       // Check if callback starts with the allowed prefix, at a path boundary
       String lowerCallback = callback.toLowerCase();
@@ -199,9 +202,11 @@ public class SSOTokenController {
    }
 
    /**
-    * Gets the allowed callback URL prefix from the assistant.base.url configuration.
+    * Gets the allowed callback URL prefixes: the chat app's and the Wiz gateway's, plus the Wiz
+    * gateway's on the signed-in user's own organization subdomain (see
+    * {@link #getWizCallbacks(HttpServletRequest)}).
     */
-   private List<String> getAllowedCallbacks() {
+   private List<String> getAllowedCallbacks(HttpServletRequest request) {
       List<String> list = new ArrayList<>();
       String assistantCallBack = getAllowedCallback(
          SreeEnv.getProperty(AIAssistantController.CHAT_APP_SERVER_URL));
@@ -210,9 +215,7 @@ public class SSOTokenController {
          list.add(assistantCallBack.toLowerCase());
       }
 
-      String wizCallBack = getAllowedCallback(SreeEnv.getProperty(WIZ_SERVICE_URL));
-
-      if(wizCallBack != null) {
+      for(String wizCallBack : getWizCallbacks(request)) {
          list.add(wizCallBack.toLowerCase());
       }
 
@@ -220,13 +223,62 @@ public class SSOTokenController {
    }
 
    /**
+    * The callbacks of the configured Wiz gateway. When organizations are told apart by subdomain,
+    * the Wiz portal opened for an organization is served on {@code <orgId>.<gateway host>}, so its
+    * callback is accepted too, but only for the signed-in user's own organization: a token is never
+    * handed to another organization's host.
+    */
+   private List<String> getWizCallbacks(HttpServletRequest request) {
+      List<String> list = new ArrayList<>();
+      String wizUrl = SreeEnv.getProperty(WIZ_SERVICE_URL);
+      String wizCallBack = getAllowedCallback(wizUrl);
+
+      if(wizCallBack == null) {
+         return list;
+      }
+
+      list.add(wizCallBack);
+      String orgId = getPrincipalOrgId(request);
+
+      if(orgId != null && WizPortalEntry.isOrganizationInDomain()) {
+         String orgCallBack = getAllowedCallback(
+            WizPortalEntry.withOrganizationSubdomain(wizUrl.trim(), orgId));
+
+         if(orgCallBack != null && !orgCallBack.equalsIgnoreCase(wizCallBack)) {
+            list.add(orgCallBack);
+         }
+      }
+
+      return list;
+   }
+
+   /**
+    * The organization of the signed-in user, read the way {@code SSOTokenService} reads it for the
+    * token: from the principal itself, or else from its identity key.
+    */
+   private String getPrincipalOrgId(HttpServletRequest request) {
+      Principal principal = request == null ? null : request.getUserPrincipal();
+
+      if(principal == null) {
+         return null;
+      }
+
+      if(principal instanceof XPrincipal xPrincipal) {
+         return xPrincipal.getOrgId();
+      }
+
+      IdentityID id = IdentityID.getIdentityIDFromKey(principal.getName());
+      return id == null ? null : id.getOrgID();
+   }
+
+   /**
     * True only for the exact, query-less callback of the configured Wiz service. A callback that
     * carries a query string (the remote-MCP OAuth flow binds a nonce there) never qualifies,
     * because that flow hands the token to a third party's client and needs the user's consent.
     */
-   private boolean isFirstPartyWizCallback(String callback) {
-      String wizCallback = getAllowedCallback(SreeEnv.getProperty(WIZ_SERVICE_URL));
-      return wizCallback != null && callback != null && callback.equalsIgnoreCase(wizCallback);
+   private boolean isFirstPartyWizCallback(String callback, HttpServletRequest request) {
+      return callback != null &&
+         getWizCallbacks(request).stream().anyMatch(callback::equalsIgnoreCase);
    }
 
    private String getAllowedCallback(String baseUrl) {
