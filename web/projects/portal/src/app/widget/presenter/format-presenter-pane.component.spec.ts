@@ -80,15 +80,34 @@ describe("format presenter pane componnet unit case", () => {
       expect(formatPresenterPane.isPresenterDialogEnabled()).toBeTruthy();
    });
 
-   // the property button must not overlap the dropdown's right border: an input group would pull
-   // it back over the border, so the two sit in a plain row with a gap
-   it("should lay the dropdown and the property button out as a gapped row, not an input group", () => {
-      fixture.detectChanges();
-      const row = fixture.nativeElement.querySelector(".presenter-controls");
+   describe("presenter row", () => {
+      afterEach(() => document.body.classList.remove("viz-shell"));
 
-      expect(row).toBeTruthy();
-      expect(row.querySelector("tree-dropdown")).toBeTruthy();
-      expect(row.querySelector("button.format-control")).toBeTruthy();
-      expect(fixture.nativeElement.querySelector(".input-group")).toBeNull();
+      // under the shell theme the property button must not overlap the dropdown's right border: an
+      // input group would pull it back over the border, so the two sit in a plain row with a gap
+      it("should lay the dropdown and the property button out as a gapped row under the shell theme", () => {
+         document.body.classList.add("viz-shell");
+         fixture.detectChanges();
+         const row = fixture.nativeElement.querySelector(".presenter-controls");
+
+         expect(row).toBeTruthy();
+         expect(row.querySelector("tree-dropdown")).toBeTruthy();
+         expect(row.querySelector("button.format-control")).toBeTruthy();
+         expect(fixture.nativeElement.querySelector(".input-group")).toBeNull();
+      });
+
+      // classic dashboards and organizations with Modern Visualization off keep the original row
+      it("should keep the classic input group and text button without the shell theme", () => {
+         document.body.classList.remove("viz-shell");
+         fixture.detectChanges();
+         const group = fixture.nativeElement.querySelector("form.form-inline .input-group.w-100");
+         const button = group?.querySelector("button.btn.btn-default.format-control");
+
+         expect(group).toBeTruthy();
+         expect(group.querySelector("tree-dropdown")).toBeTruthy();
+         expect(button).toBeTruthy();
+         expect(button.textContent.trim()).toBe("...");
+         expect(fixture.nativeElement.querySelector(".presenter-controls")).toBeNull();
+      });
    });
 });
