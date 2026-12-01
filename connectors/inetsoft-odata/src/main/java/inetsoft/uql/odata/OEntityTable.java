@@ -302,6 +302,22 @@ public class OEntityTable extends XTableNode {
             }
          }
 
+         // An inline single entity adds its columns to this row only, so it is walked first and
+         // before the snapshot the extra rows of an inline entity set are copied from: every row
+         // an expansion produces carries this entity's own and its one-to-one fields.
+         for(ClientLink link : row.getNavigationLinks()) {
+            if(link.asInlineEntitySet() != null) {
+               continue;
+            }
+
+            ClientInlineEntity inlineEntity = link.asInlineEntity();
+
+            if(inlineEntity != null) {
+               cnt = Math.max(
+                  cnt, walkTree(inlineEntity.getEntity(), map, prefix + link.getName() + ".", idx));
+            }
+         }
+
          Map<String, Object> map0 = new HashMap<>(map);
 
          for(ClientLink link : row.getNavigationLinks()) {
@@ -309,26 +325,26 @@ public class OEntityTable extends XTableNode {
             ClientInlineEntitySet inlineSet = link.asInlineEntitySet();
 
             if(inlineSet == null) {
-               ClientInlineEntity inlineEntity = link.asInlineEntity();
-
-               if(inlineEntity == null) {
-                  continue;
-               }
-
-               if(rows.size() <= idx) {
-                  map = new HashMap<>(map0);
-                  rows.add(map);
-               }
-               else {
-                  map = rows.get(idx);
-               }
-
-               walkTree(inlineEntity.getEntity(), map, prefix + linkName + ".", idx);
                continue;
             }
 
             ClientEntitySet eset = inlineSet.getEntitySet();
             List<ClientEntity> entities = eset.getEntities();
+
+            if(!expandArrays) {
+               // like a collection property: one row per entity, the related entities in one cell
+               String name = prefix + linkName;
+
+               if(!prefixes.contains(name) && !typeMap.containsKey(name)) {
+                  names.add(name);
+                  types.add(String.class);
+                  typeMap.put(name, String.class);
+               }
+
+               map.put(name, parseEntities(entities));
+               continue;
+            }
+
             int tempCnt = 0;
 
             for(int i = 0; i < entities.size(); i++) {
@@ -349,6 +365,74 @@ public class OEntityTable extends XTableNode {
          cnt = Math.max(cnt, addCollectionValues(lists, listNames, map0, prefix,idx));
 
          return cnt;
+      }
+
+      /**
+       * Gets the entities of an inline entity set as a JSON array text, each entity as an object
+       * of its properties (a null property as JSON null, a primitive value as a quoted string).
+       */
+      private String parseEntities(List<ClientEntity> entities) {
+         StringBuilder builder = new StringBuilder("[");
+
+         for(int i = 0; i < entities.size(); i++) {
+            if(i > 0) {
+               builder.append(",");
+            }
+
+            builder.append("{");
+            boolean first = true;
+
+            for(ClientProperty prop : entities.get(i).getProperties()) {
+               if(!first) {
+                  builder.append(",");
+               }
+
+               first = false;
+               builder.append("\"").append(jsonEscape(prop.getName())).append("\":");
+
+               if(prop.hasNullValue()) {
+                  builder.append("null");
+               }
+               else if(prop.hasPrimitiveValue()) {
+                  String text = String.valueOf(prop.getPrimitiveValue().toValue());
+                  builder.append("\"").append(jsonEscape(text)).append("\"");
+               }
+               else if(prop.hasComplexValue()) {
+                  builder.append(parseComplexValue(prop.getComplexValue()));
+               }
+               else if(prop.hasCollectionValue()) {
+                  builder.append(parseCollection(prop.getCollectionValue()));
+               }
+               else {
+                  builder.append("null");
+               }
+            }
+
+            builder.append("}");
+         }
+
+         builder.append("]");
+         return builder.toString();
+      }
+
+      private String jsonEscape(String text) {
+         StringBuilder builder = new StringBuilder();
+
+         for(int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+
+            if(c == '"' || c == '\\') {
+               builder.append('\\').append(c);
+            }
+            else if(c < 0x20) {
+               builder.append(String.format("\\u%04x", (int) c));
+            }
+            else {
+               builder.append(c);
+            }
+         }
+
+         return builder.toString();
       }
 
       private String parseCollection(ClientCollectionValue<ClientValue> collectionValue) {
