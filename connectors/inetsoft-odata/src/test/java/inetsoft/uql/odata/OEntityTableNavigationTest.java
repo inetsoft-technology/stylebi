@@ -183,6 +183,40 @@ class OEntityTableNavigationTest {
    }
 
    @Test
+   void complexAndCollectionPropertiesOfARelatedEntityGiveValidJson() throws Exception {
+      String set = "\"Categories@odata.navigationLink\":\"x\",\"Categories\":[{\"ID\":0," +
+         "\"Address\":{\"City\":\"Sam\\\"mamish\",\"Zip\":null,\"Geo\":{\"Lat\":1,\"Alt\":null}}," +
+         "\"Tags\":[\"a\",\"b\\\\c\"]," +
+         "\"Phones\":[{\"N\":\"1\",\"Ext\":null},{\"N\":\"2\"}]," +
+         "\"Empty\":[]}]";
+      OEntityTable table = table(product("1", "Milk", set), false);
+
+      JsonNode category = MAPPER.readTree((String) column(table, "Categories").get(0)).get(0);
+      JsonNode address = category.get("Address");
+      assertEquals("Sam\"mamish", address.get("City").asText());
+      assertTrue(address.get("Zip").isNull());
+      assertEquals("1", address.get("Geo").get("Lat").asText());
+      assertTrue(address.get("Geo").get("Alt").isNull());
+      assertEquals("b\\c", category.get("Tags").get(1).asText());
+      assertEquals(2, category.get("Phones").size());
+      assertTrue(category.get("Phones").get(0).get("Ext").isNull());
+      assertEquals("2", category.get("Phones").get(1).get("N").asText());
+      assertEquals(0, category.get("Empty").size());
+   }
+
+   @Test
+   void nullChildAsTheLastAndOnlyPropertyStillGivesValidJson() throws Exception {
+      String set = "\"Categories@odata.navigationLink\":\"x\",\"Categories\":[" +
+         "{\"Address\":{\"Zip\":null}},{\"Tags\":[]},{\"Gone\":null}]";
+      OEntityTable table = table(product("1", "Milk", set), false);
+
+      JsonNode json = MAPPER.readTree((String) column(table, "Categories").get(0));
+      assertEquals(3, json.size());
+      assertTrue(json.get(0).get("Address").get("Zip").isNull());
+      assertEquals(0, json.get(1).get("Tags").size());
+   }
+
+   @Test
    void nullInlineEntityAddsNothing() throws Exception {
       String nul = "\"Supplier@odata.navigationLink\":\"x\",\"Supplier\":null";
       OEntityTable table = table(product("1", "Milk", nul, CATEGORIES), true);

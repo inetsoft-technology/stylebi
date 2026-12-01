@@ -369,50 +369,82 @@ public class OEntityTable extends XTableNode {
 
       /**
        * Gets the entities of an inline entity set as a JSON array text, each entity as an object
-       * of its properties (a null property as JSON null, a primitive value as a quoted string).
+       * of its properties. A primitive value is a quoted string, a null is JSON null, and a
+       * complex or collection value is written out with its keys, so the text always parses.
        */
       private String parseEntities(List<ClientEntity> entities) {
          StringBuilder builder = new StringBuilder("[");
 
          for(int i = 0; i < entities.size(); i++) {
             if(i > 0) {
-               builder.append(",");
+               builder.append(',');
             }
 
-            builder.append("{");
+            writeProperties(entities.get(i).getProperties(), builder);
+         }
+
+         builder.append(']');
+         return builder.toString();
+      }
+
+      private void writeProperties(Iterable<ClientProperty> props, StringBuilder builder) {
+         builder.append('{');
+         boolean first = true;
+
+         for(ClientProperty prop : props) {
+            if(!first) {
+               builder.append(',');
+            }
+
+            first = false;
+            builder.append('"').append(jsonEscape(prop.getName())).append("\":");
+
+            if(prop.hasNullValue()) {
+               builder.append("null");
+            }
+            else {
+               writeValue(prop.getValue(), builder);
+            }
+         }
+
+         builder.append('}');
+      }
+
+      private void writeValue(ClientValue value, StringBuilder builder) {
+         if(value == null) {
+            builder.append("null");
+         }
+         else if(value.isComplex()) {
+            writeProperties(value.asComplex(), builder);
+         }
+         else if(value.isCollection()) {
+            builder.append('[');
             boolean first = true;
 
-            for(ClientProperty prop : entities.get(i).getProperties()) {
+            for(Object item : value.asCollection()) {
                if(!first) {
-                  builder.append(",");
+                  builder.append(',');
                }
 
                first = false;
-               builder.append("\"").append(jsonEscape(prop.getName())).append("\":");
-
-               if(prop.hasNullValue()) {
-                  builder.append("null");
-               }
-               else if(prop.hasPrimitiveValue()) {
-                  String text = String.valueOf(prop.getPrimitiveValue().toValue());
-                  builder.append("\"").append(jsonEscape(text)).append("\"");
-               }
-               else if(prop.hasComplexValue()) {
-                  builder.append(parseComplexValue(prop.getComplexValue()));
-               }
-               else if(prop.hasCollectionValue()) {
-                  builder.append(parseCollection(prop.getCollectionValue()));
-               }
-               else {
-                  builder.append("null");
-               }
+               writeValue((ClientValue) item, builder);
             }
 
-            builder.append("}");
+            builder.append(']');
          }
+         else if(value.isPrimitive()) {
+            Object primitive = value.asPrimitive().toValue();
 
-         builder.append("]");
-         return builder.toString();
+            if(primitive == null) {
+               builder.append("null");
+            }
+            else {
+               builder.append('"').append(jsonEscape(String.valueOf(primitive))).append('"');
+            }
+         }
+         else {
+            builder.append("null");
+         }
       }
 
       private String jsonEscape(String text) {
