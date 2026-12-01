@@ -27,7 +27,8 @@ import java.util.stream.IntStream;
 
 /**
  * A Teal that draws the diverging ramp, centred on zero, when its data crosses zero. The decision
- * is made on every init, so a rebuilt scale is decided again.
+ * is made on every init, so a rebuilt scale is decided again. A min or max the author set on the
+ * scale is kept.
  *
  * @version 15.0
  * @author InetSoft Technology
@@ -92,15 +93,41 @@ public class AutoDivergingColorFrame extends TealColorFrame {
       boolean diverge = false;
 
       if(scale instanceof LinearScale && !(scale instanceof LogScale)) {
+         LinearScale linear = (LinearScale) scale;
+         // the author's bounds, before reversal; a bound this frame set earlier is not one
+         Number lo = linear.getUserMin() == autoMin ? null : linear.getUserMin();
+         Number hi = linear.getUserMax() == autoMax ? null : linear.getUserMax();
          double[] range = getSignRange(data, scale);
-         diverge = range[0] < 0 && range[1] > 0;
+         // an author's range that leaves out zero draws Teal
+         diverge = range[0] < 0 && range[1] > 0 &&
+            (lo == null || lo.doubleValue() < 0) && (hi == null || hi.doubleValue() > 0);
 
          if(diverge) {
-            LinearScale linear = (LinearScale) scale;
             double m = Math.max(Math.abs(scale.getMin()), Math.abs(scale.getMax()));
-            // a reversed scale swaps what setMin and setMax address
-            linear.setMin(linear.isReversed() ? m : -m);
-            linear.setMax(linear.isReversed() ? -m : m);
+
+            // widen only the sides the author left open; a reversed scale swaps what setMin
+            // and setMax address
+            if(lo == null) {
+               autoMin = -m;
+
+               if(linear.isReversed()) {
+                  linear.setMax(autoMin);
+               }
+               else {
+                  linear.setMin(autoMin);
+               }
+            }
+
+            if(hi == null) {
+               autoMax = m;
+
+               if(linear.isReversed()) {
+                  linear.setMin(autoMax);
+               }
+               else {
+                  linear.setMax(autoMax);
+               }
+            }
          }
       }
 
@@ -178,5 +205,8 @@ public class AutoDivergingColorFrame extends TealColorFrame {
    private boolean colorsSet = false;
    private double lowStop = 0;
    private transient DataSet signData; // render state, not part of equality
+   // the bounds this frame set on its scale, before reversal; render state, not part of equality
+   private transient Number autoMin;
+   private transient Number autoMax;
    private static final long serialVersionUID = 1L;
 }
