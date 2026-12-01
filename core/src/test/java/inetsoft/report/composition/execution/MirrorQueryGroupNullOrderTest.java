@@ -210,6 +210,15 @@ class MirrorQueryGroupNullOrderTest {
    }
 
    @Test
+   void probeKeepsTheMVOfTheWorksheetTable() throws Exception {
+      // the probe removes the MV from its copy of the tables, not from the shared worksheet
+      DialectTable.helper = SQLHelper.getSQLHelper("db2");
+      run(false, 0, true, XConstants.SORT_ASC, SCRIPT_AFTER);
+
+      assertNotNull(liveOrders.getRuntimeMV());
+   }
+
+   @Test
    void detailSortOverMVWithoutScriptColumnStaysPushed() throws Exception {
       DialectTable.helper = SQLHelper.getSQLHelper("db2");
 
@@ -321,6 +330,10 @@ class MirrorQueryGroupNullOrderTest {
          setField(query, "query", MVAssetQuery.createQuery(mvTable, user, new VariableTable(),
                                                           true, AssetQuerySandbox.RUNTIME_MODE));
          assertInstanceOf(MVAssetQuery.class, subQuery(query));
+         // the table of the worksheet that the mirror reads carries the MV, as in a viewsheet
+         liveOrders = (TableAssembly) query.getTable().getWorksheet().getAssembly("ORDERS");
+         liveOrders.setRuntimeMV(new RuntimeMV(wsEntry, null, null, "ORDERS", "MV1", false, 0L,
+                                               null));
       }
 
       // the mirror query's own table carries the grouping, sort and max rows (the clone made
@@ -421,6 +434,7 @@ class MirrorQueryGroupNullOrderTest {
    private static final int SCRIPT_NONE = 0;
    private static final int SCRIPT_AFTER = 1;
    private static final int SCRIPT_BEFORE = 2;
+   private TableAssembly liveOrders;
    private XPrincipal user;
    private AssetEntry wsEntry;
    private String mvEnabled;

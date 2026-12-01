@@ -2444,6 +2444,13 @@ public abstract class AssetQuery extends PreAssetQuery {
          TableAssembly ptable = getNoMVSortProbeTable();
 
          if(ptable != null) {
+            // the sub tables of a composed table are found in the worksheet, so isolate the copy
+            // in a wrapper that copies them when they are looked up; removing the MV must not
+            // reach the tables that other queries of the worksheet share
+            if(ptable.getWorksheet() != null) {
+               new WorksheetWrapper(ptable.getWorksheet(), true).addAssembly(ptable);
+            }
+
             MVTransformer.removeMV(ptable);
             VariableTable pvars = vars != null ? vars : new VariableTable();
             AssetQuerySandbox pbox =
@@ -2453,8 +2460,8 @@ public abstract class AssetQuery extends PreAssetQuery {
             pushed = probe.isSourceMergeable() && probe.getTable().getSortInfo().isEmpty();
          }
       }
-      catch(Throwable ex) {
-         LOG.debug("Failed to find if the sort of {} is pushed to the database without MV",
+      catch(Exception ex) {
+         LOG.warn("Failed to find if the sort of {} is pushed to the database without MV",
                    getTable().getName(), ex);
       }
 
