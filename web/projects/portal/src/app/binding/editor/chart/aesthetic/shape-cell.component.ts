@@ -31,11 +31,13 @@ import { ShapeItem } from "./shape-item.component";
     // The icon font puts the built-in shapes about 1px above the middle of their 20px box (the
     // ink has 0.5px above and 1.5px below), so in the tile they sat high. Move them down 1px. The
     // static line frame is drawn by the same font and sat 1px high in the same way (4px above the
-    // frame, 6px below, measured in the tile). The texture swatch is an svg, centred as it is.
+    // frame, 6px below, measured in the tile). The classic texture swatch is drawn by the font too
+    // and is moved the same way; the modern texture swatch is an svg, centred as it is (#82588).
     styles: [
        ".shape-cell__glyph { display: block; }",
        ":host-context(.viz-shell) ::ng-deep shape-item > i, " +
-          ":host-context(.viz-shell) ::ng-deep line-item > i " +
+          ":host-context(.viz-shell) ::ng-deep line-item > i, " +
+          ":host-context(.viz-shell) ::ng-deep texture-item > i " +
           "{ position: relative; top: 1px; }"
     ]
 })

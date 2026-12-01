@@ -67,6 +67,28 @@ public class StackedMeasuresTextureFrame extends TextureFrame implements Stacked
    @Override
    public void setFrame(String measure, TextureFrame frame) {
       frameMap.put(measure, frame);
+
+      if(isModernPatterns() && frame != null) {
+         frame.setModernPatterns(true);
+      }
+   }
+
+   /**
+    * Set the mode on this frame and on every frame it delegates to.
+    */
+   @Override
+   public void setModernPatterns(boolean modernPatterns) {
+      super.setModernPatterns(modernPatterns);
+
+      for(TextureFrame frame : frameMap.values()) {
+         if(frame != null) {
+            frame.setModernPatterns(modernPatterns);
+         }
+      }
+
+      if(defaultFrame != null) {
+         defaultFrame.setModernPatterns(modernPatterns);
+      }
    }
 
    @Override

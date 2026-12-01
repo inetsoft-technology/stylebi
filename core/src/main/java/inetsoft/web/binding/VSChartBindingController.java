@@ -279,6 +279,35 @@ public class VSChartBindingController {
    }
 
    /**
+    * Whether the texture pickers of a chart show the modern (upright) patterns. The chart's own
+    * mark decides, the same as it decides what the chart draws (Bug #82588). A chart with no
+    * mark, no resolvable assembly, or no assembly given is classic, never the org gate: the
+    * chart is drawn from its own mark, not from the gate.
+    */
+   @RequestMapping(value = "/api/composer/chart/texturemode", method = RequestMethod.GET)
+   @HandleExceptions
+   @SwitchOrg
+   public boolean isModernTexturePatterns(
+      @OrganizationID String orgId,
+      @RequestParam(required = false, value = "vsId") String vsId,
+      @RequestParam(required = false, value = "assemblyName") String assemblyName,
+      Principal principal)
+   {
+      if(Tool.isEmptyString(vsId) || Tool.isEmptyString(assemblyName)) {
+         return false;
+      }
+
+      try {
+         return VizContext.of(chartBindingService.getChartVizMark(vsId, assemblyName, principal))
+            .modern;
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to resolve the chart's mark for the texture picker", ex);
+         return false;
+      }
+   }
+
+   /**
     * The context a palette picker's hidden flags are computed from.
     *
     * A caller with no assembly resolves through the org gate. Its flags are unread by any UI, and

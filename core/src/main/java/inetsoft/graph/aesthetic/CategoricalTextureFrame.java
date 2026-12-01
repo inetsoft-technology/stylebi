@@ -125,14 +125,14 @@ public class CategoricalTextureFrame extends TextureFrame implements Categorical
          GTexture texture = cmap.get(GTool.toString(val));
 
          if(texture != null) {
-            return texture;
+            return modeTexture(texture);
          }
       }
 
       Scale scale = getScale();
 
       if(scale == null) {
-         return defaultTexture;
+         return modeTexture(defaultTexture);
       }
 
       double idx = scale.map(val);
@@ -141,7 +141,8 @@ public class CategoricalTextureFrame extends TextureFrame implements Categorical
          idx = scale.map(GTool.toString(val));
       }
 
-      return Double.isNaN(idx) ? defaultTexture : txtrs[(int) idx % txtrs.length];
+      return modeTexture(
+         Double.isNaN(idx) ? defaultTexture : txtrs[(int) idx % txtrs.length]);
    }
 
    /**
@@ -211,7 +212,7 @@ public class CategoricalTextureFrame extends TextureFrame implements Categorical
     */
    @TernMethod
    public GTexture getTexture(int index) {
-      return txtrs[index % txtrs.length];
+      return modeTexture(txtrs[index % txtrs.length]);
    }
 
    /**

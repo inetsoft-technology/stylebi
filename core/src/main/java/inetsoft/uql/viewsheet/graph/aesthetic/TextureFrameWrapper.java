@@ -37,6 +37,14 @@ public abstract class TextureFrameWrapper extends VisualFrameWrapper {
     * Find the ID of a shape.
     */
    public static int getID(GTexture shape) {
+      // the built-in textures, classic or modern, are matched by reference; TEXTURES is in the
+      // same order as GTexture.PATTERN_n
+      int index = GTexture.getPatternIndex(shape);
+
+      if(index >= 0) {
+         return index;
+      }
+
       for(int i = 0; i < TEXTURES.length; i++) {
          if(TEXTURES[i].equals(shape)) {
             return i;
