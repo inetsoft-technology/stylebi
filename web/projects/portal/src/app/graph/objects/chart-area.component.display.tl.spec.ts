@@ -227,6 +227,30 @@ describe("ChartArea — drawDropRegion (hit-detection)", () => {
       expect(chartService.drawRectangle).toHaveBeenCalled();
    });
 
+   it("passes the drop region colours to drawRectangle", () => {
+      const { comp, chartService } = createComponent();
+      setupRegions(comp);
+      comp.model.legends = [makeLegend({ bounds: new Rectangle(300, 300, 40, 40), aestheticType: "shape" })];
+      vi.spyOn(ChartTool, "getAestheticType").mockReturnValue(7);
+      const colors = { stroke: "#123C44", halo: "#FFFFFF" };
+      vi.spyOn(comp, "getDropRegionColors").mockReturnValue(colors);
+
+      (comp as any).drawDropRegion(310, 310);
+
+      expect(chartService.drawRectangle).toHaveBeenCalledWith(
+         expect.anything(), new Rectangle(301, 301, 38, 38), colors);
+   });
+
+   it("passes null colours when the canvas resolves no drop region tokens", () => {
+      const { comp, chartService } = createComponent();
+      setupRegions(comp);
+
+      (comp as any).drawDropRegion(100, 100);
+
+      expect(chartService.drawRectangle).toHaveBeenCalledTimes(1);
+      expect((chartService.drawRectangle as any).mock.calls[0][2]).toBeNull();
+   });
+
    it("should not draw anything when the point is outside every named region and every legend", () => {
       const { comp, chartService } = createComponent();
       setupRegions(comp);

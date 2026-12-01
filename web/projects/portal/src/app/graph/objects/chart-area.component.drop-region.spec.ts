@@ -41,12 +41,12 @@ function colorsFor(stroke: string, halo: string) {
 }
 
 describe("chart area drop region colours", () => {
-   it("viewerKeepsTodaysStroke", () => {
+   it("emptyTokensGiveNull", () => {
       expect(colorsFor("", "")).toBeNull();
       expect(colorsFor("  ", "  ")).toBeNull();
    });
 
-   it("themedKeepsTodaysStroke", () => {
+   it("oneEmptyTokenGivesNull", () => {
       expect(colorsFor("#123C44", "  ")).toBeNull();
       expect(colorsFor("", "#FFFFFF")).toBeNull();
    });

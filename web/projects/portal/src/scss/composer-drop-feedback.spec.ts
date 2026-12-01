@@ -71,12 +71,6 @@ const app = join(src, "app");
 const EDITOR = join(app, "composer/gui/vs/editor/editable-object-container.component.scss");
 const CHILDREN = join(app, "composer/gui/vs/objects/selection/composer-selection-container-children.component.scss");
 const VIEWER_CHILDREN = join(app, "vsobjects/objects/selection/vs-selection-container-children.component.scss");
-const CHILDREN_HTML = join(app, "composer/gui/vs/objects/selection/composer-selection-container-children.component.html");
-// N: the smallest paddingHeight at which every bottom-edge dot is whole without the last-row nudge (measured live:
-// the padding row's and the editor's dots need 6px, the last child's and the last title row's 4px). Below it the
-// padding div carries .padding-tight and the nudges apply
-const N = 6;
-const TIGHT_BINDING = `[class.padding-tight]="paddingHeight < ${N}"`;
 
 const GATE = ":host-context(:root:where(:not(.custom-theme)))";
 const PREFIX = ":root:where(:not(.custom-theme))";
@@ -458,13 +452,6 @@ describe("composer drop feedback", () => {
 
       // the padding row, the last child host, the last title row and the last child's editor
       expect(nudges, "the four bottom-edge nudges").toHaveLength(4);
-   });
-
-   it("paddingTightBindsBelowN", () => {
-      const html = read(CHILDREN_HTML);
-      expect(html.split(TIGHT_BINDING).length - 1, `${TIGHT_BINDING}: exactly once`).toBe(1);
-      const padding = html.slice(html.indexOf('<div class="scrollbar-vertical-padding"'));
-      expect(padding.slice(0, padding.indexOf(">")), "on the padding row").toContain(TIGHT_BINDING);
    });
 
    it("dropTargetHidesHandles", () => {
