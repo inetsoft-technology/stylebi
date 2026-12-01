@@ -103,7 +103,7 @@ public class WizScheduleViews {
 
       for(int i = 0; i < task.getConditionCount(); i++) {
          conditions.add(conditionView(task.getCondition(i), full));
-         schedule.add(WizScheduleService.describe(task.getCondition(i)));
+         schedule.add(scheduleText(task.getCondition(i)));
       }
 
       List<ActionView> actions = new ArrayList<>();
@@ -155,6 +155,29 @@ public class WizScheduleViews {
                           first == null ? null : first.getSubject(),
                           first == null ? null : first.getMessage(),
                           first == null ? null : first.getFileFormat(), bookmarks);
+   }
+
+   /**
+    * The text of a condition in the legacy {@code schedule} list. The earlier wording stays for
+    * the kinds the first plugin versions could make (run once, daily, weekly, monthly on a day,
+    * all at a start time); every other kind (hourly, the nth weekday, a time range, chained) is
+    * described by the condition's own text, which is what the Schedule page shows. A time range's
+    * start time is balanced after the save, so no clock time is read from the task for it.
+    */
+   private String scheduleText(ScheduleCondition condition) {
+      if(condition instanceof TimeCondition time && time.getTimeRange() == null) {
+         boolean legacy = switch(time.getType()) {
+         case TimeCondition.AT, TimeCondition.EVERY_DAY, TimeCondition.EVERY_WEEK -> true;
+         case TimeCondition.EVERY_MONTH -> time.getWeekOfMonth() <= 0;
+         default -> false;
+         };
+
+         if(legacy) {
+            return WizScheduleService.describe(condition);
+         }
+      }
+
+      return condition == null ? "" : summarizer.apply(condition);
    }
 
    /**

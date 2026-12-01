@@ -369,6 +369,85 @@ class WizScheduleConditionsTest {
    }
 
    @Test
+   void theLegacyScheduleTextKeepsItsWordingForTheKindsItAlwaysDescribed() throws Exception {
+      Fixture f = new Fixture();
+
+      TaskView view = f.service.validateCreate(request("t",
+         spec("once").runAt("2030-01-01T08:30").build(),
+         spec("daily").time("08:30").interval(2).build(),
+         spec("weekly").time("08:30").weekdays(2).build(),
+         spec("monthly").time("09:00").dayOfMonth(-1).build()), f.wiz, "u/");
+
+      assertEquals(4, view.schedule().size());
+      assertTrue(view.schedule().get(0).startsWith("once at "), view.schedule().toString());
+      assertEquals("every 2 day at 08:30", view.schedule().get(1));
+      assertEquals("weekly on days [2] at 08:30", view.schedule().get(2));
+      assertEquals("monthly on the last day at 09:00", view.schedule().get(3));
+   }
+
+   @Test
+   void theLegacyScheduleTextOfTheNewKindsIsTheConditionsOwnTextNotAWrongOne() throws Exception {
+      Fixture f = new Fixture();
+      f.runAfter(BOB.convertToKey() + ":Nightly Load", "Backup Cycle");
+
+      for(ConditionSpec spec : List.of(
+         spec("monthly").time("09:00").weekOfMonth(1).dayOfWeek(6).months(1, 7).build(),
+         spec("hourly").startTime("08:00").endTime("18:00").everyHours(2.0).weekdays(2).build(),
+         spec("daily").timeRange("Morning").build(),
+         spec("weekly").timeRange("Morning").weekdays(2).build(),
+         spec("chained").after("Nightly Load").build(),
+         spec("chained").after("Backup Cycle").build()))
+      {
+         TaskView view = f.service.validateCreate(request("t", spec), f.wiz, "u/");
+         String text = view.schedule().get(0);
+
+         assertTrue(text.startsWith("text of "), spec.type() + ": " + text);
+         assertFalse(text.contains("day 0") || text.contains("type 8") || text.contains("01:30"),
+                     text);
+      }
+   }
+
+   @Test
+   void severalConditionsEachGetTheirOwnLine() throws Exception {
+      Fixture f = new Fixture();
+
+      TaskView view = f.service.validateCreate(request("t",
+         spec("daily").time("08:30").build(),
+         spec("monthly").time("09:00").weekOfMonth(2).dayOfWeek(3).build(),
+         spec("hourly").startTime("08:00").endTime("09:00").everyHours(1.0).weekdays(2).build()),
+         f.wiz, "u/");
+
+      assertEquals(List.of("every day at 08:30", "text of TimeCondition", "text of TimeCondition"),
+                   view.schedule());
+   }
+
+   @Test
+   void theTextAfterUpdatingAWeeklyTimeRangeTaskIsNotThePreBalanceTimeOfTheSanitizer()
+      throws Exception
+   {
+      Fixture f = new Fixture();
+      f.startTimeOption = false;
+      TimeCondition balanced = TimeCondition.atDaysOfWeek(new int[] { 2 }, 6, 0, 0);
+      balanced.setTimeRange(MORNING);
+      ScheduleTask stored = taskWith("mine", balanced);
+      f.store(stored);
+      // the portal's sanitizer gives a condition of another type than the stored one 01:30
+      doAnswer(inv -> {
+         ScheduleTask task = inv.getArgument(0);
+         ((TimeCondition) task.getCondition(0)).setHour(1);
+         ((TimeCondition) task.getCondition(0)).setMinute(30);
+         return null;
+      }).when(f.tasks).sanitizeConditions(any(ScheduleTask.class), any(ScheduleTask.class), any());
+
+      TaskView view = f.service.update("mine", update(
+         spec("weekly").timeRange("Morning").weekdays(2).build()), f.wiz, "u/");
+
+      assertEquals(List.of("text of TimeCondition"), view.schedule());
+      // the task is read back from the store, where the balancer put the start time
+      verify(f.manager, atLeast(2)).getScheduleTask(stored.getTaskId());
+   }
+
+   @Test
    void aTaskWithoutATimeRangeIsNotBalanced() throws Exception {
       Fixture f = new Fixture();
 
@@ -756,7 +835,7 @@ class WizScheduleConditionsTest {
       final ScheduleTaskFolderService folders = mock(ScheduleTaskFolderService.class);
       final WizDashboardAccess access = new WizDashboardAccess(assets, engine);
       final WizScheduleViews views = new WizScheduleViews(
-         scheduleService, tasks, access, condition -> condition.getClass().getSimpleName());
+         scheduleService, tasks, access, condition -> "text of " + condition.getClass().getSimpleName());
       /** The time range sets each create or update asked to balance, in order. */
       final List<Set<TimeRange>> balanced = new ArrayList<>();
       final WizScheduleService service = new WizScheduleService(

@@ -372,7 +372,15 @@ public class WizScheduleService {
     * the time of a task in a range; the task as prepared otherwise.
     */
    private ScheduleTask afterBalance(Prepared prepared) {
-      if(prepared.ranges().isEmpty()) {
+      boolean ranged = false;
+
+      // a condition that keeps its balanced time in the same range returns no range to balance
+      for(int i = 0; i < prepared.task().getConditionCount(); i++) {
+         ranged |= prepared.task().getCondition(i) instanceof TimeCondition tc &&
+            tc.getTimeRange() != null;
+      }
+
+      if(!ranged) {
          return prepared.task();
       }
 
