@@ -66,9 +66,8 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -920,104 +919,24 @@ public final class FieldRefFactory {
 
    /**
     * The {name, values} clauses of an EXPERT group whose every group is a plain membership
-    * list -- positive EQUAL_TO / NULL ("" member) / ONE_OF conditions on the dimension's own
-    * column, OR-joined at level 0 -- or null when the group is anything else (or in any doubt),
-    * so the caller keeps reporting it as the placeholder. Values come from the conditions, as
-    * the flat {@code groups} list drops the "" member.
+    * list (see {@link NamedGroupInfoModel#plainMembership}), or null when the group is anything
+    * else, so the caller keeps reporting it as the placeholder.
     */
    private static List<FieldRef.NamedGroupValues.Clause> inlineClauses(
       NamedGroupInfoModel ngInfo, BDimensionRefModel dimension)
    {
-      if(ngInfo == null || ngInfo.getType() != XNamedGroupInfo.EXPERT_NAMEDGROUP_INFO ||
-         ngInfo.getConditions() == null || ngInfo.getConditions().isEmpty() ||
-         dimension.getColumnValue() == null)
-      {
+      Map<String, List<Object>> membership =
+         ngInfo == null ? null : ngInfo.plainMembership(dimension.getColumnValue());
+
+      if(membership == null) {
          return null;
       }
 
       List<FieldRef.NamedGroupValues.Clause> clauses = new ArrayList<>();
-
-      for(ConditionExpression ce : ngInfo.getConditions()) {
-         Object[] list = ce == null ? null : ce.getList();
-
-         if(ce == null || ce.getName() == null || list == null || list.length == 0 ||
-            list.length % 2 == 0)
-         {
-            return null;
-         }
-
-         List<Object> values = new ArrayList<>();
-
-         for(int i = 0; i < list.length; i++) {
-            if(i % 2 == 1) {
-               if(!(list[i] instanceof JunctionOperatorModel junction) ||
-                  junction.getType() != JunctionOperator.OR || junction.getLevel() != 0)
-               {
-                  return null;
-               }
-
-               continue;
-            }
-
-            if(!(list[i] instanceof ConditionModel cond) || cond.isNegated() ||
-               cond.getLevel() != 0 || cond.getField() == null ||
-               !dimension.getColumnValue().equals(cond.getField().getName()))
-            {
-               return null;
-            }
-
-            ConditionValueModel[] cvs = cond.getValues();
-
-            if(cond.getOperation() == XCondition.NULL) {
-               if(cvs != null && cvs.length > 0) {
-                  return null;
-               }
-
-               values.add("");
-            }
-            else if(cond.getOperation() == XCondition.EQUAL_TO ||
-                    cond.getOperation() == XCondition.ONE_OF)
-            {
-               if(cvs == null || cvs.length == 0 ||
-                  cond.getOperation() == XCondition.EQUAL_TO && cvs.length != 1)
-               {
-                  return null;
-               }
-
-               for(ConditionValueModel cv : cvs) {
-                  if(cv == null || !ConditionValueModel.VALUE.equals(cv.getType())) {
-                     return null;
-                  }
-
-                  values.add(plainValue(cv.getValue()));
-               }
-            }
-            else {
-               return null;
-            }
-         }
-
-         clauses.add(new FieldRef.NamedGroupValues.Clause(ce.getName(), values));
-      }
-
+      membership.forEach((name, values) ->
+         clauses.add(new FieldRef.NamedGroupValues.Clause(name, values)));
       return clauses;
    }
-
-   /** Strips the JDBC date/time escape ({d '..'}, {t '..'}, {ts '..'}) a date member reads as. */
-   private static Object plainValue(Object value) {
-      if(value instanceof String str) {
-         Matcher matcher = JDBC_ESCAPE.matcher(str.trim());
-
-         if(matcher.matches()) {
-            return matcher.group(1);
-         }
-      }
-
-      return value;
-   }
-
-   private static final Pattern JDBC_ESCAPE =
-      Pattern.compile("\\{(?:d|t|ts)\\s+'([^']*)'\\}");
 
    /**
     * Fails loud when the discriminator is absent or unrecognized. Never defaults it: a ref
