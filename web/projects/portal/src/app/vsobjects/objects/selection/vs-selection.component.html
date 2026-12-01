@@ -237,6 +237,7 @@
                     [minWidth]="minTextWidth"
                     [selectedCells]="selectedCells"
                     [maxMode]="model.maxMode"
+                    [vizModern]="!!model.vizModern"
                     [keyNav]="keyNavFocused"
                     (regionClicked)="selectRegion($event.event, getIndex(i ,j), $event.region, $event.selectionValue)"
                     (resizeCell)="resizeCells($event)"
