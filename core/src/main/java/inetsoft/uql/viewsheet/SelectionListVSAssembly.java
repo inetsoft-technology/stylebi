@@ -325,7 +325,8 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
 
          String vstr = val.getValue();
          String dtype = ref.getDataType();
-         Object obj = Tool.getData(dtype, vstr, false);
+         // the text "null" is a value, the null item's value is null (82639)
+         Object obj = Tool.getData(dtype, vstr, true);
          list.add(obj);
       }
 

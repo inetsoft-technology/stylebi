@@ -677,6 +677,14 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
 
          if(sconds != null && sconds.getSize() > 0) {
             if(conds.getSize() > 0) {
+               // keep the node's conditions (e.g. is null or = '') together before the and (82640)
+               if(conds.getSize() > 1) {
+                  for(int i = 0; i < conds.getSize(); i++) {
+                     HierarchyItem item = conds.getItem(i);
+                     item.setLevel(item.getLevel() + 1);
+                  }
+               }
+
                conds.append(new JunctionOperator(JunctionOperator.AND, 0));
             }
 
