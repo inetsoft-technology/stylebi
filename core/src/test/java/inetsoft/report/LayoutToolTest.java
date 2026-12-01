@@ -441,10 +441,43 @@ class LayoutToolTest {
          assertTrue(cond.contains("rowValue["), e.getKey() + ": " + cond);
          NamedCellRange range = new NamedCellRange("col" + evalLiteral(cond));
          assertEquals("col", range.getColumn(), e.getKey() + ": " + cond);
+         // the read must still be of this column: decode every rowValue[..] back to the name
+         List<String> reads = rowValueNames(evalLiteral(cond));
+         assertFalse(reads.isEmpty(), e.getKey() + ": " + cond);
+         assertEquals(cond.split("rowValue\\[", -1).length - 1, reads.size(),
+                      e.getKey() + ": every rowValue read is decodable: " + cond);
+         reads.forEach(read -> assertEquals(name, read, e.getKey() + ": " + cond));
       }
 
       assertEquals(1, groupKeys(evalLiteral(conds.get("named"))).size());
       assertEquals(1, groupKeys(evalLiteral(conds.get("date interval 2"))).size());
+   }
+
+   /**
+    * The column names read by the rowValue[..] expressions of a condition, decoded from a
+    * String.fromCharCode(..) argument or a plain double-quoted literal.
+    */
+   private static List<String> rowValueNames(String cond) {
+      List<String> names = new ArrayList<>();
+      java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+         "rowValue\\[(?:String\\.fromCharCode\\(([0-9,]+)\\)|\"([A-Za-z0-9 _.-]*)\")\\]").matcher(cond);
+
+      while(m.find()) {
+         if(m.group(1) != null) {
+            StringBuilder buf = new StringBuilder();
+
+            for(String code : m.group(1).split(",")) {
+               buf.append((char) Integer.parseInt(code));
+            }
+
+            names.add(buf.toString());
+         }
+         else {
+            names.add(m.group(2));
+         }
+      }
+
+      return names;
    }
 
    @Test
