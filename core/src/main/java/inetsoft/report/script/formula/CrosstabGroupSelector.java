@@ -55,7 +55,8 @@ public class CrosstabGroupSelector extends RangeSelector {
          String key = iter.next();
          NamedCellRange.GroupSpec spec = specs.get(key);
 
-         if("*".equals(spec.getValue()) && spec.isByValue()) {
+         // only a * in the range text, not a group value * resolved at run time (82915)
+         if(spec.isWildCard()) {
             iter.remove();
          }
       }

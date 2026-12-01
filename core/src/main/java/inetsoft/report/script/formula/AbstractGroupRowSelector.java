@@ -118,6 +118,7 @@ abstract class AbstractGroupRowSelector extends RangeSelector {
       gcolumns = new int[groupspecs.size()];
       exprs = new String[gcolumns.length];
       values = new Object[gcolumns.length];
+      wildcards = new boolean[gcolumns.length];
       ColumnIndexMap columnIndexMap = this.columnIndexMap;
 
       if(columnIndexMap == null || columnIndexMap.getTable() != table) {
@@ -153,6 +154,7 @@ abstract class AbstractGroupRowSelector extends RangeSelector {
          }
 
          values[i] = spec.getValue();
+         wildcards[i] = spec.isWildCard();
       }
    }
 
@@ -162,6 +164,7 @@ abstract class AbstractGroupRowSelector extends RangeSelector {
    protected String[] exprs; // group columns expressions
    protected int[] gcolumns; // group columns
    protected Object[] values; // group values
+   protected boolean[] wildcards; // true if the group spec selects all groups (a * in the range)
    protected boolean missingCol = false; // if a column is not found
    private transient TableRow tableRow;
    private transient ColumnIndexMap columnIndexMap;
