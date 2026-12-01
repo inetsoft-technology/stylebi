@@ -41,6 +41,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.io.*;
 import java.sql.Timestamp;
 import java.util.*;
 
@@ -214,6 +215,76 @@ class SelectionTimestampMillisTest {
       assertEquals(1, conds.getSize());
       assertEquals(XCondition.ONE_OF,
                    ((ConditionItem) conds.getItem(0)).getXCondition().getOperation());
+   }
+
+   @Test
+   void mergedItemsRoundTripThroughTheSavedStateOfTheList() throws Exception {
+      // the items as the user sees them, two of them merged from rows with milliseconds
+      SelectionList shown = refreshList(null);
+      SelectionList state = new SelectionList();
+
+      for(String value : List.of(S0, S8)) {
+         SelectionValue sval = new SelectionValue(value, value);
+         sval.setState(SelectionValue.STATE_SELECTED);
+         state.addSelectionValue(sval);
+      }
+
+      assertEquals(List.of(S0, S8, S13), values(shown));
+
+      // saved and restored as a bookmark keeps it (value strings without milliseconds)
+      StringWriter xml = new StringWriter();
+      state.writeXML(new PrintWriter(xml));
+      SelectionList restored = new SelectionList();
+      restored.parseXML(Tool.parseXML(new StringReader(xml.toString())).getDocumentElement());
+
+      SelectionListVSAssembly list = new SelectionListVSAssembly(viewsheet, "Restored");
+      SelectionListVSAssemblyInfo info = (SelectionListVSAssemblyInfo) list.getInfo();
+      info.setTableName("R");
+      info.setDataRef(ref(COL, XSchema.TIME_INSTANT));
+      viewsheet.addAssembly(list);
+      list.setStateSelectionList(restored);
+
+      // the condition of the list matches every row of the two seconds
+      ConditionList conds = list.getConditionList();
+      assertTrue(matches(conds, ms(S0, 0)));
+      assertTrue(matches(conds, ms(S0, 500)));
+      assertTrue(matches(conds, ms(S8, 500)));
+      assertFalse(matches(conds, ms(S13, 0)));
+      assertFalse(matches(conds, ms(S13, 250)));
+
+      // the selection passed to the other assemblies (association) contains the rows too
+      Map<String, Map<String, Collection<Object>>> map = new HashMap<>();
+      list.getSelection(map, true);
+      Collection<Object> selected = map.get("R").get(COL);
+      assertTrue(selected.contains(ms(S0, 500)));
+      assertTrue(selected.contains(ms(S8, 500)));
+      assertFalse(selected.contains(ms(S13, 250)));
+
+      // and a refresh with that selection selects the two merged items, not the other one
+      SelectionList refreshed = refreshList((SelectionSet) selected);
+      assertEquals(List.of(S0, S8, S13), values(refreshed));
+      assertTrue(item(refreshed, S0).isSelected());
+      assertTrue(item(refreshed, S8).isSelected());
+      assertFalse(item(refreshed, S13).isSelected());
+   }
+
+   @Test
+   void plainDateWithMillisecondsAndLastSecondOfTheDayMatchTheirSecond() {
+      // a script may set a java.util.Date with milliseconds as the selected object
+      List<Object> objs = new ArrayList<>();
+      objs.add(new Date(ms(S8, 750).getTime()));
+      objs.add(Tool.getData(XSchema.TIME_INSTANT, "2026-01-01 23:59:59"));
+      ConditionList conds = VSUtil.createSelectionConditionList(
+         ref(COL, XSchema.TIME_INSTANT), objs);
+
+      assertTrue(matches(conds, ms(S8, 0)));
+      assertTrue(matches(conds, ms(S8, 500)));
+      assertFalse(matches(conds, ms("2026-01-01 08:00:01", 0)));
+      assertTrue(matches(conds, ms("2026-01-01 23:59:59", 500)));
+      assertTrue(matches(conds, ms("2026-01-01 23:59:59", 999)));
+      // the second after 23:59:59 is the next day, it isn't matched
+      assertFalse(matches(conds, ms("2026-01-02 00:00:00", 0)));
+      assertFalse(matches(conds, ms("2026-01-01 23:59:58", 999)));
    }
 
    // ---- selection tree ----
