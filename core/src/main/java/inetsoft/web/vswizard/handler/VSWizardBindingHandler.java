@@ -2681,9 +2681,11 @@ public class VSWizardBindingHandler {
          return;
       }
 
-      if(info instanceof ChartVSAssemblyInfo || info instanceof TableVSAssemblyInfo ||
-         info instanceof CrosstabVSAssemblyInfo)
-      {
+      if(info instanceof ChartVSAssemblyInfo) {
+         info.setPixelSize(getChartPreviewSize(temporaryInfo, rvs));
+      }
+      else if(info instanceof TableVSAssemblyInfo || info instanceof CrosstabVSAssemblyInfo) {
+         // a table has no fixed shape, so it fills the pane and scrolls
          info.setPixelSize(temporaryInfo.getPreviewPaneSize());
       }
       else if(info instanceof GaugeVSAssemblyInfo) {
@@ -2707,6 +2709,44 @@ public class VSWizardBindingHandler {
       else if(info instanceof CalendarVSAssemblyInfo) {
          info.setPixelSize(new Dimension(450, 250));
       }
+   }
+
+   /**
+    * Get the size of the chart preview. A chart is shown in the shape it will have on the
+    * dashboard, so the preview is a true picture of the result and not a chart stretched to the
+    * whole pane: the object's own size when an existing chart is edited, otherwise the default
+    * size of a new chart, scaled up to fit the pane without changing its proportions.
+    */
+   private Dimension getChartPreviewSize(VSTemporaryInfo temporaryInfo, RuntimeViewsheet rvs) {
+      Dimension pane = temporaryInfo.getPreviewPaneSize();
+      Dimension target = new Dimension(20 * VSWizardConstants.GRID_CELL_WIDTH,
+                                       12 * VSWizardConstants.GRID_CELL_HEIGHT);
+      VSWizardOriginalModel originalModel = temporaryInfo.getOriginalModel();
+      String originalName = originalModel != null ? originalModel.getOriginalName() : null;
+      Assembly original = originalName != null ?
+         rvs.getViewsheet().getAssembly(originalName) : null;
+
+      if(original instanceof ChartVSAssembly) {
+         Dimension size = ((ChartVSAssembly) original).getPixelSize();
+
+         if(size != null && size.width > 0 && size.height > 0) {
+            target = size;
+         }
+      }
+
+      if(pane == null || pane.width <= 0 || pane.height <= 0) {
+         return target;
+      }
+
+      // the chart is drawn at this size, so its text and lines do not grow with it; a limit on
+      // the enlargement keeps a small chart from looking sparse in a large pane
+      double scale = Math.min((double) pane.width / target.width,
+                              (double) pane.height / target.height);
+      scale = Math.min(scale, MAX_CHART_PREVIEW_SCALE);
+
+      // a pane smaller than the target shrinks the preview to fit
+      return new Dimension(Math.max(1, (int) Math.round(target.width * scale)),
+                           Math.max(1, (int) Math.round(target.height * scale)));
    }
 
    public boolean hasDescriptionAssembly(VSAssembly assembly) {
@@ -2771,5 +2811,7 @@ public class VSWizardBindingHandler {
       SAME_TYPE_FORMULA.add(AggregateFormula.CORRELATION);
    }
 
+   // how far a chart preview may be enlarged beyond the size the chart will have
+   private static final double MAX_CHART_PREVIEW_SCALE = 2.0;
    private static final Logger LOG = LoggerFactory.getLogger(VSWizardBindingHandler.class);
 }
