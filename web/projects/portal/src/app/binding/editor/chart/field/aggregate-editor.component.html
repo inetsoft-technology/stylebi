@@ -16,12 +16,14 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <div class="popup-editor__container">
-  <div class="popup-editor__button-group">
-    <button class="popup-editor__button btn" title="_#(Apply)"
-      (click)="applyClick()">
-      <i class="submit-icon icon-size-small" aria-hidden="true"></i>
-    </button>
-  </div>
+  @if (!vizShell) {
+    <div class="popup-editor__button-group">
+      <button class="popup-editor__button btn" title="_#(Apply)"
+        (click)="applyClick()">
+        <i class="submit-icon icon-size-small" aria-hidden="true"></i>
+      </button>
+    </div>
+  }
   <div class="m-1">
     <formula-option [vsId]="vsId" [variables]="variables"
       [availableFields]="availableFields"
@@ -34,7 +36,8 @@
   </div>
   <fieldset [disabled]="cube">
     <div class="m-1 mt-3">
-      <calculate-pane [enabled]="isTrendSupported()" [aggregate]="aggregate"></calculate-pane>
+      <calculate-pane [enabled]="isTrendSupported()" [aggregate]="aggregate"
+        (dialogOpen)="dialogOpen.emit($event)"></calculate-pane>
     </div>
   </fieldset>
   @if (!isVSWizard) {
@@ -60,6 +63,14 @@
           </label>
         }
       </div>
+    </div>
+  }
+  @if (vizShell) {
+    <div class="popup-editor__footer">
+      <button type="button" class="btn btn-secondary" title="_#(Cancel)"
+        (click)="onCancel.emit()">_#(Cancel)</button>
+      <button type="button" class="btn btn-primary" title="_#(Apply)"
+        (click)="applyClick()">_#(Apply)</button>
     </div>
   }
 </div>

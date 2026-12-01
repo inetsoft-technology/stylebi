@@ -19,6 +19,22 @@
   min-width: 380px;
 }
 
+// With the organization's modern switch on: the same shell as the color dialogs, padding all round
+// and a footer with Cancel and Apply in place of the small Apply icon at the corner.
+:host-context(.viz-shell) .popup-editor__container {
+  box-sizing: border-box;
+  padding: var(--inet-space-4, 12px);
+}
+
+.popup-editor__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--inet-default-border-color);
+}
+
 .field-row {
   display: flex;
 }

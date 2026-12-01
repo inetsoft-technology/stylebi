@@ -28,6 +28,7 @@
  *   Group 6 [Risk 2] — isTimeVisible: false for waterfall chart
  *   Group 7 [Risk 2] — isOtherSupported / isRankingSupported: chart-type gates
  *   Group 8 [Risk 2] — bindingModel setter: clears timeSeries when time not visible
+ *   Group 9 [Risk 1] — the Apply footer, in place of the small icon at the corner
  *
  * Old spec ported (Risk 2):
  *   Bug #20091: dateLevel getter preserves variable value $(RadioButton1)
@@ -348,5 +349,66 @@ describe("DimensionEditor — bindingModel setter", () => {
       comp.bindingModel = bindingModel;
 
       expect(dimension.timeSeries).toBe(false);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 9: the Apply footer [Risk 1]
+// ---------------------------------------------------------------------------
+
+describe("DimensionEditor — Apply footer", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("should end with Cancel and a labelled Apply that applies, not a small icon at the corner", async () => {
+      const { fixture, comp } = await renderComponent();
+      const root: HTMLElement = fixture.nativeElement;
+      const emitted: boolean[] = [];
+      comp.apply.subscribe(v => emitted.push(v));
+
+      const buttons = root.querySelectorAll(".popup-editor__footer button");
+      expect(Array.from(buttons).map(b => b.textContent.trim())).toEqual(["_#(Cancel)", "_#(Apply)"]);
+      expect(root.querySelector(".popup-editor__button-group, .popup-editor__button, .submit-icon"))
+         .toBeNull();
+
+      (buttons[1] as HTMLElement).click();
+
+      expect(emitted).toEqual([false]);
+   });
+
+   it("should have a Cancel button before Apply that cancels and applies nothing", async () => {
+      const { fixture, comp } = await renderComponent();
+      const root: HTMLElement = fixture.nativeElement;
+      const cancelled: unknown[] = [];
+      const applied: boolean[] = [];
+      comp.onCancel.subscribe(() => cancelled.push(true));
+      comp.apply.subscribe(v => applied.push(v));
+
+      const buttons = root.querySelectorAll(".popup-editor__footer button");
+      expect(Array.from(buttons).map(b => b.textContent.trim())).toEqual(["_#(Cancel)", "_#(Apply)"]);
+
+      (buttons[0] as HTMLElement).click();
+
+      expect(cancelled).toHaveLength(1);
+      expect(applied).toEqual([]);
+   });
+});
+
+describe("DimensionEditor — the main look [shell switch off]", () => {
+   it("should keep the small Apply icon at the corner, with no footer and no Cancel", async () => {
+      const { fixture, comp } = await renderComponent();
+      const root: HTMLElement = fixture.nativeElement;
+      const applied: boolean[] = [];
+      comp.apply.subscribe(v => applied.push(v));
+
+      expect(root.querySelector(".popup-editor__footer")).toBeNull();
+      const icon = root.querySelector(".popup-editor__button-group .popup-editor__button");
+      expect(icon).not.toBeNull();
+      expect(icon.querySelector(".submit-icon")).not.toBeNull();
+      expect(root.textContent).not.toContain("_#(Cancel)");
+
+      (icon as HTMLElement).click();
+
+      expect(applied).toEqual([false]);
    });
 });

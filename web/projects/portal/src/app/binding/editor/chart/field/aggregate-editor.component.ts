@@ -21,6 +21,7 @@ import { DataRef } from "../../../../common/data/data-ref";
 import { DataRefType } from "../../../../common/data/data-ref-type";
 import { GraphTypes } from "../../../../common/graph-types";
 import { UIContextService } from "../../../../common/services/ui-context.service";
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { ChartAggregateRef } from "../../../data/chart/chart-aggregate-ref";
 import { AggregateFormula } from "../../../util/aggregate-formula";
 import { AssetUtil } from "../../../util/asset-util";
@@ -45,6 +46,17 @@ export class AggregateEditor implements OnInit {
    @Input() isVSWizard = false;
    @Input() isSecondaryAxisSupported = false;
    @Output() apply: EventEmitter<any> = new EventEmitter<any>();
+   // Cancel: the host puts the field back and applies nothing
+   @Output() onCancel = new EventEmitter<void>();
+   // a dialog opened from the editor (the Calculation dialog) is open or closed
+   @Output() dialogOpen = new EventEmitter<boolean>();
+
+   // org-level modern switch: with it off the editor keeps the main branch look (the Apply icon at
+   // the corner, without the footer and Cancel)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    aggregateStatus: boolean;
    formulaObjs: any[];
    _aggregate: ChartAggregateRef;

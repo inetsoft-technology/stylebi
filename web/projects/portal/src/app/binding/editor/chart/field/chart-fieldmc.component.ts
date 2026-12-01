@@ -64,6 +64,10 @@ export class ChartFieldmc extends FieldMC {
    CONVERT_TO_DIMENSION = 2;
    private _field: ChartRef;
    private _originalField: ChartRef;
+   // the field as it was when the editor opened, which Cancel puts back
+   private openSnapshot: ChartRef;
+   // set by Cancel and kept until the editor opens again, as the dropdown can report the close twice
+   private cancelled: boolean = false;
    dialogOpened: boolean = false;
    dropdownOpen: boolean = false;
 
@@ -155,6 +159,21 @@ export class ChartFieldmc extends FieldMC {
    openChange(open: boolean): void {
       this.dropdownOpen = open;
 
+      if(open) {
+         this.cancelled = false;
+         this.openSnapshot = Tool.clone(this.field);
+         return;
+      }
+
+      // no dialog from the editor is left open once it is closed
+      this.dialogOpened = false;
+
+      if(this.cancelled) {
+         // Cancel put the field back; nothing is applied
+         this.dropdown?.close();
+         return;
+      }
+
       if(!open) {
          this.dropdown.close();
 
@@ -194,6 +213,20 @@ export class ChartFieldmc extends FieldMC {
             this.processChange();
          }
       }
+   }
+
+   /**
+    * Cancel in the editor: the field goes back to what it was when the editor opened, and nothing
+    * is applied. Every other way of closing it (Apply, a click outside, Esc) applies the change.
+    */
+   cancelEdit(): void {
+      this.cancelled = true;
+
+      if(this.field && this.openSnapshot) {
+         Object.assign(this.field, this.openSnapshot);
+      }
+
+      this.dropdown?.close();
    }
 
    processChange(): void {
