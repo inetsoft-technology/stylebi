@@ -54,6 +54,8 @@ import inetsoft.web.security.auth.UnauthorizedAccessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import inetsoft.web.composer.model.vs.DynamicValueModel;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 import java.security.Principal;
@@ -195,17 +197,18 @@ class AdminScheduleGatewayTest {
 
    @Test
    void addScheduleTask_acceptsParameterValueThatFitsItsDataType() throws Exception {
-      // past validation the conversion needs DynamicValueModel, whose static init needs a Spring
-      // context this unit test does not have; only the validation outcome is asserted here
-      for(String[] good : new String[][] {{"integer", "42"}, {"double", "3.14"}}) {
-         try {
-            addTaskWithParameter("p", good[0], good[1]);
-         }
-         catch(IllegalArgumentException ex) {
-            fail("valid " + good[0] + " " + good[1] + " was rejected: " + ex.getMessage());
-         }
-         catch(Throwable ignore) {
-            // environment limitation described above
+      // Past validation the conversion builds a DynamicValueModel, whose constructor initializes
+      // VSUtil. VSUtil's static init needs a Spring context this unit test does not have, and a
+      // failed static init poisons VSUtil for every later test class in the same JVM, so the
+      // constructor is mocked out here.
+      try(MockedConstruction<DynamicValueModel> ignored = mockConstruction(DynamicValueModel.class)) {
+         for(String[] good : new String[][] {{"integer", "42"}, {"double", "3.14"}}) {
+            try {
+               addTaskWithParameter("p", good[0], good[1]);
+            }
+            catch(IllegalArgumentException ex) {
+               fail("valid " + good[0] + " " + good[1] + " was rejected: " + ex.getMessage());
+            }
          }
       }
    }
