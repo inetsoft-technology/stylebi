@@ -772,7 +772,13 @@ public class ConditionUtil {
       return false;
    }
 
-   private static List<String> textValues(XCondition cond) {
+   /**
+    * Get the values of a condition in one normalized form, so a stored item (whose text
+    * operator value is kept as text, e.g. "1" or "{ts '2001-01-01 00:00:00'}") and the item
+    * the dialog rebuilt from its model (whose value is already converted to the column type,
+    * e.g. 1.0 or a Timestamp) compare equal when they are the same condition.
+    */
+   private static List<Object> textValues(XCondition cond) {
       List<Object> values = null;
 
       if(cond instanceof AssetCondition) {
@@ -782,14 +788,50 @@ public class ConditionUtil {
          values = ((Condition) cond).getValues();
       }
 
-      List<String> result = new ArrayList<>();
+      List<Object> result = new ArrayList<>();
 
       if(values != null) {
          for(Object value : values) {
-            result.add(Objects.toString(value, null));
+            result.add(normalizeValue(cond.getOperation(), cond.getType(), value));
          }
       }
 
       return result;
+   }
+
+   /**
+    * Convert a value the way the condition dialog does (fromModelToConditionList), then
+    * reduce it to a form that does not depend on the Java class used to hold it.
+    */
+   private static Object normalizeValue(int op, String type, Object value) {
+      if(value instanceof String && type != null && !Tool.STRING.equals(type) &&
+         !Condition.isVariable(value) &&
+         !Condition.isNonNumericPatternValue(op, type, value))
+      {
+         try {
+            value = XSchema.isDateType(type) ?
+               AbstractCondition.getObject(type, (String) value) :
+               Tool.getData(type, value);
+         }
+         catch(Exception ignore) {
+            // keep the text
+         }
+      }
+
+      if(value instanceof Number) {
+         try {
+            return new java.math.BigDecimal(value.toString()).stripTrailingZeros()
+               .toPlainString();
+         }
+         catch(NumberFormatException ex) {
+            return value.toString();
+         }
+      }
+
+      if(value instanceof Date) {
+         return "date:" + ((Date) value).getTime();
+      }
+
+      return Objects.toString(value, null);
    }
 }
