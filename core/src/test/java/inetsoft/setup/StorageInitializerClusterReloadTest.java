@@ -18,7 +18,6 @@
 
 package inetsoft.setup;
 
-import com.google.auto.service.AutoService;
 import inetsoft.storage.*;
 import inetsoft.test.*;
 import inetsoft.util.ConfigurationContext;
@@ -34,6 +33,9 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import picocli.CommandLine;
 
 import java.io.File;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -109,7 +111,27 @@ class StorageInitializerClusterReloadTest {
       cfg.getCluster().setTcpMembers(new String[] { "127.0.0.1:47500" });
       InetsoftConfig.save(cfg, new File(dir.toFile(), "inetsoft.yaml").toPath());
       System.setProperty("inetsoftStorageInitializing", "true");
-      return new CommandLine(new StorageInitializer()).execute("-c", dir.toString());
+
+      // The test's extension and engine factory are made visible to ServiceLoader only through
+      // the context class loader of this call. They are not registered in META-INF/services of
+      // the test classes, which other modules load with the real ServiceLoader.
+      Path services = Files.createDirectories(dir.resolve("services/META-INF/services"));
+      Files.writeString(services.resolve(SetupExtension.class.getName()),
+                        ClientExtension.class.getName() + "\n");
+      Files.writeString(services.resolve(KeyValueEngineFactory.class.getName()),
+                        Factory.class.getName() + "\n");
+      Thread thread = Thread.currentThread();
+      ClassLoader previous = thread.getContextClassLoader();
+
+      try(URLClassLoader loader = new URLClassLoader(
+         new URL[] { dir.resolve("services").toUri().toURL() }, previous))
+      {
+         thread.setContextClassLoader(loader);
+         return new CommandLine(new StorageInitializer()).execute("-c", dir.toString());
+      }
+      finally {
+         thread.setContextClassLoader(previous);
+      }
    }
 
    private static void restore(String key, String value) {
@@ -133,7 +155,6 @@ class StorageInitializerClusterReloadTest {
    private String savedInitializing;
    private ApplicationContext savedContext;
 
-   @AutoService(KeyValueEngineFactory.class)
    public static class Factory implements KeyValueEngineFactory {
       @Override
       public String getType() {
@@ -211,7 +232,6 @@ class StorageInitializerClusterReloadTest {
     * an upgraded plugin, and stands in for the enterprise ClientSetupExtension.getClient, which
     * caches a local client (a Spring context with an IgniteCluster) in the attributes.
     */
-   @AutoService(SetupExtension.class)
    public static class ClientExtension implements SetupExtension {
       @Override
       public Context start(Context context) {
