@@ -476,7 +476,7 @@ describe("ComposerSelectionContainerChildren card layer", () => {
 // ---------------------------------------------------------------------------
 
 describe("ComposerSelectionContainerChildren — padding-tight class binding on paddingHeight", () => {
-   // the last row's terminal dot is nudged inward only under .padding-tight: N = 6 is the smallest padding
+   // the last row's terminal dot is nudged inward only under .padding-tight: 6px is the smallest padding
    // at which every bottom-edge dot is whole without the nudge
    const padding = (fixture: any) =>
       fixture.nativeElement.querySelector(".scrollbar-vertical-padding") as HTMLElement;

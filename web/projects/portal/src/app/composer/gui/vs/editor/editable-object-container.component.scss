@@ -160,8 +160,9 @@
 // The selection outline is the composer's two-tone overlay pair (_composer-overlay.scss): the dark
 // stroke as the outline and the light halo as a 2px ring under it, so the gaps of the dotted or
 // dashed outline show the halo instead of the content, and the outline reads on any dashboard
-// background. A search result or drop zone draws its own solid 2px outline over the same band,
-// which covers the halo. A themed page leaves the pair undeclared: the assembly outline colour and
+// background. A search result draws its own solid 2px outline over the same band, which covers
+// the halo; a drop zone draws its stroke over a 4px halo (a container child's draws an inset frame
+// instead). A themed page leaves the pair undeclared: the assembly outline colour and
 // no halo, as before (the halo has no fallback, so an undeclared token makes box-shadow compute to
 // none, its pre-PR8 value).
 .active .object  {
@@ -293,7 +294,7 @@
 // The first row of the clipping scroller, and the last row of a nearly full one, have their dots moved
 // inward: the exception to "dot centred on the bar". A field insert below the last child (its host is the
 // row before the padding row), only when that padding row carries .padding-tight (the padding is below
-// N = 6px, set in composer-selection-container-children.component.html), where the last child is at or
+// 6px, set in composer-selection-container-children.component.html), where the last child is at or
 // near the bottom of the clip; otherwise the dot stays centred on the bar. An overflowing container
 // clamps its padding to 0, so the class applies there too, which is right when its last child is
 // scrolled flush with the bottom. An unselected child's .object is as tall as its content, so its 2px

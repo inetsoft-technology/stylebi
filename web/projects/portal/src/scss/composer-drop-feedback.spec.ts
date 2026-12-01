@@ -188,8 +188,8 @@ describe("composer drop feedback", () => {
       expect(wash, "below the handles (200), above the object content").toMatch(/z-index:\s*150\b/);
       const percent = Number(wash.match(
          /background:\s*color-mix\(in srgb,\s*var\(--inet-composer-overlay-halo\)\s*([\d.]+)%,\s*transparent\)/)[1]);
-      expect(percent, "the owner's 12-15% wash").toBeGreaterThanOrEqual(12);
-      expect(percent, "the owner's 12-15% wash").toBeLessThanOrEqual(15);
+      expect(percent, "the wash is 12-15% of the halo").toBeGreaterThanOrEqual(12);
+      expect(percent, "the wash is 12-15% of the halo").toBeLessThanOrEqual(15);
    });
 
    it("insertionBarsAreTwoTone", () => {
@@ -256,8 +256,8 @@ describe("composer drop feedback", () => {
          expect(dot, `${selector}: the stroke fill`).toMatch(/background:\s*var\(--inet-composer-overlay-stroke\)/);
          expect(dot, `${selector}: the 1px halo ring`).toMatch(/box-shadow:\s*0 0 0 1px var\(--inet-composer-overlay-halo\)/);
          expect(dot).toMatch(/pointer-events:\s*none/);
-         expect(dot, `${selector}: inside the scroller's clip (R4-1)`).toMatch(/left:\s*1px/);
-         expect(dot, `${selector}: centred on the bar (R4-4)`).toMatch(new RegExp(`(^|[;\\s])${offset};`));
+         expect(dot, `${selector}: inside the scroller's clip`).toMatch(/left:\s*1px/);
+         expect(dot, `${selector}: centred on the bar`).toMatch(new RegExp(`(^|[;\\s])${offset};`));
          // a dot sets one side only: a top dot with a bottom offset (or the reverse) would stretch or move it
          const other = offset.startsWith("top") ? "bottom" : "top";
          expect(dot, `${selector}: no ${other} offset`).not.toMatch(new RegExp(`(^|[;\\s])${other}:`));
@@ -357,7 +357,7 @@ describe("composer drop feedback", () => {
 
    it("lastRowDotMovesInsideTheScroller", () => {
       // the last child host, the last title row and the padding row are at or near the bottom of the clipping
-      // scroller only when the container is nearly full (paddingHeight < N, the padding div carries .padding-tight),
+      // scroller only when the container is nearly full (paddingHeight < 6, the padding div carries .padding-tight),
       // so only then do their dots move inward (upward), as the first row's move down; otherwise the dot stays
       // centred on the bar. An overflowing container clamps paddingHeight to 0, so the class applies there too,
       // which is right when its last row is scrolled flush with the bottom
@@ -370,48 +370,48 @@ describe("composer drop feedback", () => {
          expect(declarations[0], `${r.selectors.join(", ")}: the offset`).toMatch(offset);
       };
 
-      // B1: the reorder bar under the last child (the padding row always follows it, so not :last-child)
+      // the reorder bar under the last child (the padding row always follows it, so not :last-child)
       const lastHost = `${GATE} editable-object-container:has(+ .scrollbar-vertical-padding.padding-tight).bb-highlight-med::before`;
-      const b1 = at(children, lastHost);
-      expect(b1, "one gated last-child host dot rule, under .padding-tight").toHaveLength(1);
-      offsetOnly(b1[0], /^bottom:\s*-1px$/);
+      const lastHostRules = at(children, lastHost);
+      expect(lastHostRules, "one gated last-child host dot rule, under .padding-tight").toHaveLength(1);
+      offsetOnly(lastHostRules[0], /^bottom:\s*-1px$/);
       const hostDot = at(children, `${GATE} editable-object-container.bb-highlight-med::before`)[0];
       expect(hostDot.body).toMatch(/bottom:\s*-5px/);
-      expect(b1[0].index, "after the generic -5px (and more specific), so it wins").toBeGreaterThan(hostDot.index);
+      expect(lastHostRules[0].index, "after the generic -5px (and more specific), so it wins").toBeGreaterThan(hostDot.index);
 
-      // m7: the reorder bar under the last title row of a container with no children (the padding row follows it)
+      // the reorder bar under the last title row of a container with no children (the padding row follows it)
       const lastTitle = `${GATE} current-selection:has(+ .scrollbar-vertical-padding.padding-tight).bb-highlight-med::before`;
-      const m7 = at(children, lastTitle);
-      expect(m7, "one gated last-title-row dot rule, under .padding-tight").toHaveLength(1);
-      offsetOnly(m7[0], /^bottom:\s*-1px$/);
+      const lastTitleRules = at(children, lastTitle);
+      expect(lastTitleRules, "one gated last-title-row dot rule, under .padding-tight").toHaveLength(1);
+      offsetOnly(lastTitleRules[0], /^bottom:\s*-1px$/);
       const titleDot = at(children, `${GATE} current-selection.bb-highlight-med::before`)[0];
       expect(titleDot.body).toMatch(/bottom:\s*-5px/);
-      expect(m7[0].index, "after the generic -5px (and more specific), so it wins").toBeGreaterThan(titleDot.index);
+      expect(lastTitleRules[0].index, "after the generic -5px (and more specific), so it wins").toBeGreaterThan(titleDot.index);
 
-      // M1: the padding row's bar when the padding row is not first (an empty container keeps top: -1px)
+      // the padding row's bar when the padding row is not first (an empty container keeps top: -1px)
       const padding = `${GATE} .scrollbar-vertical-padding.padding-tight:not(:first-child).bt-highlight-med::before`;
-      const m1 = at(children, padding);
-      expect(m1, "one gated padding-row dot rule for a nearly full container with rows").toHaveLength(1);
-      offsetOnly(m1[0], /^top:\s*-9px$/);
+      const paddingRules = at(children, padding);
+      expect(paddingRules, "one gated padding-row dot rule for a nearly full container with rows").toHaveLength(1);
+      offsetOnly(paddingRules[0], /^top:\s*-9px$/);
       const paddingDot = at(children, `${GATE} .scrollbar-vertical-padding.bt-highlight-med::before`)[0];
       expect(paddingDot.body).toMatch(/top:\s*-5px/);
-      expect(m1[0].index, "after the generic -5px (and more specific), so it wins").toBeGreaterThan(paddingDot.index);
+      expect(paddingRules[0].index, "after the generic -5px (and more specific), so it wins").toBeGreaterThan(paddingDot.index);
       // it and the first-row rule can't both apply: one needs :first-child, the other :not(:first-child)
       const first = children.find(r => r.selectors.some(s => s.includes(":first-child.bt-highlight-med::before") &&
          !s.includes(":not(:first-child)")));
       expect(first.selectors[0]).toContain(".scrollbar-vertical-padding):first-child.bt-highlight-med::before");
-      expect(m1[0].selectors[0]).toContain(".scrollbar-vertical-padding.padding-tight:not(:first-child).bt-highlight-med::before");
+      expect(paddingRules[0].selectors[0]).toContain(".scrollbar-vertical-padding.padding-tight:not(:first-child).bt-highlight-med::before");
 
-      // B2: the field-insert bar under the last child, on the editor: its host is the row before the padding row
+      // the field-insert bar under the last child, on the editor: its host is the row before the padding row
       const lastEditor = `${GATE.slice(0, -1)} .scrollbar-container-inner > editable-object-container:has(+ .scrollbar-vertical-padding.padding-tight)) .object-editor:has(> .object.bb-highlight-med)::before`;
       const editor = rules(compile(EDITOR));
-      const b2 = at(editor, lastEditor);
-      expect(b2, "one gated last-child editor dot rule, under .padding-tight").toHaveLength(1);
-      // measured: 3px clips none of the ring at padding 0 and still touches the visible stroke at padding N - 1
-      offsetOnly(b2[0], /^bottom:\s*3px$/);
+      const lastEditorRules = at(editor, lastEditor);
+      expect(lastEditorRules, "one gated last-child editor dot rule, under .padding-tight").toHaveLength(1);
+      // measured: 3px clips none of the ring at padding 0 and still touches the visible stroke at padding 5
+      offsetOnly(lastEditorRules[0], /^bottom:\s*3px$/);
       const editorDot = at(editor, `${GATE} .object-editor:has(> .object.bb-highlight-med)::before`)[0];
       expect(editorDot.body).toMatch(/bottom:\s*-3px/);
-      expect(b2[0].index, "after the generic -3px (and more specific), so it wins").toBeGreaterThan(editorDot.index);
+      expect(lastEditorRules[0].index, "after the generic -3px (and more specific), so it wins").toBeGreaterThan(editorDot.index);
 
       // encapsulation: the host attribute lands on the last row, in both the compound and descendant forms
       const scopedChildren = encapsulated(CHILDREN);
@@ -534,9 +534,9 @@ describe("composer drop feedback", () => {
       const sheets: [string, string, number][] = [
          // the row raise rule, the padding dot, the child-host dot pair, the title-row dot pair, the first row's dot,
          // and the last rows' dots in a nearly full container (the padding row in a container with rows, the last
-         // child host, and the last title row of a container with no children, added in r4: 9 to 10)
+         // child host, and the last title row of a container with no children)
          ["children", CHILDREN, 10],
-         // the drop-target outline, the wash pair, the editor dot pair, Task 3's hidden handles and the child zone frame,
+         // the drop-target outline, the wash pair, the editor dot pair, the hidden handles and the child zone frame,
          // the first child's dot and the last child's dot
          ["editor", EDITOR, 9],
       ];
