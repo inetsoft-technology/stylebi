@@ -373,6 +373,7 @@ public class VGraphPair {
       initSize(box, cname, maxsize, export);
       final ChartVSAssemblyInfo ainfo = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
       fixChartFormat(ainfo);
+      this.assemblyInfo = ainfo;
       this.vsrc = GraphUtil.getVisualSource(ainfo);
       VariableTable vars = box.getAllVariables();
       this.modern = VizContext.of(ainfo).modern;
@@ -1870,9 +1871,21 @@ public class VGraphPair {
       final GraphBounds gbounds = new GraphBounds(vgraph, getRealSizeVGraph(), cinfo);
       // Radar charts render PolarAxis (spokes/rings) inside the plot tile, so paintAxes must
       // be true for them. All other types suppress axes to prevent label bleed into plot tiles.
-      // applyHint=true: only the plot tile carries the animation/hover hint; title and axis tiles
-      // have no hover annotations and must not receive it.
-      return getFlipYSubGraphic(vgraph, gbounds.getPlotBounds(), row, col, true, getPlotContext(vgraph), animate, true);
+      // applyHint: only the plot tile carries the animation/hover hint; title and axis tiles
+      // have no hover annotations and must not receive it. Only a chart delivered as inline SVG
+      // gets it: a classic chart shows the plot in an <img>, where the injected hover CSS has no
+      // effect and the entrance animation and area ghost fills would change its rendering.
+      return getFlipYSubGraphic(vgraph, gbounds.getPlotBounds(), row, col, true, getPlotContext(vgraph), animate, isInlineSvg());
+   }
+
+   /**
+    * Whether this chart's plot tile is delivered as inline SVG. Resolved with the same rule as
+    * the ChartModel flag the client reads, so the markup the server injects is exactly the markup
+    * the client puts in the page. A pair no viewsheet chart owns reads as classic.
+    */
+   private boolean isInlineSvg() {
+      return VSChartInteractionDefaults.isInlineSvg(
+         assemblyInfo == null ? VizContext.LEGACY : VizContext.of(assemblyInfo));
    }
 
    /**
@@ -3077,6 +3090,9 @@ public class VGraphPair {
    private boolean isStructureChanged = false;
    private ViewsheetSandbox vbox;
    private String vsrc;
+   // the owning chart's info, read at plot-request time to decide whether the plot tile is
+   // delivered as inline SVG; null for a pair no viewsheet chart owns
+   private ChartVSAssemblyInfo assemblyInfo;
    private ChartDescriptor odesc; // descriptor used for initGraph
    private Color brushHLColor = BrushingColor.getHighlightColor();
    private ChartInfo cinfo;
