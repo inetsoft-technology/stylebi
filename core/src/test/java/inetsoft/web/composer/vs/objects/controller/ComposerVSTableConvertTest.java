@@ -61,8 +61,11 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import inetsoft.uql.XConstants;
 import inetsoft.report.CellBinding;
 import java.security.Principal;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -639,6 +642,309 @@ class ComposerVSTableConvertTest {
                                 aggregate("wind", "Sum", null, "0"));
    }
 
+   // ---- random crosstabs: a seeded random sweep of crosstab settings on the Hurricane table. Each
+   // crosstab is converted and the freehand table must have the data the crosstab had.
+
+   private static final int CONVERT_FUZZ_SEEDS = 100;
+   private static final String[] FUZZ_FORMULAS = { "Sum", "Count", "Average", "Max", "Min",
+                                                   "Median", "DistinctCount", "StandardDeviation",
+                                                   "Variance" };
+
+   /** The problem of one random crosstab, or null if the converted table has the same data. */
+   private String randomConvertProblem(long seed) throws Exception {
+      Random r = new Random(seed);
+      List<String> pool = new ArrayList<>(List.of("type", "year", "day"));
+      Collections.shuffle(pool, r);
+      int nRows = 1 + r.nextInt(2);
+      int nCols = r.nextInt(2);
+      boolean useName = r.nextInt(5) == 0;
+      List<String> rowNames = new ArrayList<>(pool.subList(0, nRows));
+      List<String> colNames = new ArrayList<>(
+         pool.subList(nRows, Math.min(pool.size(), nRows + nCols)));
+
+      if(useName) {
+         rowNames.add(0, "name");
+      }
+
+      boolean ranked = useName || r.nextInt(3) == 0;
+      // a rank or a sort by value over values that do not tie
+      String[] rankMeasures = { "latitude", "longitude" };
+      String[] rankFormulas = { "Sum", "Average", "Max", "Min" };
+      String[] measures = { "wind", "latitude", "longitude" };
+      String f1 = ranked ? rankFormulas[r.nextInt(rankFormulas.length)] :
+         FUZZ_FORMULAS[r.nextInt(FUZZ_FORMULAS.length)];
+      String m1 = ranked ? rankMeasures[r.nextInt(rankMeasures.length)] :
+         measures[r.nextInt(measures.length)];
+      String rankName = f1 + "(" + m1 + ")";
+      List<VSAggregateRef> aggs = new ArrayList<>();
+      aggs.add(aggregate(m1, f1, null, "0"));
+
+      if(r.nextBoolean()) {
+         VSAggregateRef second = aggregate(measures[r.nextInt(measures.length)],
+                                           FUZZ_FORMULAS[r.nextInt(FUZZ_FORMULAS.length)], null, "0");
+
+         // the same aggregate twice changes the empty cells when converted (see the disabled test)
+         if(!(second.getColumnValue().equals(m1) && second.getFormulaValue().equals(f1))) {
+            aggs.add(second);
+         }
+      }
+
+      DataRef[] rows = new DataRef[rowNames.size()];
+      int target = useName ? 0 : rowNames.size() - 1;
+      boolean innermost = target == rowNames.size() - 1;
+      boolean others = ranked && innermost && r.nextBoolean();
+
+      // the Others row of Median, Distinct Count, Standard Deviation and Variance is wrong in the
+      // crosstab itself (see the disabled test)
+      if(others && aggs.stream().anyMatch(
+            a -> !List.of("Sum", "Count", "Average", "Max", "Min").contains(a.getFormulaValue())))
+      {
+         others = false;
+      }
+      int n = 2 + r.nextInt(3);
+      boolean byValue = ranked && r.nextBoolean();
+
+      for(int i = 0; i < rows.length; i++) {
+         if(ranked && i == target) {
+            rows[i] = ranked(rowNames.get(i), n, rankName, others,
+                             byValue ? XConstants.SORT_VALUE_DESC : 0, byValue ? rankName : null);
+         }
+         else {
+            rows[i] = dimensions(new String[] { rowNames.get(i) })[0];
+         }
+      }
+
+      boolean totals = r.nextBoolean();
+      boolean fill = r.nextBoolean();
+      boolean othersLast = r.nextBoolean();
+      String config = "seed " + seed + " rows " + rowNames + " cols " + colNames + " aggs " +
+         aggs.stream().map(a -> a.getFormulaValue() + "(" + a.getColumnValue() + ")")
+            .collect(java.util.stream.Collectors.toList()) +
+         (ranked ? " top" + n + (others ? "+others" : "") + (byValue ? " byvalue" : "") : "") +
+         (totals ? " totals" : "") + (fill ? " fill" : "") + (othersLast ? "" : " othersFirst");
+      Viewsheet vs = box().getViewsheet();
+      addCrosstab(rows, dimensions(colNames.toArray(new String[0])), aggs.toArray(new VSAggregateRef[0]),
+                  totals, fill).getVSCrosstabInfo().setSortOthersLastValue(othersLast);
+
+      try {
+         String before = cells(box().getData(CROSSTAB));
+
+         if(before.split("\n").length < 2) {
+            return null;
+         }
+
+         convert(CROSSTAB);
+
+         if(!(vs.getAssembly(CROSSTAB) instanceof CalcTableVSAssembly)) {
+            return config + " :: not converted to a freehand table";
+         }
+
+         String after = cells(box().getData(CROSSTAB));
+
+         if(firstDifferentRow(before, after, true) < 0) {
+            return null;
+         }
+
+         String[] a = before.split("\n");
+         String[] b = after.split("\n");
+         int line = firstDifferentRow(before, after, true);
+
+         return config + " :: rows " + a.length + " -> " + b.length + ", first different row " + line +
+            ": crosstab [" + (line < a.length ? a[line] : "-") + "] freehand [" +
+            (line < b.length ? b[line] : "-") + "]";
+      }
+      catch(Throwable e) {
+         return config + " :: exception " + e;
+      }
+   }
+
+   /**
+    * The first row that differs, -1 if none; the row count if only the number of rows differs. The
+    * cells are equal as text or as numbers; a freehand cell that is empty where the crosstab
+    * repeats the cell above or to the left (a merged span) is not a difference. Lenient: also
+    * equal when the text is the same after trimming, or the numbers differ by less than 1e-9
+    * relative (the random checks add up large sums in another order).
+    */
+   private static int firstDifferentRow(String before, String after, boolean lenient) {
+      String[] a = before.split("\n");
+      String[] b = after.split("\n");
+
+      if(a.length != b.length) {
+         return Math.min(a.length, b.length);
+      }
+
+      for(int i = 0; i < a.length; i++) {
+         String[] x = a[i].split("[|]", -1);
+         String[] y = b[i].split("[|]", -1);
+
+         if(x.length != y.length) {
+            return i;
+         }
+
+         String[] prev = i > 0 ? a[i - 1].split("[|]", -1) : null;
+
+         for(int j = 0; j < x.length; j++) {
+            if(x[j].equals(y[j])) {
+               continue;
+            }
+
+            if(lenient && x[j].trim().equals(y[j].trim())) {
+               continue;
+            }
+
+            try {
+               double dx = Double.parseDouble(x[j]);
+               double dy = Double.parseDouble(y[j]);
+
+               if(dx == dy ||
+                  lenient && Math.abs(dx - dy) <= 1e-9 * Math.max(Math.abs(dx), Math.abs(dy)))
+               {
+                  continue;
+               }
+            }
+            catch(NumberFormatException ignore) {
+            }
+
+            boolean span = y[j].equals("null") && !x[j].equals("null") &&
+               ((j > 0 && x[j - 1].equals(x[j])) || (prev != null && prev[j].equals(x[j])));
+
+            if(!span) {
+               return i;
+            }
+         }
+      }
+
+      return -1;
+   }
+
+   /** Replaces the crosstab of the test viewsheet with one on the same source. */
+   private CrosstabVSAssembly addCrosstab(DataRef[] rows, DataRef[] cols, VSAggregateRef[] aggs,
+                                          boolean totals, boolean fill)
+   {
+      Viewsheet vs = box().getViewsheet();
+
+      if(vs.getAssembly(CROSSTAB) != null) {
+         vs.removeAssembly(CROSSTAB);
+      }
+
+      SourceInfo source =
+         (SourceInfo) ((TableVSAssembly) vs.getAssembly(TABLE)).getSourceInfo().clone();
+      CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, CROSSTAB);
+      crosstab.setSourceInfo(source);
+      VSCrosstabInfo cinfo = crosstab.getVSCrosstabInfo();
+      cinfo.setDesignRowHeaders(rows);
+      cinfo.setDesignColHeaders(cols);
+      cinfo.setDesignAggregates(aggs);
+      cinfo.setRowTotalVisibleValue(Boolean.toString(totals));
+      cinfo.setColTotalVisibleValue(Boolean.toString(totals));
+      cinfo.setFillBlankWithZeroValue(fill);
+      vs.addAssembly(crosstab);
+      return crosstab;
+   }
+
+   /** The problem of one explicit crosstab, or null if the converted table has the same data. */
+   private String convertProblem(String config, DataRef[] rows, DataRef[] cols, boolean totals,
+                                 boolean fill, VSAggregateRef... aggs)
+   {
+      Viewsheet vs = box().getViewsheet();
+      addCrosstab(rows, cols, aggs, totals, fill);
+
+      try {
+         String before = cells(box().getData(CROSSTAB));
+         convert(CROSSTAB);
+         String after = cells(box().getData(CROSSTAB));
+         String[] a = before.split("\n");
+         String[] b = after.split("\n");
+         int line = firstDifferentRow(before, after, true);
+         StringBuilder sb = new StringBuilder();
+         int n = 0;
+
+         while(line >= 0 && line < Math.min(a.length, b.length) && n < 4) {
+            String ra = a[line].length() > 150 ? a[line].substring(0, 150) + "..." : a[line];
+            String rb = b[line].length() > 150 ? b[line].substring(0, 150) + "..." : b[line];
+            sb.append("\n      row ").append(line).append(" crosstab [").append(ra).append("] freehand [")
+               .append(rb).append("]");
+            b[line] = a[line];
+            n++;
+            line = firstDifferentRow(before, String.join("\n", b) + "\n", true);
+         }
+
+         return n == 0 && line < 0 ? null : config + " ::" + sb +
+            (a.length != b.length ? "\n      rows " + a.length + " -> " + b.length : "");
+      }
+      catch(Throwable e) {
+         return config + " :: exception " + e;
+      }
+   }
+
+   /**
+    * A crosstab with Top N and Others: the Others row of Median, Distinct Count, Standard
+    * Deviation and Variance is far outside the data in the crosstab itself (Median of latitude
+    * 11391.6, Distinct Count 11584 on 9680 rows), the converted table has the real values (25.5,
+    * 526). Bug #82921: a bug of the crosstab, not of the conversion.
+    */
+   @Disabled("Crosstab Top N with Others: the Others row of Median, Distinct Count, Standard " +
+             "Deviation and Variance is not a value of the Others rows (Bug #82921)")
+   @Test
+   void theOthersRowOfNonAdditiveFormulasIsTheValueOfTheOthersRows() throws Exception {
+      List<String> problems = new ArrayList<>();
+
+      for(String f : new String[] { "Median", "DistinctCount", "StandardDeviation", "Variance" }) {
+         String p = convertProblem("OTHERS " + f,
+                                   new DataRef[] { ranked("name", 3, "Sum(latitude)", true, 0, null) },
+                                   new DataRef[0], false, false,
+                                   aggregate("latitude", "Sum", null, "0"),
+                                   aggregate("latitude", f, null, "0"));
+
+         if(p != null) {
+            problems.add(p);
+         }
+      }
+
+      assertEquals(List.of(), problems);
+   }
+
+   /**
+    * The same aggregate twice: the empty cells of the converted table differ from the crosstab
+    * (Count: blank becomes 0; Max, Min, Median with Fill blank with zero: 0 becomes blank). One
+    * aggregate, or two different ones, convert correctly. Bug #82922.
+    */
+   @Disabled("Convert with the same aggregate twice changes the empty cells (Bug #82922)")
+   @Test
+   void theSameAggregateTwiceKeepsTheEmptyCellsWhenConverted() throws Exception {
+      List<String> problems = new ArrayList<>();
+
+      for(String f : new String[] { "Count", "DistinctCount", "Max", "Min", "Median" }) {
+         for(boolean fill : new boolean[] { false, true }) {
+            String p = convertProblem("TWICE " + f + (fill ? " fill" : ""),
+                                      dimensions(new String[] { "year" }),
+                                      dimensions(new String[] { "type" }), false, fill,
+                                      aggregate("wind", f, null, "0"), aggregate("wind", f, null, "0"));
+
+            if(p != null) {
+               problems.add(p);
+            }
+         }
+      }
+
+      assertEquals(List.of(), problems);
+   }
+
+   @Test
+   void randomCrosstabsConvertToTheSameData() throws Exception {
+      List<String> problems = new ArrayList<>();
+
+      for(long seed = 1; seed <= CONVERT_FUZZ_SEEDS; seed++) {
+         String problem = randomConvertProblem(seed);
+
+         if(problem != null) {
+            problems.add(problem);
+         }
+      }
+
+      assertEquals(List.of(), problems);
+   }
+
    private void assertConvertKeepsTheData(String config, DataRef[] rows, DataRef[] cols,
                                           boolean totals, VSAggregateRef... aggregates)
       throws Exception
@@ -706,51 +1012,8 @@ class ComposerVSTableConvertTest {
       return agg;
    }
 
-   /**
-    * The cells are equal as text or as numbers; a freehand cell that is empty where the crosstab
-    * repeats the cell above or to the left (a merged span) is not a difference.
-    */
    private static boolean sameModuloSpans(String before, String after) {
-      String[] a = before.split("\n");
-      String[] b = after.split("\n");
-
-      if(a.length != b.length) {
-         return false;
-      }
-
-      for(int i = 0; i < a.length; i++) {
-         String[] x = a[i].split("\\|", -1);
-         String[] y = b[i].split("\\|", -1);
-
-         if(x.length != y.length) {
-            return false;
-         }
-
-         String[] prev = i > 0 ? a[i - 1].split("\\|", -1) : null;
-
-         for(int j = 0; j < x.length; j++) {
-            if(x[j].equals(y[j])) {
-               continue;
-            }
-
-            try {
-               if(Double.parseDouble(x[j]) == Double.parseDouble(y[j])) {
-                  continue;
-               }
-            }
-            catch(NumberFormatException ignore) {
-            }
-
-            boolean span = y[j].equals("null") && !x[j].equals("null") &&
-               ((j > 0 && x[j - 1].equals(x[j])) || (prev != null && prev[j].equals(x[j])));
-
-            if(!span) {
-               return false;
-            }
-         }
-      }
-
-      return true;
+      return firstDifferentRow(before, after, false) < 0;
    }
 
    private ViewsheetSandbox box() {

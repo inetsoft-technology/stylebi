@@ -52,6 +52,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.sql.Date;
 import java.sql.Time;
 import java.sql.Timestamp;
@@ -65,6 +66,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
+import java.util.function.LongFunction;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -1413,6 +1415,565 @@ class CalcTableVSAQueryPathAgreementTest {
       }
 
       return out;
+   }
+
+   /**
+    * Bug #82915: a group whose value is * gets a wrong sum on the quick path (rows of the other
+    * groups are added in); the script path is right.
+    */
+   @Disabled("Bug #82915: a group value of * gets a wrong sum on the quick path")
+   @Test
+   void aGroupValueOfAnAsteriskGivesItsOwnSumInEveryLayout() throws Exception {
+      List<String> mismatches = new ArrayList<>();
+
+      for(String kind : new String[] { "plain", "topn2", "topn2others", "sortval", "manual" }) {
+         mismatches.addAll(sweepAll(kind, List.of("*"), false));
+      }
+
+      assertEquals(List.of(), mismatches);
+   }
+
+   /**
+    * Bug #82916, incomplete fix of #82472: column names with ?, ; or @ give no data in the named
+    * group layout (both paths), and names with @ give no data in Top N with Others on the script
+    * path.
+    */
+   @Disabled("Bug #82916: column names with ?, ; or @ in the named group and Top N with Others layouts")
+   @Test
+   void columnNamesWithQuestionMarkSemicolonAndAtGiveDataInTheNamedAndOthersLayouts()
+      throws Exception
+   {
+      List<String> mismatches = new ArrayList<>();
+      mismatches.addAll(sweepAll("named", List.of("?", "a?b", "?x", "a;b", "a@b?c;d"), true));
+      mismatches.addAll(sweepAll("topn2others", List.of("a@b", "a@b?c;d"), true));
+      assertEquals(List.of(), mismatches);
+   }
+
+   /**
+    * #82564 family: a Top N (no Others) on an INNER group. The outer-level summary and the grand
+    * total add up the shown inner groups on the quick path (East 107, total 209) and all rows on
+    * the script path (East 129, total 231). #82408 decided that totals cover the shown groups, and
+    * its fix applies to the outermost Top N only; whether an inner Top N should follow is the
+    * question of #82564. East has three inner groups (A 70, B 37, C 22), Top 2 hides C.
+    */
+   @Disabled("Bug #82564: totals after a Top N on an inner group differ between the paths")
+   @Test
+   void totalsAfterATopNOnAnInnerGroupAgreeOnBothPaths() throws Exception {
+      Object[][] data = nested(
+         new Object[] { "East", "C", 22, 75.0 }, new Object[] { "North", "B", 28, 61.0 },
+         new Object[] { "East", "A", 40, 15.0 }, new Object[] { "West", "C", null, 44.0 },
+         new Object[] { "East", "A", 30, 47.0 }, new Object[] { "North", "A", 38, 99.0 },
+         new Object[] { "South", "B", 22, 31.0 }, new Object[] { "West", "A", 0, 88.0 },
+         new Object[] { "East", "B", 37, null }, new Object[] { "West", "B", 14, 38.0 });
+      Scenario sc = new Scenario("inner top 2, outer total and grand total", nestedTypes(), data, 4,
+                                 false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         TableCellBinding inner = TableCellBinding.getGroupBinding("Cat");
+         inner.setCellName("g2");
+         inner.setRowGroup(GROUP_CELL);
+         inner.setTopN(topN(2, false));
+         l.setCellBinding(1, 1, inner);
+         l.setCellBinding(1, 2, summary("Qty", "Sum"));
+         TableCellBinding all = summary("Qty", "Sum");
+         all.setRowGroup(null);
+         l.setCellBinding(1, 3, all);
+      });
+      assertEquals(List.of(), diff(run(sc, false), run(sc, true), 4, true));
+   }
+
+   // ---- random layouts: the same layout on the quick path and on the script path must give the
+   // same cells. The two paths are two implementations of the same grouping, Top N, Others and
+   // sorting; a seeded random sweep of small layouts and data finds the combinations that a hand
+   // written scenario does not name. Left out on purpose: a Top N on an inner group (its totals
+   // differ, #82564, see the disabled test above), and ranking by a formula whose values tie (counts,
+   // variances of single rows): a tie has no defined order.
+
+   private static final int FUZZ_SEEDS = 500;
+   private static final String[] FUZZ_FORMULAS = { "Sum", "Count", "Average", "Max", "Min", "DistinctCount",
+                                                   "Median", "Variance", "StandardDeviation" };
+
+   private static Scenario randomScenario(long seed) {
+      Random r = new Random(seed);
+      boolean nested = r.nextBoolean();
+      int rows = 6 + r.nextInt(30);
+      String[] regions = { "East", "West", "North", "South" };
+      String[] cats = { "A", "B", "C" };
+      Object[][] data = new Object[rows + 1][];
+      data[0] = new Object[] { "Region", "Cat", "Qty", "Total" };
+
+      for(int i = 1; i <= rows; i++) {
+         String region = r.nextInt(10) == 0 ? null : regions[r.nextInt(regions.length)];
+         String cat = r.nextInt(10) == 0 ? null : cats[r.nextInt(cats.length)];
+         Integer qty = r.nextInt(10) == 0 ? null : r.nextInt(1_000_000);
+         Double total = r.nextInt(10) == 0 ? null : Math.round(r.nextDouble() * 100000) / 100.0;
+         data[i] = new Object[] { region, cat, qty, total };
+      }
+
+      String f1 = FUZZ_FORMULAS[r.nextInt(FUZZ_FORMULAS.length)];
+      String f2 = FUZZ_FORMULAS[r.nextInt(FUZZ_FORMULAS.length)];
+      String m1 = r.nextBoolean() ? "Qty" : "Total";
+      String m2 = r.nextBoolean() ? "Qty" : "Total";
+      int topN = r.nextInt(3) == 0 ? 1 + r.nextInt(3) : 0;
+      boolean others = topN > 0 && r.nextBoolean();
+      int sort = r.nextInt(3);   // 0 default, 1 group descending, 2 by value descending
+      boolean keyKnown = List.of("Sum", "Count", "Average", "Max", "Min").contains(f1);
+
+      if(sort == 2 && !keyKnown) {
+         sort = 0;
+      }
+
+      final int sortMode = sort;
+      boolean third = r.nextInt(3) == 0;
+
+      if((topN > 0 || sort == 2) &&
+         !List.of("Sum", "Average", "Max", "Min", "Median").contains(f1))
+      {
+         f1 = "Sum";   // counts and variances of single rows tie, and a tie has no defined order
+         keyKnown = true;
+      }
+
+      final String fm1 = f1;
+
+      String f3 = FUZZ_FORMULAS[r.nextInt(FUZZ_FORMULAS.length)];
+      int cols = (nested ? 4 : 3) + (third ? 1 : 0);
+      String name = "seed " + seed + (nested ? " nested" : " flat") + " rows " + rows + " " + fm1 +
+         "(" + m1 + ")" + " " + f2 + "(" + m2 + ")" + (topN > 0 ? " top" + topN : "") +
+         (others ? " others" : "") + (sort == 1 ? " groupdesc" : sort == 2 ? " valdesc" : "") +
+         (third ? " +" + f3 + "(Total)" : "");
+
+      Scenario sc = new Scenario(name, nestedTypes(), data, cols, false, l -> {
+         TableCellBinding g = group("Region");
+
+         if(topN > 0) {
+            g.setTopN(topN(topN, others));
+         }
+
+         if(sortMode == 1) {
+            g.getOrderInfo(true).setOrder(XConstants.SORT_DESC);
+         }
+         else if(sortMode == 2) {
+            g.getOrderInfo(true).setOrder(XConstants.SORT_VALUE_DESC);
+            g.getOrderInfo(true).setSortByCol(0);
+         }
+
+         l.setCellBinding(1, 0, g);
+
+         if(nested) {
+            TableCellBinding cat = TableCellBinding.getGroupBinding("Cat");
+            cat.setCellName("g2");
+            cat.setRowGroup(GROUP_CELL);
+
+            l.setCellBinding(1, 1, cat);
+            l.setCellBinding(1, 2, summary(m1, fm1));
+            TableCellBinding in = summary(m2, f2);
+            in.setRowGroup("g2");
+            l.setCellBinding(1, 3, in);
+
+            if(third) {
+               l.setCellBinding(1, 4, summary("Total", f3));
+            }
+         }
+         else {
+            l.setCellBinding(1, 1, summary(m1, fm1));
+            l.setCellBinding(1, 2, summary(m2, f2));
+
+            if(third) {
+               l.setCellBinding(1, 3, summary("Total", f3));
+            }
+         }
+      });
+      sc.fuzzSort = sortMode;
+      sc.fuzzFormula = fm1;
+      sc.fuzzMeasure = m1;
+      return sc;
+   }
+
+   /** The value the outer group is sorted by: the formula of the first summary over its rows. */
+   private static Double fuzzKey(Object[][] data, String region, String formula, String measure) {
+      int col = measure.equals("Qty") ? 2 : 3;
+      List<Double> values = new ArrayList<>();
+
+      for(int i = 1; i < data.length; i++) {
+         if(Objects.equals(data[i][0], region) && data[i][col] != null) {
+            values.add(((Number) data[i][col]).doubleValue());
+         }
+      }
+
+      if(values.isEmpty()) {
+         return null;
+      }
+
+      return switch(formula) {
+         case "Sum" -> values.stream().mapToDouble(Double::doubleValue).sum();
+         case "Count" -> (double) values.size();
+         case "Average" -> values.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+         case "Max" -> values.stream().mapToDouble(Double::doubleValue).max().orElse(0);
+         default -> values.stream().mapToDouble(Double::doubleValue).min().orElse(0);
+      };
+   }
+
+   /** Rows that sort by value tie: compare the rows as a set, and the order by the sort value. */
+   private static List<String> fuzzValueOrderProblems(Scenario sc, List<List<Object>> rows,
+                                                      String path)
+   {
+      List<String> out = new ArrayList<>();
+      Double last = null;
+      Object lastRegion = "<start>";
+
+      for(List<Object> row : rows.subList(1, rows.size())) {
+         Object region = row.get(0) instanceof String ? ((String) row.get(0)).trim() : row.get(0);
+         region = "".equals(region) ? null : region;
+
+         if(Objects.equals(region, lastRegion)) {
+            continue;
+         }
+
+         lastRegion = region;
+         Double key = fuzzKey(sc.data, (String) region, sc.fuzzFormula, sc.fuzzMeasure);
+
+         if(key != null && last != null && key > last + 1e-9) {
+            out.add(path + ": group " + region + " (" + key + ") comes after a group with " + last);
+         }
+
+         if(key != null) {
+            last = key;
+         }
+      }
+
+      return out;
+   }
+
+   /** The rows with the differences of no interest removed: "Others " and "Others", "" and null. */
+   private static List<List<Object>> fuzzNormalized(List<List<Object>> rows) {
+      List<List<Object>> out = new ArrayList<>();
+
+      for(List<Object> row : rows) {
+         List<Object> copy = new ArrayList<>();
+
+         for(Object o : row) {
+            if(o instanceof String) {
+               String s = ((String) o).trim();
+               copy.add(s.isEmpty() ? null : s);
+            }
+            else if(o instanceof Double && ((Double) o).isNaN()) {
+               copy.add(null);
+            }
+            else if(o instanceof Double) {
+               // 9 significant digits: the two paths add floating point numbers in another order
+               copy.add(new BigDecimal((Double) o).round(new MathContext(9)).doubleValue());
+            }
+            else {
+               copy.add(o);
+            }
+         }
+
+         out.add(copy);
+      }
+
+      return out;
+   }
+
+   @Test
+   void randomLayoutsGiveTheSameCellsOnBothPaths() throws Exception {
+      List<String> problems = new ArrayList<>();
+      int compared = 0;
+      int fellBack = 0;
+
+      for(long seed = 1; seed <= FUZZ_SEEDS; seed++) {
+         Scenario sc = randomScenario(seed);
+
+         try {
+            List<List<Object>> quick = run(sc, false);
+            boolean quickRan = boundTables.stream().anyMatch(
+               n -> n.startsWith(CalcTableVSAQuery.TEMP_ASSEMBLY_PREFIX));
+
+            if(!quickRan) {
+               fellBack++;
+               continue;
+            }
+
+            List<List<Object>> script = run(sc, true);
+            compared++;
+            List<List<Object>> nq = fuzzNormalized(quick);
+            List<List<Object>> ns = fuzzNormalized(script);
+            List<String> diffs;
+
+            if(sc.fuzzSort == 2) {
+               // groups with the same sort value have no defined order: compare as sets
+               Comparator<List<Object>> byText = Comparator.comparing(String::valueOf);
+               diffs = diff(nq.stream().sorted(byText).toList(), ns.stream().sorted(byText).toList(),
+                            sc.cols, true);
+               diffs = new ArrayList<>(diffs);
+               diffs.addAll(fuzzValueOrderProblems(sc, quick, "quick"));
+               diffs.addAll(fuzzValueOrderProblems(sc, script, "script"));
+            }
+            else {
+               diffs = diff(nq, ns, sc.cols, true);
+            }
+
+            if(!diffs.isEmpty()) {
+               problems.add(sc.name + " :: " + String.join("; ", diffs.subList(0, Math.min(3, diffs.size()))));
+            }
+         }
+         catch(Throwable e) {
+            problems.add(sc.name + " :: exception " + causes(e));
+         }
+      }
+
+      // measured 406 of 500; a quick path that falls back for most layouts leaves nothing compared
+      assertTrue(compared >= 0.75 * FUZZ_SEEDS,
+                 "the quick path ran in " + compared + " of " + FUZZ_SEEDS + " layouts, fell back in " +
+                    fellBack);
+      assertEquals(List.of(), problems);
+   }
+
+   // ---- random layouts, more dimensions: date groups, percent summaries and a horizontal group.
+   // The same comparison as above (the quick path against the script path).
+
+   private static final int FUZZ_DIM_SEEDS = 100;
+
+
+   /** null: the two paths give the same cells; "SKIP": the quick path did not run; else the problem. */
+   private String fuzzCompare(Scenario sc) {
+      try {
+         List<List<Object>> quick = run(sc, false);
+
+         if(boundTables.stream().noneMatch(n -> n.startsWith(CalcTableVSAQuery.TEMP_ASSEMBLY_PREFIX))) {
+            return "SKIP";
+         }
+
+         List<List<Object>> script = run(sc, true);
+         List<String> diffs = diff(fuzzNormalized(quick), fuzzNormalized(script), sc.cols, true);
+         return diffs.isEmpty() ? null :
+            sc.name + " :: " + String.join("; ", diffs.subList(0, Math.min(3, diffs.size())));
+      }
+      catch(Throwable e) {
+         return sc.name + " :: exception " + causes(e);
+      }
+   }
+
+   private static final int[] FUZZ_DATE_LEVELS = {
+      XConstants.YEAR_DATE_GROUP, XConstants.QUARTER_DATE_GROUP, XConstants.MONTH_DATE_GROUP,
+      XConstants.DAY_DATE_GROUP, XConstants.QUARTER_OF_YEAR_DATE_GROUP,
+      XConstants.MONTH_OF_YEAR_DATE_GROUP, XConstants.DAY_OF_MONTH_DATE_GROUP,
+      XConstants.DAY_OF_WEEK_DATE_GROUP };
+
+   private static Scenario randomDateScenario(long seed) {
+      Random r = new Random(seed);
+      int rows = 6 + r.nextInt(30);
+      Object[][] data = new Object[rows + 1][];
+      data[0] = new Object[] { "When", "Total" };
+
+      int sort = r.nextInt(3);
+
+      for(int i = 1; i <= rows; i++) {
+         Date when = r.nextInt(10) == 0 ? null :
+            Date.valueOf(LocalDate.of(2022 + r.nextInt(3), 1 + r.nextInt(12),
+                                                1 + r.nextInt(28)).toString());
+         Double total = r.nextInt(10) == 0 && sort != 2 ? null :
+            Math.round(r.nextDouble() * 100000) / 100.0;
+         data[i] = new Object[] { when, total };
+      }
+
+      int level = FUZZ_DATE_LEVELS[r.nextInt(FUZZ_DATE_LEVELS.length)];
+      int topN = r.nextInt(3) == 0 ? 1 + r.nextInt(3) : 0;
+      boolean others = topN > 0 && r.nextBoolean();
+      String f1 = FUZZ_FORMULAS[r.nextInt(FUZZ_FORMULAS.length)];
+
+      if((topN > 0 || sort == 2) && !List.of("Sum", "Average", "Max", "Min", "Median").contains(f1)) {
+         f1 = "Sum";
+      }
+
+      final String fm1 = f1;
+      String f2 = FUZZ_FORMULAS[r.nextInt(FUZZ_FORMULAS.length)];
+      boolean second = r.nextBoolean() && !f2.equals(f1);
+      final int sortMode = sort;
+      String name = "date seed " + seed + " level " + level + " rows " + rows + " " + f1 +
+         (second ? " " + f2 : "") + (topN > 0 ? " top" + topN : "") + (others ? " others" : "") +
+         (sort == 1 ? " groupdesc" : sort == 2 ? " valdesc" : "");
+
+      return new Scenario(name, datedTypes(), data, second ? 3 : 2, false, l -> {
+         TableCellBinding g = dateGroup(level, 1);
+
+         if(topN > 0) {
+            g.setTopN(topN(topN, others));
+         }
+
+         if(sortMode == 1) {
+            g.getOrderInfo(true).setOrder(XConstants.SORT_DESC);
+         }
+         else if(sortMode == 2) {
+            g.getOrderInfo(true).setOrder(XConstants.SORT_VALUE_DESC);
+            g.getOrderInfo(true).setSortByCol(0);
+         }
+
+         l.setCellBinding(1, 0, g);
+         l.setCellBinding(1, 1, summary("Total", fm1));
+
+         if(second) {
+            l.setCellBinding(1, 2, summary("Total", f2));
+         }
+      });
+   }
+
+   private static final int[] FUZZ_PERCENT_CODES = { 1, 2, 4, 8, 16, 32 };
+
+   private static Scenario randomPercentScenario(long seed) {
+      Random r = new Random(seed);
+      boolean nested = r.nextBoolean();
+      int rows = 8 + r.nextInt(25);
+      String[] regions = { "East", "West", "North" };
+      String[] cats = { "x", "y", "z" };
+      Object[][] data = new Object[rows + 1][];
+      data[0] = new Object[] { "Region", "Cat", "Qty", "Total" };
+
+      for(int i = 1; i <= rows; i++) {
+         String region = i <= 3 ? regions[i - 1] : regions[r.nextInt(regions.length)];
+         String cat = i <= 3 ? cats[i - 1] : cats[r.nextInt(cats.length)];
+         Integer qty = r.nextInt(10) == 0 ? null : 1 + r.nextInt(100);
+         Double total = r.nextInt(10) == 0 ? null : 1 + (double) r.nextInt(1000);
+         data[i] = new Object[] { region, cat, qty, total };
+      }
+
+      int code = FUZZ_PERCENT_CODES[r.nextInt(FUZZ_PERCENT_CODES.length)];
+      int code2 = FUZZ_PERCENT_CODES[r.nextInt(FUZZ_PERCENT_CODES.length)];
+      String name = "percent seed " + seed + (nested ? " nested" : " flat") + " rows " + rows +
+         " Sum<" + code + ">" + (nested ? " Sum<" + code2 + ">" : "");
+
+      return new Scenario(name, nestedTypes(), data, nested ? 4 : 3, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+
+         if(nested) {
+            TableCellBinding cat = TableCellBinding.getGroupBinding("Cat");
+            cat.setCellName("g2");
+            cat.setRowGroup(GROUP_CELL);
+            l.setCellBinding(1, 1, cat);
+            TableCellBinding in = summary("Total", "Sum<" + code + ">");
+            in.setRowGroup("g2");
+            l.setCellBinding(1, 2, in);
+            l.setCellBinding(1, 3, summary("Total", "Sum<" + code2 + ">"));
+         }
+         else {
+            l.setCellBinding(1, 1, summary("Total", "Sum"));
+            l.setCellBinding(1, 2, summary("Total", "Sum<" + code + ">"));
+         }
+      });
+   }
+
+   private static Scenario randomHorizontalScenario(long seed) {
+      Random r = new Random(seed);
+      int rows = 6 + r.nextInt(25);
+      String[] regions = { "East", "West", "North" };
+      String[] cats = { "x", "y", "z" };
+      Object[][] data = new Object[rows + 1][];
+      data[0] = new Object[] { "Region", "Cat", "Qty", "Total" };
+
+      for(int i = 1; i <= rows; i++) {
+         String region = i <= 3 ? regions[i - 1] : regions[r.nextInt(regions.length)];
+         String cat = i <= 3 ? cats[i - 1] : cats[r.nextInt(cats.length)];
+         Integer qty = r.nextInt(10) == 0 ? null : r.nextInt(1_000_000);
+         Double total = r.nextInt(10) == 0 ? null : Math.round(r.nextDouble() * 100000) / 100.0;
+         data[i] = new Object[] { region, cat, qty, total };
+      }
+
+      boolean percent = r.nextInt(3) == 0;
+      String formula = percent ? "Sum<" + FUZZ_PERCENT_CODES[r.nextInt(FUZZ_PERCENT_CODES.length)] + ">" :
+         FUZZ_FORMULAS[r.nextInt(FUZZ_FORMULAS.length)];
+
+      if(formula.equals("Count") || formula.equals("DistinctCount")) {
+         formula = "Sum";   // an empty intersection: blank on the quick path, 0 on the script path
+      }
+
+      final String fm = formula;
+      String measure = r.nextBoolean() ? "Qty" : "Total";
+      int topN = r.nextInt(4) == 0 ? 1 + r.nextInt(2) : 0;
+      String name = "horizontal seed " + seed + " rows " + rows + " " + fm + "(" + measure + ")" +
+         (topN > 0 ? " rows top" + topN : "");
+
+      return new Scenario(name, nestedTypes(), data, 4, false, l -> {
+         TableCellBinding g = group("Region");
+
+         if(topN > 0) {
+            g.setTopN(topN(topN, false));
+         }
+
+         l.setCellBinding(1, 0, g);
+         TableCellBinding cat = TableCellBinding.getGroupBinding("Cat");
+         cat.setCellName("g2");
+         cat.setExpansion(TableCellBinding.EXPAND_H);
+         l.setCellBinding(0, 1, cat);
+         TableCellBinding cell = summary(measure, fm);
+         cell.setRowGroup(GROUP_CELL);
+         cell.setColGroup("g2");
+         l.setCellBinding(1, 1, cell);
+      });
+   }
+
+   /**
+    * The quick path and the script path give the same cells for FUZZ_DIM_SEEDS random layouts.
+    * The quick path must run in at least minCompared of them, or nothing was compared (measured:
+    * date and horizontal layouts nearly always, percent summaries in half of them).
+    */
+   private void assertFuzzAgrees(LongFunction<Scenario> scenarios, double minCompared) {
+      List<String> problems = new ArrayList<>();
+      int compared = 0;
+
+      for(long seed = 1; seed <= FUZZ_DIM_SEEDS; seed++) {
+         String p = fuzzCompare(scenarios.apply(seed));
+
+         if(p == null) {
+            compared++;
+         }
+         else if(!p.equals("SKIP")) {
+            problems.add(p);
+         }
+      }
+
+      assertEquals(List.of(), problems);
+      assertTrue(compared >= minCompared * FUZZ_DIM_SEEDS,
+                 "the quick path ran in " + compared + " of " + FUZZ_DIM_SEEDS + " layouts");
+   }
+
+   @Test
+   void randomDateGroupsGiveTheSameCellsOnBothPaths() {
+      assertFuzzAgrees(CalcTableVSAQueryPathAgreementTest::randomDateScenario, 0.9);
+   }
+
+   @Test
+   void randomPercentSummariesGiveTheSameCellsOnBothPaths() {
+      assertFuzzAgrees(CalcTableVSAQueryPathAgreementTest::randomPercentScenario, 0.4);
+   }
+
+   @Test
+   void randomHorizontalGroupsGiveTheSameCellsOnBothPaths() {
+      assertFuzzAgrees(CalcTableVSAQueryPathAgreementTest::randomHorizontalScenario, 0.9);
+   }
+
+   /**
+    * The #82226 family: Count and Distinct Count of a row/column pair without data. In a layout
+    * with a horizontal group the quick path leaves the cell blank (as the crosstab does without a
+    * ranking) and the script path shows 0, so one formula cell added to the table changes the
+    * numbers. Which one is expected is the question of #82226 (a crosstab with a Top N shows 0,
+    * the same crosstab without it blank). Rows East, North, West; columns x, y, z: East has no z,
+    * North has only z.
+    */
+   @Disabled("#82226 family: Count and Distinct Count of an empty row/column pair are blank on the " +
+             "quick path and 0 on the script path")
+   @ParameterizedTest
+   @ValueSource(strings = { "Count", "DistinctCount" })
+   void countOfAnEmptyRowColumnPairIsTheSameOnBothPaths(String formula) throws Exception {
+      Scenario sc = new Scenario("empty pair " + formula, nestedTypes(), percentNested(), 4, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         TableCellBinding cat = TableCellBinding.getGroupBinding("Cat");
+         cat.setCellName("g2");
+         cat.setExpansion(TableCellBinding.EXPAND_H);
+         l.setCellBinding(0, 1, cat);
+         TableCellBinding cell = summary("Total", formula);
+         cell.setRowGroup(GROUP_CELL);
+         cell.setColGroup("g2");
+         l.setCellBinding(1, 1, cell);
+      });
+      assertEquals(List.of(), diff(run(sc, false), run(sc, true), 4, true));
    }
 
    /** Group values with special characters, in every layout (the manual order but for ';'). */
@@ -2957,10 +3518,18 @@ class CalcTableVSAQueryPathAgreementTest {
    private void assertTypedGroupValues(String name, String type, IntFunction<Object> value)
       throws Exception
    {
+      assertTypedGroupValues(name, type, value,
+                             "plain", "top2", "top2others", "valdesc", "groupdesc");
+   }
+
+   private void assertTypedGroupValues(String name, String type, IntFunction<Object> value,
+                                       String... layouts)
+      throws Exception
+   {
       List<String> problems = new ArrayList<>();
 
       for(String formula : MATRIX_FORMULAS) {
-         for(String layout : new String[] { "plain", "top2", "top2others", "valdesc", "groupdesc" }) {
+         for(String layout : layouts) {
             Scenario sc = typedScenario(name, type, value, formula, layout);
 
             for(boolean script : new boolean[] { false, true }) {
@@ -5378,6 +5947,9 @@ class CalcTableVSAQueryPathAgreementTest {
       String knownQuickFailure;
       BiConsumer<Viewsheet, CalcTableVSAssembly> setup;
       BiConsumer<List<List<Object>>, String> expect;
+      int fuzzSort;
+      String fuzzFormula;
+      String fuzzMeasure;
       final Object[][] data;
       final int cols;
       final boolean fillBlank;
