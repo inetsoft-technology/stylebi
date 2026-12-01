@@ -25,6 +25,7 @@ import { EditorTitleBar } from "./editor-title-bar.component";
 async function renderTitleBar(inputs: Partial<EditorTitleBar> = {}) {
    const onClose = vi.fn();
    const onOpenWizardPane = vi.fn();
+   const onOpenFullEditor = vi.fn();
    const result = await render(EditorTitleBar, {
       schemas: [NO_ERRORS_SCHEMA],
       providers: [
@@ -33,10 +34,10 @@ async function renderTitleBar(inputs: Partial<EditorTitleBar> = {}) {
          { provide: AiAssistantService, useValue: {} },
       ],
       componentInputs: { elementName: "Chart2", sourceName: "VALUE_SHAPES_TEST_DATA", ...inputs },
-      on: { onClose, onOpenWizardPane },
+      on: { onClose, onOpenWizardPane, onOpenFullEditor },
    });
 
-   return { ...result, onClose, onOpenWizardPane };
+   return { ...result, onClose, onOpenWizardPane, onOpenFullEditor };
 }
 
 describe("EditorTitleBar — title band", () => {
@@ -64,21 +65,71 @@ describe("EditorTitleBar — title band", () => {
       expect(container.querySelector(".editor-sheet-name")).toBeNull();
    });
 
-   it("should show To Wizard as a text button only when the wizard is reachable", async () => {
+   it("should show Recommender as a text button only when the recommender is reachable", async () => {
       const without = await renderTitleBar({ goToWizardVisible: false });
       expect(without.container.querySelector(".wizard-button")).toBeNull();
       without.fixture.destroy();
    });
 
-   it("should open the wizard from a text-only To Wizard button", async () => {
+   it("should open the recommender from a text-only Recommender button", async () => {
       const { container, onOpenWizardPane } = await renderTitleBar({ goToWizardVisible: true });
       const button = container.querySelector(".wizard-button") as HTMLElement;
 
-      expect(button.textContent.trim()).toContain("To Wizard");
+      expect(button.textContent).toContain("Recommender");
+      expect(button.textContent).not.toContain("Wizard");
       expect(button.querySelector("i, svg")).toBeNull();
 
       button.click();
       expect(onOpenWizardPane).toHaveBeenCalledTimes(1);
+   });
+
+   it("should leave the Full Editor button out when the full editor is not offered", async () => {
+      const { container } = await renderTitleBar({});
+
+      expect(container.querySelector(".full-editor-button")).toBeNull();
+   });
+
+   it("should open the full editor from a text-only Full Editor button", async () => {
+      const { container, onOpenFullEditor } = await renderTitleBar({ fullEditorVisible: true });
+      const button = container.querySelector(".full-editor-button") as HTMLElement;
+
+      expect(button.textContent).toContain("Full Editor");
+      expect(button.querySelector("i, svg")).toBeNull();
+
+      button.click();
+      expect(onOpenFullEditor).toHaveBeenCalledTimes(1);
+   });
+
+   it("should take the help topic it is given before the one of the object type", async () => {
+      const { fixture } = await renderTitleBar({ objectType: "VSChart", helpLinkName: "CreatingaViewsheet" });
+
+      expect(fixture.componentInstance.helpLink).toBe("CreatingaViewsheet");
+   });
+
+   it("should take the help topic of the object type when it is given none", async () => {
+      const { fixture } = await renderTitleBar({ objectType: "VSChart" });
+
+      expect(fixture.componentInstance.helpLink).toBe("CreatingaChart");
+   });
+
+   it("should ask the AI assistant about the object it is given, else the element", async () => {
+      const ai: any = { lastBindingObject: "" };
+      const { fixture } = await render(EditorTitleBar, {
+         schemas: [NO_ERRORS_SCHEMA],
+         providers: [
+            { provide: NgbModal, useValue: {} },
+            { provide: AiAssistantDialogService, useValue: { aiAssistantVisible: false, openAiAssistantDialog: vi.fn() } },
+            { provide: AiAssistantService, useValue: ai },
+         ],
+         componentInputs: { elementName: "Recommender", objectType: "VSChart", aiObjectName: "Chart1" },
+      });
+
+      fixture.componentInstance.openAiAssistantDialog();
+      expect(ai.lastBindingObject).toBe("VSChart^^Chart1");
+
+      fixture.componentRef.setInput("aiObjectName", null);
+      fixture.componentInstance.openAiAssistantDialog();
+      expect(ai.lastBindingObject).toBe("VSChart^^Recommender");
    });
 
    it("should end with Cancel and Done buttons that keep their old classes", async () => {
@@ -129,6 +180,31 @@ describe("EditorTitleBar — classic look (Modern Visualization off)", () => {
       finish.action();
       cancel.action();
       expect(onClose.mock.calls.map(c => c[0])).toEqual([true, false]);
+   });
+
+   it("should offer Full Editor and Recommender in the classic toolbar when the recommender hosts it", async () => {
+      const { fixture, onOpenFullEditor, onOpenWizardPane } = await renderTitleBar(
+         { fullEditorVisible: true, goToWizardVisible: true });
+      const bar = fixture.componentInstance;
+      const fullEditor = bar.actions.find(a => a.buttonClass === "full-editor-button");
+      const recommender = bar.actions.find(
+         a => a.buttonClass === "wizard-button" && a.label.includes("Recommender"));
+
+      expect(fullEditor.visible()).toBe(true);
+      expect(recommender.visible()).toBe(true);
+
+      fullEditor.action();
+      recommender.action();
+      expect(onOpenFullEditor).toHaveBeenCalledTimes(1);
+      expect(onOpenWizardPane).toHaveBeenCalledTimes(1);
+   });
+
+   it("should hide the classic Full Editor action when the editor is not the recommender's host", async () => {
+      const { fixture } = await renderTitleBar({ fullEditorVisible: false });
+      const fullEditor = fixture.componentInstance.actions
+         .find(a => a.buttonClass === "full-editor-button");
+
+      expect(fullEditor.visible()).toBe(false);
    });
 
    it("should keep the temporary assembly's name instead of the full chart editor text", async () => {

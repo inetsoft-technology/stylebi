@@ -42,8 +42,13 @@
 
       <div class="editor-actions">
         @if (goToWizardVisible) {
-          <button type="button" class="btn btn-default wizard-button" title="_#(Go To Wizard)"
-            (click)="onOpenWizardPane.emit()">_#(To Wizard)</button>
+          <button type="button" class="btn btn-default wizard-button" title="_#(Go To Recommender)"
+            (click)="onOpenWizardPane.emit()">_#(Recommender)</button>
+        }
+        @if (fullEditorVisible) {
+          <button type="button" class="btn btn-default wizard-button full-editor-button"
+            title="_#(Go To Full Editor)"
+            (click)="openFullEditor()">_#(Full Editor)</button>
         }
         @if (backToReportWizardVisible) {
           <button type="button" class="btn btn-default wizard-button" title="_#(Back To Wizard)"

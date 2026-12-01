@@ -59,10 +59,17 @@ export class EditorTitleBar implements OnChanges {
    @Input() objectType: string;
    assemblyTypeIcon: string = "";
    @Input() goToWizardVisible: boolean = false;
+   /** Whether the way to the full editor is offered, as the recommender does. */
+   @Input() fullEditorVisible: boolean = false;
+   /** The help topic, when it is not one that follows from the type of the object. */
+   @Input() helpLinkName: string;
+   /** The name of the object the AI assistant is asked about, when it is not the element name. */
+   @Input() aiObjectName: string;
    @Input() backToReportWizardVisible: boolean = false;
    @Input() reportMode: number;
    @Output() onClose = new EventEmitter<boolean>();
    @Output() onOpenWizardPane = new EventEmitter<any>();
+   @Output() onOpenFullEditor = new EventEmitter<void>();
    @Output() onOpenReportWizard = new EventEmitter<any>();
    @Output() onChangeReportMode = new EventEmitter<number>();
 
@@ -88,6 +95,10 @@ export class EditorTitleBar implements OnChanges {
 
    cancel() {
       this.onClose.emit(false);
+   }
+
+   openFullEditor() {
+      this.onOpenFullEditor.emit();
    }
 
    /**
@@ -142,6 +153,10 @@ export class EditorTitleBar implements OnChanges {
    }
 
    get helpLink(): string {
+      if(this.helpLinkName) {
+         return this.helpLinkName;
+      }
+
       switch(this.objectType) {
          case "VSTable":
             return "CreatingTable";
@@ -171,13 +186,22 @@ export class EditorTitleBar implements OnChanges {
    actions: ToolbarAction[] =
       [
          {
-            label: "_#(js:To Wizard)",
+            label: "_#(js:Recommender)",
             iconClass: "edit-icon",
             buttonClass: "wizard-button",
-            tooltip: () => "<b>_#(js:Go To Wizard)</b>",
+            tooltip: () => "<b>_#(js:Go To Recommender)</b>",
             enabled: () => true,
             visible: () => this.goToWizardVisible,
             action: () => this.onOpenWizardPane.emit()
+         },
+         {
+            label: "_#(js:Full Editor)",
+            iconClass: "edit-icon",
+            buttonClass: "full-editor-button",
+            tooltip: () => "<b>_#(js:Go To Full Editor)</b>",
+            enabled: () => true,
+            visible: () => this.fullEditorVisible,
+            action: () => this.openFullEditor()
          },
          {
             label: "_#(js:To Wizard)",
@@ -209,8 +233,9 @@ export class EditorTitleBar implements OnChanges {
       ];
 
    openAiAssistantDialog(): void {
+      const name = this.aiObjectName || this.elementName;
       this.aiAssistantService.lastBindingObject =
-         (this.objectType && this.elementName) ? this.objectType + "^^" + this.elementName : "";
+         (this.objectType && name) ? this.objectType + "^^" + name : "";
       this.aiAssistantDialogService.openAiAssistantDialog();
    }
 }

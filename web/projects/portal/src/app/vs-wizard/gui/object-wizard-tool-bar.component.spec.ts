@@ -64,7 +64,6 @@ describe("ObjectWizardToolBarComponent - Full Editor before the preview arrives"
       TestBed.overrideComponent(ObjectWizardToolBarComponent, {
          set: { imports: [], schemas: [NO_ERRORS_SCHEMA] }
       });
-
       fixture = TestBed.createComponent(ObjectWizardToolBarComponent);
       fixture.componentRef.setInput("runtimeId", "rt-78734");
       fixture.componentRef.setInput("vsObject", null);
@@ -81,11 +80,8 @@ describe("ObjectWizardToolBarComponent - Full Editor before the preview arrives"
    });
 
    function clickFullEditor(): void {
-      const action = fixture.componentInstance.actions
-         .find(a => a.label === "_#(js:Full Editor)");
-      expect(action.enabled()).toBe(true);
-      expect(action.visible()).toBe(true);
-      action.action();
+      // the header's Full Editor button calls this
+      fixture.componentInstance.openFullEditor();
    }
 
    function expectRequest(): ReturnType<HttpTestingController["expectOne"]> {
