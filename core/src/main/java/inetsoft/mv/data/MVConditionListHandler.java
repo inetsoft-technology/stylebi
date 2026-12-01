@@ -135,7 +135,7 @@ public class MVConditionListHandler extends ConditionListHandler {
          val = new Object[vcnt];
 
          for(int i = 0; i < vcnt; i++) {
-            Object obj = cond.getValue(i);
+            Object obj = cond.getComparisonValue(i);
 
             if(obj instanceof ExpressionValue) {
                obj = executeScript(cond, (ExpressionValue) obj, i, mvcol);
@@ -145,7 +145,7 @@ public class MVConditionListHandler extends ConditionListHandler {
          }
       }
       else {
-         val = cond.getValue(0);
+         val = cond.getComparisonValue(0);
 
          if(val instanceof ExpressionValue) {
             val = executeScript(cond, (ExpressionValue) val, 0, mvcol);
