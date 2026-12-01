@@ -2030,6 +2030,21 @@ public abstract class AssetQuery extends PreAssetQuery {
          }
       }
 
+      // an alias column is a plain copy of another column (e.g. the __MAX/__MIN columns of a
+      // range slider). when the copy converts the type (an Integer/Long measure whose Sum
+      // comes back from an MV as a Double), PostProcessor.formula can't use a ColumnMapFilter,
+      // so point the FormulaTableLens at the copied column to get its runtime meta info.
+      // the meta info is left null so the copied column's format is kept as is. (82591)
+      if(exp instanceof AliasDataRef && needKeepMetaInfo(column) &&
+         hinfos.stream().noneMatch(h -> column.getName().equals(h.getFormualName())))
+      {
+         DataRef aliased = ((AliasDataRef) exp).getDataRef();
+
+         if(aliased != null) {
+            hinfos.add(new FormulaHeaderInfo(column.getName(), aliased.getName(), true, null));
+         }
+      }
+
       boolean sql = column.isSQL();
       scripts.add(ExpressionRef.getScriptExpression(sql, exp.getScriptExpression()));
       headers.add(name);
