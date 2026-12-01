@@ -377,10 +377,11 @@ public class InetsoftConfig implements Serializable {
     * @param file   the configuration file path.
     */
    public static void save(InetsoftConfig config, Path file) {
-      Path parent = file.getParent();
+      Path parent = file.toAbsolutePath().getParent();
       Path temp = parent.resolve(file.toFile().getName() + ".tmp");
 
       try {
+         Files.createDirectories(parent);
          ObjectMapper mapper = new ObjectMapper(new YAMLFactory());
          mapper.setSerializationInclusion(JsonInclude.Include.NON_EMPTY);
          mapper.registerModule(new GuavaModule());
