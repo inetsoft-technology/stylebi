@@ -45,6 +45,8 @@ import inetsoft.util.script.JavaScriptEngine;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.Time;
 import java.text.*;
 import java.util.*;
@@ -1311,68 +1313,81 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
             curr = Math.round(curr * factor);
          }
 
-         double[] ticks = TimeSliderVSAssembly.getPreferredTicks(mind, maxd,
-            tickN, excludeRight, assembly.isLogScale(), rsize0);
+         // bug #82645: a long column with a whole increment gets exact long ticks (a double
+         // can't hold every long above 2^53, so the double grid repeats and skips values)
+         long[] lticks = rangecol == null ?
+            getExactLongTicks(min, max, mind, maxd, rsize0, excludeRight) : null;
 
-         if(maxd <= mind) {
-            ticks = new double[] {mind};
+         if(lticks != null) {
+            sliderSelection.setIncrement(rsize0);
+            sliderSelection.setLabelFormat(fmt);
+            pos = addLongTicks(slist, lticks, (long) rsize0, minObj == null ? min : minObj, fmt,
+                               assembly.getSourceType() == XSourceInfo.VS_ASSEMBLY);
          }
+         else {
+            double[] ticks = TimeSliderVSAssembly.getPreferredTicks(mind, maxd,
+               tickN, excludeRight, assembly.isLogScale(), rsize0);
 
-         long currV = rsize != 0 ? ((long) (curr - ticks[0] * factor) / rsize) : -1;
+            if(maxd <= mind) {
+               ticks = new double[] {mind};
+            }
 
-         sliderSelection.setIncrement(rsize0);
-         sliderSelection.setLabelFormat(fmt);
+            long currV = rsize != 0 ? ((long) (curr - ticks[0] * factor) / rsize) : -1;
 
-         // bug #76942: track the tick closest to the previously selected value (curr,
-         // unscaled by factor) while we build the (possibly freshly recomputed) tick grid,
-         // in case the exact bucket-index match below fails.
-         double currActual = curr / factor;
-         int nearestPos = -1;
-         double nearestDist = Double.MAX_VALUE;
+            sliderSelection.setIncrement(rsize0);
+            sliderSelection.setLabelFormat(fmt);
 
-         for(double tick : ticks) {
-            if(rsize != 0 && pos == -1 &&
-               Math.round((tick - ticks[0]) * factor) / rsize == currV)
+            // bug #76942: track the tick closest to the previously selected value (curr,
+            // unscaled by factor) while we build the (possibly freshly recomputed) tick grid,
+            // in case the exact bucket-index match below fails.
+            double currActual = curr / factor;
+            int nearestPos = -1;
+            double nearestDist = Double.MAX_VALUE;
+
+            for(double tick : ticks) {
+               if(rsize != 0 && pos == -1 &&
+                  Math.round((tick - ticks[0]) * factor) / rsize == currV)
+               {
+                  pos = counter;
+               }
+
+               double dist = Math.abs(tick - currActual);
+
+               if(dist < nearestDist) {
+                  nearestDist = dist;
+                  nearestPos = counter;
+               }
+
+               String val = Tool.toString(tick);
+               String label = (fmt != null && !(fmt instanceof DateFormat))
+                  ? fmt.format(tick) : Tool.toString(tick);
+               SelectionValue sval = new SelectionValue(label, val);
+               sval.setLevel(0);
+               slist.addSelectionValue(sval);
+               counter++;
+            }
+
+            // bug #76942: the tick grid above is recomputed fresh from this query's own min/max
+            // every time (e.g. TimeSliderVSAQuery.getNiceNumbers()/getPreferredTicks()), and two
+            // structurally different query pipelines over conceptually the same underlying data
+            // (e.g. a Wizard Chart -> Crosstab type change repointing an ad hoc VS_ASSEMBLY range
+            // filter) can legitimately compute a slightly different "nice" grid even when nothing
+            // about the data itself changed. Requiring an exact bucket-index match above then
+            // fails to find the previous selection, and the fallback below would otherwise clear
+            // the selection to the full range. Only apply this tolerant, nearest-tick recovery
+            // when the previously selected value is still within (a tick's width of) the freshly
+            // computed data range -- if it isn't, the underlying data itself has genuinely moved
+            // out from under the selection, and falling back to the full range remains correct.
+            // The rescue is limited to ad hoc VS_ASSEMBLY sliders: for any other slider a missing
+            // tick means the data itself changed, and the bug1295840324493 full-range fallback
+            // applies. The last tick only closes the grid (no bucket starts there), so never
+            // land on it.
+            if(pos < 0 && rsize != 0 && nearestPos >= 0 &&
+               assembly.getSourceType() == XSourceInfo.VS_ASSEMBLY &&
+               currActual >= mind - rsize0 && currActual <= maxd + rsize0)
             {
-               pos = counter;
+               pos = ticks.length >= 2 ? Math.min(nearestPos, ticks.length - 2) : nearestPos;
             }
-
-            double dist = Math.abs(tick - currActual);
-
-            if(dist < nearestDist) {
-               nearestDist = dist;
-               nearestPos = counter;
-            }
-
-            String val = Tool.toString(tick);
-            String label = (fmt != null && !(fmt instanceof DateFormat))
-               ? fmt.format(tick) : Tool.toString(tick);
-            SelectionValue sval = new SelectionValue(label, val);
-            sval.setLevel(0);
-            slist.addSelectionValue(sval);
-            counter++;
-         }
-
-         // bug #76942: the tick grid above is recomputed fresh from this query's own min/max
-         // every time (e.g. TimeSliderVSAQuery.getNiceNumbers()/getPreferredTicks()), and two
-         // structurally different query pipelines over conceptually the same underlying data
-         // (e.g. a Wizard Chart -> Crosstab type change repointing an ad hoc VS_ASSEMBLY range
-         // filter) can legitimately compute a slightly different "nice" grid even when nothing
-         // about the data itself changed. Requiring an exact bucket-index match above then
-         // fails to find the previous selection, and the fallback below would otherwise clear
-         // the selection to the full range. Only apply this tolerant, nearest-tick recovery
-         // when the previously selected value is still within (a tick's width of) the freshly
-         // computed data range -- if it isn't, the underlying data itself has genuinely moved
-         // out from under the selection, and falling back to the full range remains correct.
-         // The rescue is limited to ad hoc VS_ASSEMBLY sliders: for any other slider a missing
-         // tick means the data itself changed, and the bug1295840324493 full-range fallback
-         // applies. The last tick only closes the grid (no bucket starts there), so never
-         // land on it.
-         if(pos < 0 && rsize != 0 && nearestPos >= 0 &&
-            assembly.getSourceType() == XSourceInfo.VS_ASSEMBLY &&
-            currActual >= mind - rsize0 && currActual <= maxd + rsize0)
-         {
-            pos = ticks.length >= 2 ? Math.min(nearestPos, ticks.length - 2) : nearestPos;
          }
       }
       else if(min instanceof Date && max instanceof Date) {
@@ -1736,6 +1751,122 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
    }
 
    /**
+    * Get the exact ticks of a number slider on whole data (a long column) with a whole
+    * increment, or null to use the double ticks (bug #82645).
+    * @param min the data min.
+    * @param max the data max.
+    * @param mind the nice min of the double grid.
+    * @param maxd the nice max of the double grid.
+    * @param rsize0 the increment.
+    */
+   private static long[] getExactLongTicks(Object min, Object max, double mind, double maxd,
+                                           double rsize0, boolean excludeRight)
+   {
+      Long minL = TimeSliderVSAssembly.toExactLong(min);
+      Long maxL = TimeSliderVSAssembly.toExactLong(max);
+
+      if(minL == null || maxL == null || !(rsize0 >= 1) || rsize0 != Math.rint(rsize0) ||
+         rsize0 >= MAX_EXACT_DOUBLE)
+      {
+         return null;
+      }
+
+      long inc = (long) rsize0;
+
+      try {
+         long lmin = getExactBound(mind, minL, inc, false);
+         long lmax = getExactBound(maxd, maxL, inc, true);
+
+         return lmax <= lmin ? new long[] { lmin } :
+            TimeSliderVSAssembly.getPreferredTicks(lmin, lmax, excludeRight, inc);
+      }
+      catch(ArithmeticException ex) {
+         LOG.debug("Exact ticks not computed for {} .. {}, using double ticks", min, max, ex);
+         return null;
+      }
+   }
+
+   /**
+    * Get the nice bound of the double grid if a double holds it exactly and it covers the data
+    * value, otherwise the data value aligned to the increment.
+    */
+   private static long getExactBound(double nice, long data, long inc, boolean upper) {
+      if(Math.abs(nice) < MAX_EXACT_DOUBLE && nice == Math.rint(nice) &&
+         (upper ? (long) nice >= data : (long) nice <= data))
+      {
+         return (long) nice;
+      }
+
+      long aligned = Math.multiplyExact(Math.floorDiv(data, inc), inc);
+      return upper && aligned < data ? Math.addExact(aligned, inc) : aligned;
+   }
+
+   /**
+    * Add exact long ticks to the selection list, the same way as the double ticks.
+    * @param curr the previously selected min, or the data min.
+    * @param nearestRecovery true to fall back to the tick nearest to curr (bug #76942).
+    * @return the position of the previously selected min, or -1.
+    */
+   private static int addLongTicks(SelectionList slist, long[] ticks, long inc, Object curr,
+                                   Format fmt, boolean nearestRecovery)
+   {
+      long t0 = ticks[0];
+      Long currL = TimeSliderVSAssembly.toExactLong(curr);
+      // offset of the previously selected value from the first tick
+      BigDecimal offset = null;
+
+      if(currL != null) {
+         offset = BigDecimal.valueOf(currL).subtract(BigDecimal.valueOf(t0));
+      }
+      else if(curr instanceof Number && Double.isFinite(((Number) curr).doubleValue())) {
+         offset = new BigDecimal(((Number) curr).doubleValue()).subtract(BigDecimal.valueOf(t0));
+      }
+
+      // the bucket of curr, truncated as the double grid does
+      BigInteger currV = offset == null ? null :
+         offset.toBigInteger().divide(BigInteger.valueOf(inc));
+      int pos = -1;
+      int nearestPos = -1;
+      BigDecimal nearestDist = null;
+
+      for(int i = 0; i < ticks.length; i++) {
+         long tick = ticks[i];
+         // ticks[i] - t0 is within the range checked by getPreferredTicks
+         long diff = tick - t0;
+
+         if(pos == -1 && currV != null && BigInteger.valueOf(diff / inc).equals(currV)) {
+            pos = i;
+         }
+
+         if(offset != null) {
+            BigDecimal dist = offset.subtract(BigDecimal.valueOf(diff)).abs();
+
+            if(nearestDist == null || dist.compareTo(nearestDist) < 0) {
+               nearestDist = dist;
+               nearestPos = i;
+            }
+         }
+
+         String val = Long.toString(tick);
+         String label = (fmt != null && !(fmt instanceof DateFormat)) ? fmt.format(tick) : val;
+         SelectionValue sval = new SelectionValue(label, val);
+         sval.setLevel(0);
+         slist.addSelectionValue(sval);
+      }
+
+      // the same tolerant recovery as the double ticks: only when curr is still within a
+      // tick's width of the grid, and never on the last tick
+      if(pos < 0 && nearestRecovery && nearestPos >= 0 &&
+         offset.compareTo(BigDecimal.valueOf(-inc)) >= 0 &&
+         offset.compareTo(BigDecimal.valueOf(ticks[ticks.length - 1] - t0 + inc)) <= 0)
+      {
+         pos = ticks.length >= 2 ? Math.min(nearestPos, ticks.length - 2) : nearestPos;
+      }
+
+      return pos;
+   }
+
+   /**
     * Refresh the values for dimension.
     */
    private void refreshDimensionsValue(XTable data, int hint, DataRef[] refs, boolean excludeRight)
@@ -1968,5 +2099,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
    private static final int FIRST_N = 2; // first n selection
    private static final int LAST_N = 4; // last n selection
 
+   // 2^53: every whole number below it is a double
+   private static final double MAX_EXACT_DOUBLE = 9007199254740992.0;
    private static final Logger LOG = LoggerFactory.getLogger(TimeSliderVSAQuery.class);
 }
