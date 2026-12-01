@@ -700,7 +700,7 @@ abstract class JoinTable extends PagedTableLens {
             new java.math.BigDecimal((java.math.BigInteger) num);
          double d = bd.doubleValue();
 
-         if(Math.abs(d) > 9007199254740992.0 && !Double.isInfinite(d) &&
+         if(Math.abs(d) >= 9007199254740992.0 && !Double.isInfinite(d) &&
             bd.stripTrailingZeros().scale() <= 0 &&
             new java.math.BigDecimal(d).compareTo(bd) != 0)
          {

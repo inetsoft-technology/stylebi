@@ -322,4 +322,25 @@ class ConditionUtilTextOperationTest {
          ConditionUtil.fromModelToConditionList(new Object[] { model }, null, null, null),
          converted));
    }
+
+   /** Bug #82378: a double or decimal typed value above 2^53 is not rounded to a neighbour. */
+   @ParameterizedTest
+   @CsvSource({ "double", "decimal" })
+   void bigNumberValueKeepsExactValue(String type) throws Exception {
+      ColumnRef col = new ColumnRef(new AttributeRef(null, "BIG"));
+      col.setDataType(type);
+      ConditionModel model = new ConditionModel();
+      model.setField(new ColumnRefModel(col));
+      model.setOperation(XCondition.EQUAL_TO);
+      ConditionValueModel value = new ConditionValueModel();
+      value.setType(ConditionValueModel.VALUE);
+      value.setValue("9007199254740995");
+      model.setValues(new ConditionValueModel[] { value });
+
+      ConditionList list = ConditionUtil.fromModelToConditionList(
+         new Object[] { model }, null, null, null);
+      AssetCondition cond = (AssetCondition) list.getConditionItem(0).getXCondition();
+
+      assertEquals(new java.math.BigDecimal("9007199254740995"), cond.getValue(0));
+   }
 }

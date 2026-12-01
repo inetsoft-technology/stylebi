@@ -2284,7 +2284,7 @@ public class Condition extends AbstractCondition {
     * Parse a numeric condition value. A whole number above 2^53 that a double can not hold
     * is kept as an exact BigDecimal so it does not equal its neighbours (bug #82378).
     */
-   static Object parseDoubleValue(String str) {
+   public static Object parseDoubleValue(String str) {
       Double dval = Double.valueOf(str);
 
       if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) > 9007199254740992.0) {
