@@ -26,8 +26,10 @@ package inetsoft.uql.tabular;
  * <ul>
  *    <li>its catalog's {@link TabularDatasetSchema#sampleable()} is {@code true} for the datasets
  *        whose {@code params} build this query, which is what makes wiz ask for sample rows; and</li>
- *    <li>its runtime bounds the read by the query's max rows ({@code getMaxRows()}, which the probe
- *        sets to the sample size), or reads lazily, so a sample never scans the whole source.</li>
+ *    <li>its runtime bounds the read: it stops at the query's max rows (which the probe sets to the
+ *        sample size), reads lazily so the reader's stop ends it, or reads one bounded unit (a
+ *        single sheet, a search capped by its own size). A sample must never scan a whole
+ *        collection or table.</li>
  * </ul>
  *
  * <p>A marker, not a method: a getter on a {@code TabularQuery} would be derived as a query

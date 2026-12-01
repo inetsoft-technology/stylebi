@@ -60,7 +60,7 @@ public class AerospikeRuntime extends TabularRuntime implements TabularCatalogPr
             try {
                stmt.setMaxRows(maxRows);
             }
-            catch(SQLException ex) {
+            catch(SQLException | UnsupportedOperationException ex) {
                LOG.debug("Driver does not support setMaxRows, reading unbounded", ex);
             }
          }

@@ -32,7 +32,7 @@ import java.io.PrintWriter;
    @View1(type=ViewType.EDITOR, value="queryString"),
 })
 // Opted into sandbox sampling (bug #82630): its catalog marks datasets sampleable and its
-// runtime bounds the read by getMaxRows(). See SandboxSampleableQuery.
+// runtime bounds the read. See SandboxSampleableQuery.
 public class OrientDBQuery extends TabularQuery implements SandboxSampleableQuery {
    public OrientDBQuery() {super(OrientDBDataSource.TYPE);}
 

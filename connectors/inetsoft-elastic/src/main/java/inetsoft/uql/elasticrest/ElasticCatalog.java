@@ -251,7 +251,7 @@ final class ElasticCatalog {
       // the schema the index declares, not a bounded scan.
       // sampleable: _mapping declares types but no values, so without sample rows annotation has
       // no real values, statistics or uniqueness to work from (bug #82630). wiz probes it once per
-      // dataset through the generic tabular probe, which pushes its sample limit onto the search.
+      // dataset through the generic tabular probe; the read is the search above, capped by its own size.
       return new TabularDatasetSchema(datasetId, columns, List.of(), params, false,
          datasetDescription(ds, datasetId, mappings, columns, unaddressable, arrays,
                             unrecognizedTypes), true);
