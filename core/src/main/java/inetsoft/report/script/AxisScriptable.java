@@ -205,7 +205,7 @@ public class AxisScriptable extends PropertyScriptable {
                   "setReversed", boolean.class,
                   AxisDescriptor.class);
       addProperty("sharedRange", "isSharedRange",
-                  "setSharedRange", boolean.class,
+                  "setAuthorSharedRange", boolean.class,
                   AxisDescriptor.class);
    }
 
@@ -359,6 +359,12 @@ public class AxisScriptable extends PropertyScriptable {
       else if("lineVisible".equals(name)) {
          // assigning the current line stamps nothing
          if(!Boolean.valueOf(aDesc.isLineVisible()).equals(desc.convert(value))) {
+            desc.set(aDesc, value);
+         }
+      }
+      else if("sharedRange".equals(name)) {
+         // assigning the current range stamps nothing
+         if(!Boolean.valueOf(aDesc.isSharedRange()).equals(desc.convert(value))) {
             desc.set(aDesc, value);
          }
       }

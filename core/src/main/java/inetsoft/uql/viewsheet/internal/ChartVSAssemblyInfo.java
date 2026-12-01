@@ -635,6 +635,26 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
    }
 
+   // the chart's own value axis, which a candle's panels scale by
+   private void seedSharedRange(VizContext ctx, ResolvedChartType type) {
+      VSChartInfo info = getVSChartInfo();
+
+      if(info == null) {
+         return;
+      }
+
+      boolean shared = !ctx.modern || VSChartTypeDefaults.sharedRange(type);
+      seedSharedRange(info.getAxisDescriptor(), shared);
+      // a script-made runtime copy, which the render prefers
+      seedSharedRange(info.getRTAxisDescriptor(), shared);
+   }
+
+   private static void seedSharedRange(AxisDescriptor desc, boolean shared) {
+      if(desc != null && !desc.isUserSharedRange()) {
+         desc.setSharedRange(shared);
+      }
+   }
+
    private void seedAxisTitles(VizContext ctx, ResolvedChartType type) {
       seedAxisTitles(getChartDescriptor(), ctx, type);
       // a script-made runtime copy, which the render prefers; its user tier stays
@@ -3416,6 +3436,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       seedShapeLists(ctx);
       // values that depend on the resolved type; written on both branches
       seedAxisLines(ctx, type);
+      seedSharedRange(ctx, type);
       seedAxisTitles(ctx, type);
       seedXGrid(ctx, type);
       seedYGrid(ctx, type);

@@ -344,6 +344,28 @@ public class AxisDescriptor implements Cloneable, Serializable, XMLSerializable,
    }
 
    /**
+    * Check if the author set the shared range, so no seed writes it.
+    */
+   public boolean isUserSharedRange() {
+      return userSharedRange;
+   }
+
+   /**
+    * Set if the author set the shared range.
+    */
+   public void setUserSharedRange(boolean userSharedRange) {
+      this.userSharedRange = userSharedRange;
+   }
+
+   /**
+    * Set the shared range as an author edit.
+    */
+   public void setAuthorSharedRange(boolean shared) {
+      setSharedRange(shared);
+      this.userSharedRange = true;
+   }
+
+   /**
     * Check the visibility of the ticks.
     */
    public boolean isTicksVisible() {
@@ -575,6 +597,7 @@ public class AxisDescriptor implements Cloneable, Serializable, XMLSerializable,
          truncate == desc.truncate &&
          labelOnSecondaryAxis == desc.labelOnSecondaryAxis &&
          shared == desc.shared &&
+         userSharedRange == desc.userSharedRange &&
          ticksVisible == desc.ticksVisible &&
          fixedWidth == desc.fixedWidth &&
          fixedHeight == desc.fixedHeight &&
@@ -690,6 +713,9 @@ public class AxisDescriptor implements Cloneable, Serializable, XMLSerializable,
       if(val != null) {
          shared = "true".equals(val);
       }
+
+      // a range not shared predates the flag only as an author's choice
+      userSharedRange = DerivedUserFlag.parse(Tool.getAttribute(node, "userSharedRange"), !shared);
 
       val = Tool.getAttribute(node, "ticksVisible");
 
@@ -832,6 +858,7 @@ public class AxisDescriptor implements Cloneable, Serializable, XMLSerializable,
       writer.print(" truncate=\"" + truncate + "\" ");
       writer.print(" labelOnSecondaryAxis=\"" + labelOnSecondaryAxis + "\" ");
       writer.print(" shared=\"" + shared + "\" ");
+      DerivedUserFlag.write(writer, "userSharedRange", userSharedRange, !shared);
       writer.print(" ticksVisible=\"" + ticksVisible + "\" ");
       writer.print(" axisLblVisible=\"" + labelVisible + "\" ");
       writer.print(" fixedWidth=\"" + fixedWidth + "\" ");
@@ -956,6 +983,7 @@ public class AxisDescriptor implements Cloneable, Serializable, XMLSerializable,
    private boolean logScale = false;
    private boolean reversed = false;
    private boolean shared = true;
+   private boolean userSharedRange = false;
    private boolean strictNull = true;
    private Color lineColor;
    private boolean lineVisible = true;
