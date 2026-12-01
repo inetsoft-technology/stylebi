@@ -185,6 +185,9 @@ public class MVAssetQuery extends AssetQuery {
    {
       super(mode, new AssetQuerySandbox(table.getWorksheet(), user, vars), stable, false);
       this.table = table;
+      SortInfo osort = table.getSortInfo();
+      // the table before it is transformed, to find which sort the database would have performed
+      this.noMVTable = osort == null || osort.isEmpty() ? null : (TableAssembly) table.clone();
       RuntimeMV rmv = table.getRuntimeMV();
       replaceVariables(table, vars, box);
       validateConditionList(getPreRuntimeConditionList(), false);
@@ -309,6 +312,11 @@ public class MVAssetQuery extends AssetQuery {
    @Override
    protected boolean isNullOrderMVBacked() {
       return true;
+   }
+
+   @Override
+   protected TableAssembly getNoMVSortProbeTable() {
+      return noMVTable;
    }
 
    @Override
@@ -1256,6 +1264,7 @@ public class MVAssetQuery extends AssetQuery {
 
    private TableAssembly table;
    private TableAssembly mirror;
+   private TableAssembly noMVTable;
    private List<CalculateRef> aggcalcs = new ArrayList<>();
    private List<ColumnRef> exps = new ArrayList<>();
    private boolean prepared = false;

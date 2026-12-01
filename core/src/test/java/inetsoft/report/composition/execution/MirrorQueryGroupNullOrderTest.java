@@ -27,6 +27,7 @@ import inetsoft.test.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.jdbc.SQLHelper;
 import inetsoft.uql.schema.XSchema;
 import org.junit.jupiter.api.*;
@@ -191,12 +192,55 @@ class MirrorQueryGroupNullOrderTest {
                    run(false, 0, false, XConstants.SORT_ASC));
    }
 
+   @Test
+   void detailSortOverMVWithScriptColumnKeepsNullLowest() throws Exception {
+      // Bug #82322 round 2: without the MV a sort with a script column is not merged into the
+      // SQL at all (the plain column too), so the in-memory sort puts NULL lowest
+      for(String dialect : new String[] { "db2", "oracle", "postgresql" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         for(int script : new int[] { SCRIPT_AFTER, SCRIPT_BEFORE }) {
+            String msg = dialect + " script=" + script;
+            assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
+                         run(false, 0, true, XConstants.SORT_ASC, script), msg);
+            assertEquals(List.of("0.15", "0.1", "0.05", "0.01", "0.0", "null"),
+                         run(false, 0, true, XConstants.SORT_DESC, script), msg);
+         }
+      }
+   }
+
+   @Test
+   void detailSortOverMVWithoutScriptColumnStaysPushed() throws Exception {
+      DialectTable.helper = SQLHelper.getSQLHelper("db2");
+
+      assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                   run(false, 0, true, XConstants.SORT_ASC, SCRIPT_NONE));
+   }
+
+   @Test
+   void detailSortOverMVWithScriptColumnNullsLowDialectIsUnchanged() throws Exception {
+      DialectTable.helper = SQLHelper.getSQLHelper("mysql");
+
+      assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
+                   run(false, 0, true, XConstants.SORT_ASC, SCRIPT_AFTER));
+   }
+
    /**
     * Builds Query1 (a mirror of ORDERS, grouped by DISCOUNT with a count, max rows), creates the
     * query like a viewsheet does and applies the sorts and max rows of the mirror query to six
     * groups (one NULL) in scrambled order. Returns the group column of the result.
     */
    private List<String> run(boolean grouped, int maxRows, boolean mv, int order)
+      throws Exception
+   {
+      return run(grouped, maxRows, mv, order, SCRIPT_NONE);
+   }
+
+   /**
+    * @param script SCRIPT_NONE, or SCRIPT_AFTER/SCRIPT_BEFORE to add a script expression column
+    *               to the sort after/before the DISCOUNT column.
+    */
+   private List<String> run(boolean grouped, int maxRows, boolean mv, int order, int script)
       throws Exception
    {
       Worksheet ws = new Worksheet();
@@ -215,6 +259,18 @@ class MirrorQueryGroupNullOrderTest {
       ColumnSelection rcols = root.getColumnSelection();
       ColumnRef discount = (ColumnRef) rcols.getAttribute(0);
       ColumnRef id = (ColumnRef) rcols.getAttribute(1);
+      ExpressionRef exp = new ExpressionRef();
+      exp.setName("dx");
+      exp.setExpression("0");
+      ColumnRef dx = new ColumnRef(exp);
+      // an expression column is a SQL expression by default; this one is a script
+      dx.setSQL(false);
+
+      if(script != SCRIPT_NONE) {
+         rcols.addAttribute(dx);
+         root.setColumnSelection(rcols);
+      }
+
       AggregateInfo ainfo = new AggregateInfo();
       ainfo.addGroup(new GroupRef(discount));
       ainfo.addAggregate(new AggregateRef(id, AggregateFormula.COUNT_ALL));
@@ -226,7 +282,19 @@ class MirrorQueryGroupNullOrderTest {
       SortInfo sinfo = new SortInfo();
       SortRef sort = new SortRef(discount);
       sort.setOrder(order);
+      SortRef dxSort = new SortRef(dx);
+      dxSort.setOrder(order);
+
+      if(script == SCRIPT_BEFORE) {
+         sinfo.addSort(dxSort);
+      }
+
       sinfo.addSort(sort);
+
+      if(script == SCRIPT_AFTER) {
+         sinfo.addSort(dxSort);
+      }
+
       root.setSortInfo(sinfo);
       root.setMaxRows(maxRows);
 
@@ -262,14 +330,22 @@ class MirrorQueryGroupNullOrderTest {
       qtable.setSortInfo(sinfo);
       qtable.setMaxRows(maxRows);
 
-      DefaultTableLens base = new DefaultTableLens(7, 2);
+      DefaultTableLens base = new DefaultTableLens(7, script == SCRIPT_NONE ? 2 : 3);
       base.setObject(0, 0, "DISCOUNT");
       base.setObject(0, 1, "Total");
+
+      if(script != SCRIPT_NONE) {
+         base.setObject(0, 2, "dx");
+      }
       Object[] values = { 0.15, 0.05, null, 0.0, 0.1, 0.01 };
 
       for(int i = 0; i < values.length; i++) {
          base.setObject(i + 1, 0, values[i]);
          base.setObject(i + 1, 1, i + 1);
+
+         if(script != SCRIPT_NONE) {
+            base.setObject(i + 1, 2, 0);
+         }
       }
 
       VariableTable vars = new VariableTable();
@@ -342,6 +418,9 @@ class MirrorQueryGroupNullOrderTest {
       static SQLHelper helper;
    }
 
+   private static final int SCRIPT_NONE = 0;
+   private static final int SCRIPT_AFTER = 1;
+   private static final int SCRIPT_BEFORE = 2;
    private XPrincipal user;
    private AssetEntry wsEntry;
    private String mvEnabled;
