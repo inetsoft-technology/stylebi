@@ -407,8 +407,6 @@ public class CalcTableScopeTest {
       assertEquals(4.0, calcTableScope.sum(objData, "id", "id==2"));
    }
 
-   @Disabled("Bug #81084: count and countDistinct of an empty array return null on the script " +
-             "path; expected 0.0, as for a null input (testCountAndDistinct)")
    @ParameterizedTest
    @ValueSource(booleans = { false, true })
    void countAndCountDistinctOfAnEmptyArrayAreZero(boolean fill) {
