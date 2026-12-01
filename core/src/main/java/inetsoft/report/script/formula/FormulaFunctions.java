@@ -43,6 +43,8 @@ import java.awt.*;
 import java.io.Serializable;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.Time;
 import java.text.DateFormat;
 import java.text.ParseException;
@@ -1643,7 +1645,42 @@ public class FormulaFunctions {
          v2 = v2.toString();
       }
 
+      // a whole number against a whole double: compare the exact values, a double cannot tell
+      // apart integers that differ above 2^53 (Tool.equals compares them as doubles)
+      if(isIntegralNumber(v1) && isWholeFloating(v2)) {
+         return toExactDecimal((Number) v1).compareTo(toExactDecimal((Number) v2)) == 0;
+      }
+      else if(isIntegralNumber(v2) && isWholeFloating(v1)) {
+         return toExactDecimal((Number) v1).compareTo(toExactDecimal((Number) v2)) == 0;
+      }
+
       return Tool.equals(v1, v2);
+   }
+
+   private static boolean isIntegralNumber(Object value) {
+      return value instanceof Long || value instanceof Integer || value instanceof Short ||
+         value instanceof Byte || value instanceof BigInteger;
+   }
+
+   private static boolean isWholeFloating(Object value) {
+      if(value instanceof Double || value instanceof Float) {
+         double d = ((Number) value).doubleValue();
+         return !Double.isNaN(d) && !Double.isInfinite(d) && d == Math.rint(d);
+      }
+
+      return false;
+   }
+
+   private static BigDecimal toExactDecimal(Number value) {
+      if(value instanceof BigInteger) {
+         return new BigDecimal((BigInteger) value);
+      }
+
+      if(value instanceof Double || value instanceof Float) {
+         return new BigDecimal(value.doubleValue());
+      }
+
+      return BigDecimal.valueOf(value.longValue());
    }
 
    /**

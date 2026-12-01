@@ -40,6 +40,25 @@ class ScriptValueConverterTest {
       assertEquals(42.0, (Double) v, 0.0);
    }
 
+   /** Bug #82781: a host Long that a double cannot hold stays that exact Long. */
+   @Test void hostLongAbove2Pow53StaysExactLong() {
+      Object v = ScriptValueConverter.toHost(ctx.asValue(9007199254740993L));
+      assertEquals(Long.valueOf(9007199254740993L), v);
+      assertEquals(Long.valueOf(Long.MAX_VALUE),
+                   ScriptValueConverter.toHost(ctx.asValue(Long.MAX_VALUE)));
+
+      ctx.getBindings("js").putMember("lng", Long.valueOf(9007199254740993L));
+      assertArrayEquals(new Object[] { 9007199254740993L }, (Object[]) toHost("[lng]"));
+   }
+
+   /** Bug #82781: a long a double holds exactly, and any JS number, still becomes a Double. */
+   @Test void representableNumbersStayDouble() {
+      assertEquals(9.007199254740992E15,
+                   ScriptValueConverter.toHost(ctx.asValue(9007199254740992L)));
+      assertEquals(9.007199254740992E15, toHost("9007199254740993"));
+      assertEquals(Math.pow(2, 60), toHost("Math.pow(2, 60)"));
+   }
+
    @Test void nanBecomesNull() {
       assertNull(toHost("0/0"));
    }

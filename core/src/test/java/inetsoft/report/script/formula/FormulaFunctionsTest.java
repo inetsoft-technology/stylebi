@@ -791,6 +791,35 @@ public class FormulaFunctionsTest {
       assertTrue(FormulaFunctions.inArray(new Object[]{3.0}, 3));
    }
 
+   /**
+    * Bug #82781: a whole number and a whole double are compared exactly, so two integers above
+    * 2^53 that round to the same double are not equal; equal values still match.
+    */
+   @Test
+   void inArrayComparesLongAndWholeDoubleExactly() {
+      assertFalse(FormulaFunctions.inArray(new Object[]{9007199254740993L}, 9.007199254740992E15));
+      assertFalse(FormulaFunctions.inArray(new Object[]{9.007199254740992E15}, 9007199254740993L));
+      assertTrue(FormulaFunctions.inArray(new Object[]{9007199254740994L}, 9.007199254740994E15));
+      assertTrue(FormulaFunctions.inArray(new Object[]{9.007199254740994E15}, 9007199254740994L));
+      assertFalse(FormulaFunctions.inArray(
+         new Object[]{new java.math.BigInteger("9007199254740993")}, 9.007199254740992E15));
+      assertTrue(FormulaFunctions.inArray(new Object[]{16777216}, 16777216f));
+      assertTrue(FormulaFunctions.inArray(new Object[]{Long.MIN_VALUE}, (double) Long.MIN_VALUE));
+      // small values and fractions are unchanged
+      assertTrue(FormulaFunctions.inArray(new Object[]{3L}, 3.0));
+      assertFalse(FormulaFunctions.inArray(new Object[]{3L}, 3.5));
+   }
+
+   /** Bug #82781: NaN and Infinity against a whole number do not throw and match nothing. */
+   @Test
+   void inArrayWithNaNOrInfinityAgainstALongDoesNotThrow() {
+      assertFalse(FormulaFunctions.inArray(new Object[]{9007199254740993L}, Double.NaN));
+      assertFalse(FormulaFunctions.inArray(new Object[]{Long.MAX_VALUE}, Double.POSITIVE_INFINITY));
+      assertFalse(FormulaFunctions.inArray(new Object[]{Double.NEGATIVE_INFINITY}, Long.MIN_VALUE));
+      assertFalse(FormulaFunctions.inArray(new Object[]{1L}, Float.NaN));
+      assertTrue(FormulaFunctions.inArray(new Object[]{Double.NaN, 1L}, 1.0));
+   }
+
    private static double[] numbers(Object result) {
       Object[] arr = (Object[]) result;
       double[] res = new double[arr.length];

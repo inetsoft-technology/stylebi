@@ -2774,6 +2774,27 @@ class CalcTableVSAQueryPathAgreementTest {
       assertTypedGroupValues("character", XSchema.CHARACTER, i -> (char) ('a' + i));
    }
 
+   /**
+    * Bug #82781: on the script path the Others cell of a Top N with Others compares each row's
+    * Long group value with the top values in inArray. A Long that a double cannot hold failed the
+    * conversion (the row stayed in Others), and a Long a double can hold matched a different top
+    * value by its double. Every layout, including top2others, must give the values of its groups.
+    */
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("longGroupsBeyondDoublePrecision")
+   void aLongGroupColumnBeyondDoublePrecisionGivesTheValuesOfItsGroupsOnBothPaths(
+      String name, IntFunction<Object> value) throws Exception
+   {
+      assertTypedGroupValues(name, XSchema.LONG, value);
+   }
+
+   static Stream<Arguments> longGroupsBeyondDoublePrecision() {
+      return Stream.of(
+         Arguments.of("long from 2^53", (IntFunction<Object>) i -> 9_007_199_254_740_992L + i),
+         Arguments.of("long near the maximum", (IntFunction<Object>) i -> Long.MAX_VALUE - 8 + i),
+         Arguments.of("long near the minimum", (IntFunction<Object>) i -> Long.MIN_VALUE + i));
+   }
+
    private void assertTypedGroupValues(String name, String type, IntFunction<Object> value)
       throws Exception
    {
@@ -4974,6 +4995,60 @@ class CalcTableVSAQueryPathAgreementTest {
       }
    }
 
+   /**
+    * Bug #82781: the Long twin of the character case, on values from 2^53 up. The top groups
+    * (2^53+1, 2^53+5) cannot be held by a double. inGroups and inArray get the row value as a
+    * script function argument; it must arrive exact, and no condition may fail on the conversion.
+    */
+   @ParameterizedTest(name = "long group {0} others={1}")
+   @MethodSource("characterGroupCases")
+   void aLongGroupAbove2Pow53WithTopNAgreesOnBothPaths(String formula, boolean others)
+      throws Exception
+   {
+      long base = 9_007_199_254_740_992L;
+      Scenario sc = topNScenario("long 2^53 " + formula, XSchema.LONG, i -> base + i,
+                                 formula, others);
+      ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+         org.slf4j.LoggerFactory.getLogger(
+            inetsoft.report.script.formula.FormulaEvaluator.class);
+      ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+         new ch.qos.logback.core.read.ListAppender<>();
+      appender.start();
+      logger.addAppender(appender);
+      List<List<Object>> quick;
+      List<List<Object>> script;
+
+      try {
+         quick = run(sc, false);
+         script = run(sc, true);
+      }
+      finally {
+         logger.detachAppender(appender);
+         appender.stop();
+      }
+
+      assertEquals(normalizeOthers(quick), normalizeOthers(script), formula);
+      assertEquals(List.of(), appender.list.stream()
+         .map(e -> e.getFormattedMessage() + " " + (e.getThrowableProxy() == null ? "" :
+            e.getThrowableProxy().getMessage()))
+         .filter(m -> m.contains("lossy"))
+         .toList(), "conversion errors");
+
+      if(formula.equals("Sum")) {
+         Map<String, Double> groups = new LinkedHashMap<>();
+         groups(script).forEach((k, d) -> groups.put(k.trim(), d));
+         Map<String, Double> expected = new LinkedHashMap<>();
+         expected.put(String.valueOf(base + 1), 30.0);
+         expected.put(String.valueOf(base + 5), 25.0);
+
+         if(others) {
+            expected.put("Others", 57.0);
+         }
+
+         assertEquals(expected, groups, "script path");
+      }
+   }
+
    static Stream<Arguments> characterGroupCases() {
       List<Arguments> list = new ArrayList<>();
 
@@ -4986,6 +5061,14 @@ class CalcTableVSAQueryPathAgreementTest {
    }
 
    private static Scenario characterScenario(String formula, boolean others) {
+      return topNScenario("character " + formula, XSchema.CHAR, i -> (char) ('a' + i), formula,
+                          others);
+   }
+
+   /** Six groups with a Top 2 on the group, b and f on top, and a row without a group. */
+   private static Scenario topNScenario(String name, String type, IntFunction<Object> value,
+                                        String formula, boolean others)
+   {
       double[] sums = { 10, 30, 20, 5, 15, 25 };
       int[] counts = { 1, 4, 2, 1, 1, 3 };
       List<Object[]> rows = new ArrayList<>();
@@ -4993,12 +5076,12 @@ class CalcTableVSAQueryPathAgreementTest {
 
       for(int i = 0; i < 6; i++) {
          for(int j = 0; j < counts[i]; j++) {
-            rows.add(new Object[] { (char) ('a' + i), sums[i] / counts[i] });
+            rows.add(new Object[] { value.apply(i), sums[i] / counts[i] });
          }
       }
 
       rows.add(new Object[] { null, 7.0 });
-      return new Scenario("character " + formula, new String[] { XSchema.CHAR, XSchema.DOUBLE },
+      return new Scenario(name, new String[] { type, XSchema.DOUBLE },
                           rows.toArray(new Object[0][]), 2, false, l -> {
          l.setCellBinding(0, 0, new TableCellBinding(CellBinding.BIND_TEXT, "G"));
          l.setCellBinding(0, 1, new TableCellBinding(CellBinding.BIND_TEXT, "V"));
