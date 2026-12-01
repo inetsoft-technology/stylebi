@@ -153,7 +153,10 @@ How it works (Feature #80673):
   because light-and-dark shell rules use them too) the light tokens are restored and the dark-only
   roles reset, so content computes exactly as in a light shell. The same applies to a dashboard
   control's own popups attached to body (the combo box value list over 500 labels, the combo box /
-  text input / table cell date calendar). App command menus (context menus, the mini-toolbar More
+  text input / table cell date calendar), except a dark-marked assembly's calendar, and its combo box
+  value list when the format background does not cover the list (unset, or alpha below 100%): those
+  follow the assembly's mark and take the dark surface (Bug #82946). An opaque format fill keeps the
+  list light, hover and selected included. App command menus (context menus, the mini-toolbar More
   menu) and tooltips are shell chrome; annotation tooltips are the exception and keep the
   annotation's own fill (white by default), as in a light shell.
 - **Clickable cards** (home cards, workspace chooser tiles, New Data Source cards) hover the same as

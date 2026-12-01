@@ -202,6 +202,27 @@ export class VSComboBox extends NavigationComponent<VSComboBoxModel> implements 
       return collapseFalsy ? "transparent" : (background === "" ? "transparent" : background);
    }
 
+   // The value list (over 500 labels) is a popup over other assemblies, so it is always opaque.
+   // A format background that does not cover it (unset, or alpha below 100%) gives way to the
+   // panel's own surface: light, or dark when the assembly is marked dark (Bug #82946).
+   get listSeeThrough(): boolean {
+      const format = this._model.objectFormat;
+      const background = format.background;
+
+      return !background || background === "transparent" || format.alpha < 1;
+   }
+
+   // only an opaque format background is written inline; otherwise the surface applies
+   get listBackground(): string {
+      return this.listSeeThrough ? null : this._model.objectFormat.background;
+   }
+
+   // The list takes the dark palette only on the dark surface. An opaque format fill (the default
+   // white included) keeps the whole list light, so the fill and the row colors always agree.
+   get listDark(): boolean {
+      return !!this._model.vizDark && this.listSeeThrough;
+   }
+
    @Input() submitted: Observable<boolean>;
    @Output() comboBoxChanged = new EventEmitter();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;

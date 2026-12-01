@@ -109,6 +109,52 @@ describe("VSComboBox dropdown dark resolution", () => {
       expect(panel.classList.contains("viz-dark")).toBe(false);
    });
 
+   // Bug #82946: the panel is a popup over other assemblies, so a see-through format background
+   // gives way to the panel's own surface, which is dark only for a dark-marked assembly.
+   for(const [label, background, alpha] of [
+      ["Alpha 0%", "rgba(255,255,255,0.0)", 0],
+      ["Alpha 50%", "rgba(255,255,255,0.5)", 0.5],
+      ["no background", "", 1],
+   ] as [string, string, number][]) {
+      it(`takes the dark surface for a dark mark with a see-through background (${label})`, () => {
+         comboBox.model.vizModern = true;
+         comboBox.model.vizDark = true;
+         comboBox.model.objectFormat.background = background;
+         comboBox.model.objectFormat.alpha = alpha;
+
+         const panel = openDropdown();
+
+         expect(panel).not.toBeNull();
+         expect(panel.style.backgroundColor).toBe("");
+         expect(panel.classList.contains("viz-dark")).toBe(true);
+      });
+   }
+
+   it("stays light, with its fill, for a dark mark with an opaque background", () => {
+      comboBox.model.vizModern = true;
+      comboBox.model.vizDark = true;
+      comboBox.model.objectFormat.background = "rgba(255,255,255,1.0)";
+      comboBox.model.objectFormat.alpha = 1;
+
+      const panel = openDropdown();
+
+      expect(panel).not.toBeNull();
+      expect(panel.style.backgroundColor).toBe("rgb(255, 255, 255)");
+      expect(panel.classList.contains("viz-dark")).toBe(false);
+      expect(panel.classList.contains("viz-modern")).toBe(true);
+   });
+
+   it("takes the light surface for an unmarked list with a see-through background", () => {
+      comboBox.model.objectFormat.background = "rgba(255,255,255,0.0)";
+      comboBox.model.objectFormat.alpha = 0;
+
+      const panel = openDropdown();
+
+      expect(panel).not.toBeNull();
+      expect(panel.style.backgroundColor).toBe("");
+      expect(panel.classList.contains("viz-dark")).toBe(false);
+   });
+
    it("carries its own assembly's density, which no ancestor can supply", () => {
       comboBox.model.vizModern = true;
       comboBox.model.vizDensity = "comfortable";
