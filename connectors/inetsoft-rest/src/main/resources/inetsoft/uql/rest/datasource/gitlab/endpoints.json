@@ -6396,7 +6396,7 @@
     {
       "paged": "true",
       "name": "Issues",
-      "suffix": "/v4/issues?state={State?:opened|closed}&labels={Labels?:label1,label2,...}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
+      "suffix": "/v4/issues?state={State?:opened|closed|all}&labels={Labels?:label1,label2,...}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
       "description": "Issues visible to the authenticated user, one row each. Carries title, description, state (opened or closed), created_at, updated_at and closed_at, author, assignees, labels, milestone, due_date, weight, confidential, issue type, and the running user_notes_count, upvotes and downvotes. The table for backlog, throughput and ageing questions. NOTE the default scope: without scope=all this returns only issues created by the caller.",
       "responseSchema": [
         {
@@ -6547,7 +6547,7 @@
     {
       "paged": "true",
       "name": "Group Issues",
-      "suffix": "/v4/groups/{Group ID}/issues?state={State?:opened|closed}&labels={Labels?:label1,label2,...}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
+      "suffix": "/v4/groups/{Group ID}/issues?state={State?:opened|closed|all}&labels={Labels?:label1,label2,...}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
       "lookups": [
         {
           "endpoints": [
@@ -6721,7 +6721,7 @@
     {
       "paged": "true",
       "name": "Project Issues",
-      "suffix": "/v4/projects/{Project ID}/issues?state={State?:opened|closed}&labels={Labels?:label1,label2,...}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
+      "suffix": "/v4/projects/{Project ID}/issues?state={State?:opened|closed|all}&labels={Labels?:label1,label2,...}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
       "lookups": [
         {
           "endpoints": [
@@ -7661,7 +7661,7 @@
     {
       "paged": "true",
       "name": "Issues Statistics",
-      "suffix": "/v4/issues_statistics?labels={Labels?:label1,label2,...}&milestone={Milestone?:None|Any}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
+      "suffix": "/v4/issues_statistics?labels={Labels?:label1,label2,...}&milestone={Milestone?:None|Any|...}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
       "description": "Pre-computed counts of the caller's issues: opened, closed and all, honouring whatever filters are passed. One record of totals, not issue rows. Far cheaper than paging every issue when only a count is wanted -- but it returns ONLY counts, so any breakdown by assignee, label or date needs the issue tables themselves.",
       "responseSchema": {
         "statistics": {
@@ -7676,7 +7676,7 @@
     {
       "paged": "true",
       "name": "Group Issues Statistics",
-      "suffix": "/v4/groups/{Group ID}/issues_statistics?labels={Labels?:label1,label2,...}&milestone={Milestone?:None|Any}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
+      "suffix": "/v4/groups/{Group ID}/issues_statistics?labels={Labels?:label1,label2,...}&milestone={Milestone?:None|Any|...}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
       "description": "The same opened, closed and all counts for one group. Requires a group id.",
       "responseSchema": {
         "statistics": {
@@ -7691,7 +7691,7 @@
     {
       "paged": "true",
       "name": "Project Issues Statistics",
-      "suffix": "/v4/projects/{Project ID}/issues_statistics?labels={Labels?:label1,label2,...}&milestone={Milestone?:None|Any}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
+      "suffix": "/v4/projects/{Project ID}/issues_statistics?labels={Labels?:label1,label2,...}&milestone={Milestone?:None|Any|...}&scope={Scope?:created_by_me|assigned_to_me|all}&author_id={Author ID?}&search={Search Query?}",
       "description": "The same opened, closed and all counts for one project. Requires a project id.",
       "responseSchema": {
         "statistics": {
@@ -10230,7 +10230,7 @@
     {
       "paged": "true",
       "name": "Merge Requests",
-      "suffix": "/v4/merge_requests?state={State?:opened|closed|...}&milestone={Milestone?:None|Any}&labels={Labels?:label1,label2,...}&author_id={Author ID?}&search={Search Query?}",
+      "suffix": "/v4/merge_requests?state={State?:opened|closed|...}&milestone={Milestone?:None|Any|...}&labels={Labels?:label1,label2,...}&author_id={Author ID?}&search={Search Query?}",
       "description": "Merge requests visible to the authenticated user, one row each -- the central table for code review and delivery questions. Carries title, state (opened, closed, locked or merged), created_at, updated_at, merged_at and closed_at, source_branch and target_branch, author, assignees, reviewers, labels, milestone, draft, merge_status, and the running user_notes_count, upvotes and downvotes. Lead time, review throughput and merge rate all come from the timestamps here. NOTE the default scope: without scope=all this returns only the caller's own merge requests, which silently turns a team question into a personal one.",
       "responseSchema": [
         {
@@ -10395,7 +10395,7 @@
     {
       "paged": "true",
       "name": "Project Merge Requests",
-      "suffix": "/v4/projects/{Project ID}/merge_requests?state={State?:opened|closed|...}&milestone={Milestone?:None|Any}&labels={Labels?:label1,label2,...}&author_id={Author ID?}&search={Search Query?}",
+      "suffix": "/v4/projects/{Project ID}/merge_requests?state={State?:opened|closed|...}&milestone={Milestone?:None|Any|...}&labels={Labels?:label1,label2,...}&author_id={Author ID?}&search={Search Query?}",
       "lookups": [
         {
           "endpoints": [
@@ -10583,7 +10583,7 @@
     {
       "paged": "true",
       "name": "Group Merge Requests",
-      "suffix": "/v4/groups/{Group ID}/merge_requests?state={State?:opened|closed|...}&milestone={Milestone?:None|Any}&labels={Labels?:label1,label2,...}&author_id={Author ID?}&search={Search Query?}",
+      "suffix": "/v4/groups/{Group ID}/merge_requests?state={State?:opened|closed|...}&milestone={Milestone?:None|Any|...}&labels={Labels?:label1,label2,...}&author_id={Author ID?}&search={Search Query?}",
       "lookups": [
         {
           "endpoints": [
