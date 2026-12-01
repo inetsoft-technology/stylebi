@@ -442,6 +442,16 @@ public class AttributeTableLens extends AbstractTableLens
    }
 
    /**
+    * Whether a Bar or Stars presenter shows the text of a negative or NaN cell. Off by default,
+    * so a report, worksheet or other plain lens keeps drawing what it always did; a lens for a
+    * modern table turns it on. Asked on every cell, not remembered, since the table's modern
+    * mark can be set after the lens is built.
+    */
+   protected boolean isPresenterValueTextEnabled() {
+      return false;
+   }
+
+   /**
     * Give a Bar or Stars presenter a copy that carries the cell's formatted text when the value is
     * negative or NaN, which the bar or stars cannot draw. Other presenters, and other values, are
     * returned as they are.
@@ -449,7 +459,7 @@ public class AttributeTableLens extends AbstractTableLens
     * @param display the value after the cell's format, or the raw value when there is none.
     */
    private Presenter withValueText(Presenter p, Object obj, Object display) {
-      if(obj instanceof Number number &&
+      if(isPresenterValueTextEnabled() && obj instanceof Number number &&
          (number.doubleValue() < 0 || Double.isNaN(number.doubleValue())))
       {
          String text = String.valueOf(display == null ? obj : display);

@@ -102,7 +102,9 @@ class VSFormatTableLensAutoMaximumTest {
 
    @Test
    void barAutoMaximumOnNegativeOnlyColumnFallsBackToConfiguredMaximum() {
-      VSFormatTableLens lens = formatLens(BarPresenter.class, LOSS, true);
+      // the value's text is shown on a modern table only (Bug #82517)
+      VSFormatTableLens lens =
+         formatLens(BarPresenter.class, LOSS, Boolean.TRUE, VizMark.MODERN_LIGHT);
 
       // no positive value: Bar keeps the configured maximum and draws no bar for negatives. The
       // cell shows the value's text at its right edge instead, so only the bar's half is checked
@@ -117,6 +119,16 @@ class VSFormatTableLensAutoMaximumTest {
          }
 
          assertTrue(width(lens, r, LOSS) > 0, "row " + r + " shows the value's text");
+      }
+   }
+
+   @Test
+   void aClassicTableDrawsNothingForANegativeOnlyColumn() {
+      // Bug #82517: a classic table has no value text, so the negatives and the zero stay empty
+      VSFormatTableLens lens = formatLens(BarPresenter.class, LOSS, true);
+
+      for(int r = 1; r <= 6; r++) {
+         assertEquals(0, width(lens, r, LOSS), "row " + r);
       }
    }
 

@@ -338,6 +338,14 @@ public final class VSFormatTableLens extends FormatTableLens {
       return ctx != null && ctx.modern ? VSObjectChromeDefaults.dataBarNegativeColor(ctx) : null;
    }
 
+   // Only a modern table shows the text of a negative or NaN Bar or Stars cell; a classic table
+   // draws nothing there, as it always did. Not remembered, like the colours above.
+   @Override
+   protected boolean isPresenterValueTextEnabled() {
+      VizContext ctx = barContext();
+      return ctx != null && ctx.modern;
+   }
+
    private VizContext barContext() {
       return assembly == null ? null : VizContext.of(assembly.getVSAssemblyInfo());
    }
