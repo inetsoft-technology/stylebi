@@ -15,15 +15,22 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, Renderer2,
-         SimpleChanges, ViewChild, ElementRef } from "@angular/core";
+import { AfterViewChecked, Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output,
+         Renderer2, SimpleChanges, ViewChild, ElementRef } from "@angular/core";
 import { RangeSliderOptions } from "./range-slider-options";
+import { GuiTool } from "../../common/util/gui-tool";
 
 
 interface SliderTick {
    left: string;
    label: string;
+   x: number;
 }
+
+// a tick closer than this to a visible pill's centre is hidden
+const TICK_HANDLE_CLEARANCE = 9;
+// the track's end caps extend this far past the line (--slider-track-overhang)
+const TRACK_OVERHANG = 12;
 
 enum Handle { Left, Middle, Right, None }
 
@@ -33,11 +40,17 @@ enum Handle { Left, Middle, Right, None }
     styleUrls: ["range-slider.component.scss"],
     imports: []
 })
-export class RangeSlider implements OnInit, OnChanges, OnDestroy {
+export class RangeSlider implements OnInit, OnChanges, OnDestroy, AfterViewChecked {
+   // org-level modern switch: with it off the range slider keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: RangeSliderOptions;
    @Output() sliderChanged = new EventEmitter();
    @ViewChild("rangeSlider") sliderDiv: ElementRef;
    @ViewChild("leftHandle") leftHandle: ElementRef;
+   @ViewChild("valueEl") valueEl: ElementRef<HTMLElement>;
    handleType = Handle; // for template
    ticks: SliderTick[] = [];
    private mouseDownX: number = NaN; // down position (pageX)
@@ -46,6 +59,7 @@ export class RangeSlider implements OnInit, OnChanges, OnDestroy {
    private size: number;
    private cancelMouseMove: Function | null = null;
    private cancelMouseUp: Function | null = null;
+   private valueLeft: number = NaN;
 
    // Cached computed values — updated in ngOnChanges and at selectStart/selectEnd mutation sites
    rangeX: number = 0;
@@ -87,6 +101,32 @@ export class RangeSlider implements OnInit, OnChanges, OnDestroy {
       this.currentLabel = this.getCurrentLabel();
    }
 
+   // Place the range text after render, from its rendered width, so that it stays inside the
+   // track and its end caps. Written with the renderer, not bound, to avoid changing a binding
+   // after the view was checked.
+   ngAfterViewChecked(): void {
+      const elem = this.valueEl?.nativeElement;
+
+      if(!elem || !this.model) {
+         return;
+      }
+
+      const centre = this.rangeX + this.rangeWidth / 2;
+      const width = elem.offsetWidth || 0;
+      const left = Math.max(-TRACK_OVERHANG,
+         Math.min(centre - width / 2, this.model.width + TRACK_OVERHANG - width));
+
+      if(left !== this.valueLeft) {
+         this.valueLeft = left;
+         this.renderer.setStyle(elem, "left", left + "px");
+      }
+   }
+
+   isTickNearHandle(tick: SliderTick): boolean {
+      return Math.abs(tick.x - this.rangeX) < TICK_HANDLE_CLEARANCE ||
+         Math.abs(tick.x - (this.rangeX + this.rangeWidth)) < TICK_HANDLE_CLEARANCE;
+   }
+
    ngOnDestroy(): void {
       this.cancelMouseMove?.();
       this.cancelMouseUp?.();
@@ -104,7 +144,9 @@ export class RangeSlider implements OnInit, OnChanges, OnDestroy {
 
    // get the label for the current range
    getCurrentLabel(): string {
-      return this.model.selectStart + ".." + this.model.selectEnd;
+      // modern: an en dash ("1\u201315"); classic keeps main's "1..15"
+      const separator = GuiTool.isVizShell() ? "\u2013" : "..";
+      return this.model.selectStart + separator + this.model.selectEnd;
    }
 
    // get the tick positions (css left)
@@ -114,9 +156,10 @@ export class RangeSlider implements OnInit, OnChanges, OnDestroy {
       const step = Math.max(1, Math.round(this.size / 5));
 
       for(let i = this.model.min; i <= this.model.max; i += step) {
-         let tick: SliderTick = {left: "0px", label: ""};
+         let tick: SliderTick = {left: "0px", label: "", x: 0};
          let leftOffset: number = this.model.width * (i - this.model.min) / this.size;
          tick.left = leftOffset + "px";
+         tick.x = leftOffset;
          ticks.push(tick);
       }
 
@@ -196,5 +239,67 @@ export class RangeSlider implements OnInit, OnChanges, OnDestroy {
       if(this.mouseHandle != Handle.None) {
          this.sliderChanged.emit([this.model.selectStart, this.model.selectEnd]);
       }
+   }
+
+   // Left/Down -1, Right/Up +1, PageDown/PageUp -/+5, Home/End to the end of the handle's
+   // range. A handle stops at the other handle. Esc is left to the pop-up.
+   onKeyDown(event: KeyboardEvent, handle: Handle): void {
+      if(!this.model || (handle != Handle.Left && handle != Handle.Right)) {
+         return;
+      }
+
+      const left = handle == Handle.Left;
+      const current = left ? this.model.selectStart : this.model.selectEnd;
+      const low = left ? this.model.min : this.model.selectStart;
+      const high = left ? this.model.selectEnd : this.model.max;
+      let value: number;
+
+      switch(event.key) {
+      case "ArrowLeft":
+      case "ArrowDown":
+         value = current - 1;
+         break;
+      case "ArrowRight":
+      case "ArrowUp":
+         value = current + 1;
+         break;
+      case "PageDown":
+         value = current - 5;
+         break;
+      case "PageUp":
+         value = current + 5;
+         break;
+      case "Home":
+         value = low;
+         break;
+      case "End":
+         value = high;
+         break;
+      default:
+         return;
+      }
+
+      event.preventDefault();
+
+      // a mouse drag in progress owns the range
+      if(this.mouseHandle != Handle.None) {
+         return;
+      }
+
+      value = Math.max(low, Math.min(high, value));
+
+      if(value === current) {
+         return;
+      }
+
+      if(left) {
+         this.model.selectStart = value;
+      }
+      else {
+         this.model.selectEnd = value;
+      }
+
+      this.updateRangeCache();
+      this.sliderChanged.emit([this.model.selectStart, this.model.selectEnd]);
    }
 }

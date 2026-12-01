@@ -16,242 +16,504 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// ─── M3 Expressive Slider design tokens ───────────────────────────────────────
-// Mirrors the tokens used by vs-slider with slightly smaller geometry to fit the
-// compact binding-widget container. Override on :host or any ancestor to retheme.
-:host {
-  // ── Geometry ──────────────────────────────────────────────────────────────
-  --slider-track-height: 12px;
-  --slider-handle-pressed-width: 2px;   // pressed / dragging pill width
-  --slider-handle-resting-width: 4px;   // resting pill width — squishes on drag
-  --slider-handle-height: 28px;         // slightly smaller than vs-slider for compact layout
-  --slider-handle-gap: 6px;
-  --slider-track-overhang: 12px;        // visual extension past first/last tick
-  --slider-gap: 10px;                    // spacing between track bottom and value label
-  --slider-state-layer-size: 40px;
+// Two looks, gated by the organization's Modern Visualization switch (body.viz-shell,
+// GuiTool.isVizShell). The template renders the matching markup for each.
+// classic-look is the main branch stylesheet unchanged; modern-look is the shell look of #82409.
 
-  // ── Track colors ──────────────────────────────────────────────────────────
-  --slider-active-track-color: #9e9e9e;
-  --slider-inactive-track-color: #e0e0e0;
+@mixin classic-look {
+  // ─── M3 Expressive Slider design tokens ───────────────────────────────────────
+  // Mirrors the tokens used by vs-slider with slightly smaller geometry to fit the
+  // compact binding-widget container. Override on :host or any ancestor to retheme.
+  & {
+    // ── Geometry ──────────────────────────────────────────────────────────────
+    --slider-track-height: 12px;
+    --slider-handle-pressed-width: 2px;   // pressed / dragging pill width
+    --slider-handle-resting-width: 4px;   // resting pill width — squishes on drag
+    --slider-handle-height: 28px;         // slightly smaller than vs-slider for compact layout
+    --slider-handle-gap: 6px;
+    --slider-track-overhang: 12px;        // visual extension past first/last tick
+    --slider-gap: 10px;                    // spacing between track bottom and value label
+    --slider-state-layer-size: 40px;
 
-  // ── Handle ────────────────────────────────────────────────────────────────
-  --slider-handle-color: #9e9e9e;
-  --slider-handle-shadow: 0 1px 2px rgba(0, 0, 0, 0.30),
-                          0 1px 3px 1px rgba(0, 0, 0, 0.15);
+    // ── Track colors ──────────────────────────────────────────────────────────
+    --slider-active-track-color: #9e9e9e;
+    --slider-inactive-track-color: #e0e0e0;
 
-  // ── State-layer opacities ─────────────────────────────────────────────────
-  --slider-hover-state-opacity: 0.08;
-  --slider-pressed-state-opacity: 0.12;
+    // ── Handle ────────────────────────────────────────────────────────────────
+    --slider-handle-color: #9e9e9e;
+    --slider-handle-shadow: 0 1px 2px rgba(0, 0, 0, 0.30),
+                            0 1px 3px 1px rgba(0, 0, 0, 0.15);
 
-  // ── Tick dots ─────────────────────────────────────────────────────────────
-  --slider-tick-size: 4px;
-  --slider-tick-color: rgba(0, 0, 0, 0.38);
-}
+    // ── State-layer opacities ─────────────────────────────────────────────────
+    --slider-hover-state-opacity: 0.08;
+    --slider-pressed-state-opacity: 0.12;
 
-// ─── Structural containers ────────────────────────────────────────────────────
-
-.slider {
-  position: absolute;
-  // Height accommodates: handle (28px) + gap (6px) + label (~14px) below.
-  // Wrapper is at 20px so the full content block (handle + label) is visually centred.
-  height: 52px;
-  overflow: visible; // allow overhang caps to extend past container edges
-  vertical-align: top;
-  text-align: left;
-}
-
-.unselectable-canvas {
-  position: relative;
-  z-index: 5;
-  -moz-user-select: none;
-  -webkit-user-select: none;
-  -ms-user-select: none;
-}
-
-// wrapper top = 20px, so top: 0 within wrapper == track centre line.
-// This offsets the full content block (handle top 6px above container top, label bottom ~46px)
-// so the block is visually centred in the 52px container.
-// The track's ::before/::after caps extend outward for the overhang effect.
-.wrapper {
-  position: absolute;
-  top: 20px;
-  left: 0;
-  right: 0;
-}
-
-// ─── Inactive track ───────────────────────────────────────────────────────────
-
-.slider-track {
-  position: absolute;
-  top: calc(-1 * var(--slider-track-height) / 2);
-  height: var(--slider-track-height);
-  width: 100%;
-  background-color: var(--slider-inactive-track-color);
-  cursor: pointer;
-  overflow: visible;
-
-  // Left overhang cap
-  &::before {
-    content: '';
-    position: absolute;
-    right: 100%;
-    top: 0;
-    width: var(--slider-track-overhang);
-    height: 100%;
-    background-color: var(--slider-inactive-track-color);
-    border-radius: calc(var(--slider-track-height) / 2) 0 0 calc(var(--slider-track-height) / 2);
+    // ── Tick dots ─────────────────────────────────────────────────────────────
+    --slider-tick-size: 4px;
+    --slider-tick-color: rgba(0, 0, 0, 0.38);
   }
 
-  // Right overhang cap
-  &::after {
-    content: '';
+  // ─── Structural containers ────────────────────────────────────────────────────
+
+  .slider {
     position: absolute;
-    left: 100%;
-    top: 0;
-    width: var(--slider-track-overhang);
-    height: 100%;
-    background-color: var(--slider-inactive-track-color);
-    border-radius: 0 calc(var(--slider-track-height) / 2) calc(var(--slider-track-height) / 2) 0;
+    // Height accommodates: handle (28px) + gap (6px) + label (~14px) below.
+    // Wrapper is at 20px so the full content block (handle + label) is visually centred.
+    height: 52px;
+    overflow: visible; // allow overhang caps to extend past container edges
+    vertical-align: top;
+    text-align: left;
   }
-}
 
-// ─── Active (filled) track ────────────────────────────────────────────────────
-// Width is driven by [style.width]="getValueX() + 'px'" in the template.
+  .unselectable-canvas {
+    position: relative;
+    z-index: 5;
+    -moz-user-select: none;
+    -webkit-user-select: none;
+    -ms-user-select: none;
+  }
 
-.slider-tracked {
-  position: absolute;
-  top: calc(-1 * var(--slider-track-height) / 2);
-  height: var(--slider-track-height);
-  background-color: var(--slider-active-track-color);
-  overflow: visible;
-  pointer-events: none;
-
-  // Left overhang cap
-  &::before {
-    content: '';
+  // wrapper top = 20px, so top: 0 within wrapper == track centre line.
+  // This offsets the full content block (handle top 6px above container top, label bottom ~46px)
+  // so the block is visually centred in the 52px container.
+  // The track's ::before/::after caps extend outward for the overhang effect.
+  .wrapper {
     position: absolute;
-    right: 100%;
-    top: 0;
-    width: var(--slider-track-overhang);
-    height: 100%;
+    top: 20px;
+    left: 0;
+    right: 0;
+  }
+
+  // ─── Inactive track ───────────────────────────────────────────────────────────
+
+  .slider-track {
+    position: absolute;
+    top: calc(-1 * var(--slider-track-height) / 2);
+    height: var(--slider-track-height);
+    width: 100%;
+    background-color: var(--slider-inactive-track-color);
+    cursor: pointer;
+    overflow: visible;
+
+    // Left overhang cap
+    &::before {
+      content: '';
+      position: absolute;
+      right: 100%;
+      top: 0;
+      width: var(--slider-track-overhang);
+      height: 100%;
+      background-color: var(--slider-inactive-track-color);
+      border-radius: calc(var(--slider-track-height) / 2) 0 0 calc(var(--slider-track-height) / 2);
+    }
+
+    // Right overhang cap
+    &::after {
+      content: '';
+      position: absolute;
+      left: 100%;
+      top: 0;
+      width: var(--slider-track-overhang);
+      height: 100%;
+      background-color: var(--slider-inactive-track-color);
+      border-radius: 0 calc(var(--slider-track-height) / 2) calc(var(--slider-track-height) / 2) 0;
+    }
+  }
+
+  // ─── Active (filled) track ────────────────────────────────────────────────────
+  // Width is driven by [style.width]="getValueX() + 'px'" in the template.
+
+  .slider-tracked {
+    position: absolute;
+    top: calc(-1 * var(--slider-track-height) / 2);
+    height: var(--slider-track-height);
     background-color: var(--slider-active-track-color);
-    border-radius: calc(var(--slider-track-height) / 2) 0 0 calc(var(--slider-track-height) / 2);
-  }
-}
-
-// ─── Handle / thumb ───────────────────────────────────────────────────────────
-//
-//   .slider-handle — gap container (28px tall, grab area)
-//     ::before — state-layer ring (hover / pressed halo)
-//     ::after  — visible pill (squishes to pressed width while dragging)
-
-$handle-container-resting: calc(var(--slider-handle-resting-width) + 2 * var(--slider-handle-gap));
-$handle-container-pressed: calc(var(--slider-handle-pressed-width) + 2 * var(--slider-handle-gap));
-
-.slider-handle {
-  position: absolute;
-  top: calc(-1 * var(--slider-handle-height) / 2);
-  height: var(--slider-handle-height);
-  width: $handle-container-resting;
-  margin-left: calc(-1 * #{$handle-container-resting} / 2);
-  cursor: grab;
-  z-index: 3;
-  border-radius: calc(#{$handle-container-resting} / 2);
-  transition: width 150ms cubic-bezier(0.2, 0, 0, 1),
-              margin-left 150ms cubic-bezier(0.2, 0, 0, 1),
-              border-radius 150ms cubic-bezier(0.2, 0, 0, 1);
-
-  // ── State-layer ring (::before) ───────────────────────────────────────────
-  &::before {
-    content: '';
-    position: absolute;
-    border-radius: 50%;
-    width: var(--slider-state-layer-size);
-    height: var(--slider-state-layer-size);
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    background-color: var(--slider-handle-color);
-    opacity: 0;
-    transition: opacity 200ms;
+    overflow: visible;
     pointer-events: none;
-    z-index: 0;
+
+    // Left overhang cap
+    &::before {
+      content: '';
+      position: absolute;
+      right: 100%;
+      top: 0;
+      width: var(--slider-track-overhang);
+      height: 100%;
+      background-color: var(--slider-active-track-color);
+      border-radius: calc(var(--slider-track-height) / 2) 0 0 calc(var(--slider-track-height) / 2);
+    }
   }
 
-  // ── Visible pill (::after) ────────────────────────────────────────────────
-  &::after {
-    content: '';
+  // ─── Handle / thumb ───────────────────────────────────────────────────────────
+  //
+  //   .slider-handle — gap container (28px tall, grab area)
+  //     ::before — state-layer ring (hover / pressed halo)
+  //     ::after  — visible pill (squishes to pressed width while dragging)
+
+  $handle-container-resting: calc(var(--slider-handle-resting-width) + 2 * var(--slider-handle-gap));
+  $handle-container-pressed: calc(var(--slider-handle-pressed-width) + 2 * var(--slider-handle-gap));
+
+  .slider-handle {
     position: absolute;
-    width: var(--slider-handle-resting-width);
+    top: calc(-1 * var(--slider-handle-height) / 2);
     height: var(--slider-handle-height);
-    top: 0;
-    left: 50%;
-    transform: translateX(-50%);
-    background-color: var(--slider-handle-color);
-    border-radius: calc(var(--slider-handle-resting-width) / 2);
-    box-shadow: var(--slider-handle-shadow);
-    z-index: 1;
+    width: $handle-container-resting;
+    margin-left: calc(-1 * #{$handle-container-resting} / 2);
+    cursor: grab;
+    z-index: 3;
+    border-radius: calc(#{$handle-container-resting} / 2);
     transition: width 150ms cubic-bezier(0.2, 0, 0, 1),
+                margin-left 150ms cubic-bezier(0.2, 0, 0, 1),
                 border-radius 150ms cubic-bezier(0.2, 0, 0, 1);
+
+    // ── State-layer ring (::before) ───────────────────────────────────────────
+    &::before {
+      content: '';
+      position: absolute;
+      border-radius: 50%;
+      width: var(--slider-state-layer-size);
+      height: var(--slider-state-layer-size);
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background-color: var(--slider-handle-color);
+      opacity: 0;
+      transition: opacity 200ms;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    // ── Visible pill (::after) ────────────────────────────────────────────────
+    &::after {
+      content: '';
+      position: absolute;
+      width: var(--slider-handle-resting-width);
+      height: var(--slider-handle-height);
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      background-color: var(--slider-handle-color);
+      border-radius: calc(var(--slider-handle-resting-width) / 2);
+      box-shadow: var(--slider-handle-shadow);
+      z-index: 1;
+      transition: width 150ms cubic-bezier(0.2, 0, 0, 1),
+                  border-radius 150ms cubic-bezier(0.2, 0, 0, 1);
+    }
+  }
+
+  // ── Dragging / pressed — squish to pressed width ──────────────────────────────
+
+  .slider-handle.is-dragging,
+  .slider .slider-handle:active {
+    width: $handle-container-pressed;
+    margin-left: calc(-1 * #{$handle-container-pressed} / 2);
+    border-radius: calc(#{$handle-container-pressed} / 2);
+    cursor: grabbing;
+
+    &::after {
+      width: var(--slider-handle-pressed-width);
+      border-radius: calc(var(--slider-handle-pressed-width) / 2);
+    }
+
+    &::before {
+      opacity: var(--slider-pressed-state-opacity);
+    }
+  }
+
+  // ── Hover state layer ─────────────────────────────────────────────────────────
+
+  .slider .slider-handle:not(.is-dragging):hover::before {
+    opacity: var(--slider-hover-state-opacity);
+  }
+
+  // ─── Tick marks ───────────────────────────────────────────────────────────────
+  // top: calc(-1 * tick-size / 2) centres the dot on the track centre line.
+
+  .slider-tick {
+    position: absolute;
+    top: calc(-1 * var(--slider-tick-size) / 2);
+    transform: translateX(-50%);
+    width: var(--slider-tick-size);
+    height: var(--slider-tick-size);
+    border-radius: 50%;
+    background-color: var(--slider-tick-color);
+    font-size: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  // ─── Value label ─────────────────────────────────────────────────────────────
+  // Positioned below the track. CSS uses transform: translateX(-50%) to centre
+  // on the handle position supplied via [style.left].
+
+  .slider-value {
+    position: absolute;
+    top: calc(var(--slider-track-height) / 2 + var(--slider-gap));
+    transform: translateX(-50%);
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  // ─── Disabled state ───────────────────────────────────────────────────────────
+
+  .disabled {
+    opacity: 70%;
   }
 }
 
-// ── Dragging / pressed — squish to pressed width ──────────────────────────────
+@mixin modern-look {
+  // ─── M3 Expressive Slider design tokens ───────────────────────────────────────
+  // Mirrors the tokens used by vs-slider with slightly smaller geometry to fit the
+  // compact binding-widget container. Override on :host or any ancestor to retheme.
+  & {
+    // ── Geometry ──────────────────────────────────────────────────────────────
+    --slider-track-height: 6px;
+    --slider-handle-pressed-width: 2px;   // pressed / dragging pill width
+    --slider-handle-resting-width: 4px;   // resting pill width — squishes on drag
+    --slider-handle-hover-width: 6px;     // pill width on hover (the handle box does not change)
+    --slider-handle-height: 24px;
+    --slider-handle-gap: 10px;            // handle box 24x24 resting, 22x24 dragging
+    --slider-track-overhang: 12px;        // visual extension past first/last tick
 
-.slider-handle.is-dragging,
-.slider .slider-handle:active {
-  width: $handle-container-pressed;
-  margin-left: calc(-1 * #{$handle-container-pressed} / 2);
-  border-radius: calc(#{$handle-container-pressed} / 2);
-  cursor: grabbing;
+    // ── Track colors (shell tokens) ───────────────────────────────────────────
+    --slider-active-track-color: var(--inet-primary-color);
+    --slider-inactive-track-color: var(--inet-shell-border-strong);
 
-  &::after {
-    width: var(--slider-handle-pressed-width);
-    border-radius: calc(var(--slider-handle-pressed-width) / 2);
+    // ── Handle ────────────────────────────────────────────────────────────────
+    // The ring is a gap in the pop-up's own background, so the pill reads on the fill.
+    --slider-handle-color: var(--inet-text-color);
+    --slider-handle-shadow: 0 0 0 3px var(--inet-dropdown-bg-color);
+
+    // ── Tick dots ─────────────────────────────────────────────────────────────
+    --slider-tick-size: 4px;
+    --slider-tick-color: var(--inet-text-muted-color);
   }
 
-  &::before {
-    opacity: var(--slider-pressed-state-opacity);
+  // ─── Structural containers ────────────────────────────────────────────────────
+
+  .slider {
+    position: absolute;
+    // Handle box y 2-26 (track centre at 14), value text y 31-47.
+    height: 48px;
+    overflow: visible; // allow overhang caps to extend past container edges
+    vertical-align: top;
+    text-align: left;
+  }
+
+  .unselectable-canvas {
+    position: relative;
+    z-index: 5;
+    -moz-user-select: none;
+    -webkit-user-select: none;
+    -ms-user-select: none;
+  }
+
+  // wrapper top = 14px, so top: 0 within wrapper == track centre line.
+  // The track's ::before/::after caps extend outward for the overhang effect.
+  .wrapper {
+    position: absolute;
+    top: 14px;
+    left: 0;
+    right: 0;
+  }
+
+  // ─── Inactive track ───────────────────────────────────────────────────────────
+
+  .slider-track {
+    position: absolute;
+    top: calc(-1 * var(--slider-track-height) / 2);
+    height: var(--slider-track-height);
+    width: 100%;
+    background-color: var(--slider-inactive-track-color);
+    cursor: pointer;
+    overflow: visible;
+
+    // Left overhang cap
+    &::before {
+      content: '';
+      position: absolute;
+      right: 100%;
+      top: 0;
+      width: var(--slider-track-overhang);
+      height: 100%;
+      background-color: var(--slider-inactive-track-color);
+      border-radius: calc(var(--slider-track-height) / 2) 0 0 calc(var(--slider-track-height) / 2);
+    }
+
+    // Right overhang cap
+    &::after {
+      content: '';
+      position: absolute;
+      left: 100%;
+      top: 0;
+      width: var(--slider-track-overhang);
+      height: 100%;
+      background-color: var(--slider-inactive-track-color);
+      border-radius: 0 calc(var(--slider-track-height) / 2) calc(var(--slider-track-height) / 2) 0;
+    }
+  }
+
+  // ─── Active (filled) track ────────────────────────────────────────────────────
+  // Width is driven by [style.width]="getValueX() + 'px'" in the template.
+
+  .slider-tracked {
+    position: absolute;
+    top: calc(-1 * var(--slider-track-height) / 2);
+    height: var(--slider-track-height);
+    background-color: var(--slider-active-track-color);
+    overflow: visible;
+    pointer-events: none;
+    z-index: 1;
+
+    // Left overhang cap
+    &::before {
+      content: '';
+      position: absolute;
+      right: 100%;
+      top: 0;
+      width: var(--slider-track-overhang);
+      height: 100%;
+      background-color: var(--slider-active-track-color);
+      border-radius: calc(var(--slider-track-height) / 2) 0 0 calc(var(--slider-track-height) / 2);
+    }
+  }
+
+  // ─── Handle / thumb ───────────────────────────────────────────────────────────
+  //
+  //   .slider-handle — gap container (24px tall, grab area, focus target)
+  //     ::after  — visible pill (squishes to pressed width while dragging)
+
+  $handle-container-resting: calc(var(--slider-handle-resting-width) + 2 * var(--slider-handle-gap));
+  $handle-container-pressed: calc(var(--slider-handle-pressed-width) + 2 * var(--slider-handle-gap));
+
+  .slider-handle {
+    position: absolute;
+    top: calc(-1 * var(--slider-handle-height) / 2);
+    height: var(--slider-handle-height);
+    width: $handle-container-resting;
+    margin-left: calc(-1 * #{$handle-container-resting} / 2);
+    cursor: grab;
+    z-index: 3;
+    border-radius: calc(#{$handle-container-resting} / 2);
+    transition: width 150ms cubic-bezier(0.2, 0, 0, 1),
+                margin-left 150ms cubic-bezier(0.2, 0, 0, 1),
+                border-radius 150ms cubic-bezier(0.2, 0, 0, 1);
+
+    // No state-layer halo
+    &::before {
+      content: none;
+    }
+
+    // ── Visible pill (::after) ────────────────────────────────────────────────
+    &::after {
+      content: '';
+      position: absolute;
+      width: var(--slider-handle-resting-width);
+      height: var(--slider-handle-height);
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      background-color: var(--slider-handle-color);
+      border-radius: calc(var(--slider-handle-resting-width) / 2);
+      box-shadow: var(--slider-handle-shadow);
+      z-index: 1;
+      transition: width 150ms cubic-bezier(0.2, 0, 0, 1),
+                  border-radius 150ms cubic-bezier(0.2, 0, 0, 1);
+    }
+  }
+
+  // ── Dragging / pressed — squish to pressed width ──────────────────────────────
+
+  .slider-handle.is-dragging,
+  .slider:not(.disabled) .slider-handle:active {
+    width: $handle-container-pressed;
+    margin-left: calc(-1 * #{$handle-container-pressed} / 2);
+    border-radius: calc(#{$handle-container-pressed} / 2);
+    cursor: grabbing;
+
+    &::after {
+      width: var(--slider-handle-pressed-width);
+      border-radius: calc(var(--slider-handle-pressed-width) / 2);
+    }
+  }
+
+  // ── Hover — wider pill only; the box (and so margin-left) stays ─────────────────
+
+  .slider:not(.disabled) .slider-handle:hover:not(.is-dragging):not(:active)::after {
+    width: var(--slider-handle-hover-width);
+  }
+
+  // ── Keyboard focus ────────────────────────────────────────────────────────────
+
+  .slider-handle:focus-visible {
+    outline: var(--inet-focus-ring-outline);
+    box-shadow: var(--inet-focus-ring);
+    border-radius: var(--inet-radius-md);
+  }
+
+  // ─── Tick marks ───────────────────────────────────────────────────────────────
+  // top: calc(-1 * tick-size / 2) centres the dot on the track centre line.
+
+  .slider-tick {
+    position: absolute;
+    top: calc(-1 * var(--slider-tick-size) / 2);
+    transform: translateX(-50%);
+    width: var(--slider-tick-size);
+    height: var(--slider-tick-size);
+    border-radius: 50%;
+    background-color: var(--slider-tick-color);
+    font-size: 0;
+    z-index: 0;   // under the fill (z-index 1), over the track
+    pointer-events: none;
+  }
+
+  // a tick too close to a visible pill
+  .slider-tick--near-handle {
+    visibility: hidden;
+  }
+
+  // ─── Value label ─────────────────────────────────────────────────────────────
+  // Below the handle box (handle bottom + 5px). Its left is written by the component after
+  // render, from the text's width, so the text stays inside the track and its end caps.
+
+  .slider-value {
+    position: absolute;
+    top: calc(var(--slider-handle-height) / 2 + 5px);
+    line-height: 16px;
+    color: var(--inet-text-color);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  // ─── Disabled state ───────────────────────────────────────────────────────────
+
+  .disabled {
+    opacity: 0.5;
+
+    .slider-track,
+    .slider-tracked,
+    .slider-handle {
+      cursor: default;
+    }
+  }
+
+  // labelOverride (e.g. "Auto"): the handle stays for assistive technology, but its pill and the
+  // fill are not shown; the dimmed track and every tick stay.
+  .slider--override {
+    .slider-handle::after,
+    .slider-tracked {
+      visibility: hidden;
+    }
   }
 }
 
-// ── Hover state layer ─────────────────────────────────────────────────────────
-
-.slider .slider-handle:not(.is-dragging):hover::before {
-  opacity: var(--slider-hover-state-opacity);
+:host-context(body:not(.viz-shell)) {
+  @include classic-look;
 }
 
-// ─── Tick marks ───────────────────────────────────────────────────────────────
-// top: calc(-1 * tick-size / 2) centres the dot on the track centre line.
-
-.slider-tick {
-  position: absolute;
-  top: calc(-1 * var(--slider-tick-size) / 2);
-  transform: translateX(-50%);
-  width: var(--slider-tick-size);
-  height: var(--slider-tick-size);
-  border-radius: 50%;
-  background-color: var(--slider-tick-color);
-  font-size: 0;
-  z-index: 1;
-  pointer-events: none;
-}
-
-// ─── Value label ─────────────────────────────────────────────────────────────
-// Positioned below the track. CSS uses transform: translateX(-50%) to centre
-// on the handle position supplied via [style.left].
-
-.slider-value {
-  position: absolute;
-  top: calc(var(--slider-track-height) / 2 + var(--slider-gap));
-  transform: translateX(-50%);
-  white-space: nowrap;
-  pointer-events: none;
-  z-index: 4;
-}
-
-// ─── Disabled state ───────────────────────────────────────────────────────────
-
-.disabled {
-  opacity: 70%;
+:host-context(.viz-shell) {
+  @include modern-look;
 }

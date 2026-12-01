@@ -15,17 +15,21 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-.popup-editor__container {
-  width: 300px;
-}
+// The main branch's layout, with the organization's modern switch off (size-pane.scss
+// styles the modern markup).
+:host-context(body:not(.viz-shell)) {
+  .popup-editor__container {
+    width: 300px;
+  }
 
-.slider-label-container {
-  display: flex;
-  justify-content: space-between;
-}
+  .slider-label-container {
+    display: flex;
+    justify-content: space-between;
+  }
 
-.slider-container {
-  padding-left: 12px;
-  margin-top: 4px;
-  margin-bottom: 4px;
+  .slider-container {
+    padding-left: 12px;
+    margin-top: 4px;
+    margin-bottom: 4px;
+  }
 }

@@ -38,6 +38,11 @@ import { fireEvent, render, screen } from "@testing-library/angular";
 import { RangeSlider } from "./range-slider.component";
 import { RangeSliderOptions } from "./range-slider-options";
 
+// The #82409 look is the modern shell's (org-level Modern Visualization switch, body.viz-shell).
+// The classic block at the end removes the class again.
+beforeEach(() => document.body.classList.add("viz-shell"));
+afterEach(() => document.body.classList.remove("viz-shell"));
+
 function createModel(overrides: Partial<RangeSliderOptions> = {}): RangeSliderOptions {
    const model = new RangeSliderOptions();
    Object.assign(model, overrides);
@@ -101,7 +106,7 @@ describe("RangeSlider — range cache [Group 1, Risk 1]", () => {
       const tracked = container.querySelector(".slider-tracked") as HTMLElement;
       expect(tracked.style.left).toBe("50px");
       expect(tracked.style.width).toBe("100px");
-      expect(screen.getByText("25..75")).toBeInTheDocument();
+      expect(screen.getByText("25\u201375")).toBeInTheDocument();
    });
 });
 
@@ -129,9 +134,9 @@ describe("RangeSlider — left handle drag [Group 3, Risk 3]", () => {
       listeners.find(l => l.event === "mousemove")!.fn({ pageX: 50 } as MouseEvent);
       fixture.detectChanges();
 
-      expect(screen.getByText(/\d+\.\.\d+/)).toBeInTheDocument();
-      const label = screen.getByText(/\d+\.\.\d+/).textContent ?? "";
-      const [startStr, endStr] = label.split("..");
+      expect(screen.getByText(/\d+\u2013\d+/)).toBeInTheDocument();
+      const label = screen.getByText(/\d+\u2013\d+/).textContent ?? "";
+      const [startStr, endStr] = label.split("\u2013");
       const start = parseInt(startStr, 10);
       const end = parseInt(endStr, 10);
       expect(start).toBeLessThan(10);
@@ -152,8 +157,8 @@ describe("RangeSlider — right handle drag [Group 4, Risk 3]", () => {
       listeners.find(l => l.event === "mousemove")!.fn({ pageX: 250 } as MouseEvent);
       fixture.detectChanges();
 
-      const label = screen.getByText(/\d+\.\.\d+/).textContent ?? "";
-      const [startStr, endStr] = label.split("..");
+      const label = screen.getByText(/\d+\u2013\d+/).textContent ?? "";
+      const [startStr, endStr] = label.split("\u2013");
       const start = parseInt(startStr, 10);
       const end = parseInt(endStr, 10);
       expect(end).toBeGreaterThan(10);
@@ -169,9 +174,9 @@ describe("RangeSlider — middle handle drag [Group 5, Risk 3]", () => {
       );
       const { listeners } = installRendererSpy(fixture);
 
-      const initialLabel = screen.getByText(/\d+\.\.\d+/).textContent ?? "";
-      const [, initialEndStr] = initialLabel.split("..");
-      const initialStart = parseInt(initialLabel.split("..")[0], 10);
+      const initialLabel = screen.getByText(/\d+\u2013\d+/).textContent ?? "";
+      const [, initialEndStr] = initialLabel.split("\u2013");
+      const initialStart = parseInt(initialLabel.split("\u2013")[0], 10);
       const initialEnd = parseInt(initialEndStr, 10);
       const initialRange = initialEnd - initialStart;
 
@@ -179,8 +184,8 @@ describe("RangeSlider — middle handle drag [Group 5, Risk 3]", () => {
       listeners.find(l => l.event === "mousemove")!.fn({ pageX: 200 } as MouseEvent);
       fixture.detectChanges();
 
-      const label = screen.getByText(/\d+\.\.\d+/).textContent ?? "";
-      const [startStr, endStr] = label.split("..");
+      const label = screen.getByText(/\d+\u2013\d+/).textContent ?? "";
+      const [startStr, endStr] = label.split("\u2013");
       const start = parseInt(startStr, 10);
       const end = parseInt(endStr, 10);
       expect(end - start).toBe(initialRange);
@@ -208,5 +213,174 @@ describe("RangeSlider — ngOnDestroy cleanup [Group 6, Risk 3]", () => {
       fireEvent.mouseDown(getHandles(container)[0], { button: 2, pageX: 50 });
 
       expect(listeners).toHaveLength(0);
+   });
+});
+
+// ─── #82409 keyboard, semantics, ticks and value-text placement ───
+// Expected values come from issue #82409 (criteria rows in the test names), not from the code.
+
+const EN_DASH = String.fromCharCode(0x2013);
+
+function rangeText(container: HTMLElement): string {
+   return (container.querySelector(".slider-value") as HTMLElement).textContent.trim();
+}
+
+describe("RangeSlider — #82409 handle semantics [C15, D13, T4]", () => {
+   it("C15: both handles are focusable sliders named Smallest size / Largest size", async () => {
+      const { container } = await renderRangeSlider({ min: 1, max: 30, selectStart: 1, selectEnd: 15 });
+      const [left, right] = getHandles(container);
+
+      for(const handle of [left, right]) {
+         expect(handle.getAttribute("role")).toBe("slider");
+         expect(handle.getAttribute("tabindex")).toBe("0");
+         expect(handle.getAttribute("aria-valuemin")).toBe("1");
+         expect(handle.getAttribute("aria-valuemax")).toBe("30");
+         expect(handle.getAttribute("aria-valuetext")).toBe("1" + EN_DASH + "15");
+      }
+
+      expect(left.getAttribute("aria-label")).toMatch(/Smallest size/);
+      expect(right.getAttribute("aria-label")).toMatch(/Largest size/);
+      expect(left.getAttribute("aria-valuenow")).toBe("1");
+      expect(right.getAttribute("aria-valuenow")).toBe("15");
+   });
+
+   it("D23: the range text uses an en dash (U+2013)", async () => {
+      const { container } = await renderRangeSlider({ min: 1, max: 30, selectStart: 1, selectEnd: 15 });
+
+      expect(rangeText(container)).toBe("1" + EN_DASH + "15");
+   });
+});
+
+describe("RangeSlider — #82409 keys [C15, D13, T4]", () => {
+   it("C15: keys move one handle, emit the range and update the text", async () => {
+      const { fixture, container } = await renderRangeSlider({ min: 1, max: 30, selectStart: 5, selectEnd: 15 });
+      const changed = vi.fn();
+      fixture.componentInstance.sliderChanged.subscribe(changed);
+      const [left, right] = getHandles(container);
+      const steps: [HTMLElement, string, number, number][] = [
+         [left, "ArrowRight", 6, 15], [left, "ArrowUp", 7, 15], [left, "ArrowLeft", 6, 15],
+         [left, "ArrowDown", 5, 15], [left, "PageUp", 10, 15], [left, "PageDown", 5, 15],
+         [left, "Home", 1, 15], [right, "ArrowLeft", 1, 14], [right, "PageUp", 1, 19],
+         [right, "End", 1, 30]
+      ];
+
+      for(const [handle, key, start, end] of steps) {
+         expect(fireEvent.keyDown(handle, { key })).toBe(false);
+         fixture.detectChanges();
+
+         expect(changed).toHaveBeenLastCalledWith([start, end]);
+         expect(rangeText(container)).toBe(start + EN_DASH + end);
+      }
+   });
+
+   it("C15: a handle stops at the other handle", async () => {
+      const { fixture, container } = await renderRangeSlider({ min: 1, max: 30, selectStart: 9, selectEnd: 11 });
+      const [left, right] = getHandles(container);
+
+      fireEvent.keyDown(left, { key: "PageUp" });
+      fireEvent.keyDown(left, { key: "End" });
+      fixture.detectChanges();
+      expect(fixture.componentInstance.model.selectStart).toBe(11);
+
+      fireEvent.keyDown(right, { key: "Home" });
+      fireEvent.keyDown(right, { key: "PageDown" });
+      fixture.detectChanges();
+      expect(fixture.componentInstance.model.selectEnd).toBe(11);
+      expect(left.getAttribute("aria-valuenow")).toBe("11");
+      expect(right.getAttribute("aria-valuenow")).toBe("11");
+   });
+
+   it("C17: Escape is not handled", async () => {
+      const { fixture, container } = await renderRangeSlider({ min: 1, max: 30, selectStart: 5, selectEnd: 15 });
+      const changed = vi.fn();
+      fixture.componentInstance.sliderChanged.subscribe(changed);
+
+      expect(fireEvent.keyDown(getHandles(container)[0], { key: "Escape" })).toBe(true);
+      expect(changed).not.toHaveBeenCalled();
+   });
+});
+
+describe("RangeSlider — #82409 ticks near a pill [C10, D10, T7]", () => {
+   it("C10: hides the ticks within 9px of either pill, and follows key moves", async () => {
+      // 264px track (D11), 1..30: value v is at x = (v - 1) * 264 / 29
+      const { fixture, container } = await renderRangeSlider(
+         { width: 264, min: 1, max: 30, selectStart: 1, selectEnd: 15 });
+      const check = (start: number, end: number) => {
+         const xs = [start, end].map(v => (v - 1) * 264 / 29);
+         const ticks = Array.from(container.querySelectorAll(".slider-tick")) as HTMLElement[];
+         expect(ticks.length).toBeGreaterThan(2);
+
+         for(const tick of ticks) {
+            const x = parseFloat(tick.style.left);
+            const near = xs.some(hx => Math.abs(x - hx) < 9);
+            expect(tick.classList.contains("slider-tick--near-handle")).toBe(near);
+         }
+      };
+
+      check(1, 15);
+      expect(container.querySelectorAll(".slider-tick--near-handle").length).toBeGreaterThan(0);
+
+      fireEvent.keyDown(getHandles(container)[0], { key: "PageUp" });
+      fixture.detectChanges();
+      check(6, 15);
+   });
+});
+
+describe("RangeSlider — #82409 value-text placement [C4, D12, T8]", () => {
+   // jsdom has no layout: stub the text's width on the element itself (no global change)
+   async function placeRange(start: number, end: number, width: number) {
+      const result = await renderRangeSlider(
+         { width: 264, min: 1, max: 30, selectStart: start, selectEnd: end });
+      const text = result.container.querySelector(".slider-value") as HTMLElement;
+      Object.defineProperty(text, "offsetWidth", { configurable: true, value: width });
+      result.fixture.componentRef.changeDetectorRef.markForCheck();
+      result.fixture.detectChanges();
+      return text;
+   }
+
+   // left = clamp(centre - w/2, -12, 276 - w), centre = the middle of the range (issue #82409)
+   it("C4: both handles at 1 -> clamped to the left cap", async () => {
+      expect((await placeRange(1, 1, 30)).style.left).toBe("-12px");
+   });
+
+   it("C4: both handles at 30 -> clamped to the right cap", async () => {
+      expect((await placeRange(30, 30, 40)).style.left).toBe("236px");
+   });
+
+   it("C4: a full range is centred on the track", async () => {
+      expect((await placeRange(1, 30, 40)).style.left).toBe("112px");
+   });
+});
+
+// Operator decision of #82409: with the modern switch off the range slider keeps the main branch
+// markup and look (pre-#82409 template), the way #82528 keeps the Shape pop-ups.
+describe("RangeSlider — classic (modern switch off)", () => {
+   beforeEach(() => document.body.classList.remove("viz-shell"));
+
+   it("renders main's markup: 270px default width, '..' range text, no slider roles", async () => {
+      const { container } = await renderRangeSlider({ min: 1, max: 30, selectStart: 1, selectEnd: 15 });
+
+      expect((container.querySelector(".range-slider-container") as HTMLElement).style.width).toBe("270px");
+      expect(container.querySelector(".slider-value").textContent.trim()).toBe("1..15");
+      expect(container.querySelectorAll("[role=slider], [tabindex]").length).toBe(0);
+      expect(container.querySelector(".slider-tick--near-handle")).toBeNull();
+   });
+
+   it("centres the range text between the handles with a bound left, as main does", async () => {
+      const { container } = await renderRangeSlider({ width: 280, min: 0, max: 10, selectStart: 2, selectEnd: 6 });
+
+      // rangeX 56, rangeWidth 112: centre 112
+      expect((container.querySelector(".slider-value") as HTMLElement).style.left).toBe("112px");
+   });
+
+   it("ignores keys on a handle (main has no keyboard support)", async () => {
+      const { fixture, container } = await renderRangeSlider({ min: 1, max: 30, selectStart: 5, selectEnd: 15 });
+      const changed = vi.fn();
+      fixture.componentInstance.sliderChanged.subscribe(changed);
+
+      fireEvent.keyDown(getHandles(container as HTMLElement)[0], { key: "ArrowRight" });
+
+      expect(changed).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.model.selectStart).toBe(5);
    });
 });
