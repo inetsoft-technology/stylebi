@@ -55,6 +55,14 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome()
 @Tag("core")
 class XSwapperStaleSwapFileMapTest {
+   // the context's swapper, created here if it isn't yet, starts a sweep in the background that
+   // must not remove the dead seed of a test before the test registers the seed's file
+   @BeforeEach
+   void waitForStartupSweep() throws InterruptedException {
+      XSwapper.getSwapper();
+      joinSweepThreads();
+   }
+
    @AfterEach
    void cleanUp() throws Exception {
       Map<String, Integer> map = Cluster.getInstance().getMap(XSwapper.SWAP_FILE_MAP);
@@ -365,6 +373,12 @@ class XSwapperStaleSwapFileMapTest {
       lock.unlock();
 
       // don't leave a sweep thread running after the test
+      joinSweepThreads();
+
+      assertFalse(file.exists(), "sweep did not delete " + file.getName() + " in 30 s");
+   }
+
+   private static void joinSweepThreads() throws InterruptedException {
       for(Thread thread : Thread.getAllStackTraces().keySet()) {
          if(XSwapper.CACHE_SWEEP_THREAD.equals(thread.getName()) ||
             FileSystemService.CLEAR_CACHE_FILES_THREAD.equals(thread.getName()))
@@ -373,8 +387,6 @@ class XSwapperStaleSwapFileMapTest {
             assertFalse(thread.isAlive(), "sweep thread did not finish");
          }
       }
-
-      assertFalse(file.exists(), "sweep did not delete " + file.getName() + " in 30 s");
    }
 
    /**

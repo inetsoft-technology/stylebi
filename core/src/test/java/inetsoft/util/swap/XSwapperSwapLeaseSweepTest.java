@@ -60,6 +60,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class XSwapperSwapLeaseSweepTest {
    @BeforeEach
    void setUp() throws Exception {
+      // the context's swapper, created here if it isn't yet, starts a sweep in the background
+      // that must not remove the dead seeds of a test before the test registers their files
+      XSwapper.getSwapper();
+      waitForSweepThreads();
       now.set(2_000_000L);
       SwapSeedLeases.clock = now::get;
       cacheDir = FileSystemService.getInstance().getFile(
