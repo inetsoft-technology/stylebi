@@ -319,6 +319,7 @@
     {
       "name": "Deal Search",
       "paged": true,
+      "pageLimit": 100,
       "suffix": "/api/v2/deals/search?term={Term}&fields={Fields?:custom_fields,notes,title}&exact_match={Exact Match?:true|false}&person_id={Person ID?}&organization_id={Organization ID?}&status={Status?:open|won|lost}&include_fields={Include Fields?}",
       "responseSchema": {
         "success": "boolean",
@@ -2188,6 +2189,7 @@
     {
       "name": "Organization Search",
       "paged": true,
+      "pageLimit": 100,
       "suffix": "/api/v2/organizations/search?term={Term}&fields={Fields?:address,custom_fields,notes,name}&exact_match={Exact Match?:true|false}",
       "responseSchema": {
         "success": "boolean",
@@ -2924,6 +2926,7 @@
     {
       "name": "Person Search",
       "paged": true,
+      "pageLimit": 100,
       "suffix": "/api/v2/persons/search?term={Term}&fields={Fields?:custom_fields,email,notes,phone,name}&exact_match={Exact Match?:true|false}&organization_id={Organization ID?}&include_fields={Include Fields?}",
       "responseSchema": {
         "success": "boolean",
@@ -3861,6 +3864,7 @@
     {
       "name": "Product Search",
       "paged": true,
+      "pageLimit": 100,
       "suffix": "/api/v2/products/search?term={Term}&fields={Fields?:code,custom_fields,name}&exact_match={Exact Match?:true|false}&include_fields={Include Fields?}",
       "responseSchema": {
         "success": "boolean",
@@ -4433,6 +4437,7 @@
     {
       "name": "Search",
       "paged": true,
+      "pageLimit": 100,
       "suffix": "/api/v2/itemSearch?term={Term}&item_types={Item Types?:deal,person,organization,product,...}&fields={Fields?:field1,field2,...}&search_for_related_items={Search for Related Items?:true|false}&exact_match={Exact Match?:true|false}&include_fields={Include Fields?}",
       "responseSchema": {
         "success": "boolean",
