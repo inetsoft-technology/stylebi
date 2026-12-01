@@ -82,8 +82,9 @@ import static org.mockito.Mockito.*;
 class ComposerGroupColumnsServiceTest {
    private static final String COLUMN = "REGION";
 
-   private static ColumnRefModel columnModel() {
+   private static ColumnRefModel columnModel(String dataType) {
       ColumnRefModel column = new ColumnRefModel();
+      column.setDataType(dataType);
       column.setAttribute(COLUMN);
       column.setName(COLUMN);
       AttributeRefModel attr = new AttributeRefModel();
@@ -100,7 +101,7 @@ class ComposerGroupColumnsServiceTest {
          DataRef ref = inv.getArgument(0);
 
          if(ref instanceof ColumnRef) {
-            return columnModel();
+            return columnModel(ref.getDataType());
          }
 
          AttributeRefModel attr = new AttributeRefModel();
@@ -248,15 +249,36 @@ class ComposerGroupColumnsServiceTest {
 
    @Test
    void roundTripsALiteralGroupThroughTheChartEditPane() throws Exception {
+      assertRoundTrip(XSchema.STRING, List.of("CA", ""), List.of("TX", "NM"));
+   }
+
+   /**
+    * group() stores the clicked labels as strings whatever the column type, but
+    * VSDimensionRef.getDataType() follows the underlying column, so a numeric or date dimension
+    * is promoted by a chart write just like a string one and must be groupable afterwards.
+    */
+   @Test
+   void roundTripsALiteralGroupOnANumericColumn() throws Exception {
+      assertRoundTrip(XSchema.INTEGER, List.of("1", ""), List.of("2", "3"));
+   }
+
+   @Test
+   void roundTripsALiteralGroupOnADateColumn() throws Exception {
+      assertRoundTrip(XSchema.DATE, List.of("2020-01-01", ""), List.of("2020-02-01", "2020-03-01"));
+   }
+
+   private void assertRoundTrip(String dataType, List<String> west, List<String> south)
+      throws Exception
+   {
       SNamedGroupInfo literal = new SNamedGroupInfo();
       ColumnRef column = new ColumnRef(new AttributeRef(COLUMN));
-      column.setDataType(XSchema.STRING);
+      column.setDataType(dataType);
       literal.setDataRef(column);
-      literal.setGroupValue("West", new ArrayList<>(List.of("CA", "")));
-      literal.setGroupValue("South", new ArrayList<>(List.of("TX", "NM")));
+      literal.setGroupValue("West", new ArrayList<>(west));
+      literal.setGroupValue("South", new ArrayList<>(south));
 
       Viewsheet vs = new Viewsheet();
-      ChartVSAssembly assembly = chartWithGroupedXField(vs, literal, XSchema.STRING);
+      ChartVSAssembly assembly = chartWithGroupedXField(vs, literal, dataType);
       VSChartInfo chartInfo = assembly.getVSChartInfo();
       VSChartDimensionRef live = (VSChartDimensionRef) chartInfo.getXFields()[0];
 
@@ -268,17 +290,18 @@ class ComposerGroupColumnsServiceTest {
       model.setOrder(XConstants.SORT_ASC);
       VSChartDimensionRef pasted = new VSChartDimensionRef();
       pasted.setGroupColumnValue(COLUMN);
-      pasted.setDataType(XSchema.STRING);
       factory.pasteChartRef(chartInfo, model, pasted);
       assertInstanceOf(ExpertNamedGroupInfo.class, pasted.getNamedGroupInfo());
 
       chartInfo.removeXField(0);
       chartInfo.addXField(pasted);
 
-      SNamedGroupInfo info = literalGroups(run(service(vs), event(null, null, "West")));
+      GroupFieldsEvent ungroup = event(null, null, "West");
+      ungroup.setColumnName(pasted.getFullName());
+      SNamedGroupInfo info = literalGroups(run(service(vs), ungroup));
 
       assertEquals(List.of("South"), List.of(info.getGroups()));
-      assertEquals(List.of("TX", "NM"), info.getGroupValue("South"));
+      assertEquals(south, info.getGroupValue("South"));
    }
 
    @Test
@@ -301,11 +324,6 @@ class ComposerGroupColumnsServiceTest {
       info.setGroupCondition("West", or(new AttributeRef("OTHER"),
                                         condition(XCondition.EQUAL_TO, "CA")));
       assertRefused(info, XSchema.STRING);
-   }
-
-   @Test
-   void refusesAMembershipExpertGroupOnANonStringColumn() throws Exception {
-      assertRefused(plainExpertGroups(), XSchema.INTEGER);
    }
 
    @Test

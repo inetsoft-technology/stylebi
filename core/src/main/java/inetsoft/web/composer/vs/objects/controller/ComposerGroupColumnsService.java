@@ -411,17 +411,13 @@ public class ComposerGroupColumnsService {
    }
 
    /**
-    * Update group info in ref
-    */
-   /**
     * Turns an Expert named group that is only a plain membership list (see
-    * {@link NamedGroupInfoModel#plainMembership}) on a string dimension back into the
-    * equivalent {@link SNamedGroupInfo}. Any other Expert group is left as is.
+    * {@link NamedGroupInfoModel#plainMembership}) back into the equivalent
+    * {@link SNamedGroupInfo}, whose members are the literal labels group() stores. Any other
+    * Expert group is left as is.
     */
    private void demotePlainExpertGroup(VSDimensionRef ref) {
-      if(!(ref.getNamedGroupInfo() instanceof ExpertNamedGroupInfo expert) ||
-         !XSchema.STRING.equals(ref.getDataType()))
-      {
+      if(!(ref.getNamedGroupInfo() instanceof ExpertNamedGroupInfo expert)) {
          return;
       }
 
@@ -440,6 +436,9 @@ public class ComposerGroupColumnsService {
       ref.setNamedGroupInfo(simple);
    }
 
+   /**
+    * Update group info in ref
+    */
    private void setGroupInfo(VSDimensionRef ref, String group, String[] val) {
       if(group == null) {
          return;
