@@ -60,7 +60,7 @@ public class HiveRuntime extends TabularRuntime implements TabularCatalogProvide
             try {
                stmt.setMaxRows(maxRows);
             }
-            catch(SQLException ex) {
+            catch(SQLException | UnsupportedOperationException ex) {
                LOG.debug("Driver does not support setMaxRows, reading unbounded", ex);
             }
          }

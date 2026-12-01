@@ -88,7 +88,7 @@ import java.util.function.Supplier;
    @View1(value = "timeout"),
 })
 // Opted into sandbox sampling (bug #82632): its catalog marks datasets sampleable and its
-// runtime bounds the read by getMaxRows(). See SandboxSampleableQuery.
+// runtime bounds the read. See SandboxSampleableQuery.
 public class GraphQLQuery extends RestJsonQuery
    implements DerivedRequestBodyQuery, SandboxSampleableQuery
 {

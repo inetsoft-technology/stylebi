@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
       @View1("skip")
    })
 // Opted into sandbox sampling (bug #82632): its catalog marks datasets sampleable and its
-// runtime bounds the read by getMaxRows(). See SandboxSampleableQuery.
+// runtime bounds the read. See SandboxSampleableQuery.
 public class ODataQuery extends TabularQuery
    implements PropertyVariableReplacer, SandboxSampleableQuery
 {

@@ -35,7 +35,7 @@ import java.io.PrintWriter;
          "embeds the raw text.")
    })
 // Opted into sandbox sampling (bug #82632): its catalog marks datasets sampleable and its
-// runtime bounds the read by getMaxRows(). See SandboxSampleableQuery.
+// runtime bounds the read. See SandboxSampleableQuery.
 public class CassandraQuery extends TabularQuery implements SandboxSampleableQuery {
    public CassandraQuery() {
       super(CassandraDataSource.TYPE);

@@ -36,7 +36,7 @@ import java.time.Instant;
    @View1("firstRowAsHeader")
 })
 // Opted into sandbox sampling (bug #82632): its catalog marks datasets sampleable and its
-// runtime bounds the read by getMaxRows(). See SandboxSampleableQuery.
+// runtime bounds the read. See SandboxSampleableQuery.
 public class GDataQuery extends TabularQuery implements SandboxSampleableQuery {
    public GDataQuery() {
       super(GDataDataSource.TYPE);
