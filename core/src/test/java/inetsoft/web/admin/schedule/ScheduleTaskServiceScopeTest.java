@@ -316,6 +316,23 @@ class ScheduleTaskServiceScopeTest {
       verify(scheduleManager).removeScheduleTask(TASK_ID, principal, false);
    }
 
+   /** Bug #82615, a condition the save refuses is refused before the new task is stored. */
+   @Test
+   void createRefusesARefusedConditionBeforeStoringAnything() throws Exception {
+      ScheduleConditionModel condition = mock(ScheduleConditionModel.class);
+      MessageException unsupported = new MessageException("The time condition type 2 is not supported.");
+      doThrow(unsupported).when(scheduleConditionService).validateModel(condition);
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .from(model("ignored", options(null))).addConditions(condition).build();
+
+      Exception e = assertThrows(Exception.class, () -> service.createTask(
+         model, null, "", principal, ScheduleTaskScope.OWN, true));
+
+      assertSame(unsupported, e);
+      verify(scheduleManager, never()).setScheduleTask(anyString(), any(), any(), any());
+      assertNothingWritten();
+   }
+
    // A task the Enterprise Manager's scope creates for another owner is that owner's task from
    // the start, so the caller's own task of the same name doesn't stand in its way.
    @Test

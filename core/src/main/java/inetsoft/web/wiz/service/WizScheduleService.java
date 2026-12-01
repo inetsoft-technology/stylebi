@@ -405,11 +405,11 @@ public class WizScheduleService {
                      .description(request.description())
                      .build())
          .build();
-      ScheduleTask candidate = scheduleTaskService.createTask(
-         model, null, linkUri, real, ScheduleTaskScope.OWN, false);
+      ScheduleTask candidate = refused(() -> scheduleTaskService.createTask(
+         model, null, linkUri, real, ScheduleTaskScope.OWN, false));
       requireUsable(candidate, 0);
-      return store ? scheduleTaskService.createTask(
-         model, null, linkUri, real, ScheduleTaskScope.OWN, true) : candidate;
+      return store ? refused(() -> scheduleTaskService.createTask(
+         model, null, linkUri, real, ScheduleTaskScope.OWN, true)) : candidate;
    }
 
    /**
@@ -536,16 +536,16 @@ public class WizScheduleService {
          .actions(actions)
          .options(options.build())
          .build();
-      ScheduleTask candidate = scheduleTaskService.validateTask(
-         model, linkUri, real, false, ScheduleTaskScope.OWN);
+      ScheduleTask candidate = refused(() -> scheduleTaskService.validateTask(
+         model, linkUri, real, false, ScheduleTaskScope.OWN));
       requireUsable(candidate, filled);
 
       if(!store) {
          return candidate;
       }
 
-      ScheduleTaskDialogModel saved = scheduleTaskService.saveTask(
-         model, linkUri, real, false, ScheduleTaskScope.OWN);
+      ScheduleTaskDialogModel saved = refused(() -> scheduleTaskService.saveTask(
+         model, linkUri, real, false, ScheduleTaskScope.OWN));
       ScheduleTask result = saved == null ? null : scheduleManager.getScheduleTask(saved.name());
       return result != null ? result : candidate;
    }
@@ -588,8 +588,9 @@ public class WizScheduleService {
             parent = null;
          }
 
-         task = scheduleTaskService.createTask(model, parent, linkUri, real,
-                                               ScheduleTaskScope.OWN, store);
+         AssetEntry folderEntry = parent;
+         task = refused(() -> scheduleTaskService.createTask(model, folderEntry, linkUri, real,
+                                                          ScheduleTaskScope.OWN, store));
       }
       else {
          ScheduleTask stored = requireOwnTask(name, user);
@@ -599,17 +600,43 @@ public class WizScheduleService {
             .build();
 
          if(store) {
-            ScheduleTaskDialogModel saved = scheduleTaskService.saveTask(
-               bound, linkUri, real, false, ScheduleTaskScope.OWN);
+            ScheduleTaskDialogModel saved = refused(() -> scheduleTaskService.saveTask(
+               bound, linkUri, real, false, ScheduleTaskScope.OWN));
             task = scheduleManager.getScheduleTask(saved.name());
          }
          else {
-            task = scheduleTaskService.validateTask(bound, linkUri, real, false,
-                                                    ScheduleTaskScope.OWN);
+            task = refused(() -> scheduleTaskService.validateTask(bound, linkUri, real, false,
+                                                                 ScheduleTaskScope.OWN));
          }
       }
 
       return views.view(task, user, false);
+   }
+
+   /**
+    * Runs a call into the Schedule tab's shared save. The save refuses a missing or unknown task
+    * name with a plain {@code Exception} that carries the tab's message; that becomes an
+    * {@code IllegalArgumentException}, which the wiz advice answers as a 400 with the message,
+    * instead of the catch-all's "server bug". Typed exceptions pass through unchanged.
+    */
+   static <T> T refused(SaveCall<T> call) throws Exception {
+      try {
+         return call.call();
+      }
+      catch(Exception e) {
+         if(e.getClass() == Exception.class && e.getMessage() != null &&
+            !e.getMessage().isBlank())
+         {
+            throw new IllegalArgumentException(e.getMessage(), e);
+         }
+
+         throw e;
+      }
+   }
+
+   @FunctionalInterface
+   interface SaveCall<T> {
+      T call() throws Exception;
    }
 
    /** Deletes one of the caller's own tasks, unless another task waits on it. */

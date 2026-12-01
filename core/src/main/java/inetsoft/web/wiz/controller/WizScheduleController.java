@@ -17,15 +17,22 @@
  */
 package inetsoft.web.wiz.controller;
 
+import inetsoft.util.MessageException;
 import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
+import inetsoft.web.security.auth.ResourceExistsException;
 import inetsoft.web.viewsheet.service.LinkUri;
 import inetsoft.web.wiz.service.WizScheduleOptionsService;
 import inetsoft.web.wiz.service.WizScheduleService;
 import inetsoft.web.wiz.service.WizScheduleService.FormatOptions;
 import inetsoft.web.wiz.service.WizScheduleService.TaskRequest;
 import inetsoft.web.wiz.service.WizScheduleService.TaskView;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,6 +45,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.security.Principal;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The dashboard schedule tasks of the signed-in user for the composer-chat plugin, with only the
@@ -200,6 +209,67 @@ public class WizScheduleController {
       return service.saveEditorModel(null, folder, model, false, principal, linkUri);
    }
 
+   /**
+    * A name the Schedule tab refuses because a task of that name exists (Bug #82615): 409 with
+    * the tab's own message. The shared save throws it, and the wiz advice had no mapping for it,
+    * so the caller was told it hit a server bug.
+    */
+   @ExceptionHandler(ResourceExistsException.class)
+   public ResponseEntity<Map<String, String>> handleExists(ResourceExistsException e) {
+      LOG.warn("Schedule task refused, name exists: {}", e.getMessage());
+      return error(HttpStatus.CONFLICT, e.getMessage());
+   }
+
+   /**
+    * A task the Schedule tab refuses to save (a time out of range, content only a site
+    * administrator may change, ...): 400 with the tab's own message, the message the Enterprise
+    * Manager, the portal and the admin plugin show for the same input.
+    */
+   @ExceptionHandler(MessageException.class)
+   public ResponseEntity<Map<String, String>> handleRefused(MessageException e) {
+      LOG.warn("Schedule task refused: {}", e.getMessage());
+      return error(HttpStatus.BAD_REQUEST, e.getMessage());
+   }
+
+   /**
+    * A schedule permission refusal: 403 that says what was refused. The wiz advice answers every
+    * security exception with one generic text, which here hid the reason (no Schedule permission,
+    * a task folder, an option the user may not set, a task or owner that is not the caller's).
+    * The shared save names the principal in its message, which carries the client host, so that
+    * form is rewritten to name only the task.
+    */
+   @ExceptionHandler({ inetsoft.sree.security.SecurityException.class,
+                       java.lang.SecurityException.class })
+   public ResponseEntity<Map<String, String>> handleForbidden(Exception e) {
+      LOG.warn("Schedule request refused: {}", e.getMessage());
+      return error(HttpStatus.FORBIDDEN, forbiddenMessage(e.getMessage()));
+   }
+
+   static String forbiddenMessage(String message) {
+      if(message == null || message.isBlank()) {
+         return "You do not have permission to do this with the schedule task.";
+      }
+
+      Matcher matcher = UNAUTHORIZED_RESOURCE.matcher(message);
+
+      if(matcher.matches()) {
+         return "You can only read and change your own schedule tasks: \"" + matcher.group(1) +
+            "\" is not one of them, or the request names another owner or another " +
+            "organization.";
+      }
+
+      return message;
+   }
+
+   private static ResponseEntity<Map<String, String>> error(HttpStatus status, String message) {
+      return new ResponseEntity<>(Map.of("error", message == null || message.isBlank() ?
+         status.getReasonPhrase() : message), status);
+   }
+
+   // the form ScheduleTaskService gives a task the caller may not touch: name, then the principal
+   private static final Pattern UNAUTHORIZED_RESOURCE =
+      Pattern.compile("Unauthorized access to resource \"(.*?)\" by .*", Pattern.DOTALL);
+   private static final Logger LOG = LoggerFactory.getLogger(WizScheduleController.class);
    private final WizScheduleService service;
    private final WizScheduleOptionsService optionsService;
 }
