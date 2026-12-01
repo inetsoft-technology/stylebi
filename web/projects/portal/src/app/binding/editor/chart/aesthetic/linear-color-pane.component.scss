@@ -33,3 +33,83 @@
 .color-strip-both {
   margin-left: 12px;
 }
+
+// The modern dialog, shown with the organization's modern switch on (the rules above are the main
+// dialog, kept as it was for the switch off). It has the same shell as the dimension color dialog
+// (categorical-color-pane): a fixed width and padding; the shelf's dropdown supplies the popover
+// border, radius and shadow.
+.linear-pane {
+  box-sizing: border-box;
+  width: 352px;
+  padding: var(--inet-space-4, 12px);
+}
+
+// One ramp per row: the radio and its name, then the ramp, which takes the rest of the width.
+.linear-pane__row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 8px;
+  min-height: var(--inet-control-height-md);
+  padding: 3px 0;
+}
+
+.linear-pane__label.form-check {
+  margin: 0;
+  min-width: 0;
+}
+
+// The Custom row is two lines (the editor, then Smooth blend), so its name sits level with the
+// editor, which is 25px tall, and not between the two lines.
+.linear-pane__row--custom {
+  align-items: start;
+
+  .linear-pane__label.form-check {
+    display: flex;
+    align-items: center;
+    min-height: 25px;
+  }
+}
+
+.linear-pane__control {
+  min-width: 0;
+}
+
+// a ramp that is a picture: the whole strip chooses it, and the chosen one wears the ring
+.linear-pane__strip {
+  height: 20px;
+  border-radius: 4px;
+  cursor: pointer;
+
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 4px;
+    object-fit: fill;
+  }
+
+  &:hover:not(.linear-pane__strip--selected) {
+    outline: 2px solid var(--inet-shell-border-strong);
+    outline-offset: 2px;
+  }
+
+  &--selected {
+    outline: 2px solid var(--inet-primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.linear-pane__smooth.form-check {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+}
+
+.linear-pane__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--inet-default-border-color);
+}
