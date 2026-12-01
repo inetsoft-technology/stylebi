@@ -515,6 +515,12 @@ class DatagovCatalogTest {
             TabularColumn column = schema.columns().get(i);
 
             if(table.getObject(i) == null) {
+               // a null cell must not change the type the catalog declared for a date column
+               if(XSchema.TIME_INSTANT.equals(column.type())) {
+                  assertEquals(java.util.Date.class, table.getType(i),
+                     "null-valued date column \"" + column.name() + "\"");
+               }
+
                continue;
             }
 
