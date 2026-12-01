@@ -92,4 +92,9 @@
   &:active {
     cursor: grabbing;
   }
+
+  // nothing to add to: no dashboard is open, or it is in preview
+  &[aria-disabled="true"] {
+    opacity: 0.5;
+  }
 }

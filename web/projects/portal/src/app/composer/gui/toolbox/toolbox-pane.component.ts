@@ -38,6 +38,7 @@ import { GuiTool } from "../../../common/util/gui-tool";
 import { DomService } from "../../../widget/dom-service/dom.service";
 import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { Viewsheet } from "../../data/vs/viewsheet";
+import { ComposerObjectService } from "../vs/composer-object.service";
 import { toolbox, toolboxDeployed } from "./toolbox.config";
 import { map } from "rxjs/operators";
 import { Subscription } from "rxjs";
@@ -76,7 +77,10 @@ export class ToolboxPane implements OnChanges, OnInit, DoCheck, OnDestroy {
    // whether the pinned components section is folded to its header; remembered per browser
    componentsCollapsed = false;
    private readonly dragService = inject(DragService);
+   private readonly composerObjectService = inject(ComposerObjectService);
    private static readonly COLLAPSED_KEY = "inetsoft.composer.toolbox.componentsCollapsed";
+   // the margin, in canvas pixels, around an object added by a click
+   private static readonly ADD_GAP = 10;
 
    constructor(private cd: ChangeDetectorRef,
                private zone: NgZone,
@@ -199,6 +203,42 @@ export class ToolboxPane implements OnChanges, OnInit, DoCheck, OnDestroy {
 
       const elem = GuiTool.createDragImage([item.label], [item.dragName]);
       GuiTool.setDragImage(event, elem, this.zone, this.domService);
+   }
+
+   /**
+    * Tooltip of a tile: the component's name, and that it can be clicked as well as dragged.
+    */
+   tileTitle(item: TreeNodeModel): string {
+      return item.label + " — _#(js:Click to add, or drag onto the canvas)";
+   }
+
+   /**
+    * Add a component to the canvas without a drag: click a tile, or press Enter or Space on it.
+    * It is placed under the lowest existing object, or in the top-left corner of an empty canvas,
+    * so it never lands on top of another object.
+    */
+   addComponent(item: TreeNodeModel, event?: Event): void {
+      // Space would otherwise scroll the sidebar
+      event?.preventDefault();
+      const vs = this.focusedViewsheet;
+
+      if(!vs || vs.preview || !item?.dragName) {
+         return;
+      }
+
+      let bottom = 0;
+
+      for(const obj of vs.vsObjects || []) {
+         // objects inside a container are positioned relative to it
+         if(obj.container || !obj.objectFormat) {
+            continue;
+         }
+
+         bottom = Math.max(bottom, (obj.objectFormat.top || 0) + (obj.objectFormat.height || 0));
+      }
+
+      const y = bottom > 0 ? bottom + ToolboxPane.ADD_GAP : ToolboxPane.ADD_GAP;
+      this.composerObjectService.addNewObject(vs, item.dragName, ToolboxPane.ADD_GAP, y, null);
    }
 
    expandNode(node: TreeNodeModel) {
