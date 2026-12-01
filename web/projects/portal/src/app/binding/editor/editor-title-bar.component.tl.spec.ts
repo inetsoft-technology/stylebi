@@ -182,6 +182,31 @@ describe("EditorTitleBar — classic look (Modern Visualization off)", () => {
       expect(onClose.mock.calls.map(c => c[0])).toEqual([true, false]);
    });
 
+   it("should offer Full Editor and Recommender in the classic toolbar when the recommender hosts it", async () => {
+      const { fixture, onOpenFullEditor, onOpenWizardPane } = await renderTitleBar(
+         { fullEditorVisible: true, goToWizardVisible: true });
+      const bar = fixture.componentInstance;
+      const fullEditor = bar.actions.find(a => a.buttonClass === "full-editor-button");
+      const recommender = bar.actions.find(
+         a => a.buttonClass === "wizard-button" && a.label.includes("Recommender"));
+
+      expect(fullEditor.visible()).toBe(true);
+      expect(recommender.visible()).toBe(true);
+
+      fullEditor.action();
+      recommender.action();
+      expect(onOpenFullEditor).toHaveBeenCalledTimes(1);
+      expect(onOpenWizardPane).toHaveBeenCalledTimes(1);
+   });
+
+   it("should hide the classic Full Editor action when the editor is not the recommender's host", async () => {
+      const { fixture } = await renderTitleBar({ fullEditorVisible: false });
+      const fullEditor = fixture.componentInstance.actions
+         .find(a => a.buttonClass === "full-editor-button");
+
+      expect(fullEditor.visible()).toBe(false);
+   });
+
    it("should keep the temporary assembly's name instead of the full chart editor text", async () => {
       const { fixture } = await renderTitleBar(
          { elementName: "Recommender__1", objectType: "VSChart" });
