@@ -1336,6 +1336,8 @@ public abstract class GraphGenerator {
          graph.setLegendDistinctLabels(vizContext.modern);
          graph.setLegendEllipsis(vizContext.modern);
          graph.setLegendMilestoneShape(vizContext.modern);
+         // a filled radar keys its translucent fills solid, like its outline
+         graph.setLegendOpaque(vizContext.modern && info.getRTChartType() == CHART_FILL_RADAR);
       }
 
       // for separator chart, we must use measure to get chart type
