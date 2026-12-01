@@ -40,6 +40,11 @@ async function renderTitleBar(inputs: Partial<EditorTitleBar> = {}) {
 }
 
 describe("EditorTitleBar — title band", () => {
+   // the return band is the modern shell's look: the org's Modern Visualization switch puts
+   // viz-shell on the body
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should read sheet > object > source, with the data source icon and no object type icon", async () => {
       const { container } = await renderTitleBar({ sheetName: "chart-date-drill", objectType: "VSChart" });
       const title = container.querySelector(".title") as HTMLElement;
@@ -83,5 +88,53 @@ describe("EditorTitleBar — title band", () => {
       (container.querySelector(".finish-button") as HTMLElement).click();
 
       expect(onClose.mock.calls.map(c => c[0])).toEqual([false, true]);
+   });
+});
+
+describe("EditorTitleBar — classic look (Modern Visualization off)", () => {
+   beforeEach(() => document.body.classList.remove("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("should be main's dark composer band, without the way back or the breadcrumb", async () => {
+      const { container } = await renderTitleBar(
+         { sheetName: "chart-date-drill", objectType: "VSChart" });
+
+      expect(container.querySelector(".title-bar.composer-btn-toolbar")).not.toBeNull();
+      expect(container.querySelector(".editor-title-band")).toBeNull();
+      expect(container.querySelector(".editor-back-button")).toBeNull();
+      expect(container.querySelector(".editor-sheet-name")).toBeNull();
+      expect(container.querySelector(".editor-source")).toBeNull();
+
+      const title = container.querySelector(".title") as HTMLElement;
+      expect(title.querySelector("h4").textContent).toContain("Chart2");
+      expect(title.querySelector("h5").textContent).toContain("-> VALUE_SHAPES_TEST_DATA");
+      expect(title.querySelector(".chart-icon")).not.toBeNull();
+   });
+
+   it("should name the buttons Finish and Cancel, and close through them", async () => {
+      const { container, onClose, fixture } = await renderTitleBar({});
+      const labels = Array.from(container.querySelectorAll("toolbar-group"))
+         .map(e => e.textContent);
+
+      expect(container.querySelector("toolbar-group")).not.toBeNull();
+      expect(container.querySelector(".editor-exit-buttons")).toBeNull();
+      expect(labels.join(" ")).not.toContain("Done");
+
+      const bar = fixture.componentInstance;
+      const finish = bar.actions.find(a => a.buttonClass === "finish-button");
+      const cancel = bar.actions.find(a => a.buttonClass === "close-button");
+      expect(finish.label).toContain("Finish");
+      expect(cancel.label).toContain("Cancel");
+
+      finish.action();
+      cancel.action();
+      expect(onClose.mock.calls.map(c => c[0])).toEqual([true, false]);
+   });
+
+   it("should keep the temporary assembly's name instead of the full chart editor text", async () => {
+      const { fixture } = await renderTitleBar(
+         { elementName: "Recommender__1", objectType: "VSChart" });
+
+      expect(fixture.componentInstance.elementName).not.toContain("Full chart editor");
    });
 });
