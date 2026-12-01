@@ -141,6 +141,12 @@ public final class ScriptValueConverter {
       }
 
       if(v.isNumber()) {
+         // a host long that a double cannot hold exactly (above 2^53) stays an exact Long;
+         // asDouble() would throw on it as a lossy coercion. A JS number always fits a double.
+         if(!v.fitsInDouble() && v.fitsInLong()) {
+            return v.asLong();
+         }
+
          double d = v.asDouble();
          // preserve legacy behavior: NaN/Infinity -> null (ScriptUtil.unwrap)
          return (Double.isNaN(d) || Double.isInfinite(d)) ? null : d;
