@@ -592,7 +592,8 @@ class ChartChromeSlotsTest {
          ChromeSlot slot = find(info, key);
          assertTrue(slot.isAuthorSet(info), key);
          assertFalse(slot.objectLevel(), key);
-         assertTrue(slot.residueEligible(), key);
+         // a line the author turned on is never residue
+         assertEquals(key.startsWith("chart:title"), slot.residueEligible(), key);
          assertEquals(false, slot.authorValue(info), key);
          assertEquals(false, slot.resolvedValue(info), key);
       }

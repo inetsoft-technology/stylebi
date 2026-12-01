@@ -670,6 +670,8 @@ public final class ChartDndHandler {
          return;
       }
 
+      int dropType = Integer.parseInt(target.getDropType());
+
       if(ref instanceof ChartAggregateRef) {
          if(!XSchema.isDateType(((ChartAggregateRef) ref).getOriginalDataType())) {
             throw new MessageException(
@@ -680,11 +682,18 @@ public final class ChartDndHandler {
 
          // classic Gantt drops never re-picked
          if(ctx.modern) {
-            GraphUtil.fixStaticColorFrame(ref, cinfo, null, ctx);
+            // the milestone stands apart from the bars
+            if(dropType != ChartConstants.DROP_REGION_START &&
+               dropType != ChartConstants.DROP_REGION_END)
+            {
+               GraphUtil.fixMilestoneColor((ChartAggregateRef) ref, (GanttChartInfo) cinfo,
+                                           false, ctx);
+            }
+            else {
+               GraphUtil.fixStaticColorFrame(ref, cinfo, null, ctx);
+            }
          }
       }
-
-      int dropType = Integer.parseInt(target.getDropType());
 
       // If drag from X/Y/group/geo pane, marke drag fields.
       if(transfer != null && isChartEditorRegion(transfer.getDragType())) {

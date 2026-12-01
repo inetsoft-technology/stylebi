@@ -38,6 +38,15 @@ final class VSChartTypeDefaults {
    }
 
    /**
+    * Whether a modern chart's value range is shared across its panels; a candle split into rows
+    * by a Y dimension scales each row to its own prices. Panels side by side keep one range, as
+    * only the leftmost draws the value axis.
+    */
+   static boolean sharedRange(ResolvedChartType t) {
+      return !GraphTypes.isCandle(t.type()) || t.yFields().isEmpty() || t.xFields().size() > 1;
+   }
+
+   /**
     * Whether a modern chart shows the axis title; axis is one of x, x2, y and y2.
     */
    static boolean axisTitleVisible(ResolvedChartType t, String axis) {
