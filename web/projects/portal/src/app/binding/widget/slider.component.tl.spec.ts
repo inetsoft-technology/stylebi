@@ -38,6 +38,11 @@ import { fireEvent, render, screen } from "@testing-library/angular";
 import { Slider } from "./slider.component";
 import { SliderOptions } from "./slider-options";
 
+// The #82409 look is the modern shell's (org-level Modern Visualization switch, body.viz-shell).
+// The classic block at the end removes the class again.
+beforeEach(() => document.body.classList.add("viz-shell"));
+afterEach(() => document.body.classList.remove("viz-shell"));
+
 // JSDOM does not implement canvas — stub getContext so tick overlap math does not throw
 beforeAll(() => {
    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
@@ -428,5 +433,52 @@ describe("Slider — #82409 value-text placement [C4, D12, T8]", () => {
 
    it("D12: the text has no inline translateX(-50%)", async () => {
       expect((await placeValue(5, 40)).style.transform).toBe("");
+   });
+});
+
+// Operator decision of #82409: with the modern switch off the slider keeps the main branch markup
+// and look (pre-#82409 template), the way #82528 keeps the Shape pop-ups.
+describe("Slider — classic (modern switch off)", () => {
+   beforeEach(() => document.body.classList.remove("viz-shell"));
+
+   it("renders main's markup: 270px, no slider role, tab stop or override class", async () => {
+      const { container } = await renderSlider({ min: 1, max: 30, increment: 1, value: 9 });
+      const slider = container.querySelector(".slider") as HTMLElement;
+      const handle = container.querySelector(".slider-handle") as HTMLElement;
+
+      expect(slider.style.width).toBe("270px");
+      expect(handle.getAttribute("role")).toBeNull();
+      expect(handle.getAttribute("tabindex")).toBeNull();
+      expect(container.querySelector(".slider--override, .slider-tick--near-handle")).toBeNull();
+   });
+
+   it("puts the value text at the handle's left, as main does", async () => {
+      const { container } = await renderSlider({ min: 0, max: 10, increment: 1, value: 5 });
+      const value = container.querySelector(".slider-value") as HTMLElement;
+
+      expect(value.textContent.trim()).toBe("5");
+      expect(value.style.left).toBe((container.querySelector(".slider-handle") as HTMLElement).style.left);
+      expect(value.style.left).toBe("135px");
+   });
+
+   it("ignores keys on the handle (main has no keyboard support)", async () => {
+      const { fixture, container } = await renderSlider({ min: 0, max: 10, increment: 1, value: 5 });
+      const changed = vi.fn();
+      fixture.componentInstance.sliderChanged.subscribe(changed);
+
+      fireEvent.keyDown(container.querySelector(".slider-handle") as HTMLElement, { key: "ArrowRight" });
+
+      expect(changed).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.model.value).toBe(5);
+   });
+
+   it("still sets the value from a track click", async () => {
+      const { fixture, container } = await renderSlider({ min: 0, max: 100, value: 0 });
+      const changed = vi.fn();
+      fixture.componentInstance.sliderChanged.subscribe(changed);
+
+      clickTrack(container as HTMLElement, 135);
+
+      expect(changed).toHaveBeenCalledWith(50);
    });
 });

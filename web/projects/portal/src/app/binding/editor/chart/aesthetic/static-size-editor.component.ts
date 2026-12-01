@@ -15,8 +15,10 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, Output, EventEmitter } from "@angular/core";
 import { SizeFrameModel, StaticSizeModel } from "../../../../common/data/visual-frame-model";
+import { SizeCell } from "./size-cell.component";
 import { StaticSizePane } from "./static-size-pane.component";
 import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
 
@@ -24,9 +26,14 @@ import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-
     selector: "static-size-editor",
     templateUrl: "static-size-editor.component.html",
     styleUrls: ["size-pane.scss"],
-    imports: [FixedDropdownDirective, StaticSizePane]
+    imports: [SizeCell, FixedDropdownDirective, StaticSizePane]
 })
 export class StaticSizeEditor {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() aggrName: string;
    @Input() sframe: SizeFrameModel;
    @Output() sizeChanged: EventEmitter<any> = new EventEmitter<any>();

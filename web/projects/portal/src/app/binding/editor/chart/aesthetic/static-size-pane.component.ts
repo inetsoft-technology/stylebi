@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, Output, OnChanges, OnInit, EventEmitter } from "@angular/core";
 import { StaticSizeModel } from "../../../../common/data/visual-frame-model";
 import { ChartAggregateRef } from "../../../data/chart/chart-aggregate-ref";
@@ -27,10 +28,15 @@ import { FormsModule } from "@angular/forms";
 @Component({
     selector: "static-size-pane",
     templateUrl: "static-size-pane.component.html",
-    styleUrls: ["size-pane.scss"],
+    styleUrls: ["size-pane.scss", "static-size-pane.component.scss"],
     imports: [FormsModule, Slider]
 })
 export class StaticSizePane implements OnChanges, OnInit {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() aggr: ChartAggregateRef;
    @Input() frameModel: StaticSizeModel;
    @Input() autoOnly: boolean = false;

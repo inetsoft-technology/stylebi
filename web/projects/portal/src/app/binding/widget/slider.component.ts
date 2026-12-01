@@ -40,6 +40,11 @@ const TRACK_OVERHANG = 12;
     imports: []
 })
 export class Slider implements OnChanges, OnInit, OnDestroy, AfterViewChecked {
+   // org-level modern switch: with it off the slider keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: SliderOptions;
    @Input() enabled: boolean = true;
    // text shown in place of the value (e.g. "Auto"); hides the pill and the fill while set
@@ -52,7 +57,8 @@ export class Slider implements OnChanges, OnInit, OnDestroy, AfterViewChecked {
    private mouseDelta: number = 0;
    private keyChanged: boolean = false;
    private valueLeft: number = NaN;
-   public sliderWidth: number = 264;
+   // the modern track is 264px, so its end caps fit the 288px pop-up row; main's is 270px
+   public sliderWidth: number = GuiTool.isVizShell() ? 264 : 270;
    private cancelMouseMove: Function | null = null;
    private cancelMouseUp: Function | null = null;
 

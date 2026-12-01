@@ -43,14 +43,22 @@ function staticFrame(size: number, changed: boolean): any {
 // jsdom has no canvas; the slider measures tick labels with one. Restored after each test.
 let getContextSpy: any;
 
+// The #82409 look is the modern shell's (org-level Modern Visualization switch, body.viz-shell).
+// The classic block at the end removes the class again.
 beforeEach(() => {
+   document.body.classList.add("viz-shell");
    getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       font: "",
-      measureText: (text: string) => ({ width: text.length * 6 })
+      measureText: (text: string) => ({ width: text.length * 6 }),
+      // the classic several-measures rows paint a size-cell canvas
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      drawImage: vi.fn()
    } as any);
 });
 
 afterEach(() => {
+   document.body.classList.remove("viz-shell");
    getContextSpy.mockRestore();
 });
 
@@ -357,6 +365,161 @@ describe("Size pop-ups (#82409)", () => {
          fixture.detectChanges();
          expect(triggers()[0].querySelector(".szp-trigger__value").textContent.trim()).toBe("5");
          expect(triggers()[0].querySelector("img")).toBeNull();
+      });
+   });
+});
+
+// Operator decision of #82409: with the organization's Modern Visualization switch off (no
+// body.viz-shell) the Size pop-ups keep the main branch markup, the way #82528 keeps the Shape
+// pop-ups. Expected markup is the pre-#82409 templates.
+describe("Size pop-ups, classic (modern switch off)", () => {
+   beforeEach(() => document.body.classList.remove("viz-shell"));
+
+   function expectClassicContainer(root: HTMLElement): void {
+      expect(root.querySelector(".popup-editor__container")).not.toBeNull();
+      expect(root.querySelector(".sp-root, .szp-root, .sp-footer")).toBeNull();
+   }
+
+   describe("static size pane", () => {
+      let fixture: ComponentFixture<StaticSizePane>;
+      let sizeChanged: any[];
+
+      async function create(autoOnly: boolean = false, f: any = staticFrame(9, true)) {
+         TestBed.configureTestingModule({ imports: [FormsModule, StaticSizePane] });
+         fixture = TestBed.createComponent(StaticSizePane);
+         fixture.componentInstance.frameModel = f;
+         fixture.componentInstance.autoOnly = autoOnly;
+         sizeChanged = [];
+         fixture.componentInstance.sizeChanged.subscribe(v => sizeChanged.push(v));
+         fixture.detectChanges();
+         await fixture.whenStable();
+         fixture.detectChanges();
+      }
+
+      const el = (sel: string) => fixture.nativeElement.querySelector(sel) as HTMLElement;
+
+      it("keeps the main container, form-check Auto row, slider row and label row", async () => {
+         await create();
+         expectClassicContainer(fixture.nativeElement);
+         expect(el(".form-check > input#auto.form-check-input[type=checkbox]")).not.toBeNull();
+         expect(el("label.form-check-label[for=auto]").textContent.trim()).toBe("_#(Auto)");
+         expect(el(".slider-container > slider[data-test=sizeSlider]")).not.toBeNull();
+         expect(Array.from<HTMLElement>(
+            fixture.nativeElement.querySelectorAll(".slider-label-container > label"))
+            .map(l => l.textContent.trim())).toEqual(["_#(Smallest)", "_#(Largest)"]);
+      });
+
+      it("keeps the main slider: 270px, no slider role or tab stop, value under the handle", async () => {
+         await create();
+         expect(el(".slider").style.width).toBe("270px");
+         const handle = el(".slider-handle");
+         expect(handle.getAttribute("role")).toBeNull();
+         expect(handle.getAttribute("tabindex")).toBeNull();
+         expect(el(".slider-value").textContent.trim()).toBe("9");
+         expect(el(".slider-value").style.left).toBe(handle.style.left);
+      });
+
+      it("ticking Auto submits but leaves the slider enabled with its value (main behaviour)", async () => {
+         await create();
+         (el("#auto") as HTMLInputElement).click();
+         fixture.detectChanges();
+         expect(sizeChanged).toEqual([true]);
+         expect(el(".slider.disabled")).toBeNull();
+         expect(el(".slider--override")).toBeNull();
+         expect(el(".slider-value").textContent.trim()).toBe("9");
+      });
+
+      it("autoOnly disables the checkbox and the slider", async () => {
+         await create(true);
+         expect((el("#auto") as HTMLInputElement).disabled).toBe(true);
+         expect(el(".slider.disabled")).not.toBeNull();
+         expect(el(".slider--override")).toBeNull();
+      });
+   });
+
+   describe("bound size pane", () => {
+      let fixture: ComponentFixture<BindingSizePane>;
+
+      function create(singleValue: boolean) {
+         TestBed.configureTestingModule({ imports: [BindingSizePane] });
+         fixture = TestBed.createComponent(BindingSizePane);
+         fixture.componentInstance.frameModel = <any> { clazz: LINEAR, smallest: 1, largest: 15 };
+         fixture.componentInstance.singleValue = singleValue;
+         fixture.detectChanges();
+      }
+
+      it("keeps the icon Apply button that emits apply(false), and no labelled footer", () => {
+         create(false);
+         expectClassicContainer(fixture.nativeElement);
+         const applied: any[] = [];
+         fixture.componentInstance.apply.subscribe(v => applied.push(v));
+         const apply = fixture.nativeElement.querySelector(
+            ".popup-editor__button-group > button.popup-editor__button") as HTMLButtonElement;
+         expect(apply.getAttribute("title")).toBe("_#(Apply)");
+         expect(apply.querySelector("i.submit-icon")).not.toBeNull();
+         expect(apply.textContent.trim()).toBe("");
+
+         apply.click();
+         expect(applied).toEqual([false]);
+      });
+
+      it("keeps the main range slider: 270px, '..' range text, no slider roles", () => {
+         create(false);
+         const root = fixture.nativeElement as HTMLElement;
+         expect((root.querySelector(".range-slider-container") as HTMLElement).style.width)
+            .toBe("270px");
+         expect(root.querySelector(".slider-value").textContent.trim()).toBe("1..15");
+         expect(root.querySelectorAll("[role=slider], [tabindex]").length).toBe(0);
+         expect(Array.from(root.querySelectorAll("label")).map(l => l.textContent.trim()))
+            .toEqual(["_#(Smallest)", "_#(Largest)"]);
+      });
+
+      it("the single-value form keeps the main slider in the same container", () => {
+         create(true);
+         expectClassicContainer(fixture.nativeElement);
+         expect(fixture.nativeElement.querySelector(".slider-container slider")).not.toBeNull();
+         expect(fixture.nativeElement.querySelector("range-slider")).toBeNull();
+      });
+   });
+
+   describe("several-measures pane", () => {
+      let fixture: ComponentFixture<CombinedSizePane>;
+
+      beforeEach(() => {
+         TestBed.configureTestingModule({ imports: [CombinedSizePane] });
+         fixture = TestBed.createComponent(CombinedSizePane);
+         fixture.componentInstance.chartRefs = <any[]> [
+            { fullName: "Sum(a)", view: "Sum(Median Income)", sizeFrame: staticFrame(9, true) },
+            { fullName: "Sum(b)", view: "Sum(Degree Pct)", sizeFrame: staticFrame(1, false) }
+         ];
+         fixture.detectChanges();
+      });
+
+      it("keeps the icon Apply, the Bootstrap rows with 'name:' and a size-cell per row", () => {
+         const root = fixture.nativeElement as HTMLElement;
+         expectClassicContainer(root);
+         const rows = Array.from(root.querySelectorAll(".container > .row.form-row-float-label"));
+         expect(rows.length).toBe(2);
+         expect(rows.map(r => r.querySelector(".text-style").textContent.trim()))
+            .toEqual(["Sum(Median Income):", "Sum(Degree Pct):"]);
+         expect(rows.map(r => r.querySelectorAll("static-size-editor size-cell").length))
+            .toEqual([1, 1]);
+         expect(root.querySelector("button.szp-trigger, .szp-name")).toBeNull();
+
+         const applied: any[] = [];
+         fixture.componentInstance.apply.subscribe(v => applied.push(v));
+         const apply = root.querySelector(".popup-editor__button-group > button") as HTMLButtonElement;
+         expect(apply.querySelector("i.submit-icon")).not.toBeNull();
+         apply.click();
+         expect(applied).toEqual([false]);
+      });
+
+      it("the size-cell opens the static size pop-up (autoClose off)", () => {
+         const dirs = fixture.debugElement.queryAll(By.directive(FixedDropdownDirective));
+         expect(dirs.map(d => d.nativeElement.tagName.toLowerCase()))
+            .toEqual(["size-cell", "size-cell"]);
+         expect(dirs.map(d => d.injector.get(FixedDropdownDirective).autoClose))
+            .toEqual([false, false]);
       });
    });
 });

@@ -18,6 +18,7 @@
 import { AfterViewChecked, Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output,
          Renderer2, SimpleChanges, ViewChild, ElementRef } from "@angular/core";
 import { RangeSliderOptions } from "./range-slider-options";
+import { GuiTool } from "../../common/util/gui-tool";
 
 
 interface SliderTick {
@@ -40,6 +41,11 @@ enum Handle { Left, Middle, Right, None }
     imports: []
 })
 export class RangeSlider implements OnInit, OnChanges, OnDestroy, AfterViewChecked {
+   // org-level modern switch: with it off the range slider keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: RangeSliderOptions;
    @Output() sliderChanged = new EventEmitter();
    @ViewChild("rangeSlider") sliderDiv: ElementRef;
@@ -138,7 +144,9 @@ export class RangeSlider implements OnInit, OnChanges, OnDestroy, AfterViewCheck
 
    // get the label for the current range
    getCurrentLabel(): string {
-      return this.model.selectStart + "\u2013" + this.model.selectEnd;
+      // modern: an en dash ("1\u201315"); classic keeps main's "1..15"
+      const separator = GuiTool.isVizShell() ? "\u2013" : "..";
+      return this.model.selectStart + separator + this.model.selectEnd;
    }
 
    // get the tick positions (css left)

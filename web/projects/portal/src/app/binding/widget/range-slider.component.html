@@ -15,55 +15,101 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div [style.width]="model.width + 'px'"
-  class="range-slider-container unselectable-canvas"
-  #rangeSlider>
-  <div class="wrapper">
-    <!-- Inactive track (full width, with overhang caps via ::before / ::after) -->
-    <div class="slider-track"></div>
+<!--Modern shell only (the organization's Modern Visualization switch). With it off the range
+    slider keeps the main branch markup and look (the @else branch).-->
+@if (vizShell) {
+  <div [style.width]="model.width + 'px'"
+    class="range-slider-container unselectable-canvas"
+    #rangeSlider>
+    <div class="wrapper">
+      <!-- Inactive track (full width, with overhang caps via ::before / ::after) -->
+      <div class="slider-track"></div>
 
-    <!-- Active track — spans between the two handles; draggable to move the whole range -->
-    <div class="slider-tracked"
-      [style.left.px]="rangeX"
-      [style.width.px]="rangeWidth"
-      [class.is-dragging]="isDraggingMiddle"
-      (mousedown)="mouseDown($event, handleType.Middle)">
+      <!-- Active track — spans between the two handles; draggable to move the whole range -->
+      <div class="slider-tracked"
+        [style.left.px]="rangeX"
+        [style.width.px]="rangeWidth"
+        [class.is-dragging]="isDraggingMiddle"
+        (mousedown)="mouseDown($event, handleType.Middle)">
+      </div>
+
+      <!-- Left handle -->
+      <div class="slider-handle"
+        [style.left.px]="rangeX"
+        [class.is-dragging]="isDraggingLeft"
+        role="slider" tabindex="0" aria-label="_#(Smallest size)"
+        [attr.aria-valuemin]="model.min"
+        [attr.aria-valuemax]="model.max"
+        [attr.aria-valuenow]="model.selectStart"
+        [attr.aria-valuetext]="currentLabel"
+        (mousedown)="mouseDown($event, handleType.Left)"
+        (keydown)="onKeyDown($event, handleType.Left)"
+        #leftHandle>
+      </div>
+
+      <!-- Right handle -->
+      <div class="slider-handle"
+        [style.left.px]="rangeX + rangeWidth"
+        [class.is-dragging]="isDraggingRight"
+        role="slider" tabindex="0" aria-label="_#(Largest size)"
+        [attr.aria-valuemin]="model.min"
+        [attr.aria-valuemax]="model.max"
+        [attr.aria-valuenow]="model.selectEnd"
+        [attr.aria-valuetext]="currentLabel"
+        (mousedown)="mouseDown($event, handleType.Right)"
+        (keydown)="onKeyDown($event, handleType.Right)">
+      </div>
+
+      <!-- Tick dots -->
+      @for (tick of ticks; track tick.left) {
+        <div class="slider-tick" [style.left]="tick.left"
+          [class.slider-tick--near-handle]="isTickNearHandle(tick)"></div>
+      }
+
+      <!-- Value label — centred between the two handles, kept inside the track (see the ts) -->
+      <div class="slider-value" #valueEl>{{currentLabel}}</div>
     </div>
-
-    <!-- Left handle -->
-    <div class="slider-handle"
-      [style.left.px]="rangeX"
-      [class.is-dragging]="isDraggingLeft"
-      role="slider" tabindex="0" aria-label="_#(Smallest size)"
-      [attr.aria-valuemin]="model.min"
-      [attr.aria-valuemax]="model.max"
-      [attr.aria-valuenow]="model.selectStart"
-      [attr.aria-valuetext]="currentLabel"
-      (mousedown)="mouseDown($event, handleType.Left)"
-      (keydown)="onKeyDown($event, handleType.Left)"
-      #leftHandle>
-    </div>
-
-    <!-- Right handle -->
-    <div class="slider-handle"
-      [style.left.px]="rangeX + rangeWidth"
-      [class.is-dragging]="isDraggingRight"
-      role="slider" tabindex="0" aria-label="_#(Largest size)"
-      [attr.aria-valuemin]="model.min"
-      [attr.aria-valuemax]="model.max"
-      [attr.aria-valuenow]="model.selectEnd"
-      [attr.aria-valuetext]="currentLabel"
-      (mousedown)="mouseDown($event, handleType.Right)"
-      (keydown)="onKeyDown($event, handleType.Right)">
-    </div>
-
-    <!-- Tick dots -->
-    @for (tick of ticks; track tick.left) {
-      <div class="slider-tick" [style.left]="tick.left"
-        [class.slider-tick--near-handle]="isTickNearHandle(tick)"></div>
-    }
-
-    <!-- Value label — centred between the two handles, kept inside the track (see the ts) -->
-    <div class="slider-value" #valueEl>{{currentLabel}}</div>
   </div>
-</div>
+} @else {
+  <div [style.width]="model.width + 'px'"
+    class="range-slider-container unselectable-canvas"
+    #rangeSlider>
+    <div class="wrapper">
+      <!-- Inactive track (full width, with overhang caps via ::before / ::after) -->
+      <div class="slider-track"></div>
+
+      <!-- Active track — spans between the two handles; draggable to move the whole range -->
+      <div class="slider-tracked"
+        [style.left.px]="rangeX"
+        [style.width.px]="rangeWidth"
+        [class.is-dragging]="isDraggingMiddle"
+        (mousedown)="mouseDown($event, handleType.Middle)">
+      </div>
+
+      <!-- Left handle -->
+      <div class="slider-handle"
+        [style.left.px]="rangeX"
+        [class.is-dragging]="isDraggingLeft"
+        (mousedown)="mouseDown($event, handleType.Left)"
+        #leftHandle>
+      </div>
+
+      <!-- Right handle -->
+      <div class="slider-handle"
+        [style.left.px]="rangeX + rangeWidth"
+        [class.is-dragging]="isDraggingRight"
+        (mousedown)="mouseDown($event, handleType.Right)">
+      </div>
+
+      <!-- Tick dots -->
+      @for (tick of ticks; track tick.left) {
+        <div class="slider-tick" [style.left]="tick.left"></div>
+      }
+
+      <!-- Value label — centred between the two handles -->
+      <div class="slider-value" [style.left.px]="rangeX + rangeWidth / 2">
+        {{currentLabel}}
+      </div>
+    </div>
+  </div>
+}

@@ -15,24 +15,49 @@
   ~ You should have received a copy of the GNU Affero General Public License
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-
-<div class="sp-root szp-root">
-  <label class="szp-auto">
-    <input type="checkbox" class="form-check-input" id="auto" [(ngModel)]="autoChanged"
-           [disabled]="autoOnly"
+<!--Modern shell only (the organization's Modern Visualization switch). With it off the pop-up
+    keeps the main branch markup (the @else branch).-->
+@if (vizShell) {
+  <div class="sp-root szp-root">
+    <label class="szp-auto">
+      <input type="checkbox" class="form-check-input" id="auto" [(ngModel)]="autoChanged"
+             [disabled]="autoOnly"
+             (ngModelChange)="sizeChanged.emit($event)"/>
+      <span>_#(Auto)</span>
+    </label>
+    <div class="szp-slider">
+      <slider data-test="sizeSlider"
+              [model]="sliderOptions" (sliderChanged)="sliderChanged($event)"
+              [enabled]="!autoOnly && !autoChanged"
+              [labelOverride]="autoChanged ? autoLabel : null"
+              (changeCompleted)="sizeChanged.emit($event)">
+      </slider>
+    </div>
+    <div class="szp-ends" aria-hidden="true" [class.szp-ends--disabled]="autoOnly || autoChanged">
+      <span>_#(Smallest)</span>
+      <span>_#(Largest)</span>
+    </div>
+  </div>
+} @else {
+  <div class="popup-editor__container">
+    <div class="form-check">
+      <input type="checkbox" class="form-check-input" id="auto" [(ngModel)]="autoChanged"
+             [disabled]="autoOnly"
            (ngModelChange)="sizeChanged.emit($event)"/>
-    <span>_#(Auto)</span>
-  </label>
-  <div class="szp-slider">
-    <slider data-test="sizeSlider"
-            [model]="sliderOptions" (sliderChanged)="sliderChanged($event)"
-            [enabled]="!autoOnly && !autoChanged"
-            [labelOverride]="autoChanged ? autoLabel : null"
-            (changeCompleted)="sizeChanged.emit($event)">
-    </slider>
+      <label class="form-check-label" for="auto">
+        _#(Auto)
+      </label>
+    </div>
+    <div class="slider-container">
+      <slider data-test="sizeSlider"
+              [model]="sliderOptions" (sliderChanged)="sliderChanged($event)"
+              [enabled]="!autoOnly"
+              (changeCompleted)="sizeChanged.emit($event)">
+      </slider>
+    </div>
+    <div class="slider-label-container">
+      <label>_#(Smallest)</label>
+      <label>_#(Largest)</label>
+    </div>
   </div>
-  <div class="szp-ends" aria-hidden="true" [class.szp-ends--disabled]="autoOnly || autoChanged">
-    <span>_#(Smallest)</span>
-    <span>_#(Largest)</span>
-  </div>
-</div>
+}

@@ -38,6 +38,11 @@ import { fireEvent, render, screen } from "@testing-library/angular";
 import { RangeSlider } from "./range-slider.component";
 import { RangeSliderOptions } from "./range-slider-options";
 
+// The #82409 look is the modern shell's (org-level Modern Visualization switch, body.viz-shell).
+// The classic block at the end removes the class again.
+beforeEach(() => document.body.classList.add("viz-shell"));
+afterEach(() => document.body.classList.remove("viz-shell"));
+
 function createModel(overrides: Partial<RangeSliderOptions> = {}): RangeSliderOptions {
    const model = new RangeSliderOptions();
    Object.assign(model, overrides);
@@ -344,5 +349,38 @@ describe("RangeSlider — #82409 value-text placement [C4, D12, T8]", () => {
 
    it("C4: a full range is centred on the track", async () => {
       expect((await placeRange(1, 30, 40)).style.left).toBe("112px");
+   });
+});
+
+// Operator decision of #82409: with the modern switch off the range slider keeps the main branch
+// markup and look (pre-#82409 template), the way #82528 keeps the Shape pop-ups.
+describe("RangeSlider — classic (modern switch off)", () => {
+   beforeEach(() => document.body.classList.remove("viz-shell"));
+
+   it("renders main's markup: 270px default width, '..' range text, no slider roles", async () => {
+      const { container } = await renderRangeSlider({ min: 1, max: 30, selectStart: 1, selectEnd: 15 });
+
+      expect((container.querySelector(".range-slider-container") as HTMLElement).style.width).toBe("270px");
+      expect(container.querySelector(".slider-value").textContent.trim()).toBe("1..15");
+      expect(container.querySelectorAll("[role=slider], [tabindex]").length).toBe(0);
+      expect(container.querySelector(".slider-tick--near-handle")).toBeNull();
+   });
+
+   it("centres the range text between the handles with a bound left, as main does", async () => {
+      const { container } = await renderRangeSlider({ width: 280, min: 0, max: 10, selectStart: 2, selectEnd: 6 });
+
+      // rangeX 56, rangeWidth 112: centre 112
+      expect((container.querySelector(".slider-value") as HTMLElement).style.left).toBe("112px");
+   });
+
+   it("ignores keys on a handle (main has no keyboard support)", async () => {
+      const { fixture, container } = await renderRangeSlider({ min: 1, max: 30, selectStart: 5, selectEnd: 15 });
+      const changed = vi.fn();
+      fixture.componentInstance.sliderChanged.subscribe(changed);
+
+      fireEvent.keyDown(getHandles(container as HTMLElement)[0], { key: "ArrowRight" });
+
+      expect(changed).not.toHaveBeenCalled();
+      expect(fixture.componentInstance.model.selectStart).toBe(5);
    });
 });
