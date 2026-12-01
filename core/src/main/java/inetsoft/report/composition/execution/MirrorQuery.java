@@ -218,6 +218,14 @@ public class MirrorQuery extends AssetQuery {
    }
 
    /**
+    * The mirror without the materialized view of its base, for the NULL order of its sort.
+    */
+   @Override
+   protected TableAssembly getNoMVSortProbeTable() {
+      return isNullOrderMVBacked() ? (TableAssembly) table.clone() : null;
+   }
+
+   /**
     * Get the post process base table.
     * @param vars the specified variable table.
     * @return the post process base table of the query.

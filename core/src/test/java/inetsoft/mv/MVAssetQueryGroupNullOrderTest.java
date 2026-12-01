@@ -28,11 +28,15 @@ import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.XPrincipal;
+import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.jdbc.SQLHelper;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -42,6 +46,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * Regression test for Redmine bug #80446. A grouped worksheet table with a max row count shows
@@ -52,11 +57,21 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, PluginsTestConfiguration.class,
-                                SwapperTestConfiguration.class },
+                                SwapperTestConfiguration.class,
+                                MVAssetQueryGroupNullOrderTest.RepositoryConfig.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("core")
 class MVAssetQueryGroupNullOrderTest {
+   @Configuration
+   static class RepositoryConfig {
+      // the query without the MV, built to find out if the database sorts, asks for the repository
+      @Bean
+      XRepository xRepository() {
+         return mock(XRepository.class);
+      }
+   }
+
    @BeforeEach
    void setUp() {
       user = new XPrincipal(new IdentityID("u1", Organization.getDefaultOrganizationID()));
@@ -162,12 +177,58 @@ class MVAssetQueryGroupNullOrderTest {
                    run(false, true, 0, XConstants.SORT_ASC));
    }
 
+   @Test
+   void detailSortWithScriptColumnIsNotPushedAndKeepsNullLowest() throws Exception {
+      // Bug #82322 round 2: one sort column that cannot be merged (a script) leaves the whole
+      // sort, the plain column too, to the in-memory sort without MV, where NULL is lowest
+      for(String dialect : new String[] { "db2", "oracle", "postgresql" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         for(boolean sub : new boolean[] { false, true }) {
+            for(int script : new int[] { SCRIPT_AFTER, SCRIPT_BEFORE }) {
+               String msg = dialect + " sub=" + sub + " script=" + script;
+               assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
+                            run(false, sub, 0, XConstants.SORT_ASC, script), msg);
+               assertEquals(List.of("0.15", "0.1", "0.05", "0.01", "0.0", "null"),
+                            run(false, sub, 0, XConstants.SORT_DESC, script), msg);
+            }
+         }
+      }
+   }
+
+   @Test
+   void detailSortWithoutScriptColumnStaysPushed() throws Exception {
+      // the same table with only the plain column in the sort is pushed: NULL last when ascending
+      DialectTable.helper = SQLHelper.getSQLHelper("db2");
+
+      assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                   run(false, false, 0, XConstants.SORT_ASC, SCRIPT_NONE));
+   }
+
+   @Test
+   void detailSortWithScriptColumnNullsLowDialectIsUnchanged() throws Exception {
+      DialectTable.helper = SQLHelper.getSQLHelper("mysql");
+
+      assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
+                   run(false, false, 0, XConstants.SORT_ASC, SCRIPT_AFTER));
+   }
+
    /**
     * Applies the MV post sorts and the max rows filter, in the order of
     * {@code MVAssetQuery.getTableLens()}, to a table of six groups (one of them NULL) in
     * scrambled order, and returns the first column of the result.
     */
    private List<String> run(boolean grouped, boolean sub, int maxRows, int order) throws Exception {
+      return run(grouped, sub, maxRows, order, SCRIPT_NONE);
+   }
+
+   /**
+    * @param script SCRIPT_NONE, or SCRIPT_AFTER/SCRIPT_BEFORE to add a script expression column
+    *               to the sort after/before the DISCOUNT column.
+    */
+   private List<String> run(boolean grouped, boolean sub, int maxRows, int order, int script)
+      throws Exception
+   {
       Worksheet ws = new Worksheet();
       DialectTable table = new DialectTable(ws, "T1");
       table.setSourceInfo(new SourceInfo(SourceInfo.PHYSICAL_TABLE, "ds1", "T"));
@@ -176,6 +237,17 @@ class MVAssetQueryGroupNullOrderTest {
       ColumnRef id = new ColumnRef(new AttributeRef(null, "ORDER_ID"));
       sel.addAttribute(discount);
       sel.addAttribute(id);
+      ExpressionRef exp = new ExpressionRef();
+      exp.setName("dx");
+      exp.setExpression("0");
+      ColumnRef dx = new ColumnRef(exp);
+      // an expression column is a SQL expression by default; this one is a script
+      dx.setSQL(false);
+
+      if(script != SCRIPT_NONE) {
+         sel.addAttribute(dx);
+      }
+
       table.setColumnSelection(sel);
 
       if(grouped) {
@@ -188,7 +260,19 @@ class MVAssetQueryGroupNullOrderTest {
       SortInfo sinfo = new SortInfo();
       SortRef sort = new SortRef(discount);
       sort.setOrder(order);
+      SortRef dxSort = new SortRef(dx);
+      dxSort.setOrder(order);
+
+      if(script == SCRIPT_BEFORE) {
+         sinfo.addSort(dxSort);
+      }
+
       sinfo.addSort(sort);
+
+      if(script == SCRIPT_AFTER) {
+         sinfo.addSort(dxSort);
+      }
+
       table.setSortInfo(sinfo);
       table.setMaxRows(maxRows);
       ws.addAssembly(table);
@@ -198,14 +282,22 @@ class MVAssetQueryGroupNullOrderTest {
       table.setRuntimeMV(new RuntimeMV(wsEntry, null, null, "T1", "MV1", sub, 0L, null));
       AssetQuery query = MVAssetQuery.createQuery(table, user, new VariableTable(), false,
                                                   AssetQuerySandbox.RUNTIME_MODE);
-      DefaultTableLens base = new DefaultTableLens(7, 2);
+      DefaultTableLens base = new DefaultTableLens(7, script == SCRIPT_NONE ? 2 : 3);
       base.setObject(0, 0, "DISCOUNT");
       base.setObject(0, 1, "Total");
+
+      if(script != SCRIPT_NONE) {
+         base.setObject(0, 2, "dx");
+      }
       Object[] values = { 0.15, 0.05, null, 0.0, 0.1, 0.01 };
 
       for(int i = 0; i < values.length; i++) {
          base.setObject(i + 1, 0, values[i]);
          base.setObject(i + 1, 1, i + 1);
+
+         if(script != SCRIPT_NONE) {
+            base.setObject(i + 1, 2, 0);
+         }
       }
 
       VariableTable vars = new VariableTable();
@@ -263,5 +355,8 @@ class MVAssetQueryGroupNullOrderTest {
       static SQLHelper helper;
    }
 
+   private static final int SCRIPT_NONE = 0;
+   private static final int SCRIPT_AFTER = 1;
+   private static final int SCRIPT_BEFORE = 2;
    private XPrincipal user;
 }
