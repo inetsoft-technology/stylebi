@@ -54,17 +54,30 @@
         #emptyChartTemplate
         [style.height.px]="chartContainerHeight">
         <div class="x-axis-placeholder chart-area__axis-surface" [class.bd-selected]="!!xAxisHover"
+          [class.chart-area__axis-surface--static]="!modernZones"
           (dragenter)="onAxisEnter(true)" (dragleave)="onAxisLeave(true)"
           (drop)="onAxisDrop($event, true)"
           outOfZone (onDragover)="$event.preventDefault()">
-          <span class="label txt-primary">_#(X)</span>
+          <span class="label txt-primary">
+            @if (modernZones) {_#(Drop X field)} @else {_#(X)}
+          </span>
         </div>
         <div class="y-axis-placeholder chart-area__axis-surface" [class.bd-selected]="!!yAxisHover"
+          [class.chart-area__axis-surface--static]="!modernZones"
           (dragenter)="onAxisEnter(false)" (dragleave)="onAxisLeave(false)"
           (drop)="onAxisDrop($event, false)"
           outOfZone (onDragover)="$event.preventDefault()">
-          <span class="label txt-primary">_#(Y)</span>
+          <span class="label txt-primary">
+            @if (modernZones) {_#(Drop Y field)} @else {_#(Y)}
+          </span>
         </div>
+        @if (emptyActionLabel) {
+          <div class="empty-chart__action">
+            <button type="button" class="form-control" (click)="onEmptyAction.emit()">
+              {{emptyActionLabel}}
+            </button>
+          </div>
+        }
       </div>
     }
   </div>

@@ -384,6 +384,38 @@ describe("EditableObjectContainer — goToWizardVisible / clickEditButton", () =
 
       expect(editSpy).toHaveBeenCalled();
    });
+
+   describe("editButtonLabel with the modern switch on", () => {
+      beforeEach(() => document.body.classList.add("viz-shell"));
+      afterEach(() => document.body.classList.remove("viz-shell"));
+
+      it("names the binding editor like the menu for chart, table and crosstab", () => {
+         const { comp } = makeComponent();
+
+         for(const type of ["VSChart", "VSTable", "VSCrosstab"] as const) {
+            comp.vsObject.objectType = type;
+            expect(comp.editButtonLabel).toBe("_#(js:Binding)...");
+         }
+      });
+   });
+
+   it("editButtonLabel keeps Edit for every object with the modern switch off", () => {
+      const { comp } = makeComponent();
+
+      for(const type of ["VSChart", "VSTable", "VSCrosstab", "VSText"] as const) {
+         comp.vsObject.objectType = type;
+         expect(comp.editButtonLabel).toBe("_#(js:Edit)");
+      }
+   });
+
+   it("editButtonLabel stays Edit for objects without a binding editor", () => {
+      const { comp } = makeComponent();
+
+      for(const type of ["VSText", "VSImage", "VSRangeSlider"] as const) {
+         comp.vsObject.objectType = type;
+         expect(comp.editButtonLabel).toBe("_#(js:Edit)");
+      }
+   });
 });
 
 // ---------------------------------------------------------------------------

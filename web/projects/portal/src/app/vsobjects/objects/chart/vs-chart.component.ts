@@ -166,6 +166,9 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
    @Input() viewsheetLoading: boolean = false;
    @Output() public onOpenEditPane = new EventEmitter<any>();
+   // a button in the plot area of an empty chart, when a label is given
+   @Input() emptyActionLabel: string = null;
+   @Output() public onEmptyAction = new EventEmitter<void>();
    @Output() public maxModeChange = new EventEmitter<{assembly: string, maxMode: boolean}>();
    @Output() public onOpenFormatPane = new EventEmitter<VSChartModel>();
    @Output() public onLoadFormatModel = new EventEmitter<VSChartModel>();

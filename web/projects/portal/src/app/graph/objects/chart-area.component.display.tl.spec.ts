@@ -670,3 +670,30 @@ describe("ChartArea — isGeoAcceptable", () => {
       expect((comp as any).isGeoAcceptable(null)).toBe(false);
    });
 });
+
+// ---------------------------------------------------------------------------
+// the drop zones of an empty chart are the modern look
+// ---------------------------------------------------------------------------
+
+describe("ChartArea — modernZones", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("should be the modern drop zones only with the switch on and a drop possible", () => {
+      const { comp } = createComponent();
+      document.body.classList.add("viz-shell");
+
+      comp.dropEnabled = true;
+      expect(comp.modernZones).toBe(true);
+
+      // the wizard chooses fields with checkboxes, so nothing is dropped there
+      comp.dropEnabled = false;
+      expect(comp.modernZones).toBe(false);
+   });
+
+   it("should keep the plain X and Y areas with the switch off", () => {
+      const { comp } = createComponent();
+      comp.dropEnabled = true;
+
+      expect(comp.modernZones).toBe(false);
+   });
+});
