@@ -712,8 +712,9 @@ public class VGraphPair {
          return;
       }
 
-      // a composer draw of real rows takes a requested count; a moved legend re-runs the creators
-      if(!legendRecount && box.getMode() == Viewsheet.SHEET_DESIGN_MODE &&
+      // a composer draw of real rows takes a requested count; a moved legend re-runs the creators.
+      // Rows a cancel may have cut short leave it pending for the redraw
+      if(!legendRecount && !dataCut && box.getMode() == Viewsheet.SHEET_DESIGN_MODE &&
          !vs.getViewsheetInfo().isMetadata() && ainfo.needsLegendCount())
       {
          int count = LegendEntryCount.count(egraph);
