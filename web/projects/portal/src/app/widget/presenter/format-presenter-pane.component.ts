@@ -20,6 +20,7 @@ import { ModelService } from "../services/model.service";
 import { TreeNodeModel } from "../tree/tree-node-model";
 import { TreeDropdownComponent } from "../tree/tree-dropdown.component";
 import { FormsModule } from "@angular/forms";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "format-presenter-pane",
@@ -47,6 +48,11 @@ export class FormatPresenterPane implements OnInit {
          .subscribe((data: TreeNodeModel) => {
             this.root = data;
          });
+   }
+
+   // The modern presenter row applies only under the shell theme; classic keeps the original markup.
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    public getIcon(node: TreeNodeModel): string {
