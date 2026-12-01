@@ -37,6 +37,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
 import java.sql.Types;
 import java.util.*;
 
@@ -47,6 +48,8 @@ import static org.mockito.Mockito.when;
 /**
  * Bug #82645: a number range slider on a long column with values above 2^53 must have a tick
  * for every value and filter with exact (Long) bounds.
+ * Bug #82941: the same for a double column holding whole values above 2^53 (a DECIMAL(19,0)
+ * column, read as BigDecimal), with exact (BigDecimal) bounds where a double can't hold them.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
@@ -229,6 +232,147 @@ class TimeSliderLongPrecisionTest {
             assertTrue(ticks.contains(v), v + " is not a tick: " + ticks);
          }
       }
+   }
+
+   // ---------------------------------------------------------------- bug #82941
+
+   @ParameterizedTest
+   @CsvSource({ "true", "false" })
+   void decimalTicksHaveEveryValueOnce(boolean upperInclusive) throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 1, upperInclusive);
+      query(vs, new Object[] { dec(P53 - 1), dec(P53 + 3) });
+
+      List<Long> ticks = longValues(ts);
+      assertEquals(new HashSet<>(ticks).size(), ticks.size(), "duplicate ticks " + ticks);
+
+      for(long v = P53 - 1; v <= P53 + 3; v++) {
+         assertTrue(ticks.contains(v), v + " is not a tick: " + ticks);
+      }
+
+      SelectionList list = ts.getSelectionList();
+
+      for(int i = 0; i < list.getSelectionValueCount(); i++) {
+         assertEquals(list.getSelectionValue(i).getValue(),
+                      list.getSelectionValue(i).getLabel(), "label of tick " + i);
+      }
+   }
+
+   @Test
+   void decimalInclusiveSelectionComparesExactly() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 1, true);
+      query(vs, new Object[] { dec(P53 - 1), dec(P53 + 3) });
+      // 993 -> 994
+      select(ts, indexOf(ts, P53 + 1), indexOf(ts, P53 + 2));
+
+      assertEquals(dec(P53 + 1), ts.getSelectedMin());
+      assertEquals(List.of(P53 + 1, P53 + 2), selectedDecimalRows(ts.getConditionList()));
+   }
+
+   @Test
+   void decimalExclusiveSelectionComparesExactly() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 1, false);
+      query(vs, new Object[] { dec(P53 - 1), dec(P53 + 3) });
+      // 993 -> 995: the last selected tick is the exclusive end
+      select(ts, indexOf(ts, P53 + 1), indexOf(ts, P53 + 3));
+
+      ConditionList conds = ts.getConditionList();
+      Condition max = conditions(conds).stream()
+         .filter(c -> c.getOperation() == XCondition.LESS_THAN).findFirst().orElseThrow();
+      assertFalse(max.isEqual(), "exclusive upper bound " + max);
+      assertEquals(dec(P53 + 3), max.getValue(0));
+      assertEquals(List.of(P53 + 1, P53 + 2), selectedDecimalRows(conds));
+   }
+
+   /**
+    * A bound a double can't hold is a BigDecimal, and a DECIMAL field passes it through, so it
+    * is bound as a DECIMAL sql parameter instead of a DOUBLE one. A bound a double holds stays
+    * a Double. Not verified against a database.
+    */
+   @Test
+   void boundsOfDecimalColumnAreExact() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 1, true);
+      query(vs, new Object[] { dec(P53 - 1), dec(P53 + 3) });
+      select(ts, indexOf(ts, P53), indexOf(ts, P53 + 1));
+
+      assertEquals(Double.valueOf(P53), ts.getSelectedMin());
+      assertEquals(dec(P53 + 1), ts.getSelectedMax());
+
+      XExpression field = new XExpression("orders.id", XExpression.FIELD);
+      field.setSqlType(Types.DECIMAL);
+      Method toDecimal = Class.forName("inetsoft.uql.jdbc.util.ConditionListHandler")
+         .getDeclaredMethod("toDecimalValue", XExpression.class, Object.class);
+      toDecimal.setAccessible(true);
+      Object bound = toDecimal.invoke(null, field, ts.getSelectedMax());
+      assertEquals(dec(P53 + 1), bound);
+   }
+
+   /**
+    * Fractional and small whole bounds of a double column stay Doubles.
+    */
+   @Test
+   void fractionalBoundsOfDoubleColumnStayDoubles() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 0.1, true);
+      query(vs, new Object[] { new BigDecimal("0.1"), new BigDecimal("1.5") });
+      select(ts, 1, 3);
+
+      assertInstanceOf(Double.class, ts.getSelectedMin());
+      assertInstanceOf(Double.class, ts.getSelectedMax());
+   }
+
+   /**
+    * A double column of ordinary size keeps the ticks it had, whether its data is a BigDecimal
+    * or a Double.
+    */
+   @ParameterizedTest
+   @CsvSource({ "0, 10, 1", "1000, 98765, 0", "-5, 5, 1" })
+   void ordinaryDecimalTicksAreUnchanged(long min, long max, double inc) throws Exception {
+      Viewsheet vs1 = new Viewsheet();
+      TimeSliderVSAssembly ts1 = createSlider(vs1, XSchema.DOUBLE, inc, true);
+      query(vs1, new Object[] { dec(min), dec(max) });
+      Viewsheet vs2 = new Viewsheet();
+      TimeSliderVSAssembly ts2 = createSlider(vs2, XSchema.DOUBLE, inc, true);
+      query(vs2, new Object[] { (double) min, (double) max });
+
+      assertEquals(tickValues(ts2), tickValues(ts1));
+      assertFalse(tickValues(ts1).isEmpty());
+   }
+
+   private static List<String> tickValues(TimeSliderVSAssembly ts) {
+      SelectionList list = ts.getSelectionList();
+      List<String> v = new ArrayList<>();
+
+      for(int i = 0; i < list.getSelectionValueCount(); i++) {
+         v.add(list.getSelectionValue(i).getValue() + "|" +
+                  list.getSelectionValue(i).getLabel());
+      }
+
+      return v;
+   }
+
+   // the rows of a DECIMAL column, as BigDecimal
+   private static List<Long> selectedDecimalRows(ConditionList conds) {
+      List<Condition> list = conditions(conds);
+      assertFalse(list.isEmpty(), "no conditions");
+      List<Long> rows = new ArrayList<>();
+
+      for(long v = P53 - 2; v <= P53 + 5; v++) {
+         final BigDecimal row = dec(v);
+
+         if(list.stream().allMatch(c -> c.evaluate(row))) {
+            rows.add(v);
+         }
+      }
+
+      return rows;
+   }
+
+   private static BigDecimal dec(long v) {
+      return BigDecimal.valueOf(v);
    }
 
    private static List<Long> selectedRows(ConditionList conds) {

@@ -818,7 +818,10 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
             }
          }
 
-         return Double.valueOf(val);
+         // bug #82941: a whole number of 2^53 or more that a double can't hold (e.g. a tick of
+         // a DECIMAL(19,0) column) is kept as an exact BigDecimal, every other value a Double
+         Object dval = Condition.parseDoubleValue(val);
+         return dval instanceof Number ? (Number) dval : Double.valueOf(val);
       }
       catch(Exception ex) {
          LOG.debug("Failed to parse number: " + val, ex);

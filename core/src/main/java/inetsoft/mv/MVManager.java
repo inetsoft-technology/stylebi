@@ -193,6 +193,15 @@ public final class MVManager implements MessageListener {
          return rmv;
       }
 
+      // bug #82941: the MV of this table is not used because its numeric data is inexact, and
+      // a rebuild would store it the same way, so don't build it on demand again
+      if(rmv == null && vs != null && hasInexactMV(entry, tname)) {
+         LOG.debug("Materialized view is not created on demand, a measure has values a " +
+                      "double can't hold exactly: asset={}, table={}", entry, tname);
+         entry.setProperty("mv_ignored", "true");
+         return null;
+      }
+
       boolean failed = "true".equals(entry.getProperty("mv_creation_failed"));
 
       // if this is from a recreateMVOnDemand, and the mv will not be
@@ -640,7 +649,7 @@ public final class MVManager implements MessageListener {
 
       final String sheetId = entry.toIdentifier();
       boolean wsMV = entry.isWorksheet();
-      MVFilter filter = def -> {
+      MVFilter match = def -> {
          if(def.isWSMV() != wsMV) {
             return false;
          }
@@ -682,6 +691,7 @@ public final class MVManager implements MessageListener {
 
          return true;
       };
+      MVFilter filter = def -> match.accept(def) && isExactMV(def, sheetId, tname);
 
       MVDef[] marr = list(defs, filter);
 
@@ -748,6 +758,33 @@ public final class MVManager implements MessageListener {
    }
 
    /**
+    * Check if an MV holds its numeric data exactly. An MV whose long or decimal measure reaches
+    * 2^53 is not used, the table is queried live instead (bug #82941).
+    */
+   private static boolean isExactMV(MVDef def, String sheetId, String tname) {
+      if(def.hasInexactNumericRange()) {
+         LOG.debug("Materialized view {} is not used, a measure has values a double can't " +
+                      "hold exactly (2^53 or more): asset={}, table={}",
+                   def.getName(), sheetId, tname);
+         return false;
+      }
+
+      return true;
+   }
+
+   /**
+    * Check if an MV of a viewsheet table is not used because its numeric data is inexact
+    * (bug #82941). Building it again would not change that.
+    */
+   private boolean hasInexactMV(AssetEntry entry, String tname) {
+      final String vsId = entry.toIdentifier();
+
+      return list(false, def -> !def.isWSMV() && def.getMetaData() != null &&
+         def.getMetaData().isRegistered(vsId) && Tool.equals(tname, def.getBoundTable()) &&
+         def.hasInexactNumericRange()).length > 0;
+   }
+
+   /**
     * Check if sub MVDef exists by providing viewsheet entry and table name.
     */
    public boolean containsSubMV(AssetEntry entry, final String tname, XPrincipal user) {
@@ -777,7 +814,7 @@ public final class MVManager implements MessageListener {
 
       final String vsId = entry.toIdentifier();
 
-      MVFilter filter = def -> {
+      MVFilter match = def -> {
          // only check sub mv
          if(!def.isSub()) {
             return false;
@@ -802,6 +839,7 @@ public final class MVManager implements MessageListener {
 
          return true;
       };
+      MVFilter filter = def -> match.accept(def) && isExactMV(def, vsId, tname);
 
       MVDef[] marr = list(defs, filter);
 
