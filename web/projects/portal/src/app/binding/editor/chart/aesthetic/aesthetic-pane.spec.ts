@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { HttpClientTestingModule } from "@angular/common/http/testing";
+import { HttpClientTestingModule, HttpTestingController } from "@angular/common/http/testing";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { waitForAsync, ComponentFixture, TestBed } from "@angular/core/testing";
 import { FormsModule, ReactiveFormsModule } from "@angular/forms";
@@ -58,6 +58,7 @@ import { StaticTextureEditor } from "./static-texture-editor.component";
 import { StaticTexturePane } from "./static-texture-pane.component";
 import { TextFieldMc } from "./text-field-mc.component";
 import { TextureItem } from "./texture-item.component";
+import { TexturePatternContext } from "./texture-pattern-context";
 
 describe("Aesthetic Pane Unit Test", () => {
    beforeEach(() => document.body.classList.add("viz-shell"));
@@ -944,5 +945,66 @@ describe("Aesthetic Pane Unit Test", () => {
       aestheticPane.bindingModel.textFields = [createMockAestheticInfo("id")];
       fixture.detectChanges();
       expect(fixture.debugElement.query(By.css(badgeSel))).not.toBeNull();
+   });
+
+   describe("texture pattern mode (Bug #82588)", () => {
+      function open(vsId: string, assemblyName: string): ComponentFixture<AestheticPane> {
+         const f = TestBed.createComponent(AestheticPane);
+         f.componentRef.setInput("objectType", "chart");
+         f.componentRef.setInput("bindingModel", TestUtils.createMockChartBindingModel());
+         f.componentRef.setInput("chartModel", TestUtils.createMockVSChartModel("vsChart1"));
+
+         if(vsId) {
+            f.componentRef.setInput("vsId", vsId);
+         }
+
+         if(assemblyName) {
+            f.componentRef.setInput("assemblyName", assemblyName);
+         }
+
+         f.detectChanges();
+         return f;
+      }
+
+      const modernOf = (f: ComponentFixture<AestheticPane>) =>
+         f.debugElement.injector.get(TexturePatternContext).modern();
+
+      it("asks the server for the chart's own mark and shows modern patterns for a modern chart",
+         () => {
+            const http = TestBed.inject(HttpTestingController);
+            const f = open("rvs-1", "Chart1");
+            const req = http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode"));
+
+            expect(req.request.params.get("vsId")).toBe("rvs-1");
+            expect(req.request.params.get("assemblyName")).toBe("Chart1");
+            expect(modernOf(f)).toBe(false);
+            req.flush(true);
+            expect(modernOf(f)).toBe(true);
+         });
+
+      it("stays classic for a classic chart", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode")).flush(false);
+         expect(modernOf(f)).toBe(false);
+      });
+
+      it("stays classic when the mark cannot be read", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode"))
+            .flush("error", { status: 500, statusText: "Server Error" });
+         expect(modernOf(f)).toBe(false);
+      });
+
+      it("is classic and asks nothing when there is no vsId or assembly", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open(null, "Chart1");
+         const f2 = open("rvs-1", null);
+
+         http.expectNone(r => r.url.endsWith("api/composer/chart/texturemode"));
+         expect(modernOf(f)).toBe(false);
+         expect(modernOf(f2)).toBe(false);
+      });
    });
 });

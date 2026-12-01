@@ -685,6 +685,13 @@ public class VGraphPair {
          }
       }
 
+      // the upright texture patterns are only for a modern chart; a classic chart keeps the
+      // classic ones (Bug #82588). Set on the final graphs, after the script has run.
+      if(modern) {
+         GraphUtil.setModernTextures(egraph);
+         GraphUtil.setModernTextures(egraph2);
+      }
+
       if(this.data == null) {
          LOG.debug("Data is null in VGraphPair: {}", cname);
          return;

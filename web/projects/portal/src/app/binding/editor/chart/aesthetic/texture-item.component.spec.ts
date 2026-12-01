@@ -19,16 +19,93 @@ import { TestBed } from "@angular/core/testing";
 import { ChartConfig } from "../../../../common/util/chart-config";
 import { TEXTURE_PATTERNS } from "./texture-patterns";
 import { TextureItem } from "./texture-item.component";
+import { TexturePatternContext } from "./texture-pattern-context";
 
 describe("TextureItem", () => {
-   function render(texture: number): HTMLElement {
+   // the modern (upright svg) patterns, unless a test asks for the classic icons
+   function render(texture: number, modern: boolean = true): HTMLElement {
       const fixture = TestBed.createComponent(TextureItem);
       fixture.componentInstance.texture = texture;
+      fixture.componentInstance.modern = modern;
       fixture.detectChanges();
       return fixture.nativeElement;
    }
 
    beforeEach(() => TestBed.configureTestingModule({}));
+
+   describe("classic", () => {
+      const CLASSIC_ICONS = [
+         "shape-pattern-solid-icon", "shape-pattern-R60-thin-dense-icon",
+         "shape-pattern-cross-thin-dense-icon", "shape-pattern-L30-thin-sparse-icon",
+         "shape-pattern-L30-thick-dense-icon", "shape-pattern-R30-thin-sparse-icon",
+         "shape-pattern-cross-thick-sparse-icon", "shape-pattern-R30-thin-dense-icon",
+         "shape-pattern-L30-thick-sparse-icon", "shape-pattern-L60-thin-sparse-icon",
+         "shape-pattern-R60-thick-dense-icon", "shape-pattern-R60-thin-sparse-icon",
+         "shape-pattern-L60-thick-dense-icon", "shape-pattern-L30-thin-dense-icon",
+         "shape-pattern-cross-thick-dense-icon", "shape-pattern-R30-thick-dense-icon",
+         "shape-pattern-R30-thick-sparse-icon", "shape-pattern-cross-thin-sparse-icon",
+         "shape-pattern-L60-thick-sparse-icon", "shape-pattern-L60-thin-dense-icon",
+         "shape-pattern-R60-thick-sparse-icon"
+      ];
+
+      it("shows the icon font pattern of each texture, with no svg", () => {
+         ChartConfig.TEXTURE_STYLES.forEach((style, i) => {
+            const el = render(style, false);
+            const icon = el.querySelector("i");
+
+            expect(icon).not.toBeNull();
+            expect(icon.classList.contains(CLASSIC_ICONS[i])).toBe(true);
+            expect(icon.classList.contains("icon-size-medium")).toBe(true);
+            expect(el.querySelector("svg")).toBeNull();
+         });
+      });
+
+      it("is the default with no input and no context", () => {
+         const fixture = TestBed.createComponent(TextureItem);
+         fixture.componentInstance.texture = 3;
+         fixture.detectChanges();
+
+         expect(fixture.nativeElement.querySelector("i.shape-pattern-L30-thick-dense-icon"))
+            .not.toBeNull();
+         expect(fixture.nativeElement.querySelector("svg")).toBeNull();
+      });
+   });
+
+   describe("pattern context", () => {
+      function renderIn(context: TexturePatternContext, modern: boolean = null): HTMLElement {
+         TestBed.configureTestingModule({
+            providers: [{ provide: TexturePatternContext, useValue: context }]
+         });
+         const fixture = TestBed.createComponent(TextureItem);
+         fixture.componentInstance.texture = 3;
+         fixture.componentInstance.modern = modern;
+         fixture.detectChanges();
+         return fixture.nativeElement;
+      }
+
+      it("shows the modern patterns when the chart is modern", () => {
+         const context = new TexturePatternContext();
+         context.modern.set(true);
+         const el = renderIn(context);
+
+         expect(el.querySelector("svg")).not.toBeNull();
+         expect(el.querySelector("i")).toBeNull();
+      });
+
+      it("shows the classic icons when the chart is classic", () => {
+         const el = renderIn(new TexturePatternContext());
+
+         expect(el.querySelector("i")).not.toBeNull();
+         expect(el.querySelector("svg")).toBeNull();
+      });
+
+      it("lets the input override the context", () => {
+         const context = new TexturePatternContext();
+         context.modern.set(true);
+
+         expect(renderIn(context, false).querySelector("i")).not.toBeNull();
+      });
+   });
 
    it("has a design for each of the 20 patterns", () => {
       // the solid fill (-1) plus the patterns 0 to 19

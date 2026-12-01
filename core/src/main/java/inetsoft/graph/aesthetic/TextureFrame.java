@@ -43,6 +43,33 @@ public abstract class TextureFrame extends VisualFrame {
     */
    public abstract GTexture getTexture(Object val);
 
+   /**
+    * Set whether the built-in textures (GTexture.PATTERN_0 to PATTERN_19) of this frame are
+    * drawn as the upright patterns of a modern chart. The default is false, which keeps the
+    * classic diagonal patterns. Only the frames that hand out the built-in textures
+    * (static, categorical and stacked measures) read the flag; the tilt, orientation, grid and
+    * linear frames build their own lines and ignore it.
+    */
+   public void setModernPatterns(boolean modernPatterns) {
+      this.modernPatterns = modernPatterns;
+   }
+
+   /**
+    * Check if the built-in textures are drawn as the upright patterns of a modern chart.
+    */
+   public boolean isModernPatterns() {
+      return modernPatterns;
+   }
+
+   /**
+    * Map a texture to the one to hand out in the current mode. A classic PATTERN_n singleton is
+    * mapped to its modern counterpart when the modern patterns are on. The match is by
+    * reference, never equals, so a texture built by a tilt or grid frame stays as it is.
+    */
+   protected final GTexture modeTexture(GTexture texture) {
+      return modernPatterns ? GTexture.modernOf(texture) : texture;
+   }
+
    @Override
    boolean isMultiItem(Method getter) throws Exception {
       try {
@@ -56,6 +83,7 @@ public abstract class TextureFrame extends VisualFrame {
       return true;
    }
 
+   private boolean modernPatterns = false;
    private static final Logger LOG =
       LoggerFactory.getLogger(TextureFrame.class);
 }

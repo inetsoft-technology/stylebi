@@ -146,6 +146,26 @@ public class GraphUtil {
    }
 
    /**
+    * Draw the built-in textures of a modern chart with the upright patterns. Every element's
+    * texture frame is set (a stacked measures frame sets the frames it delegates to), so the
+    * marks and the legend, which read the same frame, agree. Called on the final graph, after
+    * the chart script has run, so a texture frame the script put on an element is covered too.
+    */
+   public static void setModernTextures(EGraph graph) {
+      if(graph == null) {
+         return;
+      }
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         TextureFrame frame = graph.getElement(i).getTextureFrame();
+
+         if(frame != null) {
+            frame.setModernPatterns(true);
+         }
+      }
+   }
+
+   /**
     * Get the caption of a data ref.
     */
    public static String getCaption(DataRef ref) {
