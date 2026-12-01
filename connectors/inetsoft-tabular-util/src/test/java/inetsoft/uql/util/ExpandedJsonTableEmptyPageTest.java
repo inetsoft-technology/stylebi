@@ -31,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * An empty page, such as the one a Relay cursor API returns after its last data page, must
- * not add a row to the expanded table (Bug #82603).
+ * not add a row to the expanded table (Bug #82603). A null selection, such as a REST API's
+ * {"data": null} answer for an empty list, carries no records either (Bug #82914).
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class }, initializers = ConfigurationContextInitializer.class)
@@ -83,6 +84,38 @@ class ExpandedJsonTableEmptyPageTest {
       ExpandedJsonTable table = new ExpandedJsonTable((String) null);
       table.beginStreamedLoading();
       table.loadStreamed(row(7));
+      table.finishStreamedLoading();
+
+      assertEquals(1, table.size());
+   }
+
+   @Test
+   void aNullSelectionAfterDataPagesAddsNoRow() {
+      ExpandedJsonTable table = new ExpandedJsonTable((String) null);
+      table.beginStreamedLoading();
+      table.loadStreamed(new ArrayList<>(List.of(row(1), row(2))));
+      table.loadStreamed(null);
+      table.finishStreamedLoading();
+
+      assertEquals(2, table.size());
+   }
+
+   @Test
+   void onlyANullSelectionGivesNoRowsAndNoColumns() {
+      ExpandedJsonTable table = new ExpandedJsonTable((String) null);
+      table.beginStreamedLoading();
+      table.loadStreamed(null);
+      table.finishStreamedLoading();
+
+      assertEquals(0, table.size());
+      assertEquals(0, new XNodeTable(table).getColCount());
+   }
+
+   @Test
+   void aNullElementInsideAListStillGivesARow() {
+      ExpandedJsonTable table = new ExpandedJsonTable((String) null);
+      table.beginStreamedLoading();
+      table.loadStreamed(new ArrayList<>(Collections.singletonList(null)));
       table.finishStreamedLoading();
 
       assertEquals(1, table.size());
