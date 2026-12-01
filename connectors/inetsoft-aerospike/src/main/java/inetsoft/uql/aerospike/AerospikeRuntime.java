@@ -84,6 +84,7 @@ public class AerospikeRuntime extends TabularRuntime implements TabularCatalogPr
    @Override
    public void testDataSource(TabularDataSource ds, VariableTable params)
       throws Exception {
+      requireNamespace((AerospikeDataSource) ds);
       Connection conn = getConnection((AerospikeDataSource) ds);
 
       try {
@@ -122,7 +123,8 @@ public class AerospikeRuntime extends TabularRuntime implements TabularCatalogPr
     * @return JDBC url
     */
    private String constructUrl(AerospikeDataSource ds) {
-      return "jdbc:aerospike:" + ds.getHost() + ":" + ds.getPort() + "/" + ds.getNamespace();
+      return "jdbc:aerospike:" + ds.getHost() + ":" + ds.getPort() + "/" +
+         (ds.getNamespace() == null ? "" : ds.getNamespace());
    }
 
    /**
@@ -163,7 +165,7 @@ public class AerospikeRuntime extends TabularRuntime implements TabularCatalogPr
    }
 
    /**
-    * A4: a blank Namespace must throw, not silently enumerate nothing. Checked before
+    * A4: a blank Namespace must throw, not silently enumerate nothing or test against a "/null" URL. Checked before
     * {@link #getConnection} is ever called -- {@link #constructUrl} would otherwise happily build
     * a "jdbc:aerospike:host:port/" URL from a blank namespace. AerospikeDataSource.namespace
     * defaults to the non-null string "default", but that default does not close off every path a
@@ -173,7 +175,7 @@ public class AerospikeRuntime extends TabularRuntime implements TabularCatalogPr
    private static void requireNamespace(AerospikeDataSource ds) throws Exception {
       if(ds.getNamespace() == null || ds.getNamespace().isBlank()) {
          throw new Exception("Data source '" + ds.getName() +
-            "' has no namespace configured; cannot enumerate its sets.");
+            "' has no namespace configured.");
       }
    }
 
