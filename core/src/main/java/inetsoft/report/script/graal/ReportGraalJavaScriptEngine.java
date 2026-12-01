@@ -298,7 +298,11 @@ public class ReportGraalJavaScriptEngine extends GraalJavaScriptEngine {
     */
    public static Object summarize(Object lens, String column, String func,
                                   Formula sum, String cond, ScriptScope scope) {
-      TableLens table = (TableLens) PropertyDescriptor.convert(lens, TableLens.class);
+      // an empty array converts to an empty table, which would return no value for count; treat it
+      // like an all-null array (the CALC path below). (#82783)
+      boolean emptyArray = lens != null && lens.getClass().isArray() && Array.getLength(lens) == 0;
+      TableLens table = emptyArray ? null :
+         (TableLens) PropertyDescriptor.convert(lens, TableLens.class);
 
       // if the first parameter is an array, it should be a call to the CALC
       if(table == null) {
