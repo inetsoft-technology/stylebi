@@ -19,12 +19,16 @@ package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.composition.graph.ChartFormatDefaults;
 import inetsoft.report.internal.graph.ChartCreationDefaults;
+import inetsoft.uql.CompositeValue;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.TabVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
+import inetsoft.uql.viewsheet.graph.TitleDescriptor;
+import inetsoft.uql.viewsheet.graph.TitlesDescriptor;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.graph.VSChartRef;
 
@@ -196,9 +200,10 @@ public final class VizModernizeUtil {
 
    /**
     * Stamp and seed the targets, after an unmarked target moving to a modern mark drops its
-    * residue. A mark change re-seeds sizes and title lanes, so it re-flushes bottom-tabs children
-    * as a density change does. Nothing moves when nothing was seeded. A chart leaving the
-    * classic look requests a legend count; one already marked keeps its saved verdict.
+    * residue and keeps the axis titles its classic look shows. A mark change re-seeds sizes and
+    * title lanes, so it re-flushes bottom-tabs children as a density change does. Nothing moves
+    * when nothing was seeded. A chart leaving the classic look requests a legend count; one
+    * already marked keeps its saved verdict.
     */
    private static int moveMark(Viewsheet vs, VizMark mark, List<VSAssemblyInfo> targets) {
       if(mark != null) {
@@ -210,6 +215,7 @@ public final class VizModernizeUtil {
                // classic to marked takes a count; marked to marked keeps the saved verdict
                if(info instanceof ChartVSAssemblyInfo chart) {
                   chart.requestLegendCount();
+                  keepClassicTitles(chart);
                }
             }
          }
@@ -284,6 +290,41 @@ public final class VizModernizeUtil {
       }
 
       return cleared;
+   }
+
+   /**
+    * Makes each axis title the classic look shows by its own default the author's, so the modern
+    * seed keeps it. One the author or a format.css shows or hides already decides.
+    */
+   private static void keepClassicTitles(ChartVSAssemblyInfo chart) {
+      ChartVSAssemblyInfo shadow = (ChartVSAssemblyInfo) classic(chart, List.of());
+      keepClassicTitles(chart.getChartDescriptor(), shadow.getChartDescriptor());
+      // a script-made runtime copy, which the render prefers
+      keepClassicTitles(chart.getRTChartDescriptor(), shadow.getRTChartDescriptor());
+   }
+
+   private static void keepClassicTitles(ChartDescriptor desc, ChartDescriptor classic) {
+      TitlesDescriptor titles = desc == null ? null : desc.getTitlesDescriptor();
+      TitlesDescriptor shown = classic == null ? null : classic.getTitlesDescriptor();
+
+      if(titles == null || shown == null) {
+         return;
+      }
+
+      keepClassicTitle(titles.getXTitleDescriptor(), shown.getXTitleDescriptor());
+      keepClassicTitle(titles.getX2TitleDescriptor(), shown.getX2TitleDescriptor());
+      keepClassicTitle(titles.getYTitleDescriptor(), shown.getYTitleDescriptor());
+      keepClassicTitle(titles.getY2TitleDescriptor(), shown.getY2TitleDescriptor());
+   }
+
+   private static void keepClassicTitle(TitleDescriptor title, TitleDescriptor classic) {
+      CompositeValue<?> tiers = classic == null ? null : classic.chromeValue("visible");
+
+      if(title != null && tiers != null && classic.isVisible() && !tiers.hasUserValue() &&
+         !tiers.hasCssValue())
+      {
+         title.setVisible(true);
+      }
    }
 
    private static List<Object> resolveAll(List<ChromeSlot> slots, VSAssemblyInfo shadow) {

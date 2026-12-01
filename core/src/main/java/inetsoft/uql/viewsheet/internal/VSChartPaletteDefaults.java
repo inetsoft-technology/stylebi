@@ -83,6 +83,15 @@ public final class VSChartPaletteDefaults {
    }
 
    /**
+    * True for the second colour of the Modern or Modern Dark palette: the slot a modern Gantt
+    * milestone takes.
+    */
+   public static boolean isModernSecondSlotColor(Color color) {
+      return color != null && (color.equals(modernPalette()[1]) || color.equals(darkPalette()[1]) ||
+         color.equals(MODERN_FALLBACK[1]) || color.equals(DARK_FALLBACK[1]));
+   }
+
+   /**
     * The colour at the same palette position in the context's static palette. A colour in no
     * known palette, or null, is returned unchanged.
     */
