@@ -33,6 +33,7 @@ import inetsoft.graph.guide.form.BridgeLineForm;
 import inetsoft.graph.guide.form.GraphForm;
 import inetsoft.graph.guide.form.LineForm;
 import inetsoft.graph.internal.GDefaults;
+import inetsoft.graph.internal.OKLab;
 import inetsoft.graph.scale.LinearScale;
 import inetsoft.graph.scale.Scale;
 
@@ -809,6 +810,51 @@ public class IntervalElement extends StackableElement {
    }
 
    /**
+    * Set the colour a funnel's stages step down from, and the card colour each lower stage is
+    * mixed toward.
+    * @param base the funnel's own colour, null for no steps.
+    * @param card the card colour.
+    */
+   public void setStageStep(Color base, Color card) {
+      this.stageStepBase = base;
+      this.stageStepCard = card;
+   }
+
+   /**
+    * Get the colour a funnel's stages step down from, null for no steps.
+    */
+   public Color getStageStepBase() {
+      return stageStepBase;
+   }
+
+   /**
+    * Get the card colour lower funnel stages are mixed toward.
+    */
+   public Color getStageStepCard() {
+      return stageStepCard;
+   }
+
+   /**
+    * Get the colour a funnel stage draws. A stage that draws the step base colour is mixed
+    * toward the card in OKLab, 13% for each stage below the top, the step shrinking so the last
+    * stage goes at most 30% of the way. Any other colour, such as a highlight or brushing
+    * colour, draws as is. The alpha is kept.
+    * @param color the stage's colour.
+    * @param stage the stage's place from the top, 0 for the top stage.
+    * @param count the number of stages.
+    */
+   public Color getStageColor(Color color, int stage, int count) {
+      if(stageStepBase == null || stageStepCard == null || color == null || stage <= 0 ||
+         count < 2 || (color.getRGB() & 0xFFFFFF) != (stageStepBase.getRGB() & 0xFFFFFF))
+      {
+         return color;
+      }
+
+      double step = Math.min(STAGE_STEP, STAGE_FLOOR / (count - 1));
+      return OKLab.mix(color, stageStepCard, Math.min(stage, count - 1) * step);
+   }
+
+   /**
     * Set whether the intervals are visually stacked. A bar may be stacked in value but
     * not visually stacked (e.g. waterfall).
     */
@@ -851,6 +897,8 @@ public class IntervalElement extends StackableElement {
             cornerFloor == elem.cornerFloor && widthClamp == elem.widthClamp &&
             dodgeReversed == elem.dodgeReversed &&
             minStepPx == elem.minStepPx &&
+            Objects.equals(stageStepBase, elem.stageStepBase) &&
+            Objects.equals(stageStepCard, elem.stageStepCard) &&
             Objects.equals(bridgeLineColor, elem.bridgeLineColor) &&
             Objects.equals(bridgeLineStyle, elem.bridgeLineStyle) &&
             waterfall == elem.waterfall;
@@ -1029,6 +1077,8 @@ public class IntervalElement extends StackableElement {
    private boolean widthClamp = false;
    private boolean dodgeReversed = false;
    private double minStepPx = 0;
+   private Color stageStepBase;
+   private Color stageStepCard;
    private Boolean visualStacked;
    private Color bridgeLineColor = null;
    private GLine bridgeLineStyle = null;
@@ -1042,5 +1092,8 @@ public class IntervalElement extends StackableElement {
    private static final double BRIDGE_GAP = 0.13;
    private static final double BRIDGE_RADIUS_EASE = 0.06;
    private static final double BRIDGE_MIN_GAP = 0.09;
+   // a funnel stage's step toward the card, and the most the last stage is mixed
+   private static final double STAGE_STEP = 0.13;
+   private static final double STAGE_FLOOR = 0.30;
    private static final long serialVersionUID = 1L;
 }

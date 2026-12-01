@@ -5377,6 +5377,14 @@ public abstract class GraphGenerator {
          if(interval.isWaterfall()) {
             interval.setMinStepPx(2);
          }
+
+         // a funnel in its own colour steps its stages toward the card
+         if(GraphTypes.isFunnel(chartType) &&
+            (interval.getCollisionModifier() & GraphElement.MOVE_MIDDLE) != 0)
+         {
+            interval.setStageStep(getStageStepBase(interval),
+                                  VSObjectChromeDefaults.cardComposite(vizContext));
+         }
       }
       else if(elem instanceof MekkoElement mekko) {
          mekko.setThinSegmentLine(true);
@@ -5438,6 +5446,38 @@ public abstract class GraphGenerator {
       }
 
       return treemap.getTreeDims().indexOf(colorField.getFullName());
+   }
+
+   /**
+    * Get the colour a funnel steps its stages down from: its own static colour, or null for no
+    * steps when a colour field is bound or the author picked the colour.
+    */
+   private Color getStageStepBase(IntervalElement elem) {
+      ColorFrame frame = elem.getColorFrame();
+
+      // highlight and brushing put the funnel's own frame last
+      while(frame instanceof CompositeColorFrame composite && composite.getFrameCount() > 0) {
+         frame = (ColorFrame) composite.getFrame(composite.getFrameCount() - 1);
+      }
+
+      // brushing vars carry a prefix on the measure name
+      String[] vars = Arrays.stream(elem.getVars())
+         .map(GraphGenerator::getMeasureName).toArray(String[]::new);
+
+      if(vars.length == 0 || info.isColorChanged(vars)) {
+         return null;
+      }
+
+      // with no colour field, each measure takes its own colour
+      if(frame instanceof MultiMeasureColorFrame measures && measures.getField() == null) {
+         return measures.getColor(vars[0]);
+      }
+
+      if(frame instanceof StaticColorFrame color && color.getField() == null) {
+         return color.getColor((Object) null);
+      }
+
+      return null;
    }
 
    /**
