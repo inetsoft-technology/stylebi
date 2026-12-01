@@ -334,6 +334,71 @@ public class Condition extends AbstractCondition {
    }
 
    /**
+    * Get the specified value for a comparison that is pushed down to a data source or an mv
+    * (bug #82930). Same as {@link #getValue(int)}, except that a fractional numeric string
+    * (e.g. "2.5" from a url parameter) on an integral column (integer, long, short, byte) is
+    * kept as a Double instead of being truncated to 2. The in-memory evaluate() compares the
+    * raw value, so this makes the pushed down comparison agree with it. A whole-valued string
+    * ("2", "2.0") still becomes the integral value, and a non-numeric string behaves as in
+    * getValue(). The elements of a raw array (one of) are converted the same way.
+    * @param index the zero-based index of the value to get.
+    * @return the value object.
+    */
+   public Object getComparisonValue(int index) {
+      Object val = getValue(index);
+
+      if(!ctype || op == DATE_IN || !isIntegralType(getType())) {
+         return val;
+      }
+
+      if(val instanceof Number) {
+         Object raw = values.get(index);
+         Double dval = raw instanceof String ? getFractionalValue((String) raw) : null;
+         return dval != null ? dval : val;
+      }
+
+      if(val instanceof Object[]) {
+         Object[] arr = (Object[]) val;
+         Object[] result = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            Double dval = arr[i] instanceof String ? getFractionalValue((String) arr[i]) : null;
+
+            if(dval != null) {
+               if(result == null) {
+                  result = arr.clone();
+               }
+
+               result[i] = dval;
+            }
+         }
+
+         return result != null ? result : val;
+      }
+
+      return val;
+   }
+
+   private static boolean isIntegralType(String type) {
+      return XSchema.INTEGER.equals(type) || XSchema.LONG.equals(type) ||
+         XSchema.SHORT.equals(type) || XSchema.BYTE.equals(type);
+   }
+
+   /**
+    * @return the double value of a string that is a finite number with a fractional part,
+    * or null if the string is not a number or is whole-valued.
+    */
+   private static Double getFractionalValue(String str) {
+      try {
+         double dval = Double.parseDouble(str.trim());
+         return Double.isFinite(dval) && dval != Math.rint(dval) ? dval : null;
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
+   }
+
+   /**
     * Check if a value of this condition is a like, starting with or contains value that
     * can't be compared with the numeric type of this condition: a string that is not a
     * number. A numeric column has no text to match a pattern against, so such a value

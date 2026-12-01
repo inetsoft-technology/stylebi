@@ -496,7 +496,7 @@ public class ConditionListHandler {
                value.append(',');
             }
 
-            Object item = toDecimalValue(field, cond.getValue(j));
+            Object item = toDecimalValue(field, cond.getComparisonValue(j));
 
             // a multi-value variable of Time values arrives as an array that VarSQL expands to
             // "?, ?", which the SQL Server driver binds as datetimes. Cast every element (bug
@@ -524,8 +524,8 @@ public class ConditionListHandler {
          break;
       case XCondition.BETWEEN:
          condnode = new XTrinaryCondition(field,
-                                          getExpression(cond, toDecimalValue(field, cond.getValue(0)), vars),
-                                          getExpression(cond, toDecimalValue(field, cond.getValue(1)), vars),
+                                          getExpression(cond, toDecimalValue(field, cond.getComparisonValue(0)), vars),
+                                          getExpression(cond, toDecimalValue(field, cond.getComparisonValue(1)), vars),
                                           "BETWEEN");
          break;
       case XCondition.STARTING_WITH:
@@ -563,16 +563,16 @@ public class ConditionListHandler {
          break;
       case XCondition.LESS_THAN:
          condnode = new XBinaryCondition(field,
-                                         getExpression(cond, toDecimalValue(field, cond.getValue(0)), vars),
+                                         getExpression(cond, toDecimalValue(field, cond.getComparisonValue(0)), vars),
                                          cond.isEqual() ? "<=" : "<");
          break;
       case XCondition.GREATER_THAN:
          condnode = new XBinaryCondition(field,
-                                         getExpression(cond, toDecimalValue(field, cond.getValue(0)), vars),
+                                         getExpression(cond, toDecimalValue(field, cond.getComparisonValue(0)), vars),
                                          cond.isEqual() ? ">=" : ">");
          break;
       default: // EQUAL_TO
-         Object condValue = cond.getValue(0);
+         Object condValue = cond.getComparisonValue(0);
 
          // a number that is not exactly an int (out of the int range, or fractional) can
          // never equal an INTEGER column value. It can't be bound as is (the database may
