@@ -54,6 +54,11 @@ public class ColorLegendBand extends BoundedVisualizable {
       boolean reversed = values.length != 0 && values[0] instanceof Comparable
          && ((Comparable) values[0]).compareTo(values[values.length - 1]) > 0;
 
+      // each column on whole pixels, so neighbours on a half pixel don't blend lighter
+      if(crisp) {
+         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+      }
+
       for(int i = 0; i < width; i++) {
          double ratio = (double) i / width;
          Color color = colorFrame.getColor(reversed ? (1 - ratio) : ratio);
@@ -126,6 +131,14 @@ public class ColorLegendBand extends BoundedVisualizable {
       this.alpha = alpha;
    }
 
+   /**
+    * Set whether the band paints its columns without antialiasing.
+    * @param crisp true to paint each column on whole pixels.
+    */
+   void setCrisp(boolean crisp) {
+      this.crisp = crisp;
+   }
+
    private double getBandHeight() {
       return colorFrame.getLegendSpec().getSymbolSize() + SYMBOL_SIZE_HEIGHT_OFFSET;
    }
@@ -139,4 +152,5 @@ public class ColorLegendBand extends BoundedVisualizable {
    private static final double BAND_MAX_WIDTH = 200;
    private final LinearColorFrame colorFrame;
    private double alpha = 1;
+   private boolean crisp;
 }
