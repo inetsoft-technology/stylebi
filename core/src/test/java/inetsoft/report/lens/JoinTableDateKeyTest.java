@@ -18,7 +18,6 @@
 package inetsoft.report.lens;
 
 import inetsoft.report.TableLens;
-import inetsoft.sree.SreeEnv;
 import inetsoft.test.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +33,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Date and timestamp join keys of an in-memory equal join (JoinTableLens) are compared to the
- * millisecond, by both the hash and the merge join engine (Bug #82620).
+ * millisecond, by both the hash and the merge join engine (Bug #82620). Each engine is built
+ * directly and read the way JoinTableLens.getObject reads its delegate: JoinTableLens picks the
+ * hash engine whenever free memory is high, even with join.table.forceHash=false, so going
+ * through it would not reliably test the merge engine.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
@@ -42,18 +44,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @SreeHome
 @Tag("core")
 class JoinTableDateKeyTest {
-   private String forceHash;
-
-   @BeforeEach
-   void saveForceHash() {
-      forceHash = SreeEnv.getProperty("join.table.forceHash");
-   }
-
-   @AfterEach
-   void restoreForceHash() {
-      SreeEnv.setProperty("join.table.forceHash", forceHash);
-   }
-
    @ParameterizedTest(name = "hash={0}")
    @ValueSource(booleans = { true, false })
    void sameSecondDifferentMillisDoNotJoin(boolean hash) {
@@ -110,17 +100,25 @@ class JoinTableDateKeyTest {
    }
 
    private List<String> join(boolean hash, int type, TableLens left, TableLens right) {
-      SreeEnv.setProperty("join.table.forceHash", Boolean.toString(hash));
-      JoinTableLens joined = new JoinTableLens(left, right, new int[] { 0 }, new int[] { 0 }, type, true);
+      int[] cols = { 0 };
+      JoinTable joined = hash
+         ? new HashJoinTable(left, right, cols, cols, type, true, Integer.MAX_VALUE)
+         : new MergeJoinTable(left, right, cols, cols, type, true, Integer.MAX_VALUE);
       joined.moreRows(Integer.MAX_VALUE);
       List<String> rows = new ArrayList<>();
 
       for(int r = joined.getHeaderRowCount(); r < joined.getRowCount(); r++) {
-         rows.add(row(joined.getObject(r, 0), joined.getObject(r, 1)));
+         rows.add(row(value(joined, r, 0), value(joined, r, 1)));
       }
 
       Collections.sort(rows);
       return rows;
+   }
+
+   // the same lookup as JoinTableLens.getObject
+   private static Object value(JoinTable joined, int r, int c) {
+      JoinTable.TableRef ref = joined.getTableRef(r, c);
+      return ref.table.getObject(ref.row, ref.col);
    }
 
    private static TableLens table(Date... keys) {
