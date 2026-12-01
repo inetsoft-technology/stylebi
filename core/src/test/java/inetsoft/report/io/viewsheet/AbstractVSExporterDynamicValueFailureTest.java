@@ -20,11 +20,15 @@ package inetsoft.report.io.viewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.io.viewsheet.excel.CSVVSExporter;
 import inetsoft.test.*;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
+import inetsoft.util.script.ScriptException;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -82,6 +86,68 @@ class AbstractVSExporterDynamicValueFailureTest {
       exporter.setMatchLayout(match);
       exporter.export(box, "Current View", 0, null);
       assertNull(exporter.viewsheet.getWarningTextAssembly(false), "no warning expected");
+   }
+
+   /** Bug #82616: a failing chart title is skipped in an export, the chart is still built. */
+   @Test
+   void failingChartTitleIsSkippedInExport() throws Exception {
+      ViewsheetSandbox box = openChart("=noSuchFunction123()");
+      ChartVSAssemblyInfo info = chartInfo(box);
+
+      try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
+         try {
+            box.getData("Chart82616");
+         }
+         catch(ScriptException ex) {
+            fail("the failing title should be skipped in an export: " + ex);
+         }
+         catch(Exception ex) {
+            // the unbound chart may fail later for other reasons, not for the title
+         }
+      }
+
+      assertNotNull(box.getExportSkippedScript(), "the skip should be recorded");
+      assertTrue(box.getExportSkippedScript().getMessage().contains("noSuchFunction123"));
+      assertNull(info.getTitle(), "the title stays unset");
+   }
+
+   @Test
+   void failingChartTitleStillFailsOutsideExport() throws Exception {
+      ViewsheetSandbox box = openChart("=noSuchFunction123()");
+      assertThrows(ScriptException.class, () -> box.getData("Chart82616"));
+      assertNull(box.getExportSkippedScript());
+   }
+
+   @Test
+   void workingChartTitleIsEvaluated() throws Exception {
+      ViewsheetSandbox box = openChart("='title ok'");
+
+      try(ViewsheetSandbox.ExportScriptSkip skip = ViewsheetSandbox.skipScriptErrorsForExport()) {
+         try {
+            box.getData("Chart82616");
+         }
+         catch(Exception ex) {
+            // the unbound chart may fail later for other reasons
+         }
+      }
+
+      assertNull(box.getExportSkippedScript());
+      assertEquals("title ok", chartInfo(box).getTitle());
+   }
+
+   private ViewsheetSandbox openChart(String title) {
+      ViewsheetSandbox box = viewsheetResource.getRuntimeViewsheet().getViewsheetSandbox()
+         .orElseThrow();
+      Viewsheet vs = box.getViewsheet();
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart82616");
+      vs.addAssembly(chart);
+      ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).setTitleValue(title);
+      return box;
+   }
+
+   private static ChartVSAssemblyInfo chartInfo(ViewsheetSandbox box) {
+      return (ChartVSAssemblyInfo) box.getViewsheet().getAssembly("Chart82616")
+         .getVSAssemblyInfo();
    }
 
    private ViewsheetSandbox open(String first, String second) {
