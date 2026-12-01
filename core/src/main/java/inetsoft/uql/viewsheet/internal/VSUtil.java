@@ -622,17 +622,39 @@ public final class VSUtil {
     * @return the created condition list if any, <tt>null</tt> otherwise.
     */
    public static ConditionList createConditionList(DataRef ref, List<Object> objs) {
+      return createConditionList(ref, objs, false);
+   }
+
+   /**
+    * Create a condition list.
+    * @param ref the comparison column.
+    * @param objs the comparison values.
+    * @param blankAsEmpty true if a null value stands for the blank item of a selection, which
+    *                     matches '' as well as null on a string column.
+    * @return the created condition list if any, <tt>null</tt> otherwise.
+    */
+   private static ConditionList createConditionList(DataRef ref, List<Object> objs,
+                                                    boolean blankAsEmpty)
+   {
       ConditionItem icond = null; // in condition
-      ConditionItem ncond = null; // null condition
+      ConditionList ncond = null; // null condition
       int icounter = 0;
 
       for(Object val : objs) {
-         if(val == null && ncond == null) {
-            Condition cond = new Condition();
-            cond.setOperation(Condition.NULL);
-            ncond = new ConditionItem(ref, cond, 0);
+         // value needs to be the correct type for MV condition. (60208)
+         // the text "null" is a value, only null (or "__null__") is null. (82639)
+         if(val instanceof String) {
+            val = Tool.getData(ref.getDataType(), (String) val, true);
          }
-         else if(val != null) {
+
+         if(val == null) {
+            if(ncond == null) {
+               Condition cond = new Condition();
+               cond.setOperation(Condition.NULL);
+               ncond = createNullCondition(ref, cond, blankAsEmpty);
+            }
+         }
+         else {
             icounter++;
 
             if(icond == null) {
@@ -648,11 +670,6 @@ public final class VSUtil {
                cond.setOperation(Condition.ONE_OF);
             }
 
-            // value needs to be the correct type for MV condition. (60208)
-            if(val instanceof String) {
-               val = Tool.getData(ref.getDataType(), (String) val);
-            }
-
             cond.addValue(val);
          }
       }
@@ -661,34 +678,76 @@ public final class VSUtil {
          return null;
       }
 
-      ConditionList list = new ConditionList();
-
       if(icond == null) {
-         list.append(ncond);
+         return ncond;
       }
-      else if(ncond == null) {
-         list.append(icond);
-      }
-      else {
-         list.append(icond);
-         list.append(new JunctionOperator(JunctionOperator.OR, 0));
-         list.append(ncond);
+
+      ConditionList list = new ConditionList();
+      list.append(icond);
+
+      for(int i = 0; ncond != null && i < ncond.getSize(); i++) {
+         if(i == 0) {
+            list.append(new JunctionOperator(JunctionOperator.OR, 0));
+         }
+
+         list.append(ncond.getItem(i));
       }
 
       return list;
    }
 
    /**
+    * Create the condition of the null value, <tt>is null</tt>. The blank item of a selection
+    * on a string column stands for '' as well as null (both are one item), and a database
+    * doesn't match '' with <tt>is null</tt> (except Oracle), so it is
+    * <tt>is null or = ''</tt>, the same as the in-memory and MV <tt>is null</tt>. (82640)
+    * @param ref the comparison column.
+    * @param cond the null condition.
+    * @param blankAsEmpty true if the null value is the blank item of a selection.
+    * @return the condition list, the items are or-ed at level 0.
+    */
+   private static ConditionList createNullCondition(DataRef ref, Condition cond,
+                                                    boolean blankAsEmpty)
+   {
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(ref, cond, 0));
+
+      if(blankAsEmpty && isBlankStringRef(ref)) {
+         // no type conversion, "" must not become null
+         Condition empty = new Condition(false, false);
+         empty.setOperation(Condition.EQUAL_TO);
+         empty.setType(ref.getDataType());
+         empty.addValue("");
+         list.append(new JunctionOperator(JunctionOperator.OR, 0));
+         list.append(new ConditionItem(ref, empty, 0));
+      }
+
+      return list;
+   }
+
+   /**
+    * Check if the blank item of a selection on the column stands for '' as well as null.
+    */
+   private static boolean isBlankStringRef(DataRef ref) {
+      String dtype = ref.getDataType();
+
+      // a cube member is passed to the cube query as is
+      return (XSchema.STRING.equals(dtype) || XSchema.CHAR.equals(dtype)) &&
+         (ref.getRefType() & DataRef.CUBE) == 0;
+   }
+
+   /**
     * Create a condition list for the values selected in a selection assembly. It is the same
     * as {@link #createConditionList(DataRef, List)}, except that a time value stands for the
-    * whole second (see {@link #createSelectionCondition(DataRef, Object)}).
+    * whole second (see {@link #createSelectionCondition(DataRef, Object)}), and the blank item
+    * (null) of a string column matches '' as well as null.
     * @param ref the comparison column.
     * @param objs the selected values.
     * @return the created condition list if any, <tt>null</tt> otherwise.
     */
    public static ConditionList createSelectionConditionList(DataRef ref, List<Object> objs) {
       if(!XSchema.TIME.equals(ref.getDataType())) {
-         return createConditionList(ref, objs);
+         return createConditionList(ref, objs, true);
       }
 
       List<Object> others = new ArrayList<>();
@@ -697,7 +756,7 @@ public final class VSUtil {
 
       for(Object val : objs) {
          if(val instanceof String) {
-            val = Tool.getData(ref.getDataType(), (String) val);
+            val = Tool.getData(ref.getDataType(), (String) val, true);
          }
 
          if(val == null) {
@@ -757,7 +816,10 @@ public final class VSUtil {
     * <tt>value &gt;= second and value &lt; second + 1s</tt>, which doesn't depend on the
     * database or its driver keeping the milliseconds of the upper bound (a SQL Server datetime
     * would round a .999 bound). At 23:59:59 the upper bound would wrap to 00:00:00 so it is
-    * left out. The other values are matched exactly.
+    * left out. The other values are matched exactly. The blank item (null) of a string column
+    * is <tt>is null or = ''</tt>.
+    * The list may have more than one item at level 0, so a caller that ands it with other
+    * conditions must nest it.
     * @param ref the comparison column.
     * @param val the selected value.
     * @return the condition list.
@@ -793,6 +855,11 @@ public final class VSUtil {
       cond.setType(ref.getDataType());
       cond.setOperation(val == null ? Condition.NULL : Condition.EQUAL_TO);
       cond.addValue(val);
+
+      if(val == null) {
+         return createNullCondition(ref, cond, true);
+      }
+
       list.append(new ConditionItem(ref, cond, 0));
       return list;
    }
