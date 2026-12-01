@@ -1,0 +1,368 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.admin.schedule;
+
+import inetsoft.sree.AnalyticRepository;
+import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.schedule.*;
+import inetsoft.sree.security.*;
+import inetsoft.sree.security.SecurityException;
+import inetsoft.uql.XPrincipal;
+import inetsoft.uql.util.Identity;
+import inetsoft.util.MessageException;
+import inetsoft.web.admin.schedule.model.*;
+import inetsoft.web.security.auth.ResourceExistsException;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.MockedStatic;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+
+import java.security.Principal;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Redmine #82615: the Schedule tab's save serves the AI plugin's non-admin schedule endpoints.
+ * Pins the {@link ScheduleTaskScope#OWN} scope (another owner's task, a task shared with the
+ * caller's group, an owner change and an internal task are refused, where the
+ * {@link ScheduleTaskScope#PERMITTED} scope of the portal and the Enterprise Manager allows what
+ * the permissions allow), the validate-only path (the task a save would store, the refusal a save
+ * would make, nothing written) and the creation of a task from an editor model.
+ */
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+@Tag("core")
+class ScheduleTaskServiceScopeTest {
+   @Mock
+   private AnalyticRepository analyticRepository;
+   @Mock
+   private ScheduleManager scheduleManager;
+   @Mock
+   private ScheduleService scheduleService;
+   @Mock
+   private ScheduleConditionService scheduleConditionService;
+   @Mock
+   private SecurityProvider securityProvider;
+   @Mock
+   private OrganizationManager organizationManager;
+   @Mock
+   private XPrincipal principal;
+
+   private MockedStatic<OrganizationManager> orgManagerStatic;
+   private MockedStatic<SUtil> sutilStatic;
+   private ScheduleTaskService service;
+   private final Map<String, ScheduleTask> stored = new HashMap<>();
+
+   private static final String ORG = "orga";
+   private static final IdentityID CALLER = new IdentityID("alice", ORG);
+   private static final IdentityID OTHER = new IdentityID("carol", ORG);
+   private static final String TASK_ID = CALLER.convertToKey() + ":Task1";
+   private static final String OTHER_TASK_ID = OTHER.convertToKey() + ":Task1";
+
+   @BeforeEach
+   void setUp() throws Exception {
+      OrganizationContextHolder.clear();
+      orgManagerStatic = mockStatic(OrganizationManager.class);
+      orgManagerStatic.when(OrganizationManager::getInstance).thenReturn(organizationManager);
+      when(organizationManager.getCurrentOrgID(any())).thenReturn(ORG);
+
+      sutilStatic = mockStatic(SUtil.class);
+      sutilStatic.when(SUtil::isMultiTenant).thenReturn(true);
+      sutilStatic.when(SUtil::loadLocaleProperties).thenReturn(new Properties());
+      sutilStatic.when(() -> SUtil.getOwnerForNewTask(any())).thenAnswer(inv -> inv.getArgument(0));
+      sutilStatic.when(() -> SUtil.getIdentity(any(), anyInt())).thenAnswer(inv -> {
+         IdentityID id = inv.getArgument(0);
+         return id == null ? null : securityProvider.getUser(id);
+      });
+
+      when(principal.getName()).thenReturn(CALLER.convertToKey());
+      when(principal.getOrgId()).thenReturn(ORG);
+      when(securityProvider.getUser(any())).thenAnswer(inv -> new User(inv.getArgument(0)));
+
+      when(scheduleManager.getScheduleTask(anyString())).thenAnswer(
+         inv -> stored.get((String) inv.getArgument(0)));
+      when(scheduleManager.isDeleteOnlyByOwner(any(), any())).thenReturn(true);
+      when(scheduleService.updateTaskName(any(), any(), any(), any())).thenAnswer(
+         inv -> inv.getArgument(0));
+      when(scheduleService.resolveTaskId(any(), any(), any())).thenAnswer(inv -> {
+         IdentityID owner = inv.getArgument(1);
+         String name = inv.getArgument(0);
+         String key = owner != null ? owner.convertToKey() : CALLER.convertToKey();
+         return name.startsWith(key + ":") ? name : key + ":" + name;
+      });
+
+      service = new ScheduleTaskService(analyticRepository, scheduleManager, scheduleService,
+                                        scheduleConditionService, securityProvider, null, null);
+   }
+
+   @AfterEach
+   void tearDown() {
+      sutilStatic.close();
+      orgManagerStatic.close();
+      OrganizationContextHolder.clear();
+   }
+
+   @Test
+   void ownScopeRefusesAnotherOwnersTaskThatTheirAdministratorMayChange() throws Exception {
+      store(OTHER_TASK_ID, OTHER);
+      // an org admin may change every task of the org from the Schedule tab
+      when(organizationManager.isOrgAdmin(principal)).thenReturn(true);
+      ScheduleTaskEditorModel model = model(OTHER_TASK_ID, options(null));
+
+      assertNotNull(service.validateTask(model, "", principal, false,
+                                         ScheduleTaskScope.PERMITTED));
+      assertThrows(SecurityException.class, () -> service.validateTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+      assertThrows(SecurityException.class, () -> service.saveTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+      assertNothingWritten();
+   }
+
+   @Test
+   void ownScopeRefusesATaskSharedWithTheCallersGroup() throws Exception {
+      store(OTHER_TASK_ID, OTHER);
+      // what a task shared in the owner's group is to the Schedule tab
+      when(scheduleManager.isDeleteOnlyByOwner(any(), any())).thenReturn(false);
+      ScheduleTaskEditorModel model = model(OTHER_TASK_ID, options(null));
+
+      assertNotNull(service.validateTask(model, "", principal, false,
+                                         ScheduleTaskScope.PERMITTED));
+      assertThrows(SecurityException.class, () -> service.saveTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+      assertNothingWritten();
+   }
+
+   @Test
+   void ownScopeRefusesHandingTheOwnTaskToAnotherOwner() throws Exception {
+      store(TASK_ID, CALLER);
+      ScheduleTaskEditorModel model = model(TASK_ID, options(OTHER.getName()));
+
+      assertThrows(SecurityException.class, () -> service.saveTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+      assertNothingWritten();
+   }
+
+   @Test
+   void ownScopeRefusesAnotherOrganization() throws Exception {
+      store(TASK_ID, CALLER);
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .from(model(TASK_ID, options(null))).orgId("orgb").build();
+      when(organizationManager.isSiteAdmin(principal)).thenReturn(true);
+
+      assertThrows(SecurityException.class, () -> service.validateTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+      assertNothingWritten();
+   }
+
+   @Test
+   void ownScopeRefusesAnInternalTask() throws Exception {
+      ScheduleTaskEditorModel model = model(InternalScheduledTaskService.ASSET_FILE_BACKUP, options(null));
+
+      assertThrows(SecurityException.class, () -> service.saveTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+      assertNothingWritten();
+   }
+
+   @Test
+   void ownScopeSavesTheCallersOwnTask() throws Exception {
+      store(TASK_ID, CALLER);
+      ScheduleTaskEditorModel model = model(TASK_ID, options(CALLER.getName()));
+
+      saveIgnoringTheDialogModel(model, ScheduleTaskScope.OWN);
+
+      verify(scheduleService).saveTask(eq(TASK_ID), any(ScheduleTask.class), eq(principal));
+   }
+
+   @Test
+   void validateReturnsTheTaskTheSaveStoresAndWritesNothing() throws Exception {
+      store(TASK_ID, CALLER);
+      ScheduleTaskEditorModel model = model(TASK_ID, TaskOptionsPaneModel.builder()
+         .from(options(null)).enabled(false).description("new description").build());
+
+      ScheduleTask validated = service.validateTask(model, "", principal, false,
+                                                    ScheduleTaskScope.OWN);
+
+      assertNothingWritten();
+      assertFalse(validated.isEnabled());
+      assertEquals("new description", validated.getDescription());
+      assertTrue(stored.get(TASK_ID).isEnabled(), "the stored task is not changed");
+
+      saveIgnoringTheDialogModel(model, ScheduleTaskScope.OWN);
+      ArgumentCaptor<ScheduleTask> saved = ArgumentCaptor.forClass(ScheduleTask.class);
+      verify(scheduleService).saveTask(eq(TASK_ID), saved.capture(), eq(principal));
+      assertEquals(validated.isEnabled(), saved.getValue().isEnabled());
+      assertEquals(validated.getDescription(), saved.getValue().getDescription());
+      assertEquals(validated.getOwner(), saved.getValue().getOwner());
+      assertEquals(validated.getConditionCount(), saved.getValue().getConditionCount());
+      assertEquals(validated.getActionCount(), saved.getValue().getActionCount());
+   }
+
+   /** The same input gets the same refusal from every entry point of the save. */
+   @Test
+   void validateRefusesWhatTheSaveRefusesWithTheSameError() throws Exception {
+      store(TASK_ID, CALLER);
+      ScheduleConditionModel condition = mock(ScheduleConditionModel.class);
+      MessageException outOfRange = new MessageException("the interval is out of range");
+      doThrow(outOfRange).when(scheduleConditionService).validateModel(condition);
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .from(model(TASK_ID, options(null))).addConditions(condition).build();
+
+      Exception validate = assertThrows(Exception.class, () -> service.validateTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+      Exception portal = assertThrows(Exception.class,
+                                      () -> service.saveTask(model, "", principal));
+      Exception em = assertThrows(Exception.class,
+                                  () -> service.saveTask(model, "", principal, true));
+      Exception own = assertThrows(Exception.class, () -> service.saveTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+
+      assertSame(outOfRange, validate);
+      assertSame(outOfRange, portal);
+      assertSame(outOfRange, em);
+      assertSame(outOfRange, own);
+      assertNothingWritten();
+   }
+
+   @Test
+   void validateRefusesARenameToTheNameOfAnotherTask() throws Exception {
+      store(TASK_ID, CALLER);
+      store(CALLER.convertToKey() + ":Taken", CALLER);
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .from(model(TASK_ID, options(null))).taskName("Taken").build();
+
+      assertThrows(ResourceExistsException.class, () -> service.validateTask(
+         model, "", principal, false, ScheduleTaskScope.OWN));
+      assertNothingWritten();
+   }
+
+   @Test
+   void createWithoutStoringBuildsTheTaskOfTheCallerAndWritesNothing() throws Exception {
+      ScheduleTaskEditorModel model = model("ignored", TaskOptionsPaneModel.builder()
+         .from(options(null)).description("d").build());
+
+      ScheduleTask task = service.createTask(model, null, "", principal, ScheduleTaskScope.OWN,
+                                             false);
+
+      assertEquals(CALLER, task.getOwner());
+      assertEquals(TASK_ID, task.getTaskId());
+      assertEquals("d", task.getDescription());
+      verify(scheduleManager, never()).setScheduleTask(anyString(), any(), any(), any());
+      assertNothingWritten();
+   }
+
+   @Test
+   void createRefusesTheNameOfAnExistingTask() throws Exception {
+      store(TASK_ID, CALLER);
+
+      assertThrows(ResourceExistsException.class, () -> service.createTask(
+         model("ignored", options(null)), null, "", principal, ScheduleTaskScope.OWN, true));
+      verify(scheduleManager, never()).setScheduleTask(anyString(), any(), any(), any());
+   }
+
+   @Test
+   void createStoresTheNewTaskThenSavesTheModelOverIt() throws Exception {
+      doAnswer(inv -> {
+         stored.put(inv.getArgument(0), inv.getArgument(1));
+         return null;
+      }).when(scheduleManager).setScheduleTask(anyString(), any(), any(), any());
+      ScheduleTaskEditorModel model = model("ignored", options(null));
+
+      try {
+         service.createTask(model, null, "", principal, ScheduleTaskScope.OWN, true);
+      }
+      catch(Exception ignore) {
+         // the dialog model the save returns is not wired
+      }
+
+      verify(scheduleManager).setScheduleTask(eq(TASK_ID), any(), isNull(), eq(principal));
+      verify(scheduleService).saveTask(eq(TASK_ID), any(ScheduleTask.class), eq(principal));
+   }
+
+   @Test
+   void createRemovesTheNewTaskWhenTheSaveFails() throws Exception {
+      doAnswer(inv -> {
+         stored.put(inv.getArgument(0), inv.getArgument(1));
+         return null;
+      }).when(scheduleManager).setScheduleTask(anyString(), any(), any(), any());
+      Exception failure = new Exception("the rename failed");
+      when(scheduleService.updateTaskName(any(), any(), any(), any())).thenThrow(failure);
+
+      Exception e = assertThrows(Exception.class, () -> service.createTask(
+         model("ignored", options(null)), null, "", principal, ScheduleTaskScope.OWN, true));
+
+      assertSame(failure, e);
+      verify(scheduleManager).removeScheduleTask(TASK_ID, principal, false);
+   }
+
+   private void store(String taskId, IdentityID owner) {
+      ScheduleTask task = new ScheduleTask(taskId.substring(taskId.indexOf(':') + 1));
+      task.setOwner(owner);
+      task.setEnabled(true);
+      task.addCondition(TimeCondition.at(8, 30, 0));
+      stored.put(taskId, task);
+   }
+
+   private void saveIgnoringTheDialogModel(ScheduleTaskEditorModel model,
+                                           ScheduleTaskScope scope)
+   {
+      try {
+         service.saveTask(model, "", principal, false, scope);
+      }
+      catch(SecurityException e) {
+         fail("unexpected security rejection: " + e.getMessage());
+      }
+      catch(Exception ignore) {
+         // the dialog model the save returns is not wired
+      }
+   }
+
+   private void assertNothingWritten() {
+      try {
+         verify(scheduleService, never()).saveTask(any(), any(), any());
+         verify(scheduleService, never()).updateTaskName(any(), any(), any(), any());
+      }
+      catch(Exception e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
+   private static TaskOptionsPaneModel options(String owner) {
+      return TaskOptionsPaneModel.builder()
+         .enabled(true)
+         .deleteIfNotScheduledToRun(false)
+         .securityEnabled(true)
+         .owner(owner)
+         .idType(Identity.USER)
+         .build();
+   }
+
+   private static ScheduleTaskEditorModel model(String taskId, TaskOptionsPaneModel options) {
+      return ScheduleTaskEditorModel.builder()
+         .taskName("Task1")
+         .oldTaskName(taskId)
+         .options(options)
+         .build();
+   }
+}

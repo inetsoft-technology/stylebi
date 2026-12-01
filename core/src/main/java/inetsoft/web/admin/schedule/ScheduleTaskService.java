@@ -40,6 +40,7 @@ import inetsoft.util.audit.Audit;
 import inetsoft.util.dep.ScheduleTaskAsset;
 import inetsoft.util.dep.XAsset;
 import inetsoft.util.log.LogLevel;
+import inetsoft.web.security.auth.ResourceExistsException;
 import inetsoft.web.RecycleUtils;
 import inetsoft.web.admin.content.repository.model.ExportFormatModel;
 import inetsoft.web.admin.general.model.model.SMTPAuthType;
@@ -173,15 +174,7 @@ public class ScheduleTaskService {
          }
       }
       else {
-         condition = TimeCondition.at(1, 30, 0);
-         ((TimeCondition) condition).setInterval(1);
-         ((TimeCondition) condition).setHourEnd(1);
-         ((TimeCondition) condition).setMinuteEnd(30);
-         ((TimeCondition) condition).setSecondEnd(0);
-
-         if(timeZoneId != null) {
-            ((TimeCondition) condition).setTimeZone(TimeZone.getTimeZone(timeZoneId));
-         }
+         condition = defaultNewTaskCondition(timeZoneId);
       }
 
       ScheduleTask task = new ScheduleTask(taskName);
@@ -646,6 +639,18 @@ public class ScheduleTaskService {
                                            Principal principal, boolean em)
       throws Exception
    {
+      return saveTask(model, linkURI, principal, em, ScheduleTaskScope.PERMITTED);
+   }
+
+   /**
+    * Saves a task, renaming it if necessary, limited to the tasks the scope lets the caller
+    * change.
+    */
+   public ScheduleTaskDialogModel saveTask(ScheduleTaskEditorModel model, String linkURI,
+                                           Principal principal, boolean em,
+                                           ScheduleTaskScope scope)
+      throws Exception
+   {
       String orgId = model.orgId();
       checkOrganizationAccess(orgId, principal);
       String originalOrg = OrganizationContextHolder.getCurrentOrgId();
@@ -664,6 +669,11 @@ public class ScheduleTaskService {
       String saveTaskId = null;
 
       if(internalTask) {
+         if(scope == ScheduleTaskScope.OWN) {
+            throw new inetsoft.sree.security.SecurityException(String.format(
+               "Unauthorized access to resource \"%s\" by %s", oldTaskName, principal));
+         }
+
          task = scheduleManager.getScheduleTask(oldTaskName) == null ? null :
             scheduleManager.getScheduleTask(oldTaskName).clone();
 
@@ -689,19 +699,8 @@ public class ScheduleTaskService {
             throw new Exception(catalog.getString("em.scheduler.taskNotFound", oldTaskName));
          }
 
-         if(!canDeleteTask(existingTask, principal)) {
-            throw new inetsoft.sree.security.SecurityException(String.format(
-               "Unauthorized access to resource \"%s\" by %s", oldTaskName, principal));
-         }
-
-         checkTaskIdentityPermission(model.options(), existingTask, principal);
-         checkContentChangeAllowed(model, existingTask, owner, taskName, linkURI, catalog,
-                                   principal, em);
-         // Bug #79236, the conditions are range checked before the rename is committed, so a
-         // refused condition leaves the task as it was
-         for(ScheduleConditionModel condition : model.conditions()) {
-            scheduleConditionService.validateModel(condition);
-         }
+         checkEdit(model, existingTask, oldTaskName, owner, taskName, linkURI, catalog,
+                   principal, em, scope);
 
          taskName = scheduleService.updateTaskName(oldTaskName, taskName, owner, principal);
          task = scheduleManager.getScheduleTask(taskName) == null ? null :
@@ -754,6 +753,320 @@ public class ScheduleTaskService {
             OrganizationContextHolder.setCurrentOrgId(originalOrg);
          }
       }
+   }
+
+   /**
+    * The checks a save of an editor model makes on the stored task before anything is written:
+    * the scope, the caller's right to change the task, the owner and execute-as identity, the
+    * content a task running with elevated roles may get, and the range of the conditions
+    * (Bug #79236, before the rename is committed, so a refused condition leaves the task as it
+    * was).
+    *
+    * @param owner the owner the client sent, null if it is not changed.
+    */
+   private void checkEdit(ScheduleTaskEditorModel model, ScheduleTask existingTask,
+                          String oldTaskName, IdentityID owner, String taskName, String linkURI,
+                          Catalog catalog, Principal principal, boolean em,
+                          ScheduleTaskScope scope)
+      throws Exception
+   {
+      checkScope(model, existingTask, oldTaskName, owner, principal, scope);
+
+      if(!canDeleteTask(existingTask, principal)) {
+         throw new inetsoft.sree.security.SecurityException(String.format(
+            "Unauthorized access to resource \"%s\" by %s", oldTaskName, principal));
+      }
+
+      checkTaskIdentityPermission(model.options(), existingTask, principal);
+      checkContentChangeAllowed(model, existingTask, owner, taskName, linkURI, catalog,
+                                principal, em);
+
+      for(ScheduleConditionModel condition : model.conditions()) {
+         scheduleConditionService.validateModel(condition);
+      }
+   }
+
+   /**
+    * Refuses, in the {@link ScheduleTaskScope#OWN} scope, a task the caller does not own (a
+    * task shared with their group included), a new owner other than the caller, and an
+    * organization other than the caller's. The other scope relies on the permission checks.
+    *
+    * @param owner the owner the client sent, null if it is not changed.
+    */
+   private static void checkScope(ScheduleTaskEditorModel model, ScheduleTask task,
+                                  String taskName, IdentityID owner, Principal principal,
+                                  ScheduleTaskScope scope)
+      throws inetsoft.sree.security.SecurityException
+   {
+      if(scope != ScheduleTaskScope.OWN) {
+         return;
+      }
+
+      IdentityID caller = principal == null ? null :
+         IdentityID.getIdentityIDFromKey(principal.getName());
+
+      if(caller == null || task == null || !caller.equals(task.getOwner()) ||
+         owner != null && !caller.equals(owner) ||
+         !Tool.isEmptyString(model.orgId()) && !Tool.equals(model.orgId(), caller.getOrgID()))
+      {
+         throw new inetsoft.sree.security.SecurityException(String.format(
+            "Unauthorized access to resource \"%s\" by %s", taskName, principal));
+      }
+   }
+
+   /**
+    * Builds the task a {@link #saveTask save} of the editor model would store, refusing what the
+    * save would refuse, without storing or renaming anything. A caller can show the resolved
+    * task before asking for the go-ahead; the save repeats every check.
+    *
+    * @return the task as it would be stored.
+    */
+   public ScheduleTask validateTask(ScheduleTaskEditorModel model, String linkURI,
+                                    Principal principal, boolean em, ScheduleTaskScope scope)
+      throws Exception
+   {
+      String orgId = model.orgId();
+      checkOrganizationAccess(orgId, principal);
+      String originalOrg = OrganizationContextHolder.getCurrentOrgId();
+
+      if(!Tool.isEmptyString(orgId)) {
+         OrganizationContextHolder.setCurrentOrgId(orgId);
+      }
+
+      try {
+         Catalog catalog = Catalog.getCatalog(principal);
+         String oldTaskName = Tool.byteDecode(model.oldTaskName());
+
+         if(ScheduleManager.isInternalTask(oldTaskName)) {
+            throw new MessageException(
+               "An internal task cannot be checked without saving it.", LogLevel.WARN, false);
+         }
+
+         ScheduleTask existingTask = scheduleManager.getScheduleTask(oldTaskName);
+
+         if(existingTask == null) {
+            throw new Exception(catalog.getString("em.scheduler.taskNotFound", oldTaskName));
+         }
+
+         return prepareEdit(model, existingTask, oldTaskName, linkURI, catalog, principal, em,
+                            scope);
+      }
+      finally {
+         if(!Tool.isEmptyString(orgId)) {
+            OrganizationContextHolder.setCurrentOrgId(originalOrg);
+         }
+      }
+   }
+
+   /**
+    * The task a save of the editor model would make of a task, after the checks of the save.
+    * Nothing is stored and the task is not changed.
+    *
+    * @param existingTask the task as it is stored, or the new task {@link #createTask} would
+    *                     store.
+    * @param oldTaskName  the id the task is stored with.
+    */
+   private ScheduleTask prepareEdit(ScheduleTaskEditorModel model, ScheduleTask existingTask,
+                                    String oldTaskName, String linkURI, Catalog catalog,
+                                    Principal principal, boolean em, ScheduleTaskScope scope)
+      throws Exception
+   {
+      String taskName = model.taskName();
+
+      // Bug #77856, a name made only of whitespace is as empty as no name
+      if(taskName == null || taskName.trim().isEmpty()) {
+         throw new Exception(catalog.getString("em.scheduler.emptyTaskName"));
+      }
+
+      IdentityID owner = null;
+
+      if(model.options() != null && !Tool.isEmptyString(model.options().owner())) {
+         owner = getIdentityId(model.options().owner(), principal);
+      }
+
+      checkEdit(model, existingTask, oldTaskName, owner, taskName, linkURI, catalog, principal,
+                em, scope);
+      String taskId = scheduleService.resolveTaskId(taskName, owner, principal);
+
+      if(taskId != null && !taskId.equals(oldTaskName) &&
+         scheduleManager.getScheduleTask(taskId) != null)
+      {
+         throw new ResourceExistsException(catalog.getString("em.schedule.task.duplicateName"));
+      }
+
+      ScheduleTask candidate = existingTask.clone();
+      applyContent(model, candidate, existingTask.clone(), taskId != null ? taskId : oldTaskName,
+                   oldTaskName, false, linkURI, catalog, principal);
+
+      if(model.options() != null) {
+         setTaskOptions(model.options(), candidate, principal);
+      }
+
+      return candidate;
+   }
+
+   /**
+    * A new task the caller would own, not stored: the owner a task created from the Schedule
+    * tab gets, and the condition the tab starts a task with.
+    *
+    * @param taskName the name of the task, without its owner.
+    */
+   public ScheduleTask newTask(String taskName, Principal principal) throws Exception {
+      Catalog catalog = Catalog.getCatalog(principal);
+
+      if(taskName == null || taskName.trim().isEmpty()) {
+         throw new Exception(catalog.getString("em.scheduler.emptyTaskName"));
+      }
+
+      IdentityID currentUser = IdentityID.getIdentityIDFromKey(principal.getName());
+      IdentityID owner = SUtil.getOwnerForNewTask(currentUser);
+
+      if(!identityChecker.isNewTaskOwnerAllowed(owner, principal)) {
+         throw new inetsoft.sree.security.SecurityException(String.format(
+            "Unauthorized creation of a task owned by \"%s\" by %s, the owner doesn't exist " +
+            "and has the name of a site admin", owner, principal));
+      }
+
+      ScheduleTask task = new ScheduleTask(taskName.trim());
+      task.addCondition(defaultNewTaskCondition(null));
+      task.setOwner(owner);
+      return task;
+   }
+
+   /**
+    * Creates a task from an editor model the way the Schedule tab does: the new task is stored
+    * in the folder, then the model is saved over it. Everything the save would refuse is refused
+    * before the new task is stored, and the new task is removed again when the save fails.
+    *
+    * @param model  the task, its {@code oldTaskName} is ignored.
+    * @param parent the task folder, null for the root folder.
+    * @param store  false to only build the task that would be stored.
+    *
+    * @return the stored task, or the one that would be stored.
+    */
+   public ScheduleTask createTask(ScheduleTaskEditorModel model, AssetEntry parent,
+                                  String linkURI, Principal principal, ScheduleTaskScope scope,
+                                  boolean store)
+      throws Exception
+   {
+      Catalog catalog = Catalog.getCatalog(principal);
+
+      if(!Tool.isEmptyString(model.orgId())) {
+         // a new task is created in the caller's organization, as from the Schedule tab
+         checkOrganizationAccess(model.orgId(), principal);
+      }
+
+      if(parent != null && scheduleTaskFolderService != null &&
+         !scheduleTaskFolderService.checkFolderPermission(parent.getPath(), principal,
+                                                          ResourceAction.READ))
+      {
+         throw new inetsoft.sree.security.SecurityException(
+            catalog.getString("schedule.tasks.nopermission.create"));
+      }
+
+      ScheduleTask task = newTask(model.taskName(), principal);
+      String taskId = task.getTaskId();
+
+      if(scheduleManager.getScheduleTask(taskId) != null) {
+         throw new ResourceExistsException(catalog.getString("em.schedule.task.duplicateName"));
+      }
+
+      ScheduleTaskEditorModel edit = ScheduleTaskEditorModel.builder().from(model)
+         .taskName(task.getName())
+         .oldTaskName(taskId)
+         .orgId(null)
+         .build();
+      ScheduleTask candidate = prepareEdit(edit, task, taskId, linkURI, catalog, principal,
+                                           false, scope);
+
+      if(!store) {
+         return candidate;
+      }
+
+      scheduleManager.setScheduleTask(taskId, task, parent, principal);
+
+      try {
+         saveTask(edit, linkURI, principal, false, scope);
+      }
+      catch(Exception e) {
+         try {
+            scheduleManager.removeScheduleTask(taskId, principal, false);
+         }
+         catch(Exception removeError) {
+            LOG.warn("Failed to remove the new task {} after its save failed", taskId,
+                     removeError);
+         }
+
+         throw e;
+      }
+
+      return scheduleManager.getScheduleTask(taskId);
+   }
+
+   /**
+    * The editor model the Schedule tab sends back for a task it shows unchanged: the conditions
+    * and actions with their stored positions, and the task options. The task need not be
+    * stored, so a new task from {@link #newTask} can be edited the same way.
+    */
+   public ScheduleTaskEditorModel getEditorModel(ScheduleTask task, Principal principal)
+      throws Exception
+   {
+      ScheduleTaskEditorModel.Builder builder = ScheduleTaskEditorModel.builder()
+         .taskName(task.getName())
+         .oldTaskName(task.getTaskId())
+         .options(getTaskOptions(task, principal))
+         .itemsIdentified(true);
+
+      for(int i = 0; i < task.getConditionCount(); i++) {
+         builder.addConditions(withOriginalIndex(
+            scheduleConditionService.getConditionModel(task.getCondition(i), principal), i));
+      }
+
+      for(int i = 0; i < task.getActionCount(); i++) {
+         ScheduleActionModel action =
+            scheduleService.getActionModel(task.getAction(i), principal, false);
+
+         if(action != null) {
+            builder.addActions(withOriginalIndex(action, i));
+         }
+      }
+
+      return builder.build();
+   }
+
+   /**
+    * The editor model of a condition, as the Schedule tab gets it, for a condition that is not
+    * stored yet.
+    */
+   public ScheduleConditionModel getConditionModel(ScheduleCondition condition,
+                                                   Principal principal)
+   {
+      return scheduleConditionService.getConditionModel(condition, principal);
+   }
+
+   /**
+    * The editor model of an action, as the Schedule tab gets it, for an action that is not
+    * stored yet; null for an action the tab has no editor for.
+    */
+   public ScheduleActionModel getActionModel(ScheduleAction action, Principal principal) {
+      return scheduleService.getActionModel(action, principal, false);
+   }
+
+   /**
+    * The condition a new task starts with when the Schedule tab gives it none: daily at 1:30.
+    */
+   private static TimeCondition defaultNewTaskCondition(String timeZoneId) {
+      TimeCondition condition = TimeCondition.at(1, 30, 0);
+      condition.setInterval(1);
+      condition.setHourEnd(1);
+      condition.setMinuteEnd(30);
+      condition.setSecondEnd(0);
+
+      if(timeZoneId != null) {
+         condition.setTimeZone(TimeZone.getTimeZone(timeZoneId));
+      }
+
+      return condition;
    }
 
    /**
@@ -1468,7 +1781,6 @@ public class ScheduleTaskService {
    private TaskOptionsPaneModel getTaskOptions(String taskName, Principal principal)
       throws Exception
    {
-      TaskOptionsPaneModel.Builder model = TaskOptionsPaneModel.builder();
       Catalog catalog = Catalog.getCatalog(principal);
 
       if(taskName == null || "".equals(taskName)) {
@@ -1481,6 +1793,15 @@ public class ScheduleTaskService {
          throw new Exception(catalog.getString(
             "em.scheduler.taskNotFound", taskName));
       }
+
+      return getTaskOptions(task, principal);
+   }
+
+   /** The options pane of a task, stored or not. */
+   private TaskOptionsPaneModel getTaskOptions(ScheduleTask task, Principal principal)
+      throws Exception
+   {
+      TaskOptionsPaneModel.Builder model = TaskOptionsPaneModel.builder();
 
       if(principal instanceof SRPrincipal) {
          model.selfOrg(isSelfOrganization(principal));
@@ -2013,7 +2334,8 @@ public class ScheduleTaskService {
    record StoredItem<T>(T paired, T secretSource) {
    }
 
-   private static ScheduleActionModel withOriginalIndex(ScheduleActionModel model, int index) {
+   /** The model of the stored action at a position, so that a save pairs it with it. */
+   public static ScheduleActionModel withOriginalIndex(ScheduleActionModel model, int index) {
       if(model instanceof GeneralActionModel general) {
          return GeneralActionModel.builder().from(general).originalIndex(index).build();
       }
@@ -2027,7 +2349,8 @@ public class ScheduleTaskService {
       return model;
    }
 
-   private static ScheduleConditionModel withOriginalIndex(ScheduleConditionModel model,
+   /** The model of the stored condition at a position, so that a save pairs it with it. */
+   public static ScheduleConditionModel withOriginalIndex(ScheduleConditionModel model,
                                                            int index)
    {
       if(model instanceof TimeConditionModel time) {
