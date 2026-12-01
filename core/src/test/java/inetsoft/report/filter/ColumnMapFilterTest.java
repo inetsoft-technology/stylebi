@@ -152,6 +152,22 @@ public class ColumnMapFilterTest {
       Assertions.assertEquals("#,##0.00", pattern(filter.getDefaultFormat(1, 1)));
    }
 
+   /**
+    * A date part header (Hour(col)) of a column the base table lacks must not inherit the
+    * format of the mapped base column (bug #82904).
+    */
+   @Test
+   public void datePartHeaderDoesNotInheritBaseColumnFormat() {
+      TableLens base = formatLens(new Object[][] { { "ntime", "x" }, { 1.0, 2.0 } },
+         Map.of("ntime", "#,##0.00", "Hour(ntime)", "#,##0"));
+      ColumnMapFilter filter = new ColumnMapFilter(base, new int[] { 0, 1 });
+      filter.setObject(0, 0, "Hour(ntime)");
+
+      XMetaInfo meta = filter.getDescriptor().getXMetaInfo(
+         new TableDataPath(-1, TableDataPath.DETAIL, "Double", new String[] { "Hour(ntime)" }));
+      Assertions.assertEquals("#,##0", meta.getXFormatInfo().getFormatSpec());
+   }
+
    private static TableLens formatLens(Object[][] rows, Map<String, String> formats) {
       return new DefaultTableLens(rows) {
          @Override

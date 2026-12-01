@@ -1014,7 +1014,9 @@ public class ColumnMapFilter extends AbstractTableLens
                // alias copy of a column), use the meta of the mapped base column
                String bheader = getMappedBaseHeader(header);
 
-               if(bheader != null) {
+               // a date part / function wrapper of the base column (e.g. Hour(col)) is
+               // not a copy of it, its meta (date format) must not be inherited
+               if(bheader != null && !header.endsWith("(" + bheader + ")")) {
                   minfo = descriptor.getXMetaInfo(new TableDataPath(path.getLevel(),
                      path.getType(), path.getDataType(), new String[] {bheader}));
                }
