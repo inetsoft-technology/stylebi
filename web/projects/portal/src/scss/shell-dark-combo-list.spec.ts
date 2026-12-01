@@ -30,6 +30,7 @@ import { fileURLToPath } from "url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const shellDark = readFileSync(join(__dirname, "_shell-dark.scss"), "utf-8");
+const bootstrapOverride = readFileSync(join(__dirname, "_bootstrap-override.scss"), "utf-8");
 const comboScss = readFileSync(
    join(__dirname, "..", "app", "vsobjects", "objects", "combo-box", "vs-combo-box.component.scss"), "utf-8");
 
@@ -45,6 +46,12 @@ describe("dark combo box list styles (Bug #82946)", () => {
       expect(block()).toMatch(/color-scheme:\s*dark/);
       expect(block()).toMatch(/--inet-dropdown-bg-color:\s*var\(--inet-viz-surface-dark\)/);
       expect(block()).toMatch(/(^|\n)\s*background-color:\s*var\(--inet-viz-surface-dark\)/);
+   });
+
+   it("gives the list frame the dark border, which .dropdown-pane draws from --inet-default-border-color", () => {
+      expect(block()).toMatch(/--inet-default-border-color:\s*#\{\$dark-border-default\}/);
+      expect(bootstrapOverride).toMatch(
+         /&\.dropdown-pane,\s*&\.dropdown-menu\s*\{[^}]*border:\s*1px solid var\(--inet-default-border-color\)/);
    });
 
    it("gives the unselected rows the dark text, which they read from --inet-text-color", () => {
@@ -81,6 +88,7 @@ describe("dark combo box list styles (Bug #82946)", () => {
       expect(m, "no compiled dark list rule").not.toBeNull();
       expect(m[1]).toMatch(/--inet-text-color:\s*var\(--inet-viz-text-dark\)/);
       expect(m[1]).toMatch(/background-color:\s*var\(--inet-viz-surface-dark\)/);
+      expect(m[1]).toMatch(/--inet-default-border-color:\s*#49454F/i);
       expect(css).toContain(":root.shell-dark :is(.vs-pane, .viewer-root, .wizard-preview-container " +
          ".assembly-container, .object-view .vs-object-container, .hidden__annotation-tooltip, " +
          ".vs-annotation__tooltip, .vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:not(.viz-dark))");

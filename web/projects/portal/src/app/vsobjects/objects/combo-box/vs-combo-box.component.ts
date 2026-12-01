@@ -218,7 +218,8 @@ export class VSComboBox extends NavigationComponent<VSComboBoxModel> implements 
    }
 
    // The list takes the dark palette only on the dark surface. An opaque format fill (the default
-   // white included) keeps the whole list light, so the fill and the row colors always agree.
+   // white included) keeps the light palette; an opaque dark fill chosen by the author then gets
+   // light-palette rows on it (a known limit, Bug #82946).
    get listDark(): boolean {
       return !!this._model.vizDark && this.listSeeThrough;
    }
