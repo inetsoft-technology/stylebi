@@ -203,6 +203,7 @@ final class ChartChromeSlots {
          }
 
          axis("chart:axis", CHART.then(VSChartInfo::getAxisDescriptor), true);
+         sharedRange("chart:axis", CHART.then(VSChartInfo::getAxisDescriptor));
          axis("chart:axis2", CHART.then(VSChartInfo::getAxisDescriptor2), true);
          axis("chart:radar", CHART.then(c -> c instanceof RadarChartInfo ?
             ((RadarChartInfo) c).getLabelAxisDescriptor() : null), false);
@@ -370,11 +371,11 @@ final class ChartChromeSlots {
             return;
          }
 
-         // a cleared flag lets the next seed write the line
+         // a cleared flag lets the next seed write the line; an author's line is never residue
          Loc<Boolean> flag = loc.then(AxisDescriptor::isUserLineVisible);
          Loc<Boolean> line = loc.then(AxisDescriptor::isLineVisible);
          slots.add(ChromeSlot.tiered(
-            key + ":lineVisible", false, true,
+            key + ":lineVisible", false, false,
             info -> Boolean.TRUE.equals(flag.on(info)),
             info -> false,
             line::on,
@@ -396,6 +397,29 @@ final class ChartChromeSlots {
                   target.setMaxModeLineVisible(true);
                }
             }));
+      }
+
+      // a cleared flag lets the next seed write the range
+      private void sharedRange(String key, Loc<AxisDescriptor> loc) {
+         if(loc.apply(source) == null) {
+            return;
+         }
+
+         Loc<Boolean> flag = loc.then(AxisDescriptor::isUserSharedRange);
+         Loc<Boolean> shared = loc.then(AxisDescriptor::isSharedRange);
+         slots.add(ChromeSlot.tiered(
+            key + ":sharedRange", false, true,
+            info -> Boolean.TRUE.equals(flag.on(info)),
+            info -> false,
+            shared::on,
+            shared::on,
+            info -> {
+               AxisDescriptor target = loc.on(info);
+
+               if(target != null) {
+                  target.setUserSharedRange(false);
+               }
+            }, null));
       }
 
       private void titleVisible(String site, Loc<TitleDescriptor> title) {

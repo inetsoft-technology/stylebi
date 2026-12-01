@@ -815,8 +815,15 @@ class ChartChromeTypeSeedTest {
          assertNotEquals(before, writeXml(info), "premise: Modernize changed the XML");
          VizModernizeUtil.revert(vs);
 
-         assertEquals(withoutAlphaDefinedHint(before), withoutAlphaDefinedHint(writeXml(info)));
+         assertEquals(withKeptTitles(withoutAlphaDefinedHint(before)),
+                      withoutAlphaDefinedHint(writeXml(info)));
       }
+   }
+
+   // Keep writes each axis title the classic chart shows as the author's show
+   private static String withKeptTitles(String xml) {
+      return xml.replaceAll("(<(?:X|X2|Y|Y2)TitleDescriptor>\\s*<titleDescriptor visible=)\"\"",
+                            "$1\"true\"");
    }
 
    // Revert's object alpha write sets this hint bit, as it did before the chart seeds

@@ -32,10 +32,12 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.AxisDescriptor;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
 import inetsoft.uql.viewsheet.graph.PlotDescriptor;
 import inetsoft.uql.viewsheet.graph.TextFormat;
 import inetsoft.uql.viewsheet.graph.TitleDescriptor;
+import inetsoft.uql.viewsheet.graph.TitlesDescriptor;
 import inetsoft.uql.viewsheet.graph.VSChartAggregateRef;
 import inetsoft.uql.viewsheet.graph.VSChartDimensionRef;
 import inetsoft.util.DataSpace;
@@ -54,6 +56,7 @@ import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -462,7 +465,7 @@ class VizModernizeResidueTest {
    }
 
    @Test
-   void aShownTitleOnAClassicChartIsResidue() {
+   void aShownTitleOnAClassicChartStaysShown() {
       Viewsheet vs = legacySheet();
       ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
       bindBar(chart);
@@ -472,8 +475,212 @@ class VizModernizeResidueTest {
       gateOn();
       VizModernizeUtil.modernize(vs);
 
-      assertFalse(x.hasVisibleUserValue(), "a classic title shows anyway, so it is residue");
-      assertFalse(x.isVisible(), "the modern bar hides it");
+      assertTrue(x.hasVisibleUserValue(), "the author's show is kept");
+      assertTrue(x.isVisible(), "over the modern bar's hidden default");
+   }
+
+   @Test
+   void everyTitleAnUntouchedClassicChartShowsStaysShown() {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      bindBar(chart);
+
+      for(TitleDescriptor title : axisTitles(chart)) {
+         assertTrue(title.isVisible(), "premise: the classic chart shows it");
+         assertFalse(title.hasVisibleUserValue(), "premise: untouched");
+      }
+
+      gateOn();
+      VizModernizeUtil.modernize(vs);
+
+      assertEquals(VizMark.MODERN_LIGHT, chart.getVizMark());
+
+      for(TitleDescriptor title : axisTitles(chart)) {
+         assertTrue(title.hasVisibleUserValue(), "kept as the author's");
+         assertTrue(title.isVisible());
+         assertEquals(Boolean.FALSE, title.chromeValue("visible").get(CompositeValue.Type.DEFAULT),
+                      "premise: the modern bar's seed ran");
+      }
+   }
+
+   @Test
+   void aTitleTheFormatCssShowsOrHidesFollowsIt() throws Exception {
+      writeFormatCss("ChartAxisTitle[axis=x] { visibility: visible; }\n" +
+                     "ChartAxisTitle[axis=y] { visibility: hidden; }");
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      bindBar(chart);
+      TitleDescriptor x = xTitle(chart);
+      TitleDescriptor y = yTitle(chart);
+
+      gateOn();
+      VizModernizeUtil.modernize(vs);
+      // the modern render's CSS pass
+      ChartFormatDefaults.fix(chart);
+
+      assertFalse(x.hasVisibleUserValue(), "the format.css shows it, and still decides");
+      assertTrue(x.isVisible());
+      assertFalse(y.hasVisibleUserValue(), "the classic chart hid it");
+      assertFalse(y.isVisible());
+   }
+
+   @Test
+   void aScriptsRuntimeTitleCopyKeepsWhatTheClassicChartShows() {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      bindBar(chart);
+      ChartDescriptor rdesc = (ChartDescriptor) chart.getChartDescriptor().clone();
+      TitleDescriptor rx = rdesc.getTitlesDescriptor().getXTitleDescriptor();
+      TitleDescriptor ry = rdesc.getTitlesDescriptor().getYTitleDescriptor();
+      // a script hid it
+      ry.setVisible(false);
+      chart.setRTChartDescriptor(rdesc);
+
+      gateOn();
+      VizModernizeUtil.modernize(vs);
+
+      assertTrue(rx.isVisible(), "the render prefers the runtime copy");
+      assertTrue(rx.hasVisibleUserValue());
+      assertFalse(ry.isVisible(), "the script's hide stays");
+   }
+
+   @Test
+   void aKeptTitleSurvivesALaterTypeChange() {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      bindBar(chart);
+      gateOn();
+      VizModernizeUtil.modernize(vs);
+
+      chart.getVSChartInfo().setChartType(GraphTypes.CHART_LINE);
+      chart.reseedIfResolvedTypeChanged();
+
+      assertEquals(GraphTypes.CHART_LINE, chart.getSeededType().type(), "premise: the re-seed ran");
+      assertTrue(xTitle(chart).isVisible(), "the author's show wins");
+   }
+
+   @Test
+   void theOptionsSwitchAlsoKeepsShownTitlesAndTheAuthorsLine() {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      bindBar(chart);
+      AxisDescriptor value = valueAxis(chart);
+      value.setAuthorLineVisible(false);
+      value.setAuthorLineVisible(true);
+
+      VizModernizeUtil.applyMark(vs, VizMark.MODERN_LIGHT);
+
+      assertEquals(VizMark.MODERN_LIGHT, chart.getVizMark());
+      assertTrue(xTitle(chart).isVisible());
+      assertTrue(yTitle(chart).isVisible());
+      assertTrue(value.isLineVisible());
+      assertTrue(value.isUserLineVisible());
+   }
+
+   @Test
+   void theResetCopyOfAClassicChartStillHidesTitlesAndTheAuthorsLine() {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      bindBar(chart);
+      xTitle(chart).setVisible(true);
+      AxisDescriptor value = valueAxis(chart);
+      value.setAuthorLineVisible(true);
+
+      gateOn();
+      VizModernizeUtil.resetToModern(vs);
+
+      assertEquals(VizMark.MODERN_LIGHT, chart.getVizMark());
+
+      for(TitleDescriptor title : axisTitles(chart)) {
+         assertFalse(title.hasVisibleUserValue());
+         assertFalse(title.isVisible());
+      }
+
+      assertFalse(value.isUserLineVisible());
+      assertFalse(value.isLineVisible());
+   }
+
+   @Test
+   void keepThenRevertResolvesLikeTheClassicChart() {
+      Viewsheet reverted = keptSheet();
+      gateOn();
+      VizModernizeUtil.modernize(reverted);
+      ChartVSAssemblyInfo chart =
+         (ChartVSAssemblyInfo) ((VSAssembly) reverted.getAssembly("Chart1")).getVSAssemblyInfo();
+      assertTrue(xTitle(chart).isVisible(), "premise: Keep kept the title");
+      VizModernizeUtil.revert(reverted);
+      Viewsheet untouched = keptSheet();
+
+      assertNull(chart.getVizMark());
+
+      for(TitleDescriptor title : axisTitles(chart)) {
+         assertTrue(title.isVisible());
+      }
+
+      assertTrue(valueAxis(chart).isLineVisible());
+      assertResolvesAlike(((VSAssembly) untouched.getAssembly("Chart1")).getVSAssemblyInfo(),
+                          chart);
+   }
+
+   @Test
+   void aKeptTitleIsSavedAsAShowThatAnyBuildReads() throws Exception {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      bindBar(chart);
+      gateOn();
+      VizModernizeUtil.modernize(vs);
+      VizModernizeUtil.revert(vs);
+
+      String xml = xml(chart);
+      assertTrue(xml.matches("(?s).*<XTitleDescriptor>\\s*<titleDescriptor visible=\"true\".*"),
+                 "a reverted file writes the bare show");
+
+      Viewsheet loaded = legacySheet();
+      ChartVSAssembly copy = new ChartVSAssembly(loaded, "Chart1");
+      copy.getVSAssemblyInfo().parseXML(Tool.parseXML(new StringReader(xml)).getDocumentElement());
+      TitleDescriptor x = xTitle(copy.getChartInfo());
+      assertTrue(x.hasVisibleUserValue());
+      assertTrue(x.isVisible());
+   }
+
+   @Test
+   void onlyLeavingTheClassicLookKeepsTitles() {
+      Viewsheet classic = legacySheet();
+      ChartVSAssemblyInfo plain = addChart(classic, "Chart1");
+      bindBar(plain);
+      gateOn();
+      Viewsheet marked = new Viewsheet();
+      ChartVSAssemblyInfo dark = addChart(marked, "Chart1");
+      bindBar(dark);
+      dark.reseedIfResolvedTypeChanged();
+      Viewsheet reverting = new Viewsheet();
+      ChartVSAssemblyInfo reverted = addChart(reverting, "Chart1");
+      bindBar(reverted);
+      reverted.reseedIfResolvedTypeChanged();
+      assertFalse(xTitle(dark).isVisible(), "premise: the modern bar hid it");
+
+      VizModernizeUtil.reseed(classic);
+      VizModernizeUtil.applyMark(marked, VizMark.MODERN_DARK);
+      VizModernizeUtil.revert(reverting);
+
+      assertNull(plain.getVizMark(), "premise: a re-seed keeps the classic look");
+      assertEquals(VizMark.MODERN_DARK, dark.getVizMark());
+      assertNull(reverted.getVizMark());
+
+      for(TitleDescriptor title : axisTitles(plain)) {
+         assertFalse(title.hasVisibleUserValue(), "a classic re-seed writes no show");
+         assertTrue(title.isVisible());
+      }
+
+      for(TitleDescriptor title : axisTitles(dark)) {
+         assertFalse(title.hasVisibleUserValue(), "a light-to-dark flip writes no show");
+         assertFalse(title.isVisible());
+      }
+
+      for(TitleDescriptor title : axisTitles(reverted)) {
+         assertFalse(title.hasVisibleUserValue(), "Revert writes no show");
+         assertTrue(title.isVisible());
+      }
    }
 
    @Test
@@ -492,18 +699,42 @@ class VizModernizeResidueTest {
    }
 
    @Test
-   void aShownValueLineOnAClassicChartIsResidue() {
+   void aValueLineTheAuthorShowedStaysShown() {
       Viewsheet vs = legacySheet();
       ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
       bindBar(chart);
-      AxisDescriptor value = chart.getVSChartInfo().getAxisDescriptor();
+      AxisDescriptor axis = chart.getVSChartInfo().getAxisDescriptor();
+      AxisDescriptor value = valueAxis(chart);
+      axis.setAuthorLineVisible(true);
+      // as the axis dialog writes an off, then an on
+      value.setAuthorLineVisible(false);
       value.setAuthorLineVisible(true);
 
       gateOn();
       VizModernizeUtil.modernize(vs);
 
-      assertFalse(value.isUserLineVisible(), "a classic line shows anyway, so it is residue");
-      assertFalse(value.isLineVisible(), "the modern bar drops it");
+      for(AxisDescriptor line : new AxisDescriptor[] { axis, value }) {
+         assertTrue(line.isUserLineVisible(), "the author's on is kept");
+         assertTrue(line.isLineVisible(), "over the modern bar's seed");
+      }
+   }
+
+   @Test
+   void anUntouchedClassicValueLineTakesTheModernSeed() {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      bindBar(chart);
+      AxisDescriptor axis = chart.getVSChartInfo().getAxisDescriptor();
+      AxisDescriptor value = valueAxis(chart);
+      assertTrue(value.isLineVisible(), "premise: the classic chart draws it");
+
+      gateOn();
+      VizModernizeUtil.modernize(vs);
+
+      for(AxisDescriptor line : new AxisDescriptor[] { axis, value }) {
+         assertFalse(line.isUserLineVisible());
+         assertFalse(line.isLineVisible(), "the modern bar drops it");
+      }
    }
 
    @Test
@@ -606,6 +837,32 @@ class VizModernizeResidueTest {
 
    private static TitleDescriptor xTitle(ChartVSAssemblyInfo chart) {
       return chart.getChartDescriptor().getTitlesDescriptor().getXTitleDescriptor();
+   }
+
+   private static TitleDescriptor yTitle(ChartVSAssemblyInfo chart) {
+      return chart.getChartDescriptor().getTitlesDescriptor().getYTitleDescriptor();
+   }
+
+   private static List<TitleDescriptor> axisTitles(ChartVSAssemblyInfo chart) {
+      TitlesDescriptor titles = chart.getChartDescriptor().getTitlesDescriptor();
+      return List.of(titles.getXTitleDescriptor(), titles.getX2TitleDescriptor(),
+                     titles.getYTitleDescriptor(), titles.getY2TitleDescriptor());
+   }
+
+   // the measure's own axis, which Axis Properties on the value axis writes
+   private static AxisDescriptor valueAxis(ChartVSAssemblyInfo chart) {
+      return chart.getVSChartInfo().getYField(0).getAxisDescriptor();
+   }
+
+   /** A legacy bar whose author showed its x title and turned its value line off and on. */
+   private static Viewsheet keptSheet() {
+      Viewsheet vs = legacySheet();
+      ChartVSAssemblyInfo chart = addChart(vs, "Chart1");
+      bindBar(chart);
+      xTitle(chart).setVisible(true);
+      valueAxis(chart).setAuthorLineVisible(false);
+      valueAxis(chart).setAuthorLineVisible(true);
+      return vs;
    }
 
    private static String xml(VSAssemblyInfo info) {
