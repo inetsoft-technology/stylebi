@@ -257,7 +257,12 @@ class WaterfallModernTest {
       StackRange range = new StackRange();
       range.setStackNegative(false);
       yscale.setScaleRange(range);
-      RectCoord coord = new RectCoord(new CategoricalScale(STEP), yscale);
+      CategoricalScale xscale = new CategoricalScale(STEP);
+      // the fixture's axes are the single style it was written against; the engine default is
+      // now the classic double axis, which is 2 px wider and changes the slot (Bug #82505)
+      xscale.getAxisSpec().setModernSingleAxis();
+      yscale.getAxisSpec().setModernSingleAxis();
+      RectCoord coord = new RectCoord(xscale, yscale);
 
       if(transposed) {
          coord.transpose();

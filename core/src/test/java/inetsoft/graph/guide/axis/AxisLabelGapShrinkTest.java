@@ -381,16 +381,21 @@ class AxisLabelGapShrinkTest {
       CategoricalScale cscale = new CategoricalScale("State");
       cscale.getAxisSpec().setLabelGap(gap);
       cscale.getAxisSpec().getTextSpec().setRotation(rotation);
+      cscale.getAxisSpec().setModernSingleAxis();
+      LinearScale lscale = new LinearScale("Sales");
+      // these are the modern axes (single style); the engine default is now the classic double
+      // axis, which is 2 px wider and changes the room the labels are allowed (Bug #82505)
+      lscale.getAxisSpec().setModernSingleAxis();
 
       EGraph graph = new EGraph();
 
       if(vertical) {
          graph.addElement(new PointElement("Sales", "State"));
-         graph.setCoordinate(new RectCoord(new LinearScale("Sales"), cscale));
+         graph.setCoordinate(new RectCoord(lscale, cscale));
       }
       else {
          graph.addElement(new IntervalElement("State", "Sales"));
-         graph.setCoordinate(new RectCoord(cscale, new LinearScale("Sales")));
+         graph.setCoordinate(new RectCoord(cscale, lscale));
       }
 
       return Plotter.getPlotter(graph).plotAndLayout(new DefaultDataSet(rows), 0, 0, 400, 240)

@@ -181,7 +181,7 @@ public class RadarGraphGenerator extends MergedGraphGenerator {
    private void fixParallelCoord(AbstractParallelCoord coord) {
       VizContext ctx = vizContext;
       AxisDescriptor xdesc = null;
-      AxisSpec spec = new AxisSpec();
+      AxisSpec spec = newAxisSpec();
       final Scale scale = coord.getAxisLabelScale();
       String[] flds = scale == null ? null : scale.getFields();
       Format fmt = getDefaultFormat(flds);
