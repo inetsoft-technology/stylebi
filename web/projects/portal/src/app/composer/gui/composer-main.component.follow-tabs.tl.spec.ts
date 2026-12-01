@@ -53,7 +53,11 @@ afterEach(() => {
    localStorage.clear();
 });
 
-const WINDOW = ComposerMainComponent.FOCUS_HINT_COALESCE_MS + 50;
+const QUIET = ComposerMainComponent.FOCUS_HINT_QUIET_MS;
+const MAX_WAIT = ComposerMainComponent.FOCUS_HINT_MAX_WAIT_MS;
+const DWELL = ComposerMainComponent.FOCUS_HINT_DWELL_MS;
+const WINDOW = QUIET + 50;
+const STEP = 10;
 
 function worksheet(runtimeId: string, localId: number): Worksheet {
    const ws = new Worksheet();
@@ -107,6 +111,44 @@ async function setup(sheets: (Worksheet | Viewsheet)[], focused: Worksheet | Vie
       comp, follow, tabs,
       hint: (runtimeId: string) => hints.next({ type: "focusSheet", runtimeId }),
    };
+}
+
+interface Switch {
+   runtimeId: string;
+   at: number;
+}
+
+/**
+ * Plays `hints` ([ms from now, runtimeId]) against the Composer in STEP ms steps until `endMs`,
+ * and returns every change of the focused sheet with the time it was seen.
+ */
+function play(comp: ComposerMainComponent, hint: (runtimeId: string) => void,
+              hints: [number, string][], endMs: number): Switch[]
+{
+   const switches: Switch[] = [];
+   let last = comp.focusedSheet;
+   let next = 0;
+
+   for(let t = 0; t <= endMs; t += STEP) {
+      while(next < hints.length && hints[next][0] <= t) {
+         hint(hints[next++][1]);
+      }
+
+      if(comp.focusedSheet !== last) {
+         last = comp.focusedSheet;
+         switches.push({ runtimeId: last?.runtimeId, at: t });
+      }
+
+      vi.advanceTimersByTime(STEP);
+   }
+
+   return switches;
+}
+
+/** `count` hints alternating between "V-A" and "V-B", `gap` ms apart, starting at 0. */
+function alternating(count: number, gap: number): [number, string][] {
+   return Array.from({ length: count },
+      (_, i) => [i * gap, i % 2 == 0 ? "V-A" : "V-B"] as [number, string]);
 }
 
 describe("ComposerMainComponent -- Follow Focus tab switching (Bug #80379)", () => {
@@ -303,5 +345,142 @@ describe("ComposerMainComponent -- Follow Focus tab switching (Bug #80379)", () 
 
       expect(vi.getTimerCount()).toBe(0);
       expect(comp.focusedSheet).toBe(a);
+   });
+
+   // Feedback round 2: an agent alternating edits between two sheets a few hundred ms apart
+   // flipped the tab on every edit, because each hint opened its own fixed 150 ms window
+   it("6 hints alternating 300 ms apart: one switch, to the last sheet, after the agent settles",
+      async () =>
+   {
+      const w = worksheet("W-0", 0);
+      const { comp, hint } = await setup([w, viewsheet("V-A", 1), viewsheet("V-B", 2)], w);
+      const hints = alternating(6, 300);
+      const lastHint = hints[hints.length - 1][0];
+
+      const switches = play(comp, hint, hints, lastHint + QUIET + 5000);
+
+      expect(switches).toEqual([{ runtimeId: "V-B", at: lastHint + QUIET }]);
+   });
+
+   it("6 hints alternating 200 ms apart: one switch, to the last sheet", async () => {
+      const w = worksheet("W-0", 0);
+      const { comp, hint } = await setup([w, viewsheet("V-A", 1), viewsheet("V-B", 2)], w);
+      const hints = alternating(6, 200);
+      const lastHint = hints[hints.length - 1][0];
+
+      const switches = play(comp, hint, hints, lastHint + QUIET + 5000);
+
+      expect(switches).toEqual([{ runtimeId: "V-B", at: lastHint + QUIET }]);
+   });
+
+   it("hints alternating slower than the quiet period: holds each agent switch for the dwell, " +
+      "and still ends on the last sheet", async () =>
+   {
+      const w = worksheet("W-0", 0);
+      const { comp, hint } = await setup([w, viewsheet("V-A", 1), viewsheet("V-B", 2)], w);
+      const hints = alternating(6, 1000);
+
+      const switches = play(comp, hint, hints, 15000);
+
+      expect(switches.length).toBeGreaterThan(0);
+      expect(switches.length).toBeLessThan(hints.length);
+
+      for(let i = 1; i < switches.length; i++) {
+         expect(switches[i].at - switches[i - 1].at).toBeGreaterThanOrEqual(DWELL);
+      }
+
+      expect(comp.focusedSheet.runtimeId).toBe("V-B");
+   });
+
+   it("a hint that arrives during the dwell is deferred to its end, not dropped", async () => {
+      const w = worksheet("W-0", 0);
+      const { comp, hint } = await setup([w, viewsheet("V-A", 1), viewsheet("V-B", 2)], w);
+
+      const switches = play(comp, hint, [[0, "V-A"], [1000, "V-B"]], 6000);
+
+      expect(switches).toEqual([
+         { runtimeId: "V-A", at: QUIET },
+         { runtimeId: "V-B", at: QUIET + DWELL },
+      ]);
+   });
+
+   it("an agent editing another sheet non-stop is followed by the max wait, not starved",
+      async () =>
+   {
+      const w = worksheet("W-0", 0);
+      const { comp, hint } = await setup([w, viewsheet("V-B", 2)], w);
+      const hints = Array.from({ length: 25 }, (_, i) => [i * 400, "V-B"] as [number, string]);
+
+      const switches = play(comp, hint, hints, 12000);
+
+      expect(switches).toEqual([{ runtimeId: "V-B", at: MAX_WAIT }]);
+   });
+
+   it("a hint that arrives soon after the user clicked a tab is dropped, not just delayed",
+      async () =>
+   {
+      const w = worksheet("W-0", 0);
+      const { comp, tabs, hint } = await setup([w, viewsheet("V-B", 2)], w);
+      const changed = vi.spyOn(comp, "onFocusedSheetChanged");
+
+      comp.onTabSelected(tabs.get("W-0"));
+      changed.mockClear();
+      vi.advanceTimersByTime(1400);
+      hint("V-B");
+      vi.advanceTimersByTime(QUIET + DWELL + MAX_WAIT + 5000);
+
+      expect(changed).not.toHaveBeenCalled();
+      expect(comp.focusedSheet).toBe(w);
+   });
+
+   it("a user tab click discards the hint pending at that moment", async () => {
+      const w = worksheet("W-0", 0);
+      const { comp, tabs, hint } = await setup([w, viewsheet("V-B", 2)], w);
+      const seen = new Set<string>();
+
+      hint("V-B");
+
+      for(let t = 0; t < 300; t += STEP) {
+         seen.add(comp.focusedSheet.runtimeId);
+         vi.advanceTimersByTime(STEP);
+      }
+
+      comp.onTabSelected(tabs.get("W-0"));
+
+      for(let t = 0; t < 10000; t += STEP) {
+         seen.add(comp.focusedSheet.runtimeId);
+         vi.advanceTimersByTime(STEP);
+      }
+
+      expect([...seen]).toEqual(["W-0"]);
+   });
+
+   it("a dwell-deferred hint that then meets a modal dialog is dropped", async () => {
+      const w = worksheet("W-0", 0);
+      const { comp, hint } = await setup([w, viewsheet("V-A", 1), viewsheet("V-B", 2)], w);
+
+      play(comp, hint, [[0, "V-A"], [1000, "V-B"]], 1100);
+      expect(comp.focusedSheet.runtimeId).toBe("V-A");
+
+      document.body.classList.add("modal-open");
+      vi.advanceTimersByTime(DWELL);
+      document.body.classList.remove("modal-open");
+      vi.advanceTimersByTime(5000);
+
+      expect(comp.focusedSheet.runtimeId).toBe("V-A");
+   });
+
+   it("a dwell-deferred hint dies with the component", async () => {
+      const w = worksheet("W-0", 0);
+      const { comp, hint } = await setup([w, viewsheet("V-A", 1), viewsheet("V-B", 2)], w);
+
+      play(comp, hint, [[0, "V-A"], [1000, "V-B"]], 1100);
+      expect(comp.focusedSheet.runtimeId).toBe("V-A");
+
+      comp.ngOnDestroy();
+
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(5000);
+      expect(comp.focusedSheet.runtimeId).toBe("V-A");
    });
 });
