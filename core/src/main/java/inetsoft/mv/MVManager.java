@@ -239,6 +239,15 @@ public final class MVManager implements MessageListener {
             stale) && !failed;
 
          if(ondemand) {
+            // bug #82941: the MV of this table is not used because its numeric data is
+            // inexact, and a rebuild would store it the same way, so don't build it again.
+            // only this table is affected, the entry's other tables are still built
+            if(mvMissing && hasInexactMV(entry, tname)) {
+               LOG.debug("Materialized view is not created on demand, a measure has values " +
+                            "a double can't hold exactly: asset={}, table={}", entry, tname);
+               return null;
+            }
+
             SecurityProvider provider = SecurityEngine.getSecurity().getSecurityProvider();
 
             // check for permission
@@ -640,7 +649,7 @@ public final class MVManager implements MessageListener {
 
       final String sheetId = entry.toIdentifier();
       boolean wsMV = entry.isWorksheet();
-      MVFilter filter = def -> {
+      MVFilter match = def -> {
          if(def.isWSMV() != wsMV) {
             return false;
          }
@@ -682,6 +691,7 @@ public final class MVManager implements MessageListener {
 
          return true;
       };
+      MVFilter filter = def -> match.accept(def) && isExactMV(def, sheetId, tname);
 
       MVDef[] marr = list(defs, filter);
 
@@ -748,6 +758,41 @@ public final class MVManager implements MessageListener {
    }
 
    /**
+    * Check if an MV holds its numeric data exactly. An MV whose long or decimal measure reaches
+    * 2^53 is not used, the table is queried live instead (bug #82941).
+    */
+   private static boolean isExactMV(MVDef def, String sheetId, String tname) {
+      if(def.hasInexactNumericRange()) {
+         // logged once per MV, the lookup runs on every query of the table
+         if(INEXACT_MV_LOGGED.add(def.getName())) {
+            LOG.info("Materialized view {} is not used, it holds numeric values of 2^53 or " +
+                        "more (e.g. 64-bit ids) that it can't store exactly, the table is " +
+                        "queried live: asset={}, table={}", def.getName(), sheetId, tname);
+         }
+         else {
+            LOG.debug("Materialized view {} is not used, a measure has values a double " +
+                         "can't hold exactly: asset={}, table={}", def.getName(), sheetId, tname);
+         }
+
+         return false;
+      }
+
+      return true;
+   }
+
+   /**
+    * Check if an MV of a viewsheet table is not used because its numeric data is inexact
+    * (bug #82941). Building it again would not change that.
+    */
+   private boolean hasInexactMV(AssetEntry entry, String tname) {
+      final String vsId = entry.toIdentifier();
+
+      return list(false, def -> !def.isWSMV() && def.getMetaData() != null &&
+         def.getMetaData().isRegistered(vsId) && Tool.equals(tname, def.getBoundTable()) &&
+         def.hasInexactNumericRange()).length > 0;
+   }
+
+   /**
     * Check if sub MVDef exists by providing viewsheet entry and table name.
     */
    public boolean containsSubMV(AssetEntry entry, final String tname, XPrincipal user) {
@@ -777,7 +822,7 @@ public final class MVManager implements MessageListener {
 
       final String vsId = entry.toIdentifier();
 
-      MVFilter filter = def -> {
+      MVFilter match = def -> {
          // only check sub mv
          if(!def.isSub()) {
             return false;
@@ -802,6 +847,7 @@ public final class MVManager implements MessageListener {
 
          return true;
       };
+      MVFilter filter = def -> match.accept(def) && isExactMV(def, vsId, tname);
 
       MVDef[] marr = list(defs, filter);
 
@@ -1943,6 +1989,8 @@ public final class MVManager implements MessageListener {
    }
 
    private static final Logger LOG = LoggerFactory.getLogger(MVManager.class);
+   // the MVs whose skip (bug #82941) has been logged at info
+   private static final Set<String> INEXACT_MV_LOGGED = ConcurrentHashMap.newKeySet();
    private static final long VPM_CHECK_TIMEOUT = 300000L;
    private static final int VPM_CHECK_MAX = 10000;
    private static final int BUILD_PLAN_MAX = 1000;

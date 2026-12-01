@@ -1139,7 +1139,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
                pos = counter;
             }
 
-            String val = Tool.toString(tick);
+            String val = TimeSliderVSAssembly.getTickValue(tick);
             String label = (fmt != null) ? fmt.format(tick) : Tool.toString(tick);
 
             SelectionValue sval = new SelectionValue(label, val);
@@ -1315,8 +1315,10 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
 
          // bug #82645: a long column with a whole increment gets exact long ticks (a double
          // can't hold every long above 2^53, so the double grid repeats and skips values)
+         Object[] exactRange = getExactRange(min, max, data[0], data[1]);
          long[] lticks = rangecol == null ?
-            getExactLongTicks(min, max, mind, maxd, rsize0, excludeRight) : null;
+            getExactLongTicks(exactRange[0], exactRange[1], mind, maxd, rsize0, excludeRight) :
+            null;
 
          if(lticks != null) {
             sliderSelection.setIncrement(rsize0);
@@ -1358,7 +1360,8 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
                   nearestPos = counter;
                }
 
-               String val = Tool.toString(tick);
+               // bug #82941: the exact value, so the bound parsed from it is the tick
+               String val = TimeSliderVSAssembly.getTickValue(tick);
                String label = (fmt != null && !(fmt instanceof DateFormat))
                   ? fmt.format(tick) : Tool.toString(tick);
                SelectionValue sval = new SelectionValue(label, val);
@@ -1748,6 +1751,51 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
       CompositeTimeInfo cinfo = (CompositeTimeInfo) assembly.getTimeInfo();
       DataRef[] refs = cinfo.getDataRefs();
       refreshDimensionsValue(data, hint, refs, !assembly.isUpperInclusive());
+   }
+
+   /**
+    * Get the data min and max to build the exact long ticks from (bug #82941). A double column
+    * (e.g. a DECIMAL(19,0) column read as BigDecimal) gets the exact ticks only when its data
+    * is whole and reaches 2^53, where the double grid repeats and skips values. The raw data
+    * values are used there, since the min/max converted to the column type are already rounded.
+    * Every other slider keeps the min/max it has.
+    * @param min the data min converted to the column type.
+    * @param max the data max converted to the column type.
+    * @param rawMin the data min as queried.
+    * @param rawMax the data max as queried.
+    * @return the min and max.
+    */
+   private static Object[] getExactRange(Object min, Object max, Object rawMin, Object rawMax) {
+      if(TimeSliderVSAssembly.toExactLong(min) != null &&
+         TimeSliderVSAssembly.toExactLong(max) != null)
+      {
+         return new Object[] { min, max };
+      }
+
+      Long minL = toWholeLong(rawMin);
+      Long maxL = toWholeLong(rawMax);
+
+      if(minL != null && maxL != null && (Math.abs((double) minL) >= MAX_EXACT_DOUBLE ||
+         Math.abs((double) maxL) >= MAX_EXACT_DOUBLE))
+      {
+         return new Object[] { minL, maxL };
+      }
+
+      return new Object[] { min, max };
+   }
+
+   /**
+    * Get the exact long value of a whole number, including a whole Double or Float, or null.
+    */
+   private static Long toWholeLong(Object val) {
+      if(val instanceof Double || val instanceof Float) {
+         double dval = ((Number) val).doubleValue();
+
+         return Double.isFinite(dval) && dval == Math.rint(dval) ?
+            TimeSliderVSAssembly.toExactLong(new BigDecimal(dval)) : null;
+      }
+
+      return TimeSliderVSAssembly.toExactLong(val);
    }
 
    /**

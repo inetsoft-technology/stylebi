@@ -804,6 +804,105 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
    }
 
    /**
+    * Get the selection value string of a double tick of a number slider (bug #82941). A tick
+    * of 2^53 or more within the long range is written as the double's exact decimal (e.g.
+    * "8386540684481380352", not the shortest "8386540684481380000"), so the exact bound
+    * parsed from it (see parseNumber) equals the tick and the rows on it. Other ticks keep
+    * their shortest string. The label is not affected.
+    * @param tick the tick.
+    * @return the value string.
+    */
+   public static String getTickValue(double tick) {
+      if(Math.abs(tick) >= 9007199254740992.0 && tick >= -9223372036854775808.0 &&
+         tick < 9223372036854775808.0)
+      {
+         return new BigDecimal(tick).toPlainString();
+      }
+
+      return Tool.toString(tick);
+   }
+
+   /**
+    * Map the state values of a number slider that were written before bug #82941 to the
+    * view's tick strings. A double tick of 2^53 or more in the long range used to be written
+    * as its shortest string (e.g. "8386540684481380000") and is now its exact decimal
+    * ("8386540684481380352", see getTickValue). A state saved before that (e.g. a bookmark
+    * applied to a running viewsheet) would match no tick by string, so the slider would lose
+    * its position. Such a value is replaced by the tick string it stands for, only when it
+    * matches no view value as is and that tick string is in the view list; so an exact long
+    * tick (Long.toString) and every value that already matches are kept.
+    * @return the list itself, or a copy with the old values replaced.
+    */
+   private SelectionList normalizeOldTickValues(SelectionList list, SelectionList vlist) {
+      TimeInfo info = getTimeInfo();
+
+      if(!(info instanceof SingleTimeInfo) ||
+         ((SingleTimeInfo) info).getRangeType() != TimeInfo.NUMBER)
+      {
+         return list;
+      }
+
+      Set<String> values = null;
+      SelectionList result = list;
+
+      for(int j = 0; j < list.getSelectionValueCount(); j++) {
+         SelectionValue sval = list.getSelectionValue(j);
+         String tick = getOldTickValue(sval.getValue());
+
+         if(tick == null) {
+            continue;
+         }
+
+         if(values == null) {
+            values = new HashSet<>();
+
+            for(int i = 0; i < vlist.getSelectionValueCount(); i++) {
+               values.add(vlist.getSelectionValue(i).getValue());
+            }
+         }
+
+         if(values.contains(sval.getValue()) || !values.contains(tick)) {
+            continue;
+         }
+
+         if(result == list) {
+            result = (SelectionList) list.clone();
+         }
+
+         SelectionValue nval = (SelectionValue) sval.clone();
+         nval.setValue(tick);
+         result.setSelectionValue(j, nval);
+      }
+
+      return result;
+   }
+
+   /**
+    * Get the current tick string of a value written as the shortest string of a double tick
+    * before bug #82941, or null if the value is not such a string or is written the same way
+    * now.
+    */
+   static String getOldTickValue(String val) {
+      if(val == null) {
+         return null;
+      }
+
+      try {
+         double d = Double.parseDouble(val);
+
+         if(Double.isNaN(d) || Double.isInfinite(d) || !Tool.toString(d).equals(val)) {
+            return null;
+         }
+
+         String tick = getTickValue(d);
+         return tick.equals(val) ? null : tick;
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
+   }
+
+   /**
     * Parse a string into number.
     */
    private Number parseNumber(String val) {
@@ -818,7 +917,34 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
             }
          }
 
-         return Double.valueOf(val);
+         // bug #82941: a whole number of 2^53 or more (e.g. a tick of a DECIMAL(19,0) column)
+         // is kept as an exact BigDecimal, even when a double holds it: a DOUBLE sql parameter
+         // makes MySQL/SQL Server compare a DECIMAL column in double precision, where 2^53 and
+         // 2^53 + 1 are equal. This is exact on either tick grid: an exact long tick is written
+         // as Long.toString, and a double tick in the long range as the double's exact decimal
+         // (getTickValue), so the BigDecimal equals the tick. Fractional and smaller values
+         // stay a Double. So does a value beyond the long range: only double ticks are there,
+         // written as their shortest string (e.g. "50000000000000000000000" for 5e22, not its
+         // exact value), and the Double is the tick itself. It also keeps a bound of 1e38 or
+         // more from becoming a decimal parameter wider than SQL Server's decimal(38).
+         Double dval = Double.valueOf(val);
+
+         if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0) {
+            try {
+               BigDecimal bd = new BigDecimal(val.trim());
+
+               if(bd.stripTrailingZeros().scale() <= 0 &&
+                  bd.compareTo(LONG_MIN_DECIMAL) >= 0 && bd.compareTo(LONG_MAX_DECIMAL) <= 0)
+               {
+                  return bd;
+               }
+            }
+            catch(NumberFormatException ignore) {
+               // not a plain decimal literal, keep the double
+            }
+         }
+
+         return dval;
       }
       catch(Exception ex) {
          LOG.debug("Failed to parse number: " + val, ex);
@@ -1046,8 +1172,13 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
          return NONE_CHANGED;
       }
 
-      this.slist = list;
       SelectionList vlist = getSelectionList();
+
+      if(vlist != null && list != null) {
+         list = normalizeOldTickValues(list, vlist);
+      }
+
+      this.slist = list;
 
       // keep the state of selection list in sync
       if(vlist != null) {
@@ -1898,4 +2029,6 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
    private Boolean placeholderFull;
 
    private static final Logger LOG = LoggerFactory.getLogger(TimeSliderVSAssembly.class);
+   private static final BigDecimal LONG_MIN_DECIMAL = BigDecimal.valueOf(Long.MIN_VALUE);
+   private static final BigDecimal LONG_MAX_DECIMAL = BigDecimal.valueOf(Long.MAX_VALUE);
 }

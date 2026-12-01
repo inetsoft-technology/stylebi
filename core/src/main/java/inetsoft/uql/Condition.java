@@ -2352,7 +2352,8 @@ public class Condition extends AbstractCondition {
    public static Object parseDoubleValue(String str) {
       Double dval = Double.valueOf(str);
 
-      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) > 9007199254740992.0) {
+      // bug #82941: 2^53 + 1 parses to the double 2^53, so 2^53 itself must be checked too
+      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0) {
          try {
             BigDecimal bd = new BigDecimal(str.trim());
 

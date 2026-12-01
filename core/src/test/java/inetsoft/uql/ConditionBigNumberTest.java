@@ -57,6 +57,21 @@ class ConditionBigNumberTest {
       assertTrue(equalTo("9007199254740996").evaluate(new BigDecimal("9007199254740996")));
    }
 
+   /**
+    * Bug #82941: 2^53 + 1 parses to the double 2^53, so it must be kept exact too.
+    */
+   @Test
+   void neighbourOf2Pow53IsExact() {
+      assertEquals(new BigDecimal("9007199254740993"),
+                   Condition.parseDoubleValue("9007199254740993"));
+      assertEquals(new BigDecimal("-9007199254740993"),
+                   Condition.parseDoubleValue("-9007199254740993"));
+      assertEquals(9007199254740992.0, Condition.parseDoubleValue("9007199254740992"));
+      assertEquals(9007199254740991.0, Condition.parseDoubleValue("9007199254740991"));
+      assertFalse(equalTo("9007199254740993").evaluate(new BigDecimal("9007199254740992")));
+      assertTrue(equalTo("9007199254740993").evaluate(new BigDecimal("9007199254740993")));
+   }
+
    private static Condition equalTo(String value) {
       Condition cond = new Condition(XSchema.DOUBLE);
       cond.setOperation(XCondition.EQUAL_TO);

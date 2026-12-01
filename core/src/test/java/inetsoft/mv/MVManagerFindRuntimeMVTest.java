@@ -231,6 +231,37 @@ class MVManagerFindRuntimeMVTest {
    }
 
    @Test
+   void anMVWithInexactNumericDataIsNotBuiltOnDemandAgain() throws Exception {
+      // Bug #82941: the MV of the table is not used (its long measure reaches 2^53), and a
+      // rebuild would store the measure the same way, so the table is queried live
+      SreeEnv.setProperty("mv.ondemand", "true");
+      vs.getViewsheetInfo().setMVOnDemand(true);
+      AssetEntry entry = entry();
+      MVDef inexact = def("mv-orders", false);
+      MVMetaData data = mock(MVMetaData.class);
+      when(data.isRegistered(entry.toIdentifier())).thenReturn(true);
+      when(inexact.getMetaData()).thenReturn(data);
+      when(inexact.getBoundTable()).thenReturn("Orders");
+      when(inexact.hasInexactNumericRange()).thenReturn(true);
+      doAnswer(inv -> Arrays.stream(new MVDef[] { inexact })
+         .filter(((MVManager.MVFilter) inv.getArgument(1))::accept).toArray(MVDef[]::new))
+         .when(manager).list(eq(false), any(MVManager.MVFilter.class));
+
+      try(MockedStatic<SecurityEngine> security = permission(true)) {
+         assertNull(manager.findRuntimeMV(entry, vs, "", "Orders", user, box, true));
+         assertFalse(manager.isPending(entry, user), "no rebuild of the inexact MV");
+         assertNull(entry.getProperty("mv_ignored"), "the entry's other tables are not ignored");
+
+         // another table of the same viewsheet is still built on demand
+         ConfirmException progress = assertThrows(ConfirmException.class, () ->
+            manager.findRuntimeMV(entry, vs, "", "Customers", user, box, true));
+         assertEquals(ConfirmException.PROGRESS, progress.getLevel());
+      }
+
+      waitUntilIdle(entry);
+   }
+
+   @Test
    void aNewViewsheetIsNeverMaterializedOnDemand() {
       SreeEnv.setProperty("mv.ondemand", "true");
       vs.getViewsheetInfo().setMVOnDemand(true);
