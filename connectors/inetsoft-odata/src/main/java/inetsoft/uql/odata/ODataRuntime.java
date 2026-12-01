@@ -610,26 +610,59 @@ public class ODataRuntime extends TabularRuntime implements TabularCatalogProvid
          return null;
       }
 
-      NodeList nodes = metadata.getElementsByTagName("edmx:Edmx");
+      Node schema = getSchemaNode(metadata);
 
-      if(nodes.getLength() > 0) {
-         Node elem = nodes.item(0);
-
-         if(elem != null) {
-            elem = Tool.getChildNodeByTagName(elem, "edmx:DataServices");
-
-            if(elem != null) {
-               elem = Tool.getChildNodeByTagName(elem, "Schema");
-
-               if(elem != null) {
-                  return elem;
-               }
-            }
-         }
+      if(schema != null) {
+         return schema;
       }
 
       LOG.warn("Could not get schema for datasource: " + ds.getName());
       return null;
+   }
+
+   /**
+    * The {@code <Schema>} content of a {@code $metadata} document, as ONE node.
+    *
+    * <p>A service may split its model across several {@code <Schema>} elements under
+    * {@code edmx:DataServices} — the public Northwind service declares its entity types in
+    * {@code NorthwindModel} and its {@code EntityContainer} in a second schema. Reading only the
+    * first one found no container, so such a service listed no entity sets at all and could not be
+    * annotated (bug #82619 item P1-4 / #82631). Every caller resolves types by their simple name
+    * and looks for {@code EntityType}/{@code EntityContainer}/{@code Function} children, so the
+    * schemas are merged into one detached copy of the first {@code <Schema>}: same tag, same
+    * attributes (its {@code Namespace} is what {@link ODataQuery#getNameSpace} reported before),
+    * with the children of every schema appended in document order.</p>
+    *
+    * <p>A document with a single {@code <Schema>} returns that element itself, unchanged.</p>
+    *
+    * @return null when the document has no {@code <Schema>} under {@code edmx:DataServices}.
+    */
+   static Node getSchemaNode(Document metadata) {
+      NodeList nodes = metadata.getElementsByTagName("edmx:Edmx");
+      Node dataServices = nodes.getLength() > 0 && nodes.item(0) != null ?
+         Tool.getChildNodeByTagName(nodes.item(0), "edmx:DataServices") : null;
+
+      if(dataServices == null) {
+         return null;
+      }
+
+      NodeList schemas = Tool.getChildNodesByTagName(dataServices, "Schema");
+
+      if(schemas.getLength() <= 1) {
+         return schemas.getLength() == 1 ? schemas.item(0) : null;
+      }
+
+      Node merged = schemas.item(0).cloneNode(false);
+
+      for(int i = 0; i < schemas.getLength(); i++) {
+         NodeList children = schemas.item(i).getChildNodes();
+
+         for(int j = 0; j < children.getLength(); j++) {
+            merged.appendChild(children.item(j).cloneNode(true));
+         }
+      }
+
+      return merged;
    }
 
    private static boolean isUsingBasicAuth(ODataDataSource ds) {
