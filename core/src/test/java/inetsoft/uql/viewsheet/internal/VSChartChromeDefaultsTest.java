@@ -15,6 +15,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import inetsoft.graph.AxisSpec;
 import java.awt.Color;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -176,6 +177,27 @@ class VSChartChromeDefaultsTest {
       vs.addAssembly(chart);
       chart.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
       return VizContext.of(chart.getVSAssemblyInfo());
+   }
+
+   @Test
+   void axisSpecDefaultsToDoubleSoUnmarkedChartsKeepTheirLayout() {
+      assertEquals(AxisSpec.AXIS_DOUBLE, new AxisSpec().getAxisStyle());
+      assertEquals(AxisSpec.AXIS_DOUBLE,
+                   VSChartChromeDefaults.resolveAxisStyle(AxisSpec.AXIS_DOUBLE, VizContext.LEGACY));
+   }
+
+   @Test
+   void modernChartTakesASingleAxisOnlyFromTheDefault() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      VizContext modern = VizContext.of(VizMark.MODERN_LIGHT);
+
+      assertEquals(AxisSpec.AXIS_SINGLE,
+                   VSChartChromeDefaults.resolveAxisStyle(AxisSpec.AXIS_DOUBLE, modern));
+      // a style a coordinate or an author chose is kept
+      assertEquals(AxisSpec.AXIS_NONE,
+                   VSChartChromeDefaults.resolveAxisStyle(AxisSpec.AXIS_NONE, modern));
+      assertEquals(AxisSpec.AXIS_CROSS,
+                   VSChartChromeDefaults.resolveAxisStyle(AxisSpec.AXIS_CROSS, modern));
    }
 
    private static int rgb(Color c) {

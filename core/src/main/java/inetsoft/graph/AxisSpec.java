@@ -777,7 +777,7 @@ public class AxisSpec implements Cloneable, Serializable {
       return null;
    }
 
-   private int style = AXIS_SINGLE;
+   private int style = AXIS_DOUBLE;
 
    private boolean tickVisible = true;
    private boolean labelVisible = true;

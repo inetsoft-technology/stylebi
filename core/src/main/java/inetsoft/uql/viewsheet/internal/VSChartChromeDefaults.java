@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet.internal;
 
+import inetsoft.graph.AxisSpec;
 import inetsoft.graph.internal.GDefaults;
 import inetsoft.report.StyleConstants;
 import inetsoft.uql.viewsheet.graph.LegendsDescriptor;
@@ -138,6 +139,15 @@ public final class VSChartChromeDefaults {
     */
    public static int resolveAxisLabelGap(int current, boolean hasOpinion, VizContext ctx) {
       return ctx.modern && !hasOpinion ? axisLabelGapForMode(ctx.density) : current;
+   }
+
+   /**
+    * Resolve the axis style of a new axis spec: a modern chart draws a single axis, while every
+    * other chart keeps the AxisSpec default (double) its saved output was drawn with. Only the
+    * default is replaced, so a style a coordinate or an author already chose is kept.
+    */
+   public static int resolveAxisStyle(int current, VizContext ctx) {
+      return ctx.modern && current == AxisSpec.AXIS_DOUBLE ? AxisSpec.AXIS_SINGLE : current;
    }
 
    /**

@@ -2625,6 +2625,7 @@ public abstract class GraphGenerator {
 
          for(int i = 0; i < scales.length; i++) {
             AxisSpec axis = new AxisSpec();
+            axis.setAxisStyle(VSChartChromeDefaults.resolveAxisStyle(axis.getAxisStyle(), vizContext));
             Scale scale = scales[i];
 
             if(scale.getFields() == null || scale.getFields().length <= 0) {
@@ -2995,6 +2996,7 @@ public abstract class GraphGenerator {
                                      boolean inner, boolean x)
    {
       AxisSpec spec = new AxisSpec();
+      spec.setAxisStyle(VSChartChromeDefaults.resolveAxisStyle(spec.getAxisStyle(), vizContext));
       boolean inverted = info.isInvertedGraph();
 
       if(x) {

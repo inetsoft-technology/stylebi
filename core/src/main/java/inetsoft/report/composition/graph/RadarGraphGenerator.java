@@ -182,6 +182,7 @@ public class RadarGraphGenerator extends MergedGraphGenerator {
       VizContext ctx = vizContext;
       AxisDescriptor xdesc = null;
       AxisSpec spec = new AxisSpec();
+      spec.setAxisStyle(VSChartChromeDefaults.resolveAxisStyle(spec.getAxisStyle(), ctx));
       final Scale scale = coord.getAxisLabelScale();
       String[] flds = scale == null ? null : scale.getFields();
       Format fmt = getDefaultFormat(flds);
