@@ -30,6 +30,7 @@ import { GraphTypes } from "../../../../common/graph-types";
 import { ChartAggregateRef } from "../../../data/chart/chart-aggregate-ref";
 import { DateLevelExamplesService } from "../../../../common/services/date-level-examples.service";
 import { StyleConstants } from "../../../../common/util/style-constants";
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { FormsModule } from "@angular/forms";
 import { DynamicComboBox } from "../../../../widget/dynamic-combo-box/dynamic-combo-box.component";
 
@@ -50,7 +51,16 @@ export class DimensionEditor implements OnInit {
    @Input() isOuterDimRef: boolean;
    @Input() sortSupported: boolean;
    @Output() apply: EventEmitter<any> = new EventEmitter<any>();
+   // Cancel: the host puts the field back and applies nothing
+   @Output() onCancel = new EventEmitter<void>();
    @Output() dialogOpen = new EventEmitter<boolean>();
+
+   // org-level modern switch: with it off the editor keeps the main branch look (the Apply icon at
+   // the corner, without the footer and Cancel)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    private _bindingModel: ChartBindingModel;
    private oldTimeSeries: boolean;
    private isValueOfDateLevel: boolean;

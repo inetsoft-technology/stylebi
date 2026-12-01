@@ -56,7 +56,7 @@
   }
 </div>
 <ng-template #dropdownMenu>
-  <div class="dropdown-pane">
+  <div class="dropdown-pane" [class.dropdown-pane--behind-dialog]="dialogOpened">
     @if (!field.measure) {
       <dimension-editor
         [bindingModel]="bindingModel"
@@ -66,6 +66,7 @@
         [isOuterDimRef]="isOuterDimRef()"
         [sortSupported]="isSortSupported()"
         (apply)="openChange($event)"
+        (onCancel)="cancelEdit()"
         (dialogOpen)="dialogOpened = $event">
       </dimension-editor>
     }
@@ -76,7 +77,9 @@
         [aggregate]="field" [fieldType]="fieldType" [chartType]="chartType"
         [vsId]="vsId" [variables]="variables"
         [grayedOutValues]="grayedOutValues"
-        (apply)="openChange($event)">
+        (apply)="openChange($event)"
+        (onCancel)="cancelEdit()"
+        (dialogOpen)="dialogOpened = $event">
       </aggregate-editor>
     }
   </div>
