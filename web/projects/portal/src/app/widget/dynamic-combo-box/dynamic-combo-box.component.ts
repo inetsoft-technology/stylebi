@@ -25,6 +25,7 @@ import { ComboMode, ValueMode } from "./dynamic-combo-box-model";
 import { FormulaEditorDialog } from "../formula-editor/formula-editor-dialog.component";
 import { TreeNodeModel } from "../tree/tree-node-model";
 import { FormulaType } from "../../common/data/formula-type";
+import { GuiTool } from "../../common/util/gui-tool";
 import { ComponentTool } from "../../common/util/component-tool";
 import { FormulaEditorDialogModel } from "../formula-editor/formula-editor-dialog-model";
 import { TreeComponent } from "../tree/tree.component";
@@ -47,6 +48,12 @@ import { NgClass } from "@angular/common";
 })
 export class DynamicComboBox implements OnInit, OnChanges, OnDestroy {
    public ComboMode = ComboMode;
+
+   // org-level modern switch: with it off the body keeps the main branch layout (input-group)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    public ValueMode = ValueMode;
    valueDropdownOpen: boolean = false;
    @Input() type: ComboMode = ComboMode.VALUE;

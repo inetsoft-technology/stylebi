@@ -18,6 +18,7 @@
 import { Component, ElementRef, EventEmitter, Input, Output, ViewChild } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { ColorPalette, RecentColorPalette } from "./color-classes";
+import { GuiTool } from "../../common/util/gui-tool";
 import { DefaultPalette } from "./default-palette";
 import { RecentColorService } from "./recent-color.service";
 import { ColorPane } from "./cp-color-pane.component";
@@ -35,7 +36,7 @@ import { NgClass } from "@angular/common";
 export class ColorPicker {
    @Input() color: string = "#000000";
    @Input() display: boolean = true;
-   @Input() palette: ColorPalette = DefaultPalette.palette;
+   @Input() palette: ColorPalette = DefaultPalette.picker;
    @Input() recent: RecentColorPalette = null;
    @Input() enabled: boolean = true;
    @Input() label: string = null;
@@ -45,6 +46,11 @@ export class ColorPicker {
    @ViewChild("trigger", { read: ElementRef }) triggerRef: ElementRef<HTMLButtonElement>;
    open: boolean = false;
    private restoreFocusOnClose: boolean = false;
+
+   // org-level modern switch: with it off the picker keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    selectColor(value: string): void {
       this.color = value;

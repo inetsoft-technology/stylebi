@@ -91,9 +91,18 @@
   }
 }
 
+// With the organization's modern switch off the field icon keeps the main branch look: a bare glyph
+// (the <button> is reset to look like main's <div>).
+button.fieldEditIcon {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
 // The 3px radius of the mixin beats the larger one of the .fieldEditIcon rule below by specificity
 // (an element and a class against a class), so the buttons stay square-cornered like the tiles.
-button.fieldEditIcon {
+:host-context(.viz-shell) button.fieldEditIcon {
   @include field-icon-button;
 
   // a click leaves focus on the button: only keyboard focus (and an open menu) shows the ring
@@ -113,12 +122,15 @@ button.fieldEditIcon {
 }
 
 .fieldEditIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   line-height: 1;
   margin-left: 0.25em;
   margin-right: 0.25em;
+}
+
+:host-context(.viz-shell) .fieldEditIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: var(--inet-radius-lg);
 
   // an icon button: the neutral chip and a stronger glyph on hover, like the sort and eye buttons
