@@ -195,6 +195,57 @@ class ServerFileEncodingHeaderTest {
    }
 
    @Test
+   void utf8WithBom_defaultCall_firstColumnHasNoBom() throws Exception {
+      byte[] bom = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+      byte[] body = "id,名称\n1,华东\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      byte[] all = new byte[bom.length + body.length];
+      System.arraycopy(bom, 0, all, 0, bom.length);
+      System.arraycopy(body, 0, all, bom.length, body.length);
+      Files.write(new File(root, "bom.csv").toPath(), all);
+
+      assertEquals(List.of("id", "名称"), names(ServerFileCatalog.describeDataset(ds, "bom.csv")));
+
+      byte[] asciiBody = "id,name\n1,Ann\n".getBytes();
+      byte[] ascii = new byte[bom.length + asciiBody.length];
+      System.arraycopy(bom, 0, ascii, 0, bom.length);
+      System.arraycopy(asciiBody, 0, ascii, bom.length, asciiBody.length);
+      Files.write(new File(root, "bomascii.csv").toPath(), ascii);
+
+      assertEquals(List.of("id", "name"),
+                   names(ServerFileCatalog.describeDataset(ds, "bomascii.csv")));
+   }
+
+   @Test
+   void explicitUtf8Spelling_alsoStripsTheBom() throws Exception {
+      byte[] all = new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 'i', 'd', ',', 'n', '\n',
+                               '1', ',', '2', '\n'};
+      Files.write(new File(root, "bom2.csv").toPath(), all);
+
+      TabularDatasetSchema schema = ServerFileCatalog.describeDataset(
+         ds, "bom2.csv", Map.of("encoding", "UTF-8"));
+
+      assertEquals(List.of("id", "n"), names(schema));
+   }
+
+   @Test
+   void plainAsciiAndUtf8WithoutBom_columnNamesUnchanged() throws Exception {
+      Files.writeString(new File(root, "a.csv").toPath(), "id,name\n1,Ann\n");
+      assertEquals(List.of("id", "name"), names(ServerFileCatalog.describeDataset(ds, "a.csv")));
+   }
+
+   @Test
+   void illegalCharsetSyntax_isRefusedWithAFieldNamedMessage() {
+      for(String bad : new String[] {"utf 8", "GBK (Chinese)"}) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> ServerFileCatalog.describeDataset(
+               ds, "suppliers-gbk.csv", Map.of("encoding", bad)));
+         assertTrue(e.getMessage().contains("encoding: unsupported value '" + bad + "'"),
+                    e.getMessage());
+         assertFalse(e.getMessage().contains("\n"));
+      }
+   }
+
+   @Test
    void nonDefaultTextSuffix_usesTheSameDetection() throws Exception {
       Files.copy(new File(root, "suppliers-gbk.csv").toPath(), new File(root, "s.tbl").toPath());
 

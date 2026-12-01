@@ -146,6 +146,11 @@ public class ServerFileUtil {
          if(encode == null) {
             return "UTF8";
          }
+         else if(encode.equalsIgnoreCase("UTF-8")) {
+            // the readers compare against the literal "UTF8" (DelimitedFileReader.importHeader
+            // strips the BOM only for it), so the detector's "UTF-8" must be renamed
+            return "UTF8";
+         }
          else if(encode.startsWith("UTF-16")) {
             return "Unicode";
          }

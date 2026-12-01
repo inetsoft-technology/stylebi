@@ -235,9 +235,18 @@ final class ServerFileCatalog {
          String value = e.getValue() == null ? "" : e.getValue().trim();
 
          if(PARAM_ENCODING.equals(key)) {
-            if(value.isEmpty() || !java.nio.charset.Charset.isSupported(value)) {
+            boolean supported;
+
+            try {
+               supported = !value.isEmpty() && java.nio.charset.Charset.isSupported(value);
+            }
+            catch(IllegalArgumentException illegalName) {
+               supported = false;   // IllegalCharsetNameException, e.g. "utf 8" or "GBK (Chinese)"
+            }
+
+            if(!supported) {
                throw new IllegalArgumentException("Data source '" + ds.getName() +
-                  "': encoding '" + e.getValue() + "' is not a supported charset.");
+                  "': encoding: unsupported value '" + e.getValue() + "'.");
             }
 
             result.put(key, value);
