@@ -36,6 +36,7 @@ import jakarta.servlet.*;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -97,6 +98,10 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          return;
       }
 
+      // A session this filter earlier created for a token that has since been revoked must not
+      // keep serving cookie-only requests (bug #82841).
+      invalidateRevokedSession(httpRequest);
+
       // Extract and validate the JWT token
       String authHeader = httpRequest.getHeader(AUTHORIZATION_HEADER);
 
@@ -119,6 +124,11 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       }
       catch(WizAuthenticationException e) {
          LOG.warn("WIZ service authentication failed: {}", e.getMessage());
+
+         if(e.getReason() == Reason.REVOKED) {
+            sendUnauthorized(httpResponse, "Unauthorized", e.getReason());
+            return;
+         }
 
          // The wiz_auth cookie's JWT is stale (expired, signature mismatch from a key
          // rotation, etc.), but this browser may separately hold a still-valid StyleBI
@@ -153,7 +163,9 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       }
 
       // Store principal in session for compatibility with SUtil.getPrincipal()
-      httpRequest.getSession(true).setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      HttpSession session = httpRequest.getSession(true);
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      session.setAttribute(TOKEN_HASH_ATTR, WizTokenDenylist.hash(token));
 
       // Set up the authenticated request and run the rest of the chain. Exceptions from downstream
       // controllers propagate normally (Spring maps them to their real status, e.g. 500/400).
@@ -170,6 +182,20 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       finally {
          ThreadContext.setContextPrincipal(null);
          ThreadContext.setLocale(null);
+      }
+   }
+
+   private void invalidateRevokedSession(HttpServletRequest request) {
+      HttpSession session = request.getSession(false);
+
+      if(session == null) {
+         return;
+      }
+
+      Object hash = session.getAttribute(TOKEN_HASH_ATTR);
+
+      if(hash instanceof String && WizTokenDenylist.isRevoked((String) hash)) {
+         session.invalidate();
       }
    }
 
@@ -287,6 +313,11 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
 
       if(audience == null || !containsValidAudience(audience)) {
          throw new WizAuthenticationException("Invalid token audience", Reason.AUDIENCE_INVALID);
+      }
+
+      // Check revocation (bug #82841)
+      if(WizTokenDenylist.isRevoked(WizTokenDenylist.hash(token))) {
+         throw new WizAuthenticationException("Token has been revoked", Reason.REVOKED);
       }
 
       // Extract user identity
@@ -479,6 +510,9 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
    public static final String VERIFIED_TOKEN_EXPIRATION_ATTR =
       WizServiceAuthenticationFilter.class.getName() + ".verifiedTokenExpiration";
 
+   private static final String TOKEN_HASH_ATTR =
+      WizServiceAuthenticationFilter.class.getName() + ".tokenHash";
+
    private volatile KeyPair ssoKeyPair;
 
    private static final String AUTHORIZATION_HEADER = "Authorization";
@@ -525,7 +559,8 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       EXPIRED("token-expired"),
       SIGNATURE_INVALID("token-signature-invalid"),
       AUDIENCE_INVALID("token-audience-invalid"),
-      MALFORMED("token-malformed");
+      MALFORMED("token-malformed"),
+      REVOKED("token-revoked");
 
       Reason(String code) {
          this.code = code;

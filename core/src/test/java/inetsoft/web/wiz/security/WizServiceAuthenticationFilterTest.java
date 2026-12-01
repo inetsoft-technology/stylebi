@@ -96,6 +96,7 @@ class WizServiceAuthenticationFilterTest {
       when(mockProvider.getAuthenticationProvider()).thenReturn(mockProvider);
       securityEngineMock.when(SecurityEngine::getSecurity).thenReturn(mockEngine);
 
+      WizTokenDenylist.setMapForTesting(new java.util.concurrent.ConcurrentHashMap<>());
       filter = new WizServiceAuthenticationFilter(licenseProvider, authService);
 
       // @PostConstruct never fires on a plain "new" in a unit test, so ssoKeyPair starts null;
@@ -118,6 +119,7 @@ class WizServiceAuthenticationFilterTest {
 
    @AfterEach
    void tearDown() {
+      WizTokenDenylist.setMapForTesting(null);
       sreeEnvMock.close();
       securityEngineMock.close();
    }
@@ -403,6 +405,56 @@ class WizServiceAuthenticationFilterTest {
 
       assertEquals(401, response.getStatus());
       assertEquals("{\"error\":\"Authentication error\"}", response.getContentAsString());
+   }
+
+   // ── Bug #82841: a revoked token is rejected ───────────────────────────────
+
+   @Test
+   void doFilter_revokedToken_reportsTokenRevoked_neverFallsThroughToActiveSession()
+      throws Exception
+   {
+      String token = signed(keyPair, "wiz-service", "alice", 3600L);
+      WizTokenDenylist.revoke(WizTokenDenylist.hash(token),
+                              System.currentTimeMillis() + 3600_000L);
+      MockHttpServletRequest request = wizPathRequest();
+      request.addHeader("Authorization", "Bearer " + token);
+      SRPrincipal principal = activePrincipal();
+      request.getSession(true).setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      when(mockEngine.isActiveUser(principal)).thenReturn(true);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      filter.doFilter(request, response, chain);
+
+      assertEquals(401, response.getStatus());
+      assertEquals(REASON_PREFIX + "token-revoked\"}", response.getContentAsString());
+      verify(chain, never()).doFilter(any(), any());
+   }
+
+   @Test
+   void doFilter_sessionCreatedByRevokedToken_isInvalidatedForCookieOnlyRequest()
+      throws Exception
+   {
+      String token = signed(keyPair, "wiz-service", "alice", 3600L);
+      MockHttpServletRequest first = wizPathRequest();
+      first.addHeader("Authorization", "Bearer " + token);
+      XSessionService sessionService = mock(XSessionService.class);
+      when(sessionService.createSessionID(anyString(), any())).thenReturn("test-session-id");
+
+      try(MockedStatic<XSessionService> xss = mockStatic(XSessionService.class)) {
+         xss.when(XSessionService::getService).thenReturn(sessionService);
+         filter.doFilter(first, new MockHttpServletResponse(), chain);
+      }
+
+      MockHttpSession session = (MockHttpSession) first.getSession(false);
+      assertNotNull(session.getAttribute(RepletRepository.PRINCIPAL_COOKIE));
+
+      WizTokenDenylist.revoke(WizTokenDenylist.hash(token),
+                              System.currentTimeMillis() + 3600_000L);
+      MockHttpServletRequest cookieOnly = wizPathRequest();
+      cookieOnly.setSession(session);
+      filter.doFilter(cookieOnly, new MockHttpServletResponse(), chain);
+
+      assertTrue(session.isInvalid(), "the session minted by the revoked token must be invalidated");
    }
 
    private String rejectedBody(String token) throws Exception {

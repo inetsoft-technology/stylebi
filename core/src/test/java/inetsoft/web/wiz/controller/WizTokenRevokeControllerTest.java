@@ -1,0 +1,77 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.wiz.controller;
+
+import inetsoft.web.wiz.security.WizServiceAuthenticationFilter;
+import inetsoft.web.wiz.security.WizTokenDenylist;
+import org.junit.jupiter.api.*;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mock.web.MockHttpServletRequest;
+
+import java.util.Date;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Tag("core")
+class WizTokenRevokeControllerTest {
+   @BeforeEach
+   void setUp() {
+      WizTokenDenylist.setMapForTesting(new ConcurrentHashMap<>());
+   }
+
+   @AfterEach
+   void tearDown() {
+      WizTokenDenylist.setMapForTesting(null);
+   }
+
+   @Test
+   void revoke_verifiedToken_denylistsHashAndReturnsExpiry() {
+      Date exp = new Date(System.currentTimeMillis() + 3600_000L);
+      MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/wiz/v1/auth/revoke");
+      request.addHeader("Authorization", "Bearer abc.def.ghi");
+      request.setAttribute(WizServiceAuthenticationFilter.VERIFIED_TOKEN_EXPIRATION_ATTR, exp);
+
+      ResponseEntity<Map<String, Object>> response = new WizTokenRevokeController().revoke(request);
+
+      assertEquals(200, response.getStatusCode().value());
+      assertEquals(Boolean.TRUE, response.getBody().get("revoked"));
+      assertEquals(exp.getTime(), response.getBody().get("expiresAt"));
+      assertTrue(WizTokenDenylist.isRevoked(WizTokenDenylist.hash("abc.def.ghi")));
+   }
+
+   @Test
+   void revoke_unverifiedToken_is401AndRevokesNothing() {
+      MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/wiz/v1/auth/revoke");
+      request.addHeader("Authorization", "Bearer abc.def.ghi");
+
+      ResponseEntity<Map<String, Object>> response = new WizTokenRevokeController().revoke(request);
+
+      assertEquals(401, response.getStatusCode().value());
+      assertFalse(WizTokenDenylist.isRevoked(WizTokenDenylist.hash("abc.def.ghi")));
+   }
+
+   @Test
+   void denylist_expiredEntry_isNotRevokedAndIsEvicted() {
+      WizTokenDenylist.revoke("old", System.currentTimeMillis() - 1000L);
+      assertFalse(WizTokenDenylist.isRevoked("old"));
+      WizTokenDenylist.revoke("new", System.currentTimeMillis() + 60_000L);
+      assertTrue(WizTokenDenylist.isRevoked("new"));
+   }
+}
