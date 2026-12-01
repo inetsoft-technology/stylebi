@@ -74,4 +74,27 @@ class WizTokenRevokeControllerTest {
       WizTokenDenylist.revoke("new", System.currentTimeMillis() + 60_000L);
       assertTrue(WizTokenDenylist.isRevoked("new"));
    }
+
+   @Test
+   void denylist_revoke_evictsExpiredKeysFromMapWhoseViewsAreCopies() {
+      // Mirrors IgniteDistributedMap, whose values()/entrySet() return detached copies.
+      Map<String, Long> copying = new ConcurrentHashMap<>() {
+         @Override
+         public java.util.Collection<Long> values() {
+            return new java.util.ArrayList<>(super.values());
+         }
+
+         @Override
+         public java.util.Set<Map.Entry<String, Long>> entrySet() {
+            return new java.util.HashSet<>(super.entrySet());
+         }
+      };
+      WizTokenDenylist.setMapForTesting(copying);
+
+      WizTokenDenylist.revoke("old", System.currentTimeMillis() - 1000L);
+      WizTokenDenylist.revoke("new", System.currentTimeMillis() + 60_000L);
+
+      assertFalse(copying.containsKey("old"), "expired entry must be removed from the map");
+      assertTrue(copying.containsKey("new"));
+   }
 }

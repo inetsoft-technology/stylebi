@@ -22,7 +22,9 @@ import inetsoft.sree.internal.cluster.Cluster;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -53,7 +55,16 @@ public final class WizTokenDenylist {
    public static void revoke(String tokenHash, long expiresAtMs) {
       Map<String, Long> map = map();
       long now = System.currentTimeMillis();
-      map.values().removeIf(exp -> exp != null && exp < now);
+      // The cluster map's entrySet() is a detached copy, so evict by key.
+      List<String> expired = new ArrayList<>();
+
+      for(Map.Entry<String, Long> entry : map.entrySet()) {
+         if(entry.getValue() != null && entry.getValue() < now) {
+            expired.add(entry.getKey());
+         }
+      }
+
+      expired.forEach(map::remove);
       map.put(tokenHash, expiresAtMs);
    }
 
