@@ -192,7 +192,8 @@ public class PresenterPropertyDialogService {
          }
       }
 
-      String hint = PresenterValueHint.of(pr);
+      // the Image hint is shown for a modern assembly only; a classic one keeps the dialog as it was
+      String hint = PresenterValueHint.of(pr, isModernAssembly(assembly));
 
       return PresenterPropertyDialogModel.builder()
          .descriptors(descriptors)
@@ -349,6 +350,15 @@ public class PresenterPropertyDialogService {
       }
 
       return value;
+   }
+
+   /**
+    * Whether the assembly carries the modern mark (a table or a text), for what the dialog shows
+    * of it. The org switch is not read: an assembly's own mark decides, as for the table defaults.
+    */
+   static boolean isModernAssembly(VSAssembly assembly) {
+      VizContext ctx = assembly == null ? null : VizContext.of(assembly.getVSAssemblyInfo());
+      return ctx != null && ctx.modern;
    }
 
    /**

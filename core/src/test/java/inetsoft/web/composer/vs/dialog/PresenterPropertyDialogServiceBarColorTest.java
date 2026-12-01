@@ -255,6 +255,23 @@ public class PresenterPropertyDialogServiceBarColorTest {
       assertEquals(Boolean.FALSE, flag(model(BAR), "autoMaximum"));
    }
 
+   @Test
+   public void theImageHintIsShownOnAModernTableOnly() throws Exception {
+      String image = "inetsoft.report.painter.ImagePresenter";
+      store(new PresenterRef(image), new PresenterPainter(5, new BarPresenter(100, TINT)));
+      assertNull(model(image).description());
+
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      assertNotNull(model(image).description());
+   }
+
+   @Test
+   public void theNumberHintIsShownOnAClassicTableToo() throws Exception {
+      store(new PresenterRef(BAR), new PresenterPainter(5, new BarPresenter(100, TINT)));
+
+      assertNotNull(model(BAR).description());
+   }
+
    private static Boolean flag(PresenterPropertyDialogModel model, String name) {
       for(PresenterDescriptorModel descriptor : model.descriptors()) {
          if(name.equals(descriptor.name())) {

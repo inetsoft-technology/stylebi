@@ -37,6 +37,21 @@ public final class PresenterValueHint {
    }
 
    /**
+    * The hint as it is shown to the user. The Image presenter's hint is a modern-only addition, so
+    * a classic context (an organization with Modern Visualization off, or an assembly without the
+    * modern mark) gets none, as before. The number and boolean hints are not gated here.
+    *
+    * @param modern true when the context the hint is shown in is modern.
+    */
+   public static String of(Presenter presenter, boolean modern) {
+      if(!modern && presenter instanceof ImagePresenter) {
+         return null;
+      }
+
+      return of(presenter);
+   }
+
+   /**
     * @return the hint for the presenter, or null when it has nothing to say: it takes any text
     *         (HTML, a barcode) or it does not draw numbers.
     */

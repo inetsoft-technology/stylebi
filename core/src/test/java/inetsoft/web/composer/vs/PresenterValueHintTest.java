@@ -71,6 +71,22 @@ class PresenterValueHintTest {
    }
 
    @Test
+   void theImageHintIsLeftOutOfAClassicContext() {
+      assertEquals(PresenterValueHint.IMAGE_URL, PresenterValueHint.of(new ImagePresenter(), true));
+      assertNull(PresenterValueHint.of(new ImagePresenter(), false));
+   }
+
+   @Test
+   void theNumberAndBooleanHintsDoNotFollowTheContext() {
+      for(boolean modern : new boolean[] { true, false }) {
+         assertEquals(PresenterValueHint.NUMBERS, PresenterValueHint.of(new BarPresenter(), modern));
+         assertEquals(PresenterValueHint.NUMBERS_AND_BOOLEANS,
+                      PresenterValueHint.of(new BooleanPresenter(), modern));
+         assertNull(PresenterValueHint.of(new HTMLPresenter(), modern));
+      }
+   }
+
+   @Test
    void noPresenterHasNoHint() {
       assertNull(PresenterValueHint.of(null));
    }
