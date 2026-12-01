@@ -30,7 +30,6 @@ import inetsoft.util.swap.LostSwapFile;
 import inetsoft.util.swap.SwapFileReadException;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
@@ -407,8 +406,6 @@ public class CalcTableScopeTest {
       assertEquals(4.0, calcTableScope.sum(objData, "id", "id==2"));
    }
 
-   @Disabled("Bug #82783 (follow-up of #81084): count and countDistinct of an empty array return null " +
-             "on the script path; fixed on origin/bug-82783, enable this test when it is merged")
    @ParameterizedTest
    @ValueSource(booleans = { false, true })
    void countAndCountDistinctOfAnEmptyArrayAreZero(boolean fill) {
