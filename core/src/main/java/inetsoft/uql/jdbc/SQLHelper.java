@@ -1949,7 +1949,10 @@ public class SQLHelper implements KeywordProvider {
 
       String form = pair[0];
       String path = pair[1];
-      String npath = XUtil.removeQuote(path);
+      // a column name with the quote char is quoted with the char doubled (#77661), which
+      // XUtil.removeQuote doesn't read (Bug #82574)
+      String unescaped = hasDoubledQuote(path) ? unescapeQuotedPath(path) : null;
+      String npath = unescaped != null ? unescaped : XUtil.removeQuote(path);
       String table = uniformSql.getTable(npath, false);
 
       // the column was written quoted (sum(t."MixedCase")), keep it as written on every
@@ -2080,12 +2083,85 @@ public class SQLHelper implements KeywordProvider {
 
       // an unquoted - or & is an operator, not part of a column name (Bug #77642)
       if(uniformSql.isTableColumn(column) ||
-         XUtil.isQualifiedName(column) && !isOperatorText(column))
+         XUtil.isQualifiedName(column) && !isOperatorText(column) ||
+         hasDoubledQuote(column) && unescapeQuotedPath(column) != null)
       {
          return new String[] {form, column};
       }
 
       return null;
+   }
+
+   /**
+    * Check if the text has the quote char doubled, an escaped quote char in a quoted name.
+    */
+   private boolean hasDoubledQuote(String path) {
+      String quote = getQuote();
+      return quote != null && quote.length() == 1 && path.contains(quote + quote);
+   }
+
+   /**
+    * Get a path of quoted segments ({@code T1."v Say ""hi"""}) as the names it is made of
+    * ({@code T1.v Say "hi"}): remove the quotes of the segments and collapse the doubled
+    * quote chars.
+    * @return the unquoted path, or <tt>null</tt> if the text is not a path of names that are
+    * quoted or contain no quote char.
+    */
+   private String unescapeQuotedPath(String path) {
+      char quote = getQuote().charAt(0);
+      StringBuilder buf = new StringBuilder();
+      int length = path.length();
+      int i = 0;
+
+      while(i < length) {
+         if(path.charAt(i) == quote) {
+            i++;
+            boolean closed = false;
+
+            while(i < length) {
+               char c = path.charAt(i++);
+
+               if(c != quote) {
+                  buf.append(c);
+               }
+               else if(i < length && path.charAt(i) == quote) {
+                  buf.append(quote);
+                  i++;
+               }
+               else {
+                  closed = true;
+                  break;
+               }
+            }
+
+            if(!closed) {
+               return null;
+            }
+         }
+         else {
+            while(i < length && path.charAt(i) != '.') {
+               char c = path.charAt(i);
+
+               if(c == quote || c == '(' || c == ')' || Character.isWhitespace(c)) {
+                  return null;
+               }
+
+               buf.append(c);
+               i++;
+            }
+         }
+
+         if(i < length) {
+            if(path.charAt(i) != '.' || i == length - 1) {
+               return null;
+            }
+
+            buf.append('.');
+            i++;
+         }
+      }
+
+      return buf.toString();
    }
 
    /**
