@@ -72,16 +72,14 @@ public class Bar2Presenter implements AutoMaximumPresenter {
    }
 
    /**
-    * Get the color of the negative bar the author set, or null when none was set, in which case the
-    * bar is drawn in {@link #DEFAULT_NEGATIVE_COLOR}, or in the modern style's own down color on a
-    * modern table.
+    * Get the color of the negative bar.
     */
    public Color getNegativeColor() {
       return neg;
    }
 
    /**
-    * Set the color of the negative bar. Null goes back to the default.
+    * Set the color of the negative bar.
     */
    public void setNegativeColor(Color color) {
       this.neg = color;
@@ -426,13 +424,12 @@ public class Bar2Presenter implements AutoMaximumPresenter {
    }
 
    /**
-    * The color a negative bar is drawn in when none is set. It is not stored in the presenter, so
-    * the presenter dialog shows the field empty, like the positive color, and a modern table can
-    * draw its own down color instead.
+    * The color a negative bar is drawn in by default. A modern table treats a bar still in this
+    * color as having none chosen and draws its own down color instead.
     */
    public static final Color DEFAULT_NEGATIVE_COLOR = new Color(128, 0, 0);
 
-   private Color color = null, neg = null;
+   private Color color = null, neg = DEFAULT_NEGATIVE_COLOR;
    private double max = 100;
    private Dimension psize = new Dimension(80, 12);
    private Color bg = null;

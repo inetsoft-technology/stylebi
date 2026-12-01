@@ -167,6 +167,15 @@ public class PresenterPropertyDialogService {
       // so the dialog shows it ticked and pressing OK keeps what is drawn
       if(isModernTableCell(assembly)) {
          ModernAutoDefault.apply(pr);
+
+         // a modern table draws its own down color for a bar with no negative color of the author's,
+         // so the dialog shows the field empty and pressing OK stores nothing, instead of the
+         // class default maroon the table never draws. Only the fresh presenter is changed here.
+         if(pr instanceof Bar2Presenter && ref.getParameter("negativeColor") == null &&
+            Bar2Presenter.DEFAULT_NEGATIVE_COLOR.equals(((Bar2Presenter) pr).getNegativeColor()))
+         {
+            ((Bar2Presenter) pr).setNegativeColor(null);
+         }
       }
 
       PropertyDescriptor[] descs = ref.getPropertyDescriptors();

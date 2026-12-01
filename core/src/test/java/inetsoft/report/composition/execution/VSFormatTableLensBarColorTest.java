@@ -104,8 +104,9 @@ class VSFormatTableLensBarColorTest {
    void aClassicSignedBarKeepsItsOwnNegativeColour() throws Exception {
       Presenter presenter = lens(BAR2, null).getPresenter(1, 1);
 
-      // none is set, so the bar is drawn in the default
-      assertNull(((Bar2Presenter) presenter).getNegativeColor());
+      // none is set, so the bar keeps the class default, as on a release without modern tables
+      assertEquals(Bar2Presenter.DEFAULT_NEGATIVE_COLOR,
+                   ((Bar2Presenter) presenter).getNegativeColor());
       assertEquals(Bar2Presenter.DEFAULT_NEGATIVE_COLOR.getRGB(), negativePixel(presenter));
    }
 
