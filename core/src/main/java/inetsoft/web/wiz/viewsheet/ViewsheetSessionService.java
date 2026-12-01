@@ -376,6 +376,10 @@ public class ViewsheetSessionService {
             // also covers a binder this very mutation added, and puts it in the undo snapshot
             persistCalcFieldAggregates(rvs);
             rvs.addCheckpoint(vs.prepareCheckpoint());
+            // a table that shows an aggregate calc field depends on aggregates bound in other
+            // assemblies, and the native edit loads only the written one (Bug #82590); a batch
+            // writes formats only, so it is left out
+            DependentTableCells.produce(rvs, agent, producedCommands);
          }
 
          // Every mutation through this method is a write to the live viewsheet, whether or not
