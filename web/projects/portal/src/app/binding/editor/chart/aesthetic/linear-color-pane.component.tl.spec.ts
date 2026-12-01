@@ -477,3 +477,93 @@ describe("LinearColorPane — Custom ramp blend [Group 8, Risk 3]", () => {
       expect(radioByLabel(SMOOTH)).toBeDisabled();
    });
 });
+
+// ---------------------------------------------------------------------------
+// The modern dialog and the main dialog it replaces, by the organization's modern switch
+// ---------------------------------------------------------------------------
+
+describe("LinearColorPane — the modern dialog [shell switch on]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   async function renderModern(frame: V.ColorFrameModel) {
+      server.use(
+         http.get(HIDDEN_LINEAR_FRAMES_URI, () => HttpResponse.json(ALL_HIDDEN))
+      );
+      const result = await renderPane(frame, { vsId: "vs1", assemblyName: "Chart1" });
+
+      await waitFor(() => {
+         expect(result.fixture.componentInstance.hiddenFrames).toEqual(ALL_HIDDEN);
+      });
+      result.fixture.detectChanges();
+      return result;
+   }
+
+   it("should have the shell of the dimension color dialog and not the main layout", async () => {
+      const { container } = await renderModern(new V.TealColorModel());
+
+      expect(container.querySelector(".linear-pane")).not.toBeNull();
+      expect(container.querySelector(".popup-editor__container")).toBeNull();
+   });
+
+   it("should ring the strip of the house ramp the frame is on, and only that one", async () => {
+      const { container, fixture } = await renderModern(new V.VarianceColorModel());
+      const ringed = () => Array.from(container.querySelectorAll(".linear-pane__strip--selected img"))
+         .map(i => i.getAttribute("src"));
+
+      expect(ringed()).toEqual(["assets/Variance.png"]);
+
+      await userEvent.click(radioByLabel(TEAL));
+      fixture.detectChanges();
+
+      expect(ringed()).toEqual(["assets/Teal.png"]);
+   });
+
+   it("should choose a ramp from its strip as well as from its radio", async () => {
+      const { container, fixture } = await renderModern(new V.TealColorModel());
+
+      await userEvent.click(container.querySelector('.linear-pane__strip img[src="assets/Amber.png"]'));
+      fixture.detectChanges();
+
+      expect(fixture.componentInstance.frame.clazz).toMatch(/\.AmberColorModel$/);
+   });
+
+   it("should end with Reset to Default and Apply, like the dimension color dialog", async () => {
+      const { fixture, container } = await renderModern(new V.TealColorModel());
+      const applied: boolean[] = [];
+      fixture.componentInstance.apply.subscribe((v: boolean) => applied.push(v));
+
+      const footer = container.querySelector(".linear-pane__footer");
+      expect(Array.from(footer.querySelectorAll("button")).map(b => b.textContent.trim()))
+         .toEqual(["_#(Reset to Default)", "_#(Apply)"]);
+
+      await userEvent.click(screen.getByTitle("_#(Apply)"));
+
+      expect(applied).toEqual([false]);
+   });
+
+   it("should have no bare reset and close icons at the top", async () => {
+      const { container } = await renderModern(new V.TealColorModel());
+
+      expect(container.querySelector(".reset-icon, .close-icon")).toBeNull();
+   });
+
+   it("should lay the family rows out in the same shell when nothing is hidden", async () => {
+      const { container } = await renderPane(new V.BluesColorModel());
+
+      expect(container.querySelector(".linear-pane")).not.toBeNull();
+      expect(container.querySelectorAll(".linear-pane__row").length).toBeGreaterThanOrEqual(4);
+      expect(radioByLabel(HEAT)).toBeInTheDocument();
+   });
+});
+
+describe("LinearColorPane — the main dialog [shell switch off]", () => {
+   it("should keep the main layout: the 650px editor with the reset and close icons, no footer", async () => {
+      const { container } = await renderPane(new V.BluesColorModel());
+
+      expect(container.querySelector(".popup-editor__container")).not.toBeNull();
+      expect(container.querySelector(".popup-editor__button-group .reset-icon")).not.toBeNull();
+      expect(container.querySelector(".popup-editor__button-group .close-icon")).not.toBeNull();
+      expect(container.querySelector(".linear-pane, .linear-pane__footer")).toBeNull();
+   });
+});
