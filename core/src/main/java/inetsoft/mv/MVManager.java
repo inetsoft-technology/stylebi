@@ -193,15 +193,6 @@ public final class MVManager implements MessageListener {
          return rmv;
       }
 
-      // bug #82941: the MV of this table is not used because its numeric data is inexact, and
-      // a rebuild would store it the same way, so don't build it on demand again
-      if(rmv == null && vs != null && hasInexactMV(entry, tname)) {
-         LOG.debug("Materialized view is not created on demand, a measure has values a " +
-                      "double can't hold exactly: asset={}, table={}", entry, tname);
-         entry.setProperty("mv_ignored", "true");
-         return null;
-      }
-
       boolean failed = "true".equals(entry.getProperty("mv_creation_failed"));
 
       // if this is from a recreateMVOnDemand, and the mv will not be
@@ -248,6 +239,15 @@ public final class MVManager implements MessageListener {
             stale) && !failed;
 
          if(ondemand) {
+            // bug #82941: the MV of this table is not used because its numeric data is
+            // inexact, and a rebuild would store it the same way, so don't build it again.
+            // only this table is affected, the entry's other tables are still built
+            if(mvMissing && hasInexactMV(entry, tname)) {
+               LOG.debug("Materialized view is not created on demand, a measure has values " +
+                            "a double can't hold exactly: asset={}, table={}", entry, tname);
+               return null;
+            }
+
             SecurityProvider provider = SecurityEngine.getSecurity().getSecurityProvider();
 
             // check for permission
@@ -763,9 +763,17 @@ public final class MVManager implements MessageListener {
     */
    private static boolean isExactMV(MVDef def, String sheetId, String tname) {
       if(def.hasInexactNumericRange()) {
-         LOG.debug("Materialized view {} is not used, a measure has values a double can't " +
-                      "hold exactly (2^53 or more): asset={}, table={}",
-                   def.getName(), sheetId, tname);
+         // logged once per MV, the lookup runs on every query of the table
+         if(INEXACT_MV_LOGGED.add(def.getName())) {
+            LOG.info("Materialized view {} is not used, it holds numeric values of 2^53 or " +
+                        "more (e.g. 64-bit ids) that it can't store exactly, the table is " +
+                        "queried live: asset={}, table={}", def.getName(), sheetId, tname);
+         }
+         else {
+            LOG.debug("Materialized view {} is not used, a measure has values a double " +
+                         "can't hold exactly: asset={}, table={}", def.getName(), sheetId, tname);
+         }
+
          return false;
       }
 
@@ -1981,6 +1989,8 @@ public final class MVManager implements MessageListener {
    }
 
    private static final Logger LOG = LoggerFactory.getLogger(MVManager.class);
+   // the MVs whose skip (bug #82941) has been logged at info
+   private static final Set<String> INEXACT_MV_LOGGED = ConcurrentHashMap.newKeySet();
    private static final long VPM_CHECK_TIMEOUT = 300000L;
    private static final int VPM_CHECK_MAX = 10000;
    private static final int BUILD_PLAN_MAX = 1000;

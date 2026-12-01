@@ -298,7 +298,8 @@ class TimeSliderLongPrecisionTest {
       query(vs, new Object[] { dec(P53 - 1), dec(P53 + 3) });
       select(ts, indexOf(ts, P53), indexOf(ts, P53 + 1));
 
-      assertEquals(Double.valueOf(P53), ts.getSelectedMin());
+      // 2^53 is held by a double, but is still exact so the sql parameter is a DECIMAL
+      assertEquals(dec(P53), ts.getSelectedMin());
       assertEquals(dec(P53 + 1), ts.getSelectedMax());
 
       XExpression field = new XExpression("orders.id", XExpression.FIELD);
@@ -308,6 +309,76 @@ class TimeSliderLongPrecisionTest {
       toDecimal.setAccessible(true);
       Object bound = toDecimal.invoke(null, field, ts.getSelectedMax());
       assertEquals(dec(P53 + 1), bound);
+   }
+
+   /**
+    * The reported data (K11=..991, K1=K2=..992, K3=..993, K4=..994, K5=..995 in a DECIMAL(19,0)
+    * column) and both reported ranges. Every bound of 2^53 or more reaches the sql bind of a
+    * DECIMAL field as an exact BigDecimal, including the ones a double holds (2^53, 2^53 + 2,
+    * 2^53 + 4): with a
+    * DOUBLE parameter MySQL/SQL Server compare in double precision, so the inclusive ..991..992
+    * also returned K3 and the exclusive ..994 -> ..996 dropped K5. The database comparison is
+    * modelled (DECIMAL parameter exact, DOUBLE parameter in double), not run.
+    */
+   @ParameterizedTest
+   @CsvSource({ "true, -1, 0, K1|K2|K11", "false, 2, 4, K4|K5" })
+   void reportedRangesBindExactDecimalBounds(boolean incl, long from, long to, String expected)
+      throws Exception
+   {
+      String[] keys = { "K1", "K2", "K3", "K4", "K5", "K11" };
+      long[] vals = { P53, P53, P53 + 1, P53 + 2, P53 + 3, P53 - 1 };
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 1, incl);
+      query(vs, new Object[] { dec(P53 - 1), dec(P53 + 3) });
+      select(ts, indexOf(ts, P53 + from), indexOf(ts, P53 + to));
+
+      List<Condition> conds = conditions(ts.getConditionList());
+      XExpression field = new XExpression("orders.id", XExpression.FIELD);
+      field.setSqlType(Types.DECIMAL);
+      Method toDecimal = Class.forName("inetsoft.uql.jdbc.util.ConditionListHandler")
+         .getDeclaredMethod("toDecimalValue", XExpression.class, Object.class);
+      toDecimal.setAccessible(true);
+      Map<Condition, Object> binds = new HashMap<>();
+
+      for(Condition c : conds) {
+         Object bind = toDecimal.invoke(null, field, c.getValue(0));
+         long expectedBound = c.getOperation() == XCondition.GREATER_THAN ?
+            P53 + from : P53 + to;
+         // a bound below 2^53 (..991) is exact as a double and stays one
+         Class<?> expectedType = expectedBound >= P53 ? BigDecimal.class : Double.class;
+         assertEquals(expectedType, bind.getClass(), "sql bind of " + c);
+         assertEquals(0, dec(expectedBound).compareTo(new BigDecimal(bind.toString())),
+                      "sql bind of " + c);
+         binds.put(c, bind);
+      }
+
+      List<String> inMemory = new ArrayList<>();
+      List<String> inSql = new ArrayList<>();
+
+      for(int i = 0; i < keys.length; i++) {
+         BigDecimal row = dec(vals[i]);
+
+         if(conds.stream().allMatch(c -> c.evaluate(row))) {
+            inMemory.add(keys[i]);
+         }
+
+         boolean all = true;
+
+         for(Condition c : conds) {
+            Object bind = binds.get(c);
+            int cmp = bind instanceof BigDecimal bd ? row.compareTo(bd) :
+               Double.compare(row.doubleValue(), ((Number) bind).doubleValue());
+            all &= c.getOperation() == XCondition.GREATER_THAN ?
+               cmp > 0 || c.isEqual() && cmp == 0 : cmp < 0 || c.isEqual() && cmp == 0;
+         }
+
+         if(all) {
+            inSql.add(keys[i]);
+         }
+      }
+
+      assertEquals(List.of(expected.split("\\|")), inMemory, "in-memory rows");
+      assertEquals(List.of(expected.split("\\|")), inSql, "sql rows (modelled)");
    }
 
    /**

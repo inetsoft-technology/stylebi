@@ -818,10 +818,26 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
             }
          }
 
-         // bug #82941: a whole number of 2^53 or more that a double can't hold (e.g. a tick of
-         // a DECIMAL(19,0) column) is kept as an exact BigDecimal, every other value a Double
-         Object dval = Condition.parseDoubleValue(val);
-         return dval instanceof Number ? (Number) dval : Double.valueOf(val);
+         // bug #82941: a whole number of 2^53 or more (e.g. a tick of a DECIMAL(19,0) column)
+         // is kept as an exact BigDecimal, even when a double holds it: a DOUBLE sql parameter
+         // makes MySQL/SQL Server compare a DECIMAL column in double precision, where 2^53 and
+         // 2^53 + 1 are equal. Fractional and smaller values stay a Double.
+         Double dval = Double.valueOf(val);
+
+         if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0) {
+            try {
+               BigDecimal bd = new BigDecimal(val.trim());
+
+               if(bd.stripTrailingZeros().scale() <= 0) {
+                  return bd;
+               }
+            }
+            catch(NumberFormatException ignore) {
+               // not a plain decimal literal, keep the double
+            }
+         }
+
+         return dval;
       }
       catch(Exception ex) {
          LOG.debug("Failed to parse number: " + val, ex);
