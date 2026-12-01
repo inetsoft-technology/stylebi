@@ -62,6 +62,7 @@ class DatagovTable extends XTableNode {
       types = new Class[columns.size()];
       dataGovTypes = new String[columns.size()];
       epochSeconds = new boolean[columns.size()];
+      floatingDate = new boolean[columns.size()];
 
       for(int i = 0; i < columns.size(); i++) {
          String name =
@@ -69,10 +70,13 @@ class DatagovTable extends XTableNode {
          String jsonClass =
             columns.getJsonObject(i).getJsonString("dataTypeName").getString();
          names.add(name);
-         types[i] = getClassName(jsonClass);
          dataGovTypes[i] = jsonClass;
          epochSeconds[i] = DatagovCatalog.isEpochSecondsColumn(jsonClass, columns.getJsonObject(i),
                                                                name);
+         floatingDate[i] = "date".equals(jsonClass);
+         // the declared type drives the column type even when every value is null or no row
+         // came back, so it always agrees with the catalog
+         types[i] = epochSeconds[i] ? Date.class : getClassName(jsonClass);
       }
    }
 
@@ -104,7 +108,7 @@ class DatagovTable extends XTableNode {
 
          for(int j = 0; j < names.size(); j++) {
             data[i][j] = epochSeconds[j]
-               ? parseEpochSeconds(colArray.get(j))
+               ? parseEpochSeconds(colArray.get(j), floatingDate[j])
                : parseValueType(colArray.get(j), types[j], dataGovTypes[j]);
 
             if(query.getColumnType((names.get(j))) != null)
@@ -232,18 +236,30 @@ class DatagovTable extends XTableNode {
    }
 
    /**
-    * Converts Socrata epoch seconds (UTC) to a date-time, the type the catalog reports for these
-    * columns.
+    * Converts Socrata epoch seconds to a date-time, the type the catalog reports for these
+    * columns. A Socrata {@code date} is a floating calendar value Socrata stores as UTC midnight,
+    * so it is read as that wall-clock time in the server zone, as {@code calendar_date} and
+    * {@code floating_timestamp} are; the system {@code created_at}/{@code updated_at} are real
+    * instants (SODA sends them with a zone offset) and stay exact instants.
     *
     * @return the instant, null for a JSON null, or the original text if it is not a number.
     */
-   private static Object parseEpochSeconds(JsonValue val) {
+   private static Object parseEpochSeconds(JsonValue val, boolean floating) {
       if(val == null || val.getValueType() == JsonValue.ValueType.NULL) {
          return null;
       }
 
       if(val.getValueType() == JsonValue.ValueType.NUMBER) {
-         return new Date(((JsonNumber) val).bigDecimalValue().multiply(MILLIS).longValue());
+         long millis = ((JsonNumber) val).bigDecimalValue().multiply(MILLIS).longValue();
+
+         if(floating) {
+            LocalDateTime wall = LocalDateTime.ofEpochSecond(
+               Math.floorDiv(millis, 1000L), (int) Math.floorMod(millis, 1000L) * 1_000_000,
+               ZoneOffset.UTC);
+            return Date.from(wall.atZone(ZoneId.systemDefault()).toInstant());
+         }
+
+         return new Date(millis);
       }
 
       return TextUtil.stripOffQuote(val.toString());
@@ -388,6 +404,7 @@ class DatagovTable extends XTableNode {
    private int curr = -1;
    private String[] dataGovTypes;
    private boolean[] epochSeconds;
+   private boolean[] floatingDate;
    private static final java.math.BigDecimal MILLIS = java.math.BigDecimal.valueOf(1000);
    private static final DateTimeFormatter TIMESTAMP_PARSER = DateTimeFormatter.ISO_DATE_TIME;
    private static final Logger LOG = LoggerFactory.getLogger(DatagovTable.class.getName());

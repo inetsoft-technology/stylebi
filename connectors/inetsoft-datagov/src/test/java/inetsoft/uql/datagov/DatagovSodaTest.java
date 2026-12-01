@@ -337,7 +337,7 @@ class DatagovSodaTest {
 
          XTableNode table = new DatagovTable(json, 0, queryFor(ds));
          assertTrue(table.next());
-         assertEquals(new java.util.Date(1583020800000L), table.getObject(8));
+         assertEquals(java.util.Date.from(java.time.LocalDateTime.of(2020, 3, 1, 0, 0).atZone(java.time.ZoneId.systemDefault()).toInstant()), table.getObject(8));
          assertEquals("(41.85, -87.69)", table.getObject(11));
          assertEquals("http://a.example/x", table.getObject(12));
          assertEquals("555-0100", table.getObject(13));
