@@ -123,6 +123,9 @@ describe("EditableObjectContainer — showEdit getter", () => {
 
    // the label an empty chart shows in its own plot area; the chart draws it only while it is empty
    describe("emptyChartActionLabel", () => {
+      beforeEach(() => document.body.classList.add("viz-shell"));
+      afterEach(() => document.body.classList.remove("viz-shell"));
+
       function chartLabel(props: Record<string, any>, dragging = false): string {
          const { comp, mocks } = makeComponent();
          const model = Object.assign(makeVsObjectModel("VSChart", "Chart1"),
@@ -140,6 +143,14 @@ describe("EditableObjectContainer — showEdit getter", () => {
          expect(chartLabel({ empty: false })).toBeNull();
          expect(chartLabel({}, true)).toBeNull();
          expect(chartLabel({ changedByScript: true })).toBeNull();
+      });
+
+      // with the switch off the empty chart keeps the Edit button of the overlay, not a button in
+      // its plot area
+      it("is null with the modern switch off, so the chart draws no button of its own", () => {
+         document.body.classList.remove("viz-shell");
+
+         expect(chartLabel({})).toBeNull();
       });
    });
 

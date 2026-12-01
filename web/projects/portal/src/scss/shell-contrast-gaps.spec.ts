@@ -309,6 +309,8 @@ describe("dark shell: secondary text on a selected row (Bug #81984)", () => {
    // leaves that row's secondary text at the low-contrast muted colour: add its class to the list, or
    // here with the reason it needs none (it holds no secondary text, or is not shown in the shell).
    const NO_SECONDARY_TEXT: Record<string, string> = {
+      "app/graph/objects/chart-area.component.scss: .chart-area__axis-surface.bd-selected":
+         "the drop zone of an empty chart while a field is dragged over it: it holds only its own label",
       "app/binding/editor/chart/aesthetic/shape-pane.scss: .sp-btn:active:not(:disabled)":
          "a button's pressed state, not a selected row",
       "app/binding/editor/chart/aesthetic/static-shape-pane.component.scss: .sp-cell:active":

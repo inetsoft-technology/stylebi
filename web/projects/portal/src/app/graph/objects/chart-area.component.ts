@@ -135,6 +135,17 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    // whether fields can be dropped onto the X and Y areas of an empty chart; false where they are
    // chosen some other way, as in the wizard
    @Input() dropEnabled: boolean = true;
+
+   // org-level modern switch: with it off the empty chart keeps the plain X and Y areas
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // the dashed drop zones with their "Drop X field" and "Drop Y field" labels: the modern look of
+   // an empty chart that can take a drop
+   get modernZones(): boolean {
+      return this.dropEnabled && this.vizShell;
+   }
    @Output() onEmptyAction = new EventEmitter<void>();
    @ViewChild("axisResize") axisResize_: ElementRef;
    onTitle: boolean = false;

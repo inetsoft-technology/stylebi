@@ -79,8 +79,8 @@
   @let slideout = hasSlideout();
   @let minHeight = getMinHeight();
 
-  <!-- an empty chart shows its button in its own plot area -->
-  <div class="editor-overlay" *ngIf="showEdit && vsObject.objectType != 'VSChart'">
+  <!-- with the modern switch on, an empty chart shows its button in its own plot area -->
+  <div class="editor-overlay" *ngIf="showEdit && (vsObject.objectType != 'VSChart' || !vizShell)">
     <button class="form-control"
             (click)="clickEditButton()">
       {{editButtonLabel}}
