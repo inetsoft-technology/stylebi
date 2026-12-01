@@ -6803,7 +6803,30 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       // updateAssembly()
       if(execDValues.get() != Boolean.TRUE) {
          List<DynamicValue> values = assembly.getDynamicValues();
-         executeDynamicValues(assembly.getName(), values);
+         List<DynamicValue> titleValues = chart == null ? List.of() :
+            ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).getTitleDynamicValues();
+
+         if(!titleValues.isEmpty()) {
+            // a failing title is presentation only, evaluate it apart so that an export can
+            // skip it without stopping the other values (#82616)
+            List<DynamicValue> others = new ArrayList<>(values);
+            others.removeIf(v -> titleValues.stream().anyMatch(t -> t == v));
+            executeDynamicValues(assembly.getName(), others);
+
+            for(DynamicValue titleValue : titleValues) {
+               try {
+                  executeDynamicValues(assembly.getName(), List.of(titleValue));
+               }
+               catch(ScriptException ex) {
+                  if(!skipExportDynamicValueError(assembly.getName(), ex)) {
+                     throw ex;
+                  }
+               }
+            }
+         }
+         else {
+            executeDynamicValues(assembly.getName(), values);
+         }
 
          if(out) {
             values = assembly.getOutputDynamicValues();

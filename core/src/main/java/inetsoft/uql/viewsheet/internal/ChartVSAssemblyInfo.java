@@ -1853,6 +1853,14 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * Get the dynamic values of the chart title. They are part of {@link #getDynamicValues()},
+    * but unlike the other assemblies the chart title is not a view dynamic value.
+    */
+   public List<DynamicValue> getTitleDynamicValues() {
+      return titleInfo.getViewDynamicValues();
+   }
+
+   /**
     * Get the dynamic property values. Dynamic properties are properties that
     * can be a variable or a script.
     * @return the dynamic values.
