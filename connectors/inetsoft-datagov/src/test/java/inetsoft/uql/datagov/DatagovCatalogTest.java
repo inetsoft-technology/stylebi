@@ -453,12 +453,12 @@ class DatagovCatalogTest {
    }
 
    @Test
-   void describeDataset_dateType_isDecimalWithoutUnrecognizedWarning() throws Exception {
+   void describeDataset_dateType_isTimeInstantWithoutUnrecognizedWarning() throws Exception {
       stubSiteMetadata(viewJson(null, null, column(1, "when", "date")));
 
       TabularDatasetSchema schema = DatagovCatalog.describeDataset(ds(), "erm2-nwe9");
 
-      assertEquals(XSchema.DECIMAL, schema.columns().get(SYSTEM).type());
+      assertEquals(XSchema.TIME_INSTANT, schema.columns().get(SYSTEM).type());
       assertFalse(schema.description() != null && schema.description().contains("when"),
          schema.description());
    }
@@ -470,8 +470,10 @@ class DatagovCatalogTest {
       Map<String, String> types = new HashMap<>();
       schema.columns().forEach(c -> types.put(c.name(), c.type()));
 
-      for(String numeric : List.of("position", "created_at", "updated_at")) {
-         assertEquals(XSchema.DECIMAL, types.get(numeric), numeric);
+      assertEquals(XSchema.DECIMAL, types.get("position"));
+
+      for(String epoch : List.of("created_at", "updated_at")) {
+         assertEquals(XSchema.TIME_INSTANT, types.get(epoch), epoch);
       }
 
       for(String text : List.of("sid", "id", "created_meta", "updated_meta", "meta")) {
@@ -506,12 +508,19 @@ class DatagovCatalogTest {
          assertTrue(table.next());
 
          Map<String, Class<?>> expected = Map.of(
-            XSchema.STRING, String.class, XSchema.DECIMAL, java.math.BigDecimal.class);
+            XSchema.STRING, String.class, XSchema.DECIMAL, java.math.BigDecimal.class,
+            XSchema.TIME_INSTANT, java.util.Date.class);
 
          for(int i = 0; i < schema.columns().size(); i++) {
             TabularColumn column = schema.columns().get(i);
 
             if(table.getObject(i) == null) {
+               // a null cell must not change the type the catalog declared for a date column
+               if(XSchema.TIME_INSTANT.equals(column.type())) {
+                  assertEquals(java.util.Date.class, table.getType(i),
+                     "null-valued date column \"" + column.name() + "\"");
+               }
+
                continue;
             }
 
@@ -693,7 +702,7 @@ class DatagovCatalogTest {
          Arguments.of("calendar_date", XSchema.TIME_INSTANT),
          Arguments.of("fixed_timestamp", XSchema.STRING),
          Arguments.of("floating_timestamp", XSchema.STRING),
-         Arguments.of("date", XSchema.DECIMAL),
+         Arguments.of("date", XSchema.TIME_INSTANT),
          Arguments.of("point", XSchema.STRING),
          Arguments.of("location", XSchema.STRING),
          Arguments.of("phone", XSchema.STRING),
