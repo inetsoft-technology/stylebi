@@ -112,6 +112,61 @@ public class ServerFileUtil {
       return node;
    }
 
+   /** How much of a file the encoding detector may read; it scans to the end on plain ASCII. */
+   static final int ENCODING_DETECT_BYTES = 64 * 1024;
+
+   /**
+    * Detects a text file's charset from its first {@link #ENCODING_DETECT_BYTES} bytes, using the
+    * same detector and name mapping as {@code CSVInfo.getFileEncode} (UTF-16 to Unicode, GB2312/
+    * GB18030 to GBK). An undetected file (pure ASCII, empty, unreadable) is {@code UTF8}.
+    */
+   static String detectEncoding(File file) {
+      if(file == null) {
+         return "UTF8";
+      }
+
+      org.mozilla.universalchardet.UniversalDetector detector =
+         new org.mozilla.universalchardet.UniversalDetector(null);
+
+      try(InputStream in = new FileInputStream(file)) {
+         byte[] buf = new byte[4096];
+         int total = 0;
+         int n;
+
+         while(total < ENCODING_DETECT_BYTES && !detector.isDone() &&
+            (n = in.read(buf, 0, Math.min(buf.length, ENCODING_DETECT_BYTES - total))) > 0)
+         {
+            detector.handleData(buf, 0, n);
+            total += n;
+         }
+
+         detector.dataEnd();
+         String encode = detector.getDetectedCharset();
+
+         if(encode == null) {
+            return "UTF8";
+         }
+         else if(encode.startsWith("UTF-16")) {
+            return "Unicode";
+         }
+         else if(encode.equals("GB2312") || encode.equals("GB18030")) {
+            return "GBK";
+         }
+         else if(!java.nio.charset.Charset.isSupported(encode)) {
+            return "UTF8";
+         }
+
+         return encode;
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to detect the encoding of {}", file, e);
+         return "UTF8";
+      }
+      finally {
+         detector.reset();
+      }
+   }
+
    /**
     * Read text file using DelimitedFileReader
     *
@@ -135,13 +190,13 @@ public class ServerFileUtil {
          delimiter = query.getDelimiter();
       }
 
-      XTypeNode header = getTextHeader(file, query.getEncoding(),
+      String encoding = query.resolveEncoding();
+      XTypeNode header = getTextHeader(file, encoding,
          delimiter, query.isRemoveQuotation(), query.isFirstRowHeader());
       setupColumnTypes(query, toutput, columnDef, header);
 
       try {
          FileInputStream input = new FileInputStream(file);
-         String encoding = query.getEncoding();
          node = filereader.read(
             input, encoding, null, toutput, -1, header.getChildCount(),
             query.isFirstRowHeader(), delimiter, query.isRemoveQuotation());
@@ -176,8 +231,9 @@ public class ServerFileUtil {
       }
 
       String delimiter = sfQuery.isTab() ? "\t" : sfQuery.getDelimiter();
-      String encoding = sfQuery.getEncoding() == null ? "UTF8" : sfQuery
-         .getEncoding();
+      String encoding = isExcel(file.getAbsolutePath()) ?
+         (sfQuery.getEncoding() == null ? "UTF8" : sfQuery.getEncoding()) :
+         sfQuery.resolveEncoding();
       ColumnDefinition[] columnDefinitions = null;
       String filePath = file.getAbsolutePath();
       XTypeNode node = null;

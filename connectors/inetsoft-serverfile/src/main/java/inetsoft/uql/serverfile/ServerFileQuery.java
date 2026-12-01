@@ -110,6 +110,8 @@ public class ServerFileQuery extends SelectableTabularQuery {
     * Set the file/folder.
     */
    public void setFileFolder(File file) {
+      this.detectedEncoding = null;
+
       if(file == null) {
          relativeFilePath = null;
       }
@@ -177,6 +179,31 @@ public class ServerFileQuery extends SelectableTabularQuery {
     */
    public void setEncoding(String encoding) {
       this.encoding = encoding;
+      this.detectedEncoding = null;
+   }
+
+   /**
+    * The charset a text read of this query uses: the explicit {@link #getEncoding()} when set,
+    * otherwise the one detected from the first text file, otherwise {@code UTF8}. Detected once per
+    * query (and per file/encoding change) so the header read and the data read agree and a large
+    * file is not rescanned. Deliberately not {@link #getEncoding()} itself: that is a persisted,
+    * user-visible property, and a catalog-built query must keep deriving an unset encoding.
+    */
+   String resolveEncoding() {
+      if(encoding != null && !encoding.isEmpty()) {
+         return encoding;
+      }
+
+      String detected = detectedEncoding;
+
+      if(detected == null) {
+         File first = relativeFilePath == null ? null :
+            ServerFileUtil.getFirstFile(getFileFolder(), ServerFileUtil.FileType.TEXT);
+         detected = ServerFileUtil.detectEncoding(first);
+         detectedEncoding = detected;
+      }
+
+      return detected;
    }
 
    /**
@@ -585,11 +612,7 @@ public class ServerFileQuery extends SelectableTabularQuery {
             List<String> content = null;
 
             try {
-               String encoding = getEncoding();
-
-               if(encoding == null) {
-                  encoding = CSVInfo.getFileEncode(firstFile);
-               }
+               String encoding = resolveEncoding();
 
                reader = new InputStreamReader(
                   new FileInputStream(firstFile), encoding);
@@ -678,6 +701,7 @@ public class ServerFileQuery extends SelectableTabularQuery {
    private String relativeFilePath;
    private String excelSheet = null;
    private String encoding;
+   private transient String detectedEncoding;
    private String delimiter;
    private boolean tab = false;
    private boolean unpivotData = false;

@@ -106,6 +106,32 @@ public interface TabularCatalogProvider {
       throws Exception;
 
    /**
+    * {@link #describeDataset(TabularDataSource, String)} with caller-supplied read options (for
+    * example a text file's {@code encoding} and {@code firstRowHeader}) applied before the columns
+    * are read. {@code options} is {@code null} or empty for the ordinary call, which must behave
+    * exactly as the two-argument method.
+    *
+    * <p>The default refuses a non-empty {@code options} instead of ignoring it: a connector that
+    * does not read options would otherwise describe the target under defaults the caller believed
+    * it had overridden. A connector that accepts options overrides this, applies only the keys it
+    * knows (refusing any other), and echoes exactly the options that were supplied in
+    * {@link TabularDatasetSchema#params()} so a later data read built from {@code params} uses the
+    * same values. It must NOT invent option values when none were supplied (the identity-only
+    * rule of the two-argument method still holds for the default call).
+    */
+   default TabularDatasetSchema describeDataset(TabularDataSource<?> dataSource, String datasetId,
+                                                java.util.Map<String, String> options)
+      throws Exception
+   {
+      if(options != null && !options.isEmpty()) {
+         throw new IllegalArgumentException("Data source '" + dataSource.getName() +
+            "' does not accept describe options " + options.keySet() + ".");
+      }
+
+      return describeDataset(dataSource, datasetId);
+   }
+
+   /**
     * A filtered, paged view of the same catalog {@link #listDatasets(TabularDataSource)} returns in
     * full -- for a caller that wants to browse or search rather than receive everything.
     *
