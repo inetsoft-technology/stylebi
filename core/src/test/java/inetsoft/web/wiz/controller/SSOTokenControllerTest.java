@@ -18,6 +18,9 @@
 package inetsoft.web.wiz.controller;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.security.IdentityID;
+import inetsoft.uql.XPrincipal;
 import inetsoft.web.portal.WizPortalEntry;
 import inetsoft.web.assistant.AIAssistantController;
 import inetsoft.web.wiz.security.SSOTokenService;
@@ -131,7 +134,95 @@ class SSOTokenControllerTest {
    }
 
    private boolean isFirstPartyWizCallback(String callback) {
-      return ReflectionTestUtils.invokeMethod(controller, "isFirstPartyWizCallback", callback);
+      return isFirstPartyWizCallback(callback, mockRequest());
+   }
+
+   private boolean isFirstPartyWizCallback(String callback, HttpServletRequest request) {
+      return ReflectionTestUtils.invokeMethod(
+         controller, "isFirstPartyWizCallback", callback, request);
+   }
+
+   /**
+    * A request signed in to {@code orgId} on a multi-tenant server whose organizations are told
+    * apart by subdomain (or by path when {@code orgLocation} says so).
+    */
+   private HttpServletRequest orgRequest(MockedStatic<SUtil> sutil, String orgId,
+                                         String orgLocation)
+   {
+      sutil.when(SUtil::isMultiTenant).thenReturn(true);
+      sreeEnvMock.when(() -> SreeEnv.getProperty("security.login.orgLocation", "domain"))
+         .thenReturn(orgLocation);
+      XPrincipal principal = mock(XPrincipal.class);
+      when(principal.getOrgId()).thenReturn(orgId);
+      HttpServletRequest request = mockRequest();
+      when(request.getUserPrincipal()).thenReturn(principal);
+      return request;
+   }
+
+   @Test
+   void isCallbackAllowed_wizCallbackOnTheUsersOrgSubdomain_allowed() {
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "organization0", "domain");
+
+         assertTrue(isCallbackAllowed(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback", request));
+         assertTrue(isFirstPartyWizCallback(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback", request));
+         // the remote-MCP OAuth binding on the org host still needs consent
+         assertTrue(isCallbackAllowed(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback?nonce=abc", request));
+         assertFalse(isFirstPartyWizCallback(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback?nonce=abc", request));
+      }
+   }
+
+   @Test
+   void isCallbackAllowed_orgReadFromIdentityKeyOfAPlainPrincipal() {
+      // SSOTokenService reads the organization from the identity key when the principal is not
+      // an SRPrincipal, so the allow-list must read it the same way
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "unused", "domain");
+         java.security.Principal plain = mock(java.security.Principal.class);
+         when(plain.getName())
+            .thenReturn(new IdentityID("alice", "organization0").convertToKey());
+         when(request.getUserPrincipal()).thenReturn(plain);
+
+         assertTrue(isCallbackAllowed(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback", request));
+         assertFalse(isCallbackAllowed(
+            "https://organization1.wiz.example.com/api/wiz/auth/callback", request));
+      }
+   }
+
+   @Test
+   void isCallbackAllowed_wizCallbackOnAnotherOrgSubdomain_rejected() {
+      // the token of an organization0 user must never be handed to another organization's host
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "organization0", "domain");
+
+         assertFalse(isCallbackAllowed(
+            "https://organization1.wiz.example.com/api/wiz/auth/callback", request));
+         assertFalse(isFirstPartyWizCallback(
+            "https://organization1.wiz.example.com/api/wiz/auth/callback", request));
+      }
+   }
+
+   @Test
+   void isCallbackAllowed_orgSubdomainOutsideDomainMode_rejected() {
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "organization0", "path");
+
+         assertFalse(isCallbackAllowed(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback", request));
+      }
+
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "organization0", "domain");
+         sutil.when(SUtil::isMultiTenant).thenReturn(false);
+
+         assertFalse(isCallbackAllowed(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback", request));
+      }
    }
 
    @Test
