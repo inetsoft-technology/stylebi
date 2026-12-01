@@ -653,7 +653,7 @@ class ScheduleChangesetApplyServiceTest {
 
       assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
       assertNull(result.rollbackFailures());
-      verify(scheduleGateway).storeUpdatedTask(eq("t1"), any(), eq(user));
+      verify(scheduleGateway).storeUpdatedTask(eq("t1"), any(), any(), eq(user));
       verify(scheduleGateway, never()).removeScheduleTask(anyString(), any(), any());
       verify(scheduleGateway, never()).addScheduleTask(any(), anyBoolean(), anyBoolean(), anyLong(),
          anyLong(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
@@ -737,7 +737,7 @@ class ScheduleChangesetApplyServiceTest {
    private inetsoft.sree.schedule.ScheduleTask storedByUpdate() throws Exception {
       ArgumentCaptor<inetsoft.sree.schedule.ScheduleTask> stored =
          ArgumentCaptor.forClass(inetsoft.sree.schedule.ScheduleTask.class);
-      verify(scheduleGateway).storeUpdatedTask(eq("t1"), stored.capture(), eq(user));
+      verify(scheduleGateway).storeUpdatedTask(eq("t1"), stored.capture(), any(), eq(user));
       return stored.getValue();
    }
 
@@ -1064,7 +1064,7 @@ class ScheduleChangesetApplyServiceTest {
                                                       updateChange("t1", patch)), user, null);
 
       assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
-      verify(scheduleGateway).storeUpdatedTask(eq("t1"), any(), eq(user));
+      verify(scheduleGateway).storeUpdatedTask(eq("t1"), any(), any(), eq(user));
       assertFalse(result.toString().contains("PW-PLACEHOLDER-ZIP"));
    }
 }

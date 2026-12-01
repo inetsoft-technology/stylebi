@@ -949,13 +949,48 @@ public class ScheduleTaskService {
                                   boolean store)
       throws Exception
    {
-      Catalog catalog = Catalog.getCatalog(principal);
+      return createTask(model, parent, linkURI, principal, false, scope, store);
+   }
 
-      if(!Tool.isEmptyString(model.orgId())) {
-         // a new task is created in the caller's organization, as from the Schedule tab
-         checkOrganizationAccess(model.orgId(), principal);
+   /**
+    * {@link #createTask(ScheduleTaskEditorModel, AssetEntry, String, Principal,
+    * ScheduleTaskScope, boolean)} from the Enterprise Manager when {@code em} is true. The model's
+    * {@code orgId}, when set, is the organization the task is created in; the owner named in its
+    * options owns the new task, with the checks a save makes on assigning that owner.
+    */
+   public ScheduleTask createTask(ScheduleTaskEditorModel model, AssetEntry parent,
+                                  String linkURI, Principal principal, boolean em,
+                                  ScheduleTaskScope scope, boolean store)
+      throws Exception
+   {
+      Catalog catalog = Catalog.getCatalog(principal);
+      String orgId = model.orgId();
+      checkOrganizationAccess(orgId, principal);
+      String originalOrg = OrganizationContextHolder.getCurrentOrgId();
+
+      // the owner named in the options is looked up in the organization of the model, as in a
+      // save of the model
+      if(!Tool.isEmptyString(orgId)) {
+         OrganizationContextHolder.setCurrentOrgId(orgId);
       }
 
+      try {
+         return createTaskInOrganization(model, parent, linkURI, principal, em, scope, store,
+                                         catalog);
+      }
+      finally {
+         if(!Tool.isEmptyString(orgId)) {
+            OrganizationContextHolder.setCurrentOrgId(originalOrg);
+         }
+      }
+   }
+
+   private ScheduleTask createTaskInOrganization(ScheduleTaskEditorModel model, AssetEntry parent,
+                                                 String linkURI, Principal principal, boolean em,
+                                                 ScheduleTaskScope scope, boolean store,
+                                                 Catalog catalog)
+      throws Exception
+   {
       if(parent != null && scheduleTaskFolderService != null &&
          !scheduleTaskFolderService.checkFolderPermission(parent.getPath(), principal,
                                                           ResourceAction.READ))
@@ -965,19 +1000,32 @@ public class ScheduleTaskService {
       }
 
       ScheduleTask task = newTask(model.taskName(), principal);
+      IdentityID owner = model.options() == null || Tool.isEmptyString(model.options().owner()) ?
+         null : getIdentityId(model.options().owner(), principal);
+
+      // A task created for another owner is created as that owner's task, so it is checked and
+      // stored with the owner's id and not stored as the caller's task and renamed afterwards.
+      // The checks a save makes on assigning that owner are made first.
+      if(owner != null && !owner.equals(task.getOwner())) {
+         checkScope(model, task, task.getName(), owner, principal, scope);
+         checkTaskIdentityPermission(model.options(), task, principal);
+         task.setOwner(owner);
+      }
+
       String taskId = task.getTaskId();
 
       if(scheduleManager.getScheduleTask(taskId) != null) {
          throw new ResourceExistsException(catalog.getString("em.schedule.task.duplicateName"));
       }
 
+      // the organization is already the current one
       ScheduleTaskEditorModel edit = ScheduleTaskEditorModel.builder().from(model)
          .taskName(task.getName())
          .oldTaskName(taskId)
          .orgId(null)
          .build();
       ScheduleTask candidate = prepareEdit(edit, task, taskId, linkURI, catalog, principal,
-                                           false, scope);
+                                           em, scope);
 
       if(!store) {
          return candidate;
@@ -986,7 +1034,7 @@ public class ScheduleTaskService {
       scheduleManager.setScheduleTask(taskId, task, parent, principal);
 
       try {
-         saveTask(edit, linkURI, principal, false, scope);
+         saveTask(edit, linkURI, principal, em, scope);
       }
       catch(Exception e) {
          try {

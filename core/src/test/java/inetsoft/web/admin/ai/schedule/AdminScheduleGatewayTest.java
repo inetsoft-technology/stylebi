@@ -75,6 +75,7 @@ class AdminScheduleGatewayTest {
       scheduleService = mock(ScheduleService.class, withSettings().lenient());
       scheduleConditionService = mock(ScheduleConditionService.class, withSettings().lenient());
       scheduleTaskService = mock(ScheduleTaskService.class, withSettings().lenient());
+      ScheduleSaveStandIn.install(scheduleTaskService, scheduleManager);
 
       // caller always has generic scheduler access -- most tests here are about the
       // owner/executeAsID/org-boundary checks specifically, not this coarse-grained gate
@@ -783,18 +784,22 @@ class AdminScheduleGatewayTest {
    }
 
    @Test
-   void storeUpdatedTask_savesInTheFolderTheTaskIsIn() throws Exception {
+   void storeUpdatedTask_savesThroughTheScheduleTabSaveUnderTheStoredId() throws Exception {
+      // Bug #82615, the save of the Schedule tab keeps the task in its folder
       inetsoft.sree.schedule.ScheduleTask stored = storedTask();
       stored.setPath("Finance/Reports");
-      inetsoft.sree.schedule.ScheduleTask candidate = new inetsoft.sree.schedule.ScheduleTask();
+      inetsoft.sree.schedule.ScheduleTask candidate =
+         ScheduleChangesetApplyService.deepCopy(stored);
 
-      gateway.storeUpdatedTask(stored.getTaskId(), candidate, user);
+      gateway.storeUpdatedTask(stored.getTaskId(), candidate, "http://stylebi/", user);
 
-      org.mockito.ArgumentCaptor<inetsoft.uql.asset.AssetEntry> folder =
-         org.mockito.ArgumentCaptor.forClass(inetsoft.uql.asset.AssetEntry.class);
-      verify(scheduleManager).setScheduleTask(eq(stored.getTaskId()), eq(candidate), folder.capture(),
-                                              eq(user));
-      assertEquals("Finance/Reports", folder.getValue().getPath());
+      org.mockito.ArgumentCaptor<inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel> model =
+         org.mockito.ArgumentCaptor.forClass(
+            inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel.class);
+      verify(scheduleTaskService).saveTask(model.capture(), eq("http://stylebi/"), eq(user),
+                                           eq(true),
+                                           eq(inetsoft.web.admin.schedule.ScheduleTaskScope.PERMITTED));
+      assertEquals(stored.getTaskId(), model.getValue().oldTaskName());
    }
 
    @Test

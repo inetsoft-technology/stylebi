@@ -316,6 +316,83 @@ class ScheduleTaskServiceScopeTest {
       verify(scheduleManager).removeScheduleTask(TASK_ID, principal, false);
    }
 
+   // A task the Enterprise Manager's scope creates for another owner is that owner's task from
+   // the start, so the caller's own task of the same name doesn't stand in its way.
+   @Test
+   void createForAnotherOwnerCreatesTheOwnersTask() throws Exception {
+      store(TASK_ID, CALLER);
+      allowAssigning(OTHER);
+      doAnswer(inv -> {
+         stored.put(inv.getArgument(0), inv.getArgument(1));
+         return null;
+      }).when(scheduleManager).setScheduleTask(anyString(), any(), any(), any());
+      ScheduleTaskEditorModel model = model("ignored", options(OTHER.getName()));
+
+      ScheduleTask built = service.createTask(model, null, "", principal, true,
+                                              ScheduleTaskScope.PERMITTED, false);
+
+      assertEquals(OTHER, built.getOwner());
+      assertEquals(OTHER_TASK_ID, built.getTaskId());
+      verify(scheduleManager, never()).setScheduleTask(anyString(), any(), any(), any());
+
+      try {
+         service.createTask(model, null, "", principal, true, ScheduleTaskScope.PERMITTED, true);
+      }
+      catch(Exception ignore) {
+         // the dialog model the save returns is not wired
+      }
+
+      verify(scheduleManager).setScheduleTask(eq(OTHER_TASK_ID), any(), isNull(), eq(principal));
+      verify(scheduleService).saveTask(eq(OTHER_TASK_ID), any(ScheduleTask.class), eq(principal));
+   }
+
+   @Test
+   void createForAnotherOwnerIsRefusedWithoutTheRightToAssignThem() throws Exception {
+      ScheduleTaskEditorModel model = model("ignored", options(OTHER.getName()));
+
+      assertThrows(SecurityException.class, () -> service.createTask(
+         model, null, "", principal, true, ScheduleTaskScope.PERMITTED, true));
+      verify(scheduleManager, never()).setScheduleTask(anyString(), any(), any(), any());
+      assertNothingWritten();
+   }
+
+   @Test
+   void ownScopeRefusesCreatingATaskForAnotherOwner() throws Exception {
+      allowAssigning(OTHER);
+      ScheduleTaskEditorModel model = model("ignored", options(OTHER.getName()));
+
+      assertThrows(SecurityException.class, () -> service.createTask(
+         model, null, "", principal, ScheduleTaskScope.OWN, true));
+      verify(scheduleManager, never()).setScheduleTask(anyString(), any(), any(), any());
+      assertNothingWritten();
+   }
+
+   // A site admin's task for an owner of another organization: the owner is looked up in the
+   // organization of the model, and the caller's organization is current again afterwards.
+   @Test
+   void createLooksTheOwnerUpInTheOrganizationOfTheModel() throws Exception {
+      allowAssigning(new IdentityID(OTHER.getName(), "orgb"));
+      when(organizationManager.getCurrentOrgID(any())).thenAnswer(inv -> {
+         String current = OrganizationContextHolder.getCurrentOrgId();
+         return current == null ? ORG : current;
+      });
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .from(model("ignored", options(OTHER.getName()))).orgId("orgb").build();
+
+      ScheduleTask built = service.createTask(model, null, "", principal, true,
+                                              ScheduleTaskScope.PERMITTED, false);
+
+      assertEquals(new IdentityID(OTHER.getName(), "orgb"), built.getOwner());
+      assertNull(OrganizationContextHolder.getCurrentOrgId());
+   }
+
+   private void allowAssigning(IdentityID owner) {
+      when(organizationManager.isSiteAdmin(principal)).thenReturn(true);
+      when(securityProvider.checkPermission(principal, ResourceType.SECURITY_USER,
+                                            owner.convertToKey(), ResourceAction.ADMIN))
+         .thenReturn(true);
+   }
+
    private void store(String taskId, IdentityID owner) {
       ScheduleTask task = new ScheduleTask(taskId.substring(taskId.indexOf(':') + 1));
       task.setOwner(owner);
