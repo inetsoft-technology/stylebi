@@ -64,6 +64,12 @@ public class ColorLegend extends Legend {
     */
    private GShape getMarkerShape(Object value) {
       EGraph graph = getGraph();
+
+      // a classic chart keeps the square swatch; only a modern chart draws the milestone shape
+      if(graph == null || !graph.isLegendMilestoneShape()) {
+         return null;
+      }
+
       boolean measureEntry = isMeasure(graph, value);
 
       for(int i = 0; graph != null && i < graph.getElementCount(); i++) {
