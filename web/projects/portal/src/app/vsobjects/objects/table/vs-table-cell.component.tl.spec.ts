@@ -430,6 +430,23 @@ describe("VSTableCell", () => {
          expect(comp.presenter).toContain("/Table1/0/0/87/15/");
       });
 
+      it("should not take the borders off the image of a cell without padding of its own", () => {
+         const { comp } = createComponent();
+         comp.linkUri = "/";
+         comp.tableName = "Table1";
+         comp.width = 100;
+         comp.height = 20;
+         // a classic table's cell with 1px borders all round
+         comp.hBorderWidth = 1;
+         comp.vBorderWidth = 1;
+
+         // 100 - 4 wide and 20 - 2 high, as before the borders were considered
+         expect(comp.presenter).toContain("/Table1/0/0/96/18/");
+
+         comp.width = 300;
+         expect(comp.presenter).toContain("/Table1/0/0/296/18/");
+      });
+
       it("should keep the default padding allowance for a cell without padding of its own", () => {
          const { comp } = createComponent();
          comp.linkUri = "/";

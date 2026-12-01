@@ -612,14 +612,15 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
 
    get presenter(): string {
       // The image has to fit inside the cell's padding. A cell with padding of its own, as a
-      // modern table's cells have, is padded by that; any other keeps the stylesheet's default of
-      // 2px on each side and 1px above and below. The cell's content box is also narrower and
-      // lower than the cell by its borders (hBorderWidth, vBorderWidth, the same amounts the
-      // template takes off), and an image wider than that is clipped, which cut the last pixel
-      // column off a right-aligned check box.
+      // modern table's cells have, is padded by that, and its content box clips an overflowing
+      // image (cell-padding-defined), so the image also leaves room for the cell's borders
+      // (hBorderWidth, vBorderWidth, the same amounts the template takes off); without that the
+      // last pixel column of a right-aligned check box was cut off. Any other cell, a classic
+      // table's, keeps the stylesheet's default of 2px on each side and 1px above and below, does
+      // not clip, and keeps the image size it always had.
       const padding = this.cell.vsFormatModel?.padding;
-      const horizontal = (padding ? padding.left + padding.right : 4) + (this.hBorderWidth || 0);
-      const vertical = (padding ? padding.top + padding.bottom : 2) + (this.vBorderWidth || 0);
+      const horizontal = padding ? padding.left + padding.right + (this.hBorderWidth || 0) : 4;
+      const vertical = padding ? padding.top + padding.bottom + (this.vBorderWidth || 0) : 2;
 
       return this.linkUri + "vs/table/presenter/" +
          encodeURIComponent(this.tableName) + "/"
