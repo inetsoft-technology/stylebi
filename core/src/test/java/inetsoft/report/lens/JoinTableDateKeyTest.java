@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.sql.Time;
 import java.sql.Timestamp;
 import java.util.*;
 
@@ -89,6 +90,27 @@ class JoinTableDateKeyTest {
       Date d = new Date(t.getTime());
       List<String> rows = join(hash, JoinTableLens.INNER_JOIN, table(d), table(t));
       assertEquals(sorted(row(d, t)), rows);
+   }
+
+   @ParameterizedTest(name = "hash={0}")
+   @ValueSource(booleans = { true, false })
+   void sqlDateAndSqlTimeJoinTimestampsOfTheSameInstant(boolean hash) {
+      Timestamp t1 = ts("2020-01-01 10:00:00.250");
+      Timestamp t2 = ts("2020-01-02 11:30:00.750");
+      java.sql.Date d = new java.sql.Date(t1.getTime());
+      Time t = new Time(t2.getTime());
+      List<String> rows = join(hash, JoinTableLens.INNER_JOIN, table(t, d), table(t1, t2));
+      assertEquals(sorted(row(d, t1), row(t, t2)), rows);
+   }
+
+   @ParameterizedTest(name = "hash={0}")
+   @ValueSource(booleans = { true, false })
+   void sqlTimesDifferingInMillisDoNotJoin(boolean hash) {
+      Timestamp base = ts("2020-01-01 10:00:00");
+      List<String> rows = join(hash, JoinTableLens.INNER_JOIN,
+                               table(new Time(base.getTime() + 100)),
+                               table(new Time(base.getTime() + 900)));
+      assertEquals(List.of(), rows);
    }
 
    @ParameterizedTest(name = "hash={0}")

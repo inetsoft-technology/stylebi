@@ -125,33 +125,23 @@ class JoinTableMixedKeyTypesTest {
    }
 
    /**
-    * Behaviors that are bugs: the tests state the expected result and are disabled until the
-    * bug is fixed.
+    * Date join keys are compared to the millisecond, so timestamps in the same second that
+    * differ only in milliseconds do not join each other (Bug #82620).
     */
-   @Nested
-   @Tag("known-bug")
-   @DisplayName("Known bugs")
-   class KnownBugs {
-      /**
-       * Bug #82620: the join key of a date is {@code getTime() / 1000}, so timestamps that
-       * differ only in milliseconds join each other.
-       */
-      @Test
-      @Disabled("Bug #82620: in-memory equal join compares timestamp keys to the second")
-      void timestampsDifferingInMillisecondsDoNotJoin() {
-         Object[][] left = {
-            { Timestamp.valueOf("2020-01-01 10:00:00.100"), "l100" },
-            { Timestamp.valueOf("2020-01-01 10:00:01"), "l1" }
-         };
-         Object[][] right = {
-            { Timestamp.valueOf("2020-01-01 10:00:00.900"), "R900" },
-            { Timestamp.valueOf("2020-01-01 10:00:01"), "R1" }
-         };
+   @Test
+   void timestampsDifferingInMillisecondsDoNotJoin() {
+      Object[][] left = {
+         { Timestamp.valueOf("2020-01-01 10:00:00.100"), "l100" },
+         { Timestamp.valueOf("2020-01-01 10:00:01"), "l1" }
+      };
+      Object[][] right = {
+         { Timestamp.valueOf("2020-01-01 10:00:00.900"), "R900" },
+         { Timestamp.valueOf("2020-01-01 10:00:01"), "R1" }
+      };
 
-         for(boolean hash : HASH_AND_MERGE) {
-            assertEquals(Collections.singletonList("l1|R1"), pairs(join(left, right, hash)),
-                         engine(hash));
-         }
+      for(boolean hash : HASH_AND_MERGE) {
+         assertEquals(Collections.singletonList("l1|R1"), pairs(join(left, right, hash)),
+                      engine(hash));
       }
    }
 
