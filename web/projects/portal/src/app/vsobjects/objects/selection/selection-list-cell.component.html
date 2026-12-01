@@ -101,7 +101,8 @@
               <div class="selection-value"
                 [style.justify-content]="cellFormat.justifyContent"
                 [style.wordWrap]="cellFormat.wrapping.wordWrap">
-                <span class="selection-value-text" tooltipIf>{{selectionValue.label}}</span>
+                <span class="selection-value-text" tooltipIf
+                  [style.text-overflow]="vizModern ? 'ellipsis' : 'clip'">{{selectionValue.label}}</span>
               </div>
             }
           </div>

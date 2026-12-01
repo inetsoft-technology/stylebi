@@ -196,6 +196,56 @@ describe("Selection List Cell Test", () => {
       expect(span.injector.get(TooltipIfDirective, null)).not.toBe(null);
    });
 
+   // #82525: the label ellipsis belongs to the modern look only; classic clips silently
+   describe("label text-overflow (#82525)", () => {
+      const labelOverflow = () => {
+         const span = fixture.debugElement.query(By.css("span.selection-value-text"));
+         return (span.nativeElement as HTMLElement).style.textOverflow;
+      };
+
+      it("should clip silently by default (classic)", () => {
+         expect(selectionListCell.vizModern).toBe(false);
+         expect(labelOverflow()).toBe("clip");
+      });
+
+      it("should show an ellipsis when the assembly is modern", () => {
+         selectionListCell.vizModern = true;
+         fixture.detectChanges();
+
+         expect(labelOverflow()).toBe("ellipsis");
+      });
+
+      it("should follow the cell's own vizModern when it changes back to classic", () => {
+         selectionListCell.vizModern = true;
+         fixture.detectChanges();
+         selectionListCell.vizModern = false;
+         fixture.detectChanges();
+
+         expect(labelOverflow()).toBe("clip");
+      });
+
+      it("should apply to a tree cell the same way", () => {
+         (<any>selectionListCell.vsSelectionComponent).model.objectType = "VSSelectionTree";
+         selectionListCell.vizModern = true;
+         fixture.detectChanges();
+
+         expect(labelOverflow()).toBe("ellipsis");
+      });
+
+      it("should gate a list without measures the same way", () => {
+         selectionListCell.showText = false;
+         selectionListCell.showBar = false;
+         selectionListCell.vizModern = true;
+         fixture.detectChanges();
+
+         expect(labelOverflow()).toBe("ellipsis");
+         selectionListCell.vizModern = false;
+         fixture.detectChanges();
+
+         expect(labelOverflow()).toBe("clip");
+      });
+   });
+
    // the label's own tooltipIf was never disabled in viewer/preview, where truncated names are seen
    it("should not disable the span tooltip in viewer mode", () => {
       selectionListCell.contextProvider =
