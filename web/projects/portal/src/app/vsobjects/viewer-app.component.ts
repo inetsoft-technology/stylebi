@@ -2876,6 +2876,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          // Org-level shell state only. Assembly chrome keys off "viz-modern" on the
          // assembly's own wrapper, not on this body class.
          body.classList.toggle("viz-shell", modern);
+         body.classList.toggle("viz-classic", !modern);
          body.classList.remove(
             "viz-density-comfortable", "viz-density-compact", "viz-density-dense");
 
