@@ -33,7 +33,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class WizTokenRevokeControllerTest {
    @BeforeEach
    void setUp() {
-      WizTokenDenylist.setMapForTesting(new ConcurrentHashMap<>());
+      denylist = new ConcurrentHashMap<>();
+      WizTokenDenylist.setMapForTesting(denylist);
    }
 
    @AfterEach
@@ -42,18 +43,20 @@ class WizTokenRevokeControllerTest {
    }
 
    @Test
-   void revoke_verifiedToken_denylistsHashAndReturnsExpiry() {
+   void revoke_verifiedToken_denylistsVerifiedHashAndReturnsExpiry() {
       Date exp = new Date(System.currentTimeMillis() + 3600_000L);
       MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/wiz/v1/auth/revoke");
       request.addHeader("Authorization", "Bearer abc.def.ghi");
       request.setAttribute(WizServiceAuthenticationFilter.VERIFIED_TOKEN_EXPIRATION_ATTR, exp);
+      request.setAttribute(WizServiceAuthenticationFilter.VERIFIED_TOKEN_HASH_ATTR, "verified-hash");
 
       ResponseEntity<Map<String, Object>> response = new WizTokenRevokeController().revoke(request);
 
       assertEquals(200, response.getStatusCode().value());
       assertEquals(Boolean.TRUE, response.getBody().get("revoked"));
       assertEquals(exp.getTime(), response.getBody().get("expiresAt"));
-      assertTrue(WizTokenDenylist.isRevoked(WizTokenDenylist.hash("abc.def.ghi")));
+      assertTrue(WizTokenDenylist.isRevoked("verified-hash"),
+                 "the filter's canonical hash, not a hash of the header string, is denylisted");
    }
 
    @Test
@@ -64,7 +67,20 @@ class WizTokenRevokeControllerTest {
       ResponseEntity<Map<String, Object>> response = new WizTokenRevokeController().revoke(request);
 
       assertEquals(401, response.getStatusCode().value());
-      assertFalse(WizTokenDenylist.isRevoked(WizTokenDenylist.hash("abc.def.ghi")));
+      assertTrue(denylist.isEmpty());
+   }
+
+   @Test
+   void revoke_expirationWithoutVerifiedHash_is401AndRevokesNothing() {
+      MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/wiz/v1/auth/revoke");
+      request.addHeader("Authorization", "Bearer abc.def.ghi");
+      request.setAttribute(WizServiceAuthenticationFilter.VERIFIED_TOKEN_EXPIRATION_ATTR,
+                           new Date(System.currentTimeMillis() + 3600_000L));
+
+      ResponseEntity<Map<String, Object>> response = new WizTokenRevokeController().revoke(request);
+
+      assertEquals(401, response.getStatusCode().value());
+      assertTrue(denylist.isEmpty());
    }
 
    @Test
@@ -97,4 +113,6 @@ class WizTokenRevokeControllerTest {
       assertFalse(copying.containsKey("old"), "expired entry must be removed from the map");
       assertTrue(copying.containsKey("new"));
    }
+
+   private Map<String, Long> denylist;
 }

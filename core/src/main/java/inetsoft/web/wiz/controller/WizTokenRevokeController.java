@@ -43,18 +43,18 @@ public class WizTokenRevokeController {
     */
    @PostMapping(value = "/v1/auth/revoke", produces = MediaType.APPLICATION_JSON_VALUE)
    public ResponseEntity<Map<String, Object>> revoke(HttpServletRequest request) {
-      String header = request.getHeader("Authorization");
       Object exp = request.getAttribute(WizServiceAuthenticationFilter.VERIFIED_TOKEN_EXPIRATION_ATTR);
+      Object hash = request.getAttribute(WizServiceAuthenticationFilter.VERIFIED_TOKEN_HASH_ATTR);
 
       // Only a bearer token the filter itself verified may be revoked; a request that fell
-      // through to a session carries no verified expiration.
-      if(header == null || !header.startsWith("Bearer ") || !(exp instanceof Date)) {
+      // through to a session carries no verified expiration or hash. The hash is the filter's
+      // canonical one, so every re-encoded variant of the token is revoked with it.
+      if(!(exp instanceof Date) || !(hash instanceof String)) {
          return ResponseEntity.status(401).build();
       }
 
-      String token = header.substring("Bearer ".length()).trim();
       long expiresAt = ((Date) exp).getTime();
-      WizTokenDenylist.revoke(WizTokenDenylist.hash(token), expiresAt);
+      WizTokenDenylist.revoke((String) hash, expiresAt);
 
       HttpSession session = request.getSession(false);
 

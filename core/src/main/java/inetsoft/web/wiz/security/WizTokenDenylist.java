@@ -17,11 +17,12 @@
  */
 package inetsoft.web.wiz.security;
 
+import com.nimbusds.jwt.SignedJWT;
 import inetsoft.sree.internal.cluster.Cluster;
 
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.text.ParseException;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -29,23 +30,48 @@ import java.util.Map;
 
 /**
  * Cluster-wide denylist of revoked WIZ plugin bearer tokens (bug #82841). The key is the
- * lowercase hex SHA-256 of the raw token string, the value is the token's expiration in epoch
- * milliseconds; an entry is dropped once the token would have expired anyway.
+ * canonical token hash from {@link #hash(SignedJWT)}, the value is the token's expiration in
+ * epoch milliseconds; an entry is dropped once the token would have expired anyway.
  */
 public final class WizTokenDenylist {
    private WizTokenDenylist() {
    }
 
    /**
-    * @return the lowercase hex SHA-256 of the token.
+    * Returns the canonical hash of a JWT: the lowercase hex SHA-256 of its signing input
+    * ({@code header.payload}, exactly as signed), a {@code '.'} separator, and the <b>decoded</b>
+    * signature bytes.
+    * <p>
+    * The raw token string must not be hashed: base64url decoding ignores the unused low bits of
+    * the signature's last character, so several distinct strings decode to the same signature
+    * and all verify. Hashing the decoded bytes gives every such variant the same key, so a
+    * revoked token cannot be replayed by altering that character. The signing input needs no
+    * decoding because the signature covers its exact characters.
     */
-   public static String hash(String token) {
+   public static String hash(SignedJWT jwt) {
       try {
-         return HexFormat.of().formatHex(
-            MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
+         MessageDigest digest = MessageDigest.getInstance("SHA-256");
+         digest.update(jwt.getSigningInput());
+         digest.update((byte) '.');
+         digest.update(jwt.getSignature().decode());
+         return HexFormat.of().formatHex(digest.digest());
       }
       catch(NoSuchAlgorithmException e) {
          throw new IllegalStateException(e);
+      }
+   }
+
+   /**
+    * Parses a serialized JWS and returns its canonical {@link #hash(SignedJWT) hash}.
+    *
+    * @throws IllegalArgumentException if the token is not a signed JWT.
+    */
+   public static String hash(String token) {
+      try {
+         return hash(SignedJWT.parse(token));
+      }
+      catch(ParseException e) {
+         throw new IllegalArgumentException("Not a signed JWT", e);
       }
    }
 

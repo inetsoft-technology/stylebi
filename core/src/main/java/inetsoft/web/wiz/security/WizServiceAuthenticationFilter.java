@@ -165,7 +165,7 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       // Store principal in session for compatibility with SUtil.getPrincipal()
       HttpSession session = httpRequest.getSession(true);
       session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
-      session.setAttribute(TOKEN_HASH_ATTR, WizTokenDenylist.hash(token));
+      session.setAttribute(TOKEN_HASH_ATTR, httpRequest.getAttribute(VERIFIED_TOKEN_HASH_ATTR));
 
       // Set up the authenticated request and run the rest of the chain. Exceptions from downstream
       // controllers propagate normally (Spring maps them to their real status, e.g. 500/400).
@@ -315,8 +315,11 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          throw new WizAuthenticationException("Invalid token audience", Reason.AUDIENCE_INVALID);
       }
 
-      // Check revocation (bug #82841)
-      if(WizTokenDenylist.isRevoked(WizTokenDenylist.hash(token))) {
+      // Check revocation (bug #82841). The hash is canonical (decoded signature bytes), so a
+      // re-encoded variant of a revoked token is rejected too.
+      String tokenHash = WizTokenDenylist.hash(jwt);
+
+      if(WizTokenDenylist.isRevoked(tokenHash)) {
          throw new WizAuthenticationException("Token has been revoked", Reason.REVOKED);
       }
 
@@ -419,6 +422,7 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       // this is the one trustworthy source of the presented token's expiration downstream. A
       // request that fell through to an existing session never gets it.
       request.setAttribute(VERIFIED_TOKEN_EXPIRATION_ATTR, expirationTime);
+      request.setAttribute(VERIFIED_TOKEN_HASH_ATTR, tokenHash);
 
       return principal;
    }
@@ -509,6 +513,14 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
     */
    public static final String VERIFIED_TOKEN_EXPIRATION_ATTR =
       WizServiceAuthenticationFilter.class.getName() + ".verifiedTokenExpiration";
+
+   /**
+    * Request attribute holding the canonical {@link WizTokenDenylist#hash(SignedJWT) hash} of the
+    * bearer token this filter verified for the current request. Set and absent together with
+    * {@link #VERIFIED_TOKEN_EXPIRATION_ATTR}.
+    */
+   public static final String VERIFIED_TOKEN_HASH_ATTR =
+      WizServiceAuthenticationFilter.class.getName() + ".verifiedTokenHash";
 
    private static final String TOKEN_HASH_ATTR =
       WizServiceAuthenticationFilter.class.getName() + ".tokenHash";
