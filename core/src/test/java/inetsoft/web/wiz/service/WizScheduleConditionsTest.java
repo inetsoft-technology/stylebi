@@ -732,6 +732,46 @@ class WizScheduleConditionsTest {
    }
 
    @Test
+   void theJsonOfASingleReadIsReadBackAsAConditionByTheServerAlone() throws Exception {
+      Fixture f = new Fixture();
+      f.runAfter(ALICE.convertToKey() + ":Her load", "Backup Cycle");
+      f.service.validateCreate(request("t",
+         spec("once").runAt("2030-01-01T08:30").timeZone("America/New_York").build(),
+         spec("daily").time("08:30").interval(2).weekdayOnly(true).build(),
+         spec("daily").timeRange("Morning").build(),
+         spec("weekly").time("08:30").weekdays(2, 4).interval(2).build(),
+         spec("monthly").time("09:00").dayOfMonth(-2).build(),
+         spec("monthly").time("09:00").weekOfMonth(1).dayOfWeek(6).months(1, 7).build(),
+         spec("hourly").startTime("08:00").endTime("18:00").everyHours(2.0).weekdays(2).build(),
+         spec("chained").after("Her load").afterOwner("alice").build(),
+         spec("chained").after("Backup Cycle").build()), f.wiz, "u/");
+      ObjectMapper mapper = new ObjectMapper();
+
+      for(ConditionView read : f.views.view(f.lastPrepared(), f.wiz, true).conditions()) {
+         String json = mapper.writeValueAsString(read);
+
+         assertTrue(json.contains("\"summary\""), json);
+         assertEquals(toSpec(read), mapper.readValue(json, ConditionSpec.class), json);
+      }
+
+      // only those two keys are tolerated
+      assertThrows(com.fasterxml.jackson.databind.JsonMappingException.class,
+                   () -> mapper.readValue("{\"type\":\"daily\",\"summry\":\"x\"}",
+                                          ConditionSpec.class));
+   }
+
+   @Test
+   void anHourlyIntervalIsReadBackAsItWasGiven() throws Exception {
+      Fixture f = new Fixture();
+      f.service.validateCreate(request("t", spec("hourly").startTime("08:00").endTime("18:00")
+                                          .everyHours(1.1).weekdays(2).build()), f.wiz, "u/");
+
+      ConditionView read = f.views.view(f.lastPrepared(), f.wiz, true).conditions().get(0);
+
+      assertEquals(1.1, read.everyHours());
+   }
+
+   @Test
    void theServerAdvertisesTheConditionsFeature() {
       Fixture f = new Fixture();
 
@@ -834,6 +874,7 @@ class WizScheduleConditionsTest {
       Spec weekOfMonth(int v) { weekOfMonth = v; return this; }
       Spec dayOfWeek(int v) { dayOfWeek = v; return this; }
       Spec everyHours(double v) { everyHours = v; return this; }
+      Spec weekdayOnly(boolean v) { weekdayOnly = v; return this; }
       Spec weekdays(Integer... v) { weekdays = List.of(v); return this; }
       Spec months(Integer... v) { months = List.of(v); return this; }
 

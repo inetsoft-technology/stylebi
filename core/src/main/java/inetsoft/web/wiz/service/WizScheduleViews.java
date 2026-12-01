@@ -262,7 +262,9 @@ public class WizScheduleViews {
          startTime = clock;
          endTime = t.getHourEnd() < 0 || t.getMinuteEnd() < 0 ? null :
             String.format("%02d:%02d", t.getHourEnd(), t.getMinuteEnd());
-         everyHours = t.getHourlyInterval() > 0 ? (double) t.getHourlyInterval() : null;
+         // the stored float widened to a double would read 1.1 as 1.100000023841858
+         everyHours = t.getHourlyInterval() > 0 ?
+            Double.valueOf(Float.toString(t.getHourlyInterval())) : null;
          weekdays = ints(t.getDaysOfWeek(), 0);
       }
       default -> {

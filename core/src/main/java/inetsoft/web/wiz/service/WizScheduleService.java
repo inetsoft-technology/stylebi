@@ -1339,8 +1339,11 @@ public class WizScheduleService {
     * One condition of a task, in the shape the Schedule page's Condition tab builds: its
     * {@code type} (once, daily, weekly, monthly, hourly, chained) and the fields that kind uses.
     * Days of the week are 1 (Sunday) to 7 (Saturday), months 1 to 12, times {@code HH:mm}.
+    * A condition read from the server is accepted as it is: the two keys a read adds that a write
+    * has no use for ({@code summary}, {@code afterSystem}) are ignored, any other unknown key is
+    * refused.
     */
-   @JsonIgnoreProperties(ignoreUnknown = false)
+   @JsonIgnoreProperties(value = { "summary", "afterSystem" }, ignoreUnknown = false)
    public record ConditionSpec(String type, String runAt, String time, String timeRange,
                                Integer interval, Boolean weekdayOnly, List<Integer> weekdays,
                                Integer dayOfMonth, Integer weekOfMonth, Integer dayOfWeek,
