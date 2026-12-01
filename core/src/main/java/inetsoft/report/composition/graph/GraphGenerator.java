@@ -1335,6 +1335,7 @@ public abstract class GraphGenerator {
          graph.setLegendInMarkOrder(vizContext.modern);
          graph.setLegendDistinctLabels(vizContext.modern);
          graph.setLegendEllipsis(vizContext.modern);
+         graph.setLegendMilestoneShape(vizContext.modern);
       }
 
       // for separator chart, we must use measure to get chart type
