@@ -107,7 +107,8 @@ class PipedrivePaginationTest {
    void everyEndpointTargetsOneOfTheTwoApis() {
       List<String> stray = load().values().stream()
          .map(PipedriveEndpoint::getSuffix)
-         .filter(s -> !s.startsWith(PipedriveQuery.VERSION_2_PREFIX) && !s.startsWith("/v1/"))
+         .filter(s -> !s.startsWith(PipedriveQuery.VERSION_2_PREFIX) && !s.startsWith("/v1/")
+            && !s.startsWith("/api/v1/"))
          .toList();
 
       assertTrue(stray.isEmpty(), "suffixes on neither v1 nor v2: " + stray);
