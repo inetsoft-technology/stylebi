@@ -470,6 +470,42 @@ describe("ComposerMainComponent -- Follow Focus tab switching (Bug #80379)", () 
       expect(comp.focusedSheet.runtimeId).toBe("V-A");
    });
 
+   it("a later alternating run that ends on the sheet already shown causes no switch at all",
+      async () =>
+   {
+      const w = worksheet("W-0", 0);
+      const { comp, hint } = await setup([w, viewsheet("V-A", 1), viewsheet("V-B", 2)], w);
+      const first = alternating(6, 300);
+      const firstEnd = first[first.length - 1][0] + QUIET;
+      // second run starts well after the first switch's dwell and ends on V-B again
+      const second = alternating(6, 300).map(([t, id]) => [t + 5000, id] as [number, string]);
+
+      const switches = play(comp, hint, [...first, ...second], 12000);
+
+      expect(switches).toEqual([{ runtimeId: "V-B", at: firstEnd }]);
+   });
+
+   it("a dwell-deferred hint whose sheet is closed before it acts is dropped, never reopened",
+      async () =>
+   {
+      const w = worksheet("W-0", 0);
+      const vb = viewsheet("V-B", 2);
+      vb.closeOnServer = false;
+      const { comp, hint } = await setup([w, viewsheet("V-A", 1), vb], w);
+      const openVs = vi.spyOn(comp, "openViewsheet");
+
+      play(comp, hint, [[0, "V-A"], [1000, "V-B"]], 1100);
+      expect(comp.focusedSheet.runtimeId).toBe("V-A");
+
+      comp.onSheetClosed(vb, true);
+      vi.advanceTimersByTime(DWELL + 5000);
+
+      expect(comp.focusedSheet.runtimeId).toBe("V-A");
+      expect(comp.openedTabs.some(t => (t.asset as Viewsheet).runtimeId === "V-B")).toBe(false);
+      expect(openVs).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+   });
+
    it("a dwell-deferred hint dies with the component", async () => {
       const w = worksheet("W-0", 0);
       const { comp, hint } = await setup([w, viewsheet("V-A", 1), viewsheet("V-B", 2)], w);
