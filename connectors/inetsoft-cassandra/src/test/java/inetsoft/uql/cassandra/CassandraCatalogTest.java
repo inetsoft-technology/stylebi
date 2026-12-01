@@ -100,6 +100,9 @@ class CassandraCatalogTest {
       // Reverse: not "Query", not "queryStr", not the @Property(label=) text "Enter Query" — must
       // be exactly the CassandraQuery bean property name TabularUtil.getPropertyMap derives.
       assertEquals(Map.of("queryString", "SELECT * FROM users"), schema.params());
+      assertTrue(schema.sampleable(), "bug #82632");
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(CassandraQuery.class));
    }
 
    @Test

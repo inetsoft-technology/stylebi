@@ -87,7 +87,11 @@ import java.util.function.Supplier;
    @View1(value = "expandedPath", visibleMethod = "isExpandedPathEnabled"),
    @View1(value = "timeout"),
 })
-public class GraphQLQuery extends RestJsonQuery implements DerivedRequestBodyQuery {
+// Opted into sandbox sampling (bug #82632): its catalog marks datasets sampleable and its
+// runtime bounds the read by getMaxRows(). See SandboxSampleableQuery.
+public class GraphQLQuery extends RestJsonQuery
+   implements DerivedRequestBodyQuery, SandboxSampleableQuery
+{
    public GraphQLQuery() {
       super(GraphQLDataSource.TYPE);
       setJsonPath("$");

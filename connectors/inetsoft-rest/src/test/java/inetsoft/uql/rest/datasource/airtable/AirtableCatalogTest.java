@@ -396,6 +396,7 @@ class AirtableCatalogTest {
                  schema.description().contains("Table Name = Customers"), schema.description());
       assertEquals(List.of(), schema.keyColumns());
       assertEquals(Map.of(), schema.params());
+      assertFalse(schema.sampleable(), "empty params: the probe could not build a query (bug #82632)");
       assertFalse(schema.columnsMayBeIncomplete());
       assertTrue(schema.columns().stream().allMatch(
          c -> c.label() == null && c.isDimension() == null));

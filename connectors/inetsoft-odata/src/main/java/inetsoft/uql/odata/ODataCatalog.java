@@ -186,8 +186,12 @@ final class ODataCatalog {
       }
 
       // typedBy makes the build type the date/time columns from this schema (see ODataQuery)
+      // sampleable (bug #82632): wiz reads one small, row-capped page per dataset through its
+      // generic tabular probe, so annotation gets real values for examples and filter matching;
+      // the declared columns carry none.
       return new TabularDatasetSchema(entitySetName, List.copyOf(columns), List.copyOf(keyColumns),
-         Map.of("entity", entitySetName, TYPED_BY_PARAM, ODataQuery.TYPED_BY_METADATA));
+         Map.of("entity", entitySetName, TYPED_BY_PARAM, ODataQuery.TYPED_BY_METADATA), false, null,
+         true);
    }
 
    /**

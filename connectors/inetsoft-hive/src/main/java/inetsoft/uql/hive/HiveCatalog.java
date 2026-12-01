@@ -111,8 +111,11 @@ final class HiveCatalog {
       // compiles against.
       String query = "SELECT * FROM `" + datasetId.replace("`", "``") + "`";
 
+      // sampleable (bug #82632): wiz reads one small, row-capped page per dataset through its
+      // generic tabular probe, so annotation gets real values for examples and filter matching;
+      // the declared columns carry none.
       return new TabularDatasetSchema(datasetId, columns, keyColumns,
-         Map.of("queryString", query));
+         Map.of("queryString", query), false, null, true);
    }
 
    private static List<TabularColumn> describeColumns(DatabaseMetaData meta, String dbName,

@@ -28,7 +28,9 @@ import java.io.PrintWriter;
  */
 @SuppressWarnings("unused")
 @View(vertical = true, value = { @View1("suffix") })
-public class DatagovQuery extends TabularQuery {
+// Opted into sandbox sampling (bug #82632): its catalog marks datasets sampleable and its
+// runtime bounds the read by getMaxRows(). See SandboxSampleableQuery.
+public class DatagovQuery extends TabularQuery implements SandboxSampleableQuery {
    /**
     * Creates a new instance of <tt>DatagovQuery</tt>.
     */

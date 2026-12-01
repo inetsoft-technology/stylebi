@@ -483,6 +483,9 @@ class GDataCatalogTest {
       TabularDatasetSchema schema = GDataCatalog.describeDataset(fakeDataSource(), id(0));
 
       assertFalse(schema.columnsMayBeIncomplete());
+      assertTrue(schema.sampleable(), "bug #82632");
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(GDataQuery.class));
    }
 
    @Test

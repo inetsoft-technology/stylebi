@@ -90,6 +90,9 @@ class ODataCatalogTest {
 
       TabularDatasetSchema products = snapshot.schemasByEntitySet().get("Products");
       assertEquals(Map.of("entity", "Products", "typedBy", "metadata"), products.params());
+      assertTrue(products.sampleable(), "bug #82632");
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(ODataQuery.class));
 
       assertTrue(TabularUtil.getPropertyMap(ODataQuery.class).containsKey("entity"));
       assertTrue(TabularUtil.getPropertyMap(ODataQuery.class)

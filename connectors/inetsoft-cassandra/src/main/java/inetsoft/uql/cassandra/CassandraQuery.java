@@ -34,7 +34,9 @@ import java.io.PrintWriter;
          "date or timestamp $(name) becomes a quoted literal, and $(@name) " +
          "embeds the raw text.")
    })
-public class CassandraQuery extends TabularQuery {
+// Opted into sandbox sampling (bug #82632): its catalog marks datasets sampleable and its
+// runtime bounds the read by getMaxRows(). See SandboxSampleableQuery.
+public class CassandraQuery extends TabularQuery implements SandboxSampleableQuery {
    public CassandraQuery() {
       super(CassandraDataSource.TYPE);
    }

@@ -189,7 +189,11 @@ final class GDataCatalog {
 
       // A16 (widened, C6): true exactly when at least one column was dropped, for ANY of the five
       // routes above -- never a literal.
-      return new TabularDatasetSchema(datasetId, columns, List.of(), params, droppedCount > 0);
+      // sampleable (bug #82632): wiz reads one small, row-capped page per dataset through its
+      // generic tabular probe, so annotation gets real values for examples and filter matching;
+      // the declared columns carry none.
+      return new TabularDatasetSchema(datasetId, columns, List.of(), params, droppedCount > 0, null,
+         true);
    }
 
    /**

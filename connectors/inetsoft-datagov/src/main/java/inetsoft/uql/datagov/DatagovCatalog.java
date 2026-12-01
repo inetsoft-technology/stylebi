@@ -213,9 +213,12 @@ final class DatagovCatalog {
       // queries carry is still accepted and translated at run time (see DatagovSoda).
       params.put("suffix", "/resource/" + datasetId + ".json");
 
+      // sampleable (bug #82632): wiz reads one small, row-capped page per dataset through its
+      // generic tabular probe, so annotation gets real values for examples and filter matching;
+      // the declared columns carry none.
       return new TabularDatasetSchema(datasetId, columns,
          keyColumnName == null ? List.of() : List.of(keyColumnName), params, false,
-         datasetDescription(datasetId, view, unrecognizedTypes));
+         datasetDescription(datasetId, view, unrecognizedTypes), true);
    }
 
    /**

@@ -150,6 +150,9 @@ final class AirtableCatalog {
          "endpoint 'Records' and parameters Base ID = " + baseId + ", Table Name = " + tableName +
          ".";
 
+      // Not sampleable (bug #82632): params is empty because the endpoint and its Base ID / Table
+      // Name parameters cannot be expressed in it, so wiz's generic probe could not build a query
+      // for this table. Turning sampling on needs those params first.
       return new TabularDatasetSchema(datasetId, List.copyOf(columns), List.of(), Map.of(), false,
                                       own == null ? note : own + "\n\n" + note);
    }

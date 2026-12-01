@@ -28,7 +28,9 @@ import java.io.PrintWriter;
    @View1("site"),
    @View1("list")
 })
-public class SharepointOnlineQuery extends TabularQuery {
+// Opted into sandbox sampling (bug #82632): its catalog marks datasets sampleable and its
+// runtime bounds the read by getMaxRows(). See SandboxSampleableQuery.
+public class SharepointOnlineQuery extends TabularQuery implements SandboxSampleableQuery {
    public SharepointOnlineQuery() {
       super(SharepointOnlineDataSource.TYPE);
    }
