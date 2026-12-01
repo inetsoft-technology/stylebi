@@ -50,7 +50,6 @@ class WizPermissionsTest {
       "chart.save", "chart.saveToBoard", "chart.export",
       "visualization.delete", "visualization.rename",
       "board.delete",
-      "datasource.create", "datasource.edit", "datasource.delete", "datasource.move",
       "document.create", "document.delete");
 
    @Test
@@ -62,15 +61,26 @@ class WizPermissionsTest {
    @Test
    void endUserPermissionsArePinned() {
       assertEquals(EXPECTED_END_USER, WizPermissions.END_USER);
-      assertEquals(20, WizPermissions.END_USER.size());
+      assertEquals(16, WizPermissions.END_USER.size());
    }
 
    @Test
    void allIsAdminThenEndUserWithoutDuplicates() {
-      assertEquals(35, WizPermissions.ALL.size());
+      assertEquals(31, WizPermissions.ALL.size());
       assertEquals(WizPermissions.ALL.size(), new HashSet<>(WizPermissions.ALL).size());
       assertEquals(WizPermissions.ADMIN, WizPermissions.ALL.subList(0, 15));
-      assertEquals(WizPermissions.END_USER, WizPermissions.ALL.subList(15, 35));
+      assertEquals(WizPermissions.END_USER, WizPermissions.ALL.subList(15, 31));
+   }
+
+   @Test
+   void dataSourceMutationKeysAreNotWizPermissions() {
+      // Data-source create/edit/delete/move are authorized by the real user's data-source rights,
+      // not by a Wiz entitlement key; the keys were removed and must not come back.
+      for(String key : List.of("datasource.create", "datasource.edit", "datasource.delete",
+                               "datasource.move"))
+      {
+         assertFalse(WizPermissions.ALL.contains(key), key);
+      }
    }
 
    @Test

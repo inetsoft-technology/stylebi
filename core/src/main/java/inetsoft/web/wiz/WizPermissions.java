@@ -49,7 +49,6 @@ public final class WizPermissions {
       "chart.save", "chart.saveToBoard", "chart.export",
       "visualization.delete", "visualization.rename",
       "board.delete",
-      "datasource.create", "datasource.edit", "datasource.delete", "datasource.move",
       "document.create", "document.delete");
 
    public static final List<String> ALL;
