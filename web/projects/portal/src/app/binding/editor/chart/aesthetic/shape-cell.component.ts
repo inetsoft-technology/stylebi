@@ -34,7 +34,8 @@ import { ShapeItem } from "./shape-item.component";
     // frame, 6px below, measured in the tile). The texture swatch is an svg, centred as it is.
     styles: [
        ".shape-cell__glyph { display: block; }",
-       ":host ::ng-deep shape-item > i, :host ::ng-deep line-item > i " +
+       ":host-context(.viz-shell) ::ng-deep shape-item > i, " +
+          ":host-context(.viz-shell) ::ng-deep line-item > i " +
           "{ position: relative; top: 1px; }"
     ]
 })
@@ -45,6 +46,10 @@ export class ShapeCell extends AestheticIconCell {
     */
    get tooltip(): string {
       let state: string = null;
+
+      if(!this.vizShell) {
+         return null;
+      }
 
       if(this.isStaticShape) {
          state = this.isMixed ? "_#(js:Mixed shapes)" : "_#(js:Static shape)";

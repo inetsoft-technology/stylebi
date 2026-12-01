@@ -19,6 +19,9 @@
 import { TextureComboBox } from "./texture-combo-box.component";
 
 describe("Texture Combobox Unit Test", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    let textureComb: TextureComboBox;
 
    //for Bug #20089, Bug #20186.

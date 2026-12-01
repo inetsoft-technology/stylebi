@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import {
    Component,
@@ -44,6 +45,11 @@ const NUM_SHAPES: number = 16;
     imports: [BlockMouseDirective, ShapeItem]
 })
 export class StaticShapePane implements OnInit {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() nilSupported: boolean = false;
    @Input() assetId: string;
    @Output() shapeChanged = new EventEmitter<string>();

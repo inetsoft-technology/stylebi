@@ -84,6 +84,9 @@ async function openShapeDropdown(container: HTMLElement) {
 }
 
 describe("ShapeFieldMc — getField and getFrames [Group 1, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should return shapeField frame when aesthetic field is bound", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       const frame = new StaticShapeModel();
@@ -112,6 +115,9 @@ describe("ShapeFieldMc — getField and getFrames [Group 1, Risk 2]", () => {
 });
 
 describe("ShapeFieldMc — frame type getters [Group 2, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should detect line charts via isLineType", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       bindingModel.chartType = GraphTypes.CHART_LINE;
@@ -132,6 +138,9 @@ describe("ShapeFieldMc — frame type getters [Group 2, Risk 2]", () => {
 });
 
 describe("ShapeFieldMc — getEditPaneId [Group 3, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should return CategoricalShape for discrete dimension shape field", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       bindingModel.yfields = [TestUtils.createMockChartAggregateRef("Sum(qty)")];
@@ -178,6 +187,9 @@ describe("ShapeFieldMc — getEditPaneId [Group 3, Risk 2]", () => {
 });
 
 describe("ShapeFieldMc — setAestheticRef and openChanged [Group 4, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should set shapeField on binding model via setAestheticRef", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       const { fixture, container } = await renderShapeFieldMc(bindingModel);
@@ -215,6 +227,9 @@ describe("ShapeFieldMc — setAestheticRef and openChanged [Group 4, Risk 2]", (
 });
 
 describe("ShapeFieldMc — mixed state helpers [Group 5, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should detect mixed chart types across aggregates", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       bindingModel.multiStyles = true;

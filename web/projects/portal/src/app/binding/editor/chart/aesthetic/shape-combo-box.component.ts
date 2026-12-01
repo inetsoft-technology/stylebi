@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, OnChanges, Output, EventEmitter, SimpleChanges, ViewChild } from "@angular/core";
 import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
 import { StaticShapePane } from "./static-shape-pane.component";
@@ -28,6 +29,11 @@ import { ShapeItem } from "./shape-item.component";
     imports: [ShapeItem, FixedDropdownDirective, StaticShapePane]
 })
 export class ShapeComboBox implements OnChanges {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() shapeStr: string;
    @Input() index: number;
    @Output() shapeChanged: EventEmitter<string> = new EventEmitter<string>();

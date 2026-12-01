@@ -95,6 +95,9 @@ async function openColorDropdown(container: HTMLElement, fixture: ComponentFixtu
 }
 
 describe("ColorFieldMc — getField and getFrames [Group 1, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should return colorField frame when aesthetic field is bound", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       const frame = new CategoricalColorModel();
@@ -121,6 +124,9 @@ describe("ColorFieldMc — getField and getFrames [Group 1, Risk 2]", () => {
 });
 
 describe("ColorFieldMc — changeColorFrame [Group 2, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should update field frame and emit onChange when frames change", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       const frame = new CategoricalColorModel();
@@ -145,6 +151,9 @@ describe("ColorFieldMc — changeColorFrame [Group 2, Risk 2]", () => {
 });
 
 describe("ColorFieldMc — getEditPaneId [Group 3, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should return LinearColor for contour charts", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       bindingModel.chartType = GraphTypes.CHART_MAP_CONTOUR;
@@ -239,6 +248,9 @@ describe("ColorFieldMc — getEditPaneId [Group 3, Risk 2]", () => {
 });
 
 describe("ColorFieldMc — chart-type guards [Group 4, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should mark pie charts as primary color field", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       bindingModel.chartType = GraphTypes.CHART_PIE;
@@ -261,6 +273,9 @@ describe("ColorFieldMc — chart-type guards [Group 4, Risk 2]", () => {
 });
 
 describe("ColorFieldMc — aggregate sync [Group 5, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should set colorField on binding model via setAestheticRef", async () => {
       const bindingModel = TestUtils.createMockChartBindingModel();
       const { fixture, container } = await renderColorFieldMc(bindingModel);
@@ -417,6 +432,9 @@ async function dismissColorMappingDialog(mode: DismissMode, frame: CategoricalCo
 }
 
 describe("ColorFieldMc — fixed mapping dialog dismissed [Group 6, Risk 3]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    afterEach(() => {
       document.body.innerHTML = "";
    });

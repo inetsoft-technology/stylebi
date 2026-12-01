@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Output, EventEmitter } from "@angular/core";
 import { AbstractCombinedPane } from "./abstract-combined-pane";
 import { StaticColorEditor } from "./static-color-editor.component";
@@ -27,6 +28,11 @@ import { StaticColorEditor } from "./static-color-editor.component";
     imports: [StaticColorEditor]
 })
 export class CombinedColorPane extends AbstractCombinedPane {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
 
    changeColor(ncolor: string, idx: number) {

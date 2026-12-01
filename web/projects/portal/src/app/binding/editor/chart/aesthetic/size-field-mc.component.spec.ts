@@ -64,6 +64,9 @@ function serverBinding(sizeBound: boolean): ChartBindingModel {
 }
 
 describe("SizeFieldMc size tile icon", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    let fixture: ComponentFixture<SizeFieldMcHost>;
    let host: SizeFieldMcHost;
 

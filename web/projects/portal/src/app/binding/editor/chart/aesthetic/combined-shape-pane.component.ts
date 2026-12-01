@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { AbstractCombinedPane } from "./abstract-combined-pane";
 import { StaticShapeEditor } from "./static-shape-editor.component";
@@ -25,10 +26,15 @@ import { StaticLineEditor } from "./static-line-editor.component";
 @Component({
     selector: "combined-shape-pane",
     templateUrl: "combined-shape-pane.component.html",
-    styleUrls: ["shape-pane.scss", "combined-shape-pane.component.scss"],
+    styleUrls: ["combined-visual-pane.scss", "shape-pane.scss", "combined-shape-pane.component.scss"],
     imports: [StaticLineEditor, StaticTextureEditor, StaticShapeEditor]
 })
 export class CombinedShapePane extends AbstractCombinedPane {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() isLineType: boolean = false;
    @Input() isTextureType: boolean = false;
    @Output() shapeChanged = new EventEmitter<void>();

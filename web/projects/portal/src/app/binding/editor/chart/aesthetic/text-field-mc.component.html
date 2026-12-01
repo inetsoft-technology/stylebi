@@ -17,11 +17,12 @@
 -->
 <div dropHighlight (drop)="drop($event)" [disabled]="!_isEnabled"
   outOfZone (onDragover)="dragOver($event)">
-  <div class="field-pane field-pane--surface" [class.disabled-grayout]="!_isEnabled">
+  <div class="field-pane" [class.field-pane--surface]="vizShell" [class.bd-gray]="!vizShell" [class.disabled-grayout]="!_isEnabled">
     <div class="field-container" data-test="text-field-container">
       <!--pencil edit icon-->
       <div class="visual-edit-icon">
-        <i class="format-icon btn-icon icon-size-large field-icon hover-bg-neutral"
+        <i class="format-icon btn-icon icon-size-large field-icon"
+          [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell"
           aria-hidden="true"
           [class.icon-disabled]="!_isEditEnabled"
           (click)="openTextFormatPane()" title="_#(Edit Text)">

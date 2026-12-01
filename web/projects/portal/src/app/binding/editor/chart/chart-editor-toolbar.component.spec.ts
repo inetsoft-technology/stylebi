@@ -51,6 +51,7 @@ describe("ChartEditorToolbar", () => {
    }
 
    beforeEach(() => {
+      document.body.classList.add("viz-shell");
       editorService = { changeSeparateStatus: vi.fn(), swapXYBinding: vi.fn() };
 
       TestBed.configureTestingModule({
@@ -61,6 +62,17 @@ describe("ChartEditorToolbar", () => {
       });
 
       fixture = TestBed.createComponent(ChartEditorToolbar);
+   });
+
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("keeps the main toolbar (nav pills, no group) when the modern switch is off", () => {
+      document.body.classList.remove("viz-shell");
+      const el = create({});
+
+      expect(el.querySelector(".chart-toolbar-group")).toBeNull();
+      expect(el.querySelectorAll("ul.chart-nav-bar > li.chart-nav-bar-item").length).toBe(3);
+      expect(el.querySelector("button[title=\"_#(Swap XY)\"]")).toBeTruthy();
    });
 
    it("groups the buttons and gives them real button semantics", () => {

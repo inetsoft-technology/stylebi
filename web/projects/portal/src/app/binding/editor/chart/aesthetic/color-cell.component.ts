@@ -218,7 +218,7 @@ export class ColorCell extends AestheticIconCell {
       const to = this.getGradientColor();
       const hex = /^#[0-9a-f]{6}$/i;
 
-      if((<GradientColorModel>this.frameModel).smooth && hex.test(from) && hex.test(to)) {
+      if(this.vizShell && (<GradientColorModel>this.frameModel).smooth && hex.test(from) && hex.test(to)) {
          return oklabStops(from, to);
       }
 

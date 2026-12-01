@@ -51,6 +51,9 @@ function dialogWith(currentColors: string[], paletteOrder?: CategoricalColorMode
 }
 
 describe("PaletteDialog pre-selection", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("pre-selects Modern for a chart rendering modern defaults", () => {
       const dialog = dialogWith(palette40(MODERN_HEAD));
       expect(dialog.displayPalette.name).toBe("Modern");
@@ -86,6 +89,9 @@ describe("PaletteDialog pre-selection", () => {
 });
 
 describe("PaletteDialog hidden palettes", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    function dialogWithHidden(currentColors: string[]): PaletteDialog {
       const dialog = new PaletteDialog();
       dialog.colorPalettes = [
@@ -146,6 +152,9 @@ describe("PaletteDialog hidden palettes", () => {
 });
 
 describe("PaletteDialog palette names", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    // the second palette is visible, the third is hidden unless the chart is on it
    const dialog = (): PaletteDialog => dialogWith(palette40(MODERN_HEAD), [
       palette("Default", LEGACY_HEAD),

@@ -22,6 +22,9 @@ import { LinearShapePane } from "./linear-shape-pane.component";
 import { CombinedShapePane } from "./combined-shape-pane.component";
 
 describe("Shape pop-up chrome", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    describe("Linear shape pane", () => {
       let fixture: ComponentFixture<LinearShapePane>;
 

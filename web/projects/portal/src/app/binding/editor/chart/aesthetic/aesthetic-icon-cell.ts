@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Input, Directive } from "@angular/core";
 import {
    StaticLineModel,
@@ -29,6 +30,11 @@ export class AestheticIconCell {
    @Input() isMixed: boolean = false;
    @Input() cellWidth: number = 20;
    @Input() cellHeight: number = 20;
+
+   // org-level modern switch: with it off the tile keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    get shapeModel(): StaticShapeModel {
       return this.frameModel as StaticShapeModel;

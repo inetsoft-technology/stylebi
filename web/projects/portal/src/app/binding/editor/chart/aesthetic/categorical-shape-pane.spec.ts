@@ -28,6 +28,9 @@ import { StyleConstants } from "../../../../common/util/style-constants";
 import { TestUtils } from "../../../../common/test/test-utils";
 
 describe("Categorical Shape Pane Unit Test", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    let mockCategoricalTextureModel: () => CategoricalTextureModel = () => {
       return Object.assign({
          clazz: "inetsoft.web.binding.model.graph.aesthetic.CategoricalTextureModel",

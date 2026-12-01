@@ -32,11 +32,22 @@ describe("ColorDropdown palette resolution", () => {
       return cd;
    }
 
-   it("defaults chart to false, so an opaque foreground picker gets the generic grid", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("defaults chart to false on a modern shell, so an opaque foreground picker gets the " +
+      "generic grid", () => {
+      document.body.classList.add("viz-shell");
       const cd = new ColorDropdown();
 
       expect(cd.chart).toBe(false);
       expect(cd.getPalette()).toBe(DefaultPalette.palette);
+   });
+
+   it("defaults chart to true with the modern switch off, as on main", () => {
+      const cd = new ColorDropdown();
+
+      expect(cd.chart).toBe(true);
+      expect(cd.getPalette()).toBe(DefaultPalette.chart);
    });
 
    it("returns fgWithTransparent for foreground with transparency, ignoring chart", () => {

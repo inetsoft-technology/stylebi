@@ -18,6 +18,7 @@
 import { Component, Input } from "@angular/core";
 import { ChartBindingModel } from "../../data/chart/chart-binding-model";
 import { ChartEditorService } from "../../services/chart/chart-editor.service";
+import { GuiTool } from "../../../common/util/gui-tool";
 import { GraphTypes } from "../../../common/graph-types";
 import { ChartTypeButton } from "../../widget/chart-type-button.component";
 import { NgClass } from "@angular/common";
@@ -29,6 +30,11 @@ import { NgClass } from "@angular/common";
     imports: [ChartTypeButton, NgClass]
 })
 export class ChartEditorToolbar {
+   // org-level modern switch: with it off the toolbar keeps the main branch buttons
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() bindingModel: ChartBindingModel;
 
    constructor(protected editorService: ChartEditorService) {

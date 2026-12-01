@@ -80,44 +80,56 @@
   shapes read as "varies with the data".
 -->
 <ng-template #pointsGlyph>
-  <svg class="shape-cell__glyph" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
-       fill="currentColor">
-    <polygon points="10,0.7 16.2,10 3.8,10"/>
-    <circle cx="5.8" cy="15.3" r="4.5"/>
-    <rect x="11" y="11.3" width="8" height="8" rx="0.5"/>
-  </svg>
+  @if (vizShell) {
+    <svg class="shape-cell__glyph" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+         fill="currentColor">
+      <polygon points="10,0.7 16.2,10 3.8,10"/>
+      <circle cx="5.8" cy="15.3" r="4.5"/>
+      <rect x="11" y="11.3" width="8" height="8" rx="0.5"/>
+    </svg>
+  } @else {
+    <i class="shapes-points-icon align-middle"></i>
+  }
 </ng-template>
 <ng-template #patternsGlyph>
-  <svg class="shape-cell__glyph" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
-       fill="currentColor">
-    <rect x="1" y="1" width="4.8" height="4.8" rx="0.6"/>
-    <rect x="7.6" y="1" width="4.8" height="4.8" rx="0.6"/>
-    <rect x="14.2" y="1" width="4.8" height="4.8" rx="0.6"/>
-    <rect x="1" y="7.6" width="4.8" height="4.8" rx="0.6"/>
-    <rect x="7.6" y="7.6" width="4.8" height="4.8" rx="0.6"/>
-    <rect x="14.2" y="7.6" width="4.8" height="4.8" rx="0.6"/>
-    <rect x="1" y="14.2" width="4.8" height="4.8" rx="0.6"/>
-    <rect x="7.6" y="14.2" width="4.8" height="4.8" rx="0.6"/>
-    <rect x="14.2" y="14.2" width="4.8" height="4.8" rx="0.6"/>
-  </svg>
+  @if (vizShell) {
+    <svg class="shape-cell__glyph" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+         fill="currentColor">
+      <rect x="1" y="1" width="4.8" height="4.8" rx="0.6"/>
+      <rect x="7.6" y="1" width="4.8" height="4.8" rx="0.6"/>
+      <rect x="14.2" y="1" width="4.8" height="4.8" rx="0.6"/>
+      <rect x="1" y="7.6" width="4.8" height="4.8" rx="0.6"/>
+      <rect x="7.6" y="7.6" width="4.8" height="4.8" rx="0.6"/>
+      <rect x="14.2" y="7.6" width="4.8" height="4.8" rx="0.6"/>
+      <rect x="1" y="14.2" width="4.8" height="4.8" rx="0.6"/>
+      <rect x="7.6" y="14.2" width="4.8" height="4.8" rx="0.6"/>
+      <rect x="14.2" y="14.2" width="4.8" height="4.8" rx="0.6"/>
+    </svg>
+  } @else {
+    <i class="shapes-patterns-icon align-middle"></i>
+  }
 </ng-template>
 <ng-template #linesGlyph>
-  <svg class="shape-cell__glyph" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
-       fill="currentColor">
-    <rect x="1.0" y="1.5" width="18.0" height="2"/>
-    <rect x="1.0" y="5.5" width="8.2" height="2"/>
-    <rect x="10.8" y="5.5" width="8.2" height="2"/>
-    <rect x="1.0" y="9.5" width="4.933" height="2"/>
-    <rect x="7.533" y="9.5" width="4.933" height="2"/>
-    <rect x="14.067" y="9.5" width="4.933" height="2"/>
-    <rect x="1.0" y="13.5" width="3.3" height="2"/>
-    <rect x="5.9" y="13.5" width="3.3" height="2"/>
-    <rect x="10.8" y="13.5" width="3.3" height="2"/>
-    <rect x="15.7" y="13.5" width="3.3" height="2"/>
-    <rect x="1.0" y="17.5" width="2.32" height="2"/>
-    <rect x="4.92" y="17.5" width="2.32" height="2"/>
-    <rect x="8.84" y="17.5" width="2.32" height="2"/>
-    <rect x="12.76" y="17.5" width="2.32" height="2"/>
-    <rect x="16.68" y="17.5" width="2.32" height="2"/>
-  </svg>
+  @if (vizShell) {
+    <svg class="shape-cell__glyph" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+         fill="currentColor">
+      <rect x="1.0" y="1.5" width="18.0" height="2"/>
+      <rect x="1.0" y="5.5" width="8.2" height="2"/>
+      <rect x="10.8" y="5.5" width="8.2" height="2"/>
+      <rect x="1.0" y="9.5" width="4.933" height="2"/>
+      <rect x="7.533" y="9.5" width="4.933" height="2"/>
+      <rect x="14.067" y="9.5" width="4.933" height="2"/>
+      <rect x="1.0" y="13.5" width="3.3" height="2"/>
+      <rect x="5.9" y="13.5" width="3.3" height="2"/>
+      <rect x="10.8" y="13.5" width="3.3" height="2"/>
+      <rect x="15.7" y="13.5" width="3.3" height="2"/>
+      <rect x="1.0" y="17.5" width="2.32" height="2"/>
+      <rect x="4.92" y="17.5" width="2.32" height="2"/>
+      <rect x="8.84" y="17.5" width="2.32" height="2"/>
+      <rect x="12.76" y="17.5" width="2.32" height="2"/>
+      <rect x="16.68" y="17.5" width="2.32" height="2"/>
+    </svg>
+  } @else {
+    <i class="shapes-lines-icon align-middle"></i>
+  }
 </ng-template>

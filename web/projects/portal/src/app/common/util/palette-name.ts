@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { GuiTool } from "./gui-tool";
+
 /**
  * The name of the original 40-color chart palette. It is a key: a customer's format.css can
  * override it as ChartPalette[name='Default'], so it must not be renamed.
@@ -24,8 +26,9 @@ export const LEGACY_PALETTE_NAME = "Default";
 
 /**
  * The name a palette is shown under in a palette list. The original palette is shown as "Legacy",
- * because it is no longer the default of a modern chart. The stored name is unchanged.
+ * because it is no longer the default of a modern chart. With the organization's modern switch off
+ * it keeps its own name, as on the main branch. The stored name is unchanged.
  */
 export function paletteLabel(name: string): string {
-   return name === LEGACY_PALETTE_NAME ? "_#(js:Legacy)" : name;
+   return name === LEGACY_PALETTE_NAME && GuiTool.isVizShell() ? "_#(js:Legacy)" : name;
 }

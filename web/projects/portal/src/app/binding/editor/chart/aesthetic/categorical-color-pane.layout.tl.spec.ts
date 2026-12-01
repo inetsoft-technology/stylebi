@@ -95,6 +95,9 @@ const toggle = (container: HTMLElement) =>
    container.querySelector<HTMLButtonElement>("[data-test='more-colors-toggle']");
 
 describe("CategoricalColorPane: numbered swatches", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("numbers each swatch with its position, and shows no more than eight to start", async () => {
       const { container } = await renderPane(frameModel(40));
 
@@ -117,6 +120,9 @@ describe("CategoricalColorPane: numbered swatches", () => {
 });
 
 describe("CategoricalColorPane: More colors", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("is collapsed to start, and names the positions it covers", async () => {
       const { container } = await renderPane(frameModel(40));
 
@@ -164,6 +170,9 @@ describe("CategoricalColorPane: More colors", () => {
 });
 
 describe("CategoricalColorPane: buttons", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("has named buttons for the palette and fixed mapping, with Reset and Apply as text", async () => {
       await renderPane(frameModel(40));
 
@@ -183,5 +192,19 @@ describe("CategoricalColorPane: buttons", () => {
       await renderPane(frameModel(40, { 0: "#123456" }));
 
       expect(screen.getByRole("button", { name: "_#(Reset to Default)" })).toBeEnabled();
+   });
+});
+
+
+describe("CategoricalColorPane: modern switch off", () => {
+   it("keeps the main layout: icon toolbar, eight paged editors, no numbered swatches", async () => {
+      expect(document.body.classList.contains("viz-shell")).toBe(false);
+      const { container } = await renderPane(frameModel(40));
+
+      expect(container.querySelector(".toolbar")).toBeTruthy();
+      expect(container.querySelector(".color-pane__swatches")).toBeNull();
+      expect(container.querySelector("[data-test='more-colors-toggle']")).toBeNull();
+      expect(container.querySelector(".chevron-circle-arrow-right-icon")).toBeTruthy();
+      expect(swatches(container).length).toBe(8);
    });
 });

@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Input, Output, OnInit, OnChanges, SimpleChanges, ViewChildren, QueryList,
          Directive, EventEmitter } from "@angular/core";
 import { ConditionOperation } from "../../../../common/data/condition/condition-operation";
@@ -49,6 +50,11 @@ export abstract class AestheticFieldMc implements OnInit, OnChanges {
    @Input() targetFrame: string;
    @Output() onChange = new EventEmitter<any>();
    @ViewChildren(FixedDropdownDirective) dropdowns: QueryList<FixedDropdownDirective>;
+
+   // org-level modern switch: with it off the tile keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    _isEnabled: boolean;
    _isEditEnabled: boolean;

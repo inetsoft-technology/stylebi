@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, ViewChild, Output, EventEmitter } from "@angular/core";
 import { ChartBindingModel } from "../../../data/chart/chart-binding-model";
 import { CategoricalFramePane } from "./categorical-frame-pane";
@@ -31,10 +32,15 @@ import { ShapeComboBox } from "./shape-combo-box.component";
 @Component({
     selector: "categorical-shape-pane",
     templateUrl: "categorical-shape-pane.component.html",
-    styleUrls: ["shape-pane.scss"],
+    styleUrls: ["categorical-pane.scss", "shape-pane.scss"],
     imports: [ShapeComboBox, LineComboBox, TextureComboBox]
 })
 export class CategoricalShapePane extends CategoricalFramePane {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() frameModel: ShapeFrameModel;
    @Input() bindingModel: ChartBindingModel;
    @Output() apply: EventEmitter<any> = new EventEmitter<any>();
