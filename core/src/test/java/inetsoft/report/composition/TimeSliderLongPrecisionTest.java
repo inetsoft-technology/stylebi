@@ -419,6 +419,208 @@ class TimeSliderLongPrecisionTest {
       assertInstanceOf(Double.class, ts.getSelectedMin());
    }
 
+   /**
+    * A DOUBLE range wider than ~4.5e17 inside the long range uses the double grid (the
+    * increment is 2^53 or more). Its last tick is the data max, whose shortest string
+    * "8386540684481380000" is not the double's exact value 8386540684481380352. Selecting the
+    * last segment inclusive keeps the row holding the data max.
+    */
+   @Test
+   void doubleGridLastTickKeepsDataMaxRow() throws Exception {
+      double lo = 413426738744471900.0;
+      double hi = 8386540684481380000.0;
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 0, true);
+      query(vs, new Object[] { lo, hi });
+      int last = ts.getSelectionList().getSelectionValueCount() - 1;
+      assertEquals(hi, Double.parseDouble(ts.getSelectionList().getSelectionValue(last).getValue()));
+      select(ts, last - 1, last);
+
+      assertEquals(List.of(hi), selectedDoubleRows(ts.getConditionList(), hi));
+   }
+
+   /**
+    * The negative side of {@link #doubleGridLastTickKeepsDataMaxRow}: the first tick is the
+    * data min -2817123436608480256, printed as "-2817123436608480000". Selecting the first
+    * segment keeps the row holding the data min.
+    */
+   @Test
+   void doubleGridFirstTickKeepsDataMinRow() throws Exception {
+      double lo = -2817123436608480000.0;
+      double hi = 7799971329562946000.0;
+      Viewsheet vs = new Viewsheet();
+      TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 0, true);
+      query(vs, new Object[] { lo, hi });
+      assertEquals(lo, Double.parseDouble(ts.getSelectionList().getSelectionValue(0).getValue()));
+      select(ts, 0, 1);
+
+      assertEquals(List.of(lo), selectedDoubleRows(ts.getConditionList(), lo));
+   }
+
+   /**
+    * Seeded random DOUBLE ranges (negative and positive, magnitudes 1e15 .. 1e30): every tick
+    * value parses to a bound equal to the tick's double, the segments holding the data min and
+    * max (usually the first and last), selected inclusive, keep the data min and max rows, and
+    * the segment holding the data min, selected exclusive, keeps the data min row and drops a
+    * row on its exclusive end tick.
+    */
+   @Test
+   void randomDoubleRangesKeepRowsOnTicks() throws Exception {
+      Random random = new Random(82941);
+      Method parse = TimeSliderVSAssembly.class.getDeclaredMethod("parseNumber", String.class);
+      parse.setAccessible(true);
+      List<String> failures = new ArrayList<>();
+      int checked = 0;
+
+      for(int n = 0; n < 300; n++) {
+         double scale = Math.pow(10, 15 + random.nextInt(16));
+         double lo = Math.rint((random.nextDouble() * 2 - 1) * scale);
+         double hi = lo + Math.rint(random.nextDouble() * scale * Math.pow(10, random.nextInt(3)));
+
+         if(!(hi > lo)) {
+            continue;
+         }
+
+         boolean inclusive = n % 2 == 0;
+         String range = lo + " .. " + hi + (inclusive ? " incl" : " excl");
+         Viewsheet vs = new Viewsheet();
+         TimeSliderVSAssembly ts = createSlider(vs, XSchema.DOUBLE, 0, inclusive);
+         query(vs, new Object[] { lo, hi });
+         SelectionList list = ts.getSelectionList();
+         List<Integer> ticks = new ArrayList<>();
+         List<BigDecimal> bounds = new ArrayList<>();
+         boolean onDouble = true;
+
+         for(int i = 0; i < list.getSelectionValueCount(); i++) {
+            SelectionValue sval = list.getSelectionValue(i);
+
+            if(sval instanceof SelectionValue.UpperExclusiveEndValue) {
+               continue;
+            }
+
+            ticks.add(i);
+            String value = sval.getValue();
+            Number bound = (Number) parse.invoke(ts, value);
+            BigDecimal exact = bound instanceof BigDecimal ? (BigDecimal) bound :
+               new BigDecimal(bound.doubleValue());
+            double dval = Double.parseDouble(value);
+            // a whole bound in the long range is the value string's exact number, others the tick's
+            // double
+            BigDecimal str = new BigDecimal(value);
+            boolean inLong = str.stripTrailingZeros().scale() <= 0 &&
+               str.compareTo(BigDecimal.valueOf(Long.MIN_VALUE)) >= 0 &&
+               str.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) <= 0;
+            BigDecimal expected = inLong ? str : new BigDecimal(dval);
+
+            if(exact.compareTo(expected) != 0) {
+               failures.add(range + ": tick " + value + " parses to " + bound);
+            }
+
+            bounds.add(exact);
+            onDouble &= exact.compareTo(new BigDecimal(dval)) == 0;
+         }
+
+         // every bound is the tick's double, unless the ticks are an exact long grid (evenly
+         // spaced by a whole increment), whose ticks a double may not hold
+         if(!onDouble && !isEvenGrid(bounds)) {
+            failures.add(range + ": double tick bounds " + bounds + " are not the ticks");
+         }
+
+         if(ticks.size() < 3) {
+            continue;
+         }
+
+         // the rounded nice min/max can miss the data min/max by a few ulps (the same as
+         // before bug #82941); only a row the first/last tick covers is checked
+         BigDecimal loDec = new BigDecimal(lo);
+         BigDecimal hiDec = new BigDecimal(hi);
+         boolean minCovered = bounds.get(0).compareTo(loDec) <= 0 ||
+            tick(list, ticks.get(0)) <= lo;
+         boolean maxCovered = bounds.get(bounds.size() - 1).compareTo(hiDec) >= 0 ||
+            tick(list, ticks.get(ticks.size() - 1)) >= hi;
+         checked += minCovered ? 1 : 0;
+
+         // the segment holding the data min (the nice min may be a whole increment lower)
+         int k = 0;
+
+         while(k + 2 < ticks.size() && bounds.get(k + 1).compareTo(loDec) <= 0) {
+            k++;
+         }
+
+         select(ts, ticks.get(k), ticks.get(k + 1));
+         double end = tick(list, ticks.get(k + 1));
+         ConditionList conds = ts.getConditionList();
+
+         if(minCovered && !selectedDoubleRows(conds, lo).equals(List.of(lo))) {
+            failures.add(range + ": data min row dropped by the segment holding it");
+         }
+
+         // (a row can only be on a tick a double holds)
+         if(bounds.get(k + 1).compareTo(new BigDecimal(end)) == 0 &&
+            selectedDoubleRows(conds, end).isEmpty() == inclusive)
+         {
+            failures.add(range + ": row on the end tick " + end +
+                            (inclusive ? " dropped" : " kept"));
+         }
+
+         if(inclusive && maxCovered) {
+            checked++;
+            // the segment holding the data max
+            int m = ticks.size() - 1;
+
+            while(m > 1 && bounds.get(m - 1).compareTo(hiDec) >= 0) {
+               m--;
+            }
+
+            select(ts, ticks.get(m - 1), ticks.get(m));
+
+            if(!selectedDoubleRows(ts.getConditionList(), hi).equals(List.of(hi))) {
+               failures.add(range + ": data max row dropped by the segment holding it");
+            }
+         }
+      }
+
+      assertEquals(List.of(), failures);
+      assertTrue(checked > 300, "rows checked: " + checked);
+   }
+
+   /**
+    * A double tick's value string is its exact decimal from 2^53 through the long range, and
+    * the shortest string otherwise.
+    */
+   @Test
+   void tickValueIsExactInLongRange() {
+      assertEquals("9007199254740991", TimeSliderVSAssembly.getTickValue(P53 - 1.0));
+      assertEquals("9007199254740992", TimeSliderVSAssembly.getTickValue(P53));
+      assertEquals("8386540684481380352", TimeSliderVSAssembly.getTickValue(8386540684481380000.0));
+      assertEquals("-2817123436608480256", TimeSliderVSAssembly.getTickValue(-2817123436608480000.0));
+      assertEquals("-9223372036854775808", TimeSliderVSAssembly.getTickValue(-0x1p63));
+      assertEquals(inetsoft.util.Tool.toString(0x1p63), TimeSliderVSAssembly.getTickValue(0x1p63));
+      assertEquals(inetsoft.util.Tool.toString(5e22), TimeSliderVSAssembly.getTickValue(5e22));
+      assertEquals(inetsoft.util.Tool.toString(0.1), TimeSliderVSAssembly.getTickValue(0.1));
+      assertEquals(inetsoft.util.Tool.toString(1234.5), TimeSliderVSAssembly.getTickValue(1234.5));
+   }
+
+   private static boolean isEvenGrid(List<BigDecimal> bounds) {
+      if(bounds.size() < 2) {
+         return true;
+      }
+
+      BigDecimal inc = bounds.get(1).subtract(bounds.get(0));
+
+      for(int i = 2; i < bounds.size(); i++) {
+         if(bounds.get(i).subtract(bounds.get(i - 1)).compareTo(inc) != 0) {
+            return false;
+         }
+      }
+
+      return inc.stripTrailingZeros().scale() <= 0;
+   }
+
+   private static double tick(SelectionList list, int idx) {
+      return Double.parseDouble(list.getSelectionValue(idx).getValue());
+   }
+
    private static List<Double> selectedDoubleRows(ConditionList conds, double... rows) {
       List<Condition> list = conditions(conds);
       assertFalse(list.isEmpty(), "no conditions");

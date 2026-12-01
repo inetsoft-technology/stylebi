@@ -1139,7 +1139,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
                pos = counter;
             }
 
-            String val = Tool.toString(tick);
+            String val = TimeSliderVSAssembly.getTickValue(tick);
             String label = (fmt != null) ? fmt.format(tick) : Tool.toString(tick);
 
             SelectionValue sval = new SelectionValue(label, val);
@@ -1360,7 +1360,8 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
                   nearestPos = counter;
                }
 
-               String val = Tool.toString(tick);
+               // bug #82941: the exact value, so the bound parsed from it is the tick
+               String val = TimeSliderVSAssembly.getTickValue(tick);
                String label = (fmt != null && !(fmt instanceof DateFormat))
                   ? fmt.format(tick) : Tool.toString(tick);
                SelectionValue sval = new SelectionValue(label, val);

@@ -804,6 +804,25 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
    }
 
    /**
+    * Get the selection value string of a double tick of a number slider (bug #82941). A tick
+    * of 2^53 or more within the long range is written as the double's exact decimal (e.g.
+    * "8386540684481380352", not the shortest "8386540684481380000"), so the exact bound
+    * parsed from it (see parseNumber) equals the tick and the rows on it. Other ticks keep
+    * their shortest string. The label is not affected.
+    * @param tick the tick.
+    * @return the value string.
+    */
+   public static String getTickValue(double tick) {
+      if(Math.abs(tick) >= 9007199254740992.0 && tick >= -9223372036854775808.0 &&
+         tick < 9223372036854775808.0)
+      {
+         return new BigDecimal(tick).toPlainString();
+      }
+
+      return Tool.toString(tick);
+   }
+
+   /**
     * Parse a string into number.
     */
    private Number parseNumber(String val) {
@@ -821,10 +840,13 @@ public class TimeSliderVSAssembly extends AbstractSelectionVSAssembly
          // bug #82941: a whole number of 2^53 or more (e.g. a tick of a DECIMAL(19,0) column)
          // is kept as an exact BigDecimal, even when a double holds it: a DOUBLE sql parameter
          // makes MySQL/SQL Server compare a DECIMAL column in double precision, where 2^53 and
-         // 2^53 + 1 are equal. Fractional and smaller values stay a Double. So does a value
-         // beyond the long range: its tick comes from the double grid, and its string (e.g.
-         // "50000000000000000000000") is not the exact value of the double (5e22) that the
-         // column's rows hold, so only the Double compares equal to them.
+         // 2^53 + 1 are equal. This is exact on either tick grid: an exact long tick is written
+         // as Long.toString, and a double tick in the long range as the double's exact decimal
+         // (getTickValue), so the BigDecimal equals the tick. Fractional and smaller values
+         // stay a Double. So does a value beyond the long range: only double ticks are there,
+         // written as their shortest string (e.g. "50000000000000000000000" for 5e22, not its
+         // exact value), and the Double is the tick itself. It also keeps a bound of 1e38 or
+         // more from becoming a decimal parameter wider than SQL Server's decimal(38).
          Double dval = Double.valueOf(val);
 
          if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0) {
