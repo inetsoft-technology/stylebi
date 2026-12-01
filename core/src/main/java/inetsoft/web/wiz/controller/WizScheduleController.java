@@ -235,8 +235,9 @@ public class WizScheduleController {
     * A schedule permission refusal: 403 that says what was refused. The wiz advice answers every
     * security exception with one generic text, which here hid the reason (no Schedule permission,
     * a task folder, an option the user may not set, a task or owner that is not the caller's).
-    * The shared save names the principal in its message, which carries the client host, so that
-    * form is rewritten to name only the task.
+    * The schedule services name the caller in their "Unauthorized ... by &lt;principal&gt;"
+    * messages, and the principal's text carries the client host, roles and groups, so every such
+    * message is cut down to what was refused (see {@link #forbiddenMessage(String)}).
     */
    @ExceptionHandler({ inetsoft.sree.security.SecurityException.class,
                        java.lang.SecurityException.class })
@@ -245,20 +246,37 @@ public class WizScheduleController {
       return error(HttpStatus.FORBIDDEN, forbiddenMessage(e.getMessage()));
    }
 
+   /**
+    * The refusal text a client may see. The schedule services word every refusal of a named
+    * resource as {@code Unauthorized <what> "<name>" by <caller>[, <reason>]}, where the caller is
+    * a principal's text (user, client host, roles, groups, organization) or "user &lt;name&gt;".
+    * The caller part is removed and what was refused, the name and the reason are kept; a task
+    * the caller may not touch gets the plainer "your own schedule tasks" wording. A message that
+    * still names a principal after that is replaced by a generic refusal.
+    */
    static String forbiddenMessage(String message) {
       if(message == null || message.isBlank()) {
-         return "You do not have permission to do this with the schedule task.";
+         return GENERIC_FORBIDDEN;
       }
 
-      Matcher matcher = UNAUTHORIZED_RESOURCE.matcher(message);
+      Matcher matcher = UNAUTHORIZED_BY.matcher(message.trim());
 
       if(matcher.matches()) {
-         return "You can only read and change your own schedule tasks: \"" + matcher.group(1) +
-            "\" is not one of them, or the request names another owner or another " +
-            "organization.";
+         String what = matcher.group(1);
+         String name = matcher.group(2);
+         String reason = matcher.group(4);
+
+         if("access to resource".equals(what) && matcher.group(3) == null) {
+            return "You can only read and change your own schedule tasks: \"" + name +
+               "\" is not one of them, or the request names another owner or another " +
+               "organization.";
+         }
+
+         return "Unauthorized " + what + " \"" + name + "\"" +
+            (reason == null ? "" : reason) + ".";
       }
 
-      return message;
+      return message.contains("Principal[") ? GENERIC_FORBIDDEN : message;
    }
 
    private static ResponseEntity<Map<String, String>> error(HttpStatus status, String message) {
@@ -266,9 +284,16 @@ public class WizScheduleController {
          status.getReasonPhrase() : message), status);
    }
 
-   // the form ScheduleTaskService gives a task the caller may not touch: name, then the principal
-   private static final Pattern UNAUTHORIZED_RESOURCE =
-      Pattern.compile("Unauthorized access to resource \"(.*?)\" by .*", Pattern.DOTALL);
+   private static final String GENERIC_FORBIDDEN =
+      "You do not have permission to do this with the schedule task.";
+   // "Unauthorized <what> "<name>" by [user ]<caller>[, <reason>][.]": group 1 what was refused,
+   // 2 the name, 3 "user " for the folder forms, 4 the reason the services append after the
+   // caller (an owner that would shadow a site admin, the owner a task would run as)
+   private static final Pattern UNAUTHORIZED_BY = Pattern.compile(
+      "Unauthorized ([^\"]+?) \"(.*?)\" by (user )?.*?" +
+      "(, the (?:owner doesn't exist and has the name of a site admin" +
+      "|task would run as its owner \"[^\"]*\"))?\\.?",
+      Pattern.DOTALL);
    private static final Logger LOG = LoggerFactory.getLogger(WizScheduleController.class);
    private final WizScheduleService service;
    private final WizScheduleOptionsService optionsService;

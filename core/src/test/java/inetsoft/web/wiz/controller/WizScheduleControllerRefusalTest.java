@@ -103,6 +103,74 @@ class WizScheduleControllerRefusalTest {
                        .value("You do not have permission to use the Schedule tab."));
    }
 
+   @Test
+   void anotherOrganizationIsForbiddenWithoutThePrincipal() throws Exception {
+      when(service.getEditorModel(anyString(), any())).thenThrow(
+         new SecurityException("Unauthorized access to organization \"orgb\" by " + PRINCIPAL));
+
+      mvc.perform(get("/api/wiz/v1/schedule/tasks/t/editor").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isForbidden())
+         .andExpect(jsonPath("$.error").value("Unauthorized access to organization \"orgb\"."));
+   }
+
+   @Test
+   void aRunAsIdentityRefusalKeepsItsReasonWithoutThePrincipal() throws Exception {
+      when(service.getEditorModel(anyString(), any())).thenThrow(new SecurityException(
+         "Unauthorized assignment of task run-as identity \"bob\" by " + PRINCIPAL +
+         ", the task would run as its owner \"alice\""));
+
+      mvc.perform(get("/api/wiz/v1/schedule/tasks/t/editor").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isForbidden())
+         .andExpect(jsonPath("$.error").value(
+            "Unauthorized assignment of task run-as identity \"bob\", the task would run as " +
+            "its owner \"alice\"."));
+   }
+
+   @Test
+   void everyScheduleRefusalFormDropsTheCaller() {
+      String[][] cases = {
+         { "Unauthorized access to resource \"carol~;~orga:Task1\" by " + PRINCIPAL,
+           "your own schedule tasks: \"carol~;~orga:Task1\"" },
+         { "Unauthorized access to organization \"orgb\" by " + PRINCIPAL,
+           "Unauthorized access to organization \"orgb\"." },
+         { "Unauthorized assignment of task owner \"carol\" by " + PRINCIPAL,
+           "Unauthorized assignment of task owner \"carol\"." },
+         { "Unauthorized change of task owner \"carol\" by " + PRINCIPAL,
+           "Unauthorized change of task owner \"carol\"." },
+         { "Unauthorized assignment of task run-as identity \"bob\" by " + PRINCIPAL,
+           "Unauthorized assignment of task run-as identity \"bob\"." },
+         { "Unauthorized assignment of task run-as identity \"bob\" by " + PRINCIPAL +
+              ", the task would run as its owner \"alice\"",
+           "Unauthorized assignment of task run-as identity \"bob\", the task would run as " +
+              "its owner \"alice\"." },
+         { "Unauthorized creation of a task owned by \"admin\" by " + PRINCIPAL +
+              ", the owner doesn't exist and has the name of a site admin",
+           "Unauthorized creation of a task owned by \"admin\", the owner doesn't exist and " +
+              "has the name of a site admin." },
+         { "Unauthorized access to resource \"/Reports\" by user " + PRINCIPAL,
+           "Unauthorized access to resource \"/Reports\"." },
+         { "Unauthorized access to resource(s) \"/a, /b\" by user alice.",
+           "Unauthorized access to resource(s) \"/a, /b\"." },
+         { "Something else went wrong for " + PRINCIPAL,
+           "You do not have permission to do this with the schedule task." },
+      };
+
+      for(String[] c : cases) {
+         String out = WizScheduleController.forbiddenMessage(c[0]);
+         org.junit.jupiter.api.Assertions.assertTrue(out.contains(c[1]),
+                                                     () -> c[0] + " -> " + out);
+
+         for(String leak : new String[] { "Principal", "10.1.2.3", "Roles:", "Groups:",
+                                          "Organization:", "Everyone", "devs" })
+         {
+            org.junit.jupiter.api.Assertions.assertFalse(out.contains(leak),
+                                                         () -> c[0] + " -> " + out);
+         }
+      }
+   }
+
+   private static final String PRINCIPAL =
+      "Principal[alice~;~orga,10.1.2.3]Roles:[Everyone,] Groups:[devs,] Organization:orga";
    private WizScheduleService service;
    private MockMvc mvc;
 }
