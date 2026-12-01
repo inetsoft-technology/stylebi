@@ -160,7 +160,13 @@
       [fixedDropdown]="typeDropdown" [autoClose]="true"
       title="_#(Value Type)"
       dropdownPlacement="bottom">
-      <i class="formula-icon icon-size-small"></i>
+      <!-- the modern toggle is a bordered button, so its glyph has no frame of its own; the main
+           toggle keeps the framed glyph -->
+      @if (vizShell) {
+        <i class="formula-icon icon-size-small"></i>
+      } @else {
+        <i class="function-and-variable-icon icon-size-medium"></i>
+      }
     </button>
   }
 </div>

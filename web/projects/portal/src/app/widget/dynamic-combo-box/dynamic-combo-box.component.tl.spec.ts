@@ -358,18 +358,34 @@ describe("DynamicComboBox — value type toggle", () => {
       return container.querySelector("button.type-toggle");
    }
 
-   // the toggle is a bordered button, so its glyph has no frame of its own (the framed
-   // function-and-variable glyph drew a box inside the box), at the size of the field icon buttons
-   it("should show the plain f glyph, 18px like the field icon buttons, in the toggle", async () => {
-      const toggle = await renderToggle();
-      const glyph = toggle.querySelector("i");
+   describe("with the modern switch on", () => {
+      beforeEach(() => document.body.classList.add("viz-shell"));
+      afterEach(() => document.body.classList.remove("viz-shell"));
 
-      expect(glyph.classList.contains("formula-icon")).toBe(true);
-      expect(glyph.classList.contains("icon-size-small")).toBe(true);
-      expect(glyph.classList.contains("function-and-variable-icon")).toBe(false);
+      // the toggle is a bordered button, so its glyph has no frame of its own (the framed
+      // function-and-variable glyph drew a box inside the box), at the size of the field icon buttons
+      it("should show the plain f glyph, 18px like the field icon buttons, in the toggle", async () => {
+         const toggle = await renderToggle();
+         const glyph = toggle.querySelector("i");
+
+         expect(glyph.classList.contains("formula-icon")).toBe(true);
+         expect(glyph.classList.contains("icon-size-small")).toBe(true);
+         expect(glyph.classList.contains("function-and-variable-icon")).toBe(false);
+      });
+
+      it("should not show the toggle for a value-only box", async () => {
+         expect(await renderToggle({ valueOnly: true })).toBeNull();
+      });
    });
 
-   it("should not show the toggle for a value-only box", async () => {
-      expect(await renderToggle({ valueOnly: true })).toBeNull();
+   describe("with the modern switch off", () => {
+      it("should keep the main toggle with its framed glyph", async () => {
+         const toggle = await renderToggle();
+         const glyph = toggle.querySelector("i");
+
+         expect(glyph.classList.contains("function-and-variable-icon")).toBe(true);
+         expect(glyph.classList.contains("icon-size-medium")).toBe(true);
+         expect(glyph.classList.contains("formula-icon")).toBe(false);
+      });
    });
 });
