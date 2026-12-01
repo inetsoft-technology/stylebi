@@ -64,6 +64,15 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    /** The length of a drill pill along its axis, in px; matches .axis-drill-pill in the stylesheet. */
    static readonly DRILL_PILL_LENGTH = 40;
 
+   /**
+    * The axis this component varies on: a modern chart (the viewsheet's own resolved vizModern,
+    * the same flag chart-object-area-base reads) gets the pill sort icon and drill buttons; a
+    * classic chart keeps the markup and geometry of main.
+    */
+   get vizModern(): boolean {
+      return !!(<any> this.model)?.vizModern;
+   }
+
    @Input() scrollbarWidth: number;
    @Input() hideSortIcon: boolean = false;
    @Input() supportHyperlink: boolean;
@@ -644,7 +653,9 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
          return this.getDrillIconPosition(i);
       }
       else if(this.chartObject.axisType == "x") {
-         return Math.max(0, this.chartObject.layoutBounds.width - ChartAxisArea.DRILL_PILL_LENGTH);
+         return this.vizModern ?
+            Math.max(0, this.chartObject.layoutBounds.width - ChartAxisArea.DRILL_PILL_LENGTH) :
+            -Math.min(this.chartObject.layoutBounds.x, 18);
       }
 
       return null;
@@ -655,6 +666,11 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
     * the field's row (see {@link #getLabelCenter}); the stylesheet centres the pill on it.
     */
    getDrillIconTop(i: number): number {
+      if(!this.vizModern) {
+         return this.chartObject.axisType == "y" ?
+            this.chartObject.layoutBounds.height - 22 : this.getDrillIconPosition(i);
+      }
+
       if(this.chartObject.axisType == "y") {
          return 0;
       }
@@ -751,7 +767,8 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       // "none" means the axis cannot be sorted (a time axis, say), so there is nothing to show
       return !this.hideSortIcon && (this.drillVisible || this.onTitle) &&
          (!!this.chartObject ?
-            !this.chartObject.sortFieldIsCalc && this.chartObject.sortOp !== "none" : true);
+            !this.chartObject.sortFieldIsCalc &&
+            (!this.vizModern || this.chartObject.sortOp !== "none") : true);
    }
 
    get minWidth(): number {
@@ -802,7 +819,18 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
     * axis and at the bottom of a y axis, where the drill pills (trailing end, top) are not. On an x
     * axis this is the centre of the labels, and the stylesheet centres the icon on it.
     */
-   getSortIconTop(): number {
+   getSortIconTop(axisOps: string[] = this.chartObject.axisOps): number {
+      if(!this.vizModern) {
+         const drillIconHeight: number = this.chartObject.axisType == "y" ? 22 : 0;
+         const drillIcon = axisOps.findIndex(a => a !== "") != -1;
+
+         if(this.drillVisible && drillIcon) {
+            return this.chartObject.layoutBounds.height - drillIconHeight - 20;
+         }
+
+         return this.chartObject.layoutBounds.height - drillIconHeight;
+      }
+
       const height = this.chartObject.layoutBounds.height;
 
       // the icon is 18px and the axis area clips what is outside it, so keep it inside the row

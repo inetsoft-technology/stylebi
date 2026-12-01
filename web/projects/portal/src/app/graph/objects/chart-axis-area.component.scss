@@ -48,9 +48,18 @@
   cursor:default;
   /* The drill icon button may be over other clickable chart regions, but should take precedent */
   z-index: 999;
+  border-radius: 3px;
+  letter-spacing: -2px;
+
+  /* the classic plus/minus icons only; the modern pill draws its own buttons */
+  i:not(.axis-drill-pill__btn) {
+    /* fill in gaps between drill areas so overlapping area would not jump on each other */
+    padding: 1px;
+    padding-right: 2px;
+  }
 }
 
-/* The drill buttons of one field as one small pill, minus then plus along an x axis and plus above
+/* Modern chart only (see ChartAxisArea.vizModern): the drill buttons of one field as one small pill, minus then plus along an x axis and plus above
    minus down a y axis. It is faint until the pointer is on it. The plus and minus are drawn, as the
    sort icon's triangles are, so they match it. */
 .axis-drill-pill {
@@ -169,7 +178,7 @@
 /* The sort icon is two small chevrons, up over down, in place of the icon font's glyph. An unsorted
    axis shows both; a sorted one shows the active chevron in full and the other faded, in the sorted
    color. They are stroked like the drill pill's plus and minus. */
-.axis__sort-icon .floating-icon {
+.axis__sort-icon--surface .floating-icon {
   display: flex;
   flex-direction: column;
   align-items: center;
