@@ -5384,6 +5384,9 @@ public abstract class GraphGenerator {
       if(elem instanceof IntervalElement interval) {
          interval.setCornerFloor(true);
          interval.setWidthClamp(isWidthClamped(interval, chartType));
+         // a brushed funnel stage keeps the stage's shape and centre
+         interval.setStageOverlay(
+            (interval.getCollisionModifier() & GraphElement.MOVE_MIDDLE) != 0);
 
          // a waterfall step and its Total stay at least 2px
          if(interval.isWaterfall()) {

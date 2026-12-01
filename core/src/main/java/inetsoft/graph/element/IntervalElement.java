@@ -780,6 +780,22 @@ public class IntervalElement extends StackableElement {
    }
 
    /**
+    * Check whether a brushed funnel stage draws as the middle of the stage it overlays, centred
+    * on the funnel.
+    */
+   public boolean isStageOverlay() {
+      return stageOverlay;
+   }
+
+   /**
+    * Set whether a brushed funnel stage draws as the middle of the stage it overlays, centred
+    * on the funnel and scaled toward its centre line by the brushed share of the stage.
+    */
+   public void setStageOverlay(boolean stageOverlay) {
+      this.stageOverlay = stageOverlay;
+   }
+
+   /**
     * Check whether the series of each dodged cluster are placed in reverse order.
     */
    public boolean isDodgeReversed() {
@@ -895,6 +911,7 @@ public class IntervalElement extends StackableElement {
             Objects.equals(visualStacked, elem.visualStacked) &&
             cornerRadius == elem.cornerRadius && roundAllCorners == elem.roundAllCorners &&
             cornerFloor == elem.cornerFloor && widthClamp == elem.widthClamp &&
+            stageOverlay == elem.stageOverlay &&
             dodgeReversed == elem.dodgeReversed &&
             minStepPx == elem.minStepPx &&
             Objects.equals(stageStepBase, elem.stageStepBase) &&
@@ -1075,6 +1092,7 @@ public class IntervalElement extends StackableElement {
    private boolean roundAllCorners = false;
    private boolean cornerFloor = false;
    private boolean widthClamp = false;
+   private boolean stageOverlay = false;
    private boolean dodgeReversed = false;
    private double minStepPx = 0;
    private Color stageStepBase;
