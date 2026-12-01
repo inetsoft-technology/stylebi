@@ -290,7 +290,20 @@ public class ConditionUtil {
                         !Condition.isNonNumericPatternValue(
                            conditionModel.getOperation(), dataType, value))
                      {
-                        value = Tool.getData(dataType, value);
+                        Object exact = null;
+
+                        // Bug #82378: Tool.getData converts to Double and rounds a whole
+                        // number above 2^53 to its neighbour, so keep it exact.
+                        if(XSchema.DOUBLE.equals(dataType) || XSchema.DECIMAL.equals(dataType)) {
+                           try {
+                              exact = Condition.parseDoubleValue(((String) value).trim());
+                           }
+                           catch(NumberFormatException ignore) {
+                              // fall back to the regular conversion
+                           }
+                        }
+
+                        value = exact != null ? exact : Tool.getData(dataType, value);
                      }
 
                      values.add(value);
