@@ -604,6 +604,39 @@ public class WizScheduleConditions {
       return list;
    }
 
+   /**
+    * Refuses a save whose rules (the page keeps the time of day of a schedule for a user without
+    * the start time option, and drops a run-once or hourly schedule) would store a time of day
+    * other than the one the short schedule fields asked for. Only the kind and the time of day
+    * are compared: they are all the rules touch.
+    *
+    * @param asked    {@link #timeKey} of the condition the short fields describe, taken before it
+    *                 went into the save.
+    * @param task     the task the Schedule tab's save would store.
+    * @param position where that condition sits in the task.
+    */
+   static void requireScheduleUnchanged(String asked, ScheduleTask task, int position) {
+      boolean dropped = position < 0 || position >= task.getConditionCount();
+
+      if(dropped || !asked.equals(timeKey(task.getCondition(position)))) {
+         throw new IllegalArgumentException(
+            "the schedule would " + (dropped ? "be dropped" : "be changed") +
+            " when saved: the Schedule page keeps the time of day of a schedule for a user " +
+            "without the start time schedule option (it stays at 01:30), and a run-once or " +
+            "hourly schedule needs the start time option.");
+      }
+   }
+
+   /** The kind and the time of day of a condition, which the save's rules can change. */
+   static String timeKey(ScheduleCondition condition) {
+      if(condition instanceof TimeCondition t) {
+         return t.getType() + "|" + t.getHour() + "|" + t.getMinute() + "|" + t.getSecond() + "|" +
+            (t.getTimeRange() == null ? "" : t.getTimeRange().getName());
+      }
+
+      return String.valueOf(condition);
+   }
+
    private static String fingerprint(ScheduleCondition condition) {
       if(condition instanceof TimeCondition t) {
          TimeRange range = t.getTimeRange();

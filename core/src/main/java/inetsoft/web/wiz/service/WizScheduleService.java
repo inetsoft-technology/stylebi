@@ -38,7 +38,6 @@ import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Catalog;
-import inetsoft.util.MessageException;
 import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskScope;
@@ -401,15 +400,21 @@ public class WizScheduleService {
       ScheduleTaskEditorModel base =
          scheduleTaskService.getEditorModel(scheduleTaskService.newTask(name, real), real);
       WizScheduleConditions.Built built = null;
+      ScheduleCondition flat = null;
+      String flatKey = null;
 
       if(request.conditions() != null) {
          requireNoFlatSchedule(request);
          built = conditionSpecs.build(taskId, request.conditions(), null, user);
       }
+      else {
+         flat = buildCondition(request);
+         flatKey = WizScheduleConditions.timeKey(flat);
+      }
 
       ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder().from(base)
          .conditions(built != null ? built.models() : List.of(
-            scheduleTaskService.getConditionModel(buildCondition(request), real)))
+            scheduleTaskService.getConditionModel(flat, real)))
          .actions(List.of(requireActionModel(action, real)))
          .options(TaskOptionsPaneModel.builder().from(base.options())
                      .enabled(request.enabled() == null || request.enabled())
@@ -423,6 +428,9 @@ public class WizScheduleService {
 
       if(built != null) {
          WizScheduleConditions.requireUnchanged(built.asked(), candidate);
+      }
+      else {
+         WizScheduleConditions.requireScheduleUnchanged(flatKey, candidate, 0);
       }
 
       return store ? refused(() -> scheduleTaskService.createTask(
@@ -496,9 +504,13 @@ public class WizScheduleService {
                                   request.dayOfMonth() != null);
       }
 
+      int rebuiltAt = -1;
+      String rebuiltKey = null;
+
       if(rebuilt != null) {
-         replaceTimeCondition(conditions, stored, name,
-                              scheduleTaskService.getConditionModel(rebuilt, real));
+         rebuiltKey = WizScheduleConditions.timeKey(rebuilt);
+         rebuiltAt = replaceTimeCondition(conditions, stored, name,
+                                          scheduleTaskService.getConditionModel(rebuilt, real));
       }
 
       int filled = -1;
@@ -565,6 +577,9 @@ public class WizScheduleService {
 
       if(built != null) {
          WizScheduleConditions.requireUnchanged(built.asked(), candidate);
+      }
+      else if(rebuilt != null) {
+         WizScheduleConditions.requireScheduleUnchanged(rebuiltKey, candidate, rebuiltAt);
       }
 
       if(!store) {
@@ -651,8 +666,8 @@ public class WizScheduleService {
          return call.call();
       }
       catch(Exception e) {
-         if((e.getClass() == Exception.class || e instanceof MessageException) &&
-            e.getMessage() != null && !e.getMessage().isBlank())
+         if(e.getClass() == Exception.class && e.getMessage() != null &&
+            !e.getMessage().isBlank())
          {
             throw new IllegalArgumentException(e.getMessage(), e);
          }
@@ -771,15 +786,15 @@ public class WizScheduleService {
     * Puts a rebuilt time condition in place of the task's time condition, keeping its other
     * conditions; a task with several time conditions is changed through its editor model.
     */
-   private static void replaceTimeCondition(List<ScheduleConditionModel> conditions,
-                                            ScheduleTask stored, String name,
-                                            ScheduleConditionModel rebuilt)
+   private static int replaceTimeCondition(List<ScheduleConditionModel> conditions,
+                                           ScheduleTask stored, String name,
+                                           ScheduleConditionModel rebuilt)
    {
       int index = soleTimeConditionIndex(stored, name);
 
       if(index < 0) {
          conditions.add(rebuilt);
-         return;
+         return conditions.size() - 1;
       }
 
       ScheduleConditionModel model = ScheduleTaskService.withOriginalIndex(rebuilt, index);
@@ -787,11 +802,12 @@ public class WizScheduleService {
       for(int i = 0; i < conditions.size(); i++) {
          if(Objects.equals(conditions.get(i).originalIndex(), index)) {
             conditions.set(i, model);
-            return;
+            return i;
          }
       }
 
       conditions.add(model);
+      return conditions.size() - 1;
    }
 
    /** The position of the task's only time condition, -1 when it has none. */

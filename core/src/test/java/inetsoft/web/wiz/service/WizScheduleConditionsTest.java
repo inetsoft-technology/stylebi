@@ -647,6 +647,74 @@ class WizScheduleConditionsTest {
    }
 
    @Test
+   void aShortScheduleTheSaveRulesWouldChangeIsRefusedNamingTheSchedule() throws Exception {
+      // what sanitizeConditions does to a user without the start time option: 01:30
+      Fixture f = new Fixture();
+      f.startTimeOption = false;
+      doAnswer(inv -> {
+         ((TimeCondition) ((ScheduleTask) inv.getArgument(0)).getCondition(0)).setHour(1);
+         ((TimeCondition) ((ScheduleTask) inv.getArgument(0)).getCondition(0)).setMinute(30);
+         return null;
+      }).when(f.tasks).sanitizeConditions(any(ScheduleTask.class), any(ScheduleTask.class), any());
+      TaskRequest flat = new TaskRequest("t", "Sales/Overview", null, null, null, "daily",
+                                         "08:30", null, null, null, null, null, null,
+                                         List.of("a@x.com"), null, null, null, null, null, null);
+
+      for(boolean store : new boolean[] { false, true }) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> {
+            if(store) {
+               f.service.create(flat, f.wiz, "u/");
+            }
+            else {
+               f.service.validateCreate(flat, f.wiz, "u/");
+            }
+         });
+         assertTrue(e.getMessage().startsWith("the schedule would be changed when saved"),
+                    e.getMessage());
+         assertTrue(e.getMessage().contains("01:30"), e.getMessage());
+      }
+
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(AssetEntry.class), any());
+
+      // the same refusal when an update names a new time
+      f.store(taskWith("mine", TimeCondition.at(8, 30, 0)));
+      TaskRequest later = new TaskRequest(null, null, null, null, null, null, "09:15", null, null,
+                                          null, null, null, null, null, null, null, null, null,
+                                          null, null);
+      IllegalArgumentException update = assertThrows(IllegalArgumentException.class,
+         () -> f.service.update("mine", later, f.wiz, "u/"));
+      assertTrue(update.getMessage().startsWith("the schedule would be changed when saved"),
+                 update.getMessage());
+   }
+
+   @Test
+   void aShortScheduleThatTheSaveKeepsIsStoredAndAnUpdateOfOtherFieldsIsNotChecked()
+      throws Exception
+   {
+      Fixture f = new Fixture();
+      TaskRequest flat = new TaskRequest("t", "Sales/Overview", null, null, null, "daily",
+                                         "08:30", null, null, null, null, null, null,
+                                         List.of("a@x.com"), null, null, null, null, null, null);
+
+      f.service.create(flat, f.wiz, "u/");
+      assertEquals(8, ((TimeCondition) f.stored().getCondition(0)).getHour());
+
+      // a user without the option who changes only the description keeps the stored time
+      Fixture g = new Fixture();
+      g.startTimeOption = false;
+      doAnswer(inv -> {
+         ((TimeCondition) ((ScheduleTask) inv.getArgument(0)).getCondition(0)).setHour(1);
+         return null;
+      }).when(g.tasks).sanitizeConditions(any(ScheduleTask.class), any(ScheduleTask.class), any());
+      g.store(taskWith("mine", TimeCondition.at(8, 30, 0)));
+      TaskRequest describe = new TaskRequest(null, null, null, "new text", null, null, null, null,
+                                             null, null, null, null, null, null, null, null, null,
+                                             null, null, null);
+
+      assertDoesNotThrow(() -> g.service.validateUpdate("mine", describe, g.wiz, "u/"));
+   }
+
+   @Test
    void theSingleReadReturnsTheConditionInTheShapeAWriteTakes() throws Exception {
       Fixture f = new Fixture();
       TaskView created = f.service.validateCreate(request("t",
