@@ -186,10 +186,11 @@ export class EditorTitleBar implements OnChanges {
    actions: ToolbarAction[] =
       [
          {
-            label: "_#(js:Recommender)",
+            // this list is the classic toolbar only; the modern one has its own Recommender button
+            label: "_#(js:To Wizard)",
             iconClass: "edit-icon",
             buttonClass: "wizard-button",
-            tooltip: () => "<b>_#(js:Go To Recommender)</b>",
+            tooltip: () => "<b>_#(js:Go To Wizard)</b>",
             enabled: () => true,
             visible: () => this.goToWizardVisible,
             action: () => this.onOpenWizardPane.emit()

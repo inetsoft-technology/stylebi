@@ -21,6 +21,7 @@ import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { EditorTitleBar } from "../../binding/editor/editor-title-bar.component";
 import { VSObjectModel } from "../../vsobjects/model/vs-object-model";
 import { ComponentTool } from "../../common/util/component-tool";
+import { GuiTool } from "../../common/util/gui-tool";
 
 /**
  * The assembly the full editor opens, as the server resolved it.
@@ -50,7 +51,10 @@ export class ObjectWizardToolBarComponent {
    @Input() isFullEditorVisible: boolean = false;
    @Output() onClose: EventEmitter<boolean> = new EventEmitter<boolean>();
    @Output() onFullEditor = new EventEmitter<VSObjectModel>();
-   elementName: string = "_#(js:Recommender)";
+   /** The header text follows the org switch: Recommender in the modern shell, as classic was. */
+   get elementName(): string {
+      return GuiTool.isVizShell() ? "_#(js:Recommender)" : "_#(js:Visualization Recommender)";
+   }
 
    constructor(private http: HttpClient,
                private modalService: NgbModal)

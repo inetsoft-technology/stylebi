@@ -182,14 +182,17 @@ describe("EditorTitleBar — classic look (Modern Visualization off)", () => {
       expect(onClose.mock.calls.map(c => c[0])).toEqual([true, false]);
    });
 
-   it("should offer Full Editor and Recommender in the classic toolbar when the recommender hosts it", async () => {
+   it("should offer Full Editor and To Wizard in the classic toolbar when the recommender hosts it", async () => {
       const { fixture, onOpenFullEditor, onOpenWizardPane } = await renderTitleBar(
          { fullEditorVisible: true, goToWizardVisible: true });
       const bar = fixture.componentInstance;
       const fullEditor = bar.actions.find(a => a.buttonClass === "full-editor-button");
       const recommender = bar.actions.find(
-         a => a.buttonClass === "wizard-button" && a.label.includes("Recommender"));
+         a => a.buttonClass === "wizard-button" && a.label.includes("To Wizard"));
 
+      expect(recommender.label).toBe("_#(js:To Wizard)");
+      expect(recommender.tooltip()).toContain("_#(js:Go To Wizard)");
+      expect(recommender.label).not.toContain("Recommender");
       expect(fullEditor.visible()).toBe(true);
       expect(recommender.visible()).toBe(true);
 
