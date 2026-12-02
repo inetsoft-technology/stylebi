@@ -42,8 +42,8 @@ import java.io.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The stored flag that lets a marked chart draw its date-comparison legend by the modern rules
- * (rows F1-F7, D6-D8, D12): only a deliberate restyle sets it, nothing clears it.
+ * The stored flag that lets a marked chart draw its date-comparison legend by the modern rules:
+ * only a deliberate restyle sets it, nothing clears it.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
@@ -60,7 +60,7 @@ class SeededComparisonLegendTest {
       CSSDictionary.resetDictionaryCache();
    }
 
-   // D6: a plain attribute, always written, absent reads false
+   // a plain attribute, always written, absent reads false
    @Test
    void theAttributeIsAlwaysWrittenAndAbsentReadsFalse() throws Exception {
       LegendsDescriptor legends = new LegendsDescriptor();
@@ -73,14 +73,14 @@ class SeededComparisonLegendTest {
 
       LegendsDescriptor read = new LegendsDescriptor();
       read.parseXML(parse(saved));
-      assertTrue(read.isSeededComparisonLegend(), "F7: a saved true reads back true");
+      assertTrue(read.isSeededComparisonLegend(), "a saved true reads back true");
 
       LegendsDescriptor old = new LegendsDescriptor();
       old.parseXML(parse(saved.replace(" seededComparisonLegend=\"true\"", "")));
-      assertFalse(old.isSeededComparisonLegend(), "F1b: a file without the attribute is false");
+      assertFalse(old.isSeededComparisonLegend(), "a file without the attribute is false");
    }
 
-   // D6, F7: clone keeps it; equalsContent sees it
+   // clone keeps it; equalsContent sees it
    @Test
    void cloneKeepsTheFlagAndEqualsContentComparesIt() {
       LegendsDescriptor legends = new LegendsDescriptor();
@@ -93,7 +93,7 @@ class SeededComparisonLegendTest {
       assertFalse(legends.equalsContent(copy));
    }
 
-   // F1a, I1: every creation path runs initDefaultFormat, gate on or off
+   // every creation path runs initDefaultFormat, gate on or off
    @Test
    void aChartCreatedThroughInitDefaultFormatHasTheFlag() {
       assertTrue(flag(newChart(new Viewsheet(), "Chart1")));
@@ -102,7 +102,7 @@ class SeededComparisonLegendTest {
       assertTrue(flag(newChart(new Viewsheet(), "Chart1")));
    }
 
-   // F7: a clone of the assembly info keeps the flag, false as well as true
+   // a clone of the assembly info keeps the flag, false as well as true
    @Test
    void anAssemblyCloneKeepsTheFlag() {
       ChartVSAssemblyInfo info = newChart(new Viewsheet(), "Chart1");
@@ -112,7 +112,7 @@ class SeededComparisonLegendTest {
       assertFalse(flag((ChartVSAssemblyInfo) info.clone()));
    }
 
-   // F2a, F2b: Modernize flags each chart it moves into a mark, never one already marked
+   // Modernize flags each chart it moves into a mark, never one already marked
    @Test
    void modernizeFlagsOnlyTheChartsItMoves() {
       Viewsheet vs = new Viewsheet();
@@ -122,11 +122,11 @@ class SeededComparisonLegendTest {
 
       modernizeViaGate(vs);
 
-      assertTrue(flag(classic), "F2a");
-      assertFalse(flag(marked), "F2b");
+      assertTrue(flag(classic));
+      assertFalse(flag(marked));
    }
 
-   // F3a: a mark switch flags every chart it moves into a modern mark
+   // a mark switch flags every chart it moves into a modern mark
    @Test
    void aModeOrDarkSwitchFlagsTheChartsItMoves() {
       Viewsheet vs = new Viewsheet();
@@ -146,7 +146,7 @@ class SeededComparisonLegendTest {
       assertTrue(flag(classic), "classic to modern through the Viewsheet Options mark change");
    }
 
-   // F3b, F5: a move to classic (Revert) writes nothing
+   // a move to classic (Revert) writes nothing
    @Test
    void aMoveToClassicWritesNothing() {
       Viewsheet vs = new Viewsheet();
@@ -163,7 +163,7 @@ class SeededComparisonLegendTest {
       assertTrue(flag(flagged), "the flag stays, inert while unmarked");
    }
 
-   // F4: Reset all flags every chart of the sheet it runs on (the copy)
+   // Reset all flags every chart of the sheet it runs on (the copy)
    @Test
    void resetAllFlagsEveryChart() {
       Viewsheet vs = new Viewsheet();
@@ -178,7 +178,7 @@ class SeededComparisonLegendTest {
       assertTrue(flag(classic));
    }
 
-   // F5: density change, a restore re-seed, a legend move re-seed and a type re-seed leave it
+   // density change, a restore re-seed, a legend move re-seed and a type re-seed leave it
    @Test
    void reseedsThatAreNotARestyleNeitherSetNorClear() {
       for(boolean before : new boolean[] { false, true }) {
@@ -208,7 +208,7 @@ class SeededComparisonLegendTest {
       }
    }
 
-   // F6a, D8: a bookmark taken before the chart was flagged leaves it flagged
+   // a bookmark taken before the chart was flagged leaves it flagged
    @Test
    void aBookmarkRestoreNeverChangesTheFlag() throws Exception {
       Viewsheet vs = new Viewsheet();
@@ -229,7 +229,7 @@ class SeededComparisonLegendTest {
       chart.parseState(parse(unflaggedState));
 
       assertNotSame(before, info.getChartDescriptor(), "premise: the restore installed a new one");
-      assertTrue(flag(info), "F6a: the restore keeps the flag");
+      assertTrue(flag(info), "the restore keeps the flag");
 
       // and a restore never sets it
       String flaggedState = writeState(chart);
@@ -238,7 +238,7 @@ class SeededComparisonLegendTest {
       assertFalse(flag(info));
    }
 
-   // I2: the wizard's chart is born flagged; closing a wizard edit gives it the original's flag
+   // the wizard's chart is born flagged; closing a wizard edit gives it the original's flag
    @Test
    void aWizardEditKeepsTheOriginalsFlag() {
       for(boolean original : new boolean[] { false, true }) {
@@ -256,7 +256,7 @@ class SeededComparisonLegendTest {
       }
    }
 
-   // D12: false only for a modern top or bottom legend
+   // false only for a modern top or bottom legend
    @Test
    void legendTitleVisibleTruthTable() {
       int[] layouts = { LegendsDescriptor.TOP, LegendsDescriptor.BOTTOM, LegendsDescriptor.LEFT,

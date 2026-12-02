@@ -43,8 +43,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Reset all and Modernize reach the date-comparison copies' legends through the chart's slots
- * (rows D19, D20, R1, R2).
+ * Reset all and Modernize reach the date-comparison copies' legends through the chart's slots.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class },
@@ -61,7 +60,7 @@ class ComparisonLegendSlotsTest {
       CSSDictionary.resetDictionaryCache();
    }
 
-   // D19: each copy's legend gets its text, title and placement slots, addressed by index
+   // each copy's legend gets its text, title and placement slots, addressed by index
    @Test
    void theWalkAddsEachCopysOwnLegendSlots() {
       ChartVSAssemblyInfo info = dcChart(null);
@@ -85,7 +84,7 @@ class ComparisonLegendSlotsTest {
       }
    }
 
-   // R1a, R1b, R1c: Reset all clears the author's legend formatting, title choice and place
+   // Reset all clears the author's legend formatting, title choice and place
    @Test
    void resetAllClearsTheCopiesAuthorFormatting() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");
@@ -112,8 +111,7 @@ class ComparisonLegendSlotsTest {
 
       VizModernizeUtil.resetToModern(info.getViewsheet());
 
-      assertTrue(info.getChartDescriptor().getLegendsDescriptor().isSeededComparisonLegend(),
-                 "F4");
+      assertTrue(info.getChartDescriptor().getLegendsDescriptor().isSeededComparisonLegend());
 
       for(LegendDescriptor legend : legends) {
          TextFormat user = legend.getContentTextFormat().getUserDefinedFormat();
@@ -121,11 +119,11 @@ class ComparisonLegendSlotsTest {
          assertFalse(user.isAlphaDefined());
          assertFalse(user.isColorDefined());
          assertFalse(user.isFontDefined());
-         assertEquals(50, legend.getContentTextFormat().getAlpha(), "R1c: alpha 50 again");
+         assertEquals(50, legend.getContentTextFormat().getAlpha(), "alpha 50 again");
          assertNull(legend.getPreferredSize());
          assertNull(legend.getPosition());
          assertNull(legend.getPlotPosition());
-         // R1b: kept
+         // kept
          assertEquals(number, user.getFormat());
          assertEquals("This year", legend.getLabelAlias("2024"));
       }
@@ -135,7 +133,7 @@ class ComparisonLegendSlotsTest {
       assertEquals("Periods", typed.getTitleValue());
    }
 
-   // R2a, R2b, R2c: Modernize drops classic-equal values only, never the title or position
+   // Modernize drops classic-equal values only, never the title or position
    @Test
    void modernizeDropsOnlyClassicEqualValues() {
       ChartVSAssemblyInfo info = dcChart(null);
@@ -158,14 +156,14 @@ class ComparisonLegendSlotsTest {
 
       VizModernizeUtil.clearResidue(info);
 
-      assertFalse(user.isBackgroundDefined(), "R2a white");
-      assertFalse(user.isAlphaDefined(), "R2a 50");
-      assertFalse(user.isColorDefined(), "R2a #4B4B4B");
-      assertFalse(user.isFontDefined(), "R2a classic font");
-      assertEquals(AUTHOR_FILL, kept.getContentTextFormat().getBackground(), "R2b");
-      assertTrue(residue.isUserTitleVisible(), "R2c title choice");
-      assertFalse(residue.isTitleVisible(), "R2c title choice");
-      assertEquals(place, residue.getPosition(), "R2c position");
+      assertFalse(user.isBackgroundDefined(), "white");
+      assertFalse(user.isAlphaDefined(), "50");
+      assertFalse(user.isColorDefined(), "#4B4B4B");
+      assertFalse(user.isFontDefined(), "classic font");
+      assertEquals(AUTHOR_FILL, kept.getContentTextFormat().getBackground());
+      assertTrue(residue.isUserTitleVisible(), "title choice");
+      assertFalse(residue.isTitleVisible(), "title choice");
+      assertEquals(place, residue.getPosition(), "position");
    }
 
    private static ChartVSAssemblyInfo dcChart(VizMark mark) {

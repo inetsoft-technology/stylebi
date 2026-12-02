@@ -49,8 +49,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
 /**
- * A legend title row with a fill of its own paints that fill once when the spec says so
- * (rows D21, D23, E3, E6b, T5, T6).
+ * A legend title row with a fill of its own paints that fill once when the spec says so.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -79,7 +78,6 @@ class LegendTitleFillOnceTest {
       SVGSupport._CACHE[0] = savedSvgSupport;
    }
 
-   // D21
    @Test
    void theFieldDefaultsOffAndTakesPartInCloneEqualsAndHash() throws Exception {
       LegendSpec spec = new LegendSpec();
@@ -109,13 +107,13 @@ class LegendTitleFillOnceTest {
       }
    }
 
-   // T6, E3: a title fill of its own is painted once on a flagged spec
+   // a title fill of its own is painted once on a flagged spec
    @Test
    void aTitleFillIsPaintedOnceWhenTheSpecSaysSo() {
       assertEquals(ONCE, titleLabelColor(true));
    }
 
-   // T6, E6b: without the flag (classic and report charts) the row is painted as today
+   // without the flag (classic and report charts) the row is painted as today
    @Test
    void withoutTheFlagTheLabelFillsItsBoxAgain() {
       assertEquals(TWICE, titleLabelColor(false));

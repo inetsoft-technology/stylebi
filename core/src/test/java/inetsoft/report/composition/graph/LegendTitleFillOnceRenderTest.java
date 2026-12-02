@@ -57,8 +57,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * GraphGenerator marks a modern chart's colour, shape and size legend specs to paint a title row's
- * own fill once, and copies the mark onto a composite colour frame's guide
- * (rows D22, E5, E6, T5).
+ * own fill once, and copies the mark onto a composite colour frame's guide.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class },
@@ -66,7 +65,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class LegendTitleFillOnceRenderTest {
-   // D22: colour, shape and size legends of a modern chart
+   // colour, shape and size legends of a modern chart
    @Test
    void aModernChartsLegendsPaintTheTitleFillOnce() {
       for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK }) {
@@ -77,7 +76,7 @@ class LegendTitleFillOnceRenderTest {
       }
    }
 
-   // E6a: a classic chart paints as today
+   // a classic chart paints as today
    @Test
    void aClassicChartsLegendsDoNot() {
       GraphElement elem = element(null, false);
@@ -86,7 +85,7 @@ class LegendTitleFillOnceRenderTest {
       assertFalse(elem.getSizeFrame().getLegendSpec().isTitleFillOnce());
    }
 
-   // E5: under a highlight the painted legend is the composite's guide frame
+   // under a highlight the painted legend is the composite's guide frame
    @Test
    void theGuideFrameOfAHighlightCompositeTakesTheFlag() {
       for(VizMark mark : new VizMark[] { VizMark.MODERN_DARK, null }) {

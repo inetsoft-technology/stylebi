@@ -42,8 +42,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The render pass over the date-comparison copies' legends (rows D9-D11, L1-L3, L5, L7, L8,
- * L10, O1, O3). Expected values are literal tokens, never read from the code under test.
+ * The render pass over the date-comparison copies' legends. Expected values are literal tokens,
+ * never read from the code under test.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class },
@@ -66,7 +66,7 @@ class ComparisonLegendDefaultsTest {
       CSSDictionary.resetDictionaryCache();
    }
 
-   // D9, L1, L2, L3, L6: a marked, flagged chart, every position, both copies, dark and light
+   // a marked, flagged chart, every position, both copies, dark and light
    @Test
    void aFlaggedChartTakesTheModernLegendRules() {
       for(VizMark mark : new VizMark[] { VizMark.MODERN_DARK, VizMark.MODERN_LIGHT }) {
@@ -93,7 +93,7 @@ class ComparisonLegendDefaultsTest {
       }
    }
 
-   // D10, O1a: a marked chart not flagged keeps the white box and title; only the colour moves
+   // a marked chart not flagged keeps the white box and title; only the colour moves
    @Test
    void aMarkedChartThatIsNotFlaggedKeepsTheBox() {
       for(int layout : new int[] { LegendsDescriptor.TOP, LegendsDescriptor.IN_PLACE }) {
@@ -110,7 +110,7 @@ class ComparisonLegendDefaultsTest {
       }
    }
 
-   // D11, O3a-c: Revert brings back the classic box, title and text colour
+   // Revert brings back the classic box, title and text colour
    @Test
    void revertRestoresTheClassicLegend() {
       for(int layout : LAYOUTS) {
@@ -121,7 +121,7 @@ class ComparisonLegendDefaultsTest {
          ChartFormatDefaults.fix(info);
 
          assertTrue(info.getChartDescriptor().getLegendsDescriptor().isSeededComparisonLegend(),
-                    "X4: the flag stays");
+                    "the flag stays");
 
          for(LegendDescriptor legend : legends(info)) {
             TextFormat def = legend.getContentTextFormat().getDefaultFormat();
@@ -133,7 +133,7 @@ class ComparisonLegendDefaultsTest {
       }
    }
 
-   // D11: a chart that was never modern holds the values it already had
+   // a chart that was never modern holds the values it already had
    @Test
    void aClassicChartKeepsItsBirthValues() {
       ChartVSAssemblyInfo info = dcChart(null, false, LegendsDescriptor.TOP);
@@ -149,7 +149,7 @@ class ComparisonLegendDefaultsTest {
       }
    }
 
-   // L7, O3d: no row writes the font, on any mark
+   // no row writes the font, on any mark
    @Test
    void theFontIsTheBirthFontOnEveryMark() {
       Font born = new LegendDescriptor().getContentTextFormat().getDefaultFormat().getFont();
@@ -169,7 +169,7 @@ class ComparisonLegendDefaultsTest {
       }
    }
 
-   // L8: the author's values win; a title the author chose is never rewritten
+   // the author's values win; a title the author chose is never rewritten
    @Test
    void authorValuesWin() {
       ChartVSAssemblyInfo info = dcChart(VizMark.MODERN_DARK, true, LegendsDescriptor.TOP);
@@ -202,7 +202,7 @@ class ComparisonLegendDefaultsTest {
       }
    }
 
-   // L5: the fill follows the drawn (runtime) position, the title the saved one
+   // the fill follows the drawn (runtime) position, the title the saved one
    @Test
    void theFillFollowsTheDrawnPositionAndTheTitleTheSavedOne() {
       ChartVSAssemblyInfo info = dcChart(VizMark.MODERN_DARK, true, LegendsDescriptor.TOP);
@@ -218,7 +218,7 @@ class ComparisonLegendDefaultsTest {
       }
    }
 
-   // L10: a comparison on Shape follows the same rules for its shape legend
+   // a comparison on Shape follows the same rules for its shape legend
    @Test
    void aComparisonOnShapeFollowsTheSameRules() {
       ChartVSAssemblyInfo info = dcChart(VizMark.MODERN_LIGHT, true, LegendsDescriptor.TOP);

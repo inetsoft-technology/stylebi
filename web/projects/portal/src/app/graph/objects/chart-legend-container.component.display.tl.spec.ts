@@ -434,7 +434,6 @@ describe("ChartLegendContainer - Group 5: rendered fills", () => {
       };
    }
 
-   // T7, V1a, V1b, V2a, V2b, V3a
    it("should paint a titled legend's content fill once, as two bands with no gap", async () => {
       const { wrapper, bands, title, content } = await renderLegend(titled("", PANEL), true);
 
@@ -449,7 +448,6 @@ describe("ChartLegendContainer - Group 5: rendered fills", () => {
       expect(content.style.background).toBe(css(PANEL));
    });
 
-   // T8, V4a
    it("should give a title fill of its own to the title band only", async () => {
       const { title, content } = await renderLegend(titled(PANEL, WHITE), true);
 
@@ -458,7 +456,6 @@ describe("ChartLegendContainer - Group 5: rendered fills", () => {
       expect(content.style.background).toBe(css(WHITE));
    });
 
-   // T9, V5
    it("should fill the box with one content band when the title is hidden", async () => {
       const legend = makeLegend({
          bounds: new Rectangle(10, 10, 112, 60),
@@ -474,7 +471,7 @@ describe("ChartLegendContainer - Group 5: rendered fills", () => {
       expect(content.style.background).toBe(css(WHITE));
    });
 
-   // L1a: a modern legend without a fill paints nothing
+   // a modern legend without a fill paints nothing
    it("should paint no fill for a legend that has none", async () => {
       const { wrapper, title, content } = await renderLegend(titled("", ""), true);
 
@@ -483,7 +480,7 @@ describe("ChartLegendContainer - Group 5: rendered fills", () => {
       expect(content.style.background).toBe("");
    });
 
-   // T10, V7: a classic chart's wrapper keeps the last object's fill and has no bands
+   // a classic chart's wrapper keeps the last object's fill and has no bands
    it("should keep today's wrapper fill and add no bands on a classic chart", async () => {
       const { wrapper, bands } = await renderLegend(titled(PANEL, WHITE), false);
 
@@ -491,7 +488,7 @@ describe("ChartLegendContainer - Group 5: rendered fills", () => {
       expect(bands.length).toBe(0);
    });
 
-   // V6: the bands never take pointer events from the areas or the wrapper
+   // the bands never take pointer events from the areas or the wrapper
    it("should keep the bands out of pointer hit-testing", async () => {
       const { bands } = await renderLegend(titled("", PANEL), true);
 

@@ -101,7 +101,7 @@ describe("ChartLegendArea background", () => {
       };
    });
 
-   // T11, V7: a classic chart's area paints its own fill, as today
+   // a classic chart's area paints its own fill, as today
    it("keeps the object's own fill on a classic chart", () => {
       area.model = <any> { vizModern: false };
       expect(area.areaBackground).toBe("rgba(255,255,255,0.5019608)");
@@ -110,7 +110,7 @@ describe("ChartLegendArea background", () => {
       expect(area.areaBackground).toBe("rgba(255,255,255,0.5019608)");
    });
 
-   // T11, V1a: a modern chart's area paints none; the container's band does
+   // a modern chart's area paints none; the container's band does
    it("paints no fill on a modern chart", () => {
       area.model = <any> { vizModern: true };
       expect(area.areaBackground).toBeNull();
