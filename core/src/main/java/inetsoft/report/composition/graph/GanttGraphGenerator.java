@@ -131,7 +131,8 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
          TimeScale scale = new TimeScale(ganttFields);
          scale.setScaleOption(scale.getScaleOption() | Scale.NO_NULL);
          scale.getAxisSpec().setAbbreviate(true);
-         scale.setFill(true);
+         // classic keeps the half-unit gap at both ends of the time axis
+         scale.setFill(vizContext.modern);
          scales.put(ganttFields[0], scale);
          fixMScale(ganttFields[0], info.getChartType());
       }
@@ -176,13 +177,14 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
          }
 
          // labels between ticks unless the fit puts them on ticks
-         yScale.getAxisSpec().setLabelBetween(!fit);
+         // classic keeps the labels on the ticks
+         yScale.getAxisSpec().setLabelBetween(vizContext.modern && !fit);
       }
 
       Scale xScale = coord.getXScale();
       if(xScale != null) {
          // draw grid lines between task rows rather than through the labels.
-         xScale.getAxisSpec().setGridBetween(true);
+         xScale.getAxisSpec().setGridBetween(vizContext.modern);
       }
    }
 
