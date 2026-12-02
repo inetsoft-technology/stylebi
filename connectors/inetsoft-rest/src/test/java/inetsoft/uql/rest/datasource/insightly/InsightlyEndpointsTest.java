@@ -38,9 +38,9 @@ class InsightlyEndpointsTest {
    }
 
    @Test
-   void customFieldUsesV30Route() throws IOException {
+   void customFieldUsesSearchRouteNotObjectRoute() throws IOException {
       String suffix = suffixOf("Custom Field");
-      assertEquals("/v3.0/CustomFields/{Field Name}", suffix);
+      assertEquals("/v3.0/CustomFields/Search?field_name={Field Name}", suffix);
    }
 
    private String suffixOf(String name) throws IOException {

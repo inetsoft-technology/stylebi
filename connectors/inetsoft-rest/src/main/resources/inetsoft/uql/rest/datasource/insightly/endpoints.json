@@ -180,7 +180,7 @@
     {
       "paged": "false", 
       "name": "Custom Field", 
-      "suffix": "/v3.0/CustomFields/{Field Name}"
+      "suffix": "/v3.0/CustomFields/Search?field_name={Field Name}"
     }, 
     {
       "paged": "false", 
