@@ -1618,6 +1618,10 @@ public final class Tool extends CoreTool {
     * use ip to replace localhost
     */
    public static String replaceLocalhost(String linkUri) {
+      if(linkUri == null) {
+         return null;
+      }
+
       String ip = Tool.getIP();
       String regx = "http(s)?://localhost.*";
 
