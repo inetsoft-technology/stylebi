@@ -19,7 +19,8 @@
 import { encapsulateStyle } from "@angular/compiler";
 import { execFileSync } from "node:child_process";
 import { execPath } from "node:process";
-import { readdirSync, readFileSync, statSync } from "fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "fs";
+import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 
@@ -65,22 +66,39 @@ function block(text: string, start: RegExp): string {
 const app = join(src, "app");
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// a component stylesheet compiled by the sass command line in a node child process (as
-// shell-palette.spec.ts does: sass's JS API refuses to compile under jsdom), CSS comments stripped
+// component stylesheets compiled by the sass command line in a node child process (as
+// shell-palette.spec.ts does: sass's JS API refuses to compile under jsdom), CSS comments stripped. One sass
+// process compiles every file the specs read (sass's many-to-many form, input:output), in beforeAll: a child
+// process per file inside one test can pass vitest's default 5 s timeout on a loaded machine.
 const compiled = new Map<string, string>();
-const compile = (file: string): string => {
-   if(!compiled.has(file)) {
-      const web = join(src, "..", "..", "..");
-      compiled.set(file, execFileSync(execPath, [
+const compileAll = (files: string[]): void => {
+   const pending = [...new Set(files)].filter(f => !compiled.has(f));
+
+   if(pending.length === 0) {
+      return;
+   }
+
+   const web = join(src, "..", "..", "..");
+   const out = mkdtempSync(join(tmpdir(), "composer-resize-"));
+
+   try {
+      execFileSync(execPath, [
          join(web, "node_modules", "sass", "sass.js"),
          `--load-path=${web}`,
          `--load-path=${join(web, "node_modules")}`,
          "--no-source-map",
          "--quiet",
-         file,
-      ], { encoding: "utf-8", maxBuffer: 16 * 1024 * 1024 }).replace(/\/\*[\s\S]*?\*\//g, ""));
+         ...pending.map((f, i) => `${f}:${join(out, `${i}.css`)}`),
+      ], { encoding: "utf-8", maxBuffer: 16 * 1024 * 1024 });
+      pending.forEach((f, i) =>
+         compiled.set(f, readFileSync(join(out, `${i}.css`), "utf-8").replace(/\/\*[\s\S]*?\*\//g, "")));
    }
-
+   finally {
+      rmSync(out, { recursive: true, force: true });
+   }
+};
+const compile = (file: string): string => {
+   compileAll([file]);
    return compiled.get(file);
 };
 
@@ -222,6 +240,8 @@ const valueOf = (declarations: string, property: string): string => {
 };
 
 describe("composer resize feedback", () => {
+   beforeAll(() => compileAll([...LABELS.map(l => l[0]), ...LINES.map(l => l[0]), ...FRAMES.map(f => f[0]), CELL]));
+
    it("resizePairOnlyOnAuthoringRoots", () => {
       const text = stripComments(read(OVERLAY));
       const selector = ":root:where(:not(.custom-theme)) :is(.vs-pane, .binding-editor .object-view)";
@@ -242,11 +262,11 @@ describe("composer resize feedback", () => {
    });
 
    it("labelsTakeTheStrokeWithTodaysGrey", () => {
-      for(const [file, selector, property] of LABELS) {
+      for(const [file, selector, property, today] of LABELS) {
          const label = declarationsOf(compile(file), selector);
          const name = `${file.slice(app.length + 1)} ${selector}`;
          expect(label, `${name}: the fill is the stroke, falling back to today's grey`)
-            .toMatch(new RegExp(String.raw`(^|[;\s])${property}:\s*var\(--inet-composer-resize-stroke,\s*gray\)`));
+            .toMatch(new RegExp(String.raw`(^|[;\s])${property}:\s*var\(--inet-composer-resize-stroke,\s*${today}\)`));
          expect(label, `${name}: a 1px halo ring with no fallback, so a themed page computes none`)
             .toContain("box-shadow: 0 0 0 1px var(--inet-composer-resize-halo)");
          expect(label, `${name}: the text stays white`).toContain("color: white");
@@ -304,6 +324,10 @@ describe("composer resize feedback", () => {
          && r.selectors.some(s => s.startsWith(".cell-resize-border")));
       expect(colouring.map(r => r.selectors), "one scoped rule colours the border")
          .toEqual([[".cell-resize-border[_ngcontent-c1]"]]);
+      // and the global rule it overrides is a single class, 0,1,0
+      const bdPrimary = rules(stripComments(read(__dirname, "_themeable.scss")))
+         .filter(r => r.selectors.some(s => /(^|[\s,])\.bd-primary(?![\w-])/.test(s)));
+      expect(bdPrimary.map(r => r.selectors), ".bd-primary is one bare class rule").toEqual([[".bd-primary"]]);
    });
 
    // a guard: the template's tint is the epic's, only its border takes the pair
