@@ -95,6 +95,16 @@ public class XMLAHandler extends XHandler {
       String[] catalogs = getCatalogs(
          ((XMLADataSource) datasource).getCatalogName());
 
+      String catalogName = ((XMLADataSource) datasource).getCatalogName();
+
+      // the server answered, but has no such catalog
+      if(catalogName != null && !catalogName.isEmpty() &&
+         catalogs != null && catalogs.length == 0)
+      {
+         throw new RuntimeException(Catalog.getCatalog().getString(
+            "common.datasource.xmla.catalogNotFound", catalogName));
+      }
+
       // make sure we got exactly one catalog back
       if(catalogs == null || catalogs.length != 1) {
          throw new RuntimeException(Catalog.getCatalog().getString(

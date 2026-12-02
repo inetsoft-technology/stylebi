@@ -879,11 +879,36 @@ public class XmlaDatasourceService extends DatasourcesBaseService {
       catch(Exception exp) {
          LOG.info(exp.getMessage(), exp);
          connectionStatus.setConnected(false);
-         connectionStatus.setStatus(catalog.getString("common.datasource.connectFailed",
-            model.getName()));
+         String cause = exp.getMessage();
+
+         // a connection-level failure (refused, unknown host, timeout, bad URL) means the
+         // endpoint was never reached; anything else is an answer from the endpoint, so keep
+         // its cause
+         if(isConnectionFailure(exp) || Tool.isEmptyString(cause)) {
+            connectionStatus.setStatus(catalog.getString("common.datasource.connectFailed",
+               model.getName()));
+         }
+         else {
+            connectionStatus.setStatus(catalog.getString(
+               "common.datasource.xmla.endpointError", model.getName(), cause));
+         }
       }
 
       return connectionStatus;
+   }
+
+   private static boolean isConnectionFailure(Throwable exp) {
+      for(Throwable cause = exp; cause != null; cause = cause.getCause()) {
+         if(cause instanceof java.io.IOException) {
+            return true;
+         }
+
+         if(cause.getCause() == cause) {
+            break;
+         }
+      }
+
+      return false;
    }
 
    private final DependencyHandler dependencyHandler;
