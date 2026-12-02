@@ -138,6 +138,40 @@ public class VSChartBindingHandler {
       applyCreationDefaults(rvs, info, landing);
    }
 
+   /**
+    * Whether addColumns would refuse this drop and leave the binding as it was. Decided on a copy,
+    * so a caller can check it before it changes the chart or the sheet's shared colors.
+    */
+   public boolean refusesColumns(RuntimeViewsheet rvs, ChartVSAssembly assembly,
+                                 AssetEntry[] entries, DropTarget target)
+      throws Exception
+   {
+      if(entries == null || entries.length == 0) {
+         return false;
+      }
+
+      // making a measure's ref seeds its number format on the chart
+      ChartVSAssembly copy = assembly.clone();
+      ChartVSAssemblyInfo info = copy.getChartInfo();
+      BindingDropTarget btarget = (BindingDropTarget) target;
+      List<ChartRef> refs = createChartRefs(entries, copy, btarget.getDropType(),
+                                            btarget.getDropIndex(), rvs);
+
+      // a refused field places nothing, so each one meets the binding as it is
+      if(target instanceof ChartViewDropTarget) {
+         for(ChartRef ref : refs) {
+            if(!refuses(info, viewRegion(ref, info.getVSChartInfo(), btarget), ref)) {
+               return false;
+            }
+         }
+
+         return true;
+      }
+
+      return ChartDndHandler.isAestheticRegion(btarget.getDropType()) &&
+         refuses(info, Integer.parseInt(btarget.getDropType()), refs.get(0));
+   }
+
    // after the default formulas, so a pie sorts by its measure's final name
    private static void applyCreationDefaults(RuntimeViewsheet rvs, ChartVSAssemblyInfo info,
                                              Landing landing)
@@ -331,12 +365,7 @@ public class VSChartBindingHandler {
                                     RuntimeViewsheet rvs, Landing landing) throws Exception
    {
       VSChartInfo cinfo = info.getVSChartInfo();
-      int region = Integer.parseInt(target.getDropType());
-
-      // the plot body hands the field to an aesthetic
-      if(region == ChartConstants.DROP_REGION_PLOT) {
-         region = dndHandler.getAestheticDropType(ref, cinfo);
-      }
+      int region = viewRegion(ref, cinfo, target);
 
       if(refuses(info, region, ref)) {
          landing.refuse();
@@ -352,6 +381,18 @@ public class VSChartBindingHandler {
 
       landing.add(region, Collections.singletonList(ref));
       return removeRef;
+   }
+
+   // the region a chart view drop lands on
+   private int viewRegion(ChartRef ref, VSChartInfo cinfo, BindingDropTarget target) {
+      int region = Integer.parseInt(target.getDropType());
+
+      // the plot body hands the field to an aesthetic
+      if(region == ChartConstants.DROP_REGION_PLOT) {
+         region = dndHandler.getAestheticDropType(ref, cinfo);
+      }
+
+      return region;
    }
 
    /**

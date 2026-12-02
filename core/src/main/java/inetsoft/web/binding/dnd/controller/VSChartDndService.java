@@ -157,6 +157,11 @@ public class VSChartDndService {
          assemblyInfoHandler.validateBinding(nassembly);
       }
 
+      // a refused drop changes nothing, so decide it before any color is cleared
+      if(chartHandler.refusesColumns(rvs, nassembly, event.getEntries(), event.getDropTarget())) {
+         return null;
+      }
+
       Viewsheet vs = rvs.getViewsheet();
 
       if(vs != null) {
