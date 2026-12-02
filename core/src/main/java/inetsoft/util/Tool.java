@@ -4305,7 +4305,8 @@ public final class Tool extends CoreTool {
    public static Object normalize(Object obj) {
       if(obj instanceof Number) {
          if(!(obj instanceof Double)) {
-            obj = ((Number) obj).doubleValue();
+            Object exact = normalizeLargeIntegral((Number) obj);
+            obj = exact != null ? exact : ((Number) obj).doubleValue();
          }
       }
       else if(obj instanceof Timestamp) {
@@ -4318,6 +4319,55 @@ public final class Tool extends CoreTool {
       }
 
       return obj;
+   }
+
+   /**
+    * Get the normalized form of an integral Long/BigInteger/BigDecimal above 2^53 that a double
+    * cannot hold exactly, so values that differ only beyond 2^53 stay different (83027).
+    * @return a stripped BigDecimal for such a value, or null to normalize it as a double.
+    */
+   private static Object normalizeLargeIntegral(Number num) {
+      java.math.BigDecimal big;
+
+      if(num instanceof Long || num instanceof Integer || num instanceof Short ||
+         num instanceof Byte)
+      {
+         long lval = num.longValue();
+
+         if(lval != Long.MIN_VALUE && Math.abs(lval) <= (1L << 53)) {
+            return null;
+         }
+
+         big = java.math.BigDecimal.valueOf(lval);
+      }
+      else if(num instanceof java.math.BigInteger) {
+         big = new java.math.BigDecimal((java.math.BigInteger) num);
+      }
+      else if(num instanceof java.math.BigDecimal) {
+         big = (java.math.BigDecimal) num;
+      }
+      else {
+         return null;
+      }
+
+      if(big.precision() - big.scale() < 16) {
+         return null;
+      }
+
+      java.math.BigDecimal stripped = big.stripTrailingZeros();
+
+      if(stripped.scale() > 0) {
+         return null;
+      }
+
+      double dval = big.doubleValue();
+
+      if(Double.isInfinite(dval) || new java.math.BigDecimal(dval).compareTo(big) == 0) {
+         // exactly representable (or beyond double range), same as the double form
+         return null;
+      }
+
+      return stripped;
    }
 
    /**
