@@ -2909,6 +2909,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
          String entity = index == -1 ? null : name.substring(0, index);
          String attr = index == -1 ? name : name.substring(index + 1);
+         // the column name as the column has it, it may have dots
+         DataRef whole = cols.getAttribute(name);
+         String rawAttr = whole != null && whole.getEntity() != null ? whole.getAttribute() : attr;
          AttributeRef attribute = new AttributeRef(entity, attr);
 
          name = format instanceof AttributeFormat2 ?
@@ -2918,7 +2921,10 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          if(columnLength > 0) {
             String table = name.substring(0, name.length() - columnLength - 1);
             String col = name.substring(name.length() - columnLength);
-            name = table + "." + helper.getQuote() + col + helper.getQuote();
+            // escape an embedded quote char by doubling it (Bug #82574)
+            name = table + "." + helper.getQuote() +
+               col.replace(helper.getQuote(), helper.getQuote() + helper.getQuote()) +
+               helper.getQuote();
          }
 
          if(name == null) {
@@ -2958,7 +2964,8 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
                expstr.append(')');
             }
             else {
-               name = !name.contains("\"") ? quoteColumn(name) : name;
+               name = !name.contains("\"") ? quoteColumn(name) :
+                  quoteUnquotedColumnPath(name, rawAttr);
                expstr.append(name);
             }
          }
@@ -2968,6 +2975,37 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       expstr.append(exp);
       return expstr.toString();
+   }
+
+   /**
+    * Quote the column path of an expression's field when the column name has the quote char.
+    * The text already quoted is kept, as it is. A name ends with the column as it is when the
+    * quote char is part of the column name ({@code SQL Query1.v Say "hi"}): a quoted text
+    * is always longer than the name it quotes, so it can't end with it.
+    * @param path the text the format gave for the field.
+    * @param attr the column name of the field, without the table.
+    * @return the path with the table and the column quoted, the quote char of the column
+    * doubled, or the path if it is quoted already (Bug #82574).
+    */
+   private String quoteUnquotedColumnPath(String path, String attr) {
+      int tlen = path.length() - attr.length();
+
+      if(attr.isEmpty() || tlen < 0 || !path.endsWith(attr) || tlen == 1 ||
+         tlen > 1 && path.charAt(tlen - 1) != '.')
+      {
+         return path;
+      }
+
+      String q = getSQLHelper(getUniformSQL()).getQuote();
+
+      if(q == null || q.length() != 1 || !attr.contains(q)) {
+         return path;
+      }
+
+      String column = q + attr.replace(q, q + q) + q;
+      return tlen == 0 ? column :
+         XUtil.quoteAlias(path.substring(0, tlen - 1), getSQLHelper(getUniformSQL())) + "." +
+            column;
    }
 
    /**
