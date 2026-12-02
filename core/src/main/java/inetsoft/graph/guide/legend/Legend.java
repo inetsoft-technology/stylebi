@@ -650,6 +650,7 @@ public abstract class Legend extends BoundedContainer {
          }
       }
 
+      band.setCrisp(graph.isLegendCrispBand());
       addVisual(band);
 
       if(labels.length > 0) {

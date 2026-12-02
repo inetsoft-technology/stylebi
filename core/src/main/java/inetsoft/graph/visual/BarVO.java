@@ -1381,6 +1381,12 @@ public class BarVO extends ElementVO {
    @Override
    public void overlay(VisualObject vo) {
       BarVO base = (BarVO) vo;
+
+      if(isStageOverlay()) {
+         overlayStage(base);
+         return;
+      }
+
       boolean clamped = base.isWidthClamped();
       // the clamp needs screen pixels, so overlay a clamped base's unclamped shape
       Rectangle2D bounds0 = clamped ? base.shape.getBounds2D()
@@ -1428,6 +1434,48 @@ public class BarVO extends ElementVO {
             : new Point2D.Double(bounds0.getCenterX(), bounds0.getCenterY());
          clusterSize = base.clusterSize;
       }
+   }
+
+   /**
+    * Check if this bar is a brushed funnel stage that draws as part of the stage it overlays.
+    */
+   private boolean isStageOverlay() {
+      GraphElement elem = ((ElementGeometry) getGeometry()).getElement();
+      return elem instanceof IntervalElement interval && interval.isStageOverlay() &&
+         (elem.getCollisionModifier() & GraphElement.MOVE_MIDDLE) != 0 && !isPolar();
+   }
+
+   /**
+    * Make a brushed funnel stage the middle of the stage it overlays, scaled toward the funnel's
+    * centre line by the brushed share of the stage, so it keeps the stage's shape and centre.
+    * @param base the funnel stage to be overlaid.
+    */
+   private void overlayStage(BarVO base) {
+      Rectangle2D bounds0 = base.shape.getBounds2D();
+      double width = Math.min(bounds0.getWidth() * getOverlayRatio(),
+                              shape.getBounds2D().getWidth());
+      double x = bounds0.getX() + (bounds0.getWidth() - width) / 2;
+      double full = base.getValueLength();
+      double ratio = full > 0 ? getValueLength() / full : 1;
+      // the line reshapeFunnel centres every stage on
+      double cy = GHEIGHT / 2.0;
+      Area middle = new Area(base.shape);
+      middle.intersect(new Area(new Rectangle2D.Double(
+         x, bounds0.getY() - 1, width, bounds0.getHeight() + 2)));
+      AffineTransform trans = new AffineTransform();
+      trans.translate(0, cy);
+      trans.scale(1, ratio);
+      trans.translate(0, -cy);
+
+      overShape = base.shape;
+      cachedShape.clear();
+      setShape(new Path2D.Double(middle, trans));
+   }
+
+   // the length of this bar's own value along the value axis, as drawn before any reshaping
+   private double getValueLength() {
+      double interval = ((IntervalGeometry) getGeometry()).getInterval();
+      return Math.abs(coord.getIntervalSize(interval));
    }
 
    /**

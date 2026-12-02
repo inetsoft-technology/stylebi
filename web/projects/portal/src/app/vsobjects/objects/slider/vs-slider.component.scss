@@ -45,6 +45,7 @@
   --slider-track-edge-gap: 0px;         // legacy caps touch the overhang edge directly (no shortening)
   --slider-gap: 16px;                    // spacing between track bottom and tick labels. note. contributes to LABEL_BOTTOM_OFFSET in vs-slider.component.ts
   --slider-state-layer-size: 44px;
+  --slider-value-top-margin: 4px;        // legacy: fixed gap between the component's top edge and the value bubble
 
   // ── Track colors ──────────────────────────────────────────────────────────
   --slider-active-track-color: #9e9e9e;
@@ -92,6 +93,7 @@
   --slider-track-edge-gap: 4px;         // shortens the track's rounded overhang caps so they stop short of an enabled border instead of touching it
   --slider-gap: 7px;                    // spacing between track bottom and tick labels. note. contributes to LABEL_BOTTOM_OFFSET in vs-slider.component.ts. Kept tighter than the legacy 16px so the freed space becomes a real bottom margin between the tick labels and an enabled border, instead of clearance the labels never used.
   --slider-state-layer-size: 24px;
+  --slider-value-top-margin: var(--slider-gap);  // modern: matched to the bottom tick-label margin (see .slider-value)
 }
 
 // Dark visualization neutrals — must follow the .viz-modern block so its equal-specificity
@@ -154,7 +156,7 @@
   // top margin shrinks in lockstep instead of staying fixed while the bottom
   // alone absorbs the deficit — the two would otherwise end up visibly unbalanced.
   top: max(calc(-1 * var(--slider-handle-height) / 2 - 24px),
-           calc(-1 * var(--slider-wrapper-top, 999px) + var(--slider-gap)));
+           calc(-1 * var(--slider-wrapper-top, 999px) + var(--slider-value-top-margin)));
   padding: 2px 10px;
   border-radius: var(--slider-label-border-radius);
   line-height: 1.4;
