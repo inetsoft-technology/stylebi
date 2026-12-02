@@ -114,8 +114,9 @@
 
 .selection-list-bar-outer.resize-border, .selection-list-cell.resize-border {
   border-style: solid;
-  border-color: black;
+  border-color: var(--inet-composer-resize-stroke, black);
   border-width: 1px;
+  box-shadow: 0 0 0 1px var(--inet-composer-resize-halo);
 }
 
 .selection-list-bar-baseline {

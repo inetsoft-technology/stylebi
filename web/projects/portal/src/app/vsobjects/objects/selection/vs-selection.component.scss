@@ -120,7 +120,8 @@
   float: left;
   background-color: rgba(180, 180, 180, 0.1);
   box-sizing: border-box;
-  border: 1px solid #eee;
+  border: 1px solid var(--inet-composer-resize-stroke, #eee);
+  box-shadow: 0 0 0 1px var(--inet-composer-resize-halo);
   cursor: e-resize;
   z-index: 99999;
 }
@@ -157,6 +158,8 @@
   position: absolute;
   display: block;
   width: 100%;
+  border-color: var(--inet-composer-resize-stroke, var(--inet-primary-color));
+  box-shadow: 0 0 0 1px var(--inet-composer-resize-halo);
 }
 
 .cell-resize-handle {

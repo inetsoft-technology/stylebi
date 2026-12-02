@@ -143,9 +143,9 @@ const LABELS: [file: string, selector: string, property: "background" | "backgro
    [join(app, "vsobjects/objects/calendar/vs-calendar.component.scss"), ".row-resize-label", "background-color", "gray"],
 ];
 
-// the number of var(--inet-composer-resize-halo uses the stylesheets must have: eight labels and six lines;
-// Task 4 raises it as the frames take the halo
-const MIN_HALO_USES = 14;
+// the number of var(--inet-composer-resize-halo uses the stylesheets must have: eight labels, six lines
+// and four preview frames
+const MIN_HALO_USES = 18;
 
 const BASE_TABLE = join(app, "vsobjects/objects/table/base-table.scss");
 const CALC_LAYOUT = join(app, "vsview/view/vs-calc-table-layout.component.scss");
@@ -171,6 +171,19 @@ const SIZES: [file: string, selector: string, width: string, height: string][] =
    [BASE_TABLE, ".col-resize-handle", "1px", "100%"],
    [CALC_LAYOUT, ".row-resize-handle", "100%", "1px"],
    [CALC_LAYOUT, ".col-resize-handle", "1px", "100%"],
+];
+
+const SELECTION = join(app, "vsobjects/objects/selection/vs-selection.component.scss");
+
+// the four preview frames: the file, the compiled selector, the property that carries the stroke, and the
+// colour each had before PR10 (the resize cell border took its colour from the global .bd-primary class)
+const FRAMES: [file: string, selector: string, property: string, today: string][] = [
+   [join(app, "graph/objects/chart-legend-container.component.scss"), ".legend-container__outline-rectangle",
+    "border", "1px solid gray"],
+   [SELECTION, ".cell-resize-border", "border-color", "var(--inet-primary-color)"],
+   [join(app, "vsobjects/objects/selection/selection-list-cell.component.scss"),
+    ".selection-list-bar-outer.resize-border", "border-color", "black"],
+   [SELECTION, ".resize-template", "border", "1px solid #eee"],
 ];
 
 const ABSENT = "absent";
@@ -267,6 +280,36 @@ describe("composer resize feedback", () => {
          expect(valueOf(line, "box-shadow"), `${name}: a 1px halo ring with no fallback, so a themed page computes none`)
             .toBe("0 0 0 1px var(--inet-composer-resize-halo)");
       }
+   });
+
+   it("framesTakeTheStrokeWithTodaysFallback", () => {
+      for(const [file, selector, property, today] of FRAMES) {
+         const frame = declarationsOf(compile(file), selector);
+         const name = `${file.slice(app.length + 1)} ${selector}`;
+         const stroke = "var(--inet-composer-resize-stroke, ";
+         // a shorthand border carries its width and style ahead of the colour
+         const expected = property === "border"
+            ? `${today.replace(/ [^ ]+$/, "")} ${stroke}${today.split(" ").pop()})`
+            : `${stroke}${today})`;
+         expect(valueOf(frame, property), `${name}: the stroke, falling back to today's colour`).toBe(expected);
+         expect(valueOf(frame, "box-shadow"), `${name}: a 1px halo ring with no fallback, so a themed page computes none`)
+            .toBe("0 0 0 1px var(--inet-composer-resize-halo)");
+      }
+   });
+
+   // the global .bd-primary class (0,1,0) colours the resize cell border today; the component rule (0,2,0 once
+   // scoped) must win so the pair shows on authoring surfaces
+   it("cellResizeBorderBeatsBdPrimary", () => {
+      const colouring = rules(encapsulated(SELECTION)).filter(r => /(^|[;\s])border-color\s*:/.test(r.body)
+         && r.selectors.some(s => s.startsWith(".cell-resize-border")));
+      expect(colouring.map(r => r.selectors), "one scoped rule colours the border")
+         .toEqual([[".cell-resize-border[_ngcontent-c1]"]]);
+   });
+
+   // a guard: the template's tint is the epic's, only its border takes the pair
+   it("resizeTemplateKeepsItsFill", () => {
+      expect(valueOf(declarationsOf(compile(SELECTION), ".resize-template"), "background-color"))
+         .toBe("rgba(180, 180, 180, 0.1)");
    });
 
    // the table's cells draw their own 5px transparent hit zones under the same class names; a rule that
