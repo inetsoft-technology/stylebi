@@ -147,6 +147,13 @@ class WizScheduleControllerRefusalTest {
               ", the owner doesn't exist and has the name of a site admin",
            "Unauthorized creation of a task owned by \"admin\", the owner doesn't exist and " +
               "has the name of a site admin." },
+         // Bug #83051, the refusal names the run principal that cannot read the dashboard
+         { "Unauthorized access to viewsheet \"1^128^__NULL__^Examples/Census^host-org\" by " +
+              PRINCIPAL + ", it isn't readable by the user or the task's run principal " +
+              "qa-perm-user1~;~host-org",
+           "Unauthorized access to viewsheet \"1^128^__NULL__^Examples/Census^host-org\", " +
+              "it isn't readable by the user or the task's run principal " +
+              "qa-perm-user1~;~host-org." },
          { "Unauthorized access to resource \"/Reports\" by user " + PRINCIPAL,
            "Unauthorized access to resource \"/Reports\"." },
          { "Unauthorized access to resource(s) \"/a, /b\" by user alice.",

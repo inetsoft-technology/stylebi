@@ -291,8 +291,9 @@ public class WizScheduleController {
    // caller (an owner that would shadow a site admin, the owner a task would run as)
    private static final Pattern UNAUTHORIZED_BY = Pattern.compile(
       "Unauthorized ([^\"]+?) \"(.*?)\" by (user )?.*?" +
-      "(, the (?:owner doesn't exist and has the name of a site admin" +
-      "|task would run as its owner \"[^\"]*\"))?\\.?",
+      "(, (?:the owner doesn't exist and has the name of a site admin" +
+      "|the task would run as its owner \"[^\"]*\"" +
+      "|it isn't readable by the user or the task's run principal \\S+))?\\.?",
       Pattern.DOTALL);
    private static final Logger LOG = LoggerFactory.getLogger(WizScheduleController.class);
    private final WizScheduleService service;
