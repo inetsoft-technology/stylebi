@@ -27,7 +27,9 @@ import java.util.List;
  *
  * <p>{@code paged} is boxed rather than primitive because several connectors write it as the STRING
  * {@code "true"} and others omit it entirely; Jackson coerces the string, and the box lets "absent"
- * stay distinguishable from "false".</p>
+ * stay distinguishable from "false". As parsed it is only the JSON flag, which is not the
+ * connector's pagination switch: {@code EndpointCatalogReader#readWithConnectorPaging} replaces it
+ * with the connector's own {@code isPaged()} answer for the endpoint.</p>
  *
  * <p>Unknown properties are ignored on purpose, and the reverse of what the connector's own loader
  * requires. Fifteen connectors declare extra endpoint properties of their own — {@code pageType},
@@ -69,4 +71,9 @@ public record WizEndpointCatalogEntry(
    Boolean post,
    String bodyTemplate)
 {
+   /** @return a copy of this entry with {@code paged} replaced. */
+   public WizEndpointCatalogEntry withPaged(Boolean paged) {
+      return new WizEndpointCatalogEntry(
+         name, description, suffix, paged, lookups, responseSchema, post, bodyTemplate);
+   }
 }

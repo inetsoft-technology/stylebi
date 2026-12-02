@@ -373,7 +373,7 @@ public class WizDatabaseController {
          }
 
          try {
-            WizEndpointCatalog catalog = endpointCatalogReader.read(queryClass);
+            WizEndpointCatalog catalog = endpointCatalogReader.readWithConnectorPaging(queryClass);
 
             if(catalog == null) {
                notCatalogued.add(type);
