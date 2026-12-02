@@ -18,6 +18,7 @@
 package inetsoft.uql.viewsheet;
 
 import inetsoft.report.TableDataPath;
+import inetsoft.uql.Condition;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
@@ -274,7 +275,7 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
          return null;
       }
 
-      List<Object> list = getSelectedObjects();
+      List<Object> list = getSelectedObjects0(true, true);
       DataRef ref = dataRefs[0];
 
       if(ref == null) {
@@ -299,6 +300,15 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
     * @return the selected objects.
     */
    private List<Object> getSelectedObjects0(boolean applied) {
+      return getSelectedObjects0(applied, false);
+   }
+
+   /**
+    * @param exactNumbers true to keep a whole number a double cannot hold as an exact
+    *                     BigDecimal (bug #82976). Only the condition list asks for it, scripts
+    *                     and selection sets keep getting a Double.
+    */
+   private List<Object> getSelectedObjects0(boolean applied, boolean exactNumbers) {
       //fix bug #3983
       checkScriptSelectedValues();
 
@@ -326,8 +336,18 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
          String vstr = val.getValue();
          String dtype = ref.getDataType();
          // the text "null" is a value, the null item's value is null (82639)
-         Object obj = Tool.getData(dtype, vstr, true);
-         list.add(obj);
+         Object obj = null;
+
+         if(exactNumbers && vstr != null && XSchema.DOUBLE.equals(dtype)) {
+            try {
+               obj = Condition.parseDoubleValue(vstr.trim());
+            }
+            catch(NumberFormatException ignore) {
+               // not a plain number, convert it as before
+            }
+         }
+
+         list.add(obj != null ? obj : Tool.getData(dtype, vstr, true));
       }
 
       return list;
