@@ -155,8 +155,11 @@ final class GraphQLCatalog {
       // keyColumns is always empty: vanilla introspection declares no primary key, and guessing
       // an ID-kind field is "the" key by name/position would be the exact inference the SPI
       // forbids when the source itself does not say so.
+      // sampleable (bug #82632): wiz reads one small, row-capped page per dataset through its
+      // generic tabular probe, so annotation gets real values for examples and filter matching;
+      // the declared columns carry none.
       return new TabularDatasetSchema(datasetId, List.copyOf(columns), List.of(), params, false,
-         description);
+         description, true);
    }
 
    // ===================================================================================

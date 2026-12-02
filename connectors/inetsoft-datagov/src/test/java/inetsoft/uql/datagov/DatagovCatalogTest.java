@@ -294,6 +294,9 @@ class DatagovCatalogTest {
       TabularDatasetSchema schema = DatagovCatalog.describeDataset(ds(), "erm2-nwe9");
 
       assertEquals("erm2-nwe9", schema.datasetId());
+      assertTrue(schema.sampleable(), "bug #82632");
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(DatagovQuery.class));
       assertFalse(schema.columnsMayBeIncomplete(),
          "the Views API metadata is declared metadata, not a bounded scan");
    }

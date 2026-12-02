@@ -209,6 +209,9 @@ class GraphQLCatalogTest {
    void columnsMayBeIncompleteIsAlwaysFalse() throws Exception {
       TabularDatasetSchema orders =
          GraphQLCatalog.describeDataset(schemaRoot("bookstore-schema.json"), "orders");
+      assertTrue(orders.sampleable(), "bug #82632");
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(GraphQLQuery.class));
       assertFalse(orders.columnsMayBeIncomplete(),
          "introspection is declarative schema, never a bounded scan");
    }
