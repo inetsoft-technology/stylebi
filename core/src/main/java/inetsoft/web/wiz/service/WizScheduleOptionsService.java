@@ -186,13 +186,17 @@ public class WizScheduleOptionsService {
       };
    }
 
-   private Permissions permissions(ActionFeatures features, Principal real) {
+   private Permissions permissions(ActionFeatures features, Principal real) throws Exception {
       return new Permissions(scheduleTaskService.isStartTimeEnabled(real),
                              scheduleTaskService.isTimeRangeEnabled(real),
                              features.emailDelivery(), features.saveToDisk(),
                              features.notificationEmail(), features.expandComponents(),
                              // the portal creates a task in the root folder without a folder right
-                             true);
+                             true,
+                             // adding a folder to the root and moving anything into it need the
+                             // Write right on the root, the check the folder tool makes
+                             scheduleTaskFolderService.checkFolderPermission(
+                                "/", real, ResourceAction.WRITE));
    }
 
    private Object timeRanges(Principal real) {
@@ -383,6 +387,30 @@ public class WizScheduleOptionsService {
       };
    }
 
+   /**
+    * The highlights and the table assemblies a dashboard offers an alert and a CSV export, for
+    * checking what a schedule task names. The runtime dashboard is opened once and always closed.
+    *
+    * @throws Exception when the dashboard cannot be opened or read: a name cannot be checked then,
+    *                   and the caller refuses instead of storing an unchecked one.
+    */
+   DashboardLists dashboardLists(AssetEntry entry, Principal user) throws Exception {
+      String runtimeId = viewsheetService.openViewsheet(entry, user, false);
+
+      try {
+         return new DashboardLists(
+            highlights(runtimeId, user),
+            actionServiceProxy.getViewsheetTableDataAssemblies(runtimeId, user));
+      }
+      finally {
+         close(runtimeId, user);
+      }
+   }
+
+   /** The names a dashboard offers an alert (highlights) and a CSV export (table assemblies). */
+   record DashboardLists(List<HighlightView> highlights, List<String> tableAssemblies) {
+   }
+
    private List<HighlightView> highlights(String runtimeId, Principal user) throws Exception {
       List<HighlightView> highlights = new ArrayList<>();
 
@@ -437,7 +465,8 @@ public class WizScheduleOptionsService {
 
    public record Permissions(boolean startTime, boolean timeRange, boolean emailDelivery,
                              boolean saveToDisk, boolean notificationEmail,
-                             boolean expandComponents, boolean canCreateInRoot)
+                             boolean expandComponents, boolean canCreateInRoot,
+                             boolean canWriteRoot)
    {
    }
 

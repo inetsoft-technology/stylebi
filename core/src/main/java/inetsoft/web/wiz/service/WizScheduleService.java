@@ -22,6 +22,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonValue;
 import inetsoft.report.internal.Util;
+import inetsoft.report.io.csv.CSVConfig;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.RepletRequest;
@@ -30,6 +31,7 @@ import inetsoft.sree.schedule.ScheduleCondition;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.ScheduleTaskMetaData;
+import inetsoft.sree.schedule.ServerPathInfo;
 import inetsoft.sree.schedule.TimeCondition;
 import inetsoft.sree.schedule.ViewsheetAction;
 import inetsoft.sree.security.IdentityID;
@@ -41,6 +43,8 @@ import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Catalog;
+import inetsoft.util.MessageException;
+import inetsoft.util.Tool;
 import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskScope;
@@ -52,6 +56,7 @@ import inetsoft.web.admin.schedule.model.ScheduleTaskDialogModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskList;
 import inetsoft.web.admin.schedule.model.ScheduleTaskModel;
+import inetsoft.web.admin.schedule.model.ServerLocation;
 import inetsoft.web.admin.schedule.model.TaskOptionsPaneModel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,8 +75,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TimeZone;
 import java.util.Vector;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 /**
@@ -104,7 +111,8 @@ public class WizScheduleService {
                              ScheduleTaskService scheduleTaskService,
                              ScheduleService scheduleService,
                              ScheduleTaskFolderService scheduleTaskFolderService,
-                             WizScheduleViews views, WizScheduleConditions conditions)
+                             WizScheduleViews views, WizScheduleConditions conditions,
+                             WizScheduleOptionsService options)
    {
       this(access, scheduleManager, scheduleTaskService, scheduleService,
            scheduleTaskFolderService, views, conditions, new Environment() {
@@ -116,6 +124,13 @@ public class WizScheduleService {
          @Override
          public String sender(IdentityID caller) {
             return defaultSender(caller);
+         }
+
+         @Override
+         public WizScheduleOptionsService.DashboardLists dashboardLists(
+            AssetEntry entry, Principal user) throws Exception
+         {
+            return options.dashboardLists(entry, user);
          }
       });
    }
@@ -143,6 +158,18 @@ public class WizScheduleService {
 
       /** The sender a new email action gets. */
       String sender(IdentityID caller);
+
+      /**
+       * The highlights and table assemblies a dashboard offers an alert and a CSV export; the
+       * dashboard is opened as the principal the request came with, after the real user's READ
+       * right on it was checked. Throws when it cannot be read.
+       */
+      default WizScheduleOptionsService.DashboardLists dashboardLists(AssetEntry entry,
+                                                                      Principal user)
+         throws Exception
+      {
+         throw new UnsupportedOperationException("The dashboard's highlights are not available.");
+      }
    }
 
    /**
@@ -228,8 +255,7 @@ public class WizScheduleService {
     * The stored task the Schedule page would list for the caller, or the same "not found" for a
     * missing task and one the caller may not see.
     */
-   private ScheduleTask requireVisibleTask(String name, String owner, Principal user,
-                                           Principal real)
+   ScheduleTask requireVisibleTask(String name, String owner, Principal user, Principal real)
    {
       String clean = requireName(name);
       IdentityID caller = WizDashboardAccess.caller(user);
@@ -302,6 +328,86 @@ public class WizScheduleService {
                             checked, null);
    }
 
+   /** The folder an update moves its task to, with the task as the move takes it. */
+   private record FolderMove(AssetEntry target, ScheduleTaskModel model) {
+   }
+
+   /**
+    * The move an update with a {@code folder} makes, null when the task is already there. The
+    * move is the portal's: the caller needs the Write right on the folder, and the task is one the
+    * portal lets the caller move (the caller's own or shared with their group, one they may delete,
+    * in a folder they can read, and not a data cycle, internal or fixed task). Nothing is skipped
+    * quietly as the portal does for a task it cannot move.
+    */
+   private FolderMove folderMove(String folder, ScheduleTask stored, Principal real)
+      throws Exception
+   {
+      AssetEntry target = requireTaskFolder(folder, real);
+
+      if(Tool.equals(ScheduleTaskFolderService.getTaskFolderPath(stored), target.getPath())) {
+         return null;
+      }
+
+      if(!scheduleTaskFolderService.checkFolderPermission(
+         target.getPath(), real, ResourceAction.WRITE))
+      {
+         throw new SecurityException(
+            "'folder': you may not move a task into \"" + target.getPath() +
+            "\" (it needs the Write right).");
+      }
+
+      ScheduleTaskModel model = scheduleService.createTaskModel(
+         stored, scheduleService.getActivity(stored.getTaskId()), real, Catalog.getCatalog(real));
+
+      if(scheduleTaskFolderService.getMovableTask(model) == null) {
+         throw new IllegalArgumentException(
+            "'folder': the task is a data cycle, internal or fixed task and cannot be moved.");
+      }
+
+      try {
+         scheduleTaskFolderService.checkMoveTaskPermission(
+            new ScheduleTaskModel[]{ model }, real, scheduleService);
+      }
+      catch(MessageException e) {
+         throw new MessageException("'folder': " + e.getMessage());
+      }
+
+      return new FolderMove(target, model);
+   }
+
+   /**
+    * The view of a dry run with the folder the request puts the task in: nothing is stored, so the
+    * task the view reads is still where it was (or in no folder yet).
+    */
+   private TaskView inFolder(TaskView view, TaskRequest request, Principal user) {
+      if(request == null || request.folder() == null) {
+         return view;
+      }
+
+      return view.withFolder(
+         requireTaskFolder(request.folder(), WizDashboardAccess.realUser(user)).getPath());
+   }
+
+   /**
+    * The folder entry of the {@code folder} of a create or update: an existing task folder the
+    * caller can read, {@code "/"} for the root. A missing and an unreadable one agree.
+    */
+   private AssetEntry requireTaskFolder(String folder, Principal real) {
+      String path = WizScheduleFolders.path(folder, "folder", true);
+      boolean root = "/".equals(path);
+
+      if((!root && !scheduleTaskFolderService.checkFolderExists(path)) ||
+         !access.hasFolderRight(real, path, ResourceAction.READ))
+      {
+         throw new IllegalArgumentException(
+            "'folder': no task folder \"" + path + "\" that you can read; \"/\" is the root, " +
+            "and get_dashboard_schedule_options lists the task folders.");
+      }
+
+      return new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK_FOLDER,
+                            path, null);
+   }
+
    /** The id of the stored task a list entry stands for, as the portal list filter forms it. */
    private static String taskIdOf(ScheduleTaskModel model) {
       String name = model.name();
@@ -370,7 +476,8 @@ public class WizScheduleService {
    public TaskView validateCreate(TaskRequest request, Principal user, String linkUri)
       throws Exception
    {
-      return views.view(prepareCreate(request, user, linkUri, false), user, true);
+      return inFolder(views.view(prepareCreate(request, user, linkUri, false), user, true),
+                      request, user);
    }
 
    /**
@@ -393,6 +500,15 @@ public class WizScheduleService {
       IdentityID caller = WizDashboardAccess.caller(user);
       Principal real = WizDashboardAccess.realUser(user);
       boolean actionList = request.actions() != null;
+      // a new task in a folder is stored there by the Schedule tab's own create, which checks
+      // that the caller can read the folder
+      AssetEntry parent = request.folder() == null ? null : requireTaskFolder(request.folder(), real);
+
+      if(parent != null && "/".equals(parent.getPath())) {
+         parent = null;
+      }
+
+      AssetEntry folderEntry = parent;
 
       if(actionList) {
          WizScheduleActions.requireNoFlat(request);
@@ -451,7 +567,7 @@ public class WizScheduleService {
       List<String> dashboard = actionList ? builtActions.paths() : List.of(entry.getPath());
       ScheduleTask candidate = WizScheduleTaskOptions.guarded(options, dashboard, () -> refused(
          () -> scheduleTaskService.createTask(
-            model, null, linkUri, real, ScheduleTaskScope.OWN, false)));
+            model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, false)));
       requireUsable(candidate, actionList ? -1 : 0);
       WizScheduleTaskOptions.requireApplied(options, candidate);
       WizScheduleTaskOptions.requireStorable(options, scheduleManager, candidate, real, dashboard);
@@ -469,7 +585,7 @@ public class WizScheduleService {
 
       return store ? WizScheduleTaskOptions.guarded(options, dashboard, () -> refused(
          () -> scheduleTaskService.createTask(
-            model, null, linkUri, real, ScheduleTaskScope.OWN, true))) : candidate;
+            model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, true))) : candidate;
    }
 
    /**
@@ -496,7 +612,8 @@ public class WizScheduleService {
                                   String linkUri)
       throws Exception
    {
-      return views.view(prepareUpdate(name, request, user, linkUri, false), user, true);
+      return inFolder(views.view(prepareUpdate(name, request, user, linkUri, false), user, true),
+                      request, user);
    }
 
    /**
@@ -519,6 +636,9 @@ public class WizScheduleService {
       ScheduleTask stored = requireOwnTask(name, user);
       IdentityID caller = WizDashboardAccess.caller(user);
       Principal real = WizDashboardAccess.realUser(user);
+      // the move is checked with the rest, before anything is saved
+      FolderMove folderMove = request.folder() == null ?
+         null : folderMove(request.folder(), stored, real);
       ScheduleTaskEditorModel base = scheduleTaskService.getEditorModel(stored, real);
       List<ScheduleConditionModel> conditions = new ArrayList<>(base.conditions());
       List<ScheduleActionModel> actions = new ArrayList<>(base.actions());
@@ -643,6 +763,13 @@ public class WizScheduleService {
 
       ScheduleTaskDialogModel saved = WizScheduleTaskOptions.guarded(applied, dashboardPath, () -> refused(
          () -> scheduleTaskService.saveTask(model, linkUri, real, false, ScheduleTaskScope.OWN)));
+
+      if(folderMove != null) {
+         scheduleTaskFolderService.moveScheduleItems(
+            new ScheduleTaskModel[]{ folderMove.model() }, new String[0], folderMove.target(),
+            real);
+      }
+
       ScheduleTask result = saved == null ? null : scheduleManager.getScheduleTask(saved.name());
       return result != null ? result : candidate;
    }
@@ -736,6 +863,92 @@ public class WizScheduleService {
       T call() throws Exception;
    }
 
+   /**
+    * The tasks a delete of several of the caller's own tasks would remove, refusing what it would
+    * refuse for any one of them (naming it); nothing is removed. The names are the caller's own
+    * tasks, each once. A task that waits on another one of them does not stop that one.
+    */
+   public List<TaskView> validateDeleteTasks(List<String> names, Principal user) throws Exception {
+      List<TaskView> views = new ArrayList<>();
+
+      for(ScheduleTask task : requireDeletableBatch(names, user)) {
+         views.add(this.views.view(task, user, false));
+      }
+
+      return views;
+   }
+
+   /**
+    * Deletes several of the caller's own tasks, all or none: every one is checked before any is
+    * removed. The tasks that wait on another one of them are removed first.
+    *
+    * @return the names of the removed tasks, in the order they were given.
+    */
+   public List<String> deleteTasks(List<String> names, Principal user) throws Exception {
+      List<ScheduleTask> tasks = requireDeletableBatch(names, user);
+      List<ScheduleTask> pending = new ArrayList<>(tasks);
+
+      while(!pending.isEmpty()) {
+         ScheduleTask next = null;
+
+         for(ScheduleTask candidate : pending) {
+            if(pending.stream().noneMatch(other -> other != candidate && waitsOn(other, candidate))) {
+               next = candidate;
+               break;
+            }
+         }
+
+         // a task cannot wait on itself, so some task is always free
+         ScheduleTask removing = next == null ? pending.get(0) : next;
+         pending.remove(removing);
+         scheduleManager.removeScheduleTask(removing.getTaskId(), user, true);
+      }
+
+      return tasks.stream().map(ScheduleTask::getName).toList();
+   }
+
+   private static boolean waitsOn(ScheduleTask waiting, ScheduleTask awaited) {
+      java.util.Enumeration<String> dependency = waiting.getDependency();
+
+      while(dependency.hasMoreElements()) {
+         if(awaited.getTaskId().equals(dependency.nextElement())) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private List<ScheduleTask> requireDeletableBatch(List<String> names, Principal user)
+      throws Exception
+   {
+      access.requireScheduleAccess(user);
+
+      if(names == null || names.isEmpty()) {
+         throw new IllegalArgumentException("'names' needs at least one task name.");
+      }
+
+      IdentityID caller = WizDashboardAccess.caller(user);
+      Set<String> ids = new java.util.LinkedHashSet<>();
+
+      for(int i = 0; i < names.size(); i++) {
+         String clean = requireName(names.get(i));
+
+         if(!ids.add(ScheduleManager.getTaskId(caller.convertToKey(), clean))) {
+            throw new IllegalArgumentException(
+               "'names[" + i + "]': the task \"" + clean + "\" is listed twice.");
+         }
+      }
+
+      List<ScheduleTask> tasks = new ArrayList<>();
+
+      for(int i = 0; i < names.size(); i++) {
+         tasks.add(requireDeletable(names.get(i), user, ids));
+      }
+
+      return tasks;
+   }
+
    /** Deletes one of the caller's own tasks, unless another task waits on it. */
    public void delete(String name, Principal user) throws Exception {
       ScheduleTask task = requireDeletable(name, user);
@@ -760,6 +973,16 @@ public class WizScheduleService {
     * after it or to run it.
     */
    private ScheduleTask requireDeletable(String name, Principal user) throws Exception {
+      return requireDeletable(name, user, Set.of());
+   }
+
+   /**
+    * {@link #requireDeletable(String, Principal)} for a task deleted together with the tasks in
+    * {@code together} (their ids): a task that waits on it and is deleted too does not stop it.
+    */
+   private ScheduleTask requireDeletable(String name, Principal user, Set<String> together)
+      throws Exception
+   {
       access.requireScheduleAccess(user);
       ScheduleTask task = requireOwnTask(name, user);
 
@@ -771,12 +994,18 @@ public class WizScheduleService {
 
       // findDependant removes the task itself from the list it is given, so it gets a copy; the
       // list is the one the manager's own check reads, so a task the caller cannot see is not found
-      String dependant = scheduleManager.findDependant(
-         new Vector<>(scheduleManager.getScheduleTasks(user)), task.getTaskId());
+      Vector<ScheduleTask> all = new Vector<>(scheduleManager.getScheduleTasks(user));
+      String dependant;
 
-      if(dependant != null) {
-         throw new IllegalArgumentException(Catalog.getCatalog().getString(
-            "em.schedule.task.removeDependencyOn", requireName(name), taskLabel(dependant, task)));
+      while((dependant = scheduleManager.findDependant(all, task.getTaskId())) != null) {
+         if(!together.contains(dependant)) {
+            throw new IllegalArgumentException(Catalog.getCatalog().getString(
+               "em.schedule.task.removeDependencyOn", requireName(name),
+               taskLabel(dependant, task)));
+         }
+
+         final String waiting = dependant;
+         all.removeIf(t -> waiting.equals(t.getTaskId()));
       }
 
       return task;
@@ -987,8 +1216,28 @@ public class WizScheduleService {
       }
 
       List<ScheduleActionModel> models = new ArrayList<>();
-      List<ViewsheetAction> asked = new ArrayList<>();
+      List<WizScheduleActions.Asked> asked = new ArrayList<>();
       List<String> paths = new ArrayList<>();
+      boolean anyDelivery = specs.stream().anyMatch(
+         s -> s.saveToDisk() != null || s.notification() != null);
+      ScheduleTaskService.ActionFeatures features = anyDelivery ?
+         scheduleTaskService.getActionFeatures(real) : null;
+      // the server locations and the offered formats are read once, and only for Save to Disk
+      Supplier<List<ServerLocation>> locations = new Supplier<>() {
+         @Override
+         public List<ServerLocation> get() {
+            if(read == null) {
+               read = scheduleTaskService.getServerLocations(real);
+            }
+
+            return read;
+         }
+
+         private List<ServerLocation> read;
+      };
+      List<String> saveNames = specs.stream().anyMatch(s -> s.saveToDisk() != null) ?
+         scheduleTaskService.getVSSaveFormatNames() : List.of();
+      boolean secrets = Tool.isCloudSecrets();
 
       for(int i = 0; i < specs.size(); i++) {
          ActionSpec spec = specs.get(i);
@@ -1015,11 +1264,39 @@ public class WizScheduleService {
          }
 
          String password = applyEmail(action, spec.email(), same, ambiguous[i], i);
+         WizScheduleDelivery.Lists lists = new WizScheduleDelivery.Lists(
+            () -> environment.dashboardLists(entry, user));
+         WizScheduleDelivery.SaveFiles saveFiles = spec.saveToDisk() == null ? null :
+            applySaveToDisk(action, spec.saveToDisk(), i, storedAction, features, locations,
+                            saveNames, secrets, lists);
 
-         if(!same && (action.getEmails() == null || action.getEmails().isBlank())) {
+         if(spec.notification() != null) {
+            WizScheduleDelivery.notification(action, spec.notification(), i);
+
+            if(!features.notificationEmail() &&
+               !WizScheduleDelivery.sameNotification(action, storedAction))
+            {
+               throw new SecurityException(
+                  "You do not have permission to notify anyone about a task from a schedule " +
+                  "('" + WizScheduleActions.field(i, "notification") + "': the Notification of " +
+                  "Task Status schedule option, or the server's " +
+                  "schedule.options.notificationEmail setting, does not allow it).");
+            }
+         }
+
+         if(spec.alert() != null) {
+            WizScheduleDelivery.alert(action, spec.alert(), i, lists);
+         }
+
+         if(!same && !(action.getEmails() != null && !action.getEmails().isBlank() ||
+                       action.getNotifications() != null && !action.getNotifications().isBlank() ||
+                       saveFiles != null && !saveFiles.formats().isEmpty()))
+         {
             throw new IllegalArgumentException(
-               "'" + WizScheduleActions.field(i, "email") + "' is required: a dashboard action " +
-               "sends its dashboard by email, with at least 'to'.");
+               "'" + WizScheduleActions.field(i, "email") + "' is required unless the action " +
+               "delivers another way: a dashboard action sends its dashboard by email (with at " +
+               "least 'email.to'), saves it to disk ('saveToDisk' with a file) or notifies " +
+               "someone ('notification').");
          }
 
          if((!action.isMatchLayout() || action.isExpandSelections() ||
@@ -1033,6 +1310,18 @@ public class WizScheduleService {
                "action).");
          }
 
+         if(saveFiles != null && !saveFiles.formats().isEmpty() &&
+            (!action.isSaveToServerMatch() || action.isSaveToServerExpandSelections() ||
+             action.isSaveToServerOnlyDataComponents()) &&
+            !access.hasToolbarAction(real, "ScheduleExpandComponents"))
+         {
+            throw new SecurityException(
+               "You do not have permission to expand components or to export only data " +
+               "components in a schedule ('" +
+               WizScheduleActions.field(i, "saveToDisk.matchLayout") + "', 'expandSelections', " +
+               "'onlyDataComponents': the ScheduleExpandComponents action).");
+         }
+
          GeneralActionModel.Builder model = GeneralActionModel.builder()
             .from((GeneralActionModel) requireActionModel(action, real));
 
@@ -1044,15 +1333,106 @@ public class WizScheduleService {
             model.password(password);
          }
 
+         if(saveFiles != null && saveFiles.models() != null) {
+            // the files the request names replace the action's: the model's own lists, in the
+            // request's order, with the logins as typed (a placeholder stands for a stored
+            // password, resolved by the save)
+            model.saveToServerEnabled(!saveFiles.formats().isEmpty())
+               .saveFormats(saveFiles.formats().stream().map(String::valueOf)
+                               .toArray(String[]::new))
+               .filePaths(saveFiles.infos().stream().map(ServerPathInfo::getPath).toList())
+               .serverFilePaths(saveFiles.models());
+         }
+
          if(same) {
             model.originalIndex(pair[i]);
          }
 
          models.add(model.build());
-         asked.add(action);
+         asked.add(new WizScheduleActions.Asked(action, saveFiles, spec.notification() != null,
+                                                spec.alert() != null));
       }
 
       return new BuiltActions(models, asked, paths);
+   }
+
+   /**
+    * Applies the Save to Disk part of an entry to the action and returns the files it saves (the
+    * stored action's own when the entry names none). The files go to the editor model, not to the
+    * action: the action of a stored task is cloned shallowly, so a change to its file map would
+    * change the stored task.
+    */
+   private WizScheduleDelivery.SaveFiles applySaveToDisk(
+      ViewsheetAction action, SaveToDiskSpec spec, int index, ViewsheetAction stored,
+      ScheduleTaskService.ActionFeatures features, Supplier<List<ServerLocation>> locations,
+      List<String> formatNames, boolean secrets, WizScheduleDelivery.Lists lists)
+   {
+      String prefix = WizScheduleActions.field(index, "saveToDisk");
+      WizScheduleDelivery.SaveFiles files;
+
+      try {
+         if(spec.files() != null) {
+            files = WizScheduleDelivery.files(spec.files(), index, stored, locations.get(),
+                                              formatNames, secrets);
+         }
+         else if(stored != null && stored.getSaveFormats().length > 0) {
+            files = WizScheduleDelivery.storedFiles(stored);
+         }
+         else {
+            throw new IllegalArgumentException(
+               "'" + prefix + ".files' is required: the files Save to Disk writes, one for each " +
+               "format.");
+         }
+
+         if(spec.matchLayout() != null) {
+            action.setSaveToServerMatch(spec.matchLayout());
+         }
+
+         if(spec.expandSelections() != null) {
+            action.setSaveToServerExpandSelections(spec.expandSelections());
+         }
+
+         if(spec.onlyDataComponents() != null) {
+            action.setSaveToServerOnlyDataComponents(spec.onlyDataComponents());
+         }
+
+         if(spec.exportAllTabbedTables() != null) {
+            action.setSaveExportAllTabbedTables(spec.exportAllTabbedTables());
+         }
+
+         // a layout-only entry keeps the stored files and their CSV settings as they are
+         CSVConfig csv = spec.files() == null && spec.csv() == null ? null :
+            WizScheduleDelivery.csv(
+               spec.csv(), files.formats().contains(FileFormatInfo.EXPORT_TYPE_CSV), index,
+               action.getSaveCSVConfig(), lists);
+
+         if(csv != null) {
+            action.setSaveCSVConfig(csv);
+         }
+      }
+      catch(IllegalArgumentException e) {
+         // a user who may not use Save to Disk is told so before any name of the request is
+         // checked: the labels of the server locations, the formats and the tables are not theirs
+         // to learn from a refusal
+         if(!features.saveToDisk()) {
+            throw saveToDiskDenied(prefix);
+         }
+
+         throw e;
+      }
+
+      if(!features.saveToDisk() && !WizScheduleDelivery.sameSaved(files, action, stored)) {
+         throw saveToDiskDenied(prefix);
+      }
+
+      return files;
+   }
+
+   private static SecurityException saveToDiskDenied(String prefix) {
+      return new SecurityException(
+         "You do not have permission to save a dashboard to disk from a schedule ('" + prefix +
+         "': the Save to Disk schedule option, or the server's schedule.options.saveToDisk " +
+         "setting, does not allow it).");
    }
 
    /** Whether a dashboard action does more than send an email: it saves to disk, notifies or alerts. */
@@ -1198,7 +1578,7 @@ public class WizScheduleService {
    }
 
    /** The editor models of the actions a request built, with the actions as asked. */
-   private record BuiltActions(List<ScheduleActionModel> models, List<ViewsheetAction> asked,
+   private record BuiltActions(List<ScheduleActionModel> models, List<WizScheduleActions.Asked> asked,
                                List<String> paths)
    {
    }
@@ -1875,10 +2255,14 @@ public class WizScheduleService {
     * {@code GET /options} lookups) and {@code conditions} (the {@code conditions} list of a create
     * or update, and the full conditions of the single read) and {@code task-options} (the
     * {@code options} of a create or update) and {@code actions} (the {@code actions} of a create
-    * or update, and the full actions of the single read).
+    * or update, and the full actions of the single read) and {@code actions-delivery} (the
+    * {@code saveToDisk}, {@code notification} and {@code alert} of an action) and {@code folders}
+    * (the {@code folder} of a create or update, the folder routes and the delete of several
+    * tasks).
     */
    static final List<String> FEATURES =
-      List.of("list-v2", "options", "conditions", "task-options", "actions");
+      List.of("list-v2", "options", "conditions", "task-options", "actions", "actions-delivery",
+              "folders");
 
    public record FormatOptions(List<String> formats, String defaultFormat,
                                List<String> features)
@@ -1890,7 +2274,8 @@ public class WizScheduleService {
     * {@code to} are required; on update only the fields present change. {@code conditions}
     * replaces the whole condition list and excludes {@code frequency} through {@code timeZone},
     * which describe one condition in short. {@code options} sets the Options tab: only the keys it
-    * carries change.
+    * carries change. {@code folder} is the task folder of a new task, or the folder an existing
+    * task is moved to.
     */
    @JsonIgnoreProperties(ignoreUnknown = false)
    public record TaskRequest(String name, String path, String scope, String description,
@@ -1899,14 +2284,28 @@ public class WizScheduleService {
                              Boolean weekdayOnly, String timeZone, List<String> to,
                              List<String> cc, List<String> bcc, String subject, String message,
                              String format, List<String> bookmarks, List<ConditionSpec> conditions,
-                             OptionsSpec options, List<ActionSpec> actions)
+                             OptionsSpec options, List<ActionSpec> actions, String folder)
    {
       /** This request with {@code description} and {@code enabled} replaced. */
       TaskRequest with(String description, Boolean enabled) {
          return new TaskRequest(name, path, scope, description, enabled, frequency, time, runAt,
                                 weekdays, dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc,
                                 subject, message, format, bookmarks, conditions, options,
-                                actions);
+                                actions, folder);
+      }
+
+      /** A request without {@code folder}. */
+      public TaskRequest(String name, String path, String scope, String description,
+                         Boolean enabled, String frequency, String time, String runAt,
+                         List<Integer> weekdays, Integer dayOfMonth, Integer interval,
+                         Boolean weekdayOnly, String timeZone, List<String> to, List<String> cc,
+                         List<String> bcc, String subject, String message, String format,
+                         List<String> bookmarks, List<ConditionSpec> conditions,
+                         OptionsSpec options, List<ActionSpec> actions)
+      {
+         this(name, path, scope, description, enabled, frequency, time, runAt, weekdays,
+              dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc, subject, message, format,
+              bookmarks, conditions, options, actions, null);
       }
 
       /** A request without {@code actions}. */
@@ -1999,8 +2398,78 @@ public class WizScheduleService {
     */
    @JsonIgnoreProperties(value = { "summary", "delivers" }, ignoreUnknown = false)
    public record ActionSpec(String type, String path, String scope, List<String> bookmarks,
-                            List<ParameterSpec> parameters, EmailSpec email)
+                            List<ParameterSpec> parameters, EmailSpec email,
+                            SaveToDiskSpec saveToDisk, NotificationSpec notification,
+                            AlertSpec alert)
    {
+      /** An action without {@code saveToDisk}, {@code notification} and {@code alert}. */
+      public ActionSpec(String type, String path, String scope, List<String> bookmarks,
+                        List<ParameterSpec> parameters, EmailSpec email)
+      {
+         this(type, path, scope, bookmarks, parameters, email, null, null, null);
+      }
+   }
+
+   /**
+    * The Save to Disk part of a dashboard action: one {@code files} entry for each format saved,
+    * and the layout and CSV settings of the saved files. {@code files} replaces the action's
+    * whole list ({@code []} turns Save to Disk off); the other fields keep what the action has
+    * when they are left out.
+    */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record SaveToDiskSpec(List<SaveFileSpec> files, Boolean matchLayout,
+                                Boolean expandSelections, Boolean onlyDataComponents,
+                                Boolean exportAllTabbedTables, SaveCsvSpec csv)
+   {
+   }
+
+   /**
+    * One file Save to Disk writes: its {@code format} (Excel, PowerPoint, PDF, HTML, PNG, CSV),
+    * and where. On a server with server locations the file is named by the {@code location}
+    * (its label) and the {@code path} inside it; without server locations {@code path} is the
+    * whole path ({@code ftp://} and {@code sftp://} paths log in with {@code username} and
+    * {@code password}, or with a {@code secretId} where the server offers secrets). A read gives
+    * a placeholder for a stored password, which a write keeps.
+    */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record SaveFileSpec(String format, String location, String path, String username,
+                              String password, String secretId)
+   {
+   }
+
+   /**
+    * The CSV settings of the CSV files Save to Disk writes: the delimiter, quote and header, and
+    * the {@code tables} (assemblies of the dashboard) the CSV file exports, which the Schedule
+    * page requires for a CSV file.
+    */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record SaveCsvSpec(String delimiter, String quote, Boolean keepHeader,
+                             Boolean tabDelimited, List<String> tables)
+   {
+   }
+
+   /**
+    * The Notification of Task Status part of a dashboard action: who is told that the task ran
+    * ({@code to}; {@code []} turns it off), whether only when it failed, and whether the message
+    * links to the dashboard.
+    */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record NotificationSpec(List<String> to, Boolean onlyIfFailed, Boolean includeLink)
+   {
+   }
+
+   /**
+    * The Alert part of a dashboard action: the highlights under which the action runs
+    * ({@code []} runs it always). A highlight is named as the dashboard lists it
+    * ({@code get_dashboard_schedule_options}, section {@code highlights}).
+    */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record AlertSpec(List<HighlightSpec> highlights) {
+   }
+
+   /** One highlight of a dashboard: the assembly it is on and its name. */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record HighlightSpec(String assembly, String highlight) {
    }
 
    /**
@@ -2052,6 +2521,12 @@ public class WizScheduleService {
                           List<String> bcc, String subject, String message, String format,
                           List<String> bookmarks)
    {
+      /** This view with {@code folder} replaced. */
+      TaskView withFolder(String folder) {
+         return new TaskView(name, owner, ownerIsYou, folder, enabled, description, editable,
+                             conditions, actions, status, options, path, scope, schedule, to, cc,
+                             bcc, subject, message, format, bookmarks);
+      }
    }
 
    /**
@@ -2086,13 +2561,15 @@ public class WizScheduleService {
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record ActionView(String type, String path, String scope, List<String> delivers,
                             String summary, List<String> bookmarks,
-                            List<ParameterSpec> parameters, EmailSpec email)
+                            List<ParameterSpec> parameters, EmailSpec email,
+                            SaveToDiskSpec saveToDisk, NotificationSpec notification,
+                            AlertSpec alert)
    {
       /** An action without the fields of a single read. */
       public ActionView(String type, String path, String scope, List<String> delivers,
                         String summary)
       {
-         this(type, path, scope, delivers, summary, null, null, null);
+         this(type, path, scope, delivers, summary, null, null, null, null, null, null);
       }
    }
 

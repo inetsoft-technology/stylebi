@@ -23,8 +23,12 @@ import inetsoft.sree.schedule.ScheduleAction;
 import inetsoft.sree.schedule.ScheduleCondition;
 import inetsoft.report.io.csv.CSVConfig;
 import inetsoft.sree.RepletRequest;
+import inetsoft.sree.schedule.ScheduleAlert;
+import inetsoft.sree.schedule.ServerPathInfo;
 import inetsoft.web.admin.schedule.model.GeneralActionModel;
 import inetsoft.web.admin.schedule.model.ScheduleActionModel;
+import inetsoft.web.admin.schedule.model.ServerLocation;
+import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
 import inetsoft.web.portal.model.CSVConfigModel;
 import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
 import inetsoft.web.admin.schedule.model.ScheduleConditionModel;
@@ -960,6 +964,18 @@ class WizScheduleConditionsTest {
                return "bob@x.com";
             }
 
+            @Override
+            public WizScheduleOptionsService.DashboardLists dashboardLists(
+               AssetEntry entry, Principal user) throws Exception
+            {
+               dashboardReads++;
+
+               if(dashboardUnreadable) {
+                  throw new IllegalStateException("cannot be opened");
+               }
+
+               return dashboardNames;
+            }
          });
       final SRPrincipal wiz;
       final List<ScheduleTask> prepared = new ArrayList<>();
@@ -967,6 +983,20 @@ class WizScheduleConditionsTest {
       boolean timeRangeOption = true;
       /** Whether the user holds the email delivery option: without it the save drops the email. */
       boolean emailDeliveryOption = true;
+      /** Whether the user holds the Save to Disk option, and the server's property allows it. */
+      boolean saveToDiskOption = true;
+      /** The same for the Notification of Task Status option. */
+      boolean notificationOption = true;
+      /** The server locations the Save to Disk action offers (none: any path is allowed). */
+      List<ServerLocation> serverLocations = List.of();
+      /** What the dashboard lists for an alert and a CSV export, and how often it was read. */
+      WizScheduleOptionsService.DashboardLists dashboardNames =
+         new WizScheduleOptionsService.DashboardLists(
+            List.of(new WizScheduleOptionsService.HighlightView("Chart1", "High"),
+                    new WizScheduleOptionsService.HighlightView("Text1", "Low")),
+            List.of("Table1", "Table2"));
+      int dashboardReads;
+      boolean dashboardUnreadable;
       /** Whether the Options tab offers the Execute As picker, and to whom. */
       boolean executeAsOffered = true;
       /** An Execute As the save refuses, as the save's own permission check does. */
@@ -985,6 +1015,12 @@ class WizScheduleConditionsTest {
                                         any(ResourceAction.class))).thenReturn(true);
             when(assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
             when(tasks.getVSMailFormatNames()).thenReturn(List.of("Excel", "PDF", "CSV"));
+            when(tasks.getVSSaveFormatNames()).thenReturn(
+               List.of("Excel", "PowerPoint", "PDF", "HTML", "PNG", "CSV"));
+            when(tasks.getServerLocations(any())).thenAnswer(inv -> serverLocations);
+            when(tasks.getActionFeatures(any())).thenAnswer(
+               inv -> new ScheduleTaskService.ActionFeatures(
+                  notificationOption, saveToDiskOption, emailDeliveryOption, true));
             when(manager.getScheduleTasks(any(Principal.class))).thenReturn(new Vector<>());
             when(manager.getScheduleTask(anyString())).thenAnswer(
                inv -> held.get((String) inv.getArgument(0)));
@@ -1161,6 +1197,27 @@ class WizScheduleConditionsTest {
                                   .build())
                .parameters(new ScheduleConditionService().getParameterModelList(
                   dashboard.getViewsheetRequest()))
+               .notificationEnabled(dashboard.getNotifications() != null &&
+                                       !dashboard.getNotifications().isEmpty())
+               .notifications(dashboard.getNotifications())
+               .notifyIfFailed(dashboard.isNotifyError())
+               .link(dashboard.isLink())
+               .saveToServerEnabled(dashboard.getSaveFormats().length > 0)
+               .saveMatchLayout(dashboard.isSaveToServerMatch())
+               .saveExpandSelections(dashboard.isSaveToServerExpandSelections())
+               .saveOnlyDataComponents(dashboard.isSaveToServerOnlyDataComponents())
+               .saveExportAllTabbedTables(dashboard.isSaveExportAllTabbedTables())
+               .csvSaveModel(CSVConfigModel.builder().from(dashboard.getSaveCSVConfig()).build())
+               .highlightsSelected(dashboard.getAlerts() != null && dashboard.getAlerts().length > 0)
+               .highlightAssemblies(alertField(dashboard, true))
+               .highlightNames(alertField(dashboard, false))
+               .saveFormats(Arrays.stream(dashboard.getSaveFormats()).mapToObj(String::valueOf)
+                               .toArray(String[]::new))
+               .filePaths(Arrays.stream(dashboard.getSaveFormats())
+                             .mapToObj(dashboard::getFilePath).toList())
+               .serverFilePaths(Arrays.stream(dashboard.getSaveFormats()).mapToObj(format ->
+                  ServerPathInfoModel.builder().from(dashboard.getFilePathInfo(format))
+                     .oldFormat(format).build()).toList())
                .build();
          }
          else {
@@ -1169,6 +1226,36 @@ class WizScheduleConditionsTest {
 
          itemOf.put(model, action);
          return model;
+      }
+
+      /** The password the portal's save finds for a path inside a server location, or null. */
+      private String locationPassword(ServerPathInfoModel path) {
+         for(ServerLocation location : serverLocations) {
+            ServerPathInfoModel info = location.pathInfoModel();
+
+            if(info != null && path.path() != null && path.path().startsWith(location.path() + "/") &&
+               java.util.Objects.equals(info.username(), path.username()))
+            {
+               return LOCATION_PASSWORD;
+            }
+         }
+
+         return null;
+      }
+
+      /** The stored password of every server location of the fixture. */
+      static final String LOCATION_PASSWORD = "location-secret";
+
+      private static List<String> alertField(ViewsheetAction dashboard, boolean assembly) {
+         List<String> values = new ArrayList<>();
+
+         if(dashboard.getAlerts() != null) {
+            for(ScheduleAlert alert : dashboard.getAlerts()) {
+               values.add(assembly ? alert.getElementId() : alert.getHighlightName());
+            }
+         }
+
+         return values;
       }
 
       /**
@@ -1227,6 +1314,68 @@ class WizScheduleConditionsTest {
             }
          }
 
+         if(Boolean.TRUE.equals(general.notificationEnabled())) {
+            action.setNotifications(general.notifications());
+            action.setNotifyError(Boolean.TRUE.equals(general.notifyIfFailed()));
+            action.setLink(Boolean.TRUE.equals(general.link()));
+         }
+
+         if(Boolean.TRUE.equals(general.saveToServerEnabled())) {
+            Integer index = general.originalIndex();
+            ViewsheetAction old = index != null && existing != null &&
+               index < existing.getActionCount() &&
+               existing.getAction(index) instanceof ViewsheetAction o ? o : null;
+
+            for(int i = 0; i < general.saveFormats().length; i++) {
+               int format = Integer.parseInt(general.saveFormats()[i]);
+               ServerPathInfoModel path = general.serverFilePaths().get(i);
+               String password = path.password();
+
+               if(inetsoft.report.internal.Util.PLACEHOLDER_PASSWORD.equals(password)) {
+                  // a path in a server location logs in with the location's stored password
+                  password = locationPassword(path);
+
+                  if(password == null) {
+                     ServerPathInfo was = old == null ? null :
+                        old.getFilePathInfo(path.oldFormat());
+                     password = was != null && java.util.Objects.equals(was.getUsername(),
+                                                                        path.username()) ?
+                        was.getPassword() : null;
+                  }
+               }
+
+               action.setFilePath(format, path.ftp() ? (path.useCredential() ?
+                  new ServerPathInfo(path) : new ServerPathInfo(path.path(), path.username(),
+                                                                password)) :
+                  new ServerPathInfo(path.path(), null, null));
+            }
+         }
+
+         if(general.csvSaveModel() != null) {
+            action.setSaveCSVConfig(new CSVConfig(general.csvSaveModel()));
+         }
+
+         action.setSaveToServerMatch(!Boolean.FALSE.equals(general.saveMatchLayout()));
+         action.setSaveToServerExpandSelections(Boolean.TRUE.equals(general.saveExpandSelections()));
+         action.setSaveToServerOnlyDataComponents(
+            Boolean.TRUE.equals(general.saveOnlyDataComponents()));
+         action.setSaveExportAllTabbedTables(
+            Boolean.TRUE.equals(general.saveExportAllTabbedTables()));
+
+         if(Boolean.TRUE.equals(general.highlightsSelected()) &&
+            general.highlightAssemblies() != null)
+         {
+            ScheduleAlert[] alerts = new ScheduleAlert[general.highlightAssemblies().size()];
+
+            for(int i = 0; i < alerts.length; i++) {
+               alerts[i] = new ScheduleAlert();
+               alerts[i].setElementId(general.highlightAssemblies().get(i));
+               alerts[i].setHighlightName(general.highlightNames().get(i));
+            }
+
+            action.setAlerts(alerts);
+         }
+
          action.setMatchLayout(!Boolean.FALSE.equals(general.emailMatchLayout()));
          action.setExpandSelections(Boolean.TRUE.equals(general.emailExpandSelections()));
          action.setOnlyDataComponents(Boolean.TRUE.equals(general.emailOnlyDataComponents()));
@@ -1283,6 +1432,55 @@ class WizScheduleConditionsTest {
          dashboard.setMatchLayout(false);
       }
 
+      /**
+       * What the save's sanitizer does without the Save to Disk and the Notification of Task
+       * Status options: an action that replaces a stored action of the same dashboard gets the
+       * stored files, layout and CSV settings (or the stored notification) back, any other action
+       * gets none.
+       */
+      private void sanitizeDelivery(ScheduleAction action, ScheduleAction stored) {
+         if(!(action instanceof ViewsheetAction dashboard)) {
+            return;
+         }
+
+         ViewsheetAction old = stored instanceof ViewsheetAction o &&
+            java.util.Objects.equals(o.getViewsheet(), dashboard.getViewsheet()) ? o : null;
+
+         if(!saveToDiskOption) {
+            for(int format : dashboard.getSaveFormats()) {
+               dashboard.setFilePath(format, (ServerPathInfo) null);
+            }
+
+            dashboard.setSaveCSVConfig(null);
+            dashboard.setSaveToServerMatch(false);
+            dashboard.setSaveToServerExpandSelections(false);
+            dashboard.setSaveToServerOnlyDataComponents(false);
+            dashboard.setSaveExportAllTabbedTables(false);
+
+            if(old != null && old.getSaveFormats().length > 0) {
+               old.getFilePathsMap().forEach(dashboard::setFilePath);
+               dashboard.setSaveCSVConfig(old.getSaveCSVConfig());
+               dashboard.setSaveToServerMatch(old.isSaveToServerMatch());
+               dashboard.setSaveToServerExpandSelections(old.isSaveToServerExpandSelections());
+               dashboard.setSaveToServerOnlyDataComponents(old.isSaveToServerOnlyDataComponents());
+               dashboard.setSaveExportAllTabbedTables(old.isSaveExportAllTabbedTables());
+            }
+         }
+
+         if(!notificationOption) {
+            if(old != null && old.getNotifications() != null && !old.getNotifications().isEmpty()) {
+               dashboard.setNotifications(old.getNotifications());
+               dashboard.setNotifyError(old.isNotifyError());
+               dashboard.setLink(old.isLink());
+            }
+            else {
+               dashboard.setNotifications(null);
+               dashboard.setNotifyError(false);
+               dashboard.setLink(false);
+            }
+         }
+      }
+
       private ScheduleTaskEditorModel editorModel(ScheduleTask task) {
          ScheduleTaskEditorModel.Builder builder = ScheduleTaskEditorModel.builder()
             .taskName(task.getName())
@@ -1333,8 +1531,10 @@ class WizScheduleConditionsTest {
          model.actions().forEach(m -> {
             ScheduleAction action = actionFrom(m, existing);
             Integer at = m.originalIndex();
-            sanitizeEmail(action, at == null || at >= existing.getActionCount() ? null :
-                             existing.getAction(at));
+            ScheduleAction was = at == null || at >= existing.getActionCount() ? null :
+               existing.getAction(at);
+            sanitizeEmail(action, was);
+            sanitizeDelivery(action, was);
             task.addAction(action);
          });
          applyOptions(model.options(), task);

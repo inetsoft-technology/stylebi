@@ -751,6 +751,21 @@ class ScheduleChangePlanServiceTest {
       assertFalse(shown.contains("ignored"), shown);
    }
 
+   // bug #83024, the plan is built without a link, so two resolves of one email/notify request
+   // must give the same hash (apply re-resolves and compares it)
+   @Test void emailAndNotifyViewsheetPlanHashIsStableAcrossResolves() throws Exception {
+      inetsoft.web.api.schedule.ViewsheetAction action = vsAction();
+      action.setNotifies(List.of("ops@example.com"));
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(action));
+
+      ResolvedPlan first = resolveCreateOf(spec);
+      ResolvedPlan second = resolveCreateOf(spec);
+
+      assertEquals(first.planHash(), second.planHash());
+      assertTrue(first.changes().get(0).proposedValue().contains("qa@example.com"));
+   }
+
    @Test void notifyFlagsWithoutNotifiesAreShownAsIgnored() throws Exception {
       inetsoft.web.api.schedule.ViewsheetAction action = vsAction();
       action.setNotifyIfFailed(true);
