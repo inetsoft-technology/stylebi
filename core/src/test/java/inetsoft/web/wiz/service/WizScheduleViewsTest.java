@@ -109,6 +109,22 @@ class WizScheduleViewsTest {
                       .map(ConditionView::type).toList());
    }
 
+   /** Bug #83038: the nth weekday has no day number, so the list never says "day 0". */
+   @Test
+   void anNthWeekdayTaskIsNotDescribedAsDayZero() {
+      ScheduleTask task = task("nth", BOB);
+      TimeCondition nth = TimeCondition.atWeekOfMonth(2, 3, 6, 30, 0);
+      nth.setMonthsOfYear(new int[] { 0, 3, 6, 9 });
+      task.addCondition(nth);
+      TimeCondition every = TimeCondition.atWeekOfMonth(1, 6, 8, 30, 0);
+      every.setMonthsOfYear(new int[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 });
+      task.addCondition(every);
+
+      List<String> schedule = views.view(task, bob, false).schedule();
+
+      assertEquals(List.of("text of TimeCondition", "text of TimeCondition"), schedule);
+   }
+
    @Test
    void aChainedTaskNamesTheTaskItWaitsOn() {
       ScheduleTask task = task("after", BOB);
