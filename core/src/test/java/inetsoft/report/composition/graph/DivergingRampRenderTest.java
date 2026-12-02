@@ -22,6 +22,7 @@ import inetsoft.graph.Plotter;
 import inetsoft.graph.aesthetic.*;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.RelationElement;
+import inetsoft.graph.scale.LinearScale;
 import inetsoft.graph.scale.Scale;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.sree.SreeEnv;
@@ -123,6 +124,36 @@ class DivergingRampRenderTest {
    }
 
    @Test
+   void aMarkedChartKeepsAnAuthorsMinAndMax() {
+      LinearColorFrame frame = ramp(pointGraph(VizMark.MODERN_LIGHT,
+                                               bounded(new TealColorFrameWrapper()),
+                                               rows(-0.2, 0.8, 0.3), null));
+      assertInstanceOf(AutoDivergingColorFrame.class, frame);
+      assertTrue(((AutoDivergingColorFrame) frame).isDiverging());
+      assertEquals(-0.1, frame.getScale().getMin());
+      assertEquals(0.5, frame.getScale().getMax());
+   }
+
+   @Test
+   void aClassicChartKeepsAnAuthorsMinAndMax() {
+      LinearColorFrame frame = ramp(pointGraph(null, bounded(new TealColorFrameWrapper()),
+                                               rows(-0.2, 0.8, 0.3), null));
+      assertSame(TealColorFrame.class, frame.getClass());
+      assertEquals(-0.1, frame.getScale().getMin());
+      assertEquals(0.5, frame.getScale().getMax());
+   }
+
+   @Test
+   void anotherRampKeepsAnAuthorsMinAndMax() {
+      LinearColorFrame frame = ramp(pointGraph(VizMark.MODERN_LIGHT,
+                                               bounded(new VarianceColorFrameWrapper()),
+                                               rows(-0.2, 0.8, 0.3), null));
+      assertSame(VarianceColorFrame.class, frame.getClass());
+      assertEquals(-0.1, frame.getScale().getMin());
+      assertEquals(0.5, frame.getScale().getMax());
+   }
+
+   @Test
    void aBrushedTargetDecidesOnAllData() {
       Object[][] brushed = {
          { "State", "Sum(Total)", COLOR },
@@ -211,6 +242,12 @@ class DivergingRampRenderTest {
 
    private static <T extends LinearColorFrameWrapper> T author(T wrapper) {
       wrapper.setAuthorRamp(true);
+      return wrapper;
+   }
+
+   // a script's bindingInfo.colorFrame.setScale(new LinearScale(-0.1, 0.5)); the ramp stays unflagged
+   private static <T extends LinearColorFrameWrapper> T bounded(T wrapper) {
+      wrapper.getVisualFrame().setScale(new LinearScale(-0.1, 0.5));
       return wrapper;
    }
 
