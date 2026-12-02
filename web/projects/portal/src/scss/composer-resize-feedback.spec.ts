@@ -193,15 +193,17 @@ const SIZES: [file: string, selector: string, width: string, height: string][] =
 
 const SELECTION = join(app, "vsobjects/objects/selection/vs-selection.component.scss");
 
-// the four preview frames: the file, the compiled selector, the property that carries the stroke, and the
-// colour each had before PR10 (the resize cell border took its colour from the global .bd-primary class)
-const FRAMES: [file: string, selector: string, property: string, today: string][] = [
+// the four preview frames: the file, the compiled selector, the property that carries the stroke, the
+// colour each had before PR10 (the resize cell border took its colour from the global .bd-primary class), and
+// where the halo ring sits. The measure-bar frame fills its cell and is clipped on three sides, so its ring
+// is drawn inside the border, as PR8's selection box draws its own; the others keep the ring outside.
+const FRAMES: [file: string, selector: string, property: string, today: string, ring: "outer" | "inset"][] = [
    [join(app, "graph/objects/chart-legend-container.component.scss"), ".legend-container__outline-rectangle",
-    "border", "1px solid gray"],
-   [SELECTION, ".cell-resize-border", "border-color", "var(--inet-primary-color)"],
+    "border", "1px solid gray", "outer"],
+   [SELECTION, ".cell-resize-border", "border-color", "var(--inet-primary-color)", "outer"],
    [join(app, "vsobjects/objects/selection/selection-list-cell.component.scss"),
-    ".selection-list-bar-outer.resize-border", "border-color", "black"],
-   [SELECTION, ".resize-template", "border", "1px solid #eee"],
+    ".selection-list-bar-outer.resize-border", "border-color", "black", "inset"],
+   [SELECTION, ".resize-template", "border", "1px solid #eee", "outer"],
 ];
 
 const ABSENT = "absent";
@@ -303,7 +305,7 @@ describe("composer resize feedback", () => {
    });
 
    it("framesTakeTheStrokeWithTodaysFallback", () => {
-      for(const [file, selector, property, today] of FRAMES) {
+      for(const [file, selector, property, today, ring] of FRAMES) {
          const frame = declarationsOf(compile(file), selector);
          const name = `${file.slice(app.length + 1)} ${selector}`;
          const stroke = "var(--inet-composer-resize-stroke, ";
@@ -312,8 +314,8 @@ describe("composer resize feedback", () => {
             ? `${today.replace(/ [^ ]+$/, "")} ${stroke}${today.split(" ").pop()})`
             : `${stroke}${today})`;
          expect(valueOf(frame, property), `${name}: the stroke, falling back to today's colour`).toBe(expected);
-         expect(valueOf(frame, "box-shadow"), `${name}: a 1px halo ring with no fallback, so a themed page computes none`)
-            .toBe("0 0 0 1px var(--inet-composer-resize-halo)");
+         expect(valueOf(frame, "box-shadow"), `${name}: a 1px ${ring} halo ring with no fallback, so a themed page computes none`)
+            .toBe(`${ring === "inset" ? "inset " : ""}0 0 0 1px var(--inet-composer-resize-halo)`);
       }
    });
 

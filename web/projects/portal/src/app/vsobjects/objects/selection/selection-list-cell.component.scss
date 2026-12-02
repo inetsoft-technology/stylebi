@@ -112,11 +112,13 @@
   }
 }
 
+// The bar fills its cell, which clips it on three sides, so the halo ring is drawn inside the border (as
+// PR8's selection box draws its own), not outside it.
 .selection-list-bar-outer.resize-border, .selection-list-cell.resize-border {
   border-style: solid;
   border-color: var(--inet-composer-resize-stroke, black);
   border-width: 1px;
-  box-shadow: 0 0 0 1px var(--inet-composer-resize-halo);
+  box-shadow: inset 0 0 0 1px var(--inet-composer-resize-halo);
 }
 
 .selection-list-bar-baseline {
