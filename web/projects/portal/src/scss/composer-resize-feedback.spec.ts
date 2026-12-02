@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { encapsulateStyle } from "@angular/compiler";
 import { execFileSync } from "node:child_process";
 import { execPath } from "node:process";
 import { readdirSync, readFileSync, statSync } from "fs";
@@ -83,6 +84,9 @@ const compile = (file: string): string => {
    return compiled.get(file);
 };
 
+// the stylesheet as Angular scopes it for the component (emulated encapsulation)
+const encapsulated = (file: string): string => encapsulateStyle(compile(file), "c1");
+
 // split a selector list at its top-level commas (:is() and :has() hold commas of their own)
 function selectorList(text: string): string[] {
    const out: string[] = [];
@@ -139,9 +143,35 @@ const LABELS: [file: string, selector: string, property: "background" | "backgro
    [join(app, "vsobjects/objects/calendar/vs-calendar.component.scss"), ".row-resize-label", "background-color", "gray"],
 ];
 
-// the number of var(--inet-composer-resize-halo uses the stylesheets must have; Tasks 3 and 4 raise it as
-// the lines and frames take the halo
-const MIN_HALO_USES = 8;
+// the number of var(--inet-composer-resize-halo uses the stylesheets must have: eight labels and six lines;
+// Task 4 raises it as the frames take the halo
+const MIN_HALO_USES = 14;
+
+const BASE_TABLE = join(app, "vsobjects/objects/table/base-table.scss");
+const CALC_LAYOUT = join(app, "vsview/view/vs-calc-table-layout.component.scss");
+const CELL = join(app, "vsobjects/objects/table/vs-table-cell.component.scss");
+
+// the six resize lines: the file, the compiled selector, and the colour each had before PR10
+const LINES: [file: string, selector: string, today: string][] = [
+   [join(app, "graph/objects/chart-area.component.scss"), ".chart__area-resizer", "rgba(125, 125, 125, 0.8)"],
+   [BASE_TABLE, ".row-resize-handle", "gray"],
+   [BASE_TABLE, ".col-resize-line", "gray"],
+   [BASE_TABLE, ".col-resize-handle", "gray"],
+   [CALC_LAYOUT, ".row-resize-handle", "gray"],
+   [CALC_LAYOUT, ".col-resize-handle", "gray"],
+];
+
+// the width and height of each line at the epic's 56ee484da8, before PR10: PR10 changes the colour and adds a
+// ring, nothing that sizes the line
+const SIZES: [file: string, selector: string, width: string, height: string][] = [
+   [LINES[0][0], ".chart__area-resizer", "100%", "2px"],
+   [LINES[0][0], ".chart__area-resizer.resizer-vertical", "2px", "100%"],
+   [BASE_TABLE, ".row-resize-handle", "100%", "1px"],
+   [BASE_TABLE, ".col-resize-line", "2px", "100%"],
+   [BASE_TABLE, ".col-resize-handle", "1px", "100%"],
+   [CALC_LAYOUT, ".row-resize-handle", "100%", "1px"],
+   [CALC_LAYOUT, ".col-resize-handle", "1px", "100%"],
+];
 
 const ABSENT = "absent";
 const POSITION_PROPERTIES = ["position", "left", "top", "bottom", "min-width", "min-height", "padding",
@@ -225,6 +255,50 @@ describe("composer resize feedback", () => {
 
       expect(uses, "the stylesheets use the halo, so the check above is not vacuous")
          .toBeGreaterThanOrEqual(MIN_HALO_USES);
+   });
+
+   it("linesTakeTheStrokeWithTodaysFallback", () => {
+      for(const [file, selector, today] of LINES) {
+         const line = declarationsOf(compile(file), selector);
+         const name = `${file.slice(app.length + 1)} ${selector}`;
+         expect(line, `${name}: the rule exists`).not.toBe("");
+         expect(valueOf(line, "background-color"), `${name}: the fill is the stroke, falling back to today's colour`)
+            .toBe(`var(--inet-composer-resize-stroke, ${today})`);
+         expect(valueOf(line, "box-shadow"), `${name}: a 1px halo ring with no fallback, so a themed page computes none`)
+            .toBe("0 0 0 1px var(--inet-composer-resize-halo)");
+      }
+   });
+
+   // the table's cells draw their own 5px transparent hit zones under the same class names; a rule that
+   // reached them would paint a bar on every cell edge
+   it("baseTableLinesStayOffTheCellHitZones", () => {
+      const all = rules(encapsulated(BASE_TABLE));
+      const lines = all.filter(r => r.selectors.some(s => /\.(col|row)-resize-handle/.test(s)));
+      expect(lines.length, "base-table.scss has resize handle rules").toBeGreaterThan(0);
+
+      for(const rule of lines) {
+         for(const selector of rule.selectors.filter(s => /\.(col|row)-resize-handle/.test(s))) {
+            for(const compound of selector.split(/\s*[>+~]\s*|\s+/)) {
+               expect(compound, `${selector}: every compound is scoped to the component`).toContain("[_ngcontent-c1]");
+            }
+
+            expect(selector, `${selector}: no way out of the component`).not.toMatch(/::ng-deep|:host|_nghost/);
+         }
+      }
+
+      expect(lines.filter(r => r.body.includes("var(--inet-composer-resize-stroke")),
+         "a scoped rule carries the stroke").not.toHaveLength(0);
+      expect(compile(CELL), "the cell hit zones are untouched").not.toContain("--inet-composer-resize");
+   });
+
+   // a guard: passes before and after
+   it("lineSizesUnchanged", () => {
+      for(const [file, selector, width, height] of SIZES) {
+         const line = declarationsOf(compile(file), selector);
+         const name = `${file.slice(app.length + 1)} ${selector}`;
+         expect(valueOf(line, "width"), `${name}: width`).toBe(width);
+         expect(valueOf(line, "height"), `${name}: height`).toBe(height);
+      }
    });
 
    // a guard, not a first-failing test: PR10 changes the colour and adds a ring, so the layout of every label

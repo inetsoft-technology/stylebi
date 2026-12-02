@@ -192,7 +192,8 @@ td {
 }
 
 .row-resize-handle {
-  background-color: gray;
+  background-color: var(--inet-composer-resize-stroke, gray);
+  box-shadow: 0 0 0 1px var(--inet-composer-resize-halo);
   left: 0;
   height: 1px;
   width: 100%;
@@ -207,7 +208,8 @@ td {
 }
 
 .col-resize-line {
-  background-color: gray;
+  background-color: var(--inet-composer-resize-stroke, gray);
+  box-shadow: 0 0 0 1px var(--inet-composer-resize-halo);
   width: 2px;
   height: 100%;
   z-index: 999;
@@ -216,7 +218,8 @@ td {
 }
 
 .col-resize-handle {
-  background-color: gray;
+  background-color: var(--inet-composer-resize-stroke, gray);
+  box-shadow: 0 0 0 1px var(--inet-composer-resize-halo);
   top: 0;
   width: 1px;
   height: 100%;
