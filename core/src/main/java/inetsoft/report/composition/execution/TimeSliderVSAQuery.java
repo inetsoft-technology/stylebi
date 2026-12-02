@@ -727,7 +727,10 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
             XTable tbl = meta.getColumnTable(assembly.getName(), columns);
 
             if(tbl != null) {
-               return tbl;
+               // Bug #83086: the ticks from the MV come in the MV group order (a case-only
+               // tie is split by the first column). Sort them as the ticks of a table without
+               // the MV (getTableLens), so the ticks and the rows selected by them agree.
+               return tbl instanceof TableLens ? sortNullFirst((TableLens) tbl) : tbl;
             }
          }
 
