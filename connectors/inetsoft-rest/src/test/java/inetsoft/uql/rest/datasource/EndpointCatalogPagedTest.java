@@ -99,12 +99,12 @@ class EndpointCatalogPagedTest {
    void zendeskUnpagedAndPagedExamples() throws Exception {
       Map<String, Boolean> paged = pagedByName("zendesk");
 
-      assertEquals(Boolean.FALSE, paged.get("Support Ticket Metrics"));
       assertEquals(Boolean.FALSE, paged.get("Support Ticket Metrics for Ticket"));
       assertEquals(Boolean.FALSE, paged.get("Support Organization Related Information"));
+      assertEquals(Boolean.TRUE, paged.get("Support Ticket Metrics"));
       assertEquals(Boolean.TRUE, paged.get("Support Users"));
       assertEquals(Boolean.TRUE, paged.get("Support Tickets"));
-      assertEquals(175, paged.values().stream().filter(Boolean.TRUE::equals).count());
+      assertEquals(177, paged.values().stream().filter(Boolean.TRUE::equals).count());
    }
 
    @Test
