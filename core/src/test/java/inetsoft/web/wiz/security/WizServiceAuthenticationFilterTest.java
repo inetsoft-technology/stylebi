@@ -688,7 +688,34 @@ class WizServiceAuthenticationFilterTest {
    }
 
    @Test
-   void doFilter_revokedTokenDoesNotInvalidateNonWizBrowserSession() throws Exception {
+   void getPrincipal_emClonedWizTaggedPrincipal_notReturnedOnNonWizPath() {
+      MockHttpSession session = new MockHttpSession();
+      session.setAttribute(RepletRepository.EM_PRINCIPAL_COOKIE, wizTagged("alice"));
+      MockHttpServletRequest em = portalRequest(session);
+      em.addHeader(RepletRepository.EM_CLIENT, "true");
+
+      assertNull(SUtil.getPrincipal(em));
+   }
+
+   @Test
+   void httpServiceRequestGetPrincipal_sessionFallbackIgnoresWizTaggedSessionPrincipal() {
+      MockHttpSession session = new MockHttpSession();
+      SRPrincipal wiz = wizTagged("alice");
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, wiz);
+
+      Principal onPortal =
+         new inetsoft.sree.web.HttpServiceRequest(portalRequest(session)).getPrincipal();
+
+      assertNull(onPortal, "the session fallback must not hand the wiz principal to a portal path");
+      assertSame(wiz, session.getAttribute(RepletRepository.PRINCIPAL_COOKIE));
+
+      MockHttpServletRequest wizPath = wizPathRequest();
+      wizPath.setSession(session);
+      assertSame(wiz, new inetsoft.sree.web.HttpServiceRequest(wizPath).getPrincipal());
+   }
+
+   @Test
+   void doFilter_revokedTokenDoesNotInvalidateNonWizBrowserSession()throws Exception {
       String token = signed(keyPair, "wiz-service", "alice", 3600L);
       MockHttpSession session = new MockHttpSession();
       session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, activePrincipal());

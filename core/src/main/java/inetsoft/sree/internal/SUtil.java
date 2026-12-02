@@ -2835,7 +2835,7 @@ public class SUtil {
             principal = (Principal) session.getAttribute(RepletRepository.PRINCIPAL_COOKIE);
          }
 
-         if(SRPrincipal.isWizPrincipal(principal) && !isWizApiRequest(req)) {
+         if(isBlockedWizSessionPrincipal(req, principal)) {
             return null;
          }
 
@@ -2846,6 +2846,15 @@ public class SUtil {
       }
 
       return null;
+   }
+
+   /**
+    * Whether a wiz-tagged principal read from the session must not be used for this request,
+    * because it is not a {@code /api/wiz/**} request (bug #83019). Every reader of the session
+    * principal that feeds a permission decision applies this one rule.
+    */
+   public static boolean isBlockedWizSessionPrincipal(HttpServletRequest req, Principal principal) {
+      return SRPrincipal.isWizPrincipal(principal) && !isWizApiRequest(req);
    }
 
    private static boolean isWizApiRequest(HttpServletRequest req) {
