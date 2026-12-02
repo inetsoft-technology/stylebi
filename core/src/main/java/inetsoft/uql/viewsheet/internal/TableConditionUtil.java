@@ -151,8 +151,8 @@ public class TableConditionUtil {
             cond.setConvertingType(false);
             cond.setOperation(Condition.NULL);
             cond.setNegated(true);
-            // not blank, '' is not null (82547)
-            VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond), 0);
+            // the rows the aggregate counts: a measure value '' is a value, not null (82547)
+            conds.append(new ConditionItem(column, cond, 0));
             conds.append(new JunctionOperator(JunctionOperator.AND, 0));
          }
          else {

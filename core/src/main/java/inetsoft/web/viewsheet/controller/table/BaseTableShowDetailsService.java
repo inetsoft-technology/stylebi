@@ -744,8 +744,8 @@ public class BaseTableShowDetailsService extends BaseTableService<ShowDetailsEve
                cond.setConvertingType(false);
                cond.setOperation(Condition.NULL);
                cond.setNegated(true);
-               // not blank, '' is not null (82547)
-               VSUtil.appendCondition(list, VSUtil.createBlankCondition(column, cond), 0);
+               // the rows the aggregate counts: a measure value '' is a value, not null (82547)
+               list.append(new ConditionItem(column, cond, 0));
                condList.add(list);
             }
             else {
