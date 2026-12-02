@@ -159,6 +159,37 @@ class SelectionListTimeMillisTest {
       assertFalse(matches(conds, ms("00:00:00", 0)));
    }
 
+   /**
+    * The measure query of a calc field measure groups a TIME column to the second, like the
+    * selection item (a pushed down GROUP BY at full precision returns one row per millisecond
+    * group and the fold keeps only the last), and the group value is the time of the second.
+    */
+   @Test
+   void measureQueryGroupsTimeToTheSecond() {
+      VSDimensionRef dim = AbstractSelectionVSAQuery.createMeasureDimensionRef(ref());
+      // truncate to hh:mm:ss, not the second-of-minute part (which would merge 00:00:00
+      // with 13:45:00)
+      assertEquals(XConstants.SECOND_DATE_GROUP, dim.getDateLevel());
+      assertNotEquals(XConstants.SECOND_OF_MINUTE_DATE_GROUP, dim.getDateLevel());
+
+      ColumnRef str = new ColumnRef(new AttributeRef(null, COL));
+      str.setDataType(XSchema.STRING);
+      assertEquals(XConstants.NONE_DATE_GROUP,
+                   AbstractSelectionVSAQuery.createMeasureDimensionRef(str).getDateLevel());
+   }
+
+   @Test
+   void secondGroupValueIsTheItemKey() {
+      Object g1 = DateRangeRef.getData(DateRangeRef.SECOND_INTERVAL, ms("13:45:30", 0));
+      Object g2 = DateRangeRef.getData(DateRangeRef.SECOND_INTERVAL, ms("13:45:30", 250));
+      Object g3 = DateRangeRef.getData(DateRangeRef.SECOND_INTERVAL, ms("13:45:00", 0));
+
+      assertEquals(g1, g2);
+      assertNotEquals(g1, g3);
+      assertInstanceOf(Time.class, g1);
+      assertEquals(SelectionSet.normalize(ms("13:45:30", 250)), SelectionSet.normalize(g1));
+   }
+
    @Test
    void conditionKeepsNullAndOtherTypesExact() {
       ColumnRef ref = ref();
