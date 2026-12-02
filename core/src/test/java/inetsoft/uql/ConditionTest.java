@@ -562,11 +562,12 @@ class ConditionTest {
       assertTrue(cond.evaluate(null));
    }
 
+   // '' is a value, not null, as in a database query (Bug #82547)
    @Test
-   void nullOp_emptyString_matches() {
+   void nullOp_emptyString_doesNotMatch() {
       Condition cond = new Condition(XSchema.STRING);
       cond.setOperation(XCondition.NULL);
-      assertTrue(cond.evaluate(""));
+      assertFalse(cond.evaluate(""));
    }
 
    @Test

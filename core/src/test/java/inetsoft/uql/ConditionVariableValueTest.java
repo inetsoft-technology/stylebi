@@ -275,7 +275,8 @@ class ConditionVariableValueTest {
 
       @DisplayName("C14 NULL operation with strictMatchNull false / true")
       @ParameterizedTest(name = "[{index}] strict={0}")
-      @CsvSource({ "false, true, true, true, false", "true, false, true, true, false" })
+      // '' is a value, not null, as in a database query (Bug #82547)
+      @CsvSource({ "false, true, false, true, false", "true, false, false, true, false" })
       void c14_strictMatchNull(boolean strict, boolean textNull, boolean empty, boolean nul,
                                boolean other)
       {

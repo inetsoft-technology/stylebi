@@ -25,6 +25,7 @@ import inetsoft.uql.erm.DataRefWrapper;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XNamedGroupInfo;
+import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Tool;
 import inetsoft.util.XMLSerializable;
 import inetsoft.util.xml.VersionControlComparators;
@@ -86,6 +87,8 @@ public class ExpertNamedGroupInfo implements XNamedGroupInfo, XMLSerializable {
 
       if(obj == null || "".equals(obj)) {
          cond.setOperation(XCondition.NULL);
+         // the blank member stands for '' as well as null (82547)
+         return VSUtil.createBlankCondition(ref, cond);
       }
       else {
          cond.addValue(obj);

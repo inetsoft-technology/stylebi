@@ -85,8 +85,8 @@ class CompositeSliderStringRangeCollationTest {
    private static final String SLIDER = "Slider1";
 
    // (pid, vs) rows of the bug report, plus a null. An empty string is left out on purpose: the
-   // slider range builder (RangeConditionListCreator.isNullValue) and Condition NULL treat "" as
-   // null, so a table holding both null and "" is a known limit, see the PR.
+   // slider range builder (RangeConditionListCreator.isNullValue) treats "" as null, so a table
+   // holding both null and "" is a known limit, see the PR.
    private static final Object[][] ROWS = {
       { 1, "abc" }, { 2, "abc" }, { 3, "ABC" }, { 4, "abc " }, { 5, " abc" },
       { 7, "a%c" }, { 8, "a_c" }, { 9, "O'Brien" }, { 10, "null" }, { 11, "abd" },

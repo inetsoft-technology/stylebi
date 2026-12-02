@@ -126,7 +126,8 @@ public class AssetConditionTest {
       AssetCondition cond = new AssetCondition(XSchema.STRING);
       cond.setOperation(XCondition.NULL);
       assertTrue(cond.evaluate(null));
-      assertTrue(cond.evaluate(""));
+      // '' is a value, not null (Bug #82547)
+      assertFalse(cond.evaluate(""));
       assertFalse(cond.evaluate("value"));
    }
 

@@ -151,8 +151,9 @@ public class TableConditionUtil {
             cond.setConvertingType(false);
             cond.setOperation(Condition.NULL);
             cond.setNegated(true);
-            conds.append(new ConditionItem(column, cond, 0));
-            conds.append(new ConditionItem(column, cond, 0));
+            // not blank, '' is not null (82547)
+            VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond), 0);
+            conds.append(new JunctionOperator(JunctionOperator.AND, 0));
          }
          else {
             List<Point> processed = new ArrayList();
@@ -369,7 +370,8 @@ public class TableConditionUtil {
                   cond.setOperation(Condition.EQUAL_TO);
                }
 
-               conds.append(new ConditionItem(column, cond, 0));
+               // a blank cell is '' or null (82547)
+               VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond), 0);
                conds.append(new JunctionOperator(JunctionOperator.AND, 0));
             }
          }
@@ -504,7 +506,8 @@ public class TableConditionUtil {
             cond.addValue(val);
          }
 
-         conds.append(new ConditionItem(column, cond, level));
+         // a blank header is '' or null (82547)
+         VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond), level);
          conds.append(new JunctionOperator(JunctionOperator.AND, level));
       }
    }
@@ -928,9 +931,10 @@ public class TableConditionUtil {
          }
       }
 
+      // the blank value ('' and null, see above) is in or out of Others as a whole (82547)
       if(hasNull && values.size() == 1) {
          cond.setOperation(Condition.NULL);
-         conds.append(new ConditionItem(column, cond, 0));
+         VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond), 0);
          conds.append(new JunctionOperator(JunctionOperator.AND, 0));
          return;
       }
@@ -940,8 +944,8 @@ public class TableConditionUtil {
          cond0.setConvertingType(false);
          cond0.setOperation(Condition.NULL);
          cond0.setNegated(hasNull);
-         conds.append(new ConditionItem(column, cond0, 0));
          int level = lens instanceof CrossFilter && ((CrossFilter) lens).getRowHeaderCount() > 1 ? 1 : 0;
+         VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond0), 0);
          conds.append(new JunctionOperator(hasNull ? JunctionOperator.AND : JunctionOperator.OR, level));
          values.remove(null);
 
