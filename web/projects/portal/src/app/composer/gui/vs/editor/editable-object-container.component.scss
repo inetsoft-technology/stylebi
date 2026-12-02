@@ -68,6 +68,15 @@
   justify-content: center;
 }
 
+// A drop target has no resize handles: it reads as a drop target by its solid outline, halo and wash
+// (the drop target is not a selection), and the handles would sit over the wash. Every handle binds
+// bg-highlight-color only while isDropTarget; the move handle never does, so :not(.move) is defensive
+// and it keeps today's behaviour. Gated, so a themed page keeps its solid .bg-highlight-color handles
+// (_themeable.scss).
+:host-context(:root:where(:not(.custom-theme))) .handle.bg-highlight-color:not(.move) {
+  display: none;
+}
+
 .handle.move-only {
   cursor: move;
 }
@@ -151,8 +160,9 @@
 // The selection outline is the composer's two-tone overlay pair (_composer-overlay.scss): the dark
 // stroke as the outline and the light halo as a 2px ring under it, so the gaps of the dotted or
 // dashed outline show the halo instead of the content, and the outline reads on any dashboard
-// background. A search result or drop zone draws its own solid 2px outline over the same band,
-// which covers the halo. A themed page leaves the pair undeclared: the assembly outline colour and
+// background. A search result draws its own solid 2px outline over the same band, which covers
+// the halo; a drop zone draws its stroke over a 4px halo (a container child's draws an inset frame
+// instead). A themed page leaves the pair undeclared: the assembly outline colour and
 // no halo, as before (the halo has no fallback, so an undeclared token makes box-shadow compute to
 // none, its pre-PR8 value).
 .active .object  {
@@ -184,8 +194,125 @@
   }
 }
 
+// Drop feedback takes the same two-tone pair as the selection (_composer-overlay.scss).
+// Drop zone: a solid stroke outline over a 4px halo ring. The global .bd-highlight-med outline is
+// !important, so this one must be too; it falls back to today's colour. The halo has no fallback, so
+// a themed page computes none; !important beats the selection's 2px halo (.active .object).
+.object.bd-highlight-med {
+  outline: 2px solid var(--inet-composer-overlay-stroke, var(--inet-drag-drop-highlight-color)) !important;
+  box-shadow: 0 0 0 4px var(--inet-composer-overlay-halo) !important;
+}
+
+// A selection-container child sits in a scroller that clips to it: an outward halo would paint over
+// the neighbouring row. !important beats the drop-zone halo above (also more specific, and after it);
+// PR8's .active.container-child > .object rule is not !important and would lose to it.
+.container-child > .object.bd-highlight-med {
+  box-shadow: none !important;
+}
+
+// Drop target: the solid stroke outline over a 4px halo, behind the theme gate (a themed page keeps
+// the dotted rule above). !important beats .active .object and .active.viz-modern/.viz-dark .object,
+// so a selected object shows the drop outline while it is a drop target; ungated it would change
+// themed pages.
+:host-context(:root:where(:not(.custom-theme))) .object.drop-target {
+  outline: 2px solid var(--inet-composer-overlay-stroke) !important;
+  box-shadow: 0 0 0 4px var(--inet-composer-overlay-halo) !important;
+}
+
+// Wash: a faint halo tint over a drop target or drop zone, as an overlay on the editor (already
+// positioned). 150 is above the object's own content and below the handles (200); it never takes
+// the drop. Gated: a themed page has no wash.
+:host-context(:root:where(:not(.custom-theme))) .object-editor:has(> .object.drop-target)::after,
+:host-context(:root:where(:not(.custom-theme))) .object-editor:has(> .object.bd-highlight-med)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 150;
+  background: color-mix(in srgb, var(--inet-composer-overlay-halo) 13%, transparent);
+}
+
+// A container child's drop zone: the wash above paints over the child's .object outline (and its
+// halo is off, see .container-child > .object.bd-highlight-med), so the stroke would read at about
+// 1.1:1. Draw the frame on the wash's own ::after instead, so it sits above the wash fill. Inset,
+// so it stays inside the child, which the scroller clips: a 2px stroke at the edge with a 2px
+// white band inside it. Gated: a themed page keeps the .object outline.
+:host-context(:root:where(:not(.custom-theme))) .object-editor.container-child:has(> .object.bd-highlight-med)::after {
+  box-shadow: inset 0 0 0 2px var(--inet-composer-overlay-stroke), inset 0 0 0 4px var(--inet-composer-overlay-halo);
+}
+
+// Selection-container insertion bar for a field insert, on the child's .object: a 2px stroke bar
+// with a 1px halo edge outside it and one inside it. !important on the border beats the global
+// .bt/.bb-highlight-med (!important, _themeable.scss), which it falls back to. !important on the
+// halo beats .active.container-child > .object { box-shadow: none } on a selected child; no
+// fallback, so a themed page computes none.
+.object.bt-highlight-med {
+  border-top: 2px solid var(--inet-composer-overlay-stroke, var(--inet-drag-drop-highlight-color)) !important;
+  box-shadow: 0 -1px 0 var(--inet-composer-overlay-halo), inset 0 1px 0 var(--inet-composer-overlay-halo) !important;
+}
+
+.object.bb-highlight-med {
+  border-bottom: 2px solid var(--inet-composer-overlay-stroke, var(--inet-drag-drop-highlight-color)) !important;
+  box-shadow: 0 1px 0 var(--inet-composer-overlay-halo), inset 0 -1px 0 var(--inet-composer-overlay-halo) !important;
+}
+
+// the terminal dot at the leading end of an insertion bar: a stroke disc with a 1px halo ring, at
+// left: 1px so the whole dot stays inside the selection container's clipping scroller
+@mixin terminal-dot($z) {
+  content: "";
+  position: absolute;
+  left: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--inet-composer-overlay-stroke);
+  box-shadow: 0 0 0 1px var(--inet-composer-overlay-halo);
+  pointer-events: none;
+  z-index: $z;
+}
+
+// The field-insert bar's dot, on the child's editor (the editor's box is the .object's, and the bar is
+// the .object's own border, y 0..2): -3px centres the 8px dot on it. 151 is above the child's own
+// positioned content (the selection list body is 99) and the wash, below the handles (200). Gated.
+:host-context(:root:where(:not(.custom-theme))) .object-editor:has(> .object.bt-highlight-med)::before {
+  @include terminal-dot(151);
+  top: -3px;
+}
+
+// A field insert above the first child of a container with no title rows: the child host is flush with
+// the top of the clipping scroller, so the dot moves inward by 4px (y 1..9, ring 0..10 on the bar's y 0).
+// Gated; after the generic rule above and more specific, so it wins.
+:host-context(:root:where(:not(.custom-theme)) .scrollbar-container-inner > editable-object-container:first-child) .object-editor:has(> .object.bt-highlight-med)::before {
+  top: 1px;
+}
+
+:host-context(:root:where(:not(.custom-theme))) .object-editor:has(> .object.bb-highlight-med)::before {
+  @include terminal-dot(151);
+  bottom: -3px;
+}
+
+// The first row of the clipping scroller, and the last row of a nearly full one, have their dots moved
+// inward: the exception to "dot centred on the bar". A field insert below the last child (its host is the
+// row before the padding row), only when that padding row carries .padding-tight (the padding is below
+// 6px, set in composer-selection-container-children.component.html), where the last child is at or
+// near the bottom of the clip; otherwise the dot stays centred on the bar. An overflowing container
+// clamps its padding to 0, so the class applies there too, which is right when its last child is
+// scrolled flush with the bottom. An unselected child's .object is as tall as its content, so its 2px
+// bottom border is added below the host's fixed height and the editor ends 2px below the host. 3px keeps
+// the whole ring inside the clip when the host is flush with it (ring -12..-2 on the editor's bottom,
+// the stroke itself clipped there, as in the epic: the same .object border), and at the largest tight
+// padding (5px) the ring still ends at the visible stroke's top, so the dot stays attached to the bar.
+// Gated; after the generic rule above and more specific, so it wins.
+:host-context(:root:where(:not(.custom-theme)) .scrollbar-container-inner > editable-object-container:has(+ .scrollbar-vertical-padding.padding-tight)) .object-editor:has(> .object.bb-highlight-med)::before {
+  bottom: 3px;
+}
+
 .dragover-handle-border {
-   outline: #00FF00 solid thick;
+   // the line-end snap ring: two-tone (a 2px stroke outline over a 4px halo ring) on a plain page. The
+   // token holds the whole outline shorthand, so a themed page, which leaves it undeclared, falls back
+   // to today's green as one value. The halo has no fallback, so a themed page computes none.
+   outline: var(--inet-composer-drop-snap, #00FF00 solid thick);
+   box-shadow: 0 0 0 4px var(--inet-composer-overlay-halo);
 }
 
 .not-selected {

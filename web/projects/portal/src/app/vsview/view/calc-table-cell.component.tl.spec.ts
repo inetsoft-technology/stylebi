@@ -138,7 +138,7 @@ describe("CalcTableCellComponent — single pass", () => {
 
          fireEvent.dragOver(getCellDiv(container));
 
-         expect(getCellDiv(container).style.borderTop).toBe("2px solid rgb(102, 221, 102)");
+         expect(getCellDiv(container).style.borderTop).toBe("2px solid var(--inet-composer-overlay-stroke, #66DD66)");
          expect(emitSpy).toHaveBeenCalledWith(cell);
       });
 
@@ -186,7 +186,7 @@ describe("CalcTableCellComponent — single pass", () => {
          const cell = createTableCell({ isDragOver: true });
          const { container } = await renderCell({ cell });
 
-         expect(getCellDiv(container).style.borderTop).toBe("2px solid rgb(102, 221, 102)");
+         expect(getCellDiv(container).style.borderTop).toBe("2px solid var(--inet-composer-overlay-stroke, #66DD66)");
       });
 
       it("should trim inner borders for span cells", async () => {

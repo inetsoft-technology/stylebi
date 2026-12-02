@@ -34,9 +34,28 @@ export class ChartService {
     *
     * @param context the 2d canvas rendering context on which to draw the shape.
     * @param box the rectangle.
+    * @param colors the two-tone pair (authoring surfaces); without it the single green stroke.
     */
-   drawRectangle(context: CanvasRenderingContext2D, box: Rectangle): void {
+   drawRectangle(context: CanvasRenderingContext2D, box: Rectangle,
+                 colors?: { stroke: string; halo: string }): void {
       this.clearCanvas(context);
+
+      if(colors) {
+         context.lineWidth = 4;
+         context.beginPath();
+         context.strokeStyle = colors.halo;
+         context.strokeRect(box.x + 1, box.y + 1, box.width, box.height);
+         context.closePath();
+         context.stroke();
+         context.lineWidth = 2;
+         context.beginPath();
+         context.strokeStyle = colors.stroke;
+         context.strokeRect(box.x + 1, box.y + 1, box.width, box.height);
+         context.closePath();
+         context.stroke();
+         return;
+      }
+
       context.lineWidth = 2;
       context.beginPath();
       context.strokeStyle = "#66DD66";
