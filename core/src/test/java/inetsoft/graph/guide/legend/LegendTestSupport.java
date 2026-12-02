@@ -81,6 +81,8 @@ final class LegendTestSupport {
    static EGraph graph(int layout) {
       EGraph graph = new EGraph();
       graph.setLegendLayout(layout);
+      // these tests pin the modern spacing; a classic legend is covered by LegendModernSpacingTest
+      graph.setLegendModernSpacing(true);
       // a graph always has a coordinate when it is laid out
       graph.setCoordinate(new RectCoord());
       return graph;

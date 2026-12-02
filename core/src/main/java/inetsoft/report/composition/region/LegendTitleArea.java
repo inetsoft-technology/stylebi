@@ -126,8 +126,13 @@ public class LegendTitleArea extends DefaultArea implements MenuArea, RollOverAr
       Point2D p = getRelPos();
       rect2d.x = rect2d.x - p.getX();
       rect2d.y = rect2d.y - p.getY();
-      rect2d.width = Math.max(0, rect2d.width - 2 * getBorderWidth());
-      rect2d.height = Math.max(0, rect2d.height - heightInset);
+
+      // the classic title region is the title box itself
+      if(((Legend) vobj).isModernSpacing()) {
+         rect2d.width = Math.max(0, rect2d.width - 2 * getBorderWidth());
+         rect2d.height = Math.max(0, rect2d.height - heightInset);
+      }
+
       return rect2d;
    }
 

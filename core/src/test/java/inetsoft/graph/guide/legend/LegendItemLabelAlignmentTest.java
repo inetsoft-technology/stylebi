@@ -102,6 +102,8 @@ class LegendItemLabelAlignmentTest {
               }
            };
 
+      // Bug #79398's centring is part of the modern legend spacing (Bug #82971); classic keeps main
+      item.setModernSpacing(true);
       double rowY = 10;
       double rowH = item.getPreferredHeight();
       item.setBounds(0, rowY, 120, rowH);

@@ -41,6 +41,7 @@ public class LegendGroup extends BoundedContainer {
     */
    public LegendGroup(VisualFrame[] frames, EGraph graph) {
       this.layout = graph.getLegendLayout();
+      this.modernSpacing = graph.isLegendModernSpacing();
       this.maxRatio = graph.getLegendMaxRatio() > 0 ? graph.getLegendMaxRatio() : 0.5;
       this.alignment = graph.getLegendAlignment();
       Set added = new HashSet();
@@ -78,7 +79,8 @@ public class LegendGroup extends BoundedContainer {
    @Override
    protected double getMinWidth0() {
       // the legends are laid out in the group size minus the gap
-      boolean gapped = layout == GraphConstants.LEFT || layout == GraphConstants.RIGHT;
+      boolean gapped = modernSpacing &&
+         (layout == GraphConstants.LEFT || layout == GraphConstants.RIGHT);
       return minW + (gapped ? getEffectiveGap() : 0);
    }
 
@@ -89,7 +91,8 @@ public class LegendGroup extends BoundedContainer {
    @Override
    protected double getMinHeight0() {
       // the legends are laid out in the group size minus the gap
-      boolean gapped = layout == GraphConstants.TOP || layout == GraphConstants.BOTTOM;
+      boolean gapped = modernSpacing &&
+         (layout == GraphConstants.TOP || layout == GraphConstants.BOTTOM);
       return minH + (gapped ? getEffectiveGap() : 0);
    }
 
@@ -480,7 +483,8 @@ public class LegendGroup extends BoundedContainer {
    private int getEffectiveGap() {
       int gap = getLegendGap();
 
-      if(asize == null) {
+      // the classic layout takes the full gap whatever room is left
+      if(!modernSpacing || asize == null) {
          return gap;
       }
 
@@ -525,6 +529,7 @@ public class LegendGroup extends BoundedContainer {
    private Dimension2D asize; // available size
    private double[] ratios = new double[0];
    private int layout; // legend layout
+   private boolean modernSpacing; // the modern effective-gap rules, see EGraph
    private double maxRatio = 0.5; // legend size cap as a ratio of the graph
    private int alignment; // top or bottom row alignment, 0 for the default layout
    private double[] alignRange; // x0 and x1 of the row alignment, null until the plot is fitted

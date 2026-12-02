@@ -63,6 +63,20 @@ class LegendTitleAreaTest {
       assertInsets(GraphConstants.NONE, 0);
    }
 
+   // Bug #82971: a classic legend's title region is the title box itself, as on main
+   @Test
+   void classicRegionIsNotInset() {
+      LegendTitleArea area = newTitleArea(GraphConstants.THICK_LINE, false);
+
+      Rectangle2D layoutBounds = ((RectangleRegion) area.getRegion()).getBounds();
+      assertEquals(TITLE_WIDTH, layoutBounds.getWidth(), "layout width");
+      assertEquals(TITLE_HEIGHT_RAW, layoutBounds.getHeight(), "layout height");
+
+      Rectangle2D selectionBounds = ((RectangleRegion) area.getRegions()[0]).getBounds();
+      assertEquals(TITLE_WIDTH, selectionBounds.getWidth(), "selection width");
+      assertEquals(TITLE_HEIGHT_RAW, selectionBounds.getHeight(), "selection height");
+   }
+
    private void assertInsets(int borderStyle, double expectedLw) {
       LegendTitleArea area = newTitleArea(borderStyle);
 
@@ -77,6 +91,10 @@ class LegendTitleAreaTest {
    }
 
    private LegendTitleArea newTitleArea(int borderStyle) {
+      return newTitleArea(borderStyle, true);
+   }
+
+   private LegendTitleArea newTitleArea(int borderStyle, boolean modern) {
       // Identity transform → only (w, h) matter for inset checks.
       Rectangle2D titleBounds = new Rectangle2D.Double(0, 0, TITLE_WIDTH, TITLE_HEIGHT_RAW);
 
@@ -97,6 +115,7 @@ class LegendTitleAreaTest {
       when(legend.getVisualFrame()).thenReturn(frame);
       when(legend.getBounds()).thenReturn(titleBounds);
       when(legend.getGraphElement()).thenReturn(null);
+      when(legend.isModernSpacing()).thenReturn(modern);
 
       return new LegendTitleArea(
          legend, java.util.Collections.emptyList(), false,
