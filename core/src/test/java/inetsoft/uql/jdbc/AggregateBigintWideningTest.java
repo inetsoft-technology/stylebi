@@ -111,9 +111,9 @@ class AggregateBigintWideningTest {
       AggregateRef sum = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.SUM);
       AggregateRef avg = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.AVG);
       AggregateRef cnt = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.COUNT_ALL);
-      assertEquals("SUM(CAST(t.v AS BIGINT))", sum.getExpression(helper("sql server"), XSchema.INTEGER));
-      assertEquals("SUM(CAST(t.v AS BIGINT))", sum.getExpression(helper("db2"), XSchema.SHORT));
-      assertEquals("AVG(CAST(t.v AS BIGINT))", avg.getExpression(helper("derby"), XSchema.BYTE));
+      assertEquals("SUM((t.v) + CAST(0 AS BIGINT))", sum.getExpression(helper("sql server"), XSchema.INTEGER));
+      assertEquals("SUM((t.v) + CAST(0 AS BIGINT))", sum.getExpression(helper("db2"), XSchema.SHORT));
+      assertEquals("AVG((t.v) + CAST(0 AS BIGINT))", avg.getExpression(helper("derby"), XSchema.BYTE));
       assertEquals("SUM(t.v)", sum.getExpression(helper("informix"), XSchema.INTEGER));
       assertEquals("SUM(t.v)", sum.getExpression(helper("sybase"), XSchema.INTEGER));
       assertEquals("SUM(t.v)", sum.getExpression(helper("h2"), XSchema.INTEGER));
@@ -148,28 +148,27 @@ class AggregateBigintWideningTest {
    }
 
    /**
-    * Bug #82569, the declared type of an expression column does not tell the type of its value,
-    * a decimal expression declared Integer must keep its fraction: the expression is widened by
-    * a BIGINT zero, not narrowed by a cast. A physical column keeps the cast.
+    * Bug #82569, the declared type of a column does not tell the type of its value, a decimal
+    * declared Integer must keep its fraction: every integral-declared SUM/AVG is widened by a
+    * BIGINT zero, never narrowed by a cast.
     */
    @Test
-   void expressionColumnIsWidenedNotNarrowed() {
+   void columnIsWidenedNotNarrowed() {
       AggregateRef sum = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.SUM);
       AggregateRef avg = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.AVG);
 
       for(String db : new String[] { "sql server", "db2", "derby" }) {
          for(String type : new String[] { XSchema.INTEGER, XSchema.SHORT, XSchema.BYTE }) {
-            assertEquals("SUM((t.v) + CAST(0 AS BIGINT))", sum.getExpression(helper(db), type, true));
-            assertEquals("AVG((t.v) + CAST(0 AS BIGINT))", avg.getExpression(helper(db), type, true));
-            assertEquals("SUM(CAST(t.v AS BIGINT))", sum.getExpression(helper(db), type, false));
+            assertEquals("SUM((t.v) + CAST(0 AS BIGINT))", sum.getExpression(helper(db), type));
+            assertEquals("AVG((t.v) + CAST(0 AS BIGINT))", avg.getExpression(helper(db), type));
          }
 
-         assertEquals("SUM(t.v)", sum.getExpression(helper(db), XSchema.DOUBLE, true));
-         assertEquals("SUM(t.v)", sum.getExpression(helper(db), null, true));
+         assertEquals("SUM(t.v)", sum.getExpression(helper(db), XSchema.DOUBLE));
+         assertEquals("SUM(t.v)", sum.getExpression(helper(db), null));
       }
 
-      assertEquals("SUM(t.v)", sum.getExpression(helper("oracle"), XSchema.INTEGER, true));
-      assertEquals("SUM(t.v)", sum.getExpression(helper("informix"), XSchema.INTEGER, true));
+      assertEquals("SUM(t.v)", sum.getExpression(helper("oracle"), XSchema.INTEGER));
+      assertEquals("SUM(t.v)", sum.getExpression(helper("informix"), XSchema.INTEGER));
    }
 
    /**
@@ -221,12 +220,12 @@ class AggregateBigintWideningTest {
     */
    @Test
    void derbyQuotedMixedCaseColumn() throws Exception {
-      String agg = "SUM(CAST(t.\"MixedCase\" AS BIGINT))";
+      String agg = "SUM((t.\"MixedCase\") + CAST(0 AS BIGINT))";
       UniformSQL sql = aggregateSql("derby", agg, "MixedCase", true, true);
       String generated = regenerate(sql);
-      assertEquals("select SUM(CAST(t.\"MixedCase\" AS BIGINT)), t.k from t " +
-                      "group by t.k having SUM(CAST(t.\"MixedCase\" AS BIGINT)) > 0 " +
-                      "order by SUM(CAST(t.\"MixedCase\" AS BIGINT)) desc",
+      assertEquals("select SUM((t.\"MixedCase\") + CAST(0 AS BIGINT)), t.k from t " +
+                      "group by t.k having SUM((t.\"MixedCase\") + CAST(0 AS BIGINT)) > 0 " +
+                      "order by SUM((t.\"MixedCase\") + CAST(0 AS BIGINT)) desc",
                    generated);
       assertEquals(1, countOf(generated, "having " + agg + " > 0"));
       assertEquals(1, countOf(generated, "order by " + agg + " desc"));
@@ -239,12 +238,26 @@ class AggregateBigintWideningTest {
    }
 
    /**
+    * The widened text of a quoted mixed case column, and of an avg, keeps its column on every
+    * widened helper (the getValidAggregate repair of Bug #77786 and #82390 for the new text).
+    */
+   @ParameterizedTest
+   @ValueSource(strings = { "sql server", "db2", "derby" })
+   void quotedColumnRoundTripsOnEveryHelper(String db) {
+      for(String formula : new String[] { "SUM", "AVG" }) {
+         String agg = formula + "((t.\"MixedCase\") + CAST(0 AS BIGINT))";
+         String generated = regenerate(aggregateSql(db, agg, "MixedCase", true, true));
+         assertEquals(3, countOf(generated, agg), db + ": " + generated);
+      }
+   }
+
+   /**
     * The widened SUM is pushed through the generated SQL and the sum exceeds the int range.
     */
    @ParameterizedTest
    @ValueSource(strings = { "v", "s" })
    void derbyExecutesWidenedSum(String column) throws Exception {
-      String agg = "SUM(CAST(t." + column + " AS BIGINT))";
+      String agg = "SUM((t." + column + ") + CAST(0 AS BIGINT))";
       String generated = regenerate(aggregateSql("derby", agg, null, true, true));
       long expected = "v".equals(column) ? 12000000000L : 180000L;
 
@@ -268,9 +281,9 @@ class AggregateBigintWideningTest {
    @Test
    void otherHelpersKeepTheirTextAndWidenedHelpersCast() throws Exception {
       for(String db : new String[] { "sql server", "db2", "derby" }) {
-         String generated = regenerate(aggregateSql(db, "SUM(CAST(t.v AS BIGINT))", null, false, false));
-         assertEquals(1, countOf(generated.toLowerCase(), "sum(cast("), db + ": " + generated);
-         assertTrue(generated.toLowerCase().contains(" as bigint))"), db + ": " + generated);
+         String generated = regenerate(aggregateSql(db, "SUM((t.v) + CAST(0 AS BIGINT))", null, false, false));
+         assertEquals(1, countOf(generated.toLowerCase(), "sum((t.v) + cast(0 as bigint))"),
+                      db + ": " + generated);
       }
 
       for(String db : new String[] { "informix", "sybase", "h2", "oracle" }) {
