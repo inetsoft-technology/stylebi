@@ -26,24 +26,9 @@
     display: flex;
     justify-content: flex-end;
     flex-wrap: nowrap;
-    width: fit-content !important;
-    min-width: unset !important;
-    background-color: var(--inet-shell-surface-default);
-    border: 1px solid var(--inet-default-border-color);
-    border-radius: var(--inet-radius-xl);
-    overflow: hidden;
 
     button {
-      min-width: var(--inet-control-height-md);
-      border: none !important;
-      border-radius: 0 !important;
-      background-color: transparent !important;
-      margin-left: 0 !important;
-
-      &:focus-visible {
-        box-shadow: inset 0 0 0 1px var(--inet-primary-color), var(--inet-focus-ring) !important;
-        outline: var(--inet-focus-ring-outline);
-      }
+      min-width: 36px; // required for IE
 
       i {
         padding-left: 2px;
@@ -73,9 +58,37 @@
 .mini-toolbar-button-group {
   pointer-events: all;
 
-  & + .mini-toolbar-button-group {
-    border-left: 1px solid var(--inet-default-border-color);
+}
+
+// The pill chrome belongs to a modern assembly. A classic (unmarked) strip keeps main's rules above:
+// the container spans the object with the buttons right-aligned, and each button is a white,
+// gray-bordered bg-white2 bd-gray button (the template binds those classes only when not modern).
+// The !important declarations here beat the template's [style.min-width.px] binding, so they must
+// not reach a classic strip.
+:host-context(.viz-modern) .mini-toolbar .mini-toolbar-container {
+  width: fit-content !important;
+  min-width: unset !important;
+  background-color: var(--inet-shell-surface-default);
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: var(--inet-radius-xl);
+  overflow: hidden;
+
+  button {
+    min-width: var(--inet-control-height-md);
+    border: none !important;
+    border-radius: 0 !important;
+    background-color: transparent !important;
+    margin-left: 0 !important;
+
+    &:focus-visible {
+      box-shadow: inset 0 0 0 1px var(--inet-primary-color), var(--inet-focus-ring) !important;
+      outline: var(--inet-focus-ring-outline);
+    }
   }
+}
+
+:host-context(.viz-modern) .mini-toolbar-button-group + .mini-toolbar-button-group {
+  border-left: 1px solid var(--inet-default-border-color);
 }
 
 :host-context(.viz-modern) .mini-toolbar .mini-toolbar-container {
