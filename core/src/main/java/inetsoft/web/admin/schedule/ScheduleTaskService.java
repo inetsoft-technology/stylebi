@@ -935,6 +935,11 @@ public class ScheduleTaskService {
          setTaskOptions(model.options(), candidate, principal);
       }
 
+      // Bug #83021, the save refuses a task whose action sheet the caller or the run principal may
+      // not read (and makes the manager's other save refusals); the same checks are made here so
+      // a dry run refuses what the confirmed save refuses
+      scheduleManager.checkReplaceScheduleTask(oldTaskName, candidate.getTaskId(), candidate,
+                                               principal);
       return candidate;
    }
 

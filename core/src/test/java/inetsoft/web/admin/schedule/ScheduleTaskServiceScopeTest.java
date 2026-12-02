@@ -462,6 +462,24 @@ class ScheduleTaskServiceScopeTest {
       assertNothingWritten();
    }
 
+   // Bug #83021, a dry run applies the manager's save checks (an action sheet the caller may not
+   // read), so it refuses what the confirmed save refuses
+   @Test
+   void validateAndDryRunCreateApplyTheManagersSaveChecks() throws Exception {
+      store(TASK_ID, CALLER);
+      doThrow(new SecurityException("Unauthorized access to viewsheet \"x\""))
+         .when(scheduleManager).checkReplaceScheduleTask(any(), any(), any(), any());
+
+      SecurityException edit = assertThrows(SecurityException.class, () -> service.validateTask(
+         model(TASK_ID, options(null)), "", principal, false, ScheduleTaskScope.OWN));
+      assertTrue(edit.getMessage().contains("Unauthorized access to viewsheet"));
+      assertThrows(SecurityException.class, () -> service.createTask(
+         named(model("ignored", options(null)), "Fresh"), null, "", principal,
+         ScheduleTaskScope.OWN, false));
+      verify(scheduleManager, never()).setScheduleTask(anyString(), any(), any(), any());
+      assertNothingWritten();
+   }
+
    private static ScheduleTaskEditorModel named(ScheduleTaskEditorModel model, String taskName) {
       return ScheduleTaskEditorModel.builder().from(model).taskName(taskName).build();
    }
