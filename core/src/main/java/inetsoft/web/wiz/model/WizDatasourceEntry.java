@@ -34,6 +34,8 @@ package inetsoft.web.wiz.model;
  *
  * @param name         the display name (the last path segment).
  * @param path         the full path, e.g. {@code "Examples/Orders"}.
+ * @param id           the stable id of a data source, which does not change when it is renamed or
+ *                     moved; null for a folder and for a data source that can not be loaded.
  * @param nodeType     the raw {@link inetsoft.web.portal.data.PortalDataType} name, untranslated.
  * @param folder       derived from {@code nodeType}; the client's branch between "enter" and
  *                     "select".
@@ -95,6 +97,7 @@ package inetsoft.web.wiz.model;
 public record WizDatasourceEntry(
    String name,
    String path,
+   String id,
    String nodeType,
    boolean folder,
    String sourceType,

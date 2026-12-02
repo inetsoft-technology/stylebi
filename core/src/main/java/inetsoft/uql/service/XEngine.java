@@ -610,6 +610,8 @@ public class XEngine implements XRepository, XQueryRepository {
          XDataModel model = getDataModel(fullName);
          child.removeFolders();
          child.setName(newName);
+         // the copy is a new data source, it gets an id of its own
+         child.setId(null);
          updateDataSource(child, newName, true, false);
 
          if(model != null) {

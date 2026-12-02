@@ -31,6 +31,7 @@ import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.DependencyException;
 import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.jdbc.SQLHelper;
+import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.tabular.ScriptedQuery;
 import inetsoft.uql.tabular.SelectableTabularQuery;
 import inetsoft.uql.tabular.TabularCatalogProvider;
@@ -1367,6 +1368,7 @@ public class WizDatabaseController {
       String sourceType = null;
       String databaseType = null;
       String annotationClass = null;
+      String id = null;
 
       if(!folder) {
          try {
@@ -1374,6 +1376,7 @@ public class WizDatabaseController {
 
             if(dataSource != null) {
                sourceType = dataSource.getType();
+               id = ensureDataSourceId(info.path());
 
                if(dataSource instanceof JDBCDataSource jdbcDataSource) {
                   databaseType = jdbcDataSource.getDatabaseTypeString();
@@ -1391,10 +1394,23 @@ public class WizDatabaseController {
          }
       }
 
-      return new WizDatasourceEntry(info.name(), info.path(), nodeType, folder, sourceType,
+      return new WizDatasourceEntry(info.name(), info.path(), id, nodeType, folder, sourceType,
                                     databaseType, annotationClass, ANNOTATION_TARGET_THRESHOLD,
                                     info.createdBy(), info.createdDate(), info.editable(),
                                     info.deletable(), info.hasSubFolder());
+   }
+
+   /**
+    * Gets the stable id of a data source, null if it has none and none can be assigned.
+    */
+   private static String ensureDataSourceId(String path) {
+      try {
+         return DataSourceRegistry.getRegistry().ensureDataSourceId(path);
+      }
+      catch(Throwable ex) {
+         LOG.warn("Failed to get the id of data source {}: {}", path, ex.getMessage());
+         return null;
+      }
    }
 
    /**
