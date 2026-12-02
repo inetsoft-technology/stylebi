@@ -116,10 +116,12 @@ public class LegendFormatDialogModel implements Serializable {
       // only rect-based legends (Color/Size/Texture) actually render the rounded swatch;
       // Shape and Line legends draw glyphs/lines so the toggle is hidden there.
       // Measure-bound color legends paint a gradient band, so the toggle is also hidden.
-      generalPaneModel.setSymbolRoundCornersVisible(
-         ("Color".equals(aestheticType) && dimension) ||
-         "Size".equals(aestheticType) ||
-         "Texture".equals(aestheticType));
+      // The rounded swatch is a modern-chart look only; a classic chart always draws square
+      // swatches, so the toggle would have no effect and is hidden.
+      generalPaneModel.setSymbolRoundCornersVisible(ctx.modern &&
+         (("Color".equals(aestheticType) && dimension) ||
+          "Size".equals(aestheticType) ||
+          "Texture".equals(aestheticType)));
 
       if(legendsDesc.getBorderColor() != null) {
          generalPaneModel.setFillColor(
