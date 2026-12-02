@@ -154,6 +154,60 @@ class XBDDoubleColumnTest {
       }
    }
 
+   // Bug #82977: toDouble wrapped the unscaled value through BigInteger.longValue()
+
+   private static double stored(BigDecimal bd) {
+      XBDDoubleColumn column = new XBDDoubleColumn((char) 2, (char) 2);
+      assertNull(column.addObject(bd));
+      return column.getDouble(0);
+   }
+
+   @Test
+   void fractionalValueAbove2Pow53KeepsItsMagnitude() {
+      BigDecimal bd = new BigDecimal("9007199254740992.8333");
+      assertEquals(bd.doubleValue(), stored(bd));
+      assertEquals(bd.negate().doubleValue(), stored(bd.negate()));
+   }
+
+   @Test
+   void integralValuesBeyondLongRangeAreNotWrapped() {
+      BigDecimal p70 = new BigDecimal(java.math.BigInteger.ONE.shiftLeft(70));
+      assertEquals(Math.pow(2, 70), stored(p70));
+      assertEquals(-Math.pow(2, 70), stored(p70.negate()));
+      // 2^63 needs 64 bits and used to wrap to Long.MIN_VALUE
+      BigDecimal p63 = new BigDecimal(java.math.BigInteger.ONE.shiftLeft(63));
+      assertEquals(9.223372036854775808E18, stored(p63));
+   }
+
+   @Test
+   void longMinValueStaysOnTheFastPath() {
+      assertEquals(-9.223372036854775808E18, stored(new BigDecimal(Long.MIN_VALUE)));
+   }
+
+   @Test
+   void inexactLongMaxValueBecomesObjectColumn() {
+      BigDecimal max = new BigDecimal(Long.MAX_VALUE);
+      XTableColumn replacement = new XBDDoubleColumn((char) 2, (char) 2).addObject(max);
+      assertNotNull(replacement);
+      assertEquals(max, replacement.getObject(0));
+   }
+
+   @Test
+   void inRangeValuesAreBitIdenticalToTheLongArithmetic() {
+      assertEquals(1.0 / 10.0, stored(new BigDecimal("0.1")));
+      assertEquals(123456 / 1000.0, stored(new BigDecimal("123.456")));
+      assertEquals(5 * 1000.0, stored(new BigDecimal("5E+3")));
+      assertEquals(90071992547409935L / 10.0, stored(new BigDecimal("9007199254740993.5")));
+   }
+
+   @Test
+   void largeScalesStillUseDoubleValue() {
+      BigDecimal a = new BigDecimal("1E+12");
+      BigDecimal b = new BigDecimal("1.2345678901E-3");
+      assertEquals(a.doubleValue(), stored(a));
+      assertEquals(b.doubleValue(), stored(b));
+   }
+
    private static void add(XTableColumn[] holder, Object value) {
       XTableColumn replacement = holder[0].addObject(value);
 
