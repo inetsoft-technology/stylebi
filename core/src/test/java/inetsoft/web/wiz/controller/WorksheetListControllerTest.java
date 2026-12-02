@@ -192,6 +192,45 @@ class WorksheetListControllerTest {
       return new Sheet(e.toIdentifier(), path, e.toView(), false, id, null);
    }
 
+   /**
+    * {@code /v1/worksheets} answers "which worksheets may this user read" for wiz-services' worksheet
+    * ACL. Asked with the wiz-tagged principal, every check passed (WizDelegatingCheckPermissionStrategy)
+    * and every worksheet was listed. Both the listing and the parent-folder walk must run as the real
+    * user: SRPrincipal.withoutWizBypass(principal).
+    */
+   @Test
+   void listsAsTheRealUserNotTheWizBypass() throws Exception {
+      try(MockedStatic<inetsoft.uql.util.XSessionService> session =
+             mockStatic(inetsoft.uql.util.XSessionService.class))
+      {
+         session.when(inetsoft.uql.util.XSessionService::getService)
+            .thenReturn(new inetsoft.uql.util.XSessionService());
+         Fixture f = new Fixture();
+         f.sheets.add(global("Locked/WS"));
+         SRPrincipal wiz = new SRPrincipal(
+            new IdentityID("alice", "host-org"), new IdentityID[0], new String[0], "host-org", 9L);
+         wiz.setProperty("wiz", "true");
+
+         try(MockedStatic<SreeEnv> env = secured();
+             MockedStatic<SecurityEngine> sec = mockStatic(SecurityEngine.class))
+         {
+            SecurityEngine engine = mock(SecurityEngine.class);
+            sec.when(SecurityEngine::getSecurity).thenReturn(engine);
+            // Behaves like the real strategy: a wiz-tagged principal passes everything.
+            when(engine.checkPermission(any(), eq(ResourceType.ASSET), anyString(), any()))
+               .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)));
+
+            List<WorksheetListController.WorksheetListEntry> r = f.controller.listWorksheets(wiz);
+
+            assertEquals(0, r.size());
+            ArgumentCaptor<Principal> listedFor = ArgumentCaptor.forClass(Principal.class);
+            verify(f.service).getWorksheets(listedFor.capture());
+            assertFalse(SRPrincipal.isWizPrincipal(listedFor.getValue()));
+            assertEquals(wiz.getName(), listedFor.getValue().getName());
+         }
+      }
+   }
+
    private static final class Fixture {
       final WorksheetService service = mock(WorksheetService.class);
       final AssetRepository repository = mock(AssetRepository.class);

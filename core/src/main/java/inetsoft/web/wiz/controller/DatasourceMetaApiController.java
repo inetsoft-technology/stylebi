@@ -59,16 +59,20 @@ public class DatasourceMetaApiController {
 
    /**
     * Lists all data sources available in the repository that the user has READ permission for.
-    * Used by the MCP plugin's list_datasources tool.
+    * Used by the MCP plugin's list_datasources tool, and by wiz-services as the datasource ACL.
+    * <p>
+    * READ is checked as the real user ({@link SRPrincipal#withoutWizBypass}): with the wiz-tagged
+    * principal every check passes and this would list every data source for everyone.
     */
    @GetMapping(value = "/v1/datasources", produces = MediaType.APPLICATION_JSON_VALUE)
    public List<Map<String, String>> listDatasources(Principal principal) throws Exception {
       String[] names = xrepository.getDataSourceFullNames();
       List<Map<String, String>> result = new ArrayList<>();
+      Principal reader = SRPrincipal.withoutWizBypass(principal);
 
       for(String name : Arrays.stream(names).sorted().toArray(String[]::new)) {
          try {
-            if(!dataSourceService.checkPermission(name, ResourceAction.READ, principal)) {
+            if(!dataSourceService.checkPermission(name, ResourceAction.READ, reader)) {
                continue;
             }
 
@@ -203,7 +207,10 @@ public class DatasourceMetaApiController {
    }
 
    /**
-    * Gets the child nodes of the specified parent node.
+    * Gets the child nodes of the specified parent node -- the wiz annotation picker's tree.
+    * <p>
+    * Built as the real user ({@link SRPrincipal#withoutWizBypass}), so it shows only the data
+    * sources and worksheets the user may read; with the wiz-tagged principal it showed everything.
     *
     * @return the child nodes.
     */
@@ -217,7 +224,7 @@ public class DatasourceMetaApiController {
          event = LoadAssetTreeNodesEvent.builder().build();
       }
 
-      return metadataService.getNodes(event, principal).treeNodeModel();
+      return metadataService.getNodes(event, SRPrincipal.withoutWizBypass(principal)).treeNodeModel();
    }
 
    /**
