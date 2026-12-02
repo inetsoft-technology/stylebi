@@ -7481,7 +7481,8 @@ public abstract class GraphGenerator {
       String fld = frame.getField();
       legend.setTitleVisible(desc.isTitleVisible());
       legend.setSymbolSize(desc.getSymbolSize());
-      legend.setSymbolRoundCorners(desc.isSymbolRoundCorners());
+      legend.setSymbolRoundCorners(VSChartChromeDefaults.resolveSymbolRoundCorners(
+         desc.isSymbolRoundCorners(), vizContext));
 
       if(desc.isNotShowNull()) {
          frame.setScaleOption(Scale.NO_NULL);

@@ -252,6 +252,15 @@ public final class VSChartChromeDefaults {
       }
    }
 
+   /**
+    * Resolve whether legend swatches (Color/Size/Texture) are drawn with rounded corners: only a
+    * modern chart honours the descriptor's value; a classic (unmarked) chart or a report chart
+    * draws square swatches, as before the modern look existed.
+    */
+   public static boolean resolveSymbolRoundCorners(boolean current, VizContext ctx) {
+      return ctx.modern && current;
+   }
+
    // modern warm-neutral chrome. Warmer/subtler than the legacy GDefaults #EEEEEE, and equal to
    // VSTableStructureDefaults.gridlineColor().
    private static final Color AXIS_LINE = new Color(0x85827A);

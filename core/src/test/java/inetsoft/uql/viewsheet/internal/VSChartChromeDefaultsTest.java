@@ -37,6 +37,18 @@ class VSChartChromeDefaultsTest {
    }
 
    @Test
+   void symbolRoundCornersOnlyForAModernChart() {
+      VizContext modern = VizContext.of(VizMark.MODERN_LIGHT);
+      // an unmarked chart ignores the stored value
+      assertFalse(VSChartChromeDefaults.resolveSymbolRoundCorners(true, VizContext.of((VizMark) null)));
+      assertFalse(VSChartChromeDefaults.resolveSymbolRoundCorners(false, VizContext.of((VizMark) null)));
+      assertTrue(VSChartChromeDefaults.resolveSymbolRoundCorners(true, modern));
+      assertFalse(VSChartChromeDefaults.resolveSymbolRoundCorners(false, modern));
+      // a report chart
+      assertFalse(VSChartChromeDefaults.resolveSymbolRoundCorners(true, VizContext.LEGACY));
+   }
+
+   @Test
    void lightModernValuesUnchanged() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       assertEquals(0xD6D2C8, rgb(VSChartChromeDefaults.gridlineColor(VizContext.ofGate())));

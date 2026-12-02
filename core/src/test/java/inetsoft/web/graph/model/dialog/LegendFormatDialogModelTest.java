@@ -328,6 +328,42 @@ public class LegendFormatDialogModelTest {
    }
 
    @Test
+   public void symbolRoundCornersToggleIsShownOnlyForAModernChart() {
+      LegendsDescriptor legends = new LegendsDescriptor();
+      LegendDescriptor legend = new LegendDescriptor();
+      ChartInfo cinfo = new VSChartInfo();
+      VizContext modern = VizContext.of(VizMark.MODERN_LIGHT);
+
+      assertTrue(visibleFor(cinfo, legends, legend, "Color", true, modern));
+      assertTrue(visibleFor(cinfo, legends, legend, "Size", false, modern));
+      assertTrue(visibleFor(cinfo, legends, legend, "Texture", false, modern));
+      assertFalse(visibleFor(cinfo, legends, legend, "Color", false, modern),
+                  "a measure-bound color legend is a gradient band");
+      assertFalse(visibleFor(cinfo, legends, legend, "Shape", true, modern));
+
+      assertFalse(visibleFor(cinfo, legends, legend, "Color", true, VizContext.LEGACY));
+      assertFalse(visibleFor(cinfo, legends, legend, "Size", false, VizContext.LEGACY));
+      assertFalse(visibleFor(cinfo, legends, legend, "Texture", false, VizContext.LEGACY));
+   }
+
+   private static boolean visibleFor(ChartInfo info, LegendsDescriptor legends,
+                                     LegendDescriptor legend, String aesthetic,
+                                     boolean dimension, VizContext ctx)
+   {
+      inetsoft.report.composition.region.ChartArea area =
+         org.mockito.Mockito.mock(inetsoft.report.composition.region.ChartArea.class);
+      inetsoft.report.composition.region.LegendsArea legendsArea =
+         org.mockito.Mockito.mock(inetsoft.report.composition.region.LegendsArea.class);
+      org.mockito.Mockito.when(area.getLegendsArea()).thenReturn(legendsArea);
+      org.mockito.Mockito.when(legendsArea.getLegendAreas())
+         .thenReturn(new inetsoft.report.composition.region.LegendArea[0]);
+      return new LegendFormatDialogModel(info, legends, legend, area,
+                                         new java.util.ArrayList<>(), aesthetic, null, "T",
+                                         dimension, false, false, ctx)
+         .getLegendFormatGeneralPaneModel().isSymbolRoundCornersVisible();
+   }
+
+   @Test
    public void equalsContentDiscriminatesSymbolRoundCorners() {
       LegendDescriptor a = new LegendDescriptor();
       LegendDescriptor b = new LegendDescriptor();
