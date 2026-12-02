@@ -17,6 +17,7 @@
  */
 package inetsoft.web.wiz.service;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.sree.schedule.TimeRange;
 import inetsoft.sree.security.IdentityID;
@@ -205,7 +206,8 @@ public class WizScheduleOptionsService {
       for(TimeRange range : scheduleTaskService.getAllowedTimeRanges(real)) {
          ranges.add(new TimeRangeView(range.getName(), catalog.getString(range.getName()),
                                       range.getStartTime().format(HOUR_MINUTE),
-                                      range.getEndTime().format(HOUR_MINUTE)));
+                                      range.getEndTime().format(HOUR_MINUTE),
+                                      range.isDefault()));
       }
 
       return ranges;
@@ -364,9 +366,10 @@ public class WizScheduleOptionsService {
       for(VSBookmarkInfoModel model : actionService.getBookmarks(entry.toIdentifier(), false,
                                                                   user))
       {
-         bookmarks.add(new BookmarkView(model.name(),
-                                        model.owner() == null ? null : model.owner().getName(),
-                                        bookmarkType(model.type()), model.label()));
+         IdentityID owner = model.owner();
+         bookmarks.add(new BookmarkView(model.name(), owner == null ? null : owner.getName(),
+                                        bookmarkType(model.type()), model.label(),
+                                        owner == null ? null : owner.getOrgID()));
       }
 
       return bookmarks;
@@ -438,7 +441,13 @@ public class WizScheduleOptionsService {
    {
    }
 
-   public record TimeRangeView(String name, String label, String startTime, String endTime) {
+   /**
+    * A time range the caller may use. {@code defaultRange} is the flag the schedule editor's time
+    * range model requires, so an item can be sent back as it is.
+    */
+   public record TimeRangeView(String name, String label, String startTime, String endTime,
+                               boolean defaultRange)
+   {
    }
 
    public record LocaleView(String value, String label) {
@@ -460,7 +469,15 @@ public class WizScheduleOptionsService {
    public record RecipientsView(List<String> users, List<String> groups) {
    }
 
-   public record BookmarkView(String name, String owner, String type, String label) {
+   /**
+    * A bookmark of the dashboard. A bookmark is identified by its name and its owner identity (the
+    * owner's name and organization), so {@code ownerOrgId} is the owner's organization id. It is
+    * always written: JSON null means the owner belongs to the global (no) organization, while a
+    * missing field means a server that does not report it.
+    */
+   public record BookmarkView(String name, String owner, String type, String label,
+                              @JsonInclude(JsonInclude.Include.ALWAYS) String ownerOrgId)
+   {
    }
 
    public record HighlightView(String assembly, String highlight) {
