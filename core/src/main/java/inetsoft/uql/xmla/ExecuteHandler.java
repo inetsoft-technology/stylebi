@@ -17,6 +17,9 @@
  */
 package inetsoft.uql.xmla;
 
+import inetsoft.uql.XCube;
+import inetsoft.uql.XCubeMember;
+import inetsoft.uql.XDimension;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
@@ -163,6 +166,15 @@ class ExecuteHandler extends SAXHandler {
 
             fillLevelNumber(mobj);
 
+            // Bug #83032, the server reports a level that is not one of the Discover levels
+            // (parent-child hierarchy of eMondrian), place the member by its unique name path
+            ParentChildLevels.Resolution pc = ParentChildLevels.resolve(
+               mobj, getHierarchyLevels(mobj.hierarchy));
+
+            if(pc != null) {
+               mobj.lNum = pc.levelNumber;
+            }
+
             for(int i = refs.length - 1; i >= 0; i--) {
                int lvl0 = query.getLevelNumber(refs[i]);
 
@@ -171,6 +183,13 @@ class ExecuteHandler extends SAXHandler {
                }
                else if(lvl0 == mobj.lNum) {
                   fillMemberObj(refs[i], mobj);
+               }
+               else if(pc != null) {
+                  MemberObject anc = pc.ancestors.get(lvl0);
+
+                  if(anc != null) {
+                     fillMemberObj(refs[i], anc);
+                  }
                }
                else {
                   fillAncestor(refs[i], mobj, mobj.lNum - lvl0);
@@ -225,6 +244,36 @@ class ExecuteHandler extends SAXHandler {
          Object data = getData(txt, dtype);
          arr[col] = data;
       }
+   }
+
+   /**
+    * Get the Discover levels of a hierarchy of the queried cube.
+    * @param hierarchy the hierarchy (dimension) name of a member.
+    * @return the levels, or null if the hierarchy is unknown.
+    */
+   protected List<DimMember> getHierarchyLevels(String hierarchy) {
+      if(hierarchy == null) {
+         return null;
+      }
+
+      XCube cube = XMLAUtil.getCube(query.getDataSource().getFullName(), query.getCube());
+      XDimension dim = cube == null ? null : cube.getDimension(hierarchy);
+
+      if(!(dim instanceof Dimension)) {
+         return null;
+      }
+
+      List<DimMember> levels = new ArrayList<>();
+
+      for(int i = 0; i < dim.getLevelCount(); i++) {
+         XCubeMember level = dim.getLevelAt(i);
+
+         if(level instanceof DimMember) {
+            levels.add((DimMember) level);
+         }
+      }
+
+      return levels;
    }
 
    /**
