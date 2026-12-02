@@ -827,8 +827,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          else {
             double fval1 = ((Number) val).doubleValue();
             double fval2 = val2 != null ? ((Number) val2).doubleValue() : fval1;
-            // Bug #83008, the margin only absorbs binary round-off so it scales with the
-            // magnitude; a fixed 1e-4 selected neighbouring decimal values (e.g. 2.4999
+            // Bug #83008, the margin only absorbs binary round-off (a few ulps); a fixed 1e-4 selected neighbouring decimal values (e.g. 2.4999
             // and 2.5001 for 2.5) when the bounds are compared exactly, such as DB2.
             cond.addValue(fval1 - doubleMargin(fval1));
             cond.addValue(fval2 + doubleMargin(fval2));
@@ -872,11 +871,12 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Get the margin used to absorb binary round-off of a double value. It is relative to the
-    * magnitude of the value, so it never reaches the next stored decimal value.
+    * Get the margin used to absorb binary round-off of a double value (e.g. 0.1 + 0.2 vs 0.3).
+    * It is a few ulps of the value, so for any magnitude double can resolve it stays far below
+    * the step of a decimal column and never reaches the next stored value.
     */
    static double doubleMargin(double val) {
-      return 1E-9 * Math.max(1, Math.abs(val));
+      return 16 * Math.ulp(val);
    }
 
    /**

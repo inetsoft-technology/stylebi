@@ -49,38 +49,72 @@ import static org.junit.jupiter.api.Assertions.*;
 class ChartVSAssemblyInfoDoubleMarginTest {
    @Test
    void neighboursOfDoublePointAreNotSelected() {
-      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.NONE_RANGE, "2.5");
-      Condition cond = ((ConditionItem) conds.getConditionItem(0)).getCondition();
+      Condition cond = pointCondition("2.5");
 
       assertEquals(XCondition.BETWEEN, cond.getOperation());
       assertTrue(cond.evaluate(2.5));
-      assertTrue(cond.evaluate(0.1 + 2.4));
       assertFalse(cond.evaluate(2.4999));
       assertFalse(cond.evaluate(2.5001));
       assertFalse(cond.evaluate(2.50005));
    }
 
    @Test
-   void db2BindStringOfBoundsEqualsValue() {
-      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.NONE_RANGE, "2.5");
-      Condition cond = ((ConditionItem) conds.getConditionItem(0)).getCondition();
-
-      // JDBCHandler binds a number on DB2 with setString(CoreTool.toString(val))
-      assertEquals("2.5", CoreTool.toString(cond.getValue(0)));
-      assertEquals("2.5", CoreTool.toString(cond.getValue(1)));
+   void roundOffNoiseIsStillSelected() {
+      assertTrue(pointCondition("0.3").evaluate(0.1 + 0.2));
+      assertTrue(pointCondition("0.30000000000000004").evaluate(0.3));
    }
 
    @Test
-   void marginScalesWithMagnitude() {
-      assertEquals(1E-9, ChartVSAssemblyInfo.doubleMargin(0.5), 1E-18);
-      assertEquals(1E-9, ChartVSAssemblyInfo.doubleMargin(-1), 1E-18);
-      assertEquals(1E-3, ChartVSAssemblyInfo.doubleMargin(-1E6), 1E-12);
+   void boundsDoNotReachScaleFourNeighbours() {
+      for(String v : new String[] { "2.5", "-2.5", "0.1", "123456.7891", "1000000.5",
+                                    "-1000000.5001", "12345678.1234" })
+      {
+         Condition cond = pointCondition(v);
+         double d = Double.parseDouble(v);
+         assertTrue(cond.evaluate(d), v);
+         assertFalse(cond.evaluate(Double.parseDouble(new java.math.BigDecimal(v)
+            .subtract(new java.math.BigDecimal("0.0001")).toPlainString())), v);
+         assertFalse(cond.evaluate(Double.parseDouble(new java.math.BigDecimal(v)
+            .add(new java.math.BigDecimal("0.0001")).toPlainString())), v);
+         assertTrue(((Number) cond.getValue(0)).doubleValue() <= d);
+         assertTrue(((Number) cond.getValue(1)).doubleValue() >= d);
+      }
+   }
+
+   @Test
+   void db2BindStringOfBoundsEqualsValue() {
+      // JDBCHandler binds a number on DB2 with setString(CoreTool.toString(val))
+      for(String v : new String[] { "2.5", "-2.5", "0.1", "123456.7891", "1000000.5",
+                                    "-1000000.5001", "12345678.1234" })
+      {
+         Condition cond = pointCondition(v);
+         // the bound strings are compared exactly by DB2, they must stay within round-off
+         // of the value, far from the neighbours at +-0.0001
+         for(int i = 0; i < 2; i++) {
+            java.math.BigDecimal diff = new java.math.BigDecimal(CoreTool.toString(
+               cond.getValue(i))).subtract(new java.math.BigDecimal(v)).abs();
+            assertTrue(diff.compareTo(new java.math.BigDecimal("1E-6")) < 0, v + " " + diff);
+         }
+      }
+   }
+
+   @Test
+   void marginIsFewUlps() {
+      assertEquals(0, ChartVSAssemblyInfo.doubleMargin(0) > 0 ? 0 : 1);
+      assertTrue(ChartVSAssemblyInfo.doubleMargin(1E6) < 1E-8);
+      assertTrue(ChartVSAssemblyInfo.doubleMargin(2.5) > Math.ulp(2.5));
+      assertEquals(ChartVSAssemblyInfo.doubleMargin(-2.5), ChartVSAssemblyInfo.doubleMargin(2.5));
+   }
+
+   private Condition pointCondition(String value) {
+      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.NONE_RANGE, value);
+      return ((ConditionItem) conds.getConditionItem(0)).getCondition();
    }
 
    @Test
    void logicalRangeMarginIsAppliedOnceNotPerPoint() {
       ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE,
-                                       "1.5", "2.5", "3.5", "4.5", "5.5");
+                                       "3.5", "1.5", "5.5", "2.5", "4.5");
       Condition lo = ((ConditionItem) conds.getConditionItem(0)).getCondition();
       Condition hi = ((ConditionItem) conds.getConditionItem(2)).getCondition();
 
