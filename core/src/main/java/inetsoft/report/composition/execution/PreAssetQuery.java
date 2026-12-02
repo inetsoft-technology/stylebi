@@ -1874,20 +1874,47 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
-    * Find the expression column of the source table that a column of a mirror table stands
-    * for, following a chain of mirror tables.
-    * @return the expression column, or null if the column is not a mirrored expression.
+    * Find the expression column that a column of the table of this query stands for,
+    * following the tables between them: a mirror table to its source, a join or
+    * concatenation table to the sub-table named by the entity of the column, in any nesting
+    * (mirror of join, join of mirror, concatenation of joins...). Bug #83026, #83087.
+    * @return the expression column, or null if the column is not a mirrored expression, or
+    * it cannot be traced (the same as a column that is not an expression).
     */
    private ColumnRef getMirroredExpression(ColumnRef column) {
       TableAssembly table = getTable();
 
-      for(int depth = 0; column != null && depth < 32 &&
-          table instanceof MirrorTableAssembly mirror &&
-          mirror.getAssembly() instanceof TableAssembly source; depth++)
-      {
+      for(int depth = 0; column != null && depth < 32; depth++) {
          DataRef base = getBaseAttribute(column);
 
          if(!(base instanceof AttributeRef attr)) {
+            return null;
+         }
+
+         TableAssembly source;
+
+         if(table instanceof MirrorTableAssembly mirror &&
+            mirror.getAssembly() instanceof TableAssembly msource)
+         {
+            source = msource;
+         }
+         else if(table instanceof CompositeTableAssembly composite) {
+            // the entity of a column of a join/concatenation names the sub-table it is from
+            TableAssembly[] subs = composite.getTableAssemblies(true);
+            source = null;
+
+            for(int i = 0; subs != null && attr.getEntity() != null && i < subs.length; i++) {
+               if(subs[i] != null && attr.getEntity().equals(subs[i].getName())) {
+                  source = subs[i];
+                  break;
+               }
+            }
+
+            if(source == null) {
+               return null;
+            }
+         }
+         else {
             return null;
          }
 
@@ -1896,6 +1923,18 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
          if(found == null) {
             found = cols.getAttribute(attr.getName());
+         }
+
+         // the outer name of an aliased column is its alias
+         for(int i = 0; found == null && i < cols.getAttributeCount(); i++) {
+            DataRef col = cols.getAttribute(i);
+
+            if(col instanceof ColumnRef cref && cref.getAlias() != null &&
+               (cref.getAlias().equals(attr.getAttribute()) ||
+                cref.getAlias().equals(attr.getName())))
+            {
+               found = col;
+            }
          }
 
          if(!(found instanceof ColumnRef scol)) {

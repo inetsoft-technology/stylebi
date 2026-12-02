@@ -18,6 +18,7 @@
 package inetsoft.report.composition.execution;
 
 import inetsoft.mv.MVManager;
+import inetsoft.report.composition.event.AssetEventUtil;
 import inetsoft.report.TableLens;
 import inetsoft.report.XSessionManager;
 import inetsoft.sree.internal.cluster.Cluster;
@@ -299,6 +300,287 @@ class PreConditionExpressionColumnSqlTypeTest {
       assertBound(Integer.class, 2);
    }
 
+   /**
+    * Bug #83087: a selection on a mirror over a join / concatenation table, whose column is an
+    * SQL expression of a sub-table, must bind the value with its type as well.
+    */
+   @Test
+   void equalToOnMirrorOfJoinExpressionColumnBindsInteger() throws Exception {
+      assertEquals(List.of(2), composite("mirrorOfJoin", "TWICE", 4, XSchema.INTEGER),
+                   "sql " + lastSql());
+      assertBound(Integer.class, 4);
+   }
+
+   @Test
+   void equalToOnJoinExpressionColumnBindsInteger() throws Exception {
+      assertEquals(List.of(2), composite("join", "TWICE", 4, XSchema.INTEGER), "sql " + lastSql());
+      assertBound(Integer.class, 4);
+   }
+
+   @Test
+   void equalToOnMirrorOfJoinExpressionColumnBindsLong() throws Exception {
+      assertEquals(List.of(2), composite("mirrorOfJoin", "TWICE", 4L, XSchema.LONG),
+                   "sql " + lastSql());
+      assertBound(Long.class, 4L);
+   }
+
+   @Test
+   void equalToOnMirrorOfJoinOfMirrorExpressionColumnBindsInteger() throws Exception {
+      assertEquals(List.of(2), composite("mirrorOfJoinOfMirror", "TWICE", 4, XSchema.INTEGER),
+                   "sql " + lastSql());
+      assertBound(Integer.class, 4);
+   }
+
+   @Test
+   void equalToOnMirrorOfMirrorOfJoinExpressionColumnBindsInteger() throws Exception {
+      assertEquals(List.of(2), composite("mirrorOfMirrorOfJoin", "TWICE", 4, XSchema.INTEGER),
+                   "sql " + lastSql());
+      assertBound(Integer.class, 4);
+   }
+
+   @Test
+   void equalToOnMirrorOfJoinAliasedExpressionColumnBindsInteger() throws Exception {
+      assertEquals(List.of(2), composite("mirrorOfJoinAliased", "TW", 4, XSchema.INTEGER),
+                   "sql " + lastSql());
+      assertBound(Integer.class, 4);
+   }
+
+   /** Control: a VARCHAR physical column seen through a join still binds a String. */
+   @Test
+   void equalToOnJoinedVarcharColumnStillBindsString() throws Exception {
+      assertEquals(List.of(2), composite("mirrorOfJoin", "code", 2, XSchema.INTEGER),
+                   "sql " + lastSql());
+      assertBound(String.class, "2");
+   }
+
+   /**
+    * A concatenation is not merged into the SQL by every database (not by Derby), so check the
+    * resolution of the column to the expression of the sub-table directly.
+    */
+   @Test
+   void expressionColumnIsTracedThroughConcatenationAndJoin() throws Exception {
+      assertNotNull(traced("concat", "TWICE"));
+      assertNotNull(traced("mirrorOfConcat", "TWICE"));
+      assertNotNull(traced("mirrorOfJoin", "TWICE"));
+      assertNotNull(traced("mirrorOfConcatOfJoin", "TWICE"));
+   }
+
+   @Test
+   void physicalColumnIsNotTracedAsExpression() throws Exception {
+      assertNull(traced("concat", "code"));
+      assertNull(traced("mirrorOfConcat", "code"));
+      assertNull(traced("mirrorOfJoin", "code"));
+      assertNull(traced("mirrorOfJoin", "id"));
+   }
+
+   /** The tables between the condition table and the table that holds the expression. */
+   private static class Shape {
+      Worksheet ws = new Worksheet();
+      TableAssembly target;
+      String name;
+   }
+
+   private Shape shape(String kind) throws Exception {
+      Shape shape = new Shape();
+      Worksheet ws = shape.ws;
+      SQLBoundTableAssembly t1 = sqlTable(ws, "T1", Types.BIGINT);
+
+      if(kind.endsWith("Aliased")) {
+         ((ColumnRef) t1.getColumnSelection(false).getAttribute("TWICE")).setAlias("TW");
+         ((ColumnRef) t1.getColumnSelection(true).getAttribute("TWICE")).setAlias("TW");
+      }
+
+      t1.setSQLMergeable(true);
+      TableAssembly top;
+
+      if(kind.contains("oncat")) {
+         SQLBoundTableAssembly t2 = sqlTable(ws, "T2", Types.BIGINT);
+         t2.setSQLMergeable(true);
+         TableAssemblyOperator operator = new TableAssemblyOperator();
+         TableAssemblyOperator.Operator op = new TableAssemblyOperator.Operator();
+         op.setOperation(TableAssemblyOperator.UNION);
+         op.setLeftTable("T1");
+         op.setRightTable("T2");
+         operator.addOperator(op);
+         top = new ConcatenatedTableAssembly(ws, "C", new TableAssembly[] { t1, t2 },
+                                             new TableAssemblyOperator[] { operator });
+      }
+      else {
+         TableAssembly left = t1;
+
+         if(kind.contains("OfMirror")) {
+            left = new MirrorTableAssembly(ws, "ML", t1);
+            ws.addAssembly(left);
+            initColumns(ws, left);
+         }
+
+         SQLBoundTableAssembly r = sqlTableId2(ws);
+         r.setSQLMergeable(true);
+         TableAssemblyOperator operator = new TableAssemblyOperator();
+         TableAssemblyOperator.Operator op = new TableAssemblyOperator.Operator();
+         op.setOperation(TableAssemblyOperator.INNER_JOIN);
+         op.setLeftTable(left.getName());
+         op.setRightTable("R");
+         op.setLeftAttribute(left.getColumnSelection(false).getAttribute("id"));
+         op.setRightAttribute(r.getColumnSelection(false).getAttribute("id2"));
+         operator.addOperator(op);
+         top = new RelationalJoinTableAssembly(ws, "J", new TableAssembly[] { left, r },
+                                               new TableAssemblyOperator[] { operator });
+      }
+
+      ws.addAssembly(top);
+      initColumns(ws, top);
+
+      if(kind.startsWith("mirrorOfConcatOfJoin")) {
+         // a concatenation of the join with itself
+         TableAssemblyOperator operator = new TableAssemblyOperator();
+         TableAssemblyOperator.Operator op = new TableAssemblyOperator.Operator();
+         op.setOperation(TableAssemblyOperator.UNION);
+         op.setLeftTable("J");
+         op.setRightTable("J");
+         operator.addOperator(op);
+         top = new ConcatenatedTableAssembly(ws, "CJ", new TableAssembly[] { top, top },
+                                             new TableAssemblyOperator[] { operator });
+         ws.addAssembly(top);
+         initColumns(ws, top);
+      }
+
+      shape.target = top;
+      shape.name = top.getName();
+
+      if(kind.startsWith("mirror")) {
+         MirrorTableAssembly m = new MirrorTableAssembly(ws, "V_MJ_T", top);
+         ws.addAssembly(m);
+         initColumns(ws, m);
+         shape.target = m;
+         shape.name = "V_MJ_T";
+
+         if(kind.startsWith("mirrorOfMirror")) {
+            MirrorTableAssembly m2 = new MirrorTableAssembly(ws, "V_M2", m);
+            ws.addAssembly(m2);
+            initColumns(ws, m2);
+            shape.target = m2;
+            shape.name = "V_M2";
+         }
+      }
+
+      return shape;
+   }
+
+   private static void initColumns(Worksheet ws, TableAssembly table) throws Exception {
+      table.update();
+      AssetQuerySandbox init = new AssetQuerySandbox(ws);
+      AssetEventUtil.initColumnSelection(init, table);
+      init.dispose();
+      table.setSQLMergeable(true);
+   }
+
+   /** The column of the table with the name or alias, as the viewsheet condition carries it. */
+   private static ColumnRef shapeColumn(TableAssembly table, String column) {
+      ColumnSelection cols = table.getColumnSelection(false);
+      ColumnRef ref = null;
+
+      for(int i = 0; i < cols.getAttributeCount(); i++) {
+         ColumnRef c = (ColumnRef) cols.getAttribute(i);
+
+         if(column.equals(c.getAttribute()) || column.equals(c.getAlias())) {
+            ref = c;
+         }
+      }
+
+      assertNotNull(ref, "column " + column + " in " + table.getName());
+      return ref;
+   }
+
+   /** Runs "column = value" on the shape, the column ref carrying sqlType 12. */
+   private List<Object> composite(String kind, String column, Object value, String condType)
+      throws Exception
+   {
+      AssetDataCache.getCache().clearCache();
+      SENT.clear();
+      BOUND.clear();
+      Shape shape = shape(kind);
+      ColumnRef ref = shapeColumn(shape.target, column);
+      StringWriter out = new StringWriter();
+
+      try(PrintWriter writer = new PrintWriter(out)) {
+         ref.writeXML(writer);
+      }
+
+      String xml = out.toString().replaceAll("sqlType=\"-?\\d+\"", "sqlType=\"12\"");
+      ref = (ColumnRef) AbstractDataRef.createDataRef(
+         Tool.parseXML(new StringReader(xml)).getDocumentElement());
+      AssetCondition cond = new AssetCondition();
+      cond.setOperation(XCondition.EQUAL_TO);
+      cond.setType(condType);
+      cond.addValue(value);
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(ref, cond, 0));
+      shape.target.setPreConditionList(list);
+      AssetDataCache.getCache().clearCache();
+      SENT.clear();
+      BOUND.clear();
+
+      AssetQuerySandbox box = new AssetQuerySandbox(shape.ws);
+      TableLens lens = box.getTableLens(shape.name, AbstractSheet.SHEET_RUNTIME_MODE);
+      assertNotNull(lens);
+      lens.moreRows(Integer.MAX_VALUE);
+      List<Object> ids = new ArrayList<>();
+      int idCol = -1;
+
+      for(int c = 0; c < lens.getColCount(); c++) {
+         String header = String.valueOf(lens.getObject(0, c));
+
+         if(header.equals("id") || header.endsWith(".id")) {
+            idCol = c;
+            break;
+         }
+      }
+
+      assertTrue(idCol >= 0, "query failed, no id column; sql " + lastSql());
+
+      for(int r = lens.getHeaderRowCount(); lens.moreRows(r); r++) {
+         ids.add(((Number) lens.getObject(r, idCol)).intValue());
+      }
+
+      return ids;
+   }
+
+   /** The expression column the condition column of the shape resolves to, or null. */
+   private Object traced(String kind, String column) throws Exception {
+      Shape shape = shape(kind);
+      ColumnRef ref = shapeColumn(shape.target, column);
+      AssetQuerySandbox box = new AssetQuerySandbox(shape.ws);
+      AssetQuery query = AssetQuery.createAssetQuery(
+         shape.target, AbstractSheet.SHEET_RUNTIME_MODE, box, false, 0L, true, false);
+      Method method = PreAssetQuery.class.getDeclaredMethod("getMirroredExpression", ColumnRef.class);
+      method.setAccessible(true);
+      return method.invoke(query, ref);
+   }
+
+   /** A bound table with the single column id2, to join to the others. */
+   private static SQLBoundTableAssembly sqlTableId2(Worksheet ws) throws Exception {
+      SQLBoundTableAssembly table = sqlTable(ws, "R", Types.BIGINT);
+      ColumnSelection columns = new ColumnSelection();
+      AttributeRef id2 = new AttributeRef("id2");
+      id2.setSqlType(Types.BIGINT);
+      ColumnRef ref = new ColumnRef(id2);
+      ref.setDataType(XSchema.LONG);
+      columns.addAttribute(ref);
+      String text = "select cats.id as id2 from cats";
+      UniformSQL usql = new UniformSQL();
+      Method parse = UniformSQL.class.getDeclaredMethod("parse", String.class, int.class, long.class);
+      parse.setAccessible(true);
+      parse.invoke(usql, text, 0, 4000L);
+      usql.setSQLString(text, false);
+      SQLBoundTableAssemblyInfo info = (SQLBoundTableAssemblyInfo) table.getTableInfo();
+      usql.setDataSource((JDBCDataSource) info.getQuery().getDataSource());
+      info.getQuery().setSQLDefinition(usql);
+      table.setColumnSelection(columns, false);
+      table.setColumnSelection((ColumnSelection) columns.clone(), true);
+      return table;
+   }
+
    private static void assertBound(Class<?> type, Object value) {
       assertEquals(1, BOUND.size(), "one bound condition value expected: " + BOUND +
                    "; sql " + lastSql());
@@ -416,6 +698,12 @@ class PreConditionExpressionColumnSqlTypeTest {
    }
 
    private static SQLBoundTableAssembly sqlTable(Worksheet ws, int idSqlType) throws Exception {
+      return sqlTable(ws, "T1", idSqlType);
+   }
+
+   private static SQLBoundTableAssembly sqlTable(Worksheet ws, String name, int idSqlType)
+      throws Exception
+   {
       String text = "select cats.id, cats.code from cats";
       UniformSQL usql = new UniformSQL();
       Method parse = UniformSQL.class.getDeclaredMethod("parse", String.class, int.class, long.class);
@@ -431,12 +719,12 @@ class PreConditionExpressionColumnSqlTypeTest {
       usql.setDataSource(ds);
 
       JDBCQuery query = new JDBCQuery();
-      query.setName("T1");
+      query.setName(name);
       query.setUserQuery(true);
       query.setDataSource(ds);
       query.setSQLDefinition(usql);
 
-      SQLBoundTableAssembly table = new SQLBoundTableAssembly(ws, "T1");
+      SQLBoundTableAssembly table = new SQLBoundTableAssembly(ws, name);
       SQLBoundTableAssemblyInfo info = (SQLBoundTableAssemblyInfo) table.getTableInfo();
       info.setQuery(query);
       info.setSourceInfo(new SourceInfo(SourceInfo.DATASOURCE, ds.getName(), ds.getName()));
