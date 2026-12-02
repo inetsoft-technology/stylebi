@@ -93,6 +93,76 @@ class WizScheduleActionParametersStoredTest {
    }
 
    @Test
+   void aDateATimeAndATimeInstantArrayAreStoredAndReadBackItemByItem() throws Exception {
+      List<ParameterSpec> read = storedAndRead(List.of(
+         new ParameterSpec("a_date", "date", true, List.of("2027-03-01", "2027-03-02"), null),
+         new ParameterSpec("a_time", "time", true, List.of("08:30:00", "09:45:00"), null),
+         new ParameterSpec("a_ts", "timeInstant", true,
+                           List.of("2027-03-01 08:30:00", "2027-03-02 09:45:00"), null)));
+
+      // the request does not keep the parameters in the order they were added
+      ParameterSpec date = named(read, "a_date");
+      ParameterSpec time = named(read, "a_time");
+      ParameterSpec instant = named(read, "a_ts");
+
+      assertEquals("date", date.type());
+      assertEquals(List.of("2027-03-01", "2027-03-02"), listOf(date.value()));
+      assertEquals("time", time.type());
+      assertEquals(List.of("08:30:00", "09:45:00"), listOf(time.value()));
+      assertEquals("timeInstant", instant.type());
+      assertEquals(List.of("2027-03-01 08:30:00", "2027-03-02 09:45:00"),
+                   listOf(instant.value()));
+
+      for(ParameterSpec got : read) {
+         assertEquals(Boolean.TRUE, got.array(), got.name() + " is an array");
+      }
+   }
+
+   @Test
+   void aCommaSeparatedTextGivesTheItemsOfAnArray() throws Exception {
+      ParameterSpec got = storedAndRead(List.of(
+         new ParameterSpec("tags", "string", true, "red,green,blue", null))).get(0);
+
+      assertEquals(Boolean.TRUE, got.array());
+      assertEquals(List.of("red", "green", "blue"), listOf(got.value()));
+   }
+
+   @Test
+   void aScalarWithoutAValueIsRefusedAndAnEmptyTextIsStored() throws Exception {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> WizScheduleActions.parameters(
+            List.of(new ParameterSpec("p", "integer", false, null, null)), 0));
+      assertTrue(e.getMessage().contains("'actions[0].parameters[0].value' is required"),
+                 e.getMessage());
+
+      ParameterSpec empty = storedAndRead(List.of(
+         new ParameterSpec("p_empty", "string", false, "", null))).get(0);
+      assertEquals("string", empty.type());
+      assertEquals(Boolean.FALSE, empty.array());
+      assertEquals("", String.valueOf(empty.value()));
+   }
+
+   @Test
+   void anArrayOfAnExpressionOrAVariableIsRefusedNamingTheArrayField() {
+      for(String kind : List.of("expression", "variable")) {
+         String value = "expression".equals(kind) ? "=1+1" : "$(user)";
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> WizScheduleActions.parameters(
+               List.of(new ParameterSpec("p", "string", false, "x", null),
+                       new ParameterSpec("q", "string", true, value, kind)), 2));
+
+         assertTrue(e.getMessage().contains("'actions[2].parameters[1].array' cannot be true for"),
+                    e.getMessage());
+         assertTrue(e.getMessage().contains(kind + " value"), e.getMessage());
+      }
+
+      // a plain value as an array, and an expression as one value, are still taken
+      assertDoesNotThrow(() -> WizScheduleActions.parameters(
+         List.of(new ParameterSpec("a", "string", true, List.of("x", "y"), "value"),
+                 new ParameterSpec("e", "string", false, "=1+1", "expression")), 0));
+   }
+
+   @Test
    void anExpressionAndAVariableAreStoredAsWritten() throws Exception {
       List<ParameterSpec> read = storedAndRead(List.of(
          new ParameterSpec("p_expr", "string", false, "=1+1", "expression"),
@@ -147,6 +217,11 @@ class WizScheduleActionParametersStoredTest {
          .build();
 
       return WizScheduleActions.specOf(model, action, "Sales/Overview", "global").parameters();
+   }
+
+   private static ParameterSpec named(List<ParameterSpec> parameters, String name) {
+      return parameters.stream().filter(p -> name.equals(p.name())).findFirst()
+         .orElseThrow(() -> new AssertionError("no parameter " + name + " in " + parameters));
    }
 
    private static List<String> listOf(Object value) {

@@ -203,6 +203,17 @@ final class WizScheduleActions {
          String kind = valueKind(spec.valueType(), prefix + ".valueType");
          boolean array = Boolean.TRUE.equals(spec.array());
 
+         // the parameter dialog stores an array through the list of its items; an expression or a
+         // variable is one value, and storing it as an array writes the array's object text
+         if(array && !DynamicValueModel.VALUE.equals(kind)) {
+            throw new IllegalArgumentException(
+               "'" + prefix + ".array' cannot be true for " +
+               (DynamicValueModel.EXPRESSION.equals(kind) ? "an " : "a ") +
+               kind.toLowerCase(java.util.Locale.ROOT) + " value: an array " +
+               "parameter takes a list of values, and an expression or a variable gives one " +
+               "value.");
+         }
+
          if(spec.value() == null) {
             throw new IllegalArgumentException("'" + prefix + ".value' is required.");
          }
