@@ -1057,7 +1057,11 @@ public class LayoutTool {
 
       if(expression == null) {
          FormulaStorage fstore = parseFormula(afield);
-         String exp = fstore.formula + "(" + var + "[\'" +
+         // a group with no rows reads blank for Count / Count Distinct too, like on the
+         // crosstab path; count() of nothing is 0 in a user's script (Bug #82226)
+         String fname = "count".equals(fstore.formula) ? "countOrBlank" :
+            "countDistinct".equals(fstore.formula) ? "countDistinctOrBlank" : fstore.formula;
+         String exp = fname + "(" + var + "[\'" +
             escapeColNameInLiteral(BindingTool.getFieldName(afield));
          String cond = createGroupCond(gfields, cellnames, 0, level,
                                        concat(gfields, extraTopN),
