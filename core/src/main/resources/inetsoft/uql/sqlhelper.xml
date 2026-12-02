@@ -433,7 +433,7 @@
    <sqlfunc type="derby" function="quarter_part" command="(month({0})+2)/3"/>
    <sqlfunc type="derby" function="month_part" command="month({0})"/>
    <sqlfunc type="derby" function="day_part" command="day({0})"/>
-   <sqlfunc type="derby" function="hour_part" command="case when {0} is null then 0 else hour({0}) end"/>
+   <sqlfunc type="derby" function="hour_part" command="hour({0})"/>
    <sqlfunc type="derby" function="none" command="{0}"/>
 
    <sqlfunc type="informix" function="year" command="date(year({0})||''-01-01'')"/>

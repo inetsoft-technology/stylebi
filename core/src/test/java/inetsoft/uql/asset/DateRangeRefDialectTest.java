@@ -303,8 +303,8 @@ class DateRangeRefDialectTest {
             Object actual = timestamp ? timestampOrNull(rs) : intOrNull(rs);
 
             if(id == 0) {
-               // a null date: a truncation is null, the hour of day is defined as 0
-               Object nullValue = "hour of day".equals(level) ? Integer.valueOf(0) : null;
+               // a null date stays null for every level, the hour of day included (Bug #82978)
+               Object nullValue = null;
 
                if(!java.util.Objects.equals(nullValue, actual)) {
                   problems.add("null date -> " + actual + ", expected " + nullValue);
