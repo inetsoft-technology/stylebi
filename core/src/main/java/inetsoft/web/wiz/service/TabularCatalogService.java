@@ -448,6 +448,10 @@ public class TabularCatalogService {
       return tds;
    }
 
+   private static String displayNameOf(TabularDatasetRef ref) {
+      return ref.name() == null || ref.name().equals(ref.id()) ? null : ref.name();
+   }
+
    static DatasourceTablesResponse toTablesResponse(String dsName, TabularCatalog catalog) {
       List<DatabaseTableInfo> tables = new ArrayList<>();
 
@@ -455,6 +459,7 @@ public class TabularCatalogService {
          DatabaseTableInfo info = new DatabaseTableInfo();
          info.setDatabase(dsName);
          info.setTable(ref.id());
+         info.setDisplayName(displayNameOf(ref));
          tables.add(info);
       }
 
@@ -484,6 +489,7 @@ public class TabularCatalogService {
          DatabaseTableInfo info = new DatabaseTableInfo();
          info.setDatabase(dsName);
          info.setTable(ref.id());
+         info.setDisplayName(displayNameOf(ref));
          tables.add(info);
       }
 

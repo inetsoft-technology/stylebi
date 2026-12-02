@@ -189,6 +189,31 @@ class DatagovCatalogTest {
    }
 
    @Test
+   void listDatasets_fillsDisplayNameFromResourceName() throws Exception {
+      stubDiscovery(url -> discoveryPage(2,
+         "{\"resource\":{\"id\":\"aaaa-1111\",\"type\":\"dataset\",\"name\":\"Budget\"}}",
+         "{\"resource\":{\"id\":\"bbbb-2222\",\"type\":\"dataset\",\"name\":\"Budget\"}}"));
+
+      TabularCatalog catalog = DatagovCatalog.listDatasets(ds());
+
+      assertEquals(List.of(new TabularDatasetRef("aaaa-1111", "Budget"),
+                           new TabularDatasetRef("bbbb-2222", "Budget")), catalog.datasets());
+   }
+
+   @Test
+   void listDatasets_missingOrBlankName_givesNullName() throws Exception {
+      stubDiscovery(url -> discoveryPage(2,
+         "{\"resource\":{\"id\":\"aaaa-1111\",\"type\":\"dataset\"}}",
+         "{\"resource\":{\"id\":\"bbbb-2222\",\"type\":\"dataset\",\"name\":\"  \"}}"));
+
+      TabularCatalog catalog = DatagovCatalog.listDatasets(ds());
+
+      assertEquals(2, catalog.datasets().size());
+      assertNull(catalog.datasets().get(0).name());
+      assertNull(catalog.datasets().get(1).name());
+   }
+
+   @Test
    void listDatasets_excludesNonDatasetAssetTypes() throws Exception {
       stubDiscovery(url -> discoveryPage(2,
          datasetEntry("erm2-nwe9", "dataset"), datasetEntry("abcd-wxyz", "chart")));

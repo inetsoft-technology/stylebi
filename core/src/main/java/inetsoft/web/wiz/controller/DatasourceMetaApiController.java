@@ -170,7 +170,7 @@ public class DatasourceMetaApiController {
     * returning an unpaged full listing.
     *
     * @param dsPath       the datasource name or path.
-    * @param nameContains optional case-insensitive substring filter on the dataset/table id.
+    * @param nameContains optional case-insensitive substring filter that matches the dataset/table id or the display name.
     * @param limit        optional page size; presence is what triggers paging.
     * @param cursor       the exact {@code nextCursor} a previous paged call returned.
     * @return tables (with catalog/schema/type) and OSI relationships.

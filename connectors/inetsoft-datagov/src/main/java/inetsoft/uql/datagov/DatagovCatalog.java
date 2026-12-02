@@ -111,7 +111,7 @@ final class DatagovCatalog {
                continue;
             }
 
-            datasets.add(new TabularDatasetRef(id));
+            datasets.add(new TabularDatasetRef(id, getString(resource, "name")));
          }
 
          offset += DISCOVERY_PAGE_SIZE;

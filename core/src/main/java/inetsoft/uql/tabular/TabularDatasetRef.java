@@ -45,5 +45,22 @@ package inetsoft.uql.tabular;
  *           native identity is composite (e.g. SharePoint's {@code site → list}) may still choose
  *           to join its parts with a separator other than {@code .} — nothing requires a dot — but
  *           nothing in the SPI forbids one either.
+ *
+ * @param name an optional human-readable title for the dataset, or {@code null} when the source
+ *             has none (or it equals the id). Nullable, display only, never a key: it need not be
+ *             unique (Socrata titles collide often), uniqueness checks, {@code params} and
+ *             selection all stay on {@link #id()}. A blank name is normalised to {@code null}.
+ *             {@code TabularCatalogProvider#listDatasets(TabularDataSource, TabularCatalogRequest)}
+ *             matches {@code nameContains} against the id or this name.
  */
-public record TabularDatasetRef(String id) {}
+public record TabularDatasetRef(String id, String name) {
+   public TabularDatasetRef {
+      if(name != null && name.isBlank()) {
+         name = null;
+      }
+   }
+
+   public TabularDatasetRef(String id) {
+      this(id, null);
+   }
+}
