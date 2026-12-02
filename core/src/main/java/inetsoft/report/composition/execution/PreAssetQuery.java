@@ -1959,9 +1959,21 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * is built on: true only when there is at least one and each has a known sql type that
     * is not REAL. A REAL value only matches a Float bound as a REAL, and a column of an
     * unknown type is left as before (bug #82410).
+    *
+    * <p>An expression declared as float yields a REAL, so a Float must stay a Float even
+    * when it is built on decimal columns, e.g. CAST(discount AS REAL) over a NUMERIC column
+    * (Bug #83055). The declared type is the only signal; a decimal-yielding expression
+    * declared as float (e.g. a plain reference of a NUMERIC or double precision column) is
+    * bound as a Float as well, as before bug #82410. The shortcut is for expression columns
+    * only: a plain physical column declared as float may be a double precision column
+    * (JDBC FLOAT) that must still get a decimal.
     */
    private boolean isFloatAsDecimal(DataRef column) {
       DataRef base = column == null ? null : getBaseAttribute(column);
+
+      if(base != null && base.isExpression() && XSchema.FLOAT.equals(column.getDataType())) {
+         return false;
+      }
 
       if(base == null || !base.isExpression() && !(base instanceof AttributeRef)) {
          return false;
