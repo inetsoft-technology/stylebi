@@ -50,6 +50,20 @@ select:not([multiple]) {
   }
 }
 
+// A classic (unmarked) assembly's native select keeps main's solid-triangle caret: the Fill By combo
+// box, its meridian select and a form-table combo cell. The thin chevron above is the modern shell's,
+// so it is kept for a select inside a modern assembly (.viz-modern sits on the assembly's wrapper;
+// the modern combo box also carries .vs-combo-box-trigger), for opt-in native-select-shell selects,
+// and for everything outside dashboard content (dialogs, Enterprise Manager, portal pages). The
+// list is $dashboard-content (_variables.scss), spelled out here because this file does not load
+// that one; viz-classic-tokens.spec.ts pins that the two stay equal.
+:is(.vs-pane, .viewer-root, .wizard-preview-container .assembly-container, .object-view .vs-object-container)
+  select:not([multiple]):not(.vs-combo-box-trigger):not(.native-select-shell):not(.viz-modern *) {
+  background-image: linear-gradient(45deg, transparent 50%, var(--inet-dropdown-toggle-color) 50%), linear-gradient(135deg, var(--inet-dropdown-toggle-color) 50%, transparent 50%);
+  background-position: calc(98% - .44em) calc(50%), calc(98%) calc(50%);
+  background-size: 0.5em 0.4em;
+}
+
 select.native-select-shell:not([multiple]) {
   padding-right: calc(var(--inet-space-5) + 1rem);
   background-position: calc(100% - 1rem) calc(50% - 1px), calc(100% - 0.7rem) calc(50% - 1px);
