@@ -23,6 +23,7 @@ import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.ScheduleTaskMetaData;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.uql.asset.AssetEntry;
@@ -48,6 +49,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.Vector;
+import java.util.regex.Pattern;
 
 /**
  * The task folder operations of the Schedule page for the composer-chat plugin (Redmine #82563):
@@ -61,9 +63,11 @@ import java.util.Vector;
  * nothing.
  *
  * <p>Deleting a folder removes the tasks in it, as the portal does. The delete is refused when
- * the folder holds a task the caller cannot see or delete, or a task that a task outside the
- * folders waits on, so nothing a caller does not know about is removed, and the answer lists the
- * tasks that go with the folders.</p>
+ * the folder holds a task the caller cannot see or delete, or a task that any other task waits
+ * on (a waiting task that goes with the folders counts too: the portal's delete would stop at
+ * the awaited task and leave a part of the folders removed), so nothing a caller does not know
+ * about is removed and a delete is all or none, and the answer lists the tasks that go with the
+ * folders.</p>
  */
 @Service
 public class WizScheduleFolders {
@@ -115,6 +119,8 @@ public class WizScheduleFolders {
    {
       requireOnly(request, "create", "path");
       String path = path(request.path(), "path", false);
+      // the parents exist already: only the last part is a name this call gives
+      requireFolderName(leafOf(path), "path");
       String parent = parentOf(path);
       AssetEntry parentEntry = requireFolder(parent, "path", real, "the parent folder");
 
@@ -340,6 +346,8 @@ public class WizScheduleFolders {
       }
 
       IdentityID caller = WizDashboardAccess.caller(user);
+      // the portal resolves the tasks it removes in the caller's organization
+      String orgId = OrganizationManager.getInstance().getCurrentOrgID(real);
       Map<String, ScheduleTask> deleting = new LinkedHashMap<>();
       Set<String> removedFolders = new LinkedHashSet<>();
 
@@ -354,10 +362,10 @@ public class WizScheduleFolders {
                "\" (it needs the Delete right).");
          }
 
-         collect(path, field, real, caller, removedFolders, deleting);
+         collect(path, field, real, caller, orgId, removedFolders, deleting);
       }
 
-      requireNoWaitingTask(deleting, caller);
+      requireNothingWaitedOn(deleting, caller, orgId);
 
       if(store && !folders.isEmpty()) {
          TaskListModel.Builder model = TaskListModel.builder();
@@ -377,7 +385,8 @@ public class WizScheduleFolders {
     * subfolder the caller may not remove.
     */
    private void collect(String path, String field, Principal real, IdentityID caller,
-                        Set<String> removedFolders, Map<String, ScheduleTask> deleting)
+                        String orgId, Set<String> removedFolders,
+                        Map<String, ScheduleTask> deleting)
       throws Exception
    {
       if(!removedFolders.add(path)) {
@@ -401,12 +410,12 @@ public class WizScheduleFolders {
                   entry.getPath() + "\", which you may not delete.");
             }
 
-            collect(entry.getPath(), field, real, caller, removedFolders, deleting);
+            collect(entry.getPath(), field, real, caller, orgId, removedFolders, deleting);
             continue;
          }
 
          // a folder entry can outlive its task; the portal skips it too
-         ScheduleTask task = scheduleManager.getScheduleTask(entry.getName());
+         ScheduleTask task = scheduleManager.getScheduleTask(entry.getName(), orgId);
 
          if(task == null) {
             continue;
@@ -448,8 +457,14 @@ public class WizScheduleFolders {
       }
    }
 
-   /** Refuses a delete while a task outside it waits on a task in it. */
-   private void requireNoWaitingTask(Map<String, ScheduleTask> deleting, IdentityID caller)
+   /**
+    * Refuses a delete while any task waits on a task in it, whether the waiting task is outside
+    * the folders or goes with them: the portal's delete removes the tasks one by one and refuses
+    * the first one another task still waits on, so with a chain inside the folders it would stop
+    * half way, after removing the tasks it reached before that one.
+    */
+   private void requireNothingWaitedOn(Map<String, ScheduleTask> deleting, IdentityID caller,
+                                       String orgId)
       throws Exception
    {
       for(ScheduleTask task : deleting.values()) {
@@ -459,22 +474,28 @@ public class WizScheduleFolders {
             continue;
          }
 
-         String dependant;
+         String dependant = scheduleManager.findDependant(all, task.getTaskId());
 
-         while((dependant = scheduleManager.findDependant(all, task.getTaskId())) != null) {
-            if(!deleting.containsKey(dependant)) {
-               ScheduleTask waiting = scheduleManager.getScheduleTask(dependant);
-               String who = waiting != null && caller.equals(waiting.getOwner()) ?
-                  "the task \"" + label(waiting, caller) + "\"" : "another task";
-
-               throw new IllegalArgumentException(
-                  "'folders': " + who + " waits on the task \"" + label(task, caller) +
-                  "\", which is in a folder to delete. Change or delete that task first.");
-            }
-
-            final String done = dependant;
-            all.removeIf(t -> done.equals(t.getTaskId()));
+         if(dependant == null) {
+            continue;
          }
+
+         ScheduleTask waiting = scheduleManager.getScheduleTask(dependant, orgId);
+         boolean together = deleting.containsKey(dependant);
+         String who = waiting != null && (together || caller.equals(waiting.getOwner())) ?
+            "the task \"" + label(waiting, caller) + "\"" : "another task";
+
+         if(together) {
+            throw new IllegalArgumentException(
+               "'folders': " + who + " waits on the task \"" + label(task, caller) +
+               "\", and both are in the folders to delete. The Schedule page does not remove a " +
+               "task another task waits on, even when both go together: change or delete the " +
+               "waiting task first.");
+         }
+
+         throw new IllegalArgumentException(
+            "'folders': " + who + " waits on the task \"" + label(task, caller) +
+            "\", which is in a folder to delete. Change or delete that task first.");
       }
    }
 
@@ -598,7 +619,29 @@ public class WizScheduleFolders {
          throw new IllegalArgumentException("'newName' \"" + name + "\" is not a valid name.");
       }
 
+      requireFolderName(name, "newName");
+
       return name;
+   }
+
+   /**
+    * The characters the Schedule page's folder dialogs accept in a folder name: its
+    * {@code FormValidators.invalidTaskName} rule (client side only, the server checks a blank name
+    * and a slash). A name outside it can be stored but the page cannot make it, and a
+    * {@code ^} breaks the asset identifier {@code scope^type^user^path^org} the folder is stored
+    * under.
+    */
+   static final Pattern FOLDER_NAME = Pattern.compile(
+      "^[A-Za-z?0-9$ &?#!*`;>|~={}()@+_:.,'\\-\\[\\]\\u4e00-\\u9fa5\\u00c0-\\u022a\\u00f6-\\u01fe" +
+      "\\u00f8-\\u00ff]+$");
+
+   static void requireFolderName(String name, String field) {
+      if(!FOLDER_NAME.matcher(name).matches()) {
+         throw new IllegalArgumentException(
+            "'" + field + "': the folder name \"" + name + "\" has a character the Schedule " +
+            "page does not allow in a folder name. It takes letters, digits, spaces and these " +
+            "characters: $ & ? # ! * ` ; > | ~ = { } ( ) @ + _ : . , ' - [ ]");
+      }
    }
 
    private static String parentOf(String path) {

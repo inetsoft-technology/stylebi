@@ -175,9 +175,39 @@ class WizScheduleOptionsServiceTest {
       Map<String, Object> options = service.getOptions(
          null, null, List.of("permissions"), wiz);
 
-      assertEquals(new Permissions(false, true, false, true, false, true, true),
+      assertEquals(new Permissions(false, true, false, true, false, true, true, false),
                    section(options, "permissions"));
       assertEquals(List.of("permissions"), List.copyOf(options.keySet()));
+   }
+
+   @Test
+   void canWriteRootIsTheWriteRightOnTheRootTheFolderToolChecksNotTheRightToCreateATask()
+      throws Exception
+   {
+      // a user without Write on the root: tasks can still be created there (the Schedule page
+      // needs no folder right for that), a folder cannot be added and nothing can be moved in
+      when(folders.checkFolderPermission(eq("/"), any(), eq(ResourceAction.WRITE)))
+         .thenReturn(false);
+
+      Permissions without = section(
+         service.getOptions(null, null, List.of("permissions"), wiz), "permissions");
+
+      assertTrue(without.canCreateInRoot());
+      assertFalse(without.canWriteRoot());
+
+      when(folders.checkFolderPermission(eq("/"), any(), eq(ResourceAction.WRITE)))
+         .thenReturn(true);
+
+      Permissions with = section(
+         service.getOptions(null, null, List.of("permissions"), wiz), "permissions");
+
+      assertTrue(with.canWriteRoot());
+
+      // the right is read on the real user, not on the wiz principal
+      ArgumentCaptor<Principal> principal = ArgumentCaptor.forClass(Principal.class);
+      verify(folders, atLeastOnce()).checkFolderPermission(
+         eq("/"), principal.capture(), eq(ResourceAction.WRITE));
+      assertFalse(SRPrincipal.isWizPrincipal(principal.getValue()));
    }
 
    @Test

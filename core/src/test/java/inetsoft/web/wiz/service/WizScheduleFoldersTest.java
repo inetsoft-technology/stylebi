@@ -230,6 +230,56 @@ class WizScheduleFoldersTest {
    }
 
    @Test
+   void createRefusesAFolderNameTheSchedulePageDoesNotAllowNamingThePathAndStoresNothing()
+      throws Exception
+   {
+      // the page's folder dialog rule (FormValidators.invalidTaskName) is client side only; a
+      // ^ would also break the asset identifier scope^type^user^path^org the folder is stored
+      // under, so the folder could be created but not read back, renamed or deleted
+      for(String name : List.of("Q1^2", "a\"b", "a<b", "100%", "a" + (char) 0x0600 + "b",
+                                "Q1" + (char) 0x2603))
+      {
+         String path = "Finance/" + name;
+         assertRefused(() -> folders.validate(create(path), user), "'path'", "folder name",
+                       "does not allow");
+         assertRefused(() -> folders.apply(create(path), user), "'path'", "folder name",
+                       "does not allow");
+         assertNull(storage.getXMLSerializable(folder(path).toIdentifier(), null), name);
+      }
+
+      assertRefused(() -> folders.apply(create("Q1^2"), user), "'path'", "does not allow");
+      assertEquals(List.of("Finance/Reports"), children("Finance"));
+   }
+
+   @Test
+   void createAcceptsTheNamesTheSchedulePageTakesSpacesPunctuationAndUnicode() throws Exception {
+      // the characters of the page's rule: letters, digits, space and $ & ? # ! * ` ; > | ~ = { }
+      // ( ) @ + _ : . , ' - [ ] plus the CJK and Latin accented ranges it lists
+      for(String name : List.of("Q1 2026", "Q1-Q2_Final", "R&D (EU) [draft]", "a.b,c;d", "100 $",
+                                "Finance 2026 " + (char) 0x00e9 + (char) 0x4e2d, "x@y+z=1",
+                                "50#!*`'~{}|>?:", "a" + (char) 0x00d7 + "b"))
+      {
+         String path = "Archive/" + name;
+         assertEquals(List.of(path), folders.apply(create(path), user).folders(), name);
+         assertNotNull(storage.getXMLSerializable(folder(path).toIdentifier(), null), name);
+      }
+   }
+
+   @Test
+   void renameRefusesANewNameTheSchedulePageDoesNotAllowNamingNewName() throws Exception {
+      for(String name : List.of("Q1^2", "a\"b", "a<b", "100%", "Q1" + (char) 0x2603)) {
+         assertRefused(() -> folders.validate(rename("Finance", name), user), "'newName'",
+                       "folder name", "does not allow");
+         assertRefused(() -> folders.apply(rename("Finance", name), user), "'newName'",
+                       "folder name", "does not allow");
+      }
+
+      assertNotNull(storage.getXMLSerializable(folder("Finance").toIdentifier(), null));
+      assertTrue(children("/").contains("Finance"));
+      assertEquals("Money (EU)", folders.apply(rename("Finance", "Money (EU)"), user).newPath());
+   }
+
+   @Test
    void createRefusesFieldsItDoesNotUse() {
       FolderRequest request = new FolderRequest("create", "Finance/Q1", "x", null, null, null);
 
@@ -484,7 +534,12 @@ class WizScheduleFoldersTest {
    }
 
    @Test
-   void aTaskWaitingInsideTheSameDeleteDoesNotStopIt() throws Exception {
+   void aTaskWaitingInsideTheSameDeleteIsRefusedAtTheDryRunAndTheConfirmBeforeAnythingGoes()
+      throws Exception
+   {
+      // the portal's delete removes the tasks one by one and refuses the first one another task
+      // still waits on, so a chain inside the folders would stop half way (see
+      // WizScheduleFolderDeleteRealTest, which runs that real delete)
       ScheduleTask a = task("a", ALICE, "Finance");
       ScheduleTask waiting = task("waiter", ALICE, "Finance/Reports");
       when(waiting.getDependency()).thenAnswer(
@@ -494,9 +549,13 @@ class WizScheduleFoldersTest {
       when(manager.getScheduleTasks(ORG)).thenAnswer(
          inv -> new Vector<>(List.of(a, waiting)));
 
-      assertDoesNotThrow(() -> folders.apply(delete("Finance"), user));
+      assertRefused(() -> folders.validate(delete("Finance"), user), "'folders'",
+                    "\"waiter\" waits on the task \"a\"", "both are in the folders to delete");
+      assertRefused(() -> folders.apply(delete("Finance"), user), "'folders'",
+                    "\"waiter\" waits on the task \"a\"", "both are in the folders to delete");
 
-      verify(scheduleService).removeScheduleFolders(any(), any());
+      verify(scheduleService, never()).removeScheduleFolders(any(), any());
+      assertNotNull(storage.getXMLSerializable(folder("Finance").toIdentifier(), null));
    }
 
    @Test
