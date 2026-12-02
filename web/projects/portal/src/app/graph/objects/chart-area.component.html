@@ -278,6 +278,7 @@
               [legend]="legend"
               [legendOption]="model.legendOption"
               [mouseoverLegendRegion]="mouseoverLegendRegion"
+              [vizModern]="!!vsChartModel?.vizModern"
               (onLegendMove)="endLegendMove($event, legend)"
               (onLegendResizeStart)="startLegendResize($event)"
               (detectChanges)="detectChanges()"

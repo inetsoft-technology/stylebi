@@ -115,6 +115,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       // Enable round corners by default for newly created charts.
       // Existing charts loaded from XML default to false for backward compatibility.
       getChartDescriptor().getLegendsDescriptor().setRoundCorners(true);
+      // a new chart's date-comparison legend follows the modern legend rules once marked
+      getChartDescriptor().getLegendsDescriptor().setSeededComparisonLegend(true);
 
       VSCompositeFormat tFormat = new VSCompositeFormat();
       tFormat.getCSSFormat().setCSSType(getObjCSSType() + CSSConstants.TITLE);
@@ -253,6 +255,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
          getChartDescriptor().getLegendsDescriptor().setBorderColor(
             GDefaults.DEFAULT_LINE_COLOR, CompositeValue.Type.DEFAULT);
+      }
+
+      // only a deliberate restyle into a modern mark; a restore or a move to classic keeps it
+      if(ctx.transition && ctx.modern) {
+         getChartDescriptor().getLegendsDescriptor().setSeededComparisonLegend(true);
       }
 
       // the legend frame, on both branches, so a re-seed without a render holds the right tier
@@ -3736,9 +3743,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          return;
       }
 
-      int layout = legends.getLayout();
-      boolean visible = !ctx.modern || layout != LegendsDescriptor.TOP &&
-         layout != LegendsDescriptor.BOTTOM;
+      boolean visible = VSChartChromeDefaults.legendTitleVisible(ctx, legends.getLayout());
       Set<LegendDescriptor> all = Collections.newSetFromMap(new IdentityHashMap<>());
 
       for(ChartDescriptor chartDesc : new ChartDescriptor[] { desc, rdesc }) {

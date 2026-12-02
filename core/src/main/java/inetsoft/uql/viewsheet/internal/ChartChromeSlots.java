@@ -223,6 +223,7 @@ final class ChartChromeSlots {
          refs("chart:rt:y", VSChartInfo::getRTYFields, true);
          refs("chart:rt:group", VSChartInfo::getRTGroupFields);
          refs("chart:rt:aes", c -> c.getAestheticRefs(true));
+         comparisonLegends("chart:rt:dc");
          refs("chart:rt:geo", c -> c instanceof VSMapInfo ? ((VSMapInfo) c).getRTGeoFields() : null);
          refs("chart:rt:field", VSChartInfo::getRTFields);
 
@@ -292,6 +293,36 @@ final class ChartChromeSlots {
             });
             ref(prefix + "[" + i + "]=" + nameOf(items[i]), item, lineSeeded);
          }
+      }
+
+      // the date-comparison copies' legends, addressed by index: only their own three slots
+      private void comparisonLegends(String prefix) {
+         Object[] items = CHART.apply(source).getRuntimeDateComparisonRefs();
+
+         for(int i = 0; items != null && i < items.length; i++) {
+            if(!(items[i] instanceof VSChartAggregateRef)) {
+               continue;
+            }
+
+            int index = i;
+            Loc<VSChartAggregateRef> aggr = CHART.then(c -> {
+               Object[] all = c.getRuntimeDateComparisonRefs();
+               return all != null && index < all.length &&
+                  all[index] instanceof VSChartAggregateRef ?
+                  (VSChartAggregateRef) all[index] : null;
+            });
+            String key = prefix + "[" + i + "]=" + nameOf(items[i]);
+            comparisonLegend(key + ":color", aggr.then(VSChartAggregateRef::getColorField));
+            comparisonLegend(key + ":shape", aggr.then(VSChartAggregateRef::getShapeField));
+            comparisonLegend(key + ":size", aggr.then(VSChartAggregateRef::getSizeField));
+         }
+      }
+
+      private void comparisonLegend(String key, Loc<AestheticRef> aes) {
+         Loc<LegendDescriptor> legend = aes.then(AestheticRef::getLegendDescriptor);
+         text(key + ":legend", legend.then(LegendDescriptor::getContentTextFormat), true);
+         placement(key + ":legend:placement", legend);
+         legendTitle(key + ":legend:titleVisible", legend);
       }
 
       private void ref(String key, Loc<?> loc, boolean lineSeeded) {

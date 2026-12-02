@@ -1131,7 +1131,8 @@ public abstract class Legend extends BoundedContainer {
       bgColor = bgColor == null && isModernSpacing() ? spec.getTextSpec().getBackground() : bgColor;
 
       paintBg(g2, getTitleBounds(), bgColor, false);
-      title.paint(g2, paintBackground);
+      // paintBg has filled the row; a modern label does not fill its box again
+      title.paint(g2, paintBackground && !spec.isTitleFillOnce());
 
       if(spec.getBorder() != 0) {
          g2.setColor(spec.getBorderColor());

@@ -30,3 +30,11 @@
   // clip symbol tiles to the bordered box; inner area keeps overflow-y:auto for scrolling
   overflow: hidden;
 }
+
+// a modern legend's fills, behind the title and content areas
+.chart-legend-wrapper__band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}

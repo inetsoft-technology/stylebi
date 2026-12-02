@@ -82,3 +82,37 @@ describe("ChartLegendArea canvas offsets", () => {
       expect((<any> area).canvasY).toBe(0);
    });
 });
+
+describe("ChartLegendArea background", () => {
+   let area: ChartLegendArea;
+
+   beforeEach(() => {
+      const chartService = new ChartService();
+      const scaleService = <ScaleService> <unknown> { getScale: () => new BehaviorSubject(1) };
+      area = TestBed.runInInjectionContext(
+         () => new ChartLegendArea(chartService, scaleService));
+      area.chartObject = <Legend> <unknown> {
+         areaName: "legend_content",
+         bounds: new Rectangle(0, 0, 110, 38),
+         layoutBounds: new Rectangle(0, 20, 110, 38),
+         tiles: [],
+         regions: [],
+         background: "rgba(255,255,255,0.5019608)",
+      };
+   });
+
+   // T11, V7: a classic chart's area paints its own fill, as today
+   it("keeps the object's own fill on a classic chart", () => {
+      area.model = <any> { vizModern: false };
+      expect(area.areaBackground).toBe("rgba(255,255,255,0.5019608)");
+
+      area.model = <any> {};
+      expect(area.areaBackground).toBe("rgba(255,255,255,0.5019608)");
+   });
+
+   // T11, V1a: a modern chart's area paints none; the container's band does
+   it("paints no fill on a modern chart", () => {
+      area.model = <any> { vizModern: true };
+      expect(area.areaBackground).toBeNull();
+   });
+});
