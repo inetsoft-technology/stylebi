@@ -1014,9 +1014,10 @@ public class ColumnMapFilter extends AbstractTableLens
                // alias copy of a column), use the meta of the mapped base column
                String bheader = getMappedBaseHeader(header);
 
-               // a date part / function wrapper of the base column (e.g. Hour(col)) is
-               // not a copy of it, its meta (date format) must not be inherited
-               if(bheader != null && !header.endsWith("(" + bheader + ")")) {
+               // a date part / function wrapper (e.g. Hour(col)) is not a copy of the
+               // mapped base column, whatever its header is, so its meta (date format)
+               // must not be inherited
+               if(bheader != null && !isFunctionHeader(header)) {
                   minfo = descriptor.getXMetaInfo(new TableDataPath(path.getLevel(),
                      path.getType(), path.getDataType(), new String[] {bheader}));
                }
@@ -1061,6 +1062,14 @@ public class ColumnMapFilter extends AbstractTableLens
          }
 
          return list;
+      }
+
+      /**
+       * Check if a header has the form Func(col).
+       */
+      private boolean isFunctionHeader(String header) {
+         int start = header.indexOf('(');
+         return start > 0 && header.endsWith(")");
       }
 
       /**
