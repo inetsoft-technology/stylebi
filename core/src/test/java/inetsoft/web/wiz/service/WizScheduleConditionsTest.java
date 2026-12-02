@@ -34,6 +34,7 @@ import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.TimeCondition;
 import inetsoft.sree.schedule.TimeRange;
 import inetsoft.sree.schedule.ViewsheetAction;
+import inetsoft.uql.util.Identity;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
@@ -67,7 +68,9 @@ import org.mockito.MockedStatic;
 import java.security.Principal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.Vector;
 
@@ -717,7 +720,7 @@ class WizScheduleConditionsTest {
    @Test
    void theSingleReadReturnsTheConditionInTheShapeAWriteTakes() throws Exception {
       Fixture f = new Fixture();
-      TaskView created = f.service.validateCreate(request("t",
+      f.service.validateCreate(request("t",
          spec("hourly").startTime("08:00").endTime("18:00").everyHours(2.0).weekdays(2, 6)
             .build(),
          spec("monthly").time("09:00").weekOfMonth(1).dayOfWeek(6).months(1, 7).build(),
@@ -726,10 +729,10 @@ class WizScheduleConditionsTest {
          spec("once").runAt("2030-01-01T08:30").timeZone("America/New_York").build()),
          f.wiz, "u/");
 
-      assertTrue(created.conditions().stream().allMatch(c -> c.time() == null &&
-         c.startTime() == null), "a list-shaped view carries no condition fields");
-
       ScheduleTask task = f.lastPrepared();
+      assertTrue(f.views.view(task, f.wiz, false).conditions().stream().allMatch(
+         c -> c.time() == null && c.startTime() == null),
+                 "a list-shaped view carries no condition fields");
       List<ConditionView> read = f.views.view(task, f.wiz, true).conditions();
 
       assertEquals(spec("hourly").startTime("08:00").endTime("18:00").everyHours(2.0)
@@ -926,7 +929,7 @@ class WizScheduleConditionsTest {
    }
 
    /** The service with every collaborator a mock and the portal's condition conversion real. */
-   private static final class Fixture {
+   static final class Fixture {
       final SecurityEngine engine = mock(SecurityEngine.class);
       final AssetRepository assets = mock(AssetRepository.class);
       final ScheduleManager manager = mock(ScheduleManager.class);
@@ -957,6 +960,12 @@ class WizScheduleConditionsTest {
       final List<ScheduleTask> prepared = new ArrayList<>();
       boolean startTimeOption = true;
       boolean timeRangeOption = true;
+      /** Whether the Options tab offers the Execute As picker, and to whom. */
+      boolean executeAsOffered = true;
+      /** An Execute As the save refuses, as the save's own permission check does. */
+      String executeAsRefused;
+      /** An Execute As the save cannot resolve: it keeps the task's own identity. */
+      String executeAsUnresolvable;
       /** A task id whose loop check fails, as the portal's own cycle check does. */
       private String cycleTask;
 
@@ -975,6 +984,13 @@ class WizScheduleConditionsTest {
             installScheduleTabSave();
             when(tasks.isStartTimeEnabled(any())).thenAnswer(inv -> startTimeOption);
             when(tasks.isTimeRangeEnabled(any())).thenAnswer(inv -> timeRangeOption);
+            when(tasks.getLocaleOptions()).thenReturn(
+               List.of(new ScheduleTaskService.LocaleOption("en_US", "English (US)"),
+                       new ScheduleTaskService.LocaleOption("de", "German")));
+            when(tasks.getExecuteAsChoices(any())).thenAnswer(inv -> executeAsOffered ?
+               Optional.of(new ScheduleTaskService.ExecuteAsChoices(
+                  List.of(BOB, ALICE), List.of(new IdentityID("staff", ORG)))) :
+               Optional.empty());
             when(tasks.getAllowedTimeRanges(any())).thenReturn(List.of(NIGHT, MORNING));
             when(scheduleService.getScheduleTaskNamesModel(any())).thenReturn(
                ScheduleTaskNamesModel.builder().build());
@@ -1105,6 +1121,15 @@ class WizScheduleConditionsTest {
                         .deleteIfNotScheduledToRun(task.isDeleteIfNoMoreRun())
                         .securityEnabled(true)
                         .description(task.getDescription())
+                        .startFrom(task.getStartDate() == null ? 0L :
+                                      task.getStartDate().getTime())
+                        .stopOn(task.getEndDate() == null ? 0L : task.getEndDate().getTime())
+                        .timeZone(task.getTimeZone())
+                        .locale("en_US".equals(task.getLocale()) ? "English (US)" :
+                                   "de".equals(task.getLocale()) ? "German" : null)
+                        .idName(task.getIdentity() == null ? null :
+                                   task.getIdentity().getIdentityID().getName())
+                        .idType(task.getIdentity() == null ? 0 : task.getIdentity().getType())
                         .build());
 
          for(int i = 0; i < task.getConditionCount(); i++) {
@@ -1120,6 +1145,7 @@ class WizScheduleConditionsTest {
 
       private ScheduleTask candidate(ScheduleTaskEditorModel model, ScheduleTask existing,
                                      Principal principal)
+         throws Exception
       {
          ScheduleTask task = existing.clone();
 
@@ -1133,8 +1159,7 @@ class WizScheduleConditionsTest {
 
          model.conditions().forEach(m -> task.addCondition((ScheduleCondition) itemOf.get(m)));
          model.actions().forEach(m -> task.addAction((ScheduleAction) itemOf.get(m)));
-         task.setEnabled(model.options().enabled());
-         task.setDescription(model.options().description());
+         applyOptions(model.options(), task);
          tasks.sanitizeConditions(task, existing, principal);
 
          for(int i = 0; i < task.getActionCount(); i++) {
@@ -1142,6 +1167,43 @@ class WizScheduleConditionsTest {
          }
 
          return task;
+      }
+
+      /**
+       * What the Schedule tab's save does with the Options tab model: the dates, the delete flag,
+       * the zone, the locale (by its label) and the Execute As identity, which the save refuses
+       * when it is not allowed and leaves unchanged when it cannot be resolved.
+       */
+      private void applyOptions(TaskOptionsPaneModel options, ScheduleTask task)
+         throws Exception
+      {
+         task.setEnabled(options.enabled());
+         task.setDescription(options.description());
+         task.setDeleteIfNoMoreRun(options.deleteIfNotScheduledToRun());
+         task.setStartDate(options.startFrom() > 0 ? new Date(options.startFrom()) : null);
+         task.setEndDate(options.stopOn() > 0 ? new Date(options.stopOn()) : null);
+         task.setTimeZone(options.timeZone());
+         task.setLocale("English (US)".equals(options.locale()) ? "en_US" :
+                           "German".equals(options.locale()) ? "de" : null);
+
+         if(options.idName() != null) {
+            if(options.idName().equals(executeAsRefused)) {
+               throw new inetsoft.sree.security.SecurityException(
+                  "Unauthorized assignment of task run-as identity \"" + options.idName() +
+                  "\" by someone");
+            }
+
+            if(!options.idName().equals(executeAsUnresolvable)) {
+               Identity identity = mock(Identity.class);
+               when(identity.getType()).thenReturn(options.idType());
+               when(identity.getIdentityID()).thenReturn(
+                  new IdentityID(options.idName(), ORG));
+               task.setIdentity(identity);
+            }
+         }
+         else if(executeAsOffered) {
+            task.setIdentity(null);
+         }
       }
 
       /** The task of the last create or update that reached the store. */

@@ -254,10 +254,13 @@ public class WizScheduleOptionsService {
          .<Object>map(choices -> new ExecuteAsView(
             choices.users().stream().map(IdentityID::getName).toList(),
             choices.groups().stream().map(IdentityID::getName).toList()))
-         .orElseGet(() -> unavailable(
-            "Execute As is available only when security is enabled, you are not in the self " +
-            "organization and you can administer at least one user."));
+         .orElseGet(() -> unavailable(EXECUTE_AS_UNAVAILABLE));
    }
+
+   /** Why the Execute As picker is not offered. */
+   static final String EXECUTE_AS_UNAVAILABLE =
+      "Execute As is available only when security is enabled, you are not in the self " +
+      "organization and you can administer at least one user.";
 
    /** The task folders the caller can read, with whether each can also be written. */
    private List<FolderView> folders(Principal real) throws Exception {
