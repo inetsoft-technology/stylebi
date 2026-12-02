@@ -1491,15 +1491,62 @@ public class DistinctTableLens extends AbstractTableLens
        * The hash of a value, consistent with Tool.equals: numbers that are equal in value but
        * of different types (1, 1L, 1.0, 1.00) hash alike (bug #82621).
        */
-      private static int hash(Object val) {
+      static int hash(Object val) {
          if(val instanceof Number) {
-            // equal integral or exact big values have the same (correctly rounded) double
-            double d = ((Number) val).doubleValue();
-            // 0.0 == -0.0
-            return Double.hashCode(d == 0 ? 0d : d);
+            return hashNumber((Number) val);
          }
 
          return val == null ? 0 : val.hashCode();
+      }
+
+      /**
+       * Hash a number by its exact long value when it has one, so that consecutive large longs
+       * (above 2^53, where several longs share one double) spread instead of colliding
+       * (bug #82981). Whole values of any type hash as the long, so equal values of different
+       * types still hash alike; the rest hash by double, which is how Tool.equals compares them.
+       * Residual: Tool.equals compares a Long above 2^53 with a Double by the rounded double, so
+       * Long 2^60+1 equals Double 2^60 but not Long 2^60. That is not transitive and no hash can
+       * satisfy it; such a mixed column may keep the Double as a separate row.
+       */
+      private static int hashNumber(Number num) {
+         if(num instanceof Long || num instanceof Integer || num instanceof Short ||
+            num instanceof Byte || num instanceof java.util.concurrent.atomic.AtomicInteger ||
+            num instanceof java.util.concurrent.atomic.AtomicLong)
+         {
+            return Long.hashCode(num.longValue());
+         }
+
+         if(num instanceof java.math.BigDecimal) {
+            java.math.BigDecimal dec = (java.math.BigDecimal) num;
+
+            // integer digits within the long range, then check for an exact whole long
+            if(dec.precision() - dec.scale() <= 19) {
+               java.math.BigDecimal whole = dec.setScale(0, java.math.RoundingMode.DOWN);
+
+               if(whole.compareTo(dec) == 0) {
+                  java.math.BigInteger big = whole.toBigInteger();
+
+                  if(big.bitLength() <= 63) {
+                     return Long.hashCode(big.longValue());
+                  }
+               }
+            }
+         }
+         else if(num instanceof java.math.BigInteger) {
+            if(((java.math.BigInteger) num).bitLength() <= 63) {
+               return Long.hashCode(num.longValue());
+            }
+         }
+
+         double d = num.doubleValue();
+
+         // a whole double within the long range equals the long of the same value
+         if(d >= -0x1p63 && d < 0x1p63 && d == Math.rint(d)) {
+            // also folds 0.0 and -0.0
+            return Long.hashCode((long) d);
+         }
+
+         return Double.hashCode(d);
       }
 
       public int hashCode() {

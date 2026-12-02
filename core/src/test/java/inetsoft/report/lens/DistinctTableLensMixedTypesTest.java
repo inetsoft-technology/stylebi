@@ -29,8 +29,11 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.sql.Timestamp;
 import java.util.Date;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Distinct over a column whose values have different Java types for the same value, as after
@@ -122,6 +125,75 @@ class DistinctTableLensMixedTypesTest {
       assertEquals(4, count(twoColumns(values), new int[] { 0, 1 }, false));
       assertEquals(4, count(twoColumns(values), new int[] { 0, 1 }, true));
    }
+
+   /**
+    * Bug #82981: equal values of different types still merge, now through the exact long hash:
+    * atomics, the edge of the long range, and the large values where a double is inexact.
+    */
+   @Test
+   void hashDistinctMergesEqualWholeNumbersAcrossTypesAtLargeMagnitudes() {
+      long big = 1L << 60;
+      Object[][] groups = {
+         { new AtomicInteger(1), new AtomicLong(1), 1L, 1, (short) 1, (byte) 1, 1.0f, 1.0d,
+           new BigDecimal("1.00"), BigInteger.ONE },
+         { Long.MIN_VALUE, -0x1p63, new BigDecimal(Long.MIN_VALUE),
+           BigInteger.valueOf(Long.MIN_VALUE), new AtomicLong(Long.MIN_VALUE) },
+         { big, (double) big, new BigDecimal(big), new AtomicLong(big) },
+         { 2.5f, 2.5d, new BigDecimal("2.50") },
+         { 0, 0.0f, -0.0d, new BigDecimal("0E-10") }
+      };
+
+      for(Object[] group : groups) {
+         assertEquals(1, count(oneColumn(group), new int[] { 0 }, false), describe(group));
+         assertEquals(1, count(twoColumns(group), new int[] { 0, 1 }, true),
+                      "stable " + describe(group));
+      }
+
+      assertEquals(groups.length,
+                   count(oneColumn(java.util.Arrays.stream(groups).flatMap(java.util.Arrays::stream)
+                                      .toArray()), new int[] { 0 }, false));
+   }
+
+   /** Bug #82981: consecutive large longs stay one row each. */
+   @Test
+   void hashDistinctKeepsConsecutiveLargeLongsApart() {
+      for(long start : new long[] { 1L << 53, 1L << 60, 1L << 62 }) {
+         Object[] values = new Object[N];
+
+         for(int i = 0; i < N; i++) {
+            values[i] = start + i;
+         }
+
+         assertEquals(N, count(oneColumn(values), new int[] { 0 }, false), "start " + start);
+      }
+   }
+
+   /**
+    * Bug #82981: above 2^53 the double hash of #82621 gave a few hundred distinct values for
+    * consecutive longs, so the hash set probed long chains with Tool.equals and was 100x slower.
+    * Guard the cause, not the time: the hashes of consecutive longs must be nearly all distinct.
+    */
+   @Test
+   void tupleHashSpreadsConsecutiveLargeLongs() throws Exception {
+      java.lang.reflect.Method hash =
+         Class.forName("inetsoft.report.lens.DistinctTableLens$Tuple")
+            .getDeclaredMethod("hash", Object.class);
+      hash.setAccessible(true);
+
+      for(long start : new long[] { 0L, 1L << 53, 1L << 60, 1L << 62 }) {
+         java.util.Set<Integer> hashes = new java.util.HashSet<>();
+
+         for(int i = 0; i < N; i++) {
+            hashes.add((Integer) hash.invoke(null, start + i));
+         }
+
+         assertTrue(hashes.size() >= N * 99 / 100,
+                    "distinct hashes " + hashes.size() + " for start " + start);
+      }
+   }
+
+   private static final int N = 100_000;
+
 
    // ----------------------------------------------------------------------------------------
    // helpers
