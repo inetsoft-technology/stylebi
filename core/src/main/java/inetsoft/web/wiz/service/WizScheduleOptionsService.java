@@ -383,6 +383,30 @@ public class WizScheduleOptionsService {
       };
    }
 
+   /**
+    * The highlights and the table assemblies a dashboard offers an alert and a CSV export, for
+    * checking what a schedule task names. The runtime dashboard is opened once and always closed.
+    *
+    * @throws Exception when the dashboard cannot be opened or read: a name cannot be checked then,
+    *                   and the caller refuses instead of storing an unchecked one.
+    */
+   DashboardLists dashboardLists(AssetEntry entry, Principal user) throws Exception {
+      String runtimeId = viewsheetService.openViewsheet(entry, user, false);
+
+      try {
+         return new DashboardLists(
+            highlights(runtimeId, user),
+            actionServiceProxy.getViewsheetTableDataAssemblies(runtimeId, user));
+      }
+      finally {
+         close(runtimeId, user);
+      }
+   }
+
+   /** The names a dashboard offers an alert (highlights) and a CSV export (table assemblies). */
+   record DashboardLists(List<HighlightView> highlights, List<String> tableAssemblies) {
+   }
+
    private List<HighlightView> highlights(String runtimeId, Principal user) throws Exception {
       List<HighlightView> highlights = new ArrayList<>();
 

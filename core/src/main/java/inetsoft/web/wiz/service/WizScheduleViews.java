@@ -35,6 +35,7 @@ import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
 import inetsoft.web.wiz.service.WizScheduleConditions.ChainRef;
 import inetsoft.web.admin.schedule.model.GeneralActionModel;
+import inetsoft.web.admin.schedule.model.ServerLocation;
 import inetsoft.web.wiz.service.WizScheduleService.ActionSpec;
 import inetsoft.web.wiz.service.WizScheduleService.ActionView;
 import inetsoft.web.wiz.service.WizScheduleService.ConditionView;
@@ -360,9 +361,13 @@ public class WizScheduleViews {
       if(full && action instanceof ViewsheetAction dashboard && path != null &&
          scheduleTaskService.getActionModel(action, real) instanceof GeneralActionModel model)
       {
-         ActionSpec spec = WizScheduleActions.specOf(model, dashboard, path, scope);
+         // a saved file is named by its server location, which needs the locations
+         List<ServerLocation> locations = delivers.contains("saveToDisk") ?
+            scheduleTaskService.getServerLocations(real) : List.of();
+         ActionSpec spec = WizScheduleActions.specOf(model, dashboard, path, scope, locations);
          return new ActionView(type, path, scope, delivers, summary, spec.bookmarks(),
-                               spec.parameters(), spec.email());
+                               spec.parameters(), spec.email(), spec.saveToDisk(),
+                               spec.notification(), spec.alert());
       }
 
       return new ActionView(type, path, scope, delivers, summary);

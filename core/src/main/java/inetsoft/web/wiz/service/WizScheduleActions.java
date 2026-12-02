@@ -21,10 +21,13 @@ import inetsoft.report.internal.Util;
 import inetsoft.report.io.csv.CSVConfig;
 import inetsoft.sree.schedule.ScheduleAction;
 import inetsoft.sree.schedule.ScheduleTask;
+import inetsoft.sree.schedule.ServerPathInfo;
 import inetsoft.sree.schedule.ViewsheetAction;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.FileFormatInfo;
 import inetsoft.web.admin.schedule.model.AddParameterDialogModel;
 import inetsoft.web.admin.schedule.model.GeneralActionModel;
+import inetsoft.web.admin.schedule.model.ServerLocation;
 import inetsoft.web.composer.model.vs.DynamicValueModel;
 import inetsoft.web.portal.model.CSVConfigModel;
 import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
@@ -37,9 +40,11 @@ import inetsoft.web.wiz.service.WizScheduleService.TaskRequest;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -378,6 +383,16 @@ final class WizScheduleActions {
    static ActionSpec specOf(GeneralActionModel model, ViewsheetAction action, String path,
                             String scope)
    {
+      return specOf(model, action, path, scope, List.of());
+   }
+
+   /**
+    * @param locations the server locations the Save to Disk action offers, to name a saved file
+    *                  by its location as the Schedule page does.
+    */
+   static ActionSpec specOf(GeneralActionModel model, ViewsheetAction action, String path,
+                            String scope, List<ServerLocation> locations)
+   {
       List<String> bookmarks = new ArrayList<>();
 
       if(model.bookmarks() != null) {
@@ -412,7 +427,10 @@ final class WizScheduleActions {
       }
 
       return new ActionSpec(DASHBOARD, path, scope, bookmarks, parameters,
-                            emailOf(model, action));
+                            emailOf(model, action),
+                            WizScheduleDelivery.saveToDiskOf(action, locations),
+                            WizScheduleDelivery.notificationOf(action),
+                            WizScheduleDelivery.alertOf(action));
    }
 
    /** The email of an action, null when the action sends none. */
@@ -455,7 +473,7 @@ final class WizScheduleActions {
     * @param asked     the actions built from the request, in the request's order.
     * @param candidate the task the save would store.
     */
-   static void requireKept(List<ViewsheetAction> asked, ScheduleTask candidate) {
+   static void requireKept(List<Asked> asked, ScheduleTask candidate) {
       if(candidate.getActionCount() != asked.size()) {
          throw new IllegalArgumentException(
             "The Schedule page would keep " + candidate.getActionCount() + " of the " +
@@ -463,7 +481,7 @@ final class WizScheduleActions {
       }
 
       for(int i = 0; i < asked.size(); i++) {
-         ViewsheetAction want = asked.get(i);
+         ViewsheetAction want = asked.get(i).action();
          ScheduleAction stored = candidate.getAction(i);
 
          if(!(stored instanceof ViewsheetAction got)) {
@@ -489,36 +507,120 @@ final class WizScheduleActions {
          // email delivery option, and what the save itself rewrites
          requireSame(i, "email.to", WizScheduleService.split(want.getEmails()),
                      WizScheduleService.split(got.getEmails()));
-         requireSame(i, "email.cc", want.getCCAddresses(), got.getCCAddresses());
-         requireSame(i, "email.bcc", want.getBCCAddresses(), got.getBCCAddresses());
-         requireSame(i, "email.subject", want.getSubject(), got.getSubject());
-         requireSame(i, "email.message", want.getMessage(), got.getMessage());
 
-         // an empty attachment name is derived from the dashboard by the save
-         if(want.getAttachmentName() != null && !want.getAttachmentName().isBlank()) {
-            requireSame(i, "email.attachmentName", want.getAttachmentName(),
-                        got.getAttachmentName());
+         // an action that sends no email has none of its fields to keep: the save clears them,
+         // and the request never set them
+         if(want.getEmails() != null && !want.getEmails().isBlank()) {
+            requireEmailKept(i, want, got);
          }
 
-         requireSame(i, "email.format", want.getFileFormat(), got.getFileFormat());
-
-         // the save keeps the CSV settings of an email only for the CSV format
-         if("CSV".equalsIgnoreCase(want.getFileFormat())) {
-            requireSame(i, "email.csv", csvSignature(want.getEmailCSVConfig()),
-                        csvSignature(got.getEmailCSVConfig()));
+         // the sections of the request that the save's sanitizer clears or restores for a user
+         // without the matching schedule option, and what it rewrites
+         if(asked.get(i).notification()) {
+            requireSame(i, "notification.to", WizScheduleService.split(want.getNotifications()),
+                        WizScheduleService.split(got.getNotifications()));
+            requireSame(i, "notification.onlyIfFailed", want.isNotifyError(),
+                        got.isNotifyError());
+            requireSame(i, "notification.includeLink", want.isLink(), got.isLink());
          }
 
-         requireSame(i, "email.bundledAsZip", want.isCompressFile(), got.isCompressFile());
-         requireSame(i, "email.deliverLink", want.isDeliverLink(), got.isDeliverLink());
-         requireSame(i, "email.matchLayout", want.isMatchLayout(), got.isMatchLayout());
-         requireSame(i, "email.expandSelections", want.isExpandSelections(),
-                     got.isExpandSelections());
-         requireSame(i, "email.onlyDataComponents", want.isOnlyDataComponents(),
-                     got.isOnlyDataComponents());
-         requireSame(i, "email.exportAllTabbedTables", want.isExportAllTabbedTables(),
-                     got.isExportAllTabbedTables());
-         requireSame(i, "email.password", hasPassword(want), hasPassword(got));
-         requireSame(i, "email.secretId", secret(want), secret(got));
+         if(asked.get(i).alert()) {
+            requireSame(i, "alert.highlights",
+                        WizScheduleDelivery.alertSignature(want.getAlerts()),
+                        WizScheduleDelivery.alertSignature(got.getAlerts()));
+         }
+
+         if(asked.get(i).files() != null) {
+            requireSavedKept(i, want, got, asked.get(i).files());
+         }
+      }
+   }
+
+   /** The fields of an email the save's sanitizer restores or the save itself rewrites. */
+   private static void requireEmailKept(int i, ViewsheetAction want, ViewsheetAction got) {
+      requireSame(i, "email.cc", want.getCCAddresses(), got.getCCAddresses());
+      requireSame(i, "email.bcc", want.getBCCAddresses(), got.getBCCAddresses());
+      requireSame(i, "email.subject", want.getSubject(), got.getSubject());
+      requireSame(i, "email.message", want.getMessage(), got.getMessage());
+
+      // an empty attachment name is derived from the dashboard by the save
+      if(want.getAttachmentName() != null && !want.getAttachmentName().isBlank()) {
+         requireSame(i, "email.attachmentName", want.getAttachmentName(),
+                     got.getAttachmentName());
+      }
+
+      requireSame(i, "email.format", want.getFileFormat(), got.getFileFormat());
+
+      // the save keeps the CSV settings of an email only for the CSV format
+      if("CSV".equalsIgnoreCase(want.getFileFormat())) {
+         requireSame(i, "email.csv", csvSignature(want.getEmailCSVConfig()),
+                     csvSignature(got.getEmailCSVConfig()));
+      }
+
+      requireSame(i, "email.bundledAsZip", want.isCompressFile(), got.isCompressFile());
+      requireSame(i, "email.deliverLink", want.isDeliverLink(), got.isDeliverLink());
+      requireSame(i, "email.matchLayout", want.isMatchLayout(), got.isMatchLayout());
+      requireSame(i, "email.expandSelections", want.isExpandSelections(),
+                  got.isExpandSelections());
+      requireSame(i, "email.onlyDataComponents", want.isOnlyDataComponents(),
+                  got.isOnlyDataComponents());
+      requireSame(i, "email.exportAllTabbedTables", want.isExportAllTabbedTables(),
+                  got.isExportAllTabbedTables());
+      requireSame(i, "email.password", hasPassword(want), hasPassword(got));
+      requireSame(i, "email.secretId", secret(want), secret(got));
+   }
+
+   /** One dashboard action as the request asked for it, and which sections the request carried. */
+   record Asked(ViewsheetAction action, WizScheduleDelivery.SaveFiles files, boolean notification,
+                boolean alert)
+   {
+   }
+
+   /** The files and layout Save to Disk was asked to keep; a user without the option keeps none. */
+   private static void requireSavedKept(int i, ViewsheetAction want, ViewsheetAction got,
+                                        WizScheduleDelivery.SaveFiles files)
+   {
+      Map<Integer, ServerPathInfo> wanted = new LinkedHashMap<>();
+
+      for(int j = 0; j < files.formats().size(); j++) {
+         wanted.put(files.formats().get(j), files.infos().get(j));
+      }
+
+      Map<Integer, String> wantSign = WizScheduleDelivery.fileSignatures(wanted);
+      Map<Integer, String> gotSign = WizScheduleDelivery.fileSignatures(got.getFilePathsMap());
+
+      for(int j = 0; j < files.formats().size(); j++) {
+         int format = files.formats().get(j);
+         requireSame(i, "saveToDisk.files[" + j + "]", wantSign.get(format),
+                     gotSign.get(format));
+      }
+
+      for(Integer format : gotSign.keySet()) {
+         if(!wantSign.containsKey(format)) {
+            String name = WizScheduleDelivery.formatName(format);
+            throw new IllegalArgumentException(
+               "'" + field(i, "saveToDisk.files") + "' would not be kept as given: the Schedule " +
+               "page would also save a " + (name == null ? "type " + format : name) + " file (" +
+               gotSign.get(format) + ") that the request does not name.");
+         }
+      }
+
+      if(files.formats().isEmpty()) {
+         return;
+      }
+
+      requireSame(i, "saveToDisk.matchLayout", want.isSaveToServerMatch(),
+                  got.isSaveToServerMatch());
+      requireSame(i, "saveToDisk.expandSelections", want.isSaveToServerExpandSelections(),
+                  got.isSaveToServerExpandSelections());
+      requireSame(i, "saveToDisk.onlyDataComponents", want.isSaveToServerOnlyDataComponents(),
+                  got.isSaveToServerOnlyDataComponents());
+      requireSame(i, "saveToDisk.exportAllTabbedTables", want.isSaveExportAllTabbedTables(),
+                  got.isSaveExportAllTabbedTables());
+
+      if(files.formats().contains(FileFormatInfo.EXPORT_TYPE_CSV)) {
+         requireSame(i, "saveToDisk.csv", WizScheduleDelivery.csvSignature(want.getSaveCSVConfig()),
+                     WizScheduleDelivery.csvSignature(got.getSaveCSVConfig()));
       }
    }
 
@@ -545,7 +647,11 @@ final class WizScheduleActions {
             "'" + field(index, name) + "' would not be kept as given (" + shown(want) +
             "): the Schedule page saves " + shown(got) + " for you" +
             (name.startsWith("email.") ? " (a user without the email delivery schedule option " +
-               "cannot change an email's fields)." : "."));
+               "cannot change an email's fields)." :
+             name.startsWith("saveToDisk") ? " (a user without the Save to Disk schedule " +
+               "option cannot change the files an action saves)." :
+             name.startsWith("notification") ? " (a user without the Notification of Task " +
+               "Status schedule option cannot change it)." : "."));
       }
    }
 
