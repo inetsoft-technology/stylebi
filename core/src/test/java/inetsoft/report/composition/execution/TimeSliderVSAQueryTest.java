@@ -144,6 +144,26 @@ public class TimeSliderVSAQueryTest {
    }
 
    /**
+    * Bug #82974: an empty string in the first column of a composite slider left the value
+    * string empty, so its "::" separator was dropped and the tick (6) could not be split
+    * back into one part per column.
+    */
+   @Test
+   void testCompositeTimeInfoEmptyFirstValueKeepsSeparator() throws Exception {
+      CompositeTimeInfo tinfo = new CompositeTimeInfo();
+      tinfo.setDataRefs(new DataRef[]{ createRef(MEASURE), createRef(OTHER) });
+      assembly.setTimeInfo(tinfo);
+
+      query.refreshSelectionValue(createTable(new Object[][] {
+         { MEASURE, OTHER },
+         { "", "6" },
+         { "a", "7" }
+      }));
+
+      assertEquals(List.of("::6", "a::7"), getSelectionValues());
+   }
+
+   /**
     * Bug #79506: a database may return nulls last for ORDER BY (e.g. DB2) while the MV puts
     * them first. The composite slider data must be null-first either way so min/max and the
     * bookmark range comparison agree with and without an MV.
