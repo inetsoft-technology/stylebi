@@ -81,6 +81,15 @@ public final class VSTitleChromeDefaults {
       return new BorderColors(c, c, c, c);
    }
 
+   /**
+    * Whether a stored title rule colour is one the modern lane wrote (light or dark), as opposed
+    * to a classic asset's own colour. A legacy restore rewrites only the former.
+    */
+   public static boolean holdsModernTitleRule(BorderColors colors) {
+      return colors != null && (TITLE_BORDER.equals(colors.bottomColor) ||
+                                TITLE_BORDER_DARK.equals(colors.bottomColor));
+   }
+
    private static String toValue(Color c) {
       return String.format("0x%06x", c.getRGB() & 0xFFFFFF);
    }

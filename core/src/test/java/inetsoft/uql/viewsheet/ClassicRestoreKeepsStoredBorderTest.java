@@ -168,6 +168,44 @@ class ClassicRestoreKeepsStoredBorderTest {
       assertEquals(STORED_CLASSIC, objectBorder(text));
    }
 
+   @Test
+   void anUnmarkedSelectionListKeepsItsStoredTitleRuleOnRestore() throws Exception {
+      SelectionListVSAssembly list = newList(null);
+      VSFormat title = titleDefault(list);
+      title.setBorderColorsValue(borders(STORED_CLASSIC));
+      title.setBordersValue(new java.awt.Insets(4097, 4097, 4097, 4097));
+
+      list.parseState(parseXml(writeState(list)));
+
+      assertEquals(STORED_CLASSIC, titleDefault(list).getBorderColorsValue().topColor);
+      assertEquals(4097, titleDefault(list).getBordersValue().top);
+   }
+
+   @Test
+   void anUnmarkedSelectionListHoldingModernTitleRuleIsCleanedOnRestore() throws Exception {
+      SelectionListVSAssembly list = newList(null);
+      titleDefault(list).setBorderColorsValue(borders(new Color(0xC7C4BB)));
+
+      list.parseState(parseXml(writeState(list)));
+
+      assertEquals(new Color(0xc0c0c0), titleDefault(list).getBorderColorsValue().topColor);
+   }
+
+   @Test
+   void aMarkedSelectionListRewritesTheTitleRuleOnRestore() throws Exception {
+      SelectionListVSAssembly list = newList(VizMark.MODERN_LIGHT);
+      titleDefault(list).setBorderColorsValue(borders(STORED_CLASSIC));
+
+      list.parseState(parseXml(writeState(list)));
+
+      assertEquals(new Color(0xC7C4BB), titleDefault(list).getBorderColorsValue().topColor);
+   }
+
+   private static VSFormat titleDefault(VSAssembly assembly) {
+      return ((SelectionBaseVSAssemblyInfo) assembly.getVSAssemblyInfo()).getFormatInfo()
+         .getFormat(VSAssemblyInfo.TITLEPATH).getDefaultFormat();
+   }
+
    private static SelectionListVSAssembly newList(VizMark mark) {
       Viewsheet vs = new Viewsheet();
       SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "Region");
