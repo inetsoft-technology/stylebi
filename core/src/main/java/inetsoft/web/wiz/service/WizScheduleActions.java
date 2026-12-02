@@ -245,11 +245,14 @@ final class WizScheduleActions {
             }
          }
 
+         // the Add Parameter dialog sets the type on the value as well as on the parameter
+         // (value.dataType = type): the request stores a dynamic value with that data type, and
+         // reads a typed value back by it, so a value without one is stored as null
          models.add(AddParameterDialogModel.builder()
                        .name(name)
                        .type(type)
                        .array(array)
-                       .value(new DynamicValueModel(text, kind))
+                       .value(new DynamicValueModel(text, kind, type))
                        .build());
       }
 
@@ -323,14 +326,16 @@ final class WizScheduleActions {
     * The CSV settings of a CSV email attachment, as the Action tab shows them when the format is
     * CSV; settings for another format are refused instead of dropped.
     */
-   static CSVConfig csv(CsvSpec spec, String format, int index) {
+   static CSVConfig csv(CsvSpec spec, String format, int index, CSVConfig stored) {
       if(!"CSV".equalsIgnoreCase(format)) {
          throw new IllegalArgumentException(
             "'" + field(index, "email.csv") + "' applies only to the CSV format (the action's " +
             "format is " + format + ").");
       }
 
-      CSVConfigModel.Builder model = CSVConfigModel.builder();
+      // the settings the request leaves out stay as the action has them (the table selection,
+      // which this tool cannot set, included)
+      CSVConfigModel.Builder model = CSVConfigModel.builder().from(stored);
 
       if(spec.delimiter() != null) {
          model.delimiter(spec.delimiter());
@@ -390,7 +395,7 @@ final class WizScheduleActions {
          }
 
          parameters.add(new ParameterSpec(parameter.name(), parameter.type(),
-                                          parameter.array() ? Boolean.TRUE : null, shown,
+                                          parameter.array(), shown,
                                           value.getType() == null ? null :
                                              value.getType().toLowerCase(Locale.ROOT)));
       }

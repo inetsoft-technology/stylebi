@@ -616,6 +616,26 @@ class WizScheduleActionsTest {
    }
 
    @Test
+   void aPartialCsvUpdateKeepsTheSettingsItLeavesOut() throws Exception {
+      Fixture f = new Fixture();
+      ViewsheetAction csv = emailAction("Sales/Overview");
+      csv.setEmailCSVConfig(new inetsoft.report.io.csv.CSVConfig(";", "'", false, true));
+      f.store(taskWith("t", csv));
+      EmailSpec quoteOnly = new EmailSpec(null, null, null, null, null, null, null, null, null,
+                                          null, null, null, null, null, null,
+                                          new CsvSpec(null, "\"", null, null));
+
+      TaskView view = f.service.update("t", update(List.of(
+         action("Sales/Overview", quoteOnly))), f.wiz, "u/");
+
+      CsvSpec read = view.actions().get(0).email().csv();
+      assertEquals("\"", read.quote());
+      assertEquals(";", read.delimiter(), "the delimiter the request left out stays");
+      assertEquals(false, read.keepHeader());
+      assertEquals(true, read.tabDelimited());
+   }
+
+   @Test
    void aZipPasswordStaysWhenAnUpdateOnlySetsBundledAsZipFalseAsOnTheSchedulePage()
       throws Exception
    {

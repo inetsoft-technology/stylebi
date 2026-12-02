@@ -41,12 +41,15 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
    }
 
    /**
-    * Copies the settings; every field is a text or a flag, so the copy shares nothing.
+    * Copies the settings. The fields are texts and flags, which the copy may share, except the
+    * CSV settings, a mutable object the copy gets its own copy of.
     */
    @Override
    public Object clone() {
       try {
-         return super.clone();
+         EmailInfo copy = (EmailInfo) super.clone();
+         copy.csvConfig = csvConfig == null ? null : (CSVConfig) csvConfig.clone();
+         return copy;
       }
       catch(CloneNotSupportedException e) {
          throw new IllegalStateException(e);

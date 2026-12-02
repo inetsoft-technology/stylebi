@@ -1131,7 +1131,7 @@ public class WizScheduleService {
 
       if(email.csv() != null) {
          action.setEmailCSVConfig(WizScheduleActions.csv(email.csv(), action.getFileFormat(),
-                                                         index));
+                                                         index, action.getEmailCSVConfig()));
       }
 
       if(email.bundledAsZip() != null) {

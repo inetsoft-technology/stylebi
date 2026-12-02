@@ -17,6 +17,7 @@
  */
 package inetsoft.sree.schedule;
 
+import inetsoft.report.io.csv.CSVConfig;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -49,6 +50,20 @@ class ViewsheetActionCloneTest {
       assertEquals("p1", original.getPassword());
       assertEquals("b@x.com", copy.getEmails());
       assertEquals("p2", copy.getPassword());
+   }
+
+   @Test
+   void aCopyDoesNotShareItsCsvSettingsWithTheOriginal() {
+      ViewsheetAction original = new ViewsheetAction();
+      original.setEmailCSVConfig(new CSVConfig(";", "'", true, false));
+
+      ViewsheetAction copy = (ViewsheetAction) original.clone();
+      copy.getEmailCSVConfig().setDelimiter("|");
+      copy.getEmailCSVConfig().setKeepHeader(false);
+
+      assertEquals(";", original.getEmailCSVConfig().getDelimiter());
+      assertEquals(true, original.getEmailCSVConfig().isKeepHeader());
+      assertEquals("|", copy.getEmailCSVConfig().getDelimiter());
    }
 
    @Test
