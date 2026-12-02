@@ -32,6 +32,7 @@ import inetsoft.uql.asset.internal.ScriptIterator.ScriptListener;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.jdbc.*;
 import inetsoft.uql.jdbc.util.ConditionListHandler;
+import inetsoft.uql.jdbc.util.JDBCUtil;
 import inetsoft.uql.jdbc.util.SQLTypes;
 import inetsoft.uql.jdbc.util.VarSQL;
 import inetsoft.uql.path.XSelection;
@@ -972,6 +973,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       XSelection nselection = nsql.getSelection();
       XSelection bselection = nsql.getBackupSelection();
       ColumnSelection columns = getTable().getColumnSelection();
+      hiddenSelected = false;
 
       // group by already merged? the selection is ok now
       if(nselection.getColumnCount() > 0) {
@@ -1030,9 +1032,17 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       for(int i = 0; i < used.getAttributeCount(); i++) {
          ColumnRef column = (ColumnRef) used.getAttribute(i);
+         int count = nselection.getColumnCount();
 
          if(mergeColumn(nselection, column, ainfoMergeable)) {
             column.setProcessed(true);
+
+            // a hidden column (e.g. the base of a script column) added to the sql selection
+            if(!column.isVisible() && !column.isHiddenParameter() &&
+               nselection.getColumnCount() > count)
+            {
+               hiddenSelected = true;
+            }
 
             if(!nsql.isParseSQL() || !nsql.isLossy()) {
                // need to make sure newly added columns are in final sql string. (59902)
@@ -1105,13 +1115,18 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       SortInfo sortInfo = getTable().getSortInfo();
 
       if(!distinct || disorder || sortInfo.isEmpty()) {
+         boolean tableDistinct = distinct;
          distinct = (nsql.isDistinct() && ginfo.isEmpty()) || distinct;
          nsql.setDistinct(distinct && getAggregateInfo().isEmpty());
-         table.setDistinct(false);
+
+         // the sql distinct covers a hidden column too, so rows that are equal on the
+         // visible columns may remain. keep the flag for the distinct on the visible
+         // columns after the query (AssetQuery.getDistinctTableLens). (82380)
+         table.setDistinct(tableDistinct && nsql.isDistinct() && hiddenSelected);
       }
 
       // aggregate info post processed? do not apply max rows
-      int max = getMaxRows(false);
+      int max = getSourceMaxRows();
 
       if(max > 0) {
          String wflag = wquery ? SQLHelper.WHERE_SUBQUERY : null;
@@ -1144,6 +1159,51 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     */
    protected boolean ignoreMaxRows(VariableTable vars) throws Exception {
       return "true".equals(vars.get(XQuery.HINT_IGNORE_MAX_ROWS));
+   }
+
+   /**
+    * Get the max row count to apply to the source fetch. This is
+    * <tt>getMaxRows(false)</tt>, except that no limit is applied when the sort
+    * or the distinct of the table still runs in memory after the fetch: cutting
+    * the source to N rows before the sort would return the first N stored rows
+    * instead of the first N sorted rows. The post max rows
+    * (<tt>getMaxRows(true)</tt>) is applied after the sort.
+    * @return the max row count of the source fetch.
+    */
+   protected int getSourceMaxRows() throws Exception {
+      // check getMaxRows(false) first: it is ALL when an aggregate is present,
+      // so isSortInfoMergeable() below never removes sorts from the sort info
+      int max = getMaxRows(false);
+
+      if(max <= 0) {
+         return max;
+      }
+
+      // distinct not pushed to the source query, done in memory
+      if(getTable().isDistinct()) {
+         return MaxRowsTableLens.ALL;
+      }
+
+      if(hasActiveSort() && !isSortInfoMergeable()) {
+         return MaxRowsTableLens.ALL;
+      }
+
+      return max;
+   }
+
+   /**
+    * Check if the sort info of the table has a sort that changes the row order.
+    */
+   private boolean hasActiveSort() {
+      for(SortRef sort : getTable().getSortInfo().getSorts()) {
+         int order = sort.getOrder();
+
+         if(order != XConstants.SORT_NONE && order != XConstants.SORT_ORIGINAL) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -1317,6 +1377,15 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     */
    protected boolean isAggregateExpression(ColumnRef column) {
       if(!column.isExpression()) {
+         return false;
+      }
+
+      // Bug #82381, a SQL expression is computed per detail row before the summary, so it
+      // can be selected even when an aggregate reads the same columns, unless its own SQL
+      // text is an aggregate (e.g. max(field['x'])), which can't sit next to detail columns
+      if(column.isSQL() && column.getDataRef() instanceof ExpressionRef eref &&
+         eref.getExpression() != null && !JDBCUtil.isAggregateExpression(eref.getExpression()))
+      {
          return false;
       }
 
@@ -4609,6 +4678,13 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          if(item.getAttribute() != null && XSchema.BOOLEAN.equals(item.getAttribute().getDataType())) {
             field.setSqlType(java.sql.Types.BOOLEAN);
          }
+         // An expression column has no database column behind it, so a sqlType on its
+         // ref is not the type of the expression. Assets saved before Bug #71789 store
+         // the old VARCHAR default on every ColumnRef, and fixConditionValue() would then
+         // turn a numeric = / <> value into a String (Bug #82379).
+         else if(base.isExpression()) {
+            // leave the sqlType unset, the condition value is already typed by dataType
+         }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());
          }
@@ -5088,6 +5164,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    protected boolean stable; // sub table flag(post process sub table)
    protected boolean joinSubTable;
    protected ColumnSelection used; // the used columns
+   private boolean hiddenSelected; // a hidden column is in the merged sql selection
    // post sort process might be divided into two parts, the first is
    // processed before group by and having to prepare for them, and the
    // second is processed after group by and having per users' sort will
