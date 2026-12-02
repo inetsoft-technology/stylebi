@@ -43,26 +43,20 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
     */
    private static double toDouble(BigDecimal bd) {
       int scale = bd.scale();
+      BigInteger bi = bd.unscaledValue();
 
-      if(scale == 0) {
-         BigInteger bi = bd.unscaledValue();
-         long val = bi.longValue();
-         return val;
-      }
-      else if(scale > -10 && scale < 10) {
-         BigInteger bi = bd.unscaledValue();
-         long val = bi.longValue();
-
-         if(scale > 0) {
-            return val / SCALE_ARRAY[scale];
-         }
-         else {
-            return val * SCALE_ARRAY[-scale];
-         }
-      }
-      else {
+      // longValue() wraps when the unscaled value does not fit in 64 bits
+      if(bi.bitLength() >= 64 || scale <= -10 || scale >= 10) {
          return bd.doubleValue();
       }
+
+      long val = bi.longValue();
+
+      if(scale == 0) {
+         return val;
+      }
+
+      return scale > 0 ? val / SCALE_ARRAY[scale] : val * SCALE_ARRAY[-scale];
    }
 
    /**
