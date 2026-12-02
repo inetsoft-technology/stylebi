@@ -34,6 +34,8 @@ import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
 import inetsoft.web.wiz.service.WizScheduleConditions.ChainRef;
+import inetsoft.web.admin.schedule.model.GeneralActionModel;
+import inetsoft.web.wiz.service.WizScheduleService.ActionSpec;
 import inetsoft.web.wiz.service.WizScheduleService.ActionView;
 import inetsoft.web.wiz.service.WizScheduleService.ConditionView;
 import inetsoft.web.wiz.service.WizScheduleService.ExecuteAsView;
@@ -108,10 +110,11 @@ public class WizScheduleViews {
 
       List<ActionView> actions = new ArrayList<>();
       ViewsheetAction first = null;
+      Principal real = WizDashboardAccess.realUser(user);
 
       for(int i = 0; i < task.getActionCount(); i++) {
          ScheduleAction action = task.getAction(i);
-         actions.add(actionView(action));
+         actions.add(actionView(action, full, real));
 
          if(first == null && action instanceof ViewsheetAction dashboard) {
             first = dashboard;
@@ -138,7 +141,6 @@ public class WizScheduleViews {
       }
 
       ScheduleTaskMetaData meta = ScheduleManager.getTaskMetaData(task.getTaskId());
-      Principal real = WizDashboardAccess.realUser(user);
       boolean editable = ownerIsYou || scheduleTaskService.canDeleteTask(task, real) ||
          access.hasTaskWrite(real, task.getTaskId());
 
@@ -315,7 +317,11 @@ public class WizScheduleViews {
       };
    }
 
-   private ActionView actionView(ScheduleAction action) {
+   /**
+    * @param full {@code true} adds, for a dashboard action, the fields a write of the action
+    *             takes (the bookmarks, the creation parameters and the email).
+    */
+   private ActionView actionView(ScheduleAction action, boolean full, Principal real) {
       List<String> delivers = new ArrayList<>();
       String path = null;
       String scope = null;
@@ -349,7 +355,17 @@ public class WizScheduleViews {
 
       String type = action instanceof ViewsheetAction ? "dashboard" :
          action == null ? "other" : action.getClass().getSimpleName();
-      return new ActionView(type, path, scope, delivers, action == null ? "" : action.toString());
+      String summary = action == null ? "" : action.toString();
+
+      if(full && action instanceof ViewsheetAction dashboard && path != null &&
+         scheduleTaskService.getActionModel(action, real) instanceof GeneralActionModel model)
+      {
+         ActionSpec spec = WizScheduleActions.specOf(model, dashboard, path, scope);
+         return new ActionView(type, path, scope, delivers, summary, spec.bookmarks(),
+                               spec.parameters(), spec.email());
+      }
+
+      return new ActionView(type, path, scope, delivers, summary);
    }
 
    private static boolean notEmpty(String text) {
