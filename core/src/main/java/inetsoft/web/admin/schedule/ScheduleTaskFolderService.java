@@ -505,6 +505,55 @@ public class ScheduleTaskFolderService {
    }
 
    /**
+    * Bug #77379, checks that the user can move each stored task that is moved, the same way the
+    * portal offers the move: the task is the user's own or shared with the user's group, can be
+    * deleted by the user and is in a folder the user can read. Tasks that can't be moved at all
+    * (e.g. data cycle and internal tasks) are skipped by the move.
+    *
+    * @param taskModels      the task models of the move request.
+    * @param principal       the user.
+    * @param scheduleService the service that tells whether a task is shared with the user and can
+    *                        be deleted by the user.
+    *
+    * @throws MessageException if a task can't be moved by the user or is in a folder the user
+    *                          can't read.
+    */
+   public void checkMoveTaskPermission(ScheduleTaskModel[] taskModels, Principal principal,
+                                       ScheduleService scheduleService)
+      throws Exception
+   {
+      if(taskModels == null) {
+         return;
+      }
+
+      IdentityID user = IdentityID.getIdentityIDFromKey(principal.getName());
+
+      for(ScheduleTaskModel taskModel : taskModels) {
+         ScheduleTask task = getMovableTask(taskModel);
+
+         if(task == null) {
+            continue;
+         }
+
+         boolean allowed = (Objects.equals(user, task.getOwner()) ||
+            scheduleService.isGroupShareTask(task, principal)) &&
+            scheduleService.canDeleteTask(task, principal);
+
+         if(!allowed) {
+            throw new MessageException(Catalog.getCatalog().getString(
+               "common.writeAuthority", task.getName()));
+         }
+
+         String folder = getTaskFolderPath(task);
+
+         if(!checkFolderPermission(folder, principal, ResourceAction.READ)) {
+            throw new MessageException(Catalog.getCatalog().getString(
+               "common.readAuthority", folder));
+         }
+      }
+   }
+
+   /**
     * Gets the path of the folder a stored task is in.
     */
    public static String getTaskFolderPath(ScheduleTask task) {
