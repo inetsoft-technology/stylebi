@@ -199,6 +199,84 @@ describe("SortOption — single pass", () => {
       });
    });
 
+   describe("Group 5b — dialogOpen reports each dialog [Bug #83092]", () => {
+      // showDialog is mocked so the commit / cancel callbacks can be driven by hand
+      function mockShowDialog() {
+         const calls: { commit: (v: any) => any, cancel: () => any }[] = [];
+         vi.spyOn(ComponentTool, "showDialog").mockImplementation(
+            (_m: any, _type: any, commit: any, _o: any, cancel: any) => {
+               calls.push({ commit, cancel });
+               return { model: null, manualOrders: null, valueLabelList: null } as any;
+            });
+         return calls;
+      }
+
+      it.each(["commit", "cancel"])("manual ordering dialog reports open then closed on %s",
+         async (how) => {
+            const { comp } = await renderSortOption();
+            const events: boolean[] = [];
+            comp.dialogOpen.subscribe(v => events.push(v));
+            const calls = mockShowDialog();
+
+            comp.openDialog();
+            await waitFor(() => expect(calls.length).toBe(1));
+
+            expect(events).toEqual([true]);
+
+            if(how == "commit") {
+               calls[0].commit(["East"]);
+            }
+            else {
+               calls[0].cancel();
+            }
+
+            expect(events).toEqual([true, false]);
+         });
+
+      it.each(["commit", "cancel"])("variable dialog reports open then closed on %s",
+         async (how) => {
+            server.use(
+               http.get("*/api/vsdata/check-variables", () =>
+                  HttpResponse.json([{ name: "var1", type: "string" }])
+               )
+            );
+            const { comp } = await renderSortOption();
+            const events: boolean[] = [];
+            comp.dialogOpen.subscribe(v => events.push(v));
+            const calls = mockShowDialog();
+
+            comp.openDialog();
+            await waitFor(() => expect(calls.length).toBe(1));
+
+            expect(events).toEqual([true]);
+
+            if(how == "commit") {
+               calls[0].commit({ varInfos: [] });
+               // the values are fetched and the manual ordering dialog follows
+               await waitFor(() => expect(calls.length).toBe(2));
+            }
+            else {
+               calls[0].cancel();
+            }
+
+            expect(events.slice(0, 2)).toEqual([true, false]);
+         });
+
+      it("should not report open while only the values are being fetched", async () => {
+         const { comp } = await renderSortOption();
+         const events: boolean[] = [];
+         comp.dialogOpen.subscribe(v => events.push(v));
+         const calls = mockShowDialog();
+
+         comp.openDialog();
+
+         expect(events).toEqual([]);
+
+         await waitFor(() => expect(calls.length).toBe(1));
+         expect(events).toEqual([true]);
+      });
+   });
+
    describe("Group 6 — getCurrentOrder [Risk 2]", () => {
       it("should return manual when manualOrder has values", async () => {
          const dim = createDimension();

@@ -169,6 +169,24 @@ describe("ChartFieldmc — Pass 1: Interaction", () => {
          expect(processChangeSpy).toHaveBeenCalled();
       });
 
+      it("should flag a dialog open while the date comparison confirm is up (Bug #83092)", async () => {
+         const field = TestUtils.createMockChartDimensionRef("state");
+         const { fixture, model } = await renderChartFieldmc({ field, fieldType: "xfields" });
+         model.hasDateComparison = true;
+         dcServiceMock.checkBindingField.mockReturnValue(true);
+         let resolve: (v: string) => void;
+         vi.spyOn(ComponentTool, "showConfirmDialog")
+            .mockReturnValue(new Promise<string>(r => resolve = r));
+
+         fixture.componentInstance.openChange(false);
+         expect(fixture.componentInstance.dialogOpened).toBe(true);
+
+         resolve("ok");
+         await Promise.resolve();
+         await Promise.resolve();
+         expect(fixture.componentInstance.dialogOpened).toBe(false);
+      });
+
       it("should restore the original field when date comparison confirm is cancelled", async () => {
          const field = TestUtils.createMockChartDimensionRef("state");
          const { fixture, model, container } = await renderChartFieldmc({ field, fieldType: "xfields" });

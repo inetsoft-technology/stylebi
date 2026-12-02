@@ -161,6 +161,7 @@ export class ChartFieldmc extends FieldMC {
 
       if(open) {
          this.cancelled = false;
+         this.dialogOpened = false;
          this.openSnapshot = Tool.clone(this.field);
          return;
       }
@@ -193,9 +194,12 @@ export class ChartFieldmc extends FieldMC {
             this.dcService.checkBindingField(<AbstractBindingRef>this.field,
                <AbstractBindingRef>this._originalField, this.isAesthetic))
          {
+            this.dialogOpened = true;
             ComponentTool.showConfirmDialog(this.modalService, "_#(js:Confirm)",
                "_#(js:date.comparison.changeBindingField.confirm)")
                .then((buttonClicked) => {
+                  this.dialogOpened = false;
+
                   if(buttonClicked === "ok") {
                      this.processChange();
                   }
