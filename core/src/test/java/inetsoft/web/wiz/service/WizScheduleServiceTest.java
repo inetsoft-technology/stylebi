@@ -821,6 +821,43 @@ class WizScheduleServiceTest {
    }
 
    @Test
+   void theCreateMessageIsEscapedForTheHtmlBodyLikeTheEmailPath() throws Exception {
+      Fixture f = new Fixture(BOB);
+      TaskRequest r = new TaskRequest("t", "Sales/Overview", null, null, null, "daily", "08:30",
+                                      null, null, null, null, null, null, List.of("a@x.com"), null,
+                                      null, "subj", "<b>bold</b> & 5 < 6 <script>x</script>\nnext",
+                                      null, null);
+
+      f.service.create(r, f.wiz, "u/");
+
+      ViewsheetAction action = storedAction(f);
+      assertTrue(action.isMessageHtml());
+      assertEquals("&lt;b&gt;bold&lt;/b&gt; &amp; 5 &lt; 6 &lt;script&gt;x&lt;/script&gt;<br>next",
+                   action.getMessage());
+   }
+
+   @Test
+   void theUpdateMessageIsEscapedAndAnAbsentMessageIsLeftAlone() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask stored = task("mine", BOB);
+      ((ViewsheetAction) stored.getAction(0)).setMessage("keep");
+      f.store(stored);
+      when(f.assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
+
+      TaskRequest noMessage = new TaskRequest(null, null, null, "d", null, null, null, null, null,
+                                              null, null, null, null, null, null, null, "s2",
+                                              null, null, null);
+      f.service.update("mine", noMessage, f.wiz, "u/");
+      assertEquals("keep", ((ViewsheetAction) stored.getAction(0)).getMessage());
+
+      TaskRequest withMessage = new TaskRequest(null, null, null, null, null, null, null, null,
+                                                null, null, null, null, null, null, null, null,
+                                                null, "<i>x</i>", null, null);
+      f.service.update("mine", withMessage, f.wiz, "u/");
+      assertEquals("&lt;i&gt;x&lt;/i&gt;", ((ViewsheetAction) stored.getAction(0)).getMessage());
+   }
+
+   @Test
    void theAttachmentNameFollowsTheDashboardPathLikeTheScheduleTab() {
       AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
                                         "Examples/Sales Summary", null, ORG);

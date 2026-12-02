@@ -941,7 +941,9 @@ public class WizScheduleService {
       }
 
       if(create || request.message() != null) {
-         action.setMessage(request.message() == null ? "" : request.message());
+         // the plugin's message is plain text and the action stores it as HTML (messageHtml is
+         // on), so escape it exactly as the email path does (Redmine #83048, sibling of #82498)
+         action.setMessage(WizMessageText.toHtml(request.message()));
       }
 
       if(create || (request.format() != null && !request.format().isBlank())) {
