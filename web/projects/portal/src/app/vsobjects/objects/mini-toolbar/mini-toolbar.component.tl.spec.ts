@@ -947,6 +947,9 @@ describe("MiniToolbar rendered - classic strip keeps main's buttons, modern gets
 
       // only the buttons the template marks classic (bg-white2), never a modern scope
       expect(selector).toContain("button.bg-white2");
+      // a custom-theme page takes the theme's own tokens, as on main
+      expect(selector).toContain(".custom-theme");
+      expect(selector).toContain(":not(.custom-theme)");
       expect(selector).not.toContain(".viz-modern");
       expect(rule).toContain("--inet-default-border-color: #e0e0e0");
    });

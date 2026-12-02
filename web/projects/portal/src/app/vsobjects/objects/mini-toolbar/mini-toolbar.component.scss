@@ -69,8 +69,10 @@
 // _themeable.scss paints --inet-toolbar-bg-color, and .bd-gray reads --inet-default-border-color.
 // The shell palette moved both on :root (#F1EFEA, #D9D5CC); main's are #fcfcfc and #e0e0e0. They are
 // declared on these buttons only, so the shell's toolbars, dialogs, the EM and modern strips keep
-// the epic's values, and the hover fill (--inet-ui-neutral-hover-bg-color) is untouched.
-.mini-toolbar .mini-toolbar-container button.bg-white2 {
+// the epic's values, and the hover fill (--inet-ui-neutral-hover-bg-color) is untouched. Like the
+// other classic restores (the body.viz-classic block in _variables.scss) it skips a custom-theme page,
+// where main takes the theme's own tokens.
+:host-context(html:not(.custom-theme)) .mini-toolbar .mini-toolbar-container button.bg-white2 {
   --inet-toolbar-bg-color: #fcfcfc;
   --inet-default-border-color: #e0e0e0;
 }
