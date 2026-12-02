@@ -403,8 +403,10 @@ public class SheetOpenService {
             runtimeId = existingRuntimeId;
          }
          else if(isViewsheet) {
+            // Read the lock before the open: a normal open never records the lock on the new
+            // runtime (only a sync open does), and once it exists it is itself a lock holder.
+            warnings = viewsheetLockWarnings(entry, browserUser);
             runtimeId = viewsheetService.openViewsheet(entry, browserUser, false);
-            warnings = viewsheetLockWarnings(runtimeId, browserUser);
          }
          else {
             // Loading a worksheet records what it could not do (an outer mirror that cannot be
@@ -581,28 +583,23 @@ public class SheetOpenService {
    }
 
    /**
-    * Reports a lock another user holds on a freshly opened viewsheet, as the Composer's own open
-    * does. The lock is only reported, the open still succeeds (the edit is refused later, at
-    * save). The same user holding the asset in another place is not reported here: that case is
-    * guarded when saving (Redmine #81758).
+    * Reports a lock another user holds on a viewsheet about to be opened, with the text the
+    * Composer's own open and {@code open_worksheet} use. The lock is only reported, the open still
+    * succeeds (the edit is refused later, at save). The same user holding the asset in another
+    * place is not reported here: that case is guarded when saving (Redmine #81758).
     */
-   private List<String> viewsheetLockWarnings(String runtimeId, Principal browserUser) {
-      if(runtimeId == null) {
-         return List.of();
-      }
-
-      RuntimeViewsheet opened;
+   private List<String> viewsheetLockWarnings(AssetEntry entry, Principal browserUser) {
+      String lockOwner;
 
       try {
-         opened = viewsheetService.getViewsheet(runtimeId, browserUser);
+         // a copy, the lookup consumes properties of the entry it is given
+         lockOwner = viewsheetService.getLockOwner((AssetEntry) entry.clone());
       }
       catch(Exception e) {
-         LOG.warn("Unable to read the lock state of the opened viewsheet {}", runtimeId, e);
+         LOG.warn("Unable to read the lock state of viewsheet {}", entry.getPath(), e);
          return List.of("Could not check whether this dashboard is locked by another user: " +
                         e.getMessage());
       }
-
-      String lockOwner = opened == null ? null : opened.getLockOwner();
 
       if(lockOwner == null || browserUser == null || browserUser.getName() == null ||
          IdentityID.getIdentityIDFromKey(lockOwner)
@@ -611,9 +608,11 @@ public class SheetOpenService {
          return List.of();
       }
 
-      // The same catalog entry the Composer's own lock message uses.
+      // The same catalog entry the Composer's own lock warning uses.
       return List.of(Catalog.getCatalog().getString(
-         "common.AssetLockBy", IdentityID.getIdentityIDFromKey(lockOwner).getName()));
+         "common.worksheetLocked.warning", entry.getPath(),
+         IdentityID.getIdentityIDFromKey(lockOwner).getName(),
+         IdentityID.getIdentityIDFromKey(browserUser.getName()).getName()));
    }
 
    /**

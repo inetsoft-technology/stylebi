@@ -47,11 +47,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.TimeZone;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
@@ -80,18 +78,19 @@ public class WizScheduleConditions {
    }
 
    /**
-    * Replaces the conditions of the task by the requested ones.
+    * Builds the editor models of the requested conditions, which replace the task's whole
+    * condition list in the Schedule tab's own save. Each spec becomes the editor model the page
+    * builds, goes through {@link ScheduleService#setTaskCondition} on a scratch task (the
+    * portal's own conversion, range validation and dependency-cycle check) and comes back as the
+    * model of the condition it made, so the save sees exactly what the page would send.
     *
-    * @param task   the task whose conditions are replaced.
-    * @param stored the stored task the new one replaces, or null on create; its balanced start
-    *               time is kept for a condition that keeps its time range.
+    * @param taskId the id of the task the conditions are for, a new task's id on create.
+    * @param stored the stored task the new one replaces, or null on create; a condition at a
+    *               position the stored task has is paired with the stored one, so a task that
+    *               keeps its time range keeps its balanced start time.
     * @param specs  the requested conditions.
-    *
-    * @return the time ranges the task now runs in, whose start times are spread after the task is
-    *         stored.
     */
-   Set<TimeRange> apply(ScheduleTask task, ScheduleTask stored, List<ConditionSpec> specs,
-                        Principal user)
+   Built build(String taskId, List<ConditionSpec> specs, ScheduleTask stored, Principal user)
       throws Exception
    {
       if(specs == null || specs.isEmpty()) {
@@ -105,42 +104,45 @@ public class WizScheduleConditions {
       Catalog catalog = Catalog.getCatalog(real);
       Rights rights = new Rights(scheduleTaskService.isStartTimeEnabled(real),
                                  scheduleTaskService.isTimeRangeEnabled(real));
-      List<ScheduleConditionModel> models = new ArrayList<>();
+      List<ScheduleConditionModel> asModels = new ArrayList<>();
 
       for(int i = 0; i < specs.size(); i++) {
-         models.add(toModel(i, specs.get(i), rights, real, caller, catalog, task));
+         asModels.add(toModel(i, specs.get(i), rights, real, caller, catalog, taskId));
       }
 
-      for(int i = task.getConditionCount() - 1; i >= 0; i--) {
-         task.removeCondition(i);
-      }
+      ScheduleTask scratch = new ScheduleTask();
+      List<ScheduleConditionModel> models = new ArrayList<>();
 
-      Set<TimeRange> ranges = new LinkedHashSet<>();
-
-      for(int i = 0; i < models.size(); i++) {
+      for(int i = 0; i < asModels.size(); i++) {
          ScheduleCondition replaced = stored != null && i < stored.getConditionCount() ?
             stored.getCondition(i) : null;
-         TimeRange range;
 
          try {
-            range = scheduleService.setTaskCondition(task.getTaskId(), -1, models.get(i),
-                                                     catalog, task, replaced);
+            scheduleService.setTaskCondition(taskId, -1, asModels.get(i), catalog, scratch,
+                                             replaced);
          }
          catch(MessageException e) {
             throw new IllegalArgumentException(field(i, "") + ": " + e.getMessage(), e);
          }
 
-         if(range != null) {
-            ranges.add(range);
-         }
+         ScheduleConditionModel model = scheduleTaskService.getConditionModel(
+            scratch.getCondition(i), real);
+         models.add(stored != null && i < stored.getConditionCount() ?
+                       ScheduleTaskService.withOriginalIndex(model, i) : model);
       }
 
-      return ranges;
+      return new Built(models, fingerprints(scratch));
+   }
+
+   /**
+    * The conditions of a request as editor models, and what identifies each condition as asked.
+    */
+   record Built(List<ScheduleConditionModel> models, List<String> asked) {
    }
 
    private ScheduleConditionModel toModel(int i, ConditionSpec spec, Rights rights,
                                           Principal real, IdentityID caller, Catalog catalog,
-                                          ScheduleTask task)
+                                          String taskId)
       throws Exception
    {
       if(spec == null) {
@@ -163,7 +165,7 @@ public class WizScheduleConditions {
       case "weekly" -> weekly(i, spec, rights, real, catalog);
       case "monthly" -> monthly(i, spec, rights, real, catalog);
       case "hourly" -> hourly(i, spec, rights);
-      default -> chained(i, spec, real, caller, task);
+      default -> chained(i, spec, real, caller, taskId);
       };
    }
 
@@ -321,7 +323,7 @@ public class WizScheduleConditions {
    }
 
    private ScheduleConditionModel chained(int i, ConditionSpec spec, Principal real,
-                                          IdentityID caller, ScheduleTask task)
+                                          IdentityID caller, String taskId)
    {
       if(blank(spec.after())) {
          throw new IllegalArgumentException(
@@ -356,7 +358,7 @@ public class WizScheduleConditions {
                String.join(", ", offered)) + ".");
       }
 
-      if(match.equals(task.getTaskId())) {
+      if(match.equals(taskId)) {
          throw new IllegalArgumentException(
             field(i, "after") + " \"" + wanted + "\" is this task itself; a task cannot run " +
             "after itself.");
@@ -633,18 +635,16 @@ public class WizScheduleConditions {
     * keeps the time of day and the time range of a schedule for a user without the start time and
     * time range options, and the caller must hear that instead of getting a different schedule.
     *
-    * @param asked      {@link #fingerprints} of the conditions before the rules ran.
-    * @param structured whether the request named its conditions ({@code conditions[i]}) or used
-    *                   the short fields.
+    * @param asked {@link #fingerprints} of the conditions as the request built them.
+    * @param task  the task the Schedule tab's save would store.
     */
-   static void requireUnchanged(List<String> asked, ScheduleTask task, boolean structured) {
+   static void requireUnchanged(List<String> asked, ScheduleTask task) {
       List<String> now = fingerprints(task);
 
       for(int i = 0; i < asked.size(); i++) {
          if(i >= now.size() || !asked.get(i).equals(now.get(i))) {
-            String what = structured ? field(i, "") : "the schedule";
             throw new IllegalArgumentException(
-               what + " would " + (now.size() < asked.size() ? "be dropped" : "be changed") +
+               field(i, "") + " would " + (now.size() < asked.size() ? "be dropped" : "be changed") +
                " when saved: the Schedule page keeps the time of day and the time range of a " +
                "schedule for a user without the start time or time range schedule options, " +
                "and a run-once or hourly schedule needs the start time option.");

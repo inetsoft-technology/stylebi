@@ -286,10 +286,22 @@ public class TabularCatalogService {
     * The non-JDBC counterpart of the JDBC {@code getMetaData} path.
     */
    public OsiDataset describeTable(String dsName, String target) throws Exception {
+      return describeTable(dsName, target, null);
+   }
+
+   /**
+    * @param options optional read options (see {@code TabularCatalogProvider#describeDataset(
+    *                TabularDataSource, String, Map)}); null/empty for the default call.
+    */
+   public OsiDataset describeTable(String dsName, String target, Map<String, String> options)
+      throws Exception
+   {
       TabularCatalogProvider provider = resolveProvider(dsName);
       TabularDataSource<?> tds = resolveTabularDataSource(dsName);
 
-      TabularDatasetSchema schema = provider.describeDataset(tds, target);
+      TabularDatasetSchema schema = options == null || options.isEmpty()
+         ? provider.describeDataset(tds, target)
+         : provider.describeDataset(tds, target, options);
 
       if(schema == null || schema.columns() == null || schema.columns().isEmpty()) {
          throw new Exception("Data source '" + dsName + "' target '" + target +

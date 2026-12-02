@@ -22,13 +22,12 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.RepletRequest;
+import inetsoft.sree.schedule.ScheduleAction;
 import inetsoft.sree.schedule.ScheduleCondition;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.ScheduleTaskMetaData;
-import inetsoft.sree.schedule.TaskBalancer;
 import inetsoft.sree.schedule.TimeCondition;
-import inetsoft.sree.schedule.TimeRange;
 import inetsoft.sree.schedule.ViewsheetAction;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
@@ -39,11 +38,18 @@ import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Catalog;
+import inetsoft.util.MessageException;
 import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
+import inetsoft.web.admin.schedule.ScheduleTaskScope;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.admin.schedule.model.ScheduleActionModel;
+import inetsoft.web.admin.schedule.model.ScheduleConditionModel;
+import inetsoft.web.admin.schedule.model.ScheduleTaskDialogModel;
+import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskList;
 import inetsoft.web.admin.schedule.model.ScheduleTaskModel;
+import inetsoft.web.admin.schedule.model.TaskOptionsPaneModel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,29 +65,32 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
 import java.util.TimeZone;
 import java.util.Vector;
 import java.util.stream.IntStream;
 
 /**
- * Creates, lists, updates and deletes the caller's own dashboard schedule tasks for the
- * composer-chat plugin (Redmine #82413), the non-admin counterpart of the admin plugin's schedule
- * task changesets.
+ * Creates, lists, updates and deletes the caller's own schedule tasks for the composer-chat
+ * plugin (Redmine #82413, #82615), the non-admin counterpart of the admin plugin's schedule task
+ * changesets.
  *
- * <p>The portal Schedule endpoints are not reachable with the plugin's token, so this builds the
- * same task the Schedule tab builds (a time condition and one dashboard action that emails the
- * exported dashboard) and stores it through {@link ScheduleManager}.</p>
+ * <p>Every task is built, validated and stored by the Schedule tab's own save
+ * ({@link ScheduleTaskService#saveTask}, {@link ScheduleTaskService#createTask},
+ * {@link ScheduleTaskService#validateTask}) in the {@link ScheduleTaskScope#OWN} scope, so the
+ * same task gets the same checks and the same refusals as from the portal Schedule tab and the
+ * Enterprise Manager. The dashboard schedule fields ({@link TaskRequest}) are a shorthand that is
+ * turned into the Schedule tab's editor model of the task; the editor model itself can also be
+ * read and saved, for anything the Schedule tab offers.</p>
  *
- * <p><b>Permissions.</b> The permission checks of the portal path are approved for a wiz
- * principal, so they are repeated here on the real user ({@link WizDashboardAccess}): the Schedule
- * tab and scheduler access, a read of the dashboard, and the schedule options
- * ({@code ScheduleTaskService.sanitizeConditions/sanitizeAction}). A task belongs to the caller by
+ * <p><b>Permissions.</b> The engine approves every check made for a wiz principal, so the
+ * Schedule tab and scheduler access and the read of the dashboard are checked here, and the save
+ * runs, on the real user ({@link WizDashboardAccess#realUser}): the schedule options, the task
+ * permissions and the folder rights are those of the user. A task belongs to the caller by
  * construction: its owner is the caller's identity, never a request value, and a task is changed
- * or deleted only when its owner is the caller; a task of another user is reported as not found.
- * Listing and reading show every task the portal Schedule page lists for the caller
- * ({@link ScheduleService#filterPortalVisible}), including those of other owners that page
- * shows. Tasks are created in the root task folder.</p>
+ * or deleted only when its owner is the caller (a task shared with the caller's group is not);
+ * a task of another user is reported as not found. Listing and reading show every task the
+ * portal Schedule page lists for the caller ({@link ScheduleService#filterPortalVisible}),
+ * including those of other owners that page shows.</p>
  */
 @Service
 public class WizScheduleService {
@@ -103,15 +112,6 @@ public class WizScheduleService {
          public String sender(IdentityID caller) {
             return defaultSender(caller);
          }
-
-         @Override
-         public void balance(ScheduleTask task, Set<TimeRange> ranges) throws Exception {
-            TaskBalancer balancer = new TaskBalancer();
-
-            for(TimeRange range : ranges) {
-               balancer.updateTask(task, range);
-            }
-         }
       });
    }
 
@@ -127,7 +127,7 @@ public class WizScheduleService {
       this.scheduleService = scheduleService;
       this.scheduleTaskFolderService = scheduleTaskFolderService;
       this.views = views;
-      this.conditions = conditions;
+      this.conditionSpecs = conditions;
       this.environment = environment;
    }
 
@@ -138,12 +138,6 @@ public class WizScheduleService {
 
       /** The sender a new email action gets. */
       String sender(IdentityID caller);
-
-      /**
-       * Spreads the start times of the tasks that run in the given time ranges, as the Schedule
-       * tab does after it saves a task with a time range. The task is already stored.
-       */
-      void balance(ScheduleTask task, Set<TimeRange> ranges) throws Exception;
    }
 
    /**
@@ -361,31 +355,7 @@ public class WizScheduleService {
 
    /** Creates a task for the caller; an existing task is never overwritten. */
    public TaskView create(TaskRequest request, Principal user, String linkUri) throws Exception {
-      Prepared prepared = prepareCreate(request, user, linkUri);
-      scheduleManager.setScheduleTask(prepared.task().getTaskId(), prepared.task(), null, user);
-      environment.balance(prepared.task(), prepared.ranges());
-      return views.view(afterBalance(prepared), user, false);
-   }
-
-   /**
-    * The task as it is stored once its start times were spread over the time ranges, which moves
-    * the time of a task in a range; the task as prepared otherwise.
-    */
-   private ScheduleTask afterBalance(Prepared prepared) {
-      boolean ranged = false;
-
-      // a condition that keeps its balanced time in the same range returns no range to balance
-      for(int i = 0; i < prepared.task().getConditionCount(); i++) {
-         ranged |= prepared.task().getCondition(i) instanceof TimeCondition tc &&
-            tc.getTimeRange() != null;
-      }
-
-      if(!ranged) {
-         return prepared.task();
-      }
-
-      ScheduleTask balanced = scheduleManager.getScheduleTask(prepared.task().getTaskId());
-      return balanced == null ? prepared.task() : balanced;
+      return views.view(prepareCreate(request, user, linkUri, true), user, false);
    }
 
    /**
@@ -395,12 +365,18 @@ public class WizScheduleService {
    public TaskView validateCreate(TaskRequest request, Principal user, String linkUri)
       throws Exception
    {
-      Prepared prepared = prepareCreate(request, user, linkUri);
-      return views.view(prepared.task(), user, false);
+      return views.view(prepareCreate(request, user, linkUri, false), user, false);
    }
 
-   /** Every check of {@link #create} and the task it would store, up to the store itself. */
-   private Prepared prepareCreate(TaskRequest request, Principal user, String linkUri)
+   /**
+    * Builds the editor model of the task the request describes, a time condition and one
+    * dashboard email action in the root folder, and creates it through the Schedule tab's own
+    * save ({@link ScheduleTaskService#createTask}) for the caller's own tasks.
+    *
+    * @return the stored task, or the one that would be stored.
+    */
+   private ScheduleTask prepareCreate(TaskRequest request, Principal user, String linkUri,
+                                      boolean store)
       throws Exception
    {
       if(request == null) {
@@ -409,6 +385,7 @@ public class WizScheduleService {
 
       access.requireScheduleAccess(user);
       IdentityID caller = WizDashboardAccess.caller(user);
+      Principal real = WizDashboardAccess.realUser(user);
       AssetEntry entry = access.requireReadableDashboard(request.path(), request.scope(), user);
       String name = requireName(request.name());
       String taskId = ScheduleManager.getTaskId(caller.convertToKey(), name);
@@ -419,60 +396,53 @@ public class WizScheduleService {
             "update it.");
       }
 
-      ScheduleTask task = new ScheduleTask();
-      task.setName(name);
-      task.setOwner(caller);
-      task.setEnabled(request.enabled() == null || request.enabled());
-      task.setDeleteIfNoMoreRun(false);
-      task.setDescription(request.description());
-      Set<TimeRange> ranges = Set.of();
+      ViewsheetAction action = new ViewsheetAction();
+      fillAction(action, entry, request, caller, user, true);
+      ScheduleTaskEditorModel base =
+         scheduleTaskService.getEditorModel(scheduleTaskService.newTask(name, real), real);
+      WizScheduleConditions.Built built = null;
 
       if(request.conditions() != null) {
          requireNoFlatSchedule(request);
-         ranges = conditions.apply(task, null, request.conditions(), user);
-      }
-      else {
-         task.addCondition(buildCondition(request));
+         built = conditionSpecs.build(taskId, request.conditions(), null, user);
       }
 
-      ViewsheetAction action = new ViewsheetAction();
-      fillAction(action, entry, request, caller, user, true);
-      task.addAction(action, linkUri);
-      sanitize(task, new ScheduleTask(), null, user, request.conditions() != null);
-      return new Prepared(task, action, null, ranges);
-   }
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder().from(base)
+         .conditions(built != null ? built.models() : List.of(
+            scheduleTaskService.getConditionModel(buildCondition(request), real)))
+         .actions(List.of(requireActionModel(action, real)))
+         .options(TaskOptionsPaneModel.builder().from(base.options())
+                     .enabled(request.enabled() == null || request.enabled())
+                     .deleteIfNotScheduledToRun(false)
+                     .description(request.description())
+                     .build())
+         .build();
+      ScheduleTask candidate = refused(() -> scheduleTaskService.createTask(
+         model, null, linkUri, real, ScheduleTaskScope.OWN, false));
+      requireUsable(candidate, 0);
 
-   /** The flat schedule fields and {@code conditions} are two ways to say one thing. */
-   private static void requireNoFlatSchedule(TaskRequest request) {
-      List<String> flat = new ArrayList<>(givenFields(request));
-
-      if(request.frequency() != null && !request.frequency().isBlank()) {
-         flat.add(0, "frequency");
+      if(built != null) {
+         WizScheduleConditions.requireUnchanged(built.asked(), candidate);
       }
 
-      if(!flat.isEmpty()) {
-         throw new IllegalArgumentException(
-            "'conditions' and the flat schedule fields (" + String.join(", ", flat.stream()
-               .map(f -> "'" + f + "'").toList()) + ") are both given; use one.");
-      }
+      return store ? refused(() -> scheduleTaskService.createTask(
+         model, null, linkUri, real, ScheduleTaskScope.OWN, true)) : candidate;
    }
 
    /**
     * Changes one of the caller's own tasks. Only the fields the request carries change. The
-    * schedule changes when {@code frequency} is given (it then replaces the whole time
+    * schedule changes when {@code frequency} is given (it then replaces the task's time
     * condition), or when only some of its fields are given ({@code time}, {@code runAt},
     * {@code weekdays}, {@code dayOfMonth}, {@code interval}, {@code weekdayOnly},
     * {@code timeZone}): those fields change in the stored schedule and the others stay. The
-    * email action changes when any of its fields is.
+    * email action, the task's first dashboard action, changes when any of its fields is; a task
+    * without one gets one when {@code path} is given. The other conditions and actions of the
+    * task are kept.
     */
    public TaskView update(String name, TaskRequest request, Principal user, String linkUri)
       throws Exception
    {
-      Prepared prepared = prepareUpdate(name, request, user, linkUri);
-      scheduleManager.setScheduleTask(prepared.task().getTaskId(), prepared.task(),
-                                      prepared.folder(), user);
-      environment.balance(prepared.task(), prepared.ranges());
-      return views.view(afterBalance(prepared), user, false);
+      return views.view(prepareUpdate(name, request, user, linkUri, true), user, false);
    }
 
    /**
@@ -483,13 +453,18 @@ public class WizScheduleService {
                                   String linkUri)
       throws Exception
    {
-      Prepared prepared = prepareUpdate(name, request, user, linkUri);
-      return views.view(prepared.task(), user, false);
+      return views.view(prepareUpdate(name, request, user, linkUri, false), user, false);
    }
 
-   /** Every check of {@link #update} and the task it would store, up to the store itself. */
-   private Prepared prepareUpdate(String name, TaskRequest request, Principal user,
-                                  String linkUri)
+   /**
+    * Applies the request to the editor model of the stored task, as the Schedule tab's editor
+    * would, and saves it through the tab's own save ({@link ScheduleTaskService#saveTask}) for the
+    * caller's own tasks.
+    *
+    * @return the stored task, or the one that would be stored.
+    */
+   private ScheduleTask prepareUpdate(String name, TaskRequest request, Principal user,
+                                      String linkUri, boolean store)
       throws Exception
    {
       if(request == null) {
@@ -498,35 +473,18 @@ public class WizScheduleService {
 
       access.requireScheduleAccess(user);
       ScheduleTask stored = requireOwnTask(name, user);
-      requireDashboardAction(stored, name);
       IdentityID caller = WizDashboardAccess.caller(user);
-      ScheduleTask candidate = stored.clone();
-      ViewsheetAction storedAction = (ViewsheetAction) stored.getAction(0);
-      ViewsheetAction action = (ViewsheetAction) storedAction.clone();
-      AssetEntry entry = AssetEntry.createAssetEntry(action.getViewsheet());
-
-      if(request.path() != null && !request.path().isBlank()) {
-         entry = access.requireReadableDashboard(request.path(), request.scope(), user);
-      }
-      else {
-         // the dashboard of the task must still be one the caller can read
-         entry = access.requireReadableDashboard(entry.getPath(), scopeName(entry), user);
-      }
-
-      if(request.description() != null) {
-         candidate.setDescription(request.description());
-      }
-
-      if(request.enabled() != null) {
-         candidate.setEnabled(request.enabled());
-      }
-
+      Principal real = WizDashboardAccess.realUser(user);
+      ScheduleTaskEditorModel base = scheduleTaskService.getEditorModel(stored, real);
+      List<ScheduleConditionModel> conditions = new ArrayList<>(base.conditions());
+      List<ScheduleActionModel> actions = new ArrayList<>(base.actions());
       ScheduleCondition rebuilt = null;
-      Set<TimeRange> ranges = Set.of();
+      WizScheduleConditions.Built built = null;
 
       if(request.conditions() != null) {
          requireNoFlatSchedule(request);
-         ranges = conditions.apply(candidate, stored, request.conditions(), user);
+         built = conditionSpecs.build(stored.getTaskId(), request.conditions(), stored, user);
+         conditions = new ArrayList<>(built.models());
       }
       else if(request.frequency() != null && !request.frequency().isBlank()) {
          rebuilt = buildCondition(request);
@@ -539,22 +497,173 @@ public class WizScheduleService {
       }
 
       if(rebuilt != null) {
-         for(int i = candidate.getConditionCount() - 1; i >= 0; i--) {
-            candidate.removeCondition(i);
+         replaceTimeCondition(conditions, stored, name,
+                              scheduleTaskService.getConditionModel(rebuilt, real));
+      }
+
+      int filled = -1;
+      int dashboard = dashboardActionIndex(stored);
+      AssetEntry entry = null;
+
+      if(request.path() != null && !request.path().isBlank()) {
+         entry = access.requireReadableDashboard(request.path(), request.scope(), user);
+      }
+      else if(dashboard >= 0) {
+         // the dashboard of the task must still be one the caller can read
+         AssetEntry current = AssetEntry.createAssetEntry(
+            ((ViewsheetAction) stored.getAction(dashboard)).getViewsheet());
+         entry = access.requireReadableDashboard(current.getPath(), scopeName(current), user);
+      }
+
+      if(touchesAction(request)) {
+         if(dashboard >= 0) {
+            ViewsheetAction action = (ViewsheetAction) ((ViewsheetAction) stored.getAction(dashboard)).clone();
+            fillAction(action, entry, request, caller, user, false);
+            filled = positionOf(actions, dashboard);
+            ScheduleActionModel model = ScheduleTaskService.withOriginalIndex(
+               requireActionModel(action, real), dashboard);
+
+            if(filled < 0) {
+               actions.add(model);
+               filled = actions.size() - 1;
+            }
+            else {
+               actions.set(filled, model);
+            }
+         }
+         else if(entry != null) {
+            ViewsheetAction action = new ViewsheetAction();
+            fillAction(action, entry, request, caller, user, true);
+            actions.add(requireActionModel(action, real));
+            filled = actions.size() - 1;
+         }
+         else {
+            throw new IllegalArgumentException(
+               "The schedule task \"" + requireName(name) + "\" has no dashboard action; give " +
+               "'path' to add one.");
+         }
+      }
+
+      TaskOptionsPaneModel.Builder options = TaskOptionsPaneModel.builder().from(base.options());
+
+      if(request.description() != null) {
+         options.description(request.description());
+      }
+
+      if(request.enabled() != null) {
+         options.enabled(request.enabled());
+      }
+
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder().from(base)
+         .conditions(conditions)
+         .actions(actions)
+         .options(options.build())
+         .build();
+      ScheduleTask candidate = refused(() -> scheduleTaskService.validateTask(
+         model, linkUri, real, false, ScheduleTaskScope.OWN));
+      requireUsable(candidate, filled);
+
+      if(built != null) {
+         WizScheduleConditions.requireUnchanged(built.asked(), candidate);
+      }
+
+      if(!store) {
+         return candidate;
+      }
+
+      ScheduleTaskDialogModel saved = refused(() -> scheduleTaskService.saveTask(
+         model, linkUri, real, false, ScheduleTaskScope.OWN));
+      ScheduleTask result = saved == null ? null : scheduleManager.getScheduleTask(saved.name());
+      return result != null ? result : candidate;
+   }
+
+   /**
+    * The editor model the Schedule tab works on for one of the caller's own tasks: every
+    * condition, action and option of the task, in the Schedule tab's own vocabulary.
+    */
+   public ScheduleTaskEditorModel getEditorModel(String name, Principal user) throws Exception {
+      access.requireScheduleAccess(user);
+      ScheduleTask stored = requireOwnTask(name, user);
+      return scheduleTaskService.getEditorModel(stored, WizDashboardAccess.realUser(user));
+   }
+
+   /**
+    * Saves the Schedule tab's editor model for one of the caller's own tasks, or creates a new
+    * task from it, through the tab's own save: anything the Schedule tab lets the user set.
+    *
+    * @param name   the task, null to create one.
+    * @param folder the task folder of a new task, null or "/" for the root folder.
+    * @param store  false to only build the task that would be stored.
+    */
+   public TaskView saveEditorModel(String name, String folder, ScheduleTaskEditorModel model,
+                                   boolean store, Principal user, String linkUri)
+      throws Exception
+   {
+      if(model == null) {
+         throw new IllegalArgumentException("The request body is required.");
+      }
+
+      access.requireScheduleAccess(user);
+      Principal real = WizDashboardAccess.realUser(user);
+      ScheduleTask task;
+
+      if(name == null) {
+         AssetEntry parent = folder == null || folder.isBlank() ? null :
+            requireReadableFolder(folder, real);
+
+         if(parent != null && "/".equals(parent.getPath())) {
+            parent = null;
          }
 
-         candidate.addCondition(rebuilt);
+         AssetEntry folderEntry = parent;
+         task = refused(() -> scheduleTaskService.createTask(model, folderEntry, linkUri, real,
+                                                          ScheduleTaskScope.OWN, store));
+      }
+      else {
+         ScheduleTask stored = requireOwnTask(name, user);
+         ScheduleTaskEditorModel bound = ScheduleTaskEditorModel.builder().from(model)
+            .oldTaskName(stored.getTaskId())
+            .orgId(null)
+            .build();
+
+         if(store) {
+            ScheduleTaskDialogModel saved = refused(() -> scheduleTaskService.saveTask(
+               bound, linkUri, real, false, ScheduleTaskScope.OWN));
+            task = scheduleManager.getScheduleTask(saved.name());
+         }
+         else {
+            task = refused(() -> scheduleTaskService.validateTask(bound, linkUri, real, false,
+                                                                 ScheduleTaskScope.OWN));
+         }
       }
 
-      fillAction(action, entry, request, caller, user, false);
+      return views.view(task, user, false);
+   }
 
-      for(int i = candidate.getActionCount() - 1; i >= 0; i--) {
-         candidate.removeAction(i);
+   /**
+    * Runs a call into the Schedule tab's shared save. The save refuses a missing or unknown task
+    * name with a plain {@code Exception} that carries the tab's message; that becomes an
+    * {@code IllegalArgumentException}, which the wiz advice answers as a 400 with the message,
+    * instead of the catch-all's "server bug". Typed exceptions pass through unchanged.
+    */
+   static <T> T refused(SaveCall<T> call) throws Exception {
+      try {
+         return call.call();
       }
+      catch(Exception e) {
+         if((e.getClass() == Exception.class || e instanceof MessageException) &&
+            e.getMessage() != null && !e.getMessage().isBlank())
+         {
+            throw new IllegalArgumentException(e.getMessage(), e);
+         }
 
-      candidate.addAction(action, linkUri);
-      sanitize(candidate, stored, storedAction, user, request.conditions() != null);
-      return new Prepared(candidate, action, folderOf(stored), ranges);
+         throw e;
+      }
+   }
+
+   @FunctionalInterface
+   interface SaveCall<T> {
+      T call() throws Exception;
    }
 
    /** Deletes one of the caller's own tasks, unless another task waits on it. */
@@ -577,12 +686,19 @@ public class WizScheduleService {
 
    /**
     * The one check shared by {@link #delete} and {@link #validateDelete}: the task is the
-    * caller's own dashboard task and no other task is set to run after it or to run it.
+    * caller's own, the Schedule tab would let them remove it, and no other task is set to run
+    * after it or to run it.
     */
    private ScheduleTask requireDeletable(String name, Principal user) throws Exception {
       access.requireScheduleAccess(user);
       ScheduleTask task = requireOwnTask(name, user);
-      requireDashboardAction(task, name);
+
+      if(!scheduleTaskService.canDeleteTask(task, WizDashboardAccess.realUser(user))) {
+         throw new SecurityException(
+            "You do not have permission to remove the schedule task \"" + requireName(name) +
+            "\".");
+      }
+
       // findDependant removes the task itself from the list it is given, so it gets a copy; the
       // list is the one the manager's own check reads, so a task the caller cannot see is not found
       String dependant = scheduleManager.findDependant(
@@ -621,27 +737,90 @@ public class WizScheduleService {
       return task;
    }
 
-   /** A task this tool can change: exactly one action, which exports a dashboard. */
-   private static ViewsheetAction requireDashboardAction(ScheduleTask task, String name) {
-      ViewsheetAction action = dashboardAction(task);
-
-      if(action == null || task.getActionCount() != 1) {
-         throw new IllegalArgumentException(
-            "The schedule task \"" + name + "\" was not made for a single dashboard email; " +
-            "change it in the Schedule tab.");
-      }
-
-      return action;
-   }
-
-   private static ViewsheetAction dashboardAction(ScheduleTask task) {
+   /** The position of the task's first dashboard action, -1 when it has none. */
+   private static int dashboardActionIndex(ScheduleTask task) {
       for(int i = 0; i < task.getActionCount(); i++) {
-         if(task.getAction(i) instanceof ViewsheetAction action) {
-            return action;
+         if(task.getAction(i) instanceof ViewsheetAction) {
+            return i;
          }
       }
 
-      return null;
+      return -1;
+   }
+
+   /** Whether the request changes the dashboard email action. */
+   private static boolean touchesAction(TaskRequest request) {
+      return request.path() != null && !request.path().isBlank() || request.to() != null ||
+         request.cc() != null || request.bcc() != null || request.subject() != null ||
+         request.message() != null ||
+         request.format() != null && !request.format().isBlank() || request.bookmarks() != null;
+   }
+
+   /** The position in the editor's list of the stored action at an index, -1 if not listed. */
+   private static int positionOf(List<ScheduleActionModel> actions, int storedIndex) {
+      for(int i = 0; i < actions.size(); i++) {
+         if(Objects.equals(actions.get(i).originalIndex(), storedIndex)) {
+            return i;
+         }
+      }
+
+      return -1;
+   }
+
+   /**
+    * Puts a rebuilt time condition in place of the task's time condition, keeping its other
+    * conditions; a task with several time conditions is changed through its editor model.
+    */
+   private static void replaceTimeCondition(List<ScheduleConditionModel> conditions,
+                                            ScheduleTask stored, String name,
+                                            ScheduleConditionModel rebuilt)
+   {
+      int index = soleTimeConditionIndex(stored, name);
+
+      if(index < 0) {
+         conditions.add(rebuilt);
+         return;
+      }
+
+      ScheduleConditionModel model = ScheduleTaskService.withOriginalIndex(rebuilt, index);
+
+      for(int i = 0; i < conditions.size(); i++) {
+         if(Objects.equals(conditions.get(i).originalIndex(), index)) {
+            conditions.set(i, model);
+            return;
+         }
+      }
+
+      conditions.add(model);
+   }
+
+   /** The position of the task's only time condition, -1 when it has none. */
+   private static int soleTimeConditionIndex(ScheduleTask task, String name) {
+      int found = -1;
+
+      for(int i = 0; i < task.getConditionCount(); i++) {
+         if(task.getCondition(i) instanceof TimeCondition) {
+            if(found >= 0) {
+               throw new IllegalArgumentException(
+                  "The schedule task \"" + requireName(name) + "\" has several time " +
+                  "conditions; change them through the task's editor model.");
+            }
+
+            found = i;
+         }
+      }
+
+      return found;
+   }
+
+   private ScheduleActionModel requireActionModel(ScheduleAction action, Principal real) {
+      ScheduleActionModel model = scheduleTaskService.getActionModel(action, real);
+
+      if(model == null) {
+         throw new IllegalStateException("The dashboard action has no Schedule tab model.");
+      }
+
+      return model;
    }
 
    private static String requireName(String name) {
@@ -659,34 +838,43 @@ public class WizScheduleService {
       return clean;
    }
 
-   /** Applies the schedule options the real user may not set, as the Schedule tab does. */
-   private void sanitize(ScheduleTask task, ScheduleTask original, ViewsheetAction originalAction,
-                         Principal user, boolean structured)
-   {
-      Principal real = WizDashboardAccess.realUser(user);
-      List<String> asked = WizScheduleConditions.fingerprints(task);
-      scheduleTaskService.sanitizeConditions(task, original, real);
+   /** The flat schedule fields and {@code conditions} are two ways to say one thing. */
+   private static void requireNoFlatSchedule(TaskRequest request) {
+      List<String> flat = new ArrayList<>(givenFields(request));
 
-      for(int i = 0; i < task.getActionCount(); i++) {
-         scheduleTaskService.sanitizeAction(task.getAction(i), originalAction, real);
+      if(request.frequency() != null && !request.frequency().isBlank()) {
+         flat.add(0, "frequency");
       }
 
+      if(!flat.isEmpty()) {
+         throw new IllegalArgumentException(
+            "'conditions' and the flat schedule fields (" + String.join(", ", flat.stream()
+               .map(f -> "'" + f + "'").toList()) + ") are both given; use one.");
+      }
+   }
+
+   /**
+    * Refuses a task the Schedule tab's save would store unusable, with the reason, where the
+    * save drops what the user may not set without a word: no condition left (a run-once or
+    * hourly schedule needs the start time option), or the email action left without recipients
+    * (the email delivery option).
+    *
+    * @param filled the position of the action the request filled, -1 for none.
+    */
+   private static void requireUsable(ScheduleTask task, int filled) {
       if(task.getConditionCount() == 0) {
          throw new SecurityException(
             "You do not have permission to use this kind of schedule (a run-once or hourly " +
             "schedule needs the start time option); use a daily, weekly or monthly one.");
       }
 
-      WizScheduleConditions.requireUnchanged(asked, task, structured);
-
-      for(int i = 0; i < task.getActionCount(); i++) {
-         if(task.getAction(i) instanceof ViewsheetAction action &&
-            (action.getEmails() == null || action.getEmails().isEmpty()))
-         {
-            throw new SecurityException(
-               "You do not have permission to deliver a dashboard by email from a schedule " +
-               "(the email delivery schedule option).");
-         }
+      if(filled >= 0 && filled < task.getActionCount() &&
+         task.getAction(filled) instanceof ViewsheetAction action &&
+         (action.getEmails() == null || action.getEmails().isEmpty()))
+      {
+         throw new SecurityException(
+            "You do not have permission to deliver a dashboard by email from a schedule " +
+            "(the email delivery schedule option).");
       }
    }
 
@@ -986,16 +1174,17 @@ public class WizScheduleService {
    private static TaskRequest withStoredSchedule(String name, ScheduleTask stored,
                                                  TaskRequest request)
    {
-      if(stored.getConditionCount() != 1 ||
-         !(stored.getCondition(0) instanceof TimeCondition current) ||
+      int index = soleTimeConditionIndex(stored, name);
+
+      if(index < 0 || !(stored.getCondition(index) instanceof TimeCondition current) ||
          !supported(current))
       {
          throw new IllegalArgumentException(
-            "The schedule of \"" + name + "\" (" + (stored.getConditionCount() == 1 ?
-               describe(stored.getCondition(0)) : stored.getConditionCount() + " conditions") +
+            "The schedule of \"" + name + "\" (" + (index >= 0 ?
+               describe(stored.getCondition(index)) : "no time condition") +
             ") cannot be changed field by field here; send 'frequency' with the fields of a " +
-            "daily, weekly, monthly or once schedule to replace it, or change it in the " +
-            "Schedule tab.");
+            "daily, weekly, monthly or once schedule to replace it, or change it through the " +
+            "task's editor model.");
       }
 
       String frequency = frequencyOf(current.getType());
@@ -1232,17 +1421,6 @@ public class WizScheduleService {
       return value;
    }
 
-   private static AssetEntry folderOf(ScheduleTask task) {
-      String path = task.getPath();
-
-      if(path == null || path.isEmpty() || "/".equals(path)) {
-         return null;
-      }
-
-      return new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.SCHEDULE_TASK_FOLDER,
-                            path, null);
-   }
-
    static String scopeName(AssetEntry entry) {
       return entry.getScope() == AssetRepository.USER_SCOPE ? "user" : "global";
    }
@@ -1285,12 +1463,6 @@ public class WizScheduleService {
       }
 
       return list;
-   }
-
-   /** A task checked and ready to store, with the folder it is stored in (null: the default). */
-   private record Prepared(ScheduleTask task, ViewsheetAction action, AssetEntry folder,
-                           Set<TimeRange> ranges)
-   {
    }
 
    /**
@@ -1432,6 +1604,6 @@ public class WizScheduleService {
    private final ScheduleService scheduleService;
    private final ScheduleTaskFolderService scheduleTaskFolderService;
    private final WizScheduleViews views;
-   private final WizScheduleConditions conditions;
+   private final WizScheduleConditions conditionSpecs;
    private final Environment environment;
 }

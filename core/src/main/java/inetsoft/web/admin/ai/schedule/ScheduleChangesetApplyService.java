@@ -281,7 +281,7 @@ public class ScheduleChangesetApplyService {
       scheduleManager.checkScheduleTaskSave(taskId, candidate, user);
 
       mutationEntered.set(true);
-      scheduleGateway.storeUpdatedTask(taskId, candidate, user);
+      scheduleGateway.storeUpdatedTask(taskId, candidate, link, user);
       undoable.add(new Undo(ScheduleChangeRequest.VERB_UPDATE, taskId, orgId, beforeTask,
                             preImage, null, before));
 

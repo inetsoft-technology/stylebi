@@ -692,7 +692,7 @@
       "post": "true",
       "paged": "true",
       "name": "Opportunities",
-      "bodyTemplate": "{\n  \"name\": \"Op 1\",\n  \"assignee_ids\": [ 1 ],\n  \"status_ids\": [ 1 ],\n  \"pipeline_ids\": [ 1 ],\n  \"priority_ids\": [ 1 ],\n  \"customer_source_ids\": [ 1 ],\n  \"loss_reason_ids\": [ 1 ],\n  \"company_ids\": [ 1 ],\n  \"tags\": [ \"tag\" ],\n  \"followed\": 1,\n  \"minimum_monetary_value\": 1,\n  \"maximum_monetary_value\": 1,\n  \"minimum_interaction_count\": 1,\n  \"maximum_interaction_count\": 1,\n  \"minimum_close_date\": 1,\n  \"maximum_close_date\": 1,\n  \"minimum_interaction_date\": 1,\n  \"maximum_interaction_date\": 1,\n  \"minimum_stage_change_date\": 1,\n  \"maximum_stage_change_date\": 1,\n  \"minimum_created_date\": 1,\n  \"maximum_created_date\": 1,\n  \"minimum_modified_date\": 1,\n  \"maximum_modified_date\": 1\n}",
+      "bodyTemplate": "{\n  \"name\": \"Op 1\",\n  \"assignee_ids\": [ 1 ],\n  \"status_ids\": [ 1 ],\n  \"pipeline_ids\": [ 1 ],\n  \"priorities\": [ \"High\" ],\n  \"customer_source_ids\": [ 1 ],\n  \"loss_reason_ids\": [ 1 ],\n  \"company_ids\": [ 1 ],\n  \"tags\": [ \"tag\" ],\n  \"followed\": 1,\n  \"minimum_monetary_value\": 1,\n  \"maximum_monetary_value\": 1,\n  \"minimum_interaction_count\": 1,\n  \"maximum_interaction_count\": 1,\n  \"minimum_close_date\": 1,\n  \"maximum_close_date\": 1,\n  \"minimum_interaction_date\": 1,\n  \"maximum_interaction_date\": 1,\n  \"minimum_stage_change_date\": 1,\n  \"maximum_stage_change_date\": 1,\n  \"minimum_created_date\": 1,\n  \"maximum_created_date\": 1,\n  \"minimum_modified_date\": 1,\n  \"maximum_modified_date\": 1\n}",
       "suffix": "/v1/opportunities/search",
       "responseSchema": [
         {
@@ -841,7 +841,7 @@
       "post": "true",
       "paged": "true",
       "name": "Projects",
-      "bodyTemplate": "{\n  \"name\": \"Big Project\",\n  \"assignee_ids\": [ 1 ],\n  \"status_ids\": [ 1 ],\n  \"tags\": [ \"tag\" ],\n  \"followed\": 1,\n  \"minimum_created_date\": 1,\n  \"maximum_created_date\": 1,\n  \"minimum_modified_date\": 1,\n  \"maximum_modified_date\": 1\n}",
+      "bodyTemplate": "{\n  \"name\": \"Big Project\",\n  \"assignee_ids\": [ 1 ],\n  \"statuses\": [ \"Open\" ],\n  \"tags\": [ \"tag\" ],\n  \"followed\": 1,\n  \"minimum_created_date\": 1,\n  \"maximum_created_date\": 1,\n  \"minimum_modified_date\": 1,\n  \"maximum_modified_date\": 1\n}",
       "suffix": "/v1/projects/search",
       "responseSchema": [
         {

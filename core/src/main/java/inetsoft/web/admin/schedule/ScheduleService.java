@@ -142,16 +142,7 @@ public class ScheduleService {
       throws Exception
    {
       oldName = Tool.byteDecode(oldName);
-      taskName = Tool.byteDecode(taskName);
-
-      if(owner != null) {
-         if(!taskName.startsWith(owner.convertToKey() + ":")) {
-            taskName = owner.convertToKey() + ":" + taskName;
-         }
-      }
-      else {
-         taskName = getTaskName(taskName, principal);
-      }
+      taskName = resolveTaskId(taskName, owner, principal);
 
       if(!taskName.equals(oldName)) {
          // Bug #77856, refuse a blank name before the rename is queued for the dependencies
@@ -170,6 +161,24 @@ public class ScheduleService {
       }
 
       return oldName;
+   }
+
+   /**
+    * The id a task gets when it is saved with a name: the name prefixed with the owner, or with
+    * the caller when no owner is given and security is enabled.
+    *
+    * @param taskName the name, with or without its owner, URL encoded or not.
+    * @param owner    the owner of the task, null for the caller.
+    */
+   public String resolveTaskId(String taskName, IdentityID owner, Principal principal) {
+      taskName = Tool.byteDecode(taskName);
+
+      if(owner != null) {
+         return taskName.startsWith(owner.convertToKey() + ":") ?
+            taskName : owner.convertToKey() + ":" + taskName;
+      }
+
+      return getTaskName(taskName, principal);
    }
 
    /**

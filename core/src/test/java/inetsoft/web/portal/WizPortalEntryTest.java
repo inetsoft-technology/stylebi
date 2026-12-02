@@ -18,6 +18,8 @@
 package inetsoft.web.portal;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -125,5 +127,68 @@ class WizPortalEntryTest {
 
       assertNull(WizPortalEntry.getUrl());
       assertFalse(WizPortalEntry.isVisible());
+   }
+
+   @Test
+   void organizationSubdomainIsPutInFrontOfTheGatewayHost() {
+      assertEquals("http://organization0.localhost:8000",
+                   WizPortalEntry.withOrganizationSubdomain("http://localhost:8000", "organization0"));
+      assertEquals("https://org1.wiz.example.com/base/",
+                   WizPortalEntry.withOrganizationSubdomain("https://wiz.example.com/base/", "Org1"));
+   }
+
+   @Test
+   void organizationSubdomainLeavesTheUrlAloneWhenItCannotApply() {
+      assertEquals("http://localhost:8000",
+                   WizPortalEntry.withOrganizationSubdomain("http://localhost:8000", null));
+      assertEquals("http://10.0.0.5:8000",
+                   WizPortalEntry.withOrganizationSubdomain("http://10.0.0.5:8000", "org0"));
+      assertEquals("http://[::1]:8000",
+                   WizPortalEntry.withOrganizationSubdomain("http://[::1]:8000", "org0"));
+      assertEquals("http://org0.wiz.example.com",
+                   WizPortalEntry.withOrganizationSubdomain("http://org0.wiz.example.com", "org0"));
+      // not a DNS label, so it can never have been read from a subdomain
+      assertEquals("http://localhost:8000",
+                   WizPortalEntry.withOrganizationSubdomain("http://localhost:8000", "a.b"));
+      assertNull(WizPortalEntry.withOrganizationSubdomain(null, "org0"));
+   }
+
+   @Test
+   void requestUrlCarriesTheOrganizationOfTheRequestSubdomain() {
+      configure("true", "http://localhost:8000");
+      HttpServletRequest request = mock(HttpServletRequest.class);
+
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         sutil.when(SUtil::isMultiTenant).thenReturn(true);
+         sutil.when(() -> SUtil.getLoginOrganization(request)).thenReturn("organization0");
+         sreeEnvStatic.when(() -> SreeEnv.getProperty("security.login.orgLocation", "domain"))
+            .thenReturn("domain");
+
+         assertEquals("http://organization0.localhost:8000", WizPortalEntry.getUrl(request));
+
+         // the host organization has no subdomain, so its link stays the configured address
+         sutil.when(() -> SUtil.getLoginOrganization(request)).thenReturn(null);
+         assertEquals("http://localhost:8000", WizPortalEntry.getUrl(request));
+      }
+   }
+
+   @Test
+   void requestUrlIgnoresTheOrganizationWhenItIsNotCarriedInTheDomain() {
+      configure("true", "http://localhost:8000");
+      HttpServletRequest request = mock(HttpServletRequest.class);
+
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         sutil.when(SUtil::isMultiTenant).thenReturn(true);
+         sutil.when(() -> SUtil.getLoginOrganization(request)).thenReturn("organization0");
+         sreeEnvStatic.when(() -> SreeEnv.getProperty("security.login.orgLocation", "domain"))
+            .thenReturn("path");
+
+         assertEquals("http://localhost:8000", WizPortalEntry.getUrl(request));
+
+         sutil.when(SUtil::isMultiTenant).thenReturn(false);
+         sreeEnvStatic.when(() -> SreeEnv.getProperty("security.login.orgLocation", "domain"))
+            .thenReturn("domain");
+         assertEquals("http://localhost:8000", WizPortalEntry.getUrl(request));
+      }
    }
 }

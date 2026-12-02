@@ -127,7 +127,7 @@ class PortalControllerWizEntryPermissionTest {
    private String wizUrlFor(String user) throws Exception {
       SRPrincipal principal = builder.principalOf(user, ORG);
       ThreadContext.setContextPrincipal(principal);
-      return controller.getUserPortal(principal, "/").wizUrl();
+      return controller.getUserPortal(principal, "/", null).wizUrl();
    }
 
    @Test
@@ -145,7 +145,7 @@ class PortalControllerWizEntryPermissionTest {
    private boolean wizVisibleFor(String user) throws Exception {
       SRPrincipal principal = builder.principalOf(user, ORG);
       ThreadContext.setContextPrincipal(principal);
-      return controller.getUserPortal(principal, "/").wizVisible();
+      return controller.getUserPortal(principal, "/", null).wizVisible();
    }
 
    @Test

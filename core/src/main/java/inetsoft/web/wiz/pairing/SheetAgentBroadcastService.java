@@ -1228,7 +1228,15 @@ public class SheetAgentBroadcastService {
          }
 
          try {
-            models.add(buildModel(wsAssembly, rws, principal, deadline));
+            WSAssemblyModel model = buildModel(wsAssembly, rws, principal, deadline);
+
+            // Bug #79557: an assembly the client has no component for (a date range, a mirror
+            // date range, a condition) has no model; the native WorksheetEventUtil.refreshWorksheet
+            // skips it too. A null element would make the command builder throw after the edit
+            // was applied, failing every agent write on this worksheet.
+            if(model != null) {
+               models.add(model);
+            }
          }
          catch(Exception e) {
             LOG.warn("Failed to build assembly model for broadcast (assembly={})", a.getName(), e);

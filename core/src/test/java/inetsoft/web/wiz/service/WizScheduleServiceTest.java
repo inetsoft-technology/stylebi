@@ -19,6 +19,8 @@ package inetsoft.web.wiz.service;
 
 import inetsoft.sree.schedule.BatchAction;
 import inetsoft.sree.schedule.CompletionCondition;
+import inetsoft.sree.schedule.ScheduleAction;
+import inetsoft.sree.schedule.ScheduleCondition;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.TimeCondition;
@@ -34,9 +36,15 @@ import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
 import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
+import inetsoft.web.admin.schedule.ScheduleTaskScope;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.admin.schedule.model.ScheduleActionModel;
+import inetsoft.web.admin.schedule.model.ScheduleConditionModel;
+import inetsoft.web.admin.schedule.model.ScheduleTaskDialogModel;
+import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskList;
 import inetsoft.web.admin.schedule.model.ScheduleTaskModel;
+import inetsoft.web.admin.schedule.model.TaskOptionsPaneModel;
 import inetsoft.web.wiz.service.WizScheduleService.TaskRequest;
 import inetsoft.web.wiz.service.WizScheduleService.TaskView;
 import inetsoft.uql.util.XSessionService;
@@ -51,7 +59,10 @@ import org.mockito.MockedStatic;
 import java.security.Principal;
 import java.time.Instant;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.Vector;
 
@@ -93,7 +104,7 @@ class WizScheduleServiceTest {
 
       ArgumentCaptor<ScheduleTask> stored = ArgumentCaptor.forClass(ScheduleTask.class);
       verify(f.manager).setScheduleTask(eq("bob~;~org1:Weekly sales"), stored.capture(), isNull(),
-                                        eq(f.wiz));
+                                        argThat(p -> !SRPrincipal.isWizPrincipal(p)));
       ScheduleTask task = stored.getValue();
       assertEquals(BOB, task.getOwner());
       assertTrue(task.isEnabled());
@@ -116,9 +127,15 @@ class WizScheduleServiceTest {
 
       ArgumentCaptor<Principal> forConditions = ArgumentCaptor.forClass(Principal.class);
       ArgumentCaptor<Principal> forAction = ArgumentCaptor.forClass(Principal.class);
-      verify(f.tasks).sanitizeConditions(any(ScheduleTask.class), any(ScheduleTask.class),
-                                         forConditions.capture());
-      verify(f.tasks).sanitizeAction(any(), any(), forAction.capture());
+      // the save checks the task before it stores it and again when it stores it
+      verify(f.tasks, atLeastOnce()).sanitizeConditions(any(ScheduleTask.class),
+                                                        any(ScheduleTask.class),
+                                                        forConditions.capture());
+      verify(f.tasks, atLeastOnce()).sanitizeAction(any(), any(), forAction.capture());
+      assertTrue(forConditions.getAllValues().stream().noneMatch(SRPrincipal::isWizPrincipal));
+      assertTrue(forAction.getAllValues().stream().noneMatch(SRPrincipal::isWizPrincipal));
+      verify(f.tasks, atLeastOnce()).createTask(any(), isNull(), eq("u/"),
+         argThat(p -> !SRPrincipal.isWizPrincipal(p)), eq(ScheduleTaskScope.OWN), anyBoolean());
       assertFalse(SRPrincipal.isWizPrincipal(forConditions.getValue()));
       assertFalse(SRPrincipal.isWizPrincipal(forAction.getValue()));
    }
@@ -481,22 +498,148 @@ class WizScheduleServiceTest {
       // the owner and the recipients are not touched by a change that does not carry them
       assertEquals(List.of("a@x.com"), view.to());
       verify(f.manager).setScheduleTask(eq("bob~;~org1:mine"), any(ScheduleTask.class), any(),
-                                        eq(f.wiz));
+                                        argThat(p -> !SRPrincipal.isWizPrincipal(p)));
 
       f.service.delete("mine", f.wiz);
       verify(f.manager).removeScheduleTask("bob~;~org1:mine", f.wiz, true);
    }
 
+   /**
+    * Redmine #82615: a task the dashboard fields do not describe completely (here a second
+    * action, a batch action) is changed through the Schedule tab's save like any other; the
+    * actions the request does not name are kept.
+    */
    @Test
-   void aTaskWithMoreThanOneActionIsNotChangedHere() throws Exception {
+   void aTaskWithMoreThanOneActionKeepsTheActionsTheRequestDoesNotName() throws Exception {
       Fixture f = new Fixture(BOB);
       ScheduleTask two = task("two", BOB);
-      two.addAction(new ViewsheetAction());
+      BatchAction batch = new BatchAction();
+      two.addAction(batch);
       f.store(two);
 
-      assertThrows(IllegalArgumentException.class, () -> f.service.delete("two", f.wiz));
+      TaskRequest change = new TaskRequest(null, null, null, null, null, null, null, null, null,
+                                           null, null, null, null, null, null, null, "new subject",
+                                           null, null, null);
+      f.service.update("two", change, f.wiz, "u/");
+
+      ArgumentCaptor<ScheduleTask> saved = ArgumentCaptor.forClass(ScheduleTask.class);
+      verify(f.manager).setScheduleTask(eq("bob~;~org1:two"), saved.capture(), any(), any());
+      assertEquals(2, saved.getValue().getActionCount());
+      assertEquals("new subject", ((ViewsheetAction) saved.getValue().getAction(0)).getSubject());
+      assertSame(batch, saved.getValue().getAction(1));
+
+      f.service.delete("two", f.wiz);
+      verify(f.manager).removeScheduleTask("bob~;~org1:two", f.wiz, true);
+   }
+
+   /** Redmine #82615: a task of the caller without a dashboard action gets one from a path. */
+   @Test
+   void aTaskWithoutADashboardActionGetsOneOnlyWhenAPathIsGiven() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask batchOnly = new ScheduleTask("batch");
+      batchOnly.setOwner(BOB);
+      batchOnly.addCondition(TimeCondition.at(8, 30, 0));
+      batchOnly.addAction(new BatchAction());
+      f.store(batchOnly);
+
+      TaskRequest subjectOnly = new TaskRequest(null, null, null, null, null, null, null, null,
+                                                null, null, null, null, null, null, null, null,
+                                                "s", null, null, null);
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.update("batch", subjectOnly, f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("'path'"), e.getMessage());
+
+      TaskRequest withPath = new TaskRequest(null, "Sales/Overview", null, null, null, null, null,
+                                             null, null, null, null, null, null,
+                                             List.of("a@x.com"), null, null, "s", null, null,
+                                             null);
+      f.service.update("batch", withPath, f.wiz, "u/");
+
+      ArgumentCaptor<ScheduleTask> saved = ArgumentCaptor.forClass(ScheduleTask.class);
+      verify(f.manager).setScheduleTask(eq("bob~;~org1:batch"), saved.capture(), any(), any());
+      assertEquals(2, saved.getValue().getActionCount());
+      assertTrue(saved.getValue().getAction(1) instanceof ViewsheetAction);
+   }
+
+   /** Redmine #82615: the editor model of another user's task is not found. */
+   @Test
+   void theEditorModelOfAnotherUsersTaskIsNotFound() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.store(task("theirs", ALICE));
+
       assertThrows(IllegalArgumentException.class,
-                   () -> f.service.update("two", daily("two"), f.wiz, "u/"));
+                   () -> f.service.getEditorModel("theirs", f.wiz));
+      verify(f.tasks, never()).getEditorModel(any(ScheduleTask.class), any());
+   }
+
+   /**
+    * Redmine #82615: an editor model is saved over the caller's own task of that name, whatever
+    * task and organization the model names, in the scope of the caller's own tasks.
+    */
+   @Test
+   void anEditorSaveIsBoundToTheCallersOwnTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .taskName("mine")
+         .oldTaskName("alice~;~org1:theirs")
+         .orgId("org2")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .build();
+
+      f.service.saveEditorModel("mine", null, model, false, f.wiz, "u/");
+
+      ArgumentCaptor<ScheduleTaskEditorModel> sent =
+         ArgumentCaptor.forClass(ScheduleTaskEditorModel.class);
+      verify(f.tasks).validateTask(sent.capture(), eq("u/"),
+                                   argThat(p -> !SRPrincipal.isWizPrincipal(p)), eq(false),
+                                   eq(ScheduleTaskScope.OWN));
+      assertEquals("bob~;~org1:mine", sent.getValue().oldTaskName());
+      assertNull(sent.getValue().orgId());
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(), any());
+   }
+
+   /** Redmine #82615: a task created from an editor model goes into a folder the user reads. */
+   @Test
+   void anEditorCreateGoesIntoAFolderTheUserCanRead() throws Exception {
+      Fixture f = new Fixture(BOB);
+      when(f.folders.checkFolderExists("Reports")).thenReturn(true);
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .taskName("new")
+         .oldTaskName("")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .addConditions(f.conditionModelOf(TimeCondition.at(8, 0, 0)))
+         .build();
+
+      f.service.saveEditorModel(null, "Reports", model, true, f.wiz, "u/");
+
+      ArgumentCaptor<AssetEntry> folder = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(f.tasks).createTask(eq(model), folder.capture(), eq("u/"),
+                                 argThat(p -> !SRPrincipal.isWizPrincipal(p)),
+                                 eq(ScheduleTaskScope.OWN), eq(true));
+      assertEquals("Reports", folder.getValue().getPath());
+   }
+
+   /**
+    * Redmine #82615: the update is saved in the scope of the caller's own tasks, and through the
+    * same save the Schedule tab uses, so a refusal of that save reaches the caller unchanged.
+    */
+   @Test
+   void anUpdateIsSavedThroughTheScheduleTabSaveForTheCallersOwnTasks() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+      inetsoft.sree.security.SecurityException refusal =
+         new inetsoft.sree.security.SecurityException("refused by the Schedule tab's save");
+      doThrow(refusal).when(f.tasks)
+         .validateTask(any(), any(), any(), anyBoolean(), eq(ScheduleTaskScope.OWN));
+
+      Exception e = assertThrows(Exception.class,
+         () -> f.service.update("mine", daily("mine"), f.wiz, "u/"));
+
+      assertSame(refusal, e);
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(), any());
    }
 
    @Test
@@ -883,7 +1026,9 @@ class WizScheduleServiceTest {
             () -> f.service.update("mine", lone("10:45", null, null, null, null, null, null),
                                    f.wiz, "u/"));
 
-         assertTrue(e.getMessage().contains("'frequency'"), e.getMessage());
+         // several time conditions are changed through the task's editor model
+         assertTrue(e.getMessage().contains(stored == two ? "editor model" : "'frequency'"),
+                    e.getMessage());
          verify(f.manager, never()).setScheduleTask(anyString(), any(), any(AssetEntry.class),
                                                     any());
       }
@@ -1274,11 +1419,6 @@ class WizScheduleServiceTest {
                return "bob@x.com";
             }
 
-            @Override
-            public void balance(ScheduleTask task,
-                                java.util.Set<inetsoft.sree.schedule.TimeRange> ranges)
-            {
-            }
          });
       final SRPrincipal wiz;
 
@@ -1294,6 +1434,9 @@ class WizScheduleServiceTest {
             when(assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
             when(tasks.getVSMailFormatNames()).thenReturn(List.of("Excel", "PDF", "CSV"));
             when(manager.getScheduleTasks(any(Principal.class))).thenReturn(new Vector<>());
+            when(manager.getScheduleTask(anyString())).thenAnswer(
+               inv -> stored.get((String) inv.getArgument(0)));
+            installScheduleTabSave();
          }
          catch(Exception e) {
             throw new IllegalStateException(e);
@@ -1301,7 +1444,130 @@ class WizScheduleServiceTest {
       }
 
       void store(ScheduleTask task) {
-         when(manager.getScheduleTask(task.getTaskId())).thenReturn(task);
+         stored.put(task.getTaskId(), task);
+      }
+
+      /** The tasks the manager holds, by id. */
+      final Map<String, ScheduleTask> stored = new HashMap<>();
+      /** The condition or action each editor model handed to the save stands for. */
+      final Map<Object, Object> itemOf = new IdentityHashMap<>();
+
+      /**
+       * Stands in for the Schedule tab's save ({@link ScheduleTaskService}), which has its own
+       * tests: the editor model maps back to the conditions and actions it was made of, the task
+       * options are applied, the schedule options are sanitized for the principal the save is
+       * made for (the calls the tests stub), and a save stores the task with the manager.
+       */
+      private void installScheduleTabSave() throws Exception {
+         when(tasks.newTask(anyString(), any())).thenAnswer(inv -> {
+            ScheduleTask task = new ScheduleTask(((String) inv.getArgument(0)).trim());
+            task.addCondition(TimeCondition.at(1, 30, 0));
+            task.setOwner(IdentityID.getIdentityIDFromKey(
+               ((Principal) inv.getArgument(1)).getName()));
+            return task;
+         });
+         when(tasks.getConditionModel(any(), any())).thenAnswer(
+            inv -> conditionModel(inv.getArgument(0), null));
+         when(tasks.getActionModel(any(), any())).thenAnswer(
+            inv -> actionModel(inv.getArgument(0), null));
+         when(tasks.getEditorModel(any(ScheduleTask.class), any())).thenAnswer(
+            inv -> editorModel(inv.getArgument(0)));
+         when(tasks.canDeleteTask(any(), any())).thenReturn(true);
+         when(tasks.validateTask(any(), any(), any(), anyBoolean(), any())).thenAnswer(inv -> {
+            ScheduleTaskEditorModel model = inv.getArgument(0);
+            return candidate(model, stored.get(model.oldTaskName()), inv.getArgument(2));
+         });
+         when(tasks.saveTask(any(), any(), any(), anyBoolean(), any())).thenAnswer(inv -> {
+            ScheduleTaskEditorModel model = inv.getArgument(0);
+            ScheduleTask task = candidate(model, stored.get(model.oldTaskName()),
+                                          inv.getArgument(2));
+            manager.setScheduleTask(task.getTaskId(), task, null, inv.getArgument(2));
+            stored.put(task.getTaskId(), task);
+            String id = task.getTaskId();
+            return mock(ScheduleTaskDialogModel.class, withSettings().defaultAnswer(
+               call -> "name".equals(call.getMethod().getName()) ? id : null));
+         });
+         when(tasks.createTask(any(), any(), any(), any(), any(), anyBoolean())).thenAnswer(inv -> {
+            ScheduleTaskEditorModel model = inv.getArgument(0);
+            Principal principal = inv.getArgument(3);
+            ScheduleTask fresh = tasks.newTask(model.taskName(), principal);
+            ScheduleTask task = candidate(model, fresh, principal);
+
+            if((Boolean) inv.getArgument(5)) {
+               manager.setScheduleTask(task.getTaskId(), task, inv.getArgument(1), principal);
+               stored.put(task.getTaskId(), task);
+            }
+
+            return task;
+         });
+      }
+
+      ScheduleConditionModel conditionModelOf(ScheduleCondition condition) {
+         return conditionModel(condition, null);
+      }
+
+      private ScheduleConditionModel conditionModel(Object condition, Integer index) {
+         ScheduleConditionModel model = mock(ScheduleConditionModel.class);
+         when(model.originalIndex()).thenReturn(index);
+         itemOf.put(model, condition);
+         return model;
+      }
+
+      private ScheduleActionModel actionModel(Object action, Integer index) {
+         ScheduleActionModel model = mock(ScheduleActionModel.class);
+         when(model.originalIndex()).thenReturn(index);
+         itemOf.put(model, action);
+         return model;
+      }
+
+      private ScheduleTaskEditorModel editorModel(ScheduleTask task) {
+         ScheduleTaskEditorModel.Builder builder = ScheduleTaskEditorModel.builder()
+            .taskName(task.getName())
+            .oldTaskName(task.getTaskId())
+            .itemsIdentified(true)
+            .options(TaskOptionsPaneModel.builder()
+                        .enabled(task.isEnabled())
+                        .deleteIfNotScheduledToRun(task.isDeleteIfNoMoreRun())
+                        .securityEnabled(true)
+                        .description(task.getDescription())
+                        .build());
+
+         for(int i = 0; i < task.getConditionCount(); i++) {
+            builder.addConditions(conditionModel(task.getCondition(i), i));
+         }
+
+         for(int i = 0; i < task.getActionCount(); i++) {
+            builder.addActions(actionModel(task.getAction(i), i));
+         }
+
+         return builder.build();
+      }
+
+      private ScheduleTask candidate(ScheduleTaskEditorModel model, ScheduleTask existing,
+                                     Principal principal)
+      {
+         ScheduleTask task = existing.clone();
+
+         for(int i = task.getConditionCount() - 1; i >= 0; i--) {
+            task.removeCondition(i);
+         }
+
+         for(int i = task.getActionCount() - 1; i >= 0; i--) {
+            task.removeAction(i);
+         }
+
+         model.conditions().forEach(m -> task.addCondition((ScheduleCondition) itemOf.get(m)));
+         model.actions().forEach(m -> task.addAction((ScheduleAction) itemOf.get(m)));
+         task.setEnabled(model.options().enabled());
+         task.setDeleteIfNoMoreRun(model.options().deleteIfNotScheduledToRun());
+         task.setDescription(model.options().description());
+         tasks.sanitizeConditions(task, existing, principal);
+
+         for(int i = 0; i < task.getActionCount(); i++) {
+            tasks.sanitizeAction(task.getAction(i), null, principal);
+         }
+
+         return task;
       }
 
       /**

@@ -78,11 +78,14 @@ class ScheduleChangesetApplyServiceLinkUriTest {
       SecurityProvider provider = mock(SecurityProvider.class, withSettings().lenient());
       when(provider.getOrganization("host-org")).thenReturn(mock(Organization.class));
       when(securityEngine.getSecurityProvider()).thenReturn(provider);
+      ScheduleTaskService scheduleTaskService =
+         mock(ScheduleTaskService.class, withSettings().lenient());
+      ScheduleSaveStandIn.install(scheduleTaskService, scheduleManager);
       AdminScheduleGateway gateway = spy(new AdminScheduleGateway(
          repository, scheduleManager,
          mock(ScheduleService.class, withSettings().lenient()),
          mock(ScheduleConditionService.class, withSettings().lenient()),
-         mock(ScheduleTaskService.class, withSettings().lenient()), securityEngine));
+         scheduleTaskService, securityEngine));
       // the sheet lookup reads the JVM-wide asset repository, which an earlier test class can
       // have initialised; this test is about the stored LinkURI, not the sheet lookup
       doReturn(true).when(gateway).viewsheetExists(anyString());

@@ -76,7 +76,9 @@ public class PortalController {
    }
 
    @GetMapping("/api/portal/get-portal-model")
-   public PortalModel getUserPortal(Principal principal, @LinkUri String linkUri) throws Exception {
+   public PortalModel getUserPortal(Principal principal, @LinkUri String linkUri,
+                                    HttpServletRequest request) throws Exception
+   {
       PortalThemesManager manager = portalThemesManager;
       boolean accessible = "true".equalsIgnoreCase(SreeEnv.getProperty("accessibility.enabled"));
       String logoutUrl = SreeEnv.getProperty("sso.logout.url");
@@ -126,7 +128,7 @@ public class PortalController {
          .aiAssistantVisible(aiAssistantVisible)
          .aiAssistantVisible(aiAssistantVisible)
          .wizVisible(wizVisible)
-         .wizUrl(wizVisible ? WizPortalEntry.getUrl() : null)
+         .wizUrl(wizVisible ? WizPortalEntry.getUrl(request) : null)
          .preferencesVisible(manager.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON))
          .logoutVisible(manager.isButtonVisible(PortalThemesManager.LOGOUT_BUTTON))
          .homeLink(homeLink)

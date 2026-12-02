@@ -179,8 +179,6 @@ DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/undo
 DENIED POST /api/wiz/v1/agent/viewsheet/{sessionToken}/vs-properties
 UNGATED POST /api/wiz/v1/agent/worksheet/create
 UNGATED POST /api/wiz/v1/agent/worksheet/join
-DENIED POST /api/wiz/v1/agent/worksheet/{sessionToken}/date-range
-DENIED POST /api/wiz/v1/agent/worksheet/{sessionToken}/date-range/delete
 DENIED POST /api/wiz/v1/agent/worksheet/{sessionToken}/detach
 DENIED POST /api/wiz/v1/agent/worksheet/{sessionToken}/edit
 DENIED POST /api/wiz/v1/agent/worksheet/{sessionToken}/import-csv

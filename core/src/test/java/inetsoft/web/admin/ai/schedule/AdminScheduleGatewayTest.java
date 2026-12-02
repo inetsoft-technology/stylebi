@@ -54,6 +54,8 @@ import inetsoft.web.security.auth.UnauthorizedAccessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import inetsoft.web.composer.model.vs.DynamicValueModel;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 import java.security.Principal;
@@ -75,6 +77,7 @@ class AdminScheduleGatewayTest {
       scheduleService = mock(ScheduleService.class, withSettings().lenient());
       scheduleConditionService = mock(ScheduleConditionService.class, withSettings().lenient());
       scheduleTaskService = mock(ScheduleTaskService.class, withSettings().lenient());
+      ScheduleSaveStandIn.install(scheduleTaskService, scheduleManager);
 
       // caller always has generic scheduler access -- most tests here are about the
       // owner/executeAsID/org-boundary checks specifically, not this coarse-grained gate
@@ -194,17 +197,18 @@ class AdminScheduleGatewayTest {
 
    @Test
    void addScheduleTask_acceptsParameterValueThatFitsItsDataType() throws Exception {
-      // past validation the conversion needs DynamicValueModel, whose static init needs a Spring
-      // context this unit test does not have; only the validation outcome is asserted here
-      for(String[] good : new String[][] {{"integer", "42"}, {"double", "3.14"}}) {
-         try {
-            addTaskWithParameter("p", good[0], good[1]);
-         }
-         catch(IllegalArgumentException ex) {
-            fail("valid " + good[0] + " " + good[1] + " was rejected: " + ex.getMessage());
-         }
-         catch(Throwable ignore) {
-            // environment limitation described above
+      // Past validation the conversion builds a DynamicValueModel, whose constructor initializes
+      // VSUtil. VSUtil's static init needs a Spring context this unit test does not have, and a
+      // failed static init poisons VSUtil for every later test class in the same JVM, so the
+      // constructor is mocked out here.
+      try(MockedConstruction<DynamicValueModel> ignored = mockConstruction(DynamicValueModel.class)) {
+         for(String[] good : new String[][] {{"integer", "42"}, {"double", "3.14"}}) {
+            try {
+               addTaskWithParameter("p", good[0], good[1]);
+            }
+            catch(IllegalArgumentException ex) {
+               fail("valid " + good[0] + " " + good[1] + " was rejected: " + ex.getMessage());
+            }
          }
       }
    }
@@ -783,18 +787,22 @@ class AdminScheduleGatewayTest {
    }
 
    @Test
-   void storeUpdatedTask_savesInTheFolderTheTaskIsIn() throws Exception {
+   void storeUpdatedTask_savesThroughTheScheduleTabSaveUnderTheStoredId() throws Exception {
+      // Bug #82615, the save of the Schedule tab keeps the task in its folder
       inetsoft.sree.schedule.ScheduleTask stored = storedTask();
       stored.setPath("Finance/Reports");
-      inetsoft.sree.schedule.ScheduleTask candidate = new inetsoft.sree.schedule.ScheduleTask();
+      inetsoft.sree.schedule.ScheduleTask candidate =
+         ScheduleChangesetApplyService.deepCopy(stored);
 
-      gateway.storeUpdatedTask(stored.getTaskId(), candidate, user);
+      gateway.storeUpdatedTask(stored.getTaskId(), candidate, "http://stylebi/", user);
 
-      org.mockito.ArgumentCaptor<inetsoft.uql.asset.AssetEntry> folder =
-         org.mockito.ArgumentCaptor.forClass(inetsoft.uql.asset.AssetEntry.class);
-      verify(scheduleManager).setScheduleTask(eq(stored.getTaskId()), eq(candidate), folder.capture(),
-                                              eq(user));
-      assertEquals("Finance/Reports", folder.getValue().getPath());
+      org.mockito.ArgumentCaptor<inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel> model =
+         org.mockito.ArgumentCaptor.forClass(
+            inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel.class);
+      verify(scheduleTaskService).saveTask(model.capture(), eq("http://stylebi/"), eq(user),
+                                           eq(true),
+                                           eq(inetsoft.web.admin.schedule.ScheduleTaskScope.PERMITTED));
+      assertEquals(stored.getTaskId(), model.getValue().oldTaskName());
    }
 
    @Test

@@ -35,8 +35,17 @@ import java.util.concurrent.TimeUnit;
 
 @SuppressWarnings("unused")
 public class MongoRuntime extends TabularRuntime implements TabularCatalogProvider {
-   @SuppressWarnings("unchecked")
    public Object getQueryResults(Document query, MongoDatabase db) {
+      return getQueryResults(query, db, 0);
+   }
+
+   /**
+    * @param maxRows the most documents an aggregate may read, or 0 for no limit. Applied while
+    *                reading the cursor, so a capped read (a sandbox sample, bug #82630) stops after
+    *                that many documents instead of loading the whole collection and trimming it.
+    */
+   @SuppressWarnings("unchecked")
+   public Object getQueryResults(Document query, MongoDatabase db, int maxRows) {
       // cannot run a command as this will be batched and that isn't supported
       // by the runcommand method
       if(query.get("aggregate") != null) {
@@ -64,6 +73,18 @@ public class MongoRuntime extends TabularRuntime implements TabularCatalogProvid
          if(query.containsKey("maxTimeMS")) {
             // Document.parse yields Integer/Double/Long depending on the literal, so read as Number
             result.maxTime(((Number) query.get("maxTimeMS")).longValue(), TimeUnit.MILLISECONDS);
+         }
+
+         if(maxRows > 0) {
+            result.batchSize(maxRows);
+
+            try(MongoCursor<Document> cursor = result.iterator()) {
+               while(docs.size() < maxRows && cursor.hasNext()) {
+                  docs.add(cursor.next());
+               }
+            }
+
+            return docs;
          }
 
          result.forEach((java.util.function.Consumer<Document>) docs::add);
@@ -112,10 +133,11 @@ public class MongoRuntime extends TabularRuntime implements TabularCatalogProvid
          MongoDatabase db = mongoClient.getDatabase(ds.getDB());
          Document queryDoc = Document.parse(qstr);
 
+         int maxRows = TabularUtil.getMaxRows(query, params);
          final JsonTable table = new JsonTable();
-         table.setMaxRows(query.getMaxRows());
+         table.setMaxRows(maxRows);
          table.applyQueryColumnTypes(query);
-         table.load(getQueryResults(queryDoc, db));
+         table.load(getQueryResults(queryDoc, db, maxRows));
          return table;
       }
       catch(Exception ex) {

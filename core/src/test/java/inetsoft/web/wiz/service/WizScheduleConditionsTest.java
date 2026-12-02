@@ -19,6 +19,16 @@ package inetsoft.web.wiz.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.sree.schedule.CompletionCondition;
+import inetsoft.sree.schedule.ScheduleAction;
+import inetsoft.sree.schedule.ScheduleCondition;
+import inetsoft.web.admin.schedule.model.ScheduleActionModel;
+import inetsoft.web.admin.schedule.model.ScheduleConditionModel;
+import inetsoft.web.admin.schedule.model.ScheduleTaskDialogModel;
+import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
+import inetsoft.web.admin.schedule.model.TaskOptionsPaneModel;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.TimeCondition;
@@ -297,7 +307,7 @@ class WizScheduleConditionsTest {
    }
 
    @Test
-   void aTimeRangeIsResolvedByNameAndTheTaskIsBalancedAfterItIsStored() throws Exception {
+   void aTimeRangeIsResolvedByName() throws Exception {
       Fixture f = new Fixture();
 
       f.service.create(request("t", spec("daily").timeRange("morning").build()), f.wiz, "u/");
@@ -305,7 +315,6 @@ class WizScheduleConditionsTest {
       TimeCondition c = (TimeCondition) f.stored().getCondition(0);
       assertEquals(MORNING, c.getTimeRange());
       assertEquals(6, c.getHour());
-      assertEquals(List.of(Set.of(MORNING)), f.balanced);
    }
 
    @Test
@@ -335,7 +344,6 @@ class WizScheduleConditionsTest {
       f.service.create(request("t", spec("daily").timeRange("Morning").build()), f.wiz, "u/");
 
       assertEquals(MORNING, ((TimeCondition) f.stored().getCondition(0)).getTimeRange());
-      assertEquals(List.of(Set.of(MORNING)), f.balanced);
 
       // the same reset on a plain time is still refused: nothing balances it
       Fixture g = new Fixture();
@@ -346,26 +354,6 @@ class WizScheduleConditionsTest {
       assertThrows(IllegalArgumentException.class,
                    () -> g.service.create(request("t", spec("daily").time("08:30").build()),
                                           g.wiz, "u/"));
-   }
-
-   @Test
-   void theViewAfterATimeRangeSaveIsTheTaskAsBalancedNotAsPrepared() throws Exception {
-      Fixture f = new Fixture();
-      ScheduleTask balanced = taskWith("t", TimeCondition.at(7, 15, 0));
-      balanced.setDescription("as stored after balancing");
-      when(f.manager.getScheduleTask(anyString())).thenReturn(null, balanced);
-
-      TaskView view = f.service.create(request("t", spec("daily").timeRange("Morning").build()),
-                                       f.wiz, "u/");
-
-      assertEquals("as stored after balancing", view.description());
-
-      // a task in no range is shown as prepared and not read back
-      Fixture g = new Fixture();
-      TaskView plain = g.service.create(request("t", spec("daily").time("08:30").build()), g.wiz,
-                                        "u/");
-      assertNull(plain.description());
-      verify(g.manager, times(1)).getScheduleTask(anyString());
    }
 
    @Test
@@ -468,27 +456,15 @@ class WizScheduleConditionsTest {
          spec("weekly").timeRange("Morning").weekdays(2).build()), f.wiz, "u/");
 
       assertEquals(List.of("text of TimeCondition"), view.schedule());
-      // the task is read back from the store, where the balancer put the start time
-      verify(f.manager, atLeast(2)).getScheduleTask(stored.getTaskId());
    }
 
    @Test
-   void aTaskWithoutATimeRangeIsNotBalanced() throws Exception {
-      Fixture f = new Fixture();
-
-      f.service.create(request("t", spec("daily").time("08:30").build()), f.wiz, "u/");
-
-      assertEquals(List.of(Set.<TimeRange>of()), f.balanced);
-   }
-
-   @Test
-   void aDryRunNeverBalances() throws Exception {
+   void aDryRunStoresNothing() throws Exception {
       Fixture f = new Fixture();
 
       f.service.validateCreate(request("t", spec("daily").timeRange("Morning").build()), f.wiz,
                                "u/");
 
-      assertTrue(f.balanced.isEmpty());
       verify(f.manager, never()).setScheduleTask(anyString(), any(), any(AssetEntry.class), any());
    }
 
@@ -636,7 +612,6 @@ class WizScheduleConditionsTest {
       assertEquals(2, captured.getValue().getConditionCount());
       assertEquals(TimeCondition.EVERY_DAY,
                    ((TimeCondition) captured.getValue().getCondition(0)).getType());
-      assertEquals(List.of(Set.of(MORNING)), f.balanced);
    }
 
    @Test
@@ -651,7 +626,7 @@ class WizScheduleConditionsTest {
 
       IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
          () -> f.service.validateUpdate("mine", patch, f.wiz, "u/"));
-      assertTrue(e.getMessage().contains("2 conditions"), e.getMessage());
+      assertTrue(e.getMessage().contains("several time conditions"), e.getMessage());
    }
 
    @Test
@@ -669,15 +644,6 @@ class WizScheduleConditionsTest {
                                         f.wiz, "u/"));
       assertTrue(e.getMessage().startsWith("conditions[0] would be changed when saved"),
                  e.getMessage());
-
-      // the same change under the short fields is named as the schedule
-      TaskRequest flat = new TaskRequest("t", "Sales/Overview", null, null, null, "daily",
-                                         "08:30", null, null, null, null, null, null,
-                                         List.of("a@x.com"), null, null, null, null, null, null);
-      IllegalArgumentException shortForm = assertThrows(IllegalArgumentException.class,
-         () -> f.service.validateCreate(flat, f.wiz, "u/"));
-      assertTrue(shortForm.getMessage().startsWith("the schedule would be changed when saved"),
-                 shortForm.getMessage());
    }
 
    @Test
@@ -902,8 +868,6 @@ class WizScheduleConditionsTest {
       final WizDashboardAccess access = new WizDashboardAccess(assets, engine);
       final WizScheduleViews views = new WizScheduleViews(
          scheduleService, tasks, access, condition -> "text of " + condition.getClass().getSimpleName());
-      /** The time range sets each create or update asked to balance, in order. */
-      final List<Set<TimeRange>> balanced = new ArrayList<>();
       final WizScheduleService service = new WizScheduleService(
          access, manager, tasks, scheduleService, folders, views,
          new WizScheduleConditions(scheduleService, tasks),
@@ -920,10 +884,6 @@ class WizScheduleConditionsTest {
                return "bob@x.com";
             }
 
-            @Override
-            public void balance(ScheduleTask task, Set<TimeRange> ranges) {
-               balanced.add(ranges);
-            }
          });
       final SRPrincipal wiz;
       final List<ScheduleTask> prepared = new ArrayList<>();
@@ -942,6 +902,9 @@ class WizScheduleConditionsTest {
             when(assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
             when(tasks.getVSMailFormatNames()).thenReturn(List.of("Excel", "PDF", "CSV"));
             when(manager.getScheduleTasks(any(Principal.class))).thenReturn(new Vector<>());
+            when(manager.getScheduleTask(anyString())).thenAnswer(
+               inv -> held.get((String) inv.getArgument(0)));
+            installScheduleTabSave();
             when(tasks.isStartTimeEnabled(any())).thenAnswer(inv -> startTimeOption);
             when(tasks.isTimeRangeEnabled(any())).thenAnswer(inv -> timeRangeOption);
             when(tasks.getAllowedTimeRanges(any())).thenReturn(List.of(NIGHT, MORNING));
@@ -993,7 +956,124 @@ class WizScheduleConditionsTest {
       }
 
       void store(ScheduleTask task) {
-         when(manager.getScheduleTask(task.getTaskId())).thenReturn(task);
+         held.put(task.getTaskId(), task);
+      }
+
+      /** The tasks the manager holds, by id. */
+      final Map<String, ScheduleTask> held = new HashMap<>();
+      /** The condition or action each editor model handed to the save stands for. */
+      final Map<Object, Object> itemOf = new IdentityHashMap<>();
+
+      /**
+       * Stands in for the Schedule tab's save ({@link ScheduleTaskService}), which has its own
+       * tests: the editor model maps back to the conditions it was made of, the schedule options
+       * are sanitized for the principal the save is made for (the call the tests stub), and a
+       * save stores the task with the manager.
+       */
+      private void installScheduleTabSave() throws Exception {
+         when(tasks.newTask(anyString(), any())).thenAnswer(inv -> {
+            ScheduleTask task = new ScheduleTask(((String) inv.getArgument(0)).trim());
+            task.addCondition(TimeCondition.at(1, 30, 0));
+            task.setOwner(IdentityID.getIdentityIDFromKey(
+               ((Principal) inv.getArgument(1)).getName()));
+            return task;
+         });
+         when(tasks.getConditionModel(any(), any())).thenAnswer(
+            inv -> conditionModel(inv.getArgument(0), null));
+         when(tasks.getActionModel(any(), any())).thenAnswer(
+            inv -> actionModel(inv.getArgument(0)));
+         when(tasks.getEditorModel(any(ScheduleTask.class), any())).thenAnswer(
+            inv -> editorModel(inv.getArgument(0)));
+         when(tasks.canDeleteTask(any(), any())).thenReturn(true);
+         when(tasks.validateTask(any(), any(), any(), anyBoolean(), any())).thenAnswer(inv -> {
+            ScheduleTaskEditorModel model = inv.getArgument(0);
+            return candidate(model, held.get(model.oldTaskName()), inv.getArgument(2));
+         });
+         when(tasks.saveTask(any(), any(), any(), anyBoolean(), any())).thenAnswer(inv -> {
+            ScheduleTaskEditorModel model = inv.getArgument(0);
+            ScheduleTask task = candidate(model, held.get(model.oldTaskName()),
+                                          inv.getArgument(2));
+            manager.setScheduleTask(task.getTaskId(), task, null, inv.getArgument(2));
+            held.put(task.getTaskId(), task);
+            String id = task.getTaskId();
+            return mock(ScheduleTaskDialogModel.class, withSettings().defaultAnswer(
+               call -> "name".equals(call.getMethod().getName()) ? id : null));
+         });
+         when(tasks.createTask(any(), any(), any(), any(), any(), anyBoolean())).thenAnswer(inv -> {
+            ScheduleTaskEditorModel model = inv.getArgument(0);
+            Principal principal = inv.getArgument(3);
+            ScheduleTask task = candidate(model, tasks.newTask(model.taskName(), principal),
+                                          principal);
+
+            if((Boolean) inv.getArgument(5)) {
+               manager.setScheduleTask(task.getTaskId(), task, inv.getArgument(1), principal);
+               held.put(task.getTaskId(), task);
+            }
+
+            return task;
+         });
+      }
+
+      private ScheduleConditionModel conditionModel(Object condition, Integer index) {
+         ScheduleConditionModel model = mock(ScheduleConditionModel.class);
+         when(model.originalIndex()).thenReturn(index);
+         itemOf.put(model, condition);
+         return model;
+      }
+
+      private ScheduleActionModel actionModel(Object action) {
+         ScheduleActionModel model = mock(ScheduleActionModel.class);
+         itemOf.put(model, action);
+         return model;
+      }
+
+      private ScheduleTaskEditorModel editorModel(ScheduleTask task) {
+         ScheduleTaskEditorModel.Builder builder = ScheduleTaskEditorModel.builder()
+            .taskName(task.getName())
+            .oldTaskName(task.getTaskId())
+            .itemsIdentified(true)
+            .options(TaskOptionsPaneModel.builder()
+                        .enabled(task.isEnabled())
+                        .deleteIfNotScheduledToRun(task.isDeleteIfNoMoreRun())
+                        .securityEnabled(true)
+                        .description(task.getDescription())
+                        .build());
+
+         for(int i = 0; i < task.getConditionCount(); i++) {
+            builder.addConditions(conditionModel(task.getCondition(i), i));
+         }
+
+         for(int i = 0; i < task.getActionCount(); i++) {
+            builder.addActions(actionModel(task.getAction(i)));
+         }
+
+         return builder.build();
+      }
+
+      private ScheduleTask candidate(ScheduleTaskEditorModel model, ScheduleTask existing,
+                                     Principal principal)
+      {
+         ScheduleTask task = existing.clone();
+
+         for(int i = task.getConditionCount() - 1; i >= 0; i--) {
+            task.removeCondition(i);
+         }
+
+         for(int i = task.getActionCount() - 1; i >= 0; i--) {
+            task.removeAction(i);
+         }
+
+         model.conditions().forEach(m -> task.addCondition((ScheduleCondition) itemOf.get(m)));
+         model.actions().forEach(m -> task.addAction((ScheduleAction) itemOf.get(m)));
+         task.setEnabled(model.options().enabled());
+         task.setDescription(model.options().description());
+         tasks.sanitizeConditions(task, existing, principal);
+
+         for(int i = 0; i < task.getActionCount(); i++) {
+            tasks.sanitizeAction(task.getAction(i), null, principal);
+         }
+
+         return task;
       }
 
       /** The task of the last create or update that reached the store. */
