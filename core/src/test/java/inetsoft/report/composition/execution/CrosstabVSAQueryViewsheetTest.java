@@ -409,6 +409,28 @@ public class CrosstabVSAQueryViewsheetTest {
       assertEquals(expected, order);
    }
 
+   // ---- Bug #83022: date level with a formula that cannot be pushed down and totals ----
+
+   @Test
+   void yearGroupWithAverageAndTotalsHasOneRowPerYear() throws Exception {
+      List<Object[]> rows = new ArrayList<>();
+
+      for(int d = 1; d <= 7; d++) {
+         rows.add(new Object[] { "E", "p1", "g1", d, 1.0, Date.valueOf(LocalDate.of(2024, 1, d)) });
+      }
+
+      rows.add(new Object[] { "E", "p1", "g1", 10, 1.0, Date.valueOf(LocalDate.of(2025, 3, 1)) });
+      var sheet = open(rows);
+      add(sheet, "YearAvg", new VSDimensionRef[] { dateDim("Day", XConstants.YEAR_DATE_GROUP) },
+          new VSDimensionRef[0], agg("Qty", AggregateFormula.AVG));
+      TableLens lens = data(sheet, "YearAvg");
+
+      // header row, 2024, 2025, grand total
+      assertEquals(lens.getHeaderRowCount() + 3, lens.getRowCount());
+      assertNumber(4.0, lens.getObject(lens.getHeaderRowCount(), 1), "2024 average");
+      assertNumber(10.0, lens.getObject(lens.getHeaderRowCount() + 1, 1), "2025 average");
+   }
+
    // ---- DayOfWeek honours week.start ----
 
    private List<Integer> weekdays(String weekStart, int level, boolean onColumns) throws Exception {

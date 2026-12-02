@@ -511,7 +511,10 @@ public abstract class AbstractCrosstabVSAQuery extends CubeVSAQuery
             for(int i = 0; i < idxs.length; i++) {
                int col = -1;
 
-               if(groupInfo != null) {
+               // when the aggregate is not pushed down (groupInfo is null), the date range
+               // column is still added to the table by addDateRangeColumns, so look it up
+               // through the dimension too instead of matching the raw column by name
+               if(groupInfo != null || headers[i] instanceof VSDimensionRef) {
                   GroupRef gref = headers[i] instanceof VSDimensionRef ?
                      ((VSDimensionRef) headers[i]).createGroupRef(null) :
                      getGroupRef(groupInfo, headers[i]);
