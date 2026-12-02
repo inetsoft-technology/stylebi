@@ -19,12 +19,14 @@ package inetsoft.uql.mongodb;
 
 import com.mongodb.client.AggregateIterable;
 import com.mongodb.client.MongoCollection;
+import com.mongodb.client.MongoCursor;
 import com.mongodb.client.MongoDatabase;
 import org.bson.Document;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
@@ -58,6 +60,32 @@ class MongoRuntimeMaxTimeTest {
    void absentMaxTimeIsNotApplied() {
       AggregateIterable<Document> it = run("{aggregate:'t', pipeline:[]}");
       verify(it, never()).maxTime(anyLong(), any());
+   }
+
+   /**
+    * Bug #82630: a capped aggregate (a sandbox sample) stops reading at maxRows. The cursor here
+    * never runs out, so an unbounded read would never return.
+    */
+   @Test
+   @SuppressWarnings("unchecked")
+   void cappedAggregateStopsReadingAtMaxRows() {
+      MongoDatabase db = mock(MongoDatabase.class);
+      MongoCollection<Document> collection = mock(MongoCollection.class);
+      AggregateIterable<Document> it = mock(AggregateIterable.class);
+      MongoCursor<Document> cursor = mock(MongoCursor.class);
+      when(db.getCollection(anyString())).thenReturn(collection);
+      when(collection.aggregate(anyList())).thenReturn(it);
+      when(it.iterator()).thenReturn(cursor);
+      when(cursor.hasNext()).thenReturn(true);
+      when(cursor.next()).thenReturn(new Document("_id", 1));
+
+      Object docs = new MongoRuntime().getQueryResults(
+         Document.parse("{aggregate:'t', pipeline:[]}"), db, 3);
+
+      assertEquals(3, ((java.util.List<?>) docs).size());
+      verify(it).batchSize(3);
+      verify(it, never()).forEach(any(java.util.function.Consumer.class));
+      verify(cursor).close();
    }
 
    private void assertMaxTime(String query, long expected) {

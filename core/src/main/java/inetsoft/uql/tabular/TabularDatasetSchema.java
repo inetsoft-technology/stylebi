@@ -72,11 +72,12 @@ import java.util.Map;
  *                  {@code preserved} and {@code state} on a table, carrying every other field
  *                  through unchanged — so a description supplied here is input the LLM reads and
  *                  never output the LLM replaces.
- * @param sampleable true when this connector's {@code describeDataset} target can be re-read
- *                  cheaply and without side effects to obtain a handful of sample rows — e.g. a
- *                  local file, as opposed to a metered REST call. Default {@code false}: every
- *                  existing connector reads a REMOTE, often metered source, so "cannot be sampled
- *                  for free" is the true default, not a placeholder. {@code TabularCatalogService}
+ * @param sampleable true when wiz may read a handful of sample rows from this connector's
+ *                  {@code describeDataset} target: a local file, which is free to re-read, or a
+ *                  source whose query class implements {@link SandboxSampleableQuery} and whose
+ *                  runtime bounds that read (one more, row-capped read per dataset). Default
+ *                  {@code false}: a remote, often metered source must opt in on both sides, so
+ *                  "not sampled" is the true default, not a placeholder. {@code TabularCatalogService}
  *                  writes this into the dataset COMMON extension only when {@code true} — the same
  *                  "present only when it says something" convention {@link #columnsMayBeIncomplete()}
  *                  follows — and wiz reads it to decide whether to probe the target for sample rows
@@ -91,9 +92,9 @@ public record TabularDatasetSchema(String datasetId, List<TabularColumn> columns
                                    boolean sampleable) {
    /**
     * Compatibility constructor for callers written before {@code sampleable} existed — every
-    * existing connector's construction site. Defaults to {@code false}: none of Cassandra, Hive,
-    * OData, SharePoint Online, ... reads a target that is cheap and side-effect-free to re-read for
-    * sample rows, so "not sampleable" is the true fact about them, not just a compatibility default.
+    * existing connector's construction site. Defaults to {@code false}: a connector that has not
+    * opted in (see {@link SandboxSampleableQuery}) is not sampled, so "not sampleable" is the true
+    * fact about it, not just a compatibility default.
     */
    public TabularDatasetSchema(String datasetId, List<TabularColumn> columns,
                                List<String> keyColumns, Map<String, String> params,
