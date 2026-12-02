@@ -385,13 +385,27 @@ public class WizScheduleViews {
 
       if(task.getIdentity() != null && task.getIdentity().getIdentityID() != null) {
          executeAs = new ExecuteAsView(
-            task.getIdentity().getType() == Identity.Type.GROUP.code() ? "group" : "user",
+            executeAsType(task.getIdentity().getType()),
             task.getIdentity().getIdentityID().getName());
       }
 
       return new OptionsView(day(task.getStartDate(), zone), day(task.getEndDate(), zone),
                              task.isDeleteIfNoMoreRun(), task.getTimeZone(), executeAs,
                              task.getLocale());
+   }
+
+   /**
+    * The kind of identity a task runs as. Anything but a user or a group (a role) is reported as
+    * what it is, so a read is never taken for a user; a request cannot name those kinds.
+    */
+   private static String executeAsType(int type) {
+      return switch(type) {
+         case Identity.USER -> "user";
+         case Identity.GROUP -> "group";
+         case Identity.ROLE -> "role";
+         case Identity.ORGANIZATION -> "organization";
+         default -> "unknown";
+      };
    }
 
    private static String day(Date date, ZoneId zone) {

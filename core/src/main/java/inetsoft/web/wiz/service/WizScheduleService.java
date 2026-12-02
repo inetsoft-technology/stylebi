@@ -17,8 +17,10 @@
  */
 package inetsoft.web.wiz.service;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonValue;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.RepletRequest;
@@ -61,8 +63,10 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.TimeZone;
 import java.util.Vector;
@@ -354,7 +358,7 @@ public class WizScheduleService {
 
    /** Creates a task for the caller; an existing task is never overwritten. */
    public TaskView create(TaskRequest request, Principal user, String linkUri) throws Exception {
-      return views.view(prepareCreate(request, user, linkUri, true), user, false);
+      return views.view(prepareCreate(request, user, linkUri, true), user, true);
    }
 
    /**
@@ -364,7 +368,7 @@ public class WizScheduleService {
    public TaskView validateCreate(TaskRequest request, Principal user, String linkUri)
       throws Exception
    {
-      return views.view(prepareCreate(request, user, linkUri, false), user, false);
+      return views.view(prepareCreate(request, user, linkUri, false), user, true);
    }
 
    /**
@@ -382,6 +386,7 @@ public class WizScheduleService {
          throw new IllegalArgumentException("The request body is required.");
       }
 
+      request = WizScheduleTaskOptions.withAliases(request);
       access.requireScheduleAccess(user);
       IdentityID caller = WizDashboardAccess.caller(user);
       Principal real = WizDashboardAccess.realUser(user);
@@ -412,19 +417,27 @@ public class WizScheduleService {
          flatKey = WizScheduleConditions.timeKey(flat);
       }
 
+      WizScheduleTaskOptions.Applied options = WizScheduleTaskOptions.apply(
+         request.options(),
+         TaskOptionsPaneModel.builder().from(base.options())
+            .enabled(request.enabled() == null || request.enabled())
+            .deleteIfNotScheduledToRun(false)
+            .description(request.description())
+            .build(),
+         null, scheduleTaskService, real);
       ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder().from(base)
          .conditions(built != null ? built.models() : List.of(
             scheduleTaskService.getConditionModel(flat, real)))
          .actions(List.of(requireActionModel(action, real)))
-         .options(TaskOptionsPaneModel.builder().from(base.options())
-                     .enabled(request.enabled() == null || request.enabled())
-                     .deleteIfNotScheduledToRun(false)
-                     .description(request.description())
-                     .build())
+         .options(options.model())
          .build();
-      ScheduleTask candidate = refused(() -> scheduleTaskService.createTask(
-         model, null, linkUri, real, ScheduleTaskScope.OWN, false));
+      String dashboard = entry.getPath();
+      ScheduleTask candidate = WizScheduleTaskOptions.guarded(options, dashboard, () -> refused(
+         () -> scheduleTaskService.createTask(
+            model, null, linkUri, real, ScheduleTaskScope.OWN, false)));
       requireUsable(candidate, 0);
+      WizScheduleTaskOptions.requireApplied(options, candidate);
+      WizScheduleTaskOptions.requireStorable(options, scheduleManager, candidate, real, dashboard);
 
       if(built != null) {
          WizScheduleConditions.requireUnchanged(built.asked(), candidate);
@@ -433,8 +446,9 @@ public class WizScheduleService {
          WizScheduleConditions.requireScheduleUnchanged(flatKey, candidate, 0);
       }
 
-      return store ? refused(() -> scheduleTaskService.createTask(
-         model, null, linkUri, real, ScheduleTaskScope.OWN, true)) : candidate;
+      return store ? WizScheduleTaskOptions.guarded(options, dashboard, () -> refused(
+         () -> scheduleTaskService.createTask(
+            model, null, linkUri, real, ScheduleTaskScope.OWN, true))) : candidate;
    }
 
    /**
@@ -450,7 +464,7 @@ public class WizScheduleService {
    public TaskView update(String name, TaskRequest request, Principal user, String linkUri)
       throws Exception
    {
-      return views.view(prepareUpdate(name, request, user, linkUri, true), user, false);
+      return views.view(prepareUpdate(name, request, user, linkUri, true), user, true);
    }
 
    /**
@@ -461,7 +475,7 @@ public class WizScheduleService {
                                   String linkUri)
       throws Exception
    {
-      return views.view(prepareUpdate(name, request, user, linkUri, false), user, false);
+      return views.view(prepareUpdate(name, request, user, linkUri, false), user, true);
    }
 
    /**
@@ -479,6 +493,7 @@ public class WizScheduleService {
          throw new IllegalArgumentException("The request body is required.");
       }
 
+      request = WizScheduleTaskOptions.withAliases(request);
       access.requireScheduleAccess(user);
       ScheduleTask stored = requireOwnTask(name, user);
       IdentityID caller = WizDashboardAccess.caller(user);
@@ -566,14 +581,21 @@ public class WizScheduleService {
          options.enabled(request.enabled());
       }
 
+      WizScheduleTaskOptions.Applied applied = WizScheduleTaskOptions.apply(
+         request.options(), options.build(), stored, scheduleTaskService, real);
       ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder().from(base)
          .conditions(conditions)
          .actions(actions)
-         .options(options.build())
+         .options(applied.model())
          .build();
-      ScheduleTask candidate = refused(() -> scheduleTaskService.validateTask(
-         model, linkUri, real, false, ScheduleTaskScope.OWN));
+      String dashboardPath = entry == null ? null : entry.getPath();
+      ScheduleTask candidate = WizScheduleTaskOptions.guarded(applied, dashboardPath, () -> refused(
+         () -> scheduleTaskService.validateTask(
+            model, linkUri, real, false, ScheduleTaskScope.OWN)));
       requireUsable(candidate, filled);
+      WizScheduleTaskOptions.requireApplied(applied, candidate);
+      WizScheduleTaskOptions.requireStorable(applied, scheduleManager, candidate, real,
+                                             dashboardPath);
 
       if(built != null) {
          WizScheduleConditions.requireUnchanged(built.asked(), candidate);
@@ -586,8 +608,8 @@ public class WizScheduleService {
          return candidate;
       }
 
-      ScheduleTaskDialogModel saved = refused(() -> scheduleTaskService.saveTask(
-         model, linkUri, real, false, ScheduleTaskScope.OWN));
+      ScheduleTaskDialogModel saved = WizScheduleTaskOptions.guarded(applied, dashboardPath, () -> refused(
+         () -> scheduleTaskService.saveTask(model, linkUri, real, false, ScheduleTaskScope.OWN)));
       ScheduleTask result = saved == null ? null : scheduleManager.getScheduleTask(saved.name());
       return result != null ? result : candidate;
    }
@@ -1486,9 +1508,11 @@ public class WizScheduleService {
     * field an older server would silently ignore: {@code list-v2} (every visible task, folder,
     * owner and status in the list and the single read) and {@code options} (the
     * {@code GET /options} lookups) and {@code conditions} (the {@code conditions} list of a create
-    * or update, and the full conditions of the single read).
+    * or update, and the full conditions of the single read) and {@code task-options} (the
+    * {@code options} of a create or update).
     */
-   static final List<String> FEATURES = List.of("list-v2", "options", "conditions");
+   static final List<String> FEATURES =
+      List.of("list-v2", "options", "conditions", "task-options");
 
    public record FormatOptions(List<String> formats, String defaultFormat,
                                List<String> features)
@@ -1499,7 +1523,8 @@ public class WizScheduleService {
     * A create or update request. On create, {@code path}, {@code name}, {@code frequency} and
     * {@code to} are required; on update only the fields present change. {@code conditions}
     * replaces the whole condition list and excludes {@code frequency} through {@code timeZone},
-    * which describe one condition in short.
+    * which describe one condition in short. {@code options} sets the Options tab: only the keys it
+    * carries change.
     */
    @JsonIgnoreProperties(ignoreUnknown = false)
    public record TaskRequest(String name, String path, String scope, String description,
@@ -1507,9 +1532,30 @@ public class WizScheduleService {
                              List<Integer> weekdays, Integer dayOfMonth, Integer interval,
                              Boolean weekdayOnly, String timeZone, List<String> to,
                              List<String> cc, List<String> bcc, String subject, String message,
-                             String format, List<String> bookmarks, List<ConditionSpec> conditions)
+                             String format, List<String> bookmarks, List<ConditionSpec> conditions,
+                             OptionsSpec options)
    {
-      /** A request without {@code conditions}. */
+      /** This request with {@code description} and {@code enabled} replaced. */
+      TaskRequest with(String description, Boolean enabled) {
+         return new TaskRequest(name, path, scope, description, enabled, frequency, time, runAt,
+                                weekdays, dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc,
+                                subject, message, format, bookmarks, conditions, options);
+      }
+
+      /** A request without {@code options}. */
+      public TaskRequest(String name, String path, String scope, String description,
+                         Boolean enabled, String frequency, String time, String runAt,
+                         List<Integer> weekdays, Integer dayOfMonth, Integer interval,
+                         Boolean weekdayOnly, String timeZone, List<String> to, List<String> cc,
+                         List<String> bcc, String subject, String message, String format,
+                         List<String> bookmarks, List<ConditionSpec> conditions)
+      {
+         this(name, path, scope, description, enabled, frequency, time, runAt, weekdays,
+              dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc, subject, message, format,
+              bookmarks, conditions, null);
+      }
+
+      /** A request without {@code conditions} and {@code options}. */
       public TaskRequest(String name, String path, String scope, String description,
                          Boolean enabled, String frequency, String time, String runAt,
                          List<Integer> weekdays, Integer dayOfMonth, Integer interval,
@@ -1519,7 +1565,7 @@ public class WizScheduleService {
       {
          this(name, path, scope, description, enabled, frequency, time, runAt, weekdays,
               dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc, subject, message, format,
-              bookmarks, null);
+              bookmarks, null, null);
       }
    }
 
@@ -1542,9 +1588,31 @@ public class WizScheduleService {
    }
 
    /**
+    * The Options tab of a request: {@code startFrom} and {@code stopOn} (yyyy-MM-dd),
+    * {@code deleteIfNotScheduled}, {@code timeZone} (the task's own zone, not the zone of a
+    * condition), {@code executeAs} ({@code {type: user|group, name}}) and {@code locale}; also
+    * {@code enabled} and {@code description}, the same fields the request has at the top. The
+    * keys the request carries are kept as they came, because an option that is present and null
+    * is cleared, and one that is absent keeps what the task has.
+    */
+   public record OptionsSpec(Map<String, Object> values) {
+      @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+      public OptionsSpec(Map<String, Object> values) {
+         this.values = values == null ? Map.of() : new LinkedHashMap<>(values);
+      }
+
+      @Override
+      @JsonValue
+      public Map<String, Object> values() {
+         return values;
+      }
+   }
+
+   /**
     * A task as the Schedule page shows it. {@code path} through {@code bookmarks} are the first
     * dashboard action's fields, as earlier plugin versions read them; they are absent for a task
-    * without a dashboard action. {@code options} is set for a single read only.
+    * without a dashboard action. {@code options} is set for a single read and for the task a create or
+    * update stores or, as a dry run, would store.
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record TaskView(String name, String owner, boolean ownerIsYou, String folder,
