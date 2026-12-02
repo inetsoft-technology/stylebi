@@ -21,6 +21,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonValue;
+import inetsoft.report.internal.Util;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.RepletRequest;
@@ -44,6 +45,7 @@ import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskScope;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.admin.schedule.model.GeneralActionModel;
 import inetsoft.web.admin.schedule.model.ScheduleActionModel;
 import inetsoft.web.admin.schedule.model.ScheduleConditionModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskDialogModel;
@@ -390,7 +392,14 @@ public class WizScheduleService {
       access.requireScheduleAccess(user);
       IdentityID caller = WizDashboardAccess.caller(user);
       Principal real = WizDashboardAccess.realUser(user);
-      AssetEntry entry = access.requireReadableDashboard(request.path(), request.scope(), user);
+      boolean actionList = request.actions() != null;
+
+      if(actionList) {
+         WizScheduleActions.requireNoFlat(request);
+      }
+
+      AssetEntry entry = actionList ? null :
+         access.requireReadableDashboard(request.path(), request.scope(), user);
       String name = requireName(request.name());
       String taskId = ScheduleManager.getTaskId(caller.convertToKey(), name);
 
@@ -400,8 +409,15 @@ public class WizScheduleService {
             "update it.");
       }
 
-      ViewsheetAction action = new ViewsheetAction();
-      fillAction(action, entry, request, caller, user, true);
+      BuiltActions builtActions = actionList ?
+         buildActions(request.actions(), null, user, caller, real) : null;
+      ViewsheetAction action = null;
+
+      if(!actionList) {
+         action = new ViewsheetAction();
+         fillAction(action, entry, request, caller, user, true);
+      }
+
       ScheduleTaskEditorModel base =
          scheduleTaskService.getEditorModel(scheduleTaskService.newTask(name, real), real);
       WizScheduleConditions.Built built = null;
@@ -428,16 +444,21 @@ public class WizScheduleService {
       ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder().from(base)
          .conditions(built != null ? built.models() : List.of(
             scheduleTaskService.getConditionModel(flat, real)))
-         .actions(List.of(requireActionModel(action, real)))
+         .actions(actionList ? builtActions.models() :
+                     List.of(requireActionModel(action, real)))
          .options(options.model())
          .build();
-      String dashboard = entry.getPath();
+      List<String> dashboard = actionList ? builtActions.paths() : List.of(entry.getPath());
       ScheduleTask candidate = WizScheduleTaskOptions.guarded(options, dashboard, () -> refused(
          () -> scheduleTaskService.createTask(
             model, null, linkUri, real, ScheduleTaskScope.OWN, false)));
-      requireUsable(candidate, 0);
+      requireUsable(candidate, actionList ? -1 : 0);
       WizScheduleTaskOptions.requireApplied(options, candidate);
       WizScheduleTaskOptions.requireStorable(options, scheduleManager, candidate, real, dashboard);
+
+      if(actionList) {
+         WizScheduleActions.requireKept(builtActions.asked(), candidate);
+      }
 
       if(built != null) {
          WizScheduleConditions.requireUnchanged(built.asked(), candidate);
@@ -531,8 +552,15 @@ public class WizScheduleService {
       int filled = -1;
       int dashboard = dashboardActionIndex(stored);
       AssetEntry entry = null;
+      boolean actionList = request.actions() != null;
+      BuiltActions builtActions = null;
 
-      if(request.path() != null && !request.path().isBlank()) {
+      if(actionList) {
+         WizScheduleActions.requireNoFlat(request);
+         builtActions = buildActions(request.actions(), stored, user, caller, real);
+         actions = new ArrayList<>(builtActions.models());
+      }
+      else if(request.path() != null && !request.path().isBlank()) {
          entry = access.requireReadableDashboard(request.path(), request.scope(), user);
       }
       else if(dashboard >= 0) {
@@ -542,7 +570,7 @@ public class WizScheduleService {
          entry = access.requireReadableDashboard(current.getPath(), scopeName(current), user);
       }
 
-      if(touchesAction(request)) {
+      if(!actionList && touchesAction(request)) {
          if(dashboard >= 0) {
             ViewsheetAction action = (ViewsheetAction) ((ViewsheetAction) stored.getAction(dashboard)).clone();
             fillAction(action, entry, request, caller, user, false);
@@ -588,7 +616,8 @@ public class WizScheduleService {
          .actions(actions)
          .options(applied.model())
          .build();
-      String dashboardPath = entry == null ? null : entry.getPath();
+      List<String> dashboardPath = actionList ? builtActions.paths() :
+         entry == null ? List.of() : List.of(entry.getPath());
       ScheduleTask candidate = WizScheduleTaskOptions.guarded(applied, dashboardPath, () -> refused(
          () -> scheduleTaskService.validateTask(
             model, linkUri, real, false, ScheduleTaskScope.OWN)));
@@ -596,6 +625,10 @@ public class WizScheduleService {
       WizScheduleTaskOptions.requireApplied(applied, candidate);
       WizScheduleTaskOptions.requireStorable(applied, scheduleManager, candidate, real,
                                              dashboardPath);
+
+      if(actionList) {
+         WizScheduleActions.requireKept(builtActions.asked(), candidate);
+      }
 
       if(built != null) {
          WizScheduleConditions.requireUnchanged(built.asked(), candidate);
@@ -851,6 +884,325 @@ public class WizScheduleService {
       return found;
    }
 
+   /**
+    * The actions of a request as the Schedule tab's editor models: for each entry a dashboard
+    * action built from the portal's defaults for a new action (or, when the stored task has a
+    * dashboard action for the same dashboard, from that action, so what the entry leaves out
+    * stays), with the entry's fields applied and checked by the portal's rules. The list
+    * replaces the task's whole list. An entry is paired with the stored action of its dashboard,
+    * not with the stored action at its position, so a reordered list keeps what each action
+    * also does (saves to disk, notifies, alerts); a stored action of that kind with no entry is
+    * refused rather than dropped.
+    */
+   private BuiltActions buildActions(List<ActionSpec> specs, ScheduleTask stored, Principal user,
+                                     IdentityID caller, Principal real)
+      throws Exception
+   {
+      if(specs.isEmpty()) {
+         throw new IllegalArgumentException(
+            "'actions' needs at least one dashboard action; delete the task to remove them all.");
+      }
+
+      int storedCount = stored == null ? 0 : stored.getActionCount();
+
+      for(int i = 0; i < storedCount; i++) {
+         if(!(stored.getAction(i) instanceof ViewsheetAction)) {
+            throw new IllegalArgumentException(
+               "The task also has a " + stored.getAction(i).getClass().getSimpleName() +
+               ", which 'actions' cannot write and would drop; change this task through " +
+               "its editor model.");
+         }
+      }
+
+      // the dashboard of each entry: its own path, or the stored action at its position
+      List<AssetEntry> entries = new ArrayList<>();
+
+      for(int i = 0; i < specs.size(); i++) {
+         ActionSpec spec = specs.get(i);
+         WizScheduleActions.requireDashboard(spec, i);
+
+         if(spec.path() != null && !spec.path().isBlank()) {
+            entries.add(access.requireReadableDashboard(spec.path(), spec.scope(), user));
+         }
+         else if(i < storedCount) {
+            AssetEntry current = AssetEntry.createAssetEntry(
+               ((ViewsheetAction) stored.getAction(i)).getViewsheet());
+            entries.add(access.requireReadableDashboard(current.getPath(), scopeName(current),
+                                                        user));
+         }
+         else {
+            throw new IllegalArgumentException(
+               "'" + WizScheduleActions.field(i, "path") + "' is required: name the dashboard " +
+               "the action sends.");
+         }
+      }
+
+      // pair each entry with the stored action of its dashboard; with several stored actions
+      // for one dashboard the one at the entry's position, else the first one not taken
+      int[] pair = new int[specs.size()];
+      boolean[] ambiguous = new boolean[specs.size()];
+      boolean[] taken = new boolean[storedCount];
+
+      for(int i = 0; i < specs.size(); i++) {
+         pair[i] = -1;
+         List<Integer> same = new ArrayList<>();
+
+         for(int j = 0; j < storedCount; j++) {
+            if(Objects.equals(((ViewsheetAction) stored.getAction(j)).getViewsheet(),
+                              entries.get(i).toIdentifier()))
+            {
+               same.add(j);
+            }
+         }
+
+         ambiguous[i] = same.size() > 1;
+
+         if(same.contains(i) && !taken[i]) {
+            pair[i] = i;
+         }
+         else {
+            for(int j : same) {
+               if(!taken[j]) {
+                  pair[i] = j;
+                  break;
+               }
+            }
+         }
+
+         if(pair[i] >= 0) {
+            taken[pair[i]] = true;
+         }
+      }
+
+      for(int j = 0; j < storedCount; j++) {
+         ViewsheetAction dropped = (ViewsheetAction) stored.getAction(j);
+
+         if(!taken[j] && deliversElsewhere(dropped)) {
+            throw new IllegalArgumentException(
+               "'actions' has no entry for the stored action " + (j + 1) + " (" +
+               AssetEntry.createAssetEntry(dropped.getViewsheet()).getPath() + "), which also " +
+               "saves to disk, notifies or alerts and would lose that; keep an entry for that " +
+               "dashboard, or change this task through its editor model.");
+         }
+      }
+
+      List<ScheduleActionModel> models = new ArrayList<>();
+      List<ViewsheetAction> asked = new ArrayList<>();
+      List<String> paths = new ArrayList<>();
+
+      for(int i = 0; i < specs.size(); i++) {
+         ActionSpec spec = specs.get(i);
+         AssetEntry entry = entries.get(i);
+         paths.add(entry.getPath());
+         ViewsheetAction storedAction = pair[i] >= 0 ? (ViewsheetAction) stored.getAction(pair[i]) :
+            null;
+         boolean same = storedAction != null;
+         ViewsheetAction action;
+
+         if(same) {
+            action = (ViewsheetAction) storedAction.clone();
+         }
+         else {
+            action = new ViewsheetAction();
+            action.setViewsheet(entry.toIdentifier());
+            action.setViewsheetRequest(new RepletRequest());
+            applyScheduleTabDefaults(action, entry, caller);
+         }
+
+         if(spec.bookmarks() != null || !same) {
+            applyBookmarks(action, entry, spec.bookmarks(), caller,
+                           WizScheduleActions.field(i, "bookmarks"));
+         }
+
+         String password = applyEmail(action, spec.email(), same, ambiguous[i], i);
+
+         if(!same && (action.getEmails() == null || action.getEmails().isBlank())) {
+            throw new IllegalArgumentException(
+               "'" + WizScheduleActions.field(i, "email") + "' is required: a dashboard action " +
+               "sends its dashboard by email, with at least 'to'.");
+         }
+
+         if((!action.isMatchLayout() || action.isExpandSelections() ||
+            action.isOnlyDataComponents()) &&
+            !access.hasToolbarAction(real, "ScheduleExpandComponents"))
+         {
+            throw new SecurityException(
+               "You do not have permission to expand components or to export only data " +
+               "components in a schedule ('" + WizScheduleActions.field(i, "email.matchLayout") +
+               "', 'expandSelections', 'onlyDataComponents': the ScheduleExpandComponents " +
+               "action).");
+         }
+
+         GeneralActionModel.Builder model = GeneralActionModel.builder()
+            .from((GeneralActionModel) requireActionModel(action, real));
+
+         if(spec.parameters() != null) {
+            model.parameters(WizScheduleActions.parameters(spec.parameters(), i));
+         }
+
+         if(password != null) {
+            model.password(password);
+         }
+
+         if(same) {
+            model.originalIndex(pair[i]);
+         }
+
+         models.add(model.build());
+         asked.add(action);
+      }
+
+      return new BuiltActions(models, asked, paths);
+   }
+
+   /** Whether a dashboard action does more than send an email: it saves to disk, notifies or alerts. */
+   private static boolean deliversElsewhere(ViewsheetAction action) {
+      return action.getSaveFormats() != null && action.getSaveFormats().length > 0 ||
+         action.getNotifications() != null && !action.getNotifications().isBlank() ||
+         action.getAlerts() != null && action.getAlerts().length > 0;
+   }
+
+   /**
+    * Applies the email of an entry to the action and returns the zip password to put in the
+    * model, null to keep the model's (the stored one is a placeholder the save resolves).
+    */
+   private String applyEmail(ViewsheetAction action, EmailSpec email, boolean same,
+                             boolean ambiguous, int index)
+   {
+      if(email == null) {
+         return null;
+      }
+
+      String prefix = WizScheduleActions.field(index, "email");
+
+      if(email.to() != null || !same) {
+         action.setEmails(WizDashboardDeliveryService.joinAddresses(
+            email.to(), prefix + ".to", true));
+      }
+
+      if(email.cc() != null || !same) {
+         action.setCCAddresses(WizDashboardDeliveryService.joinAddresses(
+            email.cc(), prefix + ".cc", false));
+      }
+
+      if(email.bcc() != null || !same) {
+         action.setBCCAddresses(WizDashboardDeliveryService.joinAddresses(
+            email.bcc(), prefix + ".bcc", false));
+      }
+
+      if(email.subject() != null) {
+         action.setSubject(email.subject());
+      }
+
+      if(email.message() != null) {
+         action.setMessage(email.message());
+      }
+
+      if(email.format() != null && !email.format().isBlank()) {
+         action.setFileFormat(resolveFormat(email.format(), prefix + ".format"));
+      }
+      else if(!same) {
+         action.setFileFormat(resolveFormat(null));
+      }
+
+      if(email.attachmentName() != null && !email.attachmentName().isBlank()) {
+         action.setAttachmentName(email.attachmentName());
+      }
+
+      if(email.deliverLink() != null) {
+         action.setDeliverLink(email.deliverLink());
+      }
+
+      if(email.matchLayout() != null) {
+         action.setMatchLayout(email.matchLayout());
+      }
+
+      if(email.expandSelections() != null) {
+         action.setExpandSelections(email.expandSelections());
+      }
+
+      if(email.onlyDataComponents() != null) {
+         action.setOnlyDataComponents(email.onlyDataComponents());
+      }
+
+      if(email.exportAllTabbedTables() != null) {
+         action.setExportAllTabbedTables(email.exportAllTabbedTables());
+      }
+
+      if(email.csv() != null) {
+         action.setEmailCSVConfig(WizScheduleActions.csv(email.csv(), action.getFileFormat(),
+                                                         index, action.getEmailCSVConfig()));
+      }
+
+      if(email.bundledAsZip() != null) {
+         action.setCompressFile(email.bundledAsZip());
+      }
+
+      return applyZipSecret(action, email, same, ambiguous, prefix);
+   }
+
+   /** The zip password or secret id of an entry, refused when the attachment is not zipped. */
+   private static String applyZipSecret(ViewsheetAction action, EmailSpec email, boolean same,
+                                        boolean ambiguous, String prefix)
+   {
+      boolean secret = email.secretId() != null && !email.secretId().isBlank();
+      boolean password = email.password() != null;
+
+      if(secret && password) {
+         throw new IllegalArgumentException(
+            "'" + prefix + ".password' and '" + prefix + ".secretId' are both given; use one.");
+      }
+
+      if(!secret && !password) {
+         return null;
+      }
+
+      String given = secret ? "secretId" : "password";
+
+      if(!action.isCompressFile() && !(password && email.password().isEmpty())) {
+         throw new IllegalArgumentException(
+            "'" + prefix + "." + given + "' needs '" + prefix + ".bundledAsZip' true: only a " +
+            "zip attachment has a password.");
+      }
+
+      if(secret) {
+         action.setUseCredential(true);
+         action.setSecretId(email.secretId().trim());
+         return null;
+      }
+
+      if(Util.PLACEHOLDER_PASSWORD.equals(email.password())) {
+         if(ambiguous) {
+            throw new IllegalArgumentException(
+               "'" + prefix + ".password' is the placeholder a read gives for a stored " +
+               "password, but the task has several actions for this dashboard and the " +
+               "placeholder cannot tell which stored password it stands for; give the " +
+               "password itself.");
+         }
+
+         if(!same || action.isUseCredential() || action.getPassword() == null ||
+            action.getPassword().isEmpty())
+         {
+            throw new IllegalArgumentException(
+               "'" + prefix + ".password' is the placeholder a read gives for a stored " +
+               "password, but this action has none to keep; give the password itself.");
+         }
+
+         return null;
+      }
+
+      action.setUseCredential(false);
+      action.setSecretId(null);
+      action.setPassword(email.password());
+      return email.password();
+   }
+
+   /** The editor models of the actions a request built, with the actions as asked. */
+   private record BuiltActions(List<ScheduleActionModel> models, List<ViewsheetAction> asked,
+                               List<String> paths)
+   {
+   }
+
    private ScheduleActionModel requireActionModel(ScheduleAction action, Principal real) {
       ScheduleActionModel model = scheduleTaskService.getActionModel(action, real);
 
@@ -993,6 +1345,11 @@ public class WizScheduleService {
    }
 
    private String resolveFormat(String requested) {
+      return resolveFormat(requested, "format");
+   }
+
+   /** @param field the name a refusal gives the format ({@code format}, {@code actions[0].email.format}). */
+   private String resolveFormat(String requested, String field) {
       List<String> formats = scheduleTaskService.getVSMailFormatNames();
 
       if(requested == null || requested.isBlank()) {
@@ -1006,7 +1363,7 @@ public class WizScheduleService {
       }
 
       throw new IllegalArgumentException(
-         "'format' \"" + requested + "\" is not offered for a schedule email; use one of " +
+         "'" + field + "' \"" + requested + "\" is not offered for a schedule email; use one of " +
          String.join(", ", formats) + ".");
    }
 
@@ -1029,6 +1386,12 @@ public class WizScheduleService {
     */
    private void applyBookmarks(ViewsheetAction action, AssetEntry entry, List<String> requested,
                                IdentityID caller)
+   {
+      applyBookmarks(action, entry, requested, caller, "bookmarks");
+   }
+
+   private void applyBookmarks(ViewsheetAction action, AssetEntry entry, List<String> requested,
+                               IdentityID caller, String field)
    {
       List<VSBookmarkInfo> offered = new ArrayList<>(
          java.util.Arrays.asList(environment.bookmarks(entry, caller)));
@@ -1054,7 +1417,7 @@ public class WizScheduleService {
       }
       else {
          for(String name : requested) {
-            chosen.add(findBookmark(offered, name));
+            chosen.add(findBookmark(offered, name, field));
          }
       }
 
@@ -1075,7 +1438,9 @@ public class WizScheduleService {
    }
 
    /** The offered bookmark a request names, as {@code name} or {@code name(owner)}. */
-   private static VSBookmarkInfo findBookmark(List<VSBookmarkInfo> offered, String requested) {
+   private static VSBookmarkInfo findBookmark(List<VSBookmarkInfo> offered, String requested,
+                                              String field)
+   {
       List<VSBookmarkInfo> matches = new ArrayList<>();
 
       for(VSBookmarkInfo info : offered) {
@@ -1096,12 +1461,12 @@ public class WizScheduleService {
 
       if(matches.size() > 1) {
          throw new IllegalArgumentException(
-            "'bookmarks' \"" + requested + "\" is ambiguous (several owners); use one of " +
+            "'" + field + "' \"" + requested + "\" is ambiguous (several owners); use one of " +
             bookmarkLabels(matches) + ".");
       }
 
       throw new IllegalArgumentException(
-         "'bookmarks' has \"" + requested + "\", which this dashboard does not offer you; " +
+         "'" + field + "' has \"" + requested + "\", which this dashboard does not offer you; " +
          "available: " + bookmarkLabels(offered) + ".");
    }
 
@@ -1509,10 +1874,11 @@ public class WizScheduleService {
     * owner and status in the list and the single read) and {@code options} (the
     * {@code GET /options} lookups) and {@code conditions} (the {@code conditions} list of a create
     * or update, and the full conditions of the single read) and {@code task-options} (the
-    * {@code options} of a create or update).
+    * {@code options} of a create or update) and {@code actions} (the {@code actions} of a create
+    * or update, and the full actions of the single read).
     */
    static final List<String> FEATURES =
-      List.of("list-v2", "options", "conditions", "task-options");
+      List.of("list-v2", "options", "conditions", "task-options", "actions");
 
    public record FormatOptions(List<String> formats, String defaultFormat,
                                List<String> features)
@@ -1533,13 +1899,28 @@ public class WizScheduleService {
                              Boolean weekdayOnly, String timeZone, List<String> to,
                              List<String> cc, List<String> bcc, String subject, String message,
                              String format, List<String> bookmarks, List<ConditionSpec> conditions,
-                             OptionsSpec options)
+                             OptionsSpec options, List<ActionSpec> actions)
    {
       /** This request with {@code description} and {@code enabled} replaced. */
       TaskRequest with(String description, Boolean enabled) {
          return new TaskRequest(name, path, scope, description, enabled, frequency, time, runAt,
                                 weekdays, dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc,
-                                subject, message, format, bookmarks, conditions, options);
+                                subject, message, format, bookmarks, conditions, options,
+                                actions);
+      }
+
+      /** A request without {@code actions}. */
+      public TaskRequest(String name, String path, String scope, String description,
+                         Boolean enabled, String frequency, String time, String runAt,
+                         List<Integer> weekdays, Integer dayOfMonth, Integer interval,
+                         Boolean weekdayOnly, String timeZone, List<String> to, List<String> cc,
+                         List<String> bcc, String subject, String message, String format,
+                         List<String> bookmarks, List<ConditionSpec> conditions,
+                         OptionsSpec options)
+      {
+         this(name, path, scope, description, enabled, frequency, time, runAt, weekdays,
+              dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc, subject, message, format,
+              bookmarks, conditions, options, null);
       }
 
       /** A request without {@code options}. */
@@ -1552,7 +1933,7 @@ public class WizScheduleService {
       {
          this(name, path, scope, description, enabled, frequency, time, runAt, weekdays,
               dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc, subject, message, format,
-              bookmarks, conditions, null);
+              bookmarks, conditions, null, null);
       }
 
       /** A request without {@code conditions} and {@code options}. */
@@ -1565,7 +1946,7 @@ public class WizScheduleService {
       {
          this(name, path, scope, description, enabled, frequency, time, runAt, weekdays,
               dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc, subject, message, format,
-              bookmarks, null, null);
+              bookmarks, null, null, null);
       }
    }
 
@@ -1606,6 +1987,54 @@ public class WizScheduleService {
       public Map<String, Object> values() {
          return values;
       }
+   }
+
+   /**
+    * One dashboard action of a task, in the shape the Schedule page's Action tab builds: the
+    * dashboard ({@code path}, {@code scope}), its {@code bookmarks} (each as {@code name} or
+    * {@code name(owner)}, the Schedule page's own label), the creation {@code parameters} and the
+    * {@code email}. A list of actions replaces the task's whole list. An action read from the
+    * server is accepted as it is: the two keys a read adds that a write has no use for
+    * ({@code summary}, {@code delivers}) are ignored, any other unknown key is refused.
+    */
+   @JsonIgnoreProperties(value = { "summary", "delivers" }, ignoreUnknown = false)
+   public record ActionSpec(String type, String path, String scope, List<String> bookmarks,
+                            List<ParameterSpec> parameters, EmailSpec email)
+   {
+   }
+
+   /**
+    * The email of a dashboard action: who gets it, its subject and text, the export format and
+    * the attachment's options. {@code password} is the zip password; a read gives a placeholder
+    * for a stored one, which a write keeps.
+    */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record EmailSpec(List<String> to, List<String> cc, List<String> bcc, String subject,
+                           String message, String format, String attachmentName,
+                           Boolean bundledAsZip, String password, String secretId,
+                           Boolean deliverLink, Boolean matchLayout, Boolean expandSelections,
+                           Boolean onlyDataComponents, Boolean exportAllTabbedTables,
+                           CsvSpec csv)
+   {
+   }
+
+   /** The CSV settings of a CSV email attachment. */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record CsvSpec(String delimiter, String quote, Boolean keepHeader,
+                         Boolean tabDelimited)
+   {
+   }
+
+   /**
+    * One creation parameter of a dashboard action: its {@code type} (string, integer, double,
+    * date, time, timeInstant, boolean), whether it is an {@code array}, and its {@code value}
+    * (a list for an array), which is a plain value, a {@code variable} or an {@code expression}
+    * as {@code valueType} says.
+    */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record ParameterSpec(String name, String type, Boolean array, Object value,
+                               String valueType)
+   {
    }
 
    /**
@@ -1650,12 +2079,21 @@ public class WizScheduleService {
 
    /**
     * One action: its kind ({@code dashboard} or the action's class name), the dashboard it
-    * exports, and what it delivers ({@code email}, {@code saveToDisk}, {@code notification}).
+    * exports, and what it delivers ({@code email}, {@code saveToDisk}, {@code notification}). A
+    * single read adds, for a dashboard action, the fields of {@link ActionSpec} so the answer
+    * can be edited and sent back.
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record ActionView(String type, String path, String scope, List<String> delivers,
-                            String summary)
+                            String summary, List<String> bookmarks,
+                            List<ParameterSpec> parameters, EmailSpec email)
    {
+      /** An action without the fields of a single read. */
+      public ActionView(String type, String path, String scope, List<String> delivers,
+                        String summary)
+      {
+         this(type, path, scope, delivers, summary, null, null, null);
+      }
    }
 
    /** The last run's outcome, with the text of the error dialog; times are ISO-8601. */

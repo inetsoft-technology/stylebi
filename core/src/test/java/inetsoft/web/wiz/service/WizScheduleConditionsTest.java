@@ -21,7 +21,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.sree.schedule.CompletionCondition;
 import inetsoft.sree.schedule.ScheduleAction;
 import inetsoft.sree.schedule.ScheduleCondition;
+import inetsoft.report.io.csv.CSVConfig;
+import inetsoft.sree.RepletRequest;
+import inetsoft.web.admin.schedule.model.GeneralActionModel;
 import inetsoft.web.admin.schedule.model.ScheduleActionModel;
+import inetsoft.web.portal.model.CSVConfigModel;
+import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
 import inetsoft.web.admin.schedule.model.ScheduleConditionModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskDialogModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
@@ -960,6 +965,8 @@ class WizScheduleConditionsTest {
       final List<ScheduleTask> prepared = new ArrayList<>();
       boolean startTimeOption = true;
       boolean timeRangeOption = true;
+      /** Whether the user holds the email delivery option: without it the save drops the email. */
+      boolean emailDeliveryOption = true;
       /** Whether the Options tab offers the Execute As picker, and to whom. */
       boolean executeAsOffered = true;
       /** An Execute As the save refuses, as the save's own permission check does. */
@@ -1105,10 +1112,175 @@ class WizScheduleConditionsTest {
          return model;
       }
 
+      /**
+       * The Schedule tab's model of an action: a real model for a dashboard action, with the
+       * fields the actions of a request set, and a stand-in for any other kind.
+       */
       private ScheduleActionModel actionModel(Object action) {
-         ScheduleActionModel model = mock(ScheduleActionModel.class);
+         ScheduleActionModel model;
+
+         if(action instanceof ViewsheetAction dashboard) {
+            List<VSBookmarkInfoModel> bookmarks = new ArrayList<>();
+            String[] names = dashboard.getBookmarks();
+
+            for(int i = 0; names != null && i < names.length; i++) {
+               bookmarks.add(VSBookmarkInfoModel.builder()
+                                .name(names[i])
+                                .type(dashboard.getBookmarkTypes()[i])
+                                .owner(dashboard.getBookmarkUsers()[i])
+                                .build());
+            }
+
+            boolean email = dashboard.getEmails() != null && !dashboard.getEmails().isEmpty();
+            model = GeneralActionModel.builder()
+               .actionType("ViewsheetAction")
+               .actionClass("GeneralActionModel")
+               .label("Dashboard")
+               .sheet(dashboard.getViewsheet())
+               .bookmarks(bookmarks)
+               .deliverEmailsEnabled(email)
+               .to(dashboard.getEmails())
+               .ccAddress(dashboard.getCCAddresses())
+               .bccAddress(dashboard.getBCCAddresses())
+               .subject(dashboard.getSubject())
+               .message(dashboard.getMessage())
+               .format(dashboard.getFileFormat())
+               .bundledAsZip(dashboard.isCompressFile())
+               .useCredential(dashboard.isUseCredential())
+               .secretId(dashboard.isUseCredential() ? dashboard.getSecretId() : null)
+               .password(!dashboard.isUseCredential() && dashboard.getPassword() != null &&
+                            !dashboard.getPassword().isEmpty() ?
+                            inetsoft.report.internal.Util.PLACEHOLDER_PASSWORD : null)
+               .attachmentName(dashboard.getAttachmentName())
+               .deliverLink(dashboard.isDeliverLink())
+               .emailMatchLayout(dashboard.isMatchLayout())
+               .emailExpandSelections(dashboard.isExpandSelections())
+               .emailOnlyDataComponents(dashboard.isOnlyDataComponents())
+               .exportAllTabbedTables(dashboard.isExportAllTabbedTables())
+               .csvExportModel(CSVConfigModel.builder().from(dashboard.getEmailCSVConfig())
+                                  .build())
+               .parameters(new ScheduleConditionService().getParameterModelList(
+                  dashboard.getViewsheetRequest()))
+               .build();
+         }
+         else {
+            model = mock(ScheduleActionModel.class);
+         }
+
          itemOf.put(model, action);
          return model;
+      }
+
+      /**
+       * What the save's {@code getActionFromModel} makes of an action model: the action the model
+       * stands for when it came from {@link #actionModel}, else (a model the request built) the
+       * action its fields describe; a placeholder password stands for the stored one.
+       */
+      private ScheduleAction actionFrom(ScheduleActionModel model, ScheduleTask existing) {
+         Object known = itemOf.get(model);
+
+         if(known != null) {
+            return (ScheduleAction) known;
+         }
+
+         GeneralActionModel general = (GeneralActionModel) model;
+         ViewsheetAction action = new ViewsheetAction();
+         action.setViewsheet(general.sheet());
+         List<VSBookmarkInfoModel> bookmarks = general.bookmarks();
+
+         if(bookmarks != null && !bookmarks.isEmpty()) {
+            action.setBookmarks(bookmarks.stream().map(VSBookmarkInfoModel::name)
+                                   .toArray(String[]::new));
+            action.setBookmarkTypes(bookmarks.stream().mapToInt(VSBookmarkInfoModel::type)
+                                       .toArray());
+            action.setBookmarkUsers(bookmarks.stream().map(VSBookmarkInfoModel::owner)
+                                       .toArray(IdentityID[]::new));
+         }
+
+         if(Boolean.TRUE.equals(general.deliverEmailsEnabled())) {
+            action.setEmails(general.to());
+            action.setCCAddresses(general.ccAddress());
+            action.setBCCAddresses(general.bccAddress());
+            action.setSubject(general.subject());
+            action.setMessage(general.message());
+            action.setFileFormat(general.format());
+            action.setCompressFile(Boolean.TRUE.equals(general.bundledAsZip()));
+            action.setAttachmentName(general.attachmentName());
+            action.setDeliverLink(Boolean.TRUE.equals(general.deliverLink()));
+            action.setFrom(general.fromEmail());
+            action.setUseCredential(Boolean.TRUE.equals(general.useCredential()));
+            action.setSecretId(general.secretId());
+            String password = general.password();
+
+            if(inetsoft.report.internal.Util.PLACEHOLDER_PASSWORD.equals(password)) {
+               Integer index = general.originalIndex();
+               password = index != null && existing != null &&
+                  index < existing.getActionCount() &&
+                  existing.getAction(index) instanceof ViewsheetAction old ? old.getPassword() :
+                  null;
+            }
+
+            action.setPassword(password);
+
+            if(general.csvExportModel() != null) {
+               action.setEmailCSVConfig(new CSVConfig(general.csvExportModel()));
+            }
+         }
+
+         action.setMatchLayout(!Boolean.FALSE.equals(general.emailMatchLayout()));
+         action.setExpandSelections(Boolean.TRUE.equals(general.emailExpandSelections()));
+         action.setOnlyDataComponents(Boolean.TRUE.equals(general.emailOnlyDataComponents()));
+         action.setExportAllTabbedTables(Boolean.TRUE.equals(general.exportAllTabbedTables()));
+         RepletRequest request = new RepletRequest();
+         general.parameters().forEach(p -> new ScheduleConditionService().setParameter(p, request));
+         action.setViewsheetRequest(request);
+         return action;
+      }
+
+      /**
+       * What the save's sanitizer does without the email delivery option: an action that replaces
+       * a stored action of the same dashboard with an email gets that email back whatever the
+       * request set, any other action gets no email at all.
+       */
+      private void sanitizeEmail(ScheduleAction action, ScheduleAction stored) {
+         if(emailDeliveryOption || !(action instanceof ViewsheetAction dashboard)) {
+            return;
+         }
+
+         if(stored instanceof ViewsheetAction old &&
+            java.util.Objects.equals(old.getViewsheet(), dashboard.getViewsheet()) &&
+            old.getEmails() != null && !old.getEmails().isEmpty())
+         {
+            dashboard.setEmails(old.getEmails());
+            dashboard.setCCAddresses(old.getCCAddresses());
+            dashboard.setBCCAddresses(old.getBCCAddresses());
+            dashboard.setFrom(old.getFrom());
+            dashboard.setSubject(old.getSubject());
+            dashboard.setMessage(old.getMessage());
+            dashboard.setFileFormat(old.getFileFormat());
+            dashboard.setDeliverLink(old.isDeliverLink());
+            dashboard.setMatchLayout(old.isMatchLayout());
+            dashboard.setExpandSelections(old.isExpandSelections());
+            dashboard.setOnlyDataComponents(old.isOnlyDataComponents());
+            dashboard.setExportAllTabbedTables(old.isExportAllTabbedTables());
+            dashboard.setEmailCSVConfig(old.getEmailCSVConfig());
+            dashboard.setAttachmentName(old.getAttachmentName());
+            dashboard.setCompressFile(old.isCompressFile());
+            dashboard.setUseCredential(old.isUseCredential());
+            dashboard.setSecretId(old.getSecretId());
+            dashboard.setPassword(old.getPassword());
+            return;
+         }
+
+         dashboard.setEmails(null);
+         dashboard.setCCAddresses(null);
+         dashboard.setBCCAddresses(null);
+         dashboard.setSubject(null);
+         dashboard.setMessage(null);
+         dashboard.setFileFormat(null);
+         dashboard.setCompressFile(false);
+         dashboard.setPassword(null);
+         dashboard.setMatchLayout(false);
       }
 
       private ScheduleTaskEditorModel editorModel(ScheduleTask task) {
@@ -1158,7 +1330,13 @@ class WizScheduleConditionsTest {
          }
 
          model.conditions().forEach(m -> task.addCondition((ScheduleCondition) itemOf.get(m)));
-         model.actions().forEach(m -> task.addAction((ScheduleAction) itemOf.get(m)));
+         model.actions().forEach(m -> {
+            ScheduleAction action = actionFrom(m, existing);
+            Integer at = m.originalIndex();
+            sanitizeEmail(action, at == null || at >= existing.getActionCount() ? null :
+                             existing.getAction(at));
+            task.addAction(action);
+         });
          applyOptions(model.options(), task);
          tasks.sanitizeConditions(task, existing, principal);
 
