@@ -437,7 +437,7 @@ class ChartChromeRenderTest {
    }
 
    @Test
-   void aModernLineChartStillDarkensItsSeededColour() {
+   void aModernLineChartDrawsItsSeededColourUndarkened() {
       Object[][] rows = new Object[7][];
       rows[0] = new Object[]{ "State", "Sum(Total)" };
 
@@ -468,8 +468,7 @@ class ChartChromeRenderTest {
          XSourceInfo.NONE, null).createEGraph();
       MultiMeasureColorFrame frame = (MultiMeasureColorFrame) graph.getElement(0).getColorFrame();
       String measure = graph.getElement(0).getVar(0);
-      assertEquals(0.75, frame.getBrightness(measure), 1e-9);
-      frame.setBrightness(measure, 1.0);
+      assertEquals(1.0, frame.getBrightness(measure), 1e-9);
       assertEquals(new Color(0x0490FF), frame.getColor(measure));
    }
 

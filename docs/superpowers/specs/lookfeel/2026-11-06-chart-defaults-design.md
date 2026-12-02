@@ -411,7 +411,7 @@ C1 (card), C13 (text sizes and colours) and C15 (density) are already shipped. S
   - A data tip or flyover view is re-queried on its own rows. It may switch, just as its ramp already re-ranges today.
 - **Old files.** An old file's unflagged author Teal turns diverging. Teal shipped only on the epic, so no released file has one.
 - **The author flag.** `LinearColorFrameWrapper.authorRamp`, written as an attribute only when true.
-  - It is not the wrapper's `changed`. On an aesthetic ref that flag drives `isColorChanged` (`AbstractAestheticRef:414`), which turns off the 0.75 darkening of lines and points.
+  - It is not the wrapper's `changed`. On an aesthetic ref that flag drives `isColorChanged` (`AbstractAestheticRef:414`), which turns off the 0.75 darkening of lines and points on a classic chart (a modern chart never darkens, bug 83033).
   - It is stamped by an explicit pick in the colour pane. Nothing sends that signal today: `switchColorModel` (`linear-color-pane.component.ts:248-279`) clones a fresh model whose `changed` is false, and no ramp factory reads `changed`. This slice adds it: `switchColorModel` marks a ramp model `changed`, a ramp model built from a flagged wrapper carries `changed`, and the server stamps the flag from it.
   - A script `setColorFrame` stamps it too.
   - An ordinary Apply never stamps it.

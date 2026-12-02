@@ -158,8 +158,8 @@ class DirectionColorRenderTest {
       Render r = render(candle(new StockVSChartInfo(), false), VizMark.MODERN_LIGHT);
       GraphElement elem = r.graph.getElement(0);
 
-      assertEquals(new Color(0x036CBF), colorAt(r, elem, 0));
-      assertEquals(new Color(0x036CBF), colorAt(r, elem, 1));
+      assertEquals(new Color(0x0490FF), colorAt(r, elem, 0));
+      assertEquals(new Color(0x0490FF), colorAt(r, elem, 1));
    }
 
    @Test
@@ -251,9 +251,9 @@ class DirectionColorRenderTest {
                         new DefaultDataSet(rows(cinfo, RISE, FALL, RISE2)));
       GraphElement elem = r.graph.getElement(0);
 
-      // slot 1, darkened as on any candle
-      assertEquals(new Color(0x036CBF), colorAt(r, elem, 0));
-      assertEquals(new Color(0x036CBF), colorAt(r, elem, 1));
+      // slot 1 as is, a modern chart draws its frame colour
+      assertEquals(new Color(0x0490FF), colorAt(r, elem, 0));
+      assertEquals(new Color(0x0490FF), colorAt(r, elem, 1));
    }
 
    @Test

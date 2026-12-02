@@ -295,8 +295,10 @@ frontend, so no Angular suite is expected to move.
 - A tree or network chart with a node colour binding, brushed — source nodes take the companion of
   the target-bound colour, where the legacy path gave them a flat dim. This is the intended
   behaviour and the one place a relation chart's brushing visibly differs.
-- A brushed line or point chart on a brushing **target** dashboard — marks keep the darkening that
-  makes them stand out; they should not read lighter than the same chart unbrushed.
+- A brushed line or point chart on a brushing **target** dashboard — a modern chart no longer
+  darkens its line and point marks (bug 83033: the mark equals the Color tile), so brushed and
+  unbrushed marks both draw the exact frame colour; they do not read lighter than the same chart
+  unbrushed. A classic chart keeps the 0.75 darkening on both.
 - A multi-aesthetic brushing target — the dimmed all-data layer companions from the per-measure
   colours, not from the chart-level frame. Be specific about this one: **Multiple Styles on, two
   measures each with its own colour binding, on a bar chart.** Multi-series by dimension does not

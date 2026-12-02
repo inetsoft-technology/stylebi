@@ -318,7 +318,7 @@ S2-6, Q1–Q5, C1, Review Focus 1, 2, 5.
     - `aColourFieldWins`: series colours.
     - `anAuthorSingleColourWins`: the author's colour, darkened as today.
     - `aStockWithOpenDrawsDirection`
-    - `aStockWithoutOpenDrawsSlotOne`: `#036CBF`.
+    - `aStockWithoutOpenDrawsSlotOne`: `#036CBF` (since bug 83033 a modern chart draws slot 1 as is: `#0490FF`).
     - `aModernWaterfallDrawsIncreaseDecreaseAndTotal`: a positive step `#1C857B`, a negative step `#AD6119`, the Total bar `#767676`.
     - `brushedRowsKeepTheirDirection`: a brushed modern candle; the brushed rows read through the brushing frame keep teal/amber by direction.
 
