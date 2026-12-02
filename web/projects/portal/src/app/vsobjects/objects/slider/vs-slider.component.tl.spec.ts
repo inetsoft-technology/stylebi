@@ -135,6 +135,45 @@ describe("VSSlider", () => {
       });
    });
 
+   // ─── Group 1b: legacy (gate-off) geometry is unchanged ────────────────────
+
+   describe("Group 1b – legacy verticalCenter and label gap when vizModern is off", () => {
+      const withHeight = (height: number, extra: any = {}) => createVSSlider({
+         vizModern: false,
+         objectFormat: { ...makeVSSliderModel().objectFormat, height },
+         ...extra,
+      } as any);
+
+      it("uses max(17, min(ceil(h/2), h-36)) regardless of currentVisible", () => {
+         expect(withHeight(60).comp.verticalCenter).toBe(24);                          // min(30, 24)
+         expect(withHeight(40).comp.verticalCenter).toBe(17);                          // floor
+         expect(withHeight(100).comp.verticalCenter).toBe(50);                         // min(50, 64)
+         expect(withHeight(60, { currentVisible: false }).comp.verticalCenter).toBe(24);
+      });
+
+      it("pins the tick-label gap to the legacy 16px", () => {
+         expect(withHeight(40).comp.effectiveGap).toBe(16);
+         expect(withHeight(100).comp.effectiveGap).toBe(16);
+      });
+
+      it("ignores an enabled border when sizing (legacy used the full height)", () => {
+         const { comp } = withHeight(100, {
+            objectFormat: {
+               ...makeVSSliderModel().objectFormat,
+               height: 100,
+               border: { top: "2px solid #000", bottom: "2px solid #000", left: "", right: "" },
+            },
+         });
+         expect(comp.verticalCenter).toBe(50);
+      });
+
+      it("scopes the value-bubble top margin to the gate in the stylesheet", () => {
+         const scss = readFileSync(join(__dirname, "vs-slider.component.scss"), "utf-8");
+         expect(scss).toMatch(/:host \{[\s\S]*?--slider-value-top-margin: 4px;/);
+         expect(scss).toMatch(/:host-context\(\.viz-modern\) \{[\s\S]*?--slider-value-top-margin: var\(--slider-gap\);/);
+      });
+   });
+
    // ─── Group 2: getValueX linear interpolation ─────────────────────────────
 
    describe("Group 2 – getValueX linear interpolation", () => {
