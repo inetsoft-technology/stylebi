@@ -5023,7 +5023,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          conds = getMergedCubeConditionList(dependedSelections);
       }
       else {
-         conds = getMergedConditionList(dependedSelections);
+         conds = getMergedConditionList(dependedSelections,
+                                        !(tassembly instanceof CubeTableAssembly));
       }
 
       MVSession session = getAssetQuerySandbox().getMVSession();
@@ -5238,17 +5239,63 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       return VSUtil.mergeConditionList(conditionLists, JunctionOperator.AND);
    }
 
-   private ConditionList getMergedConditionList(List<SelectionVSAssembly> selectionAssemblies)
+   /**
+    * @param memoryRange true to evaluate the string range of a composite range slider in
+    *                    memory (non-cube tables), see {@link #markMemoryOnly}.
+    */
+   private ConditionList getMergedConditionList(List<SelectionVSAssembly> selectionAssemblies,
+                                                boolean memoryRange)
       throws Exception
    {
       final List<ConditionList> conditionLists = new ArrayList<>();
 
       for(SelectionVSAssembly sassembly : selectionAssemblies) {
          updateAssembly(sassembly, true);
-         conditionLists.add(sassembly.getConditionList());
+         ConditionList conds = sassembly.getConditionList();
+
+         if(memoryRange) {
+            conds = markMemoryOnly(sassembly, conds);
+         }
+
+         conditionLists.add(conds);
       }
 
       return VSUtil.mergeConditionList(conditionLists, JunctionOperator.AND);
+   }
+
+   /**
+    * Bug #82975, the ticks of a composite range slider are sorted in java
+    * (TimeSliderVSAQuery.sortNullFirst, string.compare.casesensitive) while the range
+    * condition built from them compares strings with the collation of the database when it
+    * is merged into the sql, which selects rows other than the ticks between the selected
+    * ends. Mark the condition so that it is evaluated in memory with the tick comparator.
+    * Other selections (single time info, numeric/date composite) keep being pushed down.
+    */
+   static ConditionList markMemoryOnly(SelectionVSAssembly sassembly, ConditionList conds) {
+      if(conds == null || !(sassembly instanceof TimeSliderVSAssembly)) {
+         return conds;
+      }
+
+      TimeInfo tinfo = ((TimeSliderVSAssembly) sassembly).getTimeInfo();
+
+      if(!(tinfo instanceof CompositeTimeInfo) ||
+         Arrays.stream(((CompositeTimeInfo) tinfo).getDataRefs())
+            .noneMatch(ref -> ref != null && XSchema.STRING.equals(ref.getDataType())))
+      {
+         return conds;
+      }
+
+      conds = conds.clone();
+
+      for(int i = 0; i < conds.getSize(); i += 2) {
+         XCondition xcond = conds.getConditionItem(i).getXCondition();
+
+         if(xcond instanceof Condition) {
+            ((Condition) xcond).setMemoryOnly(true);
+         }
+      }
+
+      return conds;
    }
 
    /**
