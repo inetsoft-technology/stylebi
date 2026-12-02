@@ -419,6 +419,21 @@ class CalcTableVSAQueryPathAgreementTest {
       assertEquals(List.of(List.of("", 3.0), List.of("a", 4.0)), rows.subList(1, rows.size()));
    }
 
+   // the typed matrix (every layout, every aggregate, both paths, values computed by hand) with
+   // an empty-string group next to the null group: the two are one group, and only they are. A
+   // JavaScript "" == 0 or "" == false must not take the null rows into a "0", "false" or 0 group
+   @Test
+   void anEmptyStringGroupAndTheNullGroupAreOneGroupInEveryLayout() throws Exception {
+      String[] strings = { "", "0", "false", "x ", "undefined", "G5" };
+      assertTypedGroupValues("string with an empty group", XSchema.STRING, i -> strings[i]);
+   }
+
+   @Test
+   void aZeroGroupStaysApartFromTheNullGroupInEveryLayout() throws Exception {
+      assertTypedGroupValues("integer from 0", XSchema.INTEGER, i -> i);
+      assertTypedGroupValues("double from 0", XSchema.DOUBLE, i -> (double) i);
+   }
+
    // ---- saved and opened again. A freehand table is stored as XML; a binding attribute that is
    // not written or not read back (a Top N, a sort by value, a row group, a formula) changes the
    // table only after the viewsheet is saved and opened, which no other test here does. Every
