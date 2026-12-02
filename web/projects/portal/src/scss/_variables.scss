@@ -962,8 +962,19 @@ $classic-on-fill: color(from var(--inet-button-primary-bg-color) srgb-linear cla
   --inet-focus-ring-width: 1px;
   --inet-focus-ring-color: var(--inet-primary-color);
   --inet-focus-ring: 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color);
+}
 
-  // main's secondary, default and light buttons (Bug #82528): the teal filled secondary button, the
+// The rest of main's runtime palette for a classic organization (Bug #82528): the base colours the
+// shell re-pointed on :root (text, input, dialog and panel surfaces, border, hover/selected, the
+// secondary/third/fourth/success/danger/warning/info families and their light/dark shades, the
+// navbar, composer and worksheet colours). Literal values of origin/main's :root block, so a
+// classic organization reads the same tokens it did before the shell. Off in the dark shell (a
+// classic organization whose user opted in to dark keeps the dark tokens) and on themed pages.
+// Tokens derived from these on :root (for example --inet-list-hover-bg-color, --inet-ui-neutral-*)
+// are resolved there and keep the shell values.
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-classic {
+  // main's secondary, default and light buttons (Bug #82528, outside the dark shell: their light
+  // fills would be low contrast on dark surfaces): the teal filled secondary button, the
   // teal outlined default button and the white light button, in place of the shell's neutral
   // outline and ghost buttons. Literal values: the shell re-points the derived tokens on :root, so
   // main's own references (--inet-secondary-color, #105e5a on main) would not resolve to them.
@@ -985,17 +996,8 @@ $classic-on-fill: color(from var(--inet-button-primary-bg-color) srgb-linear cla
   --inet-button-light-border-color: #fff;
   --inet-button-light-hover-bg-color: #e3e3e3;
   --inet-button-light-hover-border-color: #dcdcdc;
-}
 
-// The rest of main's runtime palette for a classic organization (Bug #82528): the base colours the
-// shell re-pointed on :root (text, input, dialog and panel surfaces, border, hover/selected, the
-// secondary/third/fourth/success/danger/warning/info families and their light/dark shades, the
-// navbar, composer and worksheet colours). Literal values of origin/main's :root block, so a
-// classic organization reads the same tokens it did before the shell. Off in the dark shell (a
-// classic organization whose user opted in to dark keeps the dark tokens) and on themed pages.
-// Tokens derived from these on :root (for example --inet-list-hover-bg-color, --inet-ui-neutral-*)
-// are resolved there and keep the shell values.
-:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-classic {
+
   --inet-text-color: #212529;
   --inet-icon-color: #6d6d6d;
   --inet-dark-color: #202020;

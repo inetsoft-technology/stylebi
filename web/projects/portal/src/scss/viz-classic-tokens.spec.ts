@@ -84,6 +84,15 @@ describe("body.viz-classic tokens", () => {
    });
 
    it("restores main's secondary, default and light button tokens (Bug #82528)", () => {
+      const start = variables.indexOf(":where(:root:not(.custom-theme):not(.shell-dark)) body.viz-classic {");
+      const palette = variables.slice(start, closing(variables, variables.indexOf("{", start)));
+      const primary = variables.slice(variables.indexOf(":where(:root:not(.custom-theme)) body.viz-classic {"),
+         closing(variables, variables.indexOf("{", variables.indexOf(":where(:root:not(.custom-theme)) body.viz-classic {"))));
+
+      // outside the dark shell, where the light fills would be low contrast
+      expect(palette).toMatch(/--inet-button-secondary-bg-color:\s*#105e5a/);
+      expect(palette).toMatch(/--inet-button-light-bg-color:\s*#fff/);
+      expect(primary).not.toMatch(/--inet-button-(secondary|default|light)-/);
       expect(block).toMatch(/--inet-button-secondary-bg-color:\s*#105e5a/);
       expect(block).toMatch(/--inet-button-secondary-hover-bg-color:\s*#0a3d3b/);
       expect(block).toMatch(/--inet-button-default-bg-color:\s*transparent/);
