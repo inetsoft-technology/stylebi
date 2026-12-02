@@ -121,7 +121,7 @@ class CrossTabFilterTopNTest {
          }
       }
 
-      assertSame(expected, actual, others || aggTopN);
+      assertSame(expected, actual);
    }
 
    static Stream<Arguments> columnConfigs() {
@@ -168,7 +168,7 @@ class CrossTabFilterTopNTest {
          expected.put(key, source.containsKey(key) ? source.get(key) : actual.get(key));
       }
 
-      assertSame(expected, actual, aggTopN);
+      assertSame(expected, actual);
    }
 
    /** Top N with Others on the innermost column dimension. */
@@ -186,7 +186,7 @@ class CrossTabFilterTopNTest {
          cells(build(relabelOthers(rows, MONTH, kept, 2, parentLevel), rowLevels, colLevels, null,
                      null, false, false, false));
 
-      assertSame(expected, actual, true);
+      assertSame(expected, actual);
    }
 
    /** The Others group is the last row, after every kept group of its parent. */
@@ -368,8 +368,8 @@ class CrossTabFilterTopNTest {
    }
 
    /**
-    * Without a Top N, and with one that does not aggregate top N or group Others, Count is blank:
-    * pinned current behavior, Bug #82226 asks the developers whether blank or 0 is intended.
+    * Without a Top N, and with one that does not aggregate top N or group Others, Count is blank,
+    * as for every other formula (Bug #82226: a Count of a cell without rows is blank).
     */
    @ParameterizedTest(name = "topN={0}")
    @ValueSource(ints = { 0, 100 })
@@ -513,6 +513,54 @@ class CrossTabFilterTopNTest {
       assertEquals(3.0, num(cellOf(f, "[Others]", "[]", "Qty")));
    }
 
+   private static CrossTabFilter sparseColumnTopN(boolean others, boolean aggTopN) {
+      CrossTabFilter f = new CrossTabFilter(
+         new DefaultTableLens(SPARSE), new int[] { 0 }, new int[] { 1 }, new int[] { 2, 3, 4 },
+         new Formula[] { new SumFormula(), new CountFormula(), new CountFormula() });
+      f.setRowHeaders(List.of("Cat"));
+      f.setColHeaders(List.of("Month"));
+      f.setSuppressRowGrandTotal(false);
+      f.setSuppressColumnGrandTotal(false);
+      f.setSummarySideBySide(true);
+      f.setAggregateTopN(aggTopN);
+      f.setSortOthersLast(true);
+      // by Sales: m1 = 190 is kept, m2 = 80 and m3 = 30 are Others
+      f.setColTopN(0, 0, 1, false, others);
+      f.moreRows(Integer.MAX_VALUE);
+      return f;
+   }
+
+   /**
+    * Top 1 (+ Others) on the columns: a row whose rows all lie in the kept month has a blank Count
+    * in the Others column, and with "aggregate top N" a row whose rows all lie in removed months has
+    * a blank Count in its total column.
+    */
+   @ParameterizedTest(name = "others={0} aggregateTopN={1}")
+   @MethodSource("emptyCountOptions")
+   void columnTopNCellWithoutRowsIsBlank(boolean others, boolean aggTopN) {
+      CrossTabFilter f = sparseColumnTopN(others, aggTopN);
+
+      assertEquals(1.0, num(cellOf(f, "[a1]", "[m1]", "Qty")));
+
+      if(others) {
+         assertNull(cellOf(f, "[a1]", "[Others]", "Qty"));
+         assertNull(cellOf(f, "[a2]", "[Others]", "Qty"));
+         assertNull(cellOf(f, "[a1]", "[Others]", "Sales"));
+         assertEquals(1.0, num(cellOf(f, "[a3]", "[Others]", "Qty")));
+         assertEquals(3.0, num(cellOf(f, "[]", "[Others]", "Qty")));
+         // a row with rows, whose measure is null, still counts 0
+         assertEquals(0.0, num(cellOf(f, "[a3]", "[Others]", "Nul")));
+      }
+
+      if(aggTopN && !others) {
+         // the total column counts only the kept month m1, where a3, a4, a5 have no row
+         assertNull(cellOf(f, "[a3]", "[]", "Qty"));
+         assertNull(cellOf(f, "[a4]", "[]", "Qty"));
+         assertEquals(1.0, num(cellOf(f, "[a1]", "[]", "Qty")));
+         assertEquals(2.0, num(cellOf(f, "[]", "[]", "Qty")));
+      }
+   }
+
    /** A cell with rows whose measure is null still counts 0, with and without a Top N. */
    @ParameterizedTest(name = "topN={0} others={1} aggregateTopN={2}")
    @MethodSource("emptyCellOptions")
@@ -592,13 +640,17 @@ class CrossTabFilterTopNTest {
    }
 
    /**
-    * In 1 and 2 level layouts that rank, no Count cell reads 0: every base row has a Count measure
-    * (M2) of 1 to 9, so a Count of 0 is a cell without rows.
+    * In 1 and 2 level layouts that rank rows (Top 3) or columns (Top 1), no Count cell reads 0:
+    * every base row has a Count measure (M2) of 1 to 9, so a Count of 0 is a cell without rows. The
+    * column cases include the none-detail column totals (Year) of a 2 level column header.
     */
-   @ParameterizedTest(name = "rowLevels={0} colLevels={1} others={2} aggregateTopN={3}")
+   @ParameterizedTest(name = "rowLevels={0} colLevels={1} others={2} aggregateTopN={3} columns={4}")
    @MethodSource("layoutOptions")
-   void noCountCellReadsZeroInAnyLayout(int rl, int cl, boolean others, boolean aggTopN) {
-      CrossTabFilter f = build(baseRows(), rl, cl, 3, null, false, others, aggTopN);
+   void noCountCellReadsZeroInAnyLayout(int rl, int cl, boolean others, boolean aggTopN,
+                                        boolean onColumns)
+   {
+      CrossTabFilter f = onColumns ? build(baseRows(), rl, cl, null, 1, false, others, aggTopN)
+         : build(baseRows(), rl, cl, 3, null, false, others, aggTopN);
       int checked = 0;
 
       for(Map.Entry<String, Object> e : cells(f).entrySet()) {
@@ -619,7 +671,9 @@ class CrossTabFilterTopNTest {
          for(int cl = 1; cl <= 2; cl++) {
             for(boolean others : new boolean[] { false, true }) {
                for(boolean agg : new boolean[] { false, true }) {
-                  list.add(Arguments.of(rl, cl, others, agg));
+                  for(boolean onColumns : new boolean[] { false, true }) {
+                     list.add(Arguments.of(rl, cl, others, agg, onColumns));
+                  }
                }
             }
          }
@@ -813,13 +867,10 @@ class CrossTabFilterTopNTest {
    }
 
    /**
-    * Every cell of actual equals the cell of expected. A Count cell that has no data may be blank or
-    * 0 when the crosstab ranks with Others or with "aggregate top N" (Bug #82226 is tested on its
-    * own).
+    * Every cell of actual equals the cell of expected. A Count cell without rows is blank in both,
+    * also when the crosstab ranks with Others or with "aggregate top N" (Bug #82226).
     */
-   private static void assertSame(Map<String, Object> expected, Map<String, Object> actual,
-                                  boolean emptyCountMayBeZero)
-   {
+   private static void assertSame(Map<String, Object> expected, Map<String, Object> actual) {
       List<String> problems = new ArrayList<>();
 
       for(Map.Entry<String, Object> e : actual.entrySet()) {
@@ -830,10 +881,8 @@ class CrossTabFilterTopNTest {
 
          Object want = expected.get(e.getKey());
          Object have = e.getValue();
-         boolean emptyCount = emptyCountMayBeZero && e.getKey().startsWith("M2 ") && want == null &&
-            have instanceof Number && ((Number) have).doubleValue() == 0;
 
-         if(!emptyCount && !same(want, have)) {
+         if(!same(want, have)) {
             problems.add(e.getKey() + " expected=" + want + " actual=" + have);
          }
       }
