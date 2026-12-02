@@ -4327,7 +4327,7 @@ public final class Tool extends CoreTool {
     * @return a stripped BigDecimal for such a value, or null to normalize it as a double.
     */
    private static Object normalizeLargeIntegral(Number num) {
-      java.math.BigDecimal big;
+      BigDecimal big;
 
       if(num instanceof Long || num instanceof Integer || num instanceof Short ||
          num instanceof Byte)
@@ -4338,31 +4338,33 @@ public final class Tool extends CoreTool {
             return null;
          }
 
-         big = java.math.BigDecimal.valueOf(lval);
+         big = BigDecimal.valueOf(lval);
       }
-      else if(num instanceof java.math.BigInteger) {
-         big = new java.math.BigDecimal((java.math.BigInteger) num);
+      else if(num instanceof BigInteger) {
+         big = new BigDecimal((BigInteger) num);
       }
-      else if(num instanceof java.math.BigDecimal) {
-         big = (java.math.BigDecimal) num;
+      else if(num instanceof BigDecimal) {
+         big = (BigDecimal) num;
       }
       else {
          return null;
       }
 
+      // fewer than 16 integer digits is always exact as a double (cheap precheck)
       if(big.precision() - big.scale() < 16) {
          return null;
       }
 
-      java.math.BigDecimal stripped = big.stripTrailingZeros();
+      BigDecimal stripped = big.stripTrailingZeros();
 
+      // a value with a fraction is not integral, keep the double form
       if(stripped.scale() > 0) {
          return null;
       }
 
       double dval = big.doubleValue();
 
-      if(Double.isInfinite(dval) || new java.math.BigDecimal(dval).compareTo(big) == 0) {
+      if(Double.isInfinite(dval) || new BigDecimal(dval).compareTo(big) == 0) {
          // exactly representable (or beyond double range), same as the double form
          return null;
       }

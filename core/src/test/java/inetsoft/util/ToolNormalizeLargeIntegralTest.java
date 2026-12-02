@@ -74,4 +74,17 @@ class ToolNormalizeLargeIntegralTest {
       assertTrue(set.contains(new BigDecimal("9007199254740993")));
       assertTrue(set.contains(9007199254740993L));
    }
+
+   /**
+    * Tool.normalize is also used for script-side map keys (FormulaFunctions). A Double or Long
+    * key and a BigDecimal above 2^53 that a double cannot hold no longer normalize to one key.
+    */
+   @Test
+   void scriptDoubleKeyAndLargeBigDecimalAreDifferentKeys() {
+      assertNotEquals(Tool.normalize(9007199254740992d),
+                      Tool.normalize(new BigDecimal("9007199254740993")));
+      // the same value as a Long (script side) still matches the BigDecimal
+      assertEquals(Tool.normalize(9007199254740993L),
+                   Tool.normalize(new BigDecimal("9007199254740993")));
+   }
 }

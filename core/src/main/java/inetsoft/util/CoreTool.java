@@ -47,6 +47,7 @@ import java.lang.reflect.*;
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.sql.Time;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.text.*;
 import java.time.*;
@@ -1430,7 +1431,8 @@ public class CoreTool {
          case CODE_CHARACTER:
             return val.charAt(0);
          case CODE_DOUBLE:
-            return parseDouble(val);
+            Object exact = parseLargeIntegral(val);
+            return exact != null ? exact : parseDouble(val);
          case CODE_FLOAT:
             return (float) parseDouble(val);
          case CODE_INTEGER:
@@ -1562,6 +1564,37 @@ public class CoreTool {
       }
 
       return dval;
+   }
+
+   /**
+    * Parse an all-digit integer text that a double cannot hold exactly (above 2^53), so the
+    * value of a BigDecimal/long column keeps its last digits (83027).
+    * @return the exact value as a stripped BigDecimal, or null if the text is anything else.
+    */
+   private static BigDecimal parseLargeIntegral(String str) {
+      int start = str.startsWith("-") || str.startsWith("+") ? 1 : 0;
+
+      // 2^53 has 16 digits, a shorter integer is always exact as a double
+      if(str.length() - start < 16 || str.length() - start > 400) {
+         return null;
+      }
+
+      for(int i = start; i < str.length(); i++) {
+         char ch = str.charAt(i);
+
+         if(ch < '0' || ch > '9') {
+            return null;
+         }
+      }
+
+      BigDecimal big = new BigDecimal(str);
+      double dval = big.doubleValue();
+
+      if(Double.isInfinite(dval) || new BigDecimal(dval).compareTo(big) == 0) {
+         return null;
+      }
+
+      return big.stripTrailingZeros();
    }
 
    /**

@@ -20,6 +20,7 @@ package inetsoft.uql.viewsheet.internal;
 import inetsoft.util.Tool;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.Objects;
 
@@ -110,8 +111,10 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
 
       Class cls = obj == null ? null : obj.getClass();
 
+      // an exact large integral (BigDecimal after normalize) must not be converted to the double
+      // of the set, it would match its neighbour above 2^53 (83027)
       if(dtype != null && cls != null && !cls.equals(dtype) &&
-         !dtype.equals(Tuple.class) && !cls.equals(Tuple.class))
+         !dtype.equals(Tuple.class) && !cls.equals(Tuple.class) && !cls.equals(BigDecimal.class))
       {
          obj = Tool.getData(dtype, obj);
       }
