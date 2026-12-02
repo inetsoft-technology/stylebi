@@ -741,7 +741,11 @@ public class SelectionTreeVSAssemblyInfo extends SelectionBaseVSAssemblyInfo {
          VSCompositeFormat groupFormat =
             getFormatInfo().getFormat(new TableDataPath(i, TableDataPath.GROUP_HEADER));
 
-         if(groupFormat != null) {
+         // a legacy restore keeps a stored group-header foreground that is not the dark ink
+         if(groupFormat != null &&
+            !ctx.keepsStored(groupFormat.getDefaultFormat().getForegroundValue(),
+                             VSObjectChromeDefaults.darkForegroundValue()))
+         {
             groupFormat.getDefaultFormat().setForegroundValue(fg);
          }
       }

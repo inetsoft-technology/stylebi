@@ -160,11 +160,19 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          VSFormat def = titleFormat.getDefaultFormat();
          def.setBordersValue(null);
          def.setBorderColorsValue(null);
-         def.setForegroundValue(
-            ctx.modern ? VSTitleChromeDefaults.titleForegroundValue(ctx) : null);
+         // a legacy restore keeps a stored title foreground that no modern seed wrote
+         if(!ctx.keepsStored(def.getForegroundValue(),
+                             VSTitleChromeDefaults.modernForegroundValues()))
+         {
+            def.setForegroundValue(
+               ctx.modern ? VSTitleChromeDefaults.titleForegroundValue(ctx) : null);
+         }
+
          // getForeground() falls back to the fg field when fgval yields nothing, so the legacy
          // branch has to null both or a runtime foreground survives the clear
-         def.setForeground(null);
+         if(!ctx.keepsStored(def.getForegroundValue())) {
+            def.setForeground(null);
+         }
       }
 
       PlotDescriptor plotDesc = getChartDescriptor().getPlotDescriptor();

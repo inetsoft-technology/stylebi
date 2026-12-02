@@ -113,7 +113,15 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       }
 
       VSFormat def = objFormat.getDefaultFormat();
-      def.setForegroundValue(VSOutputChromeDefaults.valueForegroundValue(ctx));
+      // a legacy restore keeps a stored value foreground that no modern seed wrote
+      if(!ctx.keepsStored(def.getForegroundValue(),
+                          VSOutputChromeDefaults.valueForegroundValue(
+                             VizContext.of(VizMark.MODERN_LIGHT)),
+                          VSOutputChromeDefaults.valueForegroundValue(
+                             VizContext.of(VizMark.MODERN_DARK))))
+      {
+         def.setForegroundValue(VSOutputChromeDefaults.valueForegroundValue(ctx));
+      }
 
       // only when creation wrote one: setDefaultFormat(false) writes no border colours, and
       // inventing one here would change the stored asset for an unmarked assembly

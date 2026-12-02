@@ -60,10 +60,18 @@ public class SliderVSAssemblyInfo extends NumericRangeVSAssemblyInfo {
 
       if(objFormat != null) {
          VSFormat def = objFormat.getDefaultFormat();
-         def.setForegroundValue(ctx.dark ? VSObjectChromeDefaults.darkForegroundValue() : null);
+         // a legacy restore keeps a stored foreground that is not the dark ink
+         if(!ctx.keepsStored(def.getForegroundValue(),
+                             VSObjectChromeDefaults.darkForegroundValue()))
+         {
+            def.setForegroundValue(ctx.dark ? VSObjectChromeDefaults.darkForegroundValue() : null);
+         }
+
          // getForeground() falls back to the fg field when the value yields nothing, so the legacy
          // branch has to null both or a runtime foreground survives the clear
-         def.setForeground(null);
+         if(!ctx.keepsStored(def.getForegroundValue())) {
+            def.setForeground(null);
+         }
       }
    }
 

@@ -1046,6 +1046,17 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
       seedChromeDefaults(VizContext.of(this));
    }
 
+   // what a modern seed writes for a bar, as the stored string, for the restore guard
+   private static String modernBarColor(boolean dark) {
+      return VSObjectChromeDefaults.dataBarColor(
+         VizContext.of(dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT)).getRGB() + "";
+   }
+
+   private static String modernNegativeBarColor(boolean dark) {
+      return VSObjectChromeDefaults.dataBarNegativeColor(
+         VizContext.of(dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT)).getRGB() + "";
+   }
+
    @Override
    protected void seedChromeDefaults(VizContext ctx) {
       // the title lane is the parent's, shared with the range slider
@@ -1057,7 +1068,12 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
       VSCompositeFormat cellFormat =
          getFormatInfo().getFormat(new TableDataPath(-1, TableDataPath.DETAIL));
 
-      if(cellFormat != null) {
+      // a legacy restore keeps the foreground an older asset stored: the legacy write puts the
+      // classic ink back over the dark one, not over the author's
+      if(cellFormat != null &&
+         !ctx.keepsStored(cellFormat.getDefaultFormat().getForegroundValue(),
+                          VSObjectChromeDefaults.darkForegroundValue()))
+      {
          cellFormat.getDefaultFormat().setForegroundValue(
             ctx.dark ? VSObjectChromeDefaults.darkForegroundValue()
                : VSObjectChromeDefaults.legacyCellForegroundValue());
@@ -1072,14 +1088,21 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
       for(int i = 0; i < 5; i++) {
          VSCompositeFormat barFormat = getFormatInfo().getFormat(getMeasureBarPath(i), false);
 
-         if(barFormat != null) {
+         // a legacy restore keeps a stored bar colour that is not one a modern seed wrote
+         if(barFormat != null &&
+            !ctx.keepsStored(barFormat.getDefaultFormat().getForegroundValue(),
+                             modernBarColor(false), modernBarColor(true)))
+         {
             barFormat.getDefaultFormat().setForegroundValue(barColor);
          }
 
          VSCompositeFormat negativeFormat =
             getFormatInfo().getFormat(getMeasureNBarPath(i), false);
 
-         if(negativeFormat != null) {
+         if(negativeFormat != null &&
+            !ctx.keepsStored(negativeFormat.getDefaultFormat().getForegroundValue(),
+                             modernNegativeBarColor(false), modernNegativeBarColor(true)))
+         {
             negativeFormat.getDefaultFormat().setForegroundValue(negativeColor);
          }
       }
