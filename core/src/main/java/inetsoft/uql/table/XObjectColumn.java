@@ -21,6 +21,7 @@ import com.esotericsoftware.kryo.kryo5.Kryo;
 import com.esotericsoftware.kryo.kryo5.io.Input;
 import com.esotericsoftware.kryo.kryo5.io.Output;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.util.Tool;
 import inetsoft.util.graphics.ImageWrapper;
 import inetsoft.util.swap.*;
 import org.slf4j.Logger;
@@ -28,6 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import java.awt.*;
 import java.io.*;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 
 /**
@@ -90,7 +92,58 @@ public final class XObjectColumn extends AbstractTableColumn {
     */
    @Override
    public XTableColumnCreator getCreator0() {
-      return getCreator();
+      // the next fragment starts as a primitive column again
+      return creator instanceof UpgradeCreator ?
+         ((UpgradeCreator) creator).origin : getCreator();
+   }
+
+   /**
+    * Get the creator of the column that replaces a long or int column which meets a value
+    * outside its range (bug #83067). The column holds the values as exact numbers, an in-range
+    * value keeps the class it has in the primitive column (Long or Integer), and the
+    * primitive getters return the numeric value, as the first fragment of the table may be
+    * a primitive column.
+    * @param origin the creator of the replaced column, used again for the next fragment.
+    */
+   static XTableColumnCreator getUpgradeCreator(XTableColumnCreator origin) {
+      return new UpgradeCreator(origin);
+   }
+
+   private static final class UpgradeCreator extends XTableColumnCreator {
+      UpgradeCreator(XTableColumnCreator origin) {
+         this.origin = origin;
+         // do not switch back to a column that can not hold the value
+         setDynamic(false);
+      }
+
+      @Override
+      public XTableColumn createColumn(char isize, char size) {
+         return new XObjectColumn(this, isize, size);
+      }
+
+      @Override
+      public Class getColType() {
+         return origin.getColType();
+      }
+
+      private final XTableColumnCreator origin;
+   }
+
+   /**
+    * Keep the class of an in-range number the same as in the primitive column.
+    */
+   private Object normalize(Object obj) {
+      if(obj instanceof BigInteger && ((BigInteger) obj).bitLength() <= 63) {
+         obj = ((BigInteger) obj).longValue();
+      }
+
+      if(obj instanceof Long && Integer.class.equals(creator.getColType()) &&
+         ((Long) obj).intValue() == (Long) obj)
+      {
+         obj = ((Long) obj).intValue();
+      }
+
+      return obj;
    }
 
    /**
@@ -142,6 +195,11 @@ public final class XObjectColumn extends AbstractTableColumn {
    @Override
    public XTableColumn addObject(Object obj) {
       ensureCapacity();
+
+      if(creator instanceof UpgradeCreator) {
+         obj = normalize(obj);
+      }
+
       obj = tryCache(obj);
       arr[pos++] = obj;
 
@@ -362,6 +420,11 @@ public final class XObjectColumn extends AbstractTableColumn {
     */
    @Override
    public double getDouble(int r) {
+      if(creator instanceof UpgradeCreator) {
+         Object val = access()[r];
+         return val == null ? Tool.NULL_DOUBLE : ((Number) val).doubleValue();
+      }
+
       return 0;
    }
 
@@ -372,6 +435,11 @@ public final class XObjectColumn extends AbstractTableColumn {
     */
    @Override
    public float getFloat(int r) {
+      if(creator instanceof UpgradeCreator) {
+         Object val = access()[r];
+         return val == null ? Tool.NULL_FLOAT : ((Number) val).floatValue();
+      }
+
       return 0;
    }
 
@@ -382,6 +450,19 @@ public final class XObjectColumn extends AbstractTableColumn {
     */
    @Override
    public long getLong(int r) {
+      if(creator instanceof UpgradeCreator) {
+         Object val = access()[r];
+
+         if(val == null) {
+            return Tool.NULL_LONG;
+         }
+
+         // a value out of the long range saturates, it must not wrap to another number
+         return val instanceof BigInteger && ((BigInteger) val).bitLength() > 63 ?
+            (((BigInteger) val).signum() > 0 ? Long.MAX_VALUE : Long.MIN_VALUE + 1) :
+            ((Number) val).longValue();
+      }
+
       return 0;
    }
 
@@ -392,6 +473,19 @@ public final class XObjectColumn extends AbstractTableColumn {
     */
    @Override
    public int getInt(int r) {
+      if(creator instanceof UpgradeCreator) {
+         Object val = access()[r];
+
+         if(val == null) {
+            return Tool.NULL_INTEGER;
+         }
+
+         // a value out of the int range saturates, it must not wrap to another number
+         long lval = ((Number) val).longValue();
+         return lval > Integer.MAX_VALUE ? Integer.MAX_VALUE :
+            (lval <= Integer.MIN_VALUE ? Integer.MIN_VALUE + 1 : (int) lval);
+      }
+
       return 0;
    }
 

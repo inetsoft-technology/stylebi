@@ -120,10 +120,31 @@ public final class XBILongColumn extends AbstractTableColumn {
     */
    @Override
    public XTableColumn addObject(Object obj) {
+      // a value above Long.MAX_VALUE (e.g. MySQL BIGINT UNSIGNED) would wrap, and
+      // Long.MIN_VALUE is the null marker, so keep the values as exact objects (bug #83067)
+      if(obj instanceof java.math.BigInteger && ((java.math.BigInteger) obj).bitLength() > 63) {
+         return toObjectColumn(obj);
+      }
+
       ensureCapacity();
       arr[pos++] = obj == null ? Tool.NULL_LONG : ((Number) obj).longValue();
 
       return null;
+   }
+
+   /**
+    * Create an object column that holds the values added so far plus the specified value.
+    */
+   private XTableColumn toObjectColumn(Object obj) {
+      XTableColumn column = XObjectColumn.getUpgradeCreator(getCreator()).createColumn(
+         (char) Math.min(size, pos + 16), size);
+
+      for(int i = 0; i < pos; i++) {
+         column.addObject(getObject(i));
+      }
+
+      column.addObject(obj);
+      return column;
    }
 
    /**
