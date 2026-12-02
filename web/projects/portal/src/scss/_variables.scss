@@ -985,11 +985,3 @@ $classic-on-fill: color(from var(--inet-button-primary-bg-color) srgb-linear cla
     --inet-button-primary-hover-text-color: #{$classic-on-hover-fill};
   }
 }
-
-@supports (color: color(from red srgb-linear r g b)) {
-  :where(:root:not(.custom-theme)) body.viz-classic {
-    --inet-button-primary-text-color: #{$classic-on-fill};
-    --inet-check-mark-color: var(--inet-button-primary-text-color);
-    --inet-button-primary-hover-text-color: #{$classic-on-hover-fill};
-  }
-}
