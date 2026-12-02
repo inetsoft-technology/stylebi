@@ -431,11 +431,13 @@ public class WizScheduleService {
          .actions(List.of(requireActionModel(action, real)))
          .options(options.model())
          .build();
-      ScheduleTask candidate = WizScheduleTaskOptions.guarded(options, () -> refused(
+      String dashboard = entry.getPath();
+      ScheduleTask candidate = WizScheduleTaskOptions.guarded(options, dashboard, () -> refused(
          () -> scheduleTaskService.createTask(
             model, null, linkUri, real, ScheduleTaskScope.OWN, false)));
       requireUsable(candidate, 0);
       WizScheduleTaskOptions.requireApplied(options, candidate);
+      WizScheduleTaskOptions.requireStorable(options, scheduleManager, candidate, real, dashboard);
 
       if(built != null) {
          WizScheduleConditions.requireUnchanged(built.asked(), candidate);
@@ -444,7 +446,7 @@ public class WizScheduleService {
          WizScheduleConditions.requireScheduleUnchanged(flatKey, candidate, 0);
       }
 
-      return store ? WizScheduleTaskOptions.guarded(options, () -> refused(
+      return store ? WizScheduleTaskOptions.guarded(options, dashboard, () -> refused(
          () -> scheduleTaskService.createTask(
             model, null, linkUri, real, ScheduleTaskScope.OWN, true))) : candidate;
    }
@@ -586,11 +588,14 @@ public class WizScheduleService {
          .actions(actions)
          .options(applied.model())
          .build();
-      ScheduleTask candidate = WizScheduleTaskOptions.guarded(applied, () -> refused(
+      String dashboardPath = entry == null ? null : entry.getPath();
+      ScheduleTask candidate = WizScheduleTaskOptions.guarded(applied, dashboardPath, () -> refused(
          () -> scheduleTaskService.validateTask(
             model, linkUri, real, false, ScheduleTaskScope.OWN)));
       requireUsable(candidate, filled);
       WizScheduleTaskOptions.requireApplied(applied, candidate);
+      WizScheduleTaskOptions.requireStorable(applied, scheduleManager, candidate, real,
+                                             dashboardPath);
 
       if(built != null) {
          WizScheduleConditions.requireUnchanged(built.asked(), candidate);
@@ -603,7 +608,7 @@ public class WizScheduleService {
          return candidate;
       }
 
-      ScheduleTaskDialogModel saved = WizScheduleTaskOptions.guarded(applied, () -> refused(
+      ScheduleTaskDialogModel saved = WizScheduleTaskOptions.guarded(applied, dashboardPath, () -> refused(
          () -> scheduleTaskService.saveTask(model, linkUri, real, false, ScheduleTaskScope.OWN)));
       ScheduleTask result = saved == null ? null : scheduleManager.getScheduleTask(saved.name());
       return result != null ? result : candidate;
@@ -1530,6 +1535,13 @@ public class WizScheduleService {
                              String format, List<String> bookmarks, List<ConditionSpec> conditions,
                              OptionsSpec options)
    {
+      /** This request with {@code description} and {@code enabled} replaced. */
+      TaskRequest with(String description, Boolean enabled) {
+         return new TaskRequest(name, path, scope, description, enabled, frequency, time, runAt,
+                                weekdays, dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc,
+                                subject, message, format, bookmarks, conditions, options);
+      }
+
       /** A request without {@code options}. */
       public TaskRequest(String name, String path, String scope, String description,
                          Boolean enabled, String frequency, String time, String runAt,

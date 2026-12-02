@@ -17,6 +17,7 @@
  */
 package inetsoft.web.wiz.service;
 
+import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.uql.util.Identity;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
@@ -90,8 +91,10 @@ final class WizScheduleTaskOptions {
       if(spec.values().containsKey("description")) {
          Object value = spec.values().get("description");
 
-         if(value != null && !(value instanceof String)) {
-            throw new IllegalArgumentException("'options.description' must be text.");
+         // a null would read as "not given" and silently clear nothing; an empty text clears it
+         if(!(value instanceof String)) {
+            throw new IllegalArgumentException(
+               "'options.description' must be text; use an empty text to clear the description.");
          }
 
          String inside = (String) value;
@@ -104,13 +107,7 @@ final class WizScheduleTaskOptions {
          description = inside;
       }
 
-      return new TaskRequest(request.name(), request.path(), request.scope(), description,
-                             enabled, request.frequency(), request.time(), request.runAt(),
-                             request.weekdays(), request.dayOfMonth(), request.interval(),
-                             request.weekdayOnly(), request.timeZone(), request.to(),
-                             request.cc(), request.bcc(), request.subject(), request.message(),
-                             request.format(), request.bookmarks(), request.conditions(),
-                             request.options());
+      return request.with(description, enabled);
    }
 
    /**
@@ -305,11 +302,26 @@ final class WizScheduleTaskOptions {
     * the Execute As identity: the save's text names the identity and the caller's principal, not
     * the field the user has to change.
     */
-   static <T> T guarded(Applied applied, WizScheduleService.SaveCall<T> call) throws Exception {
+   static <T> T guarded(Applied applied, String dashboard, WizScheduleService.SaveCall<T> call)
+      throws Exception
+   {
       try {
          return call.call();
       }
       catch(inetsoft.sree.security.SecurityException e) {
+         // the save refuses a task whose run identity may not read its dashboard; its text names
+         // the dashboard by its internal key and the principals, neither fit for the user
+         if(applied.executeAsGiven() && !applied.executeAsClear() && e.getMessage() != null &&
+            e.getMessage().contains(CANNOT_READ))
+         {
+            throw new SecurityException(
+               "'options.executeAs' \"" + applied.executeAsName() + "\" cannot be used: the task " +
+               "would run as that " + (applied.executeAsType() == Identity.GROUP ? "group" : "user") +
+               ", which may not read " + (dashboard == null ? "the task's dashboard" :
+               "the dashboard \"" + dashboard + "\"") + ". Name a user or group that can read it, " +
+               "or leave 'executeAs' out.", e);
+         }
+
          if(applied.executeAsGiven() && e.getMessage() != null &&
             e.getMessage().contains("run-as identity"))
          {
@@ -323,6 +335,33 @@ final class WizScheduleTaskOptions {
 
          throw e;
       }
+   }
+
+   /**
+    * The save's refusal of a task whose run principal (or its saver) cannot read a dashboard
+    * ({@code ScheduleManager.checkActionSheetRead}).
+    */
+   private static final String CANNOT_READ =
+      "it isn't readable by the user or the task's run principal";
+
+   /**
+    * Makes the refusals the store would make for the candidate, which {@code createTask} and
+    * {@code validateTask} do not (the manager checks a task as it is stored), so that a dry run
+    * refuses an Execute As that may not read the dashboard as the confirm does. Only when an
+    * Execute As is set; nothing is changed.
+    */
+   static void requireStorable(Applied applied, ScheduleManager manager, ScheduleTask candidate,
+                               Principal real, String dashboard)
+      throws Exception
+   {
+      if(!applied.executeAsGiven() || applied.executeAsClear() || candidate == null) {
+         return;
+      }
+
+      guarded(applied, dashboard, () -> {
+         manager.checkScheduleTaskSave(candidate.getTaskId(), candidate, real);
+         return null;
+      });
    }
 
    private static void changed(String key, String what) {

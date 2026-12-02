@@ -285,6 +285,136 @@ class WizScheduleTaskOptionsTest {
                  e.getMessage());
    }
 
+   /** What the manager says when the task's run identity may not read the dashboard. */
+   private static inetsoft.sree.security.SecurityException cannotRead() {
+      return new inetsoft.sree.security.SecurityException(
+         "Unauthorized access to viewsheet \"1^128^__NULL__^Sales/Overview^org1\" by Principal[bob], " +
+         "it isn't readable by the user or the task's run principal alice");
+   }
+
+   @Test
+   void anExecuteAsThatMayNotReadTheDashboardIsRefusedByTheDryRunAndTheConfirmNamingTheField()
+      throws Exception
+   {
+      Fixture f = new Fixture();
+      doThrow(cannotRead()).when(f.manager)
+         .checkScheduleTaskSave(anyString(), any(ScheduleTask.class), any());
+      TaskRequest request = create("t", options("executeAs", Map.of("type", "user", "name", "alice")));
+
+      for(boolean confirm : new boolean[] { false, true }) {
+         SecurityException e = assertThrows(SecurityException.class, () -> {
+            if(confirm) {
+               f.service.create(request, f.wiz, "u/");
+            }
+            else {
+               f.service.validateCreate(request, f.wiz, "u/");
+            }
+         });
+         assertTrue(e.getMessage().startsWith("'options.executeAs' \"alice\" cannot be used"),
+                    e.getMessage());
+         assertTrue(e.getMessage().contains("may not read the dashboard \"Sales/Overview\""),
+                    e.getMessage());
+         assertFalse(e.getMessage().contains("1^128"), e.getMessage());
+         assertFalse(e.getMessage().contains("Principal["), e.getMessage());
+      }
+
+      verify(f.manager, never()).setScheduleTask(anyString(), any(ScheduleTask.class), any(), any());
+   }
+
+   @Test
+   void theStoreRefusalIsMappedToo() throws Exception {
+      Fixture f = new Fixture();
+      doThrow(cannotRead()).when(f.manager)
+         .setScheduleTask(anyString(), any(ScheduleTask.class), any(), any());
+
+      SecurityException e = assertThrows(SecurityException.class,
+         () -> f.service.create(create("t", options(
+            "executeAs", Map.of("type", "group", "name", "staff"))), f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("'options.executeAs' \"staff\" cannot be used"),
+                 e.getMessage());
+      assertTrue(e.getMessage().contains("as that group"), e.getMessage());
+      assertFalse(e.getMessage().contains("1^128"), e.getMessage());
+   }
+
+   @Test
+   void anUpdateWithAnExecuteAsThatMayNotReadTheDashboardIsRefusedAtTheDryRun() throws Exception {
+      Fixture f = new Fixture();
+      f.store(stored("mine"));
+      doThrow(cannotRead()).when(f.manager)
+         .checkScheduleTaskSave(anyString(), any(ScheduleTask.class), any());
+
+      SecurityException e = assertThrows(SecurityException.class,
+         () -> f.service.validateUpdate("mine", update(options(
+            "executeAs", Map.of("type", "user", "name", "alice"))), f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("'options.executeAs' \"alice\" cannot be used"),
+                 e.getMessage());
+      assertTrue(e.getMessage().contains("Sales/Overview"), e.getMessage());
+   }
+
+   @Test
+   void theStorabilityCheckRunsOnlyForAnExecuteAsThatIsSet() throws Exception {
+      Fixture f = new Fixture();
+      doThrow(cannotRead()).when(f.manager)
+         .checkScheduleTaskSave(anyString(), any(ScheduleTask.class), any());
+
+      // no executeAs, or a clear: the manager is not asked, so nothing is refused here
+      f.service.validateCreate(create("t", options("deleteIfNotScheduled", true)), f.wiz, "u/");
+      f.service.validateCreate(create("t", null), f.wiz, "u/");
+      verify(f.manager, never()).checkScheduleTaskSave(anyString(), any(ScheduleTask.class), any());
+   }
+
+   @Test
+   void aNullDescriptionInsideOptionsIsRefusedNotIgnored() {
+      Fixture f = new Fixture();
+      ScheduleTask stored = stored("mine");
+      stored.setDescription("keep me");
+      f.store(stored);
+
+      IllegalArgumentException create = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateCreate(create("t", options("description", null)), f.wiz, "u/"));
+      assertTrue(create.getMessage().contains("options.description"), create.getMessage());
+
+      IllegalArgumentException update = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateUpdate("mine", update(options("description", null)), f.wiz, "u/"));
+      assertTrue(update.getMessage().contains("options.description"), update.getMessage());
+      assertTrue(update.getMessage().contains("empty text"), update.getMessage());
+   }
+
+   @Test
+   void anEmptyDescriptionInsideOptionsClearsTheDescription() throws Exception {
+      Fixture f = new Fixture();
+      ScheduleTask stored = stored("mine");
+      stored.setDescription("keep me");
+      f.store(stored);
+
+      f.service.update("mine", update(options("description", "")), f.wiz, "u/");
+
+      assertEquals("", f.stored().getDescription());
+   }
+
+   @Test
+   void anExecuteAsThatIsNeitherAUserNorAGroupIsReadAsWhatItIsAndCannotBeSentBack()
+      throws Exception
+   {
+      Fixture f = new Fixture();
+      ScheduleTask stored = stored("mine");
+      Identity role = mock(Identity.class);
+      when(role.getType()).thenReturn(Identity.ROLE);
+      when(role.getIdentityID()).thenReturn(new IdentityID("auditors", ORG));
+      stored.setIdentity(role);
+      f.store(stored);
+
+      TaskView read = f.views.view(stored, f.wiz, true);
+      assertEquals("role", read.options().executeAs().type());
+      assertEquals("auditors", read.options().executeAs().name());
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateUpdate("mine", update(options(
+            "executeAs", Map.of("type", read.options().executeAs().type(),
+                                "name", read.options().executeAs().name()))), f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("options.executeAs.type"), e.getMessage());
+   }
+
    @Test
    void executeAsIsRefusedWhereThePageDoesNotOfferThePicker() {
       Fixture f = new Fixture();
