@@ -21,6 +21,7 @@ package inetsoft.web.wiz.service.paging;
 import inetsoft.web.wiz.model.WizEndpointCatalog;
 import inetsoft.web.wiz.model.WizEndpointCatalogEntry;
 import inetsoft.web.wiz.service.EndpointCatalogReader;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -32,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * The catalogue's {@code paged} must follow the connector's own pagination, not the JSON key: the
  * fake connector pages by a {@code pageType} and ignores {@code paged}, as Zendesk and HubSpot do.
  */
+@Tag("core")
 public class EndpointCatalogReaderPagingTest {
    @Test
    void pagedFollowsTheConnectorNotTheJsonKey() throws Exception {
