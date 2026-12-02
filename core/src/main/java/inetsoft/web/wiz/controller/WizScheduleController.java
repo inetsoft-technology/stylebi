@@ -17,10 +17,12 @@
  */
 package inetsoft.web.wiz.controller;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import inetsoft.util.MessageException;
 import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
 import inetsoft.web.security.auth.ResourceExistsException;
 import inetsoft.web.viewsheet.service.LinkUri;
+import inetsoft.web.wiz.service.WizScheduleFolders;
 import inetsoft.web.wiz.service.WizScheduleOptionsService;
 import inetsoft.web.wiz.service.WizScheduleService;
 import inetsoft.web.wiz.service.WizScheduleService.FormatOptions;
@@ -58,10 +60,12 @@ import java.util.regex.Pattern;
 @RequestMapping("/api/wiz/v1/schedule")
 public class WizScheduleController {
    public WizScheduleController(WizScheduleService service,
-                                WizScheduleOptionsService optionsService)
+                                WizScheduleOptionsService optionsService,
+                                WizScheduleFolders folders)
    {
       this.service = service;
       this.optionsService = optionsService;
+      this.folders = folders;
    }
 
    @GetMapping(value = "/formats", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -150,6 +154,55 @@ public class WizScheduleController {
    {
       service.delete(name, principal);
       return Map.of("deleted", true, "name", name);
+   }
+
+   /**
+    * The tasks the matching delete of several of the caller's own tasks would remove; refuses
+    * what it would refuse (naming the task), removes nothing.
+    */
+   @PostMapping(value = "/tasks/delete/validate", produces = MediaType.APPLICATION_JSON_VALUE)
+   public List<TaskView> validateDeleteTasks(@RequestBody DeleteTasksRequest request,
+                                             Principal principal)
+      throws Exception
+   {
+      return service.validateDeleteTasks(request == null ? null : request.names(), principal);
+   }
+
+   /** Deletes several of the caller's own tasks, all or none. */
+   @PostMapping(value = "/tasks/delete", produces = MediaType.APPLICATION_JSON_VALUE)
+   public Map<String, Object> deleteTasks(@RequestBody DeleteTasksRequest request,
+                                          Principal principal)
+      throws Exception
+   {
+      List<String> deleted = service.deleteTasks(request == null ? null : request.names(),
+                                                 principal);
+      return Map.of("deleted", true, "names", deleted);
+   }
+
+   /**
+    * What the matching folder operation (create, rename, move, delete) would do; refuses what it
+    * would refuse, changes nothing.
+    */
+   @PostMapping(value = "/folders/validate", produces = MediaType.APPLICATION_JSON_VALUE)
+   public WizScheduleFolders.FolderResult validateFolders(
+      @RequestBody WizScheduleFolders.FolderRequest request, Principal principal)
+      throws Exception
+   {
+      return folders.validate(request, principal);
+   }
+
+   /** A task folder operation of the Schedule page: create, rename, move, delete. */
+   @PostMapping(value = "/folders", produces = MediaType.APPLICATION_JSON_VALUE)
+   public WizScheduleFolders.FolderResult changeFolders(
+      @RequestBody WizScheduleFolders.FolderRequest request, Principal principal)
+      throws Exception
+   {
+      return folders.apply(request, principal);
+   }
+
+   /** The names of the tasks to delete together. */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record DeleteTasksRequest(List<String> names) {
    }
 
    /**
@@ -298,4 +351,5 @@ public class WizScheduleController {
    private static final Logger LOG = LoggerFactory.getLogger(WizScheduleController.class);
    private final WizScheduleService service;
    private final WizScheduleOptionsService optionsService;
+   private final WizScheduleFolders folders;
 }
