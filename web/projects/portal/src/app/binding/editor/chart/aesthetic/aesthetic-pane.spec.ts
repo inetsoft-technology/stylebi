@@ -861,6 +861,7 @@ describe("Aesthetic Pane Unit Test", () => {
    });
 
    it("renders the Layout Designer button inside the Text row with no visible text", () => {
+      document.body.classList.add("viz-shell");
       fixture = TestBed.createComponent(AestheticPane);
       aestheticPane = <AestheticPane>fixture.componentInstance;
       aestheticPane.assemblyName = "Chart1";
@@ -876,6 +877,7 @@ describe("Aesthetic Pane Unit Test", () => {
    });
 
    it("draws the Layout Designer button as an inline SVG glyph and names it by what it builds", () => {
+      document.body.classList.add("viz-shell");
       fixture = TestBed.createComponent(AestheticPane);
       aestheticPane = <AestheticPane>fixture.componentInstance;
       aestheticPane.assemblyName = "Chart1";
@@ -914,6 +916,7 @@ describe("Aesthetic Pane Unit Test", () => {
    });
 
    it("clicking the Layout Designer button emits openLayoutDesigner", () => {
+      document.body.classList.add("viz-shell");
       fixture = TestBed.createComponent(AestheticPane);
       aestheticPane = <AestheticPane>fixture.componentInstance;
       aestheticPane.assemblyName = "Chart1";
@@ -930,6 +933,7 @@ describe("Aesthetic Pane Unit Test", () => {
    });
 
    it("shows the active badge in the Text row only when a text layout is active", () => {
+      document.body.classList.add("viz-shell");
       fixture = TestBed.createComponent(AestheticPane);
       aestheticPane = <AestheticPane>fixture.componentInstance;
       aestheticPane.assemblyName = "Chart1";
@@ -945,6 +949,20 @@ describe("Aesthetic Pane Unit Test", () => {
       aestheticPane.bindingModel.textFields = [createMockAestheticInfo("id")];
       fixture.detectChanges();
       expect(fixture.debugElement.query(By.css(badgeSel))).not.toBeNull();
+   });
+
+   it("does not render the Layout Designer button for a classic organization (Bug #82528)", () => {
+      document.body.classList.remove("viz-shell");
+      fixture = TestBed.createComponent(AestheticPane);
+      aestheticPane = <AestheticPane>fixture.componentInstance;
+      aestheticPane.assemblyName = "Chart1";
+      aestheticPane.objectType = "chart";
+      aestheticPane.bindingModel = TestUtils.createMockChartBindingModel();
+      aestheticPane.chartModel = TestUtils.createMockVSChartModel("vsChart1");
+      fixture.detectChanges();
+
+      expect(fixture.debugElement.query(By.css(".text_field_id"))).not.toBeNull();
+      expect(fixture.debugElement.query(By.css(".layout-designer-btn"))).toBeNull();
    });
 
    describe("texture pattern mode (Bug #82588)", () => {

@@ -81,7 +81,9 @@
       [grayedOutValues]="grayedOutValues" [layoutActive]="isLayoutDesignerActive"
       [chartModel]="chartModel" (onUpdateData)="updateData($event)">
     </text-field-mc>
-    <ng-container *ngTemplateOutlet="layoutDesignerBtn"></ng-container>
+    @if (vizShell) {
+      <ng-container *ngTemplateOutlet="layoutDesignerBtn"></ng-container>
+    }
   </div>
 }
 
@@ -117,7 +119,9 @@
         [layoutActive]="isLayoutDesignerActive"
         [chartModel]="chartModel" (onUpdateData)="updateData($event)">
       </text-field-mc>
-      <ng-container *ngTemplateOutlet="layoutDesignerBtn"></ng-container>
+      @if (vizShell) {
+        <ng-container *ngTemplateOutlet="layoutDesignerBtn"></ng-container>
+      }
     </div>
   }
 </fieldset>

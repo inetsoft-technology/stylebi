@@ -19,6 +19,7 @@ import { Component, Input, Output, EventEmitter, ViewChildren, ElementRef,
          AfterViewInit, QueryList } from "@angular/core";
 import { NgbProgressbar } from "@ng-bootstrap/ng-bootstrap";
 import { ExpandStringDirective } from "../../expand-string/expand-string.directive";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 import { BlockMouseDirective } from "../../mouse-event/block-mouse.directive";
 
@@ -45,12 +46,20 @@ export class MessageDialog implements AfterViewInit {
 
    ngAfterViewInit() {
       if(this.buttons && this.buttons.first) {
-         // The default button takes focus so Enter answers the dialog, but this is not keyboard
-         // navigation: without focusVisible:false the browser treats it as keyboard focus and the
-         // primary button opens in its filled focus look, which changes back to its normal look at
-         // the first click elsewhere. A key press that moves focus still shows the focus look.
-         // Browsers without the option ignore it and keep the old behaviour.
-         this.buttons.first.nativeElement.focus({ focusVisible: false } as FocusOptions);
+         // The default button takes focus so Enter answers the dialog. In the modern shell this is
+         // not keyboard navigation: without focusVisible:false the browser treats it as keyboard
+         // focus and the primary button opens in its filled focus look, which changes back to its
+         // normal look at the first click elsewhere. A key press that moves focus still shows the
+         // focus look. Browsers without the option ignore it and keep the old behaviour. A classic
+         // organization (the Modern Visualization switch off) keeps the main branch's plain focus().
+         const button = this.buttons.first.nativeElement;
+
+         if(GuiTool.isVizShell()) {
+            button.focus({ focusVisible: false } as FocusOptions);
+         }
+         else {
+            button.focus();
+         }
       }
    }
 

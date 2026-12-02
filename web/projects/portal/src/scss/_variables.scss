@@ -978,6 +978,113 @@ $classic-on-fill: color(from var(--inet-button-primary-bg-color) srgb-linear cla
   border-bottom-color: #e0e0e0;
 }
 
+// The rest of main's runtime palette for a classic organization (Bug #82528): the base colours the
+// shell re-pointed on :root (text, input, dialog and panel surfaces, border, hover/selected, the
+// secondary/third/fourth/success/danger/warning/info families and their light/dark shades, the
+// navbar, composer and worksheet colours). Literal values of origin/main's :root block, so a
+// classic organization reads the same tokens it did before the shell. Off in the dark shell (a
+// classic organization whose user opted in to dark keeps the dark tokens) and on themed pages.
+// Tokens derived from these on :root (for example --inet-list-hover-bg-color, --inet-ui-neutral-*)
+// are resolved there and keep the shell values.
+:where(:root:not(.custom-theme):not(.shell-dark)) body.viz-classic {
+  // main's secondary, default and light buttons (Bug #82528, outside the dark shell: their light
+  // fills would be low contrast on dark surfaces): the teal filled secondary button, the
+  // teal outlined default button and the white light button, in place of the shell's neutral
+  // outline and ghost buttons. Literal values: the shell re-points the derived tokens on :root, so
+  // main's own references (--inet-secondary-color, #105e5a on main) would not resolve to them.
+  --inet-button-secondary-bg-color: #105e5a;
+  --inet-button-secondary-text-color: white;
+  --inet-button-secondary-border-color: #105e5a;
+  --inet-button-secondary-hover-bg-color: #0a3d3b;
+  --inet-button-secondary-hover-text-color: white;
+  --inet-button-secondary-hover-border-color: #0a3d3b;
+
+  --inet-button-default-bg-color: transparent;
+  --inet-button-default-text-color: #105e5a;
+  --inet-button-default-border-color: #105e5a;
+  --inet-button-default-hover-bg-color: #105e5a;
+  --inet-button-default-hover-text-color: #cdf7f6;
+  --inet-button-default-hover-border-color: #105e5a;
+
+  --inet-button-light-bg-color: #fff;
+  --inet-button-light-border-color: #fff;
+  --inet-button-light-hover-bg-color: #e3e3e3;
+  --inet-button-light-hover-border-color: #dcdcdc;
+
+
+  --inet-text-color: #212529;
+  --inet-icon-color: #6d6d6d;
+  --inet-dark-color: #202020;
+  --inet-secondary-color: #105e5a;
+  --inet-third-color: #f2f3ae;
+  --inet-fourth-color: #dbf4ad;
+  --inet-success-color: #dbf4ad;
+  --inet-danger-color: #fe688b;
+  --inet-warning-color: #f2f3ae;
+  --inet-info-color: #17a2b8;
+
+  --inet-dark-color-light: rgb(57.5, 57.5, 57.5);
+  --inet-dark-color-dark: rgb(6.5, 6.5, 6.5);
+  --inet-secondary-color-light: #cdf7f6;
+  --inet-secondary-color-dark: #0a3d3b;
+  --inet-third-color-light: #feffd2;
+  --inet-third-color-dark: rgb(234.8709677419, 236.4193548387, 129.5806451613);
+  --inet-fourth-color-light: rgb(238.7419354839, 250.0322580645, 217.9677419355);
+  --inet-fourth-color-dark: rgb(199.2580645161, 237.9677419355, 128.0322580645);
+  --inet-success-color-light: #f8fdef;
+  --inet-success-color-dark: #727f5a;
+  --inet-danger-color-light: #fff3f5;
+  --inet-danger-color-dark: #85646c;
+  --inet-warning-color-light: #fcfdef;
+  --inet-warning-color-dark: #7e7e5a;
+  --inet-info-color-light: #d1ecf1;
+  --inet-info-color-dark: #0c5460;
+
+  --inet-main-panel-bg-color: white;
+  --inet-portal-side-panel-bg-color: var(--inet-side-panel-bg-color, #f9f9f9);
+  --inet-composer-side-panel-bg-color: var(--inet-side-panel-bg-color, white);
+  --inet-hover-primary-bg-color: #f2fefe;
+  --inet-hover-secondary-bg-color: #e0e0e0;
+  --inet-hover-text-color: #424242;
+  --inet-selected-item-bg-color: #cdf7f6;
+  --inet-selected-item-text-color: #202020;
+  --inet-navbar-bg-color: #424242;
+  --inet-navbar-home-bg-color: var(--inet-primary-color);
+  --inet-composer-navbar-hover-bg-color: var(--inet-navbar-hover-bg-color, var(--inet-secondary-color));
+  --inet-nav-tabs-bg-color: #f0f0f0;
+  --inet-toolbar-bg-color: #fcfcfc;
+  --inet-repository-tree-toolbar-bg-color: var(--inet-toolbar-bg-color);
+  --inet-default-border-color: #e0e0e0;
+  --inet-link-color: #656616;
+  --inet-link-hover-color: #272708;
+  --inet-dialog-bg-color: var(--inet-main-panel-bg-color);
+  --inet-dialog-title-font-size: 1.3125rem;
+  --inet-input-bg-color: transparent;
+  --inet-input-text-color: #495057;
+  --inet-input-border-color: #e0e0e0;
+  --inet-input-disabled-bg-color: #e0e0e0;
+  --inet-dropdown-bg-color: white;
+  --inet-dropdown-toggle-color: black;
+  --inet-card-bg-color: white;
+  --inet-table-heading-text-color: #495057;
+
+  --inet-graph-assembly-bg-color: #fcfcfc;
+  --inet-graph-assembly-header-selected-text-color: var(--inet-selected-item-text-color);
+  --inet-graph-assembly-header-selected-bg-color: var(--inet-selected-item-bg-color);
+  --inet-graph-assembly-error-text-color: red;
+  --inet-graph-connection-color: #424242;
+  --inet-graph-connection-warning-color: #ffb17c;
+  --inet-schema-connection-color: #bdbdbd;
+  --inet-schema-column-connected-bg-color: var(--inet-fourth-color);
+  --inet-schema-column-compatible-bg-color: var(--inet-secondary-color-light);
+  --inet-schema-column-incompatible-bg-color: #ffb17c;
+  --inet-ws-table-even-row-bg-color: #f2f2f2;
+  --inet-drag-drop-highlight-color: #66DD66;
+  --inet-ruler-text-color: #424242;
+  --inet-ruler-bg-color: #fcfcfc;
+  --inet-ruler-border-color: #757575;
+}
+
 @supports (color: color(from red srgb-linear r g b)) {
   :where(:root:not(.custom-theme)) body.viz-classic {
     --inet-button-primary-text-color: #{$classic-on-fill};
