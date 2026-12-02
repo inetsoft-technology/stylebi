@@ -17,6 +17,7 @@
  */
 package inetsoft.web.wiz.service;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.internal.SUtil;
@@ -97,10 +98,10 @@ public class WizScheduleService {
                              ScheduleTaskService scheduleTaskService,
                              ScheduleService scheduleService,
                              ScheduleTaskFolderService scheduleTaskFolderService,
-                             WizScheduleViews views)
+                             WizScheduleViews views, WizScheduleConditions conditions)
    {
       this(access, scheduleManager, scheduleTaskService, scheduleService,
-           scheduleTaskFolderService, views, new Environment() {
+           scheduleTaskFolderService, views, conditions, new Environment() {
          @Override
          public VSBookmarkInfo[] bookmarks(AssetEntry entry, IdentityID caller) {
             return VSUtil.getBookmarks(entry, caller);
@@ -116,7 +117,8 @@ public class WizScheduleService {
    WizScheduleService(WizDashboardAccess access, ScheduleManager scheduleManager,
                       ScheduleTaskService scheduleTaskService, ScheduleService scheduleService,
                       ScheduleTaskFolderService scheduleTaskFolderService,
-                      WizScheduleViews views, Environment environment)
+                      WizScheduleViews views, WizScheduleConditions conditions,
+                      Environment environment)
    {
       this.access = access;
       this.scheduleManager = scheduleManager;
@@ -124,6 +126,7 @@ public class WizScheduleService {
       this.scheduleService = scheduleService;
       this.scheduleTaskFolderService = scheduleTaskFolderService;
       this.views = views;
+      this.conditionSpecs = conditions;
       this.environment = environment;
    }
 
@@ -396,8 +399,22 @@ public class WizScheduleService {
       fillAction(action, entry, request, caller, user, true);
       ScheduleTaskEditorModel base =
          scheduleTaskService.getEditorModel(scheduleTaskService.newTask(name, real), real);
+      WizScheduleConditions.Built built = null;
+      ScheduleCondition flat = null;
+      String flatKey = null;
+
+      if(request.conditions() != null) {
+         requireNoFlatSchedule(request);
+         built = conditionSpecs.build(taskId, request.conditions(), null, user);
+      }
+      else {
+         flat = buildCondition(request);
+         flatKey = WizScheduleConditions.timeKey(flat);
+      }
+
       ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder().from(base)
-         .conditions(List.of(scheduleTaskService.getConditionModel(buildCondition(request), real)))
+         .conditions(built != null ? built.models() : List.of(
+            scheduleTaskService.getConditionModel(flat, real)))
          .actions(List.of(requireActionModel(action, real)))
          .options(TaskOptionsPaneModel.builder().from(base.options())
                      .enabled(request.enabled() == null || request.enabled())
@@ -408,6 +425,14 @@ public class WizScheduleService {
       ScheduleTask candidate = refused(() -> scheduleTaskService.createTask(
          model, null, linkUri, real, ScheduleTaskScope.OWN, false));
       requireUsable(candidate, 0);
+
+      if(built != null) {
+         WizScheduleConditions.requireUnchanged(built.asked(), candidate);
+      }
+      else {
+         WizScheduleConditions.requireScheduleUnchanged(flatKey, candidate, 0);
+      }
+
       return store ? refused(() -> scheduleTaskService.createTask(
          model, null, linkUri, real, ScheduleTaskScope.OWN, true)) : candidate;
    }
@@ -462,8 +487,14 @@ public class WizScheduleService {
       List<ScheduleConditionModel> conditions = new ArrayList<>(base.conditions());
       List<ScheduleActionModel> actions = new ArrayList<>(base.actions());
       ScheduleCondition rebuilt = null;
+      WizScheduleConditions.Built built = null;
 
-      if(request.frequency() != null && !request.frequency().isBlank()) {
+      if(request.conditions() != null) {
+         requireNoFlatSchedule(request);
+         built = conditionSpecs.build(stored.getTaskId(), request.conditions(), stored, user);
+         conditions = new ArrayList<>(built.models());
+      }
+      else if(request.frequency() != null && !request.frequency().isBlank()) {
          rebuilt = buildCondition(request);
       }
       else if(hasScheduleField(request)) {
@@ -473,9 +504,13 @@ public class WizScheduleService {
                                   request.dayOfMonth() != null);
       }
 
+      int rebuiltAt = -1;
+      String rebuiltKey = null;
+
       if(rebuilt != null) {
-         replaceTimeCondition(conditions, stored, name,
-                              scheduleTaskService.getConditionModel(rebuilt, real));
+         rebuiltKey = WizScheduleConditions.timeKey(rebuilt);
+         rebuiltAt = replaceTimeCondition(conditions, stored, name,
+                                          scheduleTaskService.getConditionModel(rebuilt, real));
       }
 
       int filled = -1;
@@ -539,6 +574,13 @@ public class WizScheduleService {
       ScheduleTask candidate = refused(() -> scheduleTaskService.validateTask(
          model, linkUri, real, false, ScheduleTaskScope.OWN));
       requireUsable(candidate, filled);
+
+      if(built != null) {
+         WizScheduleConditions.requireUnchanged(built.asked(), candidate);
+      }
+      else if(rebuilt != null) {
+         WizScheduleConditions.requireScheduleUnchanged(rebuiltKey, candidate, rebuiltAt);
+      }
 
       if(!store) {
          return candidate;
@@ -744,15 +786,15 @@ public class WizScheduleService {
     * Puts a rebuilt time condition in place of the task's time condition, keeping its other
     * conditions; a task with several time conditions is changed through its editor model.
     */
-   private static void replaceTimeCondition(List<ScheduleConditionModel> conditions,
-                                            ScheduleTask stored, String name,
-                                            ScheduleConditionModel rebuilt)
+   private static int replaceTimeCondition(List<ScheduleConditionModel> conditions,
+                                           ScheduleTask stored, String name,
+                                           ScheduleConditionModel rebuilt)
    {
       int index = soleTimeConditionIndex(stored, name);
 
       if(index < 0) {
          conditions.add(rebuilt);
-         return;
+         return conditions.size() - 1;
       }
 
       ScheduleConditionModel model = ScheduleTaskService.withOriginalIndex(rebuilt, index);
@@ -760,11 +802,12 @@ public class WizScheduleService {
       for(int i = 0; i < conditions.size(); i++) {
          if(Objects.equals(conditions.get(i).originalIndex(), index)) {
             conditions.set(i, model);
-            return;
+            return i;
          }
       }
 
       conditions.add(model);
+      return conditions.size() - 1;
    }
 
    /** The position of the task's only time condition, -1 when it has none. */
@@ -809,6 +852,21 @@ public class WizScheduleService {
       }
 
       return clean;
+   }
+
+   /** The flat schedule fields and {@code conditions} are two ways to say one thing. */
+   private static void requireNoFlatSchedule(TaskRequest request) {
+      List<String> flat = new ArrayList<>(givenFields(request));
+
+      if(request.frequency() != null && !request.frequency().isBlank()) {
+         flat.add(0, "frequency");
+      }
+
+      if(!flat.isEmpty()) {
+         throw new IllegalArgumentException(
+            "'conditions' and the flat schedule fields (" + String.join(", ", flat.stream()
+               .map(f -> "'" + f + "'").toList()) + ") are both given; use one.");
+      }
    }
 
    /**
@@ -1281,9 +1339,7 @@ public class WizScheduleService {
          }
 
          // the Schedule page offers 1-29, the day before last and the last day, nothing else
-         if(checkDay && day != TimeCondition.LAST_DAY_OF_MONTH &&
-            day != TimeCondition.LAST_DAY_OF_MONTH - 1 && (day < 1 || day > 29))
-         {
+         if(checkDay && !isOfferedDayOfMonth(day)) {
             throw new IllegalArgumentException(
                "'dayOfMonth' " + day + " is not a day the Schedule page offers; use 1-29, -1 " +
                "(last day) or -2 (day before last).");
@@ -1307,7 +1363,13 @@ public class WizScheduleService {
       return condition;
    }
 
-   private static TimeZone resolveZone(String id) {
+   /** The days the Schedule page offers a monthly schedule: 1-29, the day before last, the last. */
+   static boolean isOfferedDayOfMonth(int day) {
+      return day == TimeCondition.LAST_DAY_OF_MONTH || day == TimeCondition.LAST_DAY_OF_MONTH - 1 ||
+         day >= 1 && day <= 29;
+   }
+
+   static TimeZone resolveZone(String id) {
       String trimmed = id.trim();
       TimeZone zone = TimeZone.getTimeZone(trimmed);
 
@@ -1423,9 +1485,10 @@ public class WizScheduleService {
     * What this server can do for the schedule tools, as tokens a plugin checks before it sends a
     * field an older server would silently ignore: {@code list-v2} (every visible task, folder,
     * owner and status in the list and the single read) and {@code options} (the
-    * {@code GET /options} lookups).
+    * {@code GET /options} lookups) and {@code conditions} (the {@code conditions} list of a create
+    * or update, and the full conditions of the single read).
     */
-   static final List<String> FEATURES = List.of("list-v2", "options");
+   static final List<String> FEATURES = List.of("list-v2", "options", "conditions");
 
    public record FormatOptions(List<String> formats, String defaultFormat,
                                List<String> features)
@@ -1434,14 +1497,47 @@ public class WizScheduleService {
 
    /**
     * A create or update request. On create, {@code path}, {@code name}, {@code frequency} and
-    * {@code to} are required; on update only the fields present change.
+    * {@code to} are required; on update only the fields present change. {@code conditions}
+    * replaces the whole condition list and excludes {@code frequency} through {@code timeZone},
+    * which describe one condition in short.
     */
+   @JsonIgnoreProperties(ignoreUnknown = false)
    public record TaskRequest(String name, String path, String scope, String description,
                              Boolean enabled, String frequency, String time, String runAt,
                              List<Integer> weekdays, Integer dayOfMonth, Integer interval,
                              Boolean weekdayOnly, String timeZone, List<String> to,
                              List<String> cc, List<String> bcc, String subject, String message,
-                             String format, List<String> bookmarks)
+                             String format, List<String> bookmarks, List<ConditionSpec> conditions)
+   {
+      /** A request without {@code conditions}. */
+      public TaskRequest(String name, String path, String scope, String description,
+                         Boolean enabled, String frequency, String time, String runAt,
+                         List<Integer> weekdays, Integer dayOfMonth, Integer interval,
+                         Boolean weekdayOnly, String timeZone, List<String> to, List<String> cc,
+                         List<String> bcc, String subject, String message, String format,
+                         List<String> bookmarks)
+      {
+         this(name, path, scope, description, enabled, frequency, time, runAt, weekdays,
+              dayOfMonth, interval, weekdayOnly, timeZone, to, cc, bcc, subject, message, format,
+              bookmarks, null);
+      }
+   }
+
+   /**
+    * One condition of a task, in the shape the Schedule page's Condition tab builds: its
+    * {@code type} (once, daily, weekly, monthly, hourly, chained) and the fields that kind uses.
+    * Days of the week are 1 (Sunday) to 7 (Saturday), months 1 to 12, times {@code HH:mm}.
+    * A condition read from the server is accepted as it is: the two keys a read adds that a write
+    * has no use for ({@code summary}, {@code afterSystem}) are ignored, any other unknown key is
+    * refused.
+    */
+   @JsonIgnoreProperties(value = { "summary", "afterSystem" }, ignoreUnknown = false)
+   public record ConditionSpec(String type, String runAt, String time, String timeRange,
+                               Integer interval, Boolean weekdayOnly, List<Integer> weekdays,
+                               Integer dayOfMonth, Integer weekOfMonth, Integer dayOfWeek,
+                               List<Integer> months, String startTime, String endTime,
+                               Double everyHours, String after, String afterOwner,
+                               String timeZone)
    {
    }
 
@@ -1464,12 +1560,24 @@ public class WizScheduleService {
    /**
     * One condition: its kind (once, daily, weekly, monthly, hourly, chained, other), the text the
     * Schedule page shows, and for a chained one the task it waits on ({@code afterOwner} is absent
-    * for a system task, whose {@code afterSystem} is true).
+    * for a system task, whose {@code afterSystem} is true). A single read adds the fields of the
+    * kind, named as {@link ConditionSpec} names them, so the answer can be edited and sent back.
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record ConditionView(String type, String summary, String after, String afterOwner,
-                               Boolean afterSystem)
+                               Boolean afterSystem, String runAt, String time, String timeRange,
+                               Integer interval, Boolean weekdayOnly, List<Integer> weekdays,
+                               Integer dayOfMonth, Integer weekOfMonth, Integer dayOfWeek,
+                               List<Integer> months, String startTime, String endTime,
+                               Double everyHours, String timeZone)
    {
+      /** A condition without the fields of its kind. */
+      public ConditionView(String type, String summary, String after, String afterOwner,
+                           Boolean afterSystem)
+      {
+         this(type, summary, after, afterOwner, afterSystem, null, null, null, null, null, null,
+              null, null, null, null, null, null, null, null);
+      }
    }
 
    /**
@@ -1512,5 +1620,6 @@ public class WizScheduleService {
    private final ScheduleService scheduleService;
    private final ScheduleTaskFolderService scheduleTaskFolderService;
    private final WizScheduleViews views;
+   private final WizScheduleConditions conditionSpecs;
    private final Environment environment;
 }

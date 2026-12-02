@@ -33,6 +33,7 @@ import inetsoft.uql.util.Identity;
 import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.wiz.service.WizScheduleConditions.ChainRef;
 import inetsoft.web.wiz.service.WizScheduleService.ActionView;
 import inetsoft.web.wiz.service.WizScheduleService.ConditionView;
 import inetsoft.web.wiz.service.WizScheduleService.ExecuteAsView;
@@ -101,8 +102,8 @@ public class WizScheduleViews {
       List<String> schedule = new ArrayList<>();
 
       for(int i = 0; i < task.getConditionCount(); i++) {
-         conditions.add(conditionView(task.getCondition(i)));
-         schedule.add(WizScheduleService.describe(task.getCondition(i)));
+         conditions.add(conditionView(task.getCondition(i), full));
+         schedule.add(scheduleText(task.getCondition(i)));
       }
 
       List<ActionView> actions = new ArrayList<>();
@@ -156,7 +157,38 @@ public class WizScheduleViews {
                           first == null ? null : first.getFileFormat(), bookmarks);
    }
 
-   private ConditionView conditionView(ScheduleCondition condition) {
+   /**
+    * The text of a condition in the legacy {@code schedule} list. The earlier wording stays for
+    * the kinds the first plugin versions could make (run once, daily, weekly every week, monthly
+    * on a day in every month, all at a start time); every other kind (hourly, the nth weekday, a
+    * time range, chained) is
+    * described by the condition's own text, which is what the Schedule page shows. A time range's
+    * start time is balanced after the save, so no clock time is read from the task for it.
+    */
+   private String scheduleText(ScheduleCondition condition) {
+      if(condition instanceof TimeCondition time && time.getTimeRange() == null) {
+         boolean legacy = switch(time.getType()) {
+         case TimeCondition.AT, TimeCondition.EVERY_DAY -> true;
+         // the legacy weekly wording has no interval, the monthly one no months
+         case TimeCondition.EVERY_WEEK -> time.getInterval() <= 1;
+         case TimeCondition.EVERY_MONTH -> time.getWeekOfMonth() <= 0 &&
+            time.getMonthsOfYear().length == 12;
+         default -> false;
+         };
+
+         if(legacy) {
+            return WizScheduleService.describe(condition);
+         }
+      }
+
+      return condition == null ? "" : summarizer.apply(condition);
+   }
+
+   /**
+    * @param full {@code true} to add the fields of the condition's kind, in the shape a create or
+    *             update takes them.
+    */
+   private ConditionView conditionView(ScheduleCondition condition, boolean full) {
       String summary = condition == null ? "" : summarizer.apply(condition);
 
       if(condition instanceof CompletionCondition completion) {
@@ -166,18 +198,106 @@ public class WizScheduleViews {
             return new ConditionView("chained", summary, null, null, null);
          }
 
-         // a system task (a data cycle, a backup) has no owner; its listed name is the id
-         if(ScheduleManager.isInternalTask(waitsOn) || waitsOn.indexOf(':') < 0) {
-            return new ConditionView("chained", summary, waitsOn, null, true);
-         }
-
-         ScheduleTaskMetaData meta = ScheduleManager.getTaskMetaData(waitsOn);
-         IdentityID owner = IdentityID.getIdentityIDFromKey(meta.getTaskOwnerId());
-         return new ConditionView("chained", summary, meta.getTaskName(),
-                                  owner == null ? meta.getTaskOwnerId() : owner.getName(), null);
+         ChainRef ref = WizScheduleConditions.chainRef(waitsOn);
+         return ref.system() ? new ConditionView("chained", summary, ref.name(), null, true) :
+            new ConditionView("chained", summary, ref.name(), ref.owner(), null);
       }
 
-      return new ConditionView(conditionType(condition), summary, null, null, null);
+      String type = conditionType(condition);
+
+      if(!full || !(condition instanceof TimeCondition time)) {
+         return new ConditionView(type, summary, null, null, null);
+      }
+
+      return timeView(type, summary, time);
+   }
+
+   /**
+    * The fields of a time condition, named as a request names them. Days of the week are 1
+    * (Sunday) to 7 and months 1 to 12; a start time is {@code time}, or {@code timeRange} when the
+    * condition runs in a named range (its balanced start time is the server's to move).
+    */
+   private static ConditionView timeView(String type, String summary, TimeCondition t) {
+      String time = null;
+      String timeRange = null;
+      String runAt = null;
+      Integer interval = null;
+      Boolean weekdayOnly = null;
+      List<Integer> weekdays = null;
+      Integer dayOfMonth = null;
+      Integer weekOfMonth = null;
+      Integer dayOfWeek = null;
+      List<Integer> months = null;
+      String startTime = null;
+      String endTime = null;
+      Double everyHours = null;
+      String clock = String.format("%02d:%02d", t.getHour(), t.getMinute());
+
+      switch(t.getType()) {
+      case TimeCondition.AT -> {
+         ZoneId zone = t.getTimeZone().toZoneId();
+         runAt = t.getDate() == null ? null :
+            java.time.LocalDateTime.ofInstant(t.getDate().toInstant(), zone).toString();
+      }
+      case TimeCondition.EVERY_DAY -> {
+         interval = t.getInterval() > 0 ? t.getInterval() : null;
+         weekdayOnly = t.isWeekdayOnly();
+      }
+      case TimeCondition.EVERY_WEEK -> {
+         interval = t.getInterval() > 0 ? t.getInterval() : null;
+         weekdays = ints(t.getDaysOfWeek(), 0);
+      }
+      case TimeCondition.EVERY_MONTH -> {
+         if(t.getWeekOfMonth() > 0) {
+            weekOfMonth = t.getWeekOfMonth();
+            dayOfWeek = t.getDayOfWeek();
+         }
+         else {
+            dayOfMonth = t.getDayOfMonth();
+         }
+
+         months = ints(t.getMonthsOfYear(), 1);
+      }
+      case TimeCondition.EVERY_HOUR -> {
+         startTime = clock;
+         endTime = t.getHourEnd() < 0 || t.getMinuteEnd() < 0 ? null :
+            String.format("%02d:%02d", t.getHourEnd(), t.getMinuteEnd());
+         // the stored float widened to a double would read 1.1 as 1.100000023841858
+         everyHours = t.getHourlyInterval() > 0 ?
+            Double.valueOf(Float.toString(t.getHourlyInterval())) : null;
+         weekdays = ints(t.getDaysOfWeek(), 0);
+      }
+      default -> {
+         return new ConditionView(type, summary, null, null, null);
+      }
+      }
+
+      if(t.getType() != TimeCondition.AT && t.getType() != TimeCondition.EVERY_HOUR) {
+         if(t.getTimeRange() != null) {
+            timeRange = t.getTimeRange().getName();
+         }
+         else {
+            time = clock;
+         }
+      }
+
+      return new ConditionView(type, summary, null, null, null, runAt, time, timeRange, interval,
+                               weekdayOnly, weekdays, dayOfMonth, weekOfMonth, dayOfWeek, months,
+                               startTime, endTime, everyHours,
+                               t.getTimeRange() == null ? t.getTimeZone().getID() : null);
+   }
+
+   /** The values of a stored int array as a list, each moved up by {@code shift}. */
+   private static List<Integer> ints(int[] values, int shift) {
+      List<Integer> list = new ArrayList<>();
+
+      if(values != null) {
+         for(int value : values) {
+            list.add(value + shift);
+         }
+      }
+
+      return list;
    }
 
    private static String conditionType(ScheduleCondition condition) {

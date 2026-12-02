@@ -1407,6 +1407,7 @@ class WizScheduleServiceTest {
       final List<VSBookmarkInfo> offered = new java.util.ArrayList<>();
       final WizScheduleService service = new WizScheduleService(
          access, manager, tasks, scheduleService, folders, views,
+         new WizScheduleConditions(scheduleService, tasks),
          new WizScheduleService.Environment() {
             @Override
             public VSBookmarkInfo[] bookmarks(AssetEntry entry, IdentityID caller) {
@@ -1417,6 +1418,7 @@ class WizScheduleServiceTest {
             public String sender(IdentityID caller) {
                return "bob@x.com";
             }
+
          });
       final SRPrincipal wiz;
 
