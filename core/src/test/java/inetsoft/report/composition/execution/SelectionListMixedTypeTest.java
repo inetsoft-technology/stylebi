@@ -124,6 +124,76 @@ class SelectionListMixedTypeTest {
       }
    }
 
+   /** Bug #82976: an aggregate (double) selection keeps a whole number above 2^53 exact. */
+   @Test
+   void doubleSelectionKeepsLargeWholeNumberExactInConditionList() {
+      SelectionListVSAssembly list = doubleList("54043195528445956", "54043195528445957");
+      select(list, "54043195528445957");
+
+      Object value = conditionValue(list);
+      assertEquals(new java.math.BigDecimal("54043195528445957"), value);
+
+      Condition cond = list.getConditionList().getCondition(0);
+      assertTrue(cond.evaluate(54043195528445957L));
+      assertFalse(cond.evaluate(54043195528445956L));
+      // scripts keep getting a Double
+      assertEquals(List.of(5.4043195528445960E16), list.getSelectedObjects());
+   }
+
+   @Test
+   void doubleSelectionKeepsOrdinaryNumbersAsDouble() {
+      for(String str : List.of("1.5", "208", "5.4043195528445960E16")) {
+         SelectionListVSAssembly list = doubleList(str);
+         select(list, str);
+         assertEquals(Double.valueOf(str), conditionValue(list), str);
+      }
+   }
+
+   @Test
+   void doubleSelectionNullItemIsStillANullCondition() {
+      SelectionListVSAssembly list = doubleList("1.5");
+      SelectionList slist = list.getStateSelectionList();
+      SelectionValue nullItem = new SelectionValue("", null);
+      slist.addSelectionValue(nullItem);
+      nullItem.setSelected(true);
+
+      ConditionList conditions = list.getConditionList();
+      assertNotNull(conditions);
+      assertEquals(XCondition.NULL, conditions.getCondition(0).getOperation());
+   }
+
+   private SelectionListVSAssembly doubleList(String... items) {
+      String name = NAME + (++count);
+      SelectionListVSAssembly list = new SelectionListVSAssembly(viewsheet, name);
+      SelectionListVSAssemblyInfo info = (SelectionListVSAssemblyInfo) list.getInfo();
+      ColumnRef ref = new ColumnRef(new AttributeRef(null, COL));
+      ref.setDataType(XSchema.DOUBLE);
+      info.setTableName("R");
+      info.setDataRef(ref);
+      viewsheet.addAssembly(list);
+      SelectionList slist = new SelectionList();
+
+      for(String item : items) {
+         slist.addSelectionValue(new SelectionValue(item, item));
+      }
+
+      list.setSelectionList(slist);
+      list.setStateSelectionList(slist);
+      return list;
+   }
+
+   private static void select(SelectionListVSAssembly list, String value) {
+      SelectionList slist = list.getStateSelectionList();
+
+      for(int i = 0; i < slist.getSelectionValueCount(); i++) {
+         slist.getSelectionValue(i).setSelected(value.equals(slist.getSelectionValue(i).getValue()));
+      }
+   }
+
+   private static Object conditionValue(SelectionListVSAssembly list) {
+      return list.getConditionList().getCondition(0).getValue(0);
+   }
+
    @Test
    void rotatedBooleanAndNumberKeepBothValues() throws Exception {
       for(Object number : List.of(23, 23L, 23.0)) {

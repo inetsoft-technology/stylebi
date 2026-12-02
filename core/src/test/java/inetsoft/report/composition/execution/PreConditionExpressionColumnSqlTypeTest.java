@@ -266,6 +266,39 @@ class PreConditionExpressionColumnSqlTypeTest {
       assertBound(String.class, "2");
    }
 
+   /**
+    * Bug #82976: a numeric (double) condition on a column whose sqlType is VARCHAR (the default
+    * of a column with no database type, e.g. an aggregate) must bind a number, PostgreSQL has no
+    * implicit cast from varchar to integer.
+    */
+   @Test
+   void doubleConditionOnVarcharSqlTypeBindsNumber() throws Exception {
+      ids("id", 208.0, false, XCondition.EQUAL_TO, XSchema.DOUBLE, Types.VARCHAR);
+      assertBound(Double.class, 208.0);
+      ids("id", 208L, false, XCondition.EQUAL_TO, XSchema.DOUBLE, Types.VARCHAR);
+      assertBound(Long.class, 208L);
+      ids("id", 208.0, true, XCondition.EQUAL_TO, XSchema.DOUBLE, Types.VARCHAR);
+      assertBound(Double.class, 208.0);
+   }
+
+   @Test
+   void floatConditionOnVarcharSqlTypeBindsNumber() throws Exception {
+      ids("id", 208.5f, false, XCondition.EQUAL_TO, XSchema.FLOAT, Types.VARCHAR);
+      assertBound(Float.class, 208.5f);
+   }
+
+   @Test
+   void stringConditionOnVarcharSqlTypeStillBindsString() throws Exception {
+      ids("code", 2, false, XCondition.EQUAL_TO, XSchema.STRING, Types.VARCHAR);
+      assertBound(String.class, "2");
+   }
+
+   @Test
+   void integerConditionOnIntegerSqlTypeStillBindsInteger() throws Exception {
+      ids("id", 2, false, XCondition.EQUAL_TO, XSchema.INTEGER, Types.INTEGER);
+      assertBound(Integer.class, 2);
+   }
+
    private static void assertBound(Class<?> type, Object value) {
       assertEquals(1, BOUND.size(), "one bound condition value expected: " + BOUND +
                    "; sql " + lastSql());
@@ -297,11 +330,25 @@ class PreConditionExpressionColumnSqlTypeTest {
    private List<Object> ids(String column, Object value, boolean negated, int op, boolean mirror)
       throws Exception
    {
+      return ids(column, value, negated, op, mirror, XSchema.INTEGER, -1);
+   }
+
+   private List<Object> ids(String column, Object value, boolean negated, int op,
+                            String condType, int sqlType)
+      throws Exception
+   {
+      return ids(column, value, negated, op, false, condType, sqlType);
+   }
+
+   private List<Object> ids(String column, Object value, boolean negated, int op,
+                            boolean mirror, String condType, int sqlType)
+      throws Exception
+   {
       AssetDataCache.getCache().clearCache();
       SENT.clear();
       BOUND.clear();
       Worksheet ws = new Worksheet();
-      SQLBoundTableAssembly base = sqlTable(ws);
+      SQLBoundTableAssembly base = sqlTable(ws, sqlType == -1 ? Types.BIGINT : sqlType);
       TableAssembly table = base;
       String name = "T1";
 
@@ -313,11 +360,11 @@ class PreConditionExpressionColumnSqlTypeTest {
 
       AssetCondition cond = new AssetCondition();
       cond.setOperation(op);
-      cond.setType(XSchema.INTEGER);
+      cond.setType(condType);
       cond.setNegated(negated);
       cond.addValue(value);
       ConditionList list = new ConditionList();
-      list.append(new ConditionItem(legacyRef(table, column), cond, 0));
+      list.append(new ConditionItem(legacyRef(table, column, sqlType), cond, 0));
       table.setPreConditionList(list);
 
       AssetQuerySandbox box = new AssetQuerySandbox(ws);
@@ -343,6 +390,12 @@ class PreConditionExpressionColumnSqlTypeTest {
     * ColumnRef was written with before Bug #71789 changed the default from VARCHAR to unset.
     */
    private static ColumnRef legacyRef(TableAssembly table, String column) throws Exception {
+      return legacyRef(table, column, -1);
+   }
+
+   private static ColumnRef legacyRef(TableAssembly table, String column, int sqlType)
+      throws Exception
+   {
       ColumnRef ref = (ColumnRef) table.getColumnSelection(false).getAttribute(column);
       StringWriter out = new StringWriter();
 
@@ -352,12 +405,17 @@ class PreConditionExpressionColumnSqlTypeTest {
 
       String xml = out.toString();
       assertTrue(xml.contains("sqlType=\""), "ColumnRef XML must carry a sqlType: " + xml);
-      xml = xml.replaceFirst("sqlType=\"-?\\d+\"", "sqlType=\"12\"");
+      xml = sqlType == -1 ? xml.replaceFirst("sqlType=\"-?\\d+\"", "sqlType=\"12\"") :
+         xml.replaceAll("sqlType=\"-?\\d+\"", "sqlType=\"" + sqlType + "\"");
       Document doc = Tool.parseXML(new StringReader(xml));
       return (ColumnRef) AbstractDataRef.createDataRef(doc.getDocumentElement());
    }
 
    private static SQLBoundTableAssembly sqlTable(Worksheet ws) throws Exception {
+      return sqlTable(ws, Types.BIGINT);
+   }
+
+   private static SQLBoundTableAssembly sqlTable(Worksheet ws, int idSqlType) throws Exception {
       String text = "select cats.id, cats.code from cats";
       UniformSQL usql = new UniformSQL();
       Method parse = UniformSQL.class.getDeclaredMethod("parse", String.class, int.class, long.class);
@@ -386,7 +444,7 @@ class PreConditionExpressionColumnSqlTypeTest {
       ColumnSelection columns = new ColumnSelection();
 
       AttributeRef id = new AttributeRef("id");
-      id.setSqlType(Types.BIGINT);
+      id.setSqlType(idSqlType);
       ColumnRef idRef = new ColumnRef(id);
       idRef.setDataType(XSchema.LONG);
       columns.addAttribute(idRef);
