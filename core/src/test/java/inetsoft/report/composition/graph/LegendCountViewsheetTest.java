@@ -17,7 +17,10 @@
  */
 package inetsoft.report.composition.graph;
 
+import inetsoft.report.composition.execution.DataMap;
+import inetsoft.report.composition.execution.VSAQuery;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.lens.MaxRowsTableLens;
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.*;
 import inetsoft.uql.ConditionItem;
@@ -36,15 +39,21 @@ import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.mockito.MockedStatic;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 
 /**
  * A modern legend's entries are counted once, on a composer draw that a seed asked for, and the
- * verdict is saved; a viewer, metadata or empty draw never counts. TableView1 has 30 years and
+ * verdict is saved; a viewer, metadata, empty or cut draw never counts. TableView1 has 30 years and
  * 2 storm types.
  */
 @ExtendWith(SpringExtension.class)
@@ -154,12 +163,133 @@ class LegendCountViewsheetTest {
       assertEquals(LegendsDescriptor.TOP, pair.getEGraph().getLegendLayout());
    }
 
+   @Test
+   void aCutDrawLeavesTheCountPending() throws Exception {
+      ViewsheetSandbox box = sandbox(composer);
+      ChartVSAssemblyInfo info = addBar(box, "type", "year");
+      VGraphPair pair = new VGraphPair();
+
+      try(MockedStatic<VSAQuery> ignored = cutFirstFetch(box)) {
+         pair.initGraph(box, CHART, null, false, 1);
+      }
+
+      assertTrue(pair.isDataCut(), "premise: the draw's data was cut");
+      int count = LegendEntryCount.count(pair.getEGraph());
+      assertTrue(count > 0 && count <= LegendEntryCount.CROWDED_ABOVE,
+                 "premise: the cut rows draw a short legend, " + count);
+      assertEquals(LegendsDescriptor.TOP, layout(info));
+      assertFalse(info.isLegendCrowded());
+      assertTrue(info.isLegendCountPending());
+   }
+
+   @Test
+   void aCutDrawKeepsTheSavedVerdict() throws Exception {
+      ViewsheetSandbox box = sandbox(composer);
+      ChartVSAssemblyInfo info = addBar(box, "type", "year");
+      info.setLegendCrowded(true);
+      info.reseedLegendPlacement();
+      assertEquals(LegendsDescriptor.RIGHT, layout(info), "premise: a saved crowded verdict");
+      assertTrue(info.isLegendCountPending(), "premise: a count is requested");
+      VGraphPair pair = new VGraphPair();
+
+      try(MockedStatic<VSAQuery> ignored = cutFirstFetch(box)) {
+         pair.initGraph(box, CHART, null, false, 1);
+      }
+
+      assertTrue(pair.isDataCut(), "premise: the draw's data was cut");
+      assertEquals(LegendsDescriptor.RIGHT, layout(info));
+      assertTrue(info.isLegendCrowded());
+      assertTrue(info.isLegendCountPending());
+      assertEquals(LegendsDescriptor.RIGHT, pair.getEGraph().getLegendLayout());
+   }
+
+   @Test
+   void theRedrawOfACutDrawCountsTheFullData() throws Exception {
+      ViewsheetSandbox box = sandbox(composer);
+      ChartVSAssemblyInfo info = addBar(box, "type", "year");
+      VGraphPair pair;
+
+      try(MockedStatic<VSAQuery> ignored = cutFirstFetch(box)) {
+         pair = box.getVGraphPair(CHART, true, null);
+      }
+
+      assertFalse(pair.isFailed(), () -> String.valueOf(pair.getFailure()));
+      assertFalse(pair.isDataCut(), "premise: the cut pair was drawn again");
+      assertEquals(LegendsDescriptor.RIGHT, layout(info));
+      assertTrue(info.isLegendCrowded());
+      assertFalse(info.isLegendCountPending());
+      assertEquals(LegendsDescriptor.RIGHT, pair.getEGraph().getLegendLayout());
+   }
+
+   @Test
+   void aClassicChartDrawsTheSameFromCutData() throws Exception {
+      ViewsheetSandbox box = sandbox(composer);
+      ChartVSAssemblyInfo info = addBar(box, "type", "year", null);
+      int classic = layout(info);
+      assertEquals(LegendsDescriptor.RIGHT, classic, "premise: the classic position");
+      VGraphPair cut = new VGraphPair();
+
+      try(MockedStatic<VSAQuery> ignored = cutFirstFetch(box)) {
+         cut.initGraph(box, CHART, null, false, 1);
+      }
+
+      assertTrue(cut.isDataCut(), "premise: the draw's data was cut");
+      assertEquals(classic, layout(info));
+      assertFalse(info.isLegendCrowded());
+      assertEquals(classic, cut.getEGraph().getLegendLayout());
+
+      VGraphPair full = box.getVGraphPair(CHART, true, null);
+
+      assertFalse(full.isDataCut());
+      assertEquals(classic, layout(info));
+      assertFalse(info.isLegendCrowded());
+      assertEquals(classic, full.getEGraph().getLegendLayout());
+   }
+
+   // the chart's first fetch reads only its first rows and is flagged as cut by a cancel
+   private static MockedStatic<VSAQuery> cutFirstFetch(ViewsheetSandbox box) {
+      MockedStatic<VSAQuery> queries = mockStatic(VSAQuery.class, CALLS_REAL_METHODS);
+      AtomicInteger fetches = new AtomicInteger();
+
+      queries.when(() -> VSAQuery.createVSAQuery(any(), any(), eq(DataMap.NORMAL)))
+         .thenAnswer(invocation -> {
+            VSAQuery query = (VSAQuery) invocation.callRealMethod();
+            VSAssembly assembly = invocation.getArgument(1);
+
+            // the sheet's own fetch, not the metadata query on a cloned sandbox
+            if(invocation.getArgument(0) != box || !CHART.equals(assembly.getName()) ||
+               fetches.getAndIncrement() > 0)
+            {
+               return query;
+            }
+
+            VSAQuery cut = spy(query);
+            doAnswer(call -> {
+               VSDataSet full = (VSDataSet) query.getData();
+               return new VSDataSet(new MaxRowsTableLens(full.getTable(), CUT_ROWS),
+                                    full.getDataRefs());
+            }).when(cut).getData();
+            doReturn(true).when(cut).isDataCancelled(any());
+            doReturn(false).when(cut).isFetchCancelledByQuery();
+            return cut;
+         });
+
+      return queries;
+   }
+
    private static ViewsheetSandbox sandbox(RuntimeViewsheetExtension sheet) {
       return sheet.getRuntimeViewsheet().getViewsheetSandbox().orElseThrow();
    }
 
    // a marked bar of Sum(wind) by the x column, with the color column on Color
    private static ChartVSAssemblyInfo addBar(ViewsheetSandbox box, String x, String color) {
+      return addBar(box, x, color, VizMark.MODERN_LIGHT);
+   }
+
+   // a bar of Sum(wind) by the x column, with the color column on Color; classic when unmarked
+   private static ChartVSAssemblyInfo addBar(ViewsheetSandbox box, String x, String color,
+                                             VizMark mark)
+   {
       Viewsheet vs = box.getViewsheet();
       SourceInfo source =
          (SourceInfo) ((TableVSAssembly) vs.getAssembly(TABLE)).getSourceInfo().clone();
@@ -180,7 +310,7 @@ class LegendCountViewsheetTest {
       cinfo.setChartType(GraphTypes.CHART_BAR);
 
       ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
-      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setVizMark(mark);
       info.initDefaultFormat();
       vs.addAssembly(chart);
       return info;
@@ -222,4 +352,6 @@ class LegendCountViewsheetTest {
 
    private static final String TABLE = "TableView1";
    private static final String CHART = "ChartLegendCount";
+   // the first type's first years
+   private static final int CUT_ROWS = 3;
 }
