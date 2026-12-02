@@ -186,6 +186,25 @@ class WizServiceAuthenticationFilterTest {
       assertEquals(200, response.getStatus());
    }
 
+   @Test
+   void doFilter_cookieOnlyNoBearer_staleSession_stillPassesThisFilter() throws Exception {
+      // The active-user check for such a session belongs to InvalidateSessionFilter (which no
+      // longer exempts a wiz_auth cookie); this filter must not start rejecting cookie-only,
+      // Bearer-less requests.
+      MockHttpServletRequest request = new MockHttpServletRequest("GET", "/vs-events/x");
+      request.setServletPath("/vs-events/x");
+      request.setCookies(new jakarta.servlet.http.Cookie("wiz_auth", "x"));
+      SRPrincipal principal = activePrincipal();
+      request.getSession(true).setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      when(mockEngine.isActiveUser(principal)).thenReturn(false);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      filter.doFilter(request, response, chain);
+
+      verify(chain).doFilter(request, response);
+      assertEquals(200, response.getStatus());
+   }
+
    // ── invalid JWT, no existing session to fall back to: still 401 (unchanged) ──
 
    @Test
