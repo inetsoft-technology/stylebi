@@ -271,7 +271,7 @@ class SQLBoundQueryMergeQuotedColumnTest {
                         t -> aggregate(t, "amt", "Mixed"));
          assertEquals(List.of(List.of(100, 10), List.of(200, 20)),
                       sorted(r, meta, "Mixed", "amt"), r.msg(meta));
-         assertTrue(!meta || r.sql.contains("SUM(CAST(o.\"Mixed\" AS BIGINT))"), r.msg(meta));
+         assertTrue(!meta || r.sql.contains("SUM((o.\"Mixed\") + CAST(0 AS BIGINT))"), r.msg(meta));
 
          r = run("select o.\"Mixed\", o.amt from tw o", "tw", meta,
                  t -> aggregate(t, null, "Mixed"));
@@ -311,11 +311,11 @@ class SQLBoundQueryMergeQuotedColumnTest {
       assertEquals(List.of(List.of(-5)), rows(r, meta, "mixed"), r.msg(meta));
 
       r = run(sql, "tw", meta, t -> aggregate(t, "mixed", "amt"));
-      assertEquals(meta ? "select SUM(CAST(o.AMT AS BIGINT)) as AMT, o.Mixed from tw o group by o.Mixed" :
+      assertEquals(meta ? "select SUM((o.AMT) + CAST(0 AS BIGINT)) as AMT, o.Mixed from tw o group by o.Mixed" :
                       "select o.amt, o.mixed from tw o order by o.mixed asc", r.sql);
 
       r = run(sql, "tw", meta, t -> aggregate(t, "amt", "mixed"));
-      assertEquals(meta ? "select SUM(CAST(o.Mixed AS BIGINT)) as Mixed, o.AMT from tw o group by o.AMT" :
+      assertEquals(meta ? "select SUM((o.Mixed) + CAST(0 AS BIGINT)) as Mixed, o.AMT from tw o group by o.AMT" :
                       "select o.amt, o.mixed from tw o order by o.amt asc", r.sql);
    }
 
