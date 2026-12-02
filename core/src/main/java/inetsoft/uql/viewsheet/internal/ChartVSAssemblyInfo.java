@@ -827,8 +827,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          else {
             double fval1 = ((Number) val).doubleValue();
             double fval2 = val2 != null ? ((Number) val2).doubleValue() : fval1;
-            cond.addValue(fval1 - moe);
-            cond.addValue(fval2 + moe);
+            // Bug #83008, the margin only absorbs binary round-off (a few ulps); a fixed 1e-4 selected neighbouring decimal values (e.g. 2.4999
+            // and 2.5001 for 2.5) when the bounds are compared exactly, such as DB2.
+            cond.addValue(fval1 - doubleMargin(fval1));
+            cond.addValue(fval2 + doubleMargin(fval2));
          }
       }
       else {
@@ -866,6 +868,15 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       return val;
+   }
+
+   /**
+    * Get the margin used to absorb binary round-off of a double value (e.g. 0.1 + 0.2 vs 0.3).
+    * It is a few ulps of the value, so for any magnitude double can resolve it stays far below
+    * the step of a decimal column and never reaches the next stored value.
+    */
+   static double doubleMargin(double val) {
+      return 16 * Math.ulp(val);
    }
 
    /**
@@ -2245,12 +2256,6 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          min = val < 0 ? obj : min;
          val = CoreTool.compare(obj, max, false, true);
          max = val > 0 ? obj : max;
-
-         // handle rounding error for double comparison.
-         if(min instanceof Double && max instanceof Double) {
-            min = (Double) min - 0.0001;
-            max = (Double) max + 0.0001;
-         }
       }
 
       /**
@@ -2316,6 +2321,15 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
             }
             // normal? (min <= col <= max)
             else {
+               Object min = this.min;
+               Object max = this.max;
+
+               // handle rounding error for double comparison, once per range.
+               if(min instanceof Double && max instanceof Double) {
+                  min = (Double) min - doubleMargin((Double) min);
+                  max = (Double) max + doubleMargin((Double) max);
+               }
+
                Condition cond = new Condition(dtype);
                int operation = XCondition.GREATER_THAN;
                cond.setOperation(operation);
