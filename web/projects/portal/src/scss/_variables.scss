@@ -962,6 +962,29 @@ $classic-on-fill: color(from var(--inet-button-primary-bg-color) srgb-linear cla
   --inet-focus-ring-width: 1px;
   --inet-focus-ring-color: var(--inet-primary-color);
   --inet-focus-ring: 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color);
+
+  // main's secondary, default and light buttons (Bug #82528): the teal filled secondary button, the
+  // teal outlined default button and the white light button, in place of the shell's neutral
+  // outline and ghost buttons. Literal values: the shell re-points the derived tokens on :root, so
+  // main's own references (--inet-secondary-color, #105e5a on main) would not resolve to them.
+  --inet-button-secondary-bg-color: #105e5a;
+  --inet-button-secondary-text-color: white;
+  --inet-button-secondary-border-color: #105e5a;
+  --inet-button-secondary-hover-bg-color: #0a3d3b;
+  --inet-button-secondary-hover-text-color: white;
+  --inet-button-secondary-hover-border-color: #0a3d3b;
+
+  --inet-button-default-bg-color: transparent;
+  --inet-button-default-text-color: #105e5a;
+  --inet-button-default-border-color: #105e5a;
+  --inet-button-default-hover-bg-color: #105e5a;
+  --inet-button-default-hover-text-color: #cdf7f6;
+  --inet-button-default-hover-border-color: #105e5a;
+
+  --inet-button-light-bg-color: #fff;
+  --inet-button-light-border-color: #fff;
+  --inet-button-light-hover-bg-color: #e3e3e3;
+  --inet-button-light-hover-border-color: #dcdcdc;
 }
 
 @supports (color: color(from red srgb-linear r g b)) {

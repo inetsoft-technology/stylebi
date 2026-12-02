@@ -55,4 +55,67 @@ describe("body.viz-classic tokens", () => {
 
       expect(classic).toMatch(/\.btn-primary\s*\{[^}]*&:focus-visible\s*\{[^}]*box-shadow:\s*var\(--inet-focus-ring\)/);
    });
+
+   it("restores main's secondary, default and light button tokens (Bug #82528)", () => {
+      expect(block).toMatch(/--inet-button-secondary-bg-color:\s*#105e5a/);
+      expect(block).toMatch(/--inet-button-secondary-hover-bg-color:\s*#0a3d3b/);
+      expect(block).toMatch(/--inet-button-default-bg-color:\s*transparent/);
+      expect(block).toMatch(/--inet-button-default-border-color:\s*#105e5a/);
+      expect(block).toMatch(/--inet-button-default-hover-text-color:\s*#cdf7f6/);
+      expect(block).toMatch(/--inet-button-light-hover-bg-color:\s*#e3e3e3/);
+   });
+
+   describe("control sizing (Bug #82528)", () => {
+      const override = read("_bootstrap-override.scss").replace(/\r\n/g, "\n");
+
+      // the text of the rule that opens with the selector, up to its closing brace at column 0
+      const rule = (selector: string): string => {
+         const start = override.indexOf("\n" + selector);
+         expect(start, selector).toBeGreaterThan(-1);
+         return override.slice(start, override.indexOf("\n}", start));
+      };
+
+      it("declares the gate once and exempts a modern-marked assembly", () => {
+         expect(override).toContain(
+            '$modern-sizing: ":where(:not(body.viz-classic *), .viz-modern, .viz-modern *)";');
+      });
+
+      it("keeps the 30px floor, padding and radius out of the ungated form-control rule", () => {
+         const open = override.indexOf(".form-control, .form-control[readonly], .form-control.input-group-btn-addon,");
+         const ungated = override.slice(open, override.indexOf("\n}", open));
+
+         expect(open).toBeGreaterThan(-1);
+         expect(ungated).not.toMatch(/min-height|padding-inline|border-radius|height:/);
+         expect(ungated).toMatch(/background-color: var\(--inet-input-bg-color\)/);
+         expect(ungated).toMatch(/&:focus/);
+      });
+
+      it("puts the form-control sizing behind the gate", () => {
+         const gated = rule(".form-control#{$modern-sizing}");
+
+         expect(gated).toMatch(/\.input-group > \.input-group-btn-addon#\{\$modern-sizing\}/);
+         expect(gated).toMatch(/min-height: var\(--inet-control-height-md\)/);
+         expect(gated).toMatch(/padding-inline: var\(--inet-space-4\)/);
+         expect(gated).toMatch(/height: var\(--inet-control-height-md\)/);
+      });
+
+      it("puts the input-group-text and primary/secondary/default button sizing behind the gate", () => {
+         expect(rule(".input-group-text#{$modern-sizing}")).toMatch(/min-height: var\(--inet-control-height-md\)/);
+
+         const btn = rule(".btn.btn-primary#{$modern-sizing}, .btn.btn-secondary#{$modern-sizing}");
+         expect(btn).toMatch(/\.btn\.btn-default#\{\$modern-sizing\}/);
+         expect(btn).toMatch(/padding: 0 var\(--inet-space-5\)/);
+         expect(btn).toMatch(/line-height: 1;/);
+         expect(override).not.toMatch(/^\.btn\.btn-primary, \.btn\.btn-secondary, \.btn\.btn-default \{/m);
+      });
+   });
+
+   it("gives a classic danger button main's hover and leaves a themed page alone", () => {
+      const override = read("_bootstrap-override.scss").replace(/\r\n/g, "\n");
+      const start = override.indexOf(":where(:root:not(.custom-theme)) body.viz-classic .btn.btn-danger");
+
+      expect(start).toBeGreaterThan(-1);
+      expect(override.slice(start, start + 600))
+         .toMatch(/color: var\(--inet-danger-color-dark\);\s+background-color: var\(--inet-danger-color\)/);
+   });
 });

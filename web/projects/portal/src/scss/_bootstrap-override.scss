@@ -660,16 +660,9 @@ a:not([href]) {
   color: var(--inet-input-text-color);
   background-color: var(--inet-input-bg-color);
   border-color: var(--inet-input-border-color);
-  min-height: var(--inet-control-height-md);
-  border-radius: var(--inet-radius-md);
-  padding-inline: var(--inet-space-4);
   --bs-btn-disabled-border-color: var(--inet-input-border-color);
   --bs-btn-disabled-bg: var(--inet-input-disabled-bg-color);
   --bs-btn-disabled-opacity: var(--inet-input-disabled-opacity);
-
-  &:not(textarea) {
-    height: var(--inet-control-height-md);
-  }
 
   &.selected {
     background-color: var(--inet-selected-item-bg-color);
@@ -696,6 +689,32 @@ a:not([href]) {
   color: var(--inet-input-text-color);
   background-color: var(--inet-toolbar-bg-color);
   border-color: var(--inet-input-border-color);
+}
+
+// The shared single-line control sizing (the 30px floor, the shell padding and radius). Only the
+// modern shell has it: a classic organization (body.viz-classic, the Modern Visualization switch
+// off) keeps Bootstrap's own control and button sizes of the main branch (Bug #82528). The colours
+// and focus above and below apply to both. A modern-marked assembly (.viz-modern) keeps the sizing
+// in a classic organization, since its markup opts in to it (vs-text-input, vs-spinner, vs-submit).
+// :where() adds no specificity, so every selector keeps the weight it had and the local overrides
+// (.TextInputEntryArea.form-control, .vs-spinner input.form-control) still win. The EM and the
+// login page never get body.viz-classic and are unchanged.
+$modern-sizing: ":where(:not(body.viz-classic *), .viz-modern, .viz-modern *)";
+
+.form-control#{$modern-sizing}, .form-control[readonly]#{$modern-sizing},
+.form-control.input-group-btn-addon#{$modern-sizing},
+.input-group > .input-group-btn-addon#{$modern-sizing}
+{
+  min-height: var(--inet-control-height-md);
+  border-radius: var(--inet-radius-md);
+  padding-inline: var(--inet-space-4);
+
+  &:not(textarea) {
+    height: var(--inet-control-height-md);
+  }
+}
+
+.input-group-text#{$modern-sizing} {
   min-height: var(--inet-control-height-md);
   padding-block: 0;
   padding-inline: var(--inet-space-4);
@@ -877,7 +896,10 @@ a:not([href]) {
   padding: var(--inet-space-3);
 }
 
-.btn.btn-primary, .btn.btn-secondary, .btn.btn-default {
+// Button sizing, modern shell only (see $modern-sizing above).
+.btn.btn-primary#{$modern-sizing}, .btn.btn-secondary#{$modern-sizing},
+.btn.btn-default#{$modern-sizing}
+{
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1645,6 +1667,19 @@ input[type="number"] {
 // Classic (the organization's modern switch off): buttons take the thin primary ring of the main
 // branch (the tokens are set on body.viz-classic in _variables.scss), not the 2px ring and the
 // 2px surface gap of the shell (Bug #82528).
+// Classic keeps main's danger button hover: the dark-red label on the danger fill, not the shell's
+// white label on the darker fill (the two rules above). A custom-themed page keeps its derived fill.
+:where(:root:not(.custom-theme)) body.viz-classic .btn.btn-danger#{$outside-content} {
+  &:hover:not(:disabled), &:active:not(:disabled),
+  &:not(:disabled):not(.disabled):not(.condition-field-combo-toggle.disabled):active,
+  &.focus, &:focus-visible
+  {
+    color: var(--inet-danger-color-dark);
+    background-color: var(--inet-danger-color);
+    border: 1px solid var(--inet-danger-color);
+  }
+}
+
 body.viz-classic {
   .btn-secondary, .btn-default, .btn-primary {
     &:focus-visible {
