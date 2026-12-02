@@ -353,10 +353,25 @@ class ModernGanttTicksTest {
    @Test
    void classicGanttsAreUnchanged() {
       Gantt g = gantt(25, null, new Dimension(400, 240), false);
-      TimeScale time = (TimeScale) ((RectCoord) g.gen.createEGraph().getCoordinate()).getYScale();
+      RectCoord coord = (RectCoord) g.gen.createEGraph().getCoordinate();
+      TimeScale time = (TimeScale) coord.getYScale();
 
       assertEquals(0, time.getLabelFitPlotPx(), 0);
-      assertTrue(time.getAxisSpec().isLabelBetween());
+      // the Gantt improvements (no end gaps, labels between ticks, grid between rows) are
+      // modern only; a classic Gantt keeps the gaps, the labels on the ticks and the grid
+      // through the task labels
+      assertFalse(time.isFill());
+      assertFalse(time.getAxisSpec().isLabelBetween());
+      assertFalse(coord.getXScale().getAxisSpec().isGridBetween());
+   }
+
+   @Test
+   void modernGanttsFillTheAxisAndGridBetweenRows() {
+      Gantt g = gantt(8, VizMark.MODERN_LIGHT, new Dimension(400, 240), false);
+      RectCoord coord = (RectCoord) g.gen.createEGraph().getCoordinate();
+
+      assertTrue(((TimeScale) coord.getYScale()).isFill());
+      assertTrue(coord.getXScale().getAxisSpec().isGridBetween());
    }
 
    private record Gantt(GraphGenerator gen, ChartVSAssemblyInfo info, VSChartAggregateRef start) {
