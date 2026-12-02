@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.service;
 
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.viewsheet.FileFormatInfo;
@@ -32,6 +33,7 @@ import inetsoft.web.viewsheet.model.dialog.EmailDialogModel;
 import inetsoft.web.viewsheet.model.dialog.EmailPaneModel;
 import inetsoft.web.viewsheet.model.dialog.FileFormatPaneModel;
 import inetsoft.web.viewsheet.model.dialog.MessageDialogModel;
+import inetsoft.web.viewsheet.service.VSExportService;
 import org.slf4j.Logger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.LoggerFactory;
@@ -66,18 +68,20 @@ public class WizDashboardDeliveryService {
    public WizDashboardDeliveryService(WizDashboardAccess access,
                                       ViewsheetService viewsheetService,
                                       EmailDialogServiceProxy emailDialogService,
-                                      ShareController shareController)
+                                      ShareController shareController,
+                                      VSExportService exportService)
    {
-      this(access, viewsheetService, emailDialogService, shareController,
+      this(access, viewsheetService, emailDialogService, shareController, exportService,
            VSUtil::getExportOptions);
    }
 
    /** @param exportOptions the configured Viewer export formats, as {@code VSUtil} reads them. */
    WizDashboardDeliveryService(WizDashboardAccess access, ViewsheetService viewsheetService,
                                EmailDialogServiceProxy emailDialogService,
-                               ShareController shareController,
+                               ShareController shareController, VSExportService exportService,
                                Supplier<String[]> exportOptions)
    {
+      this.exportService = exportService;
       this.exportOptions = exportOptions;
       this.access = access;
       this.viewsheetService = viewsheetService;
@@ -127,9 +131,14 @@ public class WizDashboardDeliveryService {
       String bcc = joinAddresses(request.bcc(), "bcc", false);
       List<String> formats = emailFormats();
       String format = resolveFormat(request.format(), formats);
-      String runtimeId = viewsheetService.openViewsheet(entry, user, true);
+      // the attachment is exported from this runtime, so it is opened and refreshed the way the
+      // Viewer export opens it; a bare open leaves text, selection and KPI assemblies unexecuted
+      // and the current view comes out without data
+      String runtimeId = exportService.openForExport(entry, user, null, null, null);
 
       try {
+         RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, user);
+         exportService.resetTableDataMaps(rvs);
          EmailDialogModel defaults = emailDialogService.getEmailDialogModel(runtimeId, user);
          FileFormatPaneModel defaultFile = defaults.fileFormatPaneModel();
          List<String> bookmarks = resolveEmailBookmarks(request.bookmarks(), defaultFile);
@@ -144,6 +153,8 @@ public class WizDashboardDeliveryService {
             .from(defaultFile)
             .formatType(formatType(format))
             .selectedBookmarks(bookmarks.toArray(new String[0]))
+            // bookmarks replace the current view; without them the current view is the mail
+            .includeCurrent(bookmarks.isEmpty())
             .matchLayout(matchLayout)
             .expandSelections(false)
             .onlyDataComponents(false)
@@ -429,5 +440,6 @@ public class WizDashboardDeliveryService {
    private final ViewsheetService viewsheetService;
    private final EmailDialogServiceProxy emailDialogService;
    private final ShareController shareController;
+   private final VSExportService exportService;
    private static final Logger LOG = LoggerFactory.getLogger(WizDashboardDeliveryService.class);
 }
