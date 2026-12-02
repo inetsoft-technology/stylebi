@@ -2782,6 +2782,13 @@ public class SUtil {
 
    /**
     * Get principal.
+    * <p>
+    * A principal verified for this very request from a wiz bearer token (see
+    * {@link #VERIFIED_WIZ_PRINCIPAL_ATTR}) takes precedence over the session's. A wiz-tagged
+    * principal found in the session is only returned for {@code /api/wiz/**} requests: that
+    * session is a wiz-only one, and an interactive portal or EM request that happens to reach
+    * it (for example a browser that kept its cookie) must not inherit the permission bypass
+    * (bug #83019).
     */
    public static Principal getPrincipal(HttpServletRequest req, boolean create) {
       if(req == null) {
@@ -2789,6 +2796,12 @@ public class SUtil {
       }
 
       try {
+         Object verified = req.getAttribute(VERIFIED_WIZ_PRINCIPAL_ATTR);
+
+         if(verified instanceof Principal) {
+            return (Principal) verified;
+         }
+
          Principal principal = null;
          HttpSession session = req.getSession(create);
 
@@ -2822,6 +2835,10 @@ public class SUtil {
             principal = (Principal) session.getAttribute(RepletRepository.PRINCIPAL_COOKIE);
          }
 
+         if(SRPrincipal.isWizPrincipal(principal) && !isWizApiRequest(req)) {
+            return null;
+         }
+
          return principal;
       }
       catch(Exception ex) {
@@ -2830,6 +2847,24 @@ public class SUtil {
 
       return null;
    }
+
+   private static boolean isWizApiRequest(HttpServletRequest req) {
+      String path = req.getServletPath();
+
+      if(req.getPathInfo() != null) {
+         path = (path == null ? "" : path) + req.getPathInfo();
+      }
+
+      return path != null && path.startsWith("/api/wiz/");
+   }
+
+   /**
+    * Request attribute holding the principal that
+    * {@code inetsoft.web.wiz.security.WizServiceAuthenticationFilter} verified from a wiz bearer
+    * token for the current request. It is request-scoped and never stored in a browser's session.
+    */
+   public static final String VERIFIED_WIZ_PRINCIPAL_ATTR =
+      "inetsoft.web.wiz.security.verifiedPrincipal";
 
    public static boolean isEMPrincipal(XPrincipal principal) {
       return principal != null && "true".equals(principal.getProperty(EM_USER));

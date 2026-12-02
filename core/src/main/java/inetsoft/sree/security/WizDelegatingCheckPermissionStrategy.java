@@ -47,6 +47,13 @@ import java.security.Principal;
  * exists so it is not rediscovered a 9th time. Do not narrow, gate, or "fix" this bypass without
  * a new, explicit product/security decision superseding #76630.
  * <p>
+ * <b>Bug #83019: this bypass is unchanged for requests that present a verified wiz token.</b> The
+ * fix enforces the #76630 assumption of "no direct end-user session shares the instance" instead of
+ * narrowing the bypass: a verified token's principal is request-scoped ({@code
+ * SUtil.VERIFIED_WIZ_PRINCIPAL_ATTR}), it is never written over a session that already holds a
+ * non-wiz principal, and a wiz-tagged principal kept in a session is only used for {@code
+ * /api/wiz/**} requests. A browser that shares the origin therefore keeps its own permissions.
+ * <p>
  * <b>Narrow carve-out (Redmine bug #79486, product decision 2026-10-28, supersedes #76630 for
  * these two resources only).</b> The user-facing {@code VIEWSHEET_ACTION} permissions
  * {@code ShareBookmark} and {@code ShareToAll} are evaluated against the real user's grants even

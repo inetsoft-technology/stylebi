@@ -162,10 +162,24 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          return;
       }
 
-      // Store principal in session for compatibility with SUtil.getPrincipal()
-      HttpSession session = httpRequest.getSession(true);
-      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
-      session.setAttribute(TOKEN_HASH_ATTR, httpRequest.getAttribute(VERIFIED_TOKEN_HASH_ATTR));
+      // The verified principal belongs to this request; SUtil.getPrincipal prefers it over the
+      // session's (bug #83019).
+      httpRequest.setAttribute(SUtil.VERIFIED_WIZ_PRINCIPAL_ATTR, principal);
+
+      // Keep it in a session for the session-lifecycle code that reads PRINCIPAL_COOKIE, but only
+      // in a session that is new or already wiz-owned. A session already holding a non-wiz
+      // principal is a browser's own login: overwriting it would hand the permission bypass to
+      // its later interactive requests, swap its user, and tie its life to this token's
+      // revocation (bug #83019).
+      HttpSession session = httpRequest.getSession(false);
+      Object existing = session == null ? null :
+         session.getAttribute(RepletRepository.PRINCIPAL_COOKIE);
+
+      if(existing == null || SRPrincipal.isWizPrincipal((Principal) existing)) {
+         session = httpRequest.getSession(true);
+         session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+         session.setAttribute(TOKEN_HASH_ATTR, httpRequest.getAttribute(VERIFIED_TOKEN_HASH_ATTR));
+      }
 
       // Set up the authenticated request and run the rest of the chain. Exceptions from downstream
       // controllers propagate normally (Spring maps them to their real status, e.g. 500/400).
