@@ -1336,6 +1336,7 @@ public abstract class GraphGenerator {
          graph.setLegendAlignment(row ? legends.getAlignment() : 0);
          graph.setLegendInMarkOrder(vizContext.modern);
          graph.setLegendDistinctLabels(vizContext.modern);
+         graph.setLegendCrispBand(vizContext.modern);
          graph.setLegendEllipsis(vizContext.modern);
          graph.setLegendMilestoneShape(vizContext.modern);
          // the extra paddings and GAPs are modern's; a classic or report chart keeps main's layout

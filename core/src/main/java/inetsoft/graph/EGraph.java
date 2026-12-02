@@ -310,6 +310,22 @@ public class EGraph implements Cloneable, Serializable {
    }
 
    /**
+    * Check whether a colour legend band paints its columns without antialiasing, so each column
+    * covers whole pixels and neighbouring columns don't blend into a lighter band.
+    */
+   public boolean isLegendCrispBand() {
+      return legendCrispBand;
+   }
+
+   /**
+    * Set whether a colour legend band paints its columns without antialiasing, so each column
+    * covers whole pixels and neighbouring columns don't blend into a lighter band.
+    */
+   public void setLegendCrispBand(boolean crispBand) {
+      this.legendCrispBand = crispBand;
+   }
+
+   /**
     * Check whether a color legend entry for a Gantt milestone is drawn with the milestone's shape
     * instead of the plain square swatch.
     */
@@ -699,6 +715,7 @@ public class EGraph implements Cloneable, Serializable {
       legendInMarkOrder = false;
       legendDistinctLabels = false;
       legendEllipsis = false;
+      legendCrispBand = false;
       legendMilestoneShape = false;
       legendOpaque = false;
       legendModernSpacing = false;
@@ -807,6 +824,7 @@ public class EGraph implements Cloneable, Serializable {
    private boolean legendInMarkOrder;
    private boolean legendDistinctLabels;
    private boolean legendEllipsis;
+   private boolean legendCrispBand;
    private boolean legendMilestoneShape;
    private boolean legendOpaque;
    private boolean legendModernSpacing;
