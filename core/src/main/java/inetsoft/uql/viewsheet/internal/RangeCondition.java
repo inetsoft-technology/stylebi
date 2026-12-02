@@ -18,8 +18,10 @@
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.filter.ConditionGroup;
+import inetsoft.uql.Condition;
 import inetsoft.uql.ConditionItem;
 import inetsoft.uql.ConditionList;
+import inetsoft.uql.XCondition;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
@@ -171,6 +173,37 @@ public class RangeCondition {
       }
 
       return conditionList;
+   }
+
+   /**
+    * Create the condition list of the range for evaluation against the values of a
+    * materialized view (Bug #83086). The string range of a composite range slider has to
+    * be compared with the comparator that sorts the ticks of the slider, so its conditions
+    * are marked as memory-only (see ViewsheetSandbox.markMemoryOnly). Other ranges are
+    * returned as is.
+    */
+   public ConditionList createMemoryOrderConditionList() {
+      ConditionList conds = createConditionList();
+
+      if(!nullable || conds == null || refs == null ||
+         Arrays.stream(refs).noneMatch(
+            ref -> ref != null && XSchema.STRING.equals(ref.getDataType())))
+      {
+         return conds;
+      }
+
+      // the cached list is shared with the evaluator, mark a copy
+      conds = conds.clone();
+
+      for(int i = 0; i < conds.getSize(); i += 2) {
+         XCondition xcond = conds.getConditionItem(i).getXCondition();
+
+         if(xcond instanceof Condition) {
+            ((Condition) xcond).setMemoryOnly(true);
+         }
+      }
+
+      return conds;
    }
 
    public Object[] getMins() {

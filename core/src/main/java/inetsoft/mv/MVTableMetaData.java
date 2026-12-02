@@ -762,7 +762,7 @@ public final class MVTableMetaData extends TableMetaData {
                int end = i + 1;
                RangeCondition rcond = (RangeCondition) rconds.get(i);
                String id = rcond.getId();
-               list.add(rcond.createConditionList());
+               list.add(rcond.createMemoryOrderConditionList());
 
                for(; end < rconds.size(); end++) {
                   RangeCondition rcond2 = (RangeCondition) rconds.get(end);
@@ -772,7 +772,7 @@ public final class MVTableMetaData extends TableMetaData {
                      break;
                   }
 
-                  list.add(rcond2.createConditionList());
+                  list.add(rcond2.createMemoryOrderConditionList());
                }
 
                // date range conditions (from calendar) are OR conditions. (46883)
