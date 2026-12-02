@@ -20,6 +20,7 @@ package inetsoft.report.composition.execution;
 import inetsoft.mv.MVManager;
 import inetsoft.report.TableLens;
 import inetsoft.report.XSessionManager;
+import inetsoft.report.internal.binding.ExpertNamedGroupInfo;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.storage.BlobStorageManager;
 import inetsoft.test.*;
@@ -35,6 +36,7 @@ import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.RangeCondition;
 import inetsoft.uql.viewsheet.internal.SelectionListVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.SelectionTreeVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
@@ -74,6 +76,11 @@ import static org.mockito.Mockito.when;
  * set as the pre-runtime condition of a table, as ViewsheetSandbox does, then run through the
  * real AssetQuerySandbox: on a SQL-bound Derby table (pushed into the SQL) and on an embedded
  * table with the same rows (evaluated in memory). Both must give the same rows.
+ *
+ * <p>Bug #82547: a user "is null" / "is not null" in memory treated '' as null, while pushed into
+ * the SQL it does not. A blank cell or member that the product turns into a condition (a manual
+ * named group member, show details, brush, a composite range slider bound) stands for '' and
+ * null, so it is built as "is null or = ''".
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
@@ -355,6 +362,89 @@ class SelectionNullBlankConditionTest {
       }
 
       return ainfo.getConditionList(selection, columns);
+   }
+
+   // ---- user "is null" and generated blank conditions (Bug #82547) ----
+
+   @Test
+   void userIsNullMatchesOnlyNull() throws Exception {
+      assertRows(List.of(12, 13), userNull(false), "v is null");
+   }
+
+   @Test
+   void userIsNotNullKeepsEmpty() throws Exception {
+      assertRows(List.of(1, 6, 7, 10), userNull(true), "v is not null");
+   }
+
+   /** The blank member of a manual named group still holds the '' and the null rows. */
+   @Test
+   void manualNamedGroupBlankMemberMatchesEmptyAndNull() throws Exception {
+      ConditionList conds =
+         ExpertNamedGroupInfo.createManualCondition(ref("v", XSchema.STRING), "", 0);
+      assertEquals(3, conds.getSize(), conds.toString());
+      assertRows(List.of(6, 7, 12, 13), conds, "manual group, blank member");
+
+      conds = ExpertNamedGroupInfo.createManualCondition(ref("i", XSchema.INTEGER), "", 0);
+      assertEquals(1, conds.getSize(), conds.toString());
+      assertCondition(conds, 0, XCondition.NULL);
+   }
+
+   /** Show details of a measure keeps the non-blank rows: not null and not ''. */
+   @Test
+   void notBlankConditionExcludesEmptyAndNull() throws Exception {
+      Condition cond = new Condition(XSchema.STRING);
+      cond.setConvertingType(false);
+      cond.setOperation(XCondition.NULL);
+      cond.setNegated(true);
+      ConditionList conds = VSUtil.createBlankCondition(ref("v", XSchema.STRING), cond);
+      assertEquals(JunctionOperator.AND, conds.getJunction(1));
+      assertRows(List.of(1, 10), conds, "v not blank");
+   }
+
+   /** A blank cell condition appended to an AND chain stays a group. */
+   @Test
+   void blankConditionInAnAndChain() throws Exception {
+      Condition grp = new Condition(XSchema.STRING);
+      grp.setOperation(XCondition.EQUAL_TO);
+      grp.addValue("A");
+      Condition blank = new Condition(XSchema.STRING);
+      blank.setConvertingType(false);
+      blank.setOperation(XCondition.NULL);
+
+      ConditionList conds = new ConditionList();
+      VSUtil.appendCondition(conds, VSUtil.createBlankCondition(ref("v", XSchema.STRING), blank), 0);
+      conds.append(new JunctionOperator(JunctionOperator.AND, 0));
+      conds.append(new ConditionItem(ref("grp", XSchema.STRING), grp, 0));
+      assertRows(List.of(6, 12), conds, "(v blank) and grp = A");
+   }
+
+   /** The null bound of a composite range slider stands for '' and null. */
+   @Test
+   void rangeSliderNullBoundKeepsEmpty() throws Exception {
+      Constructor<RangeCondition> ctor = RangeCondition.class.getDeclaredConstructor(
+         Object[].class, Object[].class, DataRef[].class, boolean.class, boolean.class,
+         boolean.class, String.class);
+      ctor.setAccessible(true);
+      DataRef v = ref("v", XSchema.STRING);
+
+      // ('' or null) only
+      RangeCondition range = ctor.newInstance(new Object[] { "" }, new Object[] { "" },
+                                              new DataRef[] { v }, true, true, true, "s1");
+      assertRows(List.of(6, 7, 12, 13), range.createConditionList().clone(), "slider [blank]");
+
+      // above the null bound, up to 'abc'
+      range = ctor.newInstance(new Object[] { "" }, new Object[] { "abc" },
+                               new DataRef[] { v }, false, true, true, "s2");
+      assertRows(List.of(1), range.createConditionList().clone(), "slider (blank, abc]");
+   }
+
+   private static ConditionList userNull(boolean negated) {
+      AssetCondition cond = new AssetCondition(XSchema.STRING);
+      cond.setOperation(XCondition.NULL);
+      cond.setNegated(negated);
+      ConditionList conds = new ConditionList();
+      conds.append(new ConditionItem(ref("v", XSchema.STRING), cond, 0));
+      return conds;
    }
 
    // ---- condition shapes ----
