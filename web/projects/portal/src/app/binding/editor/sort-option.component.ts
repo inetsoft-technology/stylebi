@@ -462,18 +462,23 @@ export class SortOption implements OnInit {
                onFinish(null);
             }
             else {
+               this.dialogOpen.emit(true);
                const dialog = ComponentTool.showDialog(this.modalService, VariableInputDialog,
                   (model: VariableInputDialogModel) => {
+                     this.dialogOpen.emit(false);
                      onFinish(model.varInfos);
-                  });
+                  }, {}, () => this.dialogOpen.emit(false));
                dialog.model = <VariableInputDialogModel>{varInfos: vars};
             }
          });
    }
 
    private openManualOrderingDialog(): void {
+      this.dialogOpen.emit(true);
       const dialog = ComponentTool.showDialog(this.modalService, ManualOrderingDialog,
          (result: string[]) => {
+            this.dialogOpen.emit(false);
+
             if(!!result) {
                result = result.map(v => !!v ? v + "" : "");
             }
@@ -489,7 +494,7 @@ export class SortOption implements OnInit {
                group.value = [v];
                return group;
             });
-         }
+         }, {}, () => this.dialogOpen.emit(false)
       );
 
       dialog.manualOrders = Tool.clone(this.manualOrders);

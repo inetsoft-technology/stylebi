@@ -52,23 +52,6 @@
    max-width: 200px;
 }
 
-// While a dialog opened from the editor is up (the Calculation dialog, manual order), the editor
-// stays behind it, dimmed and not to be clicked, so there is one place to commit and no edits
-// crossing each other. It is dimmed by a veil over it and not faded: a faded editor lets the chart
-// and the shelf behind it show through. Only with the modern switch on; the main look has no veil.
-:host-context(.viz-shell) .dropdown-pane--behind-dialog {
-  position: relative;
-  pointer-events: none;
-
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: color-mix(in srgb, var(--inet-shell-surface-default) 60%, transparent);
-  }
-}
-
 .fieldCombo {
   flex-grow: 1;
   min-width: 50px;

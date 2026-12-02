@@ -31,7 +31,8 @@
       [enabled]="isAggregated()"
       [aggregated]="isAggregated()"
       [aggregate]="aggregate"
-      [formulaObjs]="formulaObjs">
+      [formulaObjs]="formulaObjs"
+      (dialogOpen)="dialogOpen.emit($event)">
     </formula-option>
   </div>
   <fieldset [disabled]="cube">

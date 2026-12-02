@@ -49,6 +49,7 @@ export class FormulaOption implements OnInit {
    @Input() enabled: boolean = true;
    @Input() aggregated: boolean = true;
    @Output() formulaChange: EventEmitter<any> = new EventEmitter<any>();
+   @Output() dialogOpen = new EventEmitter<boolean>();
    availableValues: any[];
    npLabel: string = "";
 
@@ -100,8 +101,10 @@ export class FormulaOption implements OnInit {
 
       if(AggregateFormula.isNumeric(val) && !AggregateFormula.isNumeric(this.aggregate.formula)) {
          if(dtype == XSchema.STRING) {
+            this.dialogOpen.emit(true);
             ComponentTool.showMessageDialog(this.modalService, "_#(js:Warning)",
-                                            "_#(js:composer.vs.binding.string.aggregate)");
+                                            "_#(js:composer.vs.binding.string.aggregate)")
+               .then(() => this.dialogOpen.emit(false), () => this.dialogOpen.emit(false));
          }
       }
 

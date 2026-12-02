@@ -218,6 +218,25 @@ table.table-layout-fixed {
   padding: 5px;
 }
 
+// While a dialog opened from a binding editor pane (the Calculation dialog, manual order) is up,
+// the pane stays behind it, dimmed and not to be clicked, so there is one place to commit and no
+// edits crossing each other. It is dimmed by a veil over it and not faded: a faded pane lets the
+// chart and the shelf behind it show through. The pane is appended under body by the fixed
+// dropdown, outside every component host, so this has to be global. Only with the modern switch
+// on (.viz-shell is on body); the main look has no veil.
+.viz-shell .dropdown-pane--behind-dialog {
+  position: relative;
+  pointer-events: none;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--inet-shell-surface-default) 60%, transparent);
+  }
+}
+
 .dropdown-item--check-right {
   &::after {
     content: '\a0\a0\a0\2714';

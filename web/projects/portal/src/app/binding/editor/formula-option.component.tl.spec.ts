@@ -90,12 +90,58 @@ describe("FormulaOption — changeFormulaValue [Group 2, Risk 3]", () => {
       const comp = createFormulaOption();
       comp.aggregate.formula = AggregateFormula.MAX.formulaName;
       comp.aggregate.dataType = XSchema.STRING;
-      const warnSpy = vi.spyOn(ComponentTool, "showMessageDialog").mockImplementation(() => null as any);
+      const warnSpy = vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
 
       comp.changeFormulaValue(AggregateFormula.SUM.formulaName);
 
       expect(warnSpy).toHaveBeenCalled();
       warnSpy.mockRestore();
+   });
+});
+
+describe("FormulaOption — dialogOpen [Bug #83092]", () => {
+   function stringAggregateComp(): FormulaOption {
+      const comp = createFormulaOption();
+      comp.aggregate.formula = AggregateFormula.MAX.formulaName;
+      comp.aggregate.dataType = XSchema.STRING;
+      return comp;
+   }
+
+   it("should report the warning dialog open, then closed when it is dismissed", async () => {
+      const comp = stringAggregateComp();
+      const events: boolean[] = [];
+      comp.dialogOpen.subscribe(v => events.push(v));
+      vi.spyOn(ComponentTool, "showMessageDialog").mockResolvedValue("ok");
+
+      comp.changeFormulaValue(AggregateFormula.SUM.formulaName);
+      expect(events).toEqual([true]);
+
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(events).toEqual([true, false]);
+   });
+
+   it("should report the warning dialog closed when it is rejected", async () => {
+      const comp = stringAggregateComp();
+      const events: boolean[] = [];
+      comp.dialogOpen.subscribe(v => events.push(v));
+      vi.spyOn(ComponentTool, "showMessageDialog").mockRejectedValue("dismissed");
+
+      comp.changeFormulaValue(AggregateFormula.SUM.formulaName);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(events).toEqual([true, false]);
+   });
+
+   it("should not report anything when no warning is shown", () => {
+      const comp = createFormulaOption();
+      const events: boolean[] = [];
+      comp.dialogOpen.subscribe(v => events.push(v));
+
+      comp.changeFormulaValue(AggregateFormula.SUM.formulaName);
+
+      expect(events).toEqual([]);
    });
 });
 
