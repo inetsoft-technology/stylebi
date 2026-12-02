@@ -27,7 +27,7 @@ import { fileURLToPath } from "url";
 // Resize feedback on the composer canvas takes a two-tone pair (the PR8 stroke and halo) through the scoped
 // tokens --inet-composer-resize-stroke and --inet-composer-resize-halo, declared in _composer-overlay.scss on
 // the authoring roots only. The composer draws one overlay language, and the pair keeps resize feedback
-// independent of the content under it. The viewer shares the components and keeps today's grey.
+// independent of the content under it. The viewer shares the components and keeps today's colours.
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = join(__dirname, "..");
@@ -69,7 +69,7 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // component stylesheets compiled by the sass command line in a node child process (as
 // shell-palette.spec.ts does: sass's JS API refuses to compile under jsdom), CSS comments stripped. One sass
 // process compiles every file the specs read (sass's many-to-many form, input:output), in beforeAll: a child
-// process per file inside one test can pass vitest's default 5 s timeout on a loaded machine.
+// process per file inside one test can exceed vitest's default 5 s timeout on a loaded machine.
 const compiled = new Map<string, string>();
 const compileAll = (files: string[]): void => {
    const pending = [...new Set(files)].filter(f => !compiled.has(f));
@@ -265,11 +265,11 @@ describe("composer resize feedback", () => {
       for(const [file, selector, property, today] of LABELS) {
          const label = declarationsOf(compile(file), selector);
          const name = `${file.slice(app.length + 1)} ${selector}`;
-         expect(label, `${name}: the fill is the stroke, falling back to today's grey`)
-            .toMatch(new RegExp(String.raw`(^|[;\s])${property}:\s*var\(--inet-composer-resize-stroke,\s*${today}\)`));
-         expect(label, `${name}: a 1px halo ring with no fallback, so a themed page computes none`)
-            .toContain("box-shadow: 0 0 0 1px var(--inet-composer-resize-halo)");
-         expect(label, `${name}: the text stays white`).toContain("color: white");
+         expect(valueOf(label, property), `${name}: the fill is the stroke, falling back to today's grey`)
+            .toBe(`var(--inet-composer-resize-stroke, ${today})`);
+         expect(valueOf(label, "box-shadow"), `${name}: a 1px halo ring with no fallback, so a themed page computes none`)
+            .toBe("0 0 0 1px var(--inet-composer-resize-halo)");
+         expect(valueOf(label, "color"), `${name}: the text stays white`).toBe("white");
       }
    });
 
@@ -324,10 +324,11 @@ describe("composer resize feedback", () => {
          && r.selectors.some(s => s.startsWith(".cell-resize-border")));
       expect(colouring.map(r => r.selectors), "one scoped rule colours the border")
          .toEqual([[".cell-resize-border[_ngcontent-c1]"]]);
-      // and the global rule it overrides is a single class, 0,1,0
+      // and the global rule it overrides is a single class, 0,1,0, with no !important
       const bdPrimary = rules(stripComments(read(__dirname, "_themeable.scss")))
-         .filter(r => r.selectors.some(s => /(^|[\s,])\.bd-primary(?![\w-])/.test(s)));
+         .filter(r => r.selectors.some(s => /\.bd-primary(?![\w-])/.test(s)));
       expect(bdPrimary.map(r => r.selectors), ".bd-primary is one bare class rule").toEqual([[".bd-primary"]]);
+      expect(bdPrimary[0].body, ".bd-primary is not !important").not.toContain("!important");
    });
 
    // a guard: the template's tint is the epic's, only its border takes the pair
