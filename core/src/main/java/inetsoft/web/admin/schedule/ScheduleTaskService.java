@@ -445,6 +445,15 @@ public class ScheduleTaskService {
    }
 
    /**
+    * The server locations the Save to Disk action offers, as its dropdown lists them: the label,
+    * the folder and how to log in to it. A stored password is only a placeholder; the save
+    * resolves it for a path inside the location's folder.
+    */
+   public List<ServerLocation> getServerLocations(Principal principal) {
+      return scheduleService.getServerLocations(Catalog.getCatalog(principal));
+   }
+
+   /**
     * The schedule options of the Action tab that the server and the user allow.
     */
    public record ActionFeatures(boolean notificationEmail, boolean saveToDisk,
