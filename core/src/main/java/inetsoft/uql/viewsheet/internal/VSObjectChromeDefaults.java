@@ -18,6 +18,7 @@
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.graph.aesthetic.CategoricalColorFrame;
+import inetsoft.uql.viewsheet.BorderColors;
 
 import java.awt.Color;
 
@@ -31,6 +32,22 @@ import java.awt.Color;
  */
 public final class VSObjectChromeDefaults {
    private VSObjectChromeDefaults() {
+   }
+
+   /**
+    * Whether a stored border colour is one the modern seed writes (the light or dark object border).
+    * A legacy restore rewrites such a value to the legacy default, to clear stale modern chrome,
+    * and leaves any other stored colour (a classic asset's own 0x888888, say) alone.
+    */
+   public static boolean holdsModernBorder(BorderColors colors) {
+      return colors != null && (OBJECT_BORDER.equals(colors.topColor) ||
+                                OBJECT_BORDER_DARK.equals(colors.topColor));
+   }
+
+   /** Whether a stored colour is the modern active-indicator one (light or dark). */
+   public static boolean holdsModernActiveIndicator(BorderColors colors) {
+      return colors != null && (ACTIVE_INDICATOR.equals(colors.topColor) ||
+                                ACTIVE_INDICATOR_DARK.equals(colors.topColor));
    }
 
    /** Object-frame border default — the shared structural neutral (= --border-default), dark in dark mode. */

@@ -117,7 +117,9 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
 
       // only when creation wrote one: setDefaultFormat(false) writes no border colours, and
       // inventing one here would change the stored asset for an unmarked assembly
-      if(def.getBorderColorsValue() != null) {
+      if(def.getBorderColorsValue() != null &&
+         writesBorderColor(ctx, VSOutputChromeDefaults.holdsValueBorder(def.getBorderColorsValue())))
+      {
          Color border = ctx.modern ? VSOutputChromeDefaults.valueBorderColor(ctx)
             : DEFAULT_BORDER_COLOR;
          def.setBorderColorsValue(new BorderColors(border, border, border, border));
