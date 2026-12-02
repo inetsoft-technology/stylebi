@@ -20,12 +20,15 @@ package inetsoft.web.wiz.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.web.wiz.model.WizEndpointCatalog;
+import inetsoft.web.wiz.model.WizEndpointCatalogEntry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -80,6 +83,86 @@ public class EndpointCatalogReader {
 
          LOG.debug("Read {} endpoint(s) for {}", catalog.endpoints().size(), queryClass);
          return catalog;
+      }
+   }
+
+   /**
+    * Reads the catalogue like {@link #read(Class)}, then replaces each entry's {@code paged} with
+    * what the connector itself answers for that endpoint.
+    *
+    * <p>The JSON {@code paged} key is not the connector's pagination switch. Each connector's
+    * {@code updatePagination} override decides how an endpoint pages: some read {@code paged},
+    * others read a {@code pageType} (string, int or enum), and one pages every endpoint from its
+    * constructor with no marker at all. The row-cap guard on add_table asks the live query
+    * ({@code setEndpoint} then {@code isPaged()}); this asks the same question, so the catalogue
+    * and the guard agree for every connector, including ones added later.</p>
+    *
+    * <p>The connector's answer is OR-ed with the JSON flag, so the catalogue can only gain
+    * {@code true}. A query built here has no datasource and no parameters, so a connector whose
+    * paging depends on either (it may throw, or answer "not paged" until a required parameter is
+    * set) must not take a {@code paged:true} entry back to false. Any failure for an entry falls
+    * back to the JSON flag for that entry alone.</p>
+    *
+    * <p>Not used by the summary count, which never reads {@code paged}.</p>
+    *
+    * @param queryClass the connector's query class, which owns the resource.
+    *
+    * @return the catalogue, or null when this connector ships none.
+    *
+    * @throws IOException when the resource exists but does not parse.
+    */
+   public WizEndpointCatalog readWithConnectorPaging(Class<?> queryClass) throws IOException {
+      WizEndpointCatalog catalog = read(queryClass);
+
+      if(catalog == null) {
+         return null;
+      }
+
+      Method setEndpoint;
+      Method isPaged;
+
+      try {
+         setEndpoint = queryClass.getMethod("setEndpoint", String.class);
+         isPaged = queryClass.getMethod("isPaged");
+      }
+      catch(Throwable ex) {
+         LOG.debug("{} does not answer isPaged per endpoint; keeping the catalogue's paged flags",
+                   queryClass, ex);
+         return catalog;
+      }
+
+      List<WizEndpointCatalogEntry> entries = new ArrayList<>(catalog.endpoints().size());
+
+      for(WizEndpointCatalogEntry entry : catalog.endpoints()) {
+         entries.add(withConnectorPaging(queryClass, setEndpoint, isPaged, entry));
+      }
+
+      return new WizEndpointCatalog(entries);
+   }
+
+   private WizEndpointCatalogEntry withConnectorPaging(Class<?> queryClass, Method setEndpoint,
+                                                       Method isPaged,
+                                                       WizEndpointCatalogEntry entry)
+   {
+      if(entry == null || entry.name() == null) {
+         return entry;
+      }
+
+      boolean json = Boolean.TRUE.equals(entry.paged());
+
+      try {
+         // A fresh instance per entry: setEndpoint is a no-op when the name is unchanged, and a
+         // connector that sets its paging in the constructor would otherwise carry state across.
+         Object query = queryClass.getDeclaredConstructor().newInstance();
+         setEndpoint.invoke(query, entry.name());
+         boolean runtime = Boolean.TRUE.equals(isPaged.invoke(query));
+
+         return entry.withPaged(runtime || json);
+      }
+      catch(Throwable ex) {
+         LOG.debug("Could not ask {} whether endpoint '{}' pages; keeping paged={}",
+                   queryClass, entry.name(), entry.paged(), ex);
+         return entry;
       }
    }
 

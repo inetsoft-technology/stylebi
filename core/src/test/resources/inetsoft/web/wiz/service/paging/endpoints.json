@@ -1,0 +1,10 @@
+{
+  "endpoints": [
+    {"name": "ByPageType", "pageType": 1},
+    {"name": "Plain", "pageType": 0},
+    {"name": "Absent"},
+    {"name": "JsonOnly", "paged": "true"},
+    {"name": "ThrowsPaged", "paged": true},
+    {"name": "ThrowsUnpaged"}
+  ]
+}
