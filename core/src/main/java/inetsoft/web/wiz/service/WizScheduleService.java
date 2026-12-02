@@ -1040,12 +1040,31 @@ public class WizScheduleService {
       try {
          call.run();
       }
-      catch(RuntimeException | inetsoft.sree.security.SecurityException e) {
+      catch(RuntimeException e) {
          throw e;
+      }
+      catch(inetsoft.sree.security.SecurityException e) {
+         // the portal's refusal names the caller's whole principal (user and roles): the reason and
+         // the task are enough in an answer
+         String text = withoutPrincipal(e.getMessage());
+         throw text.equals(e.getMessage()) ? e : new inetsoft.sree.security.SecurityException(text);
       }
       catch(Exception e) {
          throw new IllegalArgumentException(e.getMessage(), e);
       }
+   }
+
+   /**
+    * The portal's "Unauthorized access to resource "x" by principal" without the "by principal"
+    * part; any other text is returned as it is.
+    */
+   static String withoutPrincipal(String text) {
+      if(text == null || !text.startsWith("Unauthorized access to resource \"")) {
+         return text;
+      }
+
+      int by = text.indexOf("\" by ", "Unauthorized access to resource \"".length());
+      return by < 0 ? text : text.substring(0, by + 1);
    }
 
    @FunctionalInterface

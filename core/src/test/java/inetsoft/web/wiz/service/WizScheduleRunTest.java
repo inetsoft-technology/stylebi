@@ -223,6 +223,91 @@ class WizScheduleRunTest {
       verify(client, never()).runNow(anyString());
    }
 
+   /**
+    * The portal service has one copy of the refusals that the real run and the dry run make, so
+    * all four are pinned here for both, with the same exception type and the same text: a task
+    * that does not resolve, no read right on the owner, a scheduler that is not started and a
+    * disabled task.
+    */
+   @Test
+   void theRunAndTheDryRunMakeTheSameFourRefusals() throws Exception {
+      ScheduleTask task = store("Daily", BOB);
+      String encoded = Tool.byteEncode(task.getTaskId());
+      String missing = Tool.byteEncode(ORG + "/Nope");
+
+      // 1. the task does not resolve in the caller's organization
+      when(client.isReady()).thenReturn(true);
+      assertSameRefusal(MessageException.class, () -> portal.checkRunNow(missing, wiz),
+                        () -> portal.runScheduledTask(missing, wiz));
+
+      // 2. no read right on the task's owner
+      ownerReadable = false;
+      assertSameRefusal(inetsoft.sree.security.SecurityException.class,
+                        () -> portal.checkRunNow(encoded, wiz),
+                        () -> portal.runScheduledTask(encoded, wiz));
+      ownerReadable = true;
+
+      // 3. the scheduler is not started
+      when(client.isReady()).thenReturn(false);
+      assertSameRefusal(MessageException.class, () -> portal.checkRunNow(encoded, wiz),
+                        () -> portal.runScheduledTask(encoded, wiz));
+
+      // 4. the task is disabled
+      when(client.isReady()).thenReturn(true);
+      task.setEnabled(false);
+      assertSameRefusal(MessageException.class, () -> portal.checkRunNow(encoded, wiz),
+                        () -> portal.runScheduledTask(encoded, wiz));
+
+      verify(client, never()).runNow(anyString());
+   }
+
+   private static void assertSameRefusal(Class<? extends Exception> type,
+                                         org.junit.jupiter.api.function.Executable dry,
+                                         org.junit.jupiter.api.function.Executable real)
+   {
+      Exception dryRefusal = assertThrows(type, dry);
+      Exception realRefusal = assertThrows(type, real);
+      assertNotNull(realRefusal.getMessage());
+      assertEquals(realRefusal.getMessage(), dryRefusal.getMessage(),
+                   "the dry run says what the run says");
+   }
+
+   /**
+    * What the portal's run did before the refusals were shared stays: a run refused because the
+    * scheduler is not started or the task is disabled writes a failure audit record, a task that
+    * does not resolve or is not readable writes none, and the dry run never writes one.
+    */
+   @Test
+   void theAuditRecordOfARefusedRunIsAsThePortalWroteIt() throws Exception {
+      ScheduleTask task = store("Daily", BOB);
+      String encoded = Tool.byteEncode(task.getTaskId());
+      String missing = Tool.byteEncode(ORG + "/Nope");
+
+      // nothing is audited by the dry run, or by a run of a task that does not resolve or that
+      // the caller may not read
+      when(client.isReady()).thenReturn(false);
+      assertThrows(MessageException.class, () -> portal.checkRunNow(encoded, wiz));
+      assertThrows(MessageException.class, () -> portal.runScheduledTask(missing, wiz));
+      ownerReadable = false;
+      assertThrows(inetsoft.sree.security.SecurityException.class,
+                   () -> portal.runScheduledTask(encoded, wiz));
+      ownerReadable = true;
+      sutilStatic.verify(() -> SUtil.getActionRecord(
+         any(Principal.class), anyString(), anyString(), anyString()), never());
+
+      // a run refused by the scheduler state is audited as a failure, once each
+      assertThrows(MessageException.class, () -> portal.runScheduledTask(encoded, wiz));
+      sutilStatic.verify(() -> SUtil.getActionRecord(
+         any(Principal.class), eq(ActionRecord.ACTION_NAME_RUN), eq(task.getTaskId()),
+         eq(ActionRecord.OBJECT_TYPE_TASK)), times(1));
+      when(client.isReady()).thenReturn(true);
+      task.setEnabled(false);
+      assertThrows(MessageException.class, () -> portal.runScheduledTask(encoded, wiz));
+      sutilStatic.verify(() -> SUtil.getActionRecord(
+         any(Principal.class), eq(ActionRecord.ACTION_NAME_RUN), eq(task.getTaskId()),
+         eq(ActionRecord.OBJECT_TYPE_TASK)), times(2));
+   }
+
    @Test
    void aDryRunShowsTheTaskAndStartsNothing() throws Exception {
       store("Daily", BOB);
@@ -243,14 +328,29 @@ class WizScheduleRunTest {
       when(client.isReady()).thenReturn(true);
       ownerReadable = false;
 
-      assertThrows(inetsoft.sree.security.SecurityException.class,
-                   () -> service.validateRun("Daily", null, wiz));
+      inetsoft.sree.security.SecurityException dry = assertThrows(
+         inetsoft.sree.security.SecurityException.class,
+         () -> service.validateRun("Daily", null, wiz));
       assertThrows(inetsoft.sree.security.SecurityException.class,
                    () -> service.run("Daily", null, wiz));
       assertThrows(inetsoft.sree.security.SecurityException.class,
                    () -> service.stop("Daily", null, wiz));
       verify(client, never()).runNow(anyString());
       verify(client, never()).stopNow(anyString());
+
+      // the refusal names the resource but not the caller's whole principal
+      assertTrue(dry.getMessage().startsWith("Unauthorized access to resource \""), dry.getMessage());
+      assertFalse(dry.getMessage().contains(" by "), dry.getMessage());
+   }
+
+   @Test
+   void onlyThePortalsUnauthorizedTextLosesThePrincipal() {
+      assertEquals("Unauthorized access to resource \"orgA:bob:Daily\"",
+                   WizScheduleService.withoutPrincipal(
+                      "Unauthorized access to resource \"orgA:bob:Daily\" by bob~;orgA"));
+      assertEquals("some other refusal by someone",
+                   WizScheduleService.withoutPrincipal("some other refusal by someone"));
+      assertNull(WizScheduleService.withoutPrincipal(null));
    }
 
    @Test
