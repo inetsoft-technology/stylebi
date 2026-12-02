@@ -139,11 +139,11 @@ How it works (Feature #80673):
   selection list and tree, the check box and radio button and the titles are a #123C44 fill with
   white text and a 1px white ring, and the resize lines and preview frames (the legend move outline,
   the selection list's cell, measure-bar and column-width frames) are a #123C44 stroke with a 1px
-  white halo, drawn inside the border on the measure bar, which fills its clipping cell; on the
+  white halo (drawn inside the border on the measure bar, which fills its clipping cell), on the
   composer canvas and in the binding editor, including the binding editor opened from the viewer;
   the viewer and the wizard preview keep their grey, and custom-theme pages keep their earlier look,
-  with no exception, assuming no theme styles `.bd-primary`, whose colour the selection list's
-  cell-resize border no longer follows); everything else in a light shell is unchanged.
+  with no exception, assuming no theme has its own `.bd-primary` rule, which the selection list's
+  cell-resize border now overrides); everything else in a light shell is unchanged.
 - **Resolved on the server** by `ShellDarkMode.isDark()`, called from `HomePageController`: a custom
   theme is never dark; then the user's `UserEnv` `shellAppearance` (`light` / `dark`; honored, but no
   UI writes it yet); then `portal.shellDark`, org scoped with the site value as fallback, default
