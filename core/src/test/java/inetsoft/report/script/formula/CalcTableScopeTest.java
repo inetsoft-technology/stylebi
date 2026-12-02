@@ -28,7 +28,6 @@ import inetsoft.util.script.graal.ScriptFunction;
 import inetsoft.util.stall.LockStallException;
 import inetsoft.util.swap.LostSwapFile;
 import inetsoft.util.swap.SwapFileReadException;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -500,9 +499,10 @@ public class CalcTableScopeTest {
       { 0.0, 0.0 }
    };
 
-   // The inputs on which the script path and the crosstab path give different values. Redmine
-   // #81084 was closed with these differences accepted. Each family pins the two values by its
-   // own test below and is left out of scriptAndCrosstabPathsAgree. A key is built by caseKey.
+   // The inputs on which the script path and the crosstab path still give different values
+   // (Redmine #81084), by family. The differences are accepted and pinned by
+   // theAcceptedDifferencesBetweenThePathsStayAsDecided; they are left out of
+   // scriptAndCrosstabPathsAgree. A key is built by caseKey.
    private static final Map<String, Set<String>> KNOWN_MISMATCH_FAMILIES = new HashMap<>();
 
    private static void mismatch(String family, String aggregate, Object[] values, boolean fill) {
@@ -617,85 +617,48 @@ public class CalcTableScopeTest {
       assertEquals(paths[0], paths[1], caseKey(name, values, fill));
    }
 
-   /** Runs only the cases of {@code family}; the other cases of the shared provider are skipped. */
-   private String[] bothPathsOfFamily(String family, String name, Supplier<Formula> formula,
-                                      ScriptAggregate script, Object[] values, boolean fill)
-   {
-      Assumptions.assumeTrue(KNOWN_MISMATCH_FAMILIES.get(family)
-                                .contains(caseKey(name, values, fill)));
-      return bothPaths(formula, script, values, fill);
-   }
-
-   /** Accepted in #81084: the script path gives no value, the crosstab path the middle string. */
+   /**
+    * The differences between the two paths that stay after #81084, by input family. The decision
+    * (closing note of #81084, 2026-11-20): all are accepted, the cells that show them render the
+    * same on both paths or are not a defect. The values are pinned, so this turns red when one
+    * changes: if a difference is gone, move its input out of KNOWN_MISMATCH_FAMILIES, then
+    * scriptAndCrosstabPathsAgree covers it.
+    * <ul>
+    * <li>median of strings: the crosstab value ('b' for a,b,a) is an insertion-order artifact of
+    * NumericComparer, not a real median; the script path gives no value;</li>
+    * <li>median of dates: the script path gives no value, the crosstab path the middle date
+    * (accepted without a change, not discussed in the note);</li>
+    * <li>mode of numeric looking strings, mode of a numeric string and a number, median of a
+    * string among numbers: the text differs (1.0000 against 1), accepted;</li>
+    * <li>fill blank with zero, max, min, median and mode of an all-null group: no value on the
+    * script path, 0 on the crosstab path, and the table cell shows 0 on both (checked by hand).</li>
+    * </ul>
+    */
    @ParameterizedTest
    @MethodSource("provideKnownMismatchCases")
-   void medianOfStringsDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
-                                               ScriptAggregate script, Object[] values,
-                                               boolean fill)
+   void theAcceptedDifferencesBetweenThePathsStayAsDecided(String name, Supplier<Formula> formula,
+                                                           ScriptAggregate script,
+                                                           Object[] values, boolean fill)
    {
-      String[] paths = bothPathsOfFamily("medianOfStrings", name, formula, script, values, fill);
-      assertEquals("null", paths[0], "script path");
-      assertEquals("b", paths[1], "crosstab path");
-   }
+      String key = caseKey(name, values, fill);
+      String family = KNOWN_MISMATCH_FAMILIES.entrySet().stream()
+         .filter(e -> e.getValue().contains(key)).map(Map.Entry::getKey).findFirst().orElseThrow();
+      String[] expected;
 
-   /** Accepted in #81084: the script path gives no value, the crosstab path the middle date. */
-   @ParameterizedTest
-   @MethodSource("provideKnownMismatchCases")
-   void medianOfDatesDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
-                                                   ScriptAggregate script, Object[] values,
-                                                   boolean fill)
-   {
-      String[] paths = bothPathsOfFamily("medianOfDates", name, formula, script, values, fill);
-      assertEquals("null", paths[0], "script path");
-      assertEquals(DATE_2.toString(), paths[1], "crosstab path");
-   }
+      switch(family) {
+      case "medianOfStrings": expected = new String[] { "null", "b" }; break;
+      case "medianOfDates": expected = new String[] { "null", DATE_2.toString() }; break;
+      case "modeOfNumericStrings":
+      case "modeOfANumericStringAndANumber": expected = new String[] { "1.0000", "1" }; break;
+      case "medianOfAStringAmongNumbers": expected = new String[] { "1.0000", "null" }; break;
+      case "fillBlankOfAnAllNullGroup": expected = new String[] { "null", "0.0000" }; break;
+      default: throw new IllegalStateException(family);
+      }
 
-   /** Accepted in #81084: the script path gives the number, the crosstab path the string. */
-   @ParameterizedTest
-   @MethodSource("provideKnownMismatchCases")
-   void modeOfNumericStringsDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
-                                              ScriptAggregate script, Object[] values,
-                                              boolean fill)
-   {
-      String[] paths = bothPathsOfFamily("modeOfNumericStrings", name, formula, script, values, fill);
-      assertEquals("1.0000", paths[0], "script path");
-      assertEquals("1", paths[1], "crosstab path");
-   }
-
-   /** Accepted in #81084: the script path gives the number, the crosstab path no value. */
-   @ParameterizedTest
-   @MethodSource("provideKnownMismatchCases")
-   void medianOfAStringAmongNumbersDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
-                                                     ScriptAggregate script, Object[] values,
-                                                     boolean fill)
-   {
-      String[] paths = bothPathsOfFamily("medianOfAStringAmongNumbers", name, formula, script, values, fill);
-      assertEquals("1.0000", paths[0], "script path");
-      assertEquals("null", paths[1], "crosstab path");
-   }
-
-   /** Accepted in #81084: the script path gives the number, the crosstab path the string. */
-   @ParameterizedTest
-   @MethodSource("provideKnownMismatchCases")
-   void modeOfANumericStringAndANumberDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
-                                                        ScriptAggregate script, Object[] values,
-                                                        boolean fill)
-   {
-      String[] paths = bothPathsOfFamily("modeOfANumericStringAndANumber", name, formula, script, values, fill);
-      assertEquals("1.0000", paths[0], "script path");
-      assertEquals("1", paths[1], "crosstab path");
-   }
-
-   /** Accepted in #81084: with fill blank, the script path gives no value, the crosstab path 0. */
-   @ParameterizedTest
-   @MethodSource("provideKnownMismatchCases")
-   void fillBlankOfAnAllNullGroupDiffersOnTheTwoPaths(String name, Supplier<Formula> formula,
-                                                   ScriptAggregate script, Object[] values,
-                                                   boolean fill)
-   {
-      String[] paths = bothPathsOfFamily("fillBlankOfAnAllNullGroup", name, formula, script, values, fill);
-      assertEquals("null", paths[0], "script path");
-      assertEquals("0.0000", paths[1], "crosstab path");
+      String[] paths = bothPaths(formula, script, values, fill);
+      assertEquals(expected[0], paths[0], family + ", script path, " + key);
+      assertEquals(expected[1], paths[1], family + ", crosstab path, " + key
+         + " (a difference that is gone: move the input out of KNOWN_MISMATCH_FAMILIES)");
    }
 
    private static final Object[][] GROUPED_ROWS = {
