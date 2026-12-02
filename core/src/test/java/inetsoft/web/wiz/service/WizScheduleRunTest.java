@@ -40,6 +40,8 @@ import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
 import inetsoft.web.admin.schedule.model.ScheduleTaskModel;
+import inetsoft.web.wiz.WizControllerErrorHandler;
+import inetsoft.web.wiz.controller.WizScheduleController;
 import inetsoft.web.wiz.service.WizScheduleService.RunResult;
 import inetsoft.web.wiz.service.WizScheduleService.TaskView;
 import org.junit.jupiter.api.AfterEach;
@@ -47,6 +49,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
 
 import java.security.Principal;
 import java.util.HashMap;
@@ -54,9 +58,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Vector;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
 /**
  * Redmine #82563 (S6): the Schedule page's "Run Now" and "Stop Now" for the plugin. The portal's
@@ -338,19 +348,84 @@ class WizScheduleRunTest {
       verify(client, never()).runNow(anyString());
       verify(client, never()).stopNow(anyString());
 
-      // the refusal names the resource but not the caller's whole principal
+      // the service hands the portal's text over as the portal wrote it; the controller advice
+      // is what cuts the caller out (see the next test)
       assertTrue(dry.getMessage().startsWith("Unauthorized access to resource \""), dry.getMessage());
-      assertFalse(dry.getMessage().contains(" by "), dry.getMessage());
+      assertTrue(dry.getMessage().contains("\" by "), dry.getMessage());
    }
 
+   /**
+    * The refusal of a read the service raises goes through the real controller advice to the
+    * client: 403 with the reason the advice words for a task the caller may not touch, and without
+    * the caller's principal. A service that cut the principal out itself would no longer match the
+    * advice's pattern and the client would get the bare resource text.
+    */
    @Test
-   void onlyThePortalsUnauthorizedTextLosesThePrincipal() {
-      assertEquals("Unauthorized access to resource \"orgA:bob:Daily\"",
-                   WizScheduleService.withoutPrincipal(
-                      "Unauthorized access to resource \"orgA:bob:Daily\" by bob~;orgA"));
-      assertEquals("some other refusal by someone",
-                   WizScheduleService.withoutPrincipal("some other refusal by someone"));
-      assertNull(WizScheduleService.withoutPrincipal(null));
+   void aRefusedReadReachesTheClientAsThePortalReasonWithoutThePrincipal() throws Exception {
+      store("Daily", BOB);
+      when(client.isReady()).thenReturn(true);
+      ownerReadable = false;
+      MockMvc mvc = standaloneSetup(new WizScheduleController(
+            service, mock(WizScheduleOptionsService.class), mock(WizScheduleFolders.class)))
+         .setControllerAdvice(new WizControllerErrorHandler())
+         .build();
+
+      for(String path : List.of("/run", "/run/validate", "/stop")) {
+         mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily" + path).principal(wiz)
+                        .accept(MediaType.APPLICATION_JSON))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.error", containsString(
+               "You can only read and change your own schedule tasks")))
+            .andExpect(jsonPath("$.error", containsString("Daily")))
+            .andExpect(jsonPath("$.error", not(containsString("Principal"))))
+            .andExpect(jsonPath("$.error", not(containsString(" by "))));
+      }
+
+      verify(client, never()).runNow(anyString());
+      verify(client, never()).stopNow(anyString());
+   }
+
+   /**
+    * The stop finds its task through the same copy as the run: a task that does not resolve and no
+    * read right on the owner are refused with the same type and text, and what is left of the
+    * stop's own checks is as it was: the plain exception of the portal's stop, with its own texts.
+    */
+   @Test
+   void theStopMakesTheRunsFirstTwoRefusalsAndKeepsItsOwnSchedulerRefusals() throws Exception {
+      ScheduleTask task = store("Daily", BOB);
+      String encoded = Tool.byteEncode(task.getTaskId());
+      String missing = Tool.byteEncode(ORG + "/Nope");
+      when(client.isReady()).thenReturn(true);
+
+      // 1. the task does not resolve
+      assertSameRefusal(MessageException.class, () -> portal.checkRunNow(missing, wiz),
+                        () -> portal.stopScheduledTask(missing, wiz));
+
+      // 2. no read right on the owner
+      ownerReadable = false;
+      assertSameRefusal(inetsoft.sree.security.SecurityException.class,
+                        () -> portal.checkRunNow(encoded, wiz),
+                        () -> portal.stopScheduledTask(encoded, wiz));
+      ownerReadable = true;
+
+      // 3. the stop's own refusals stay the plain exception of the portal's stop
+      when(client.isReady()).thenReturn(false);
+      Exception notStarted = assertThrows(Exception.class,
+         () -> portal.stopScheduledTask(encoded, wiz));
+      assertEquals(Exception.class, notStarted.getClass());
+      MessageException runNotStarted = assertThrows(MessageException.class,
+         () -> portal.checkRunNow(encoded, wiz));
+      assertEquals(runNotStarted.getMessage(), notStarted.getMessage(),
+                   "a scheduler that is not started reads the same for run and stop");
+
+      when(client.isReady()).thenReturn(true);
+      task.setEnabled(false);
+      Exception disabled = assertThrows(Exception.class,
+         () -> portal.stopScheduledTask(encoded, wiz));
+      assertEquals(Exception.class, disabled.getClass());
+      assertNotNull(disabled.getMessage());
+
+      verify(client, never()).stopNow(anyString());
    }
 
    @Test

@@ -2107,11 +2107,12 @@ public class ScheduleService {
     * owner, a scheduler that is not started, a disabled task), with the same exception and text,
     * and does not ask the scheduler to do anything or write an audit record. Lets a caller show
     * what "Run Now" would do before it is done. The refusals are the ones of
-    * {@link #resolveRunTask} and {@link #runRefusal}, which {@link #runScheduledTask} uses too.
+    * {@link #resolveRunOrStopTask} and {@link #runRefusal}, which {@link #runScheduledTask} uses
+    * too.
     */
    public void checkRunNow(String taskName, Principal principal) throws Exception {
       Catalog catalog = Catalog.getCatalog(principal);
-      ScheduleTask task = resolveRunTask(Tool.byteDecode(taskName), principal, catalog);
+      ScheduleTask task = resolveRunOrStopTask(Tool.byteDecode(taskName), principal, catalog);
       RunRefusal refusal = runRefusal(task, catalog);
 
       if(refusal != null) {
@@ -2120,11 +2121,13 @@ public class ScheduleService {
    }
 
    /**
-    * Resolves the task a Run Now is for: it must resolve in the caller's organization, otherwise
-    * the raw name would be passed to the global quartz scheduler and could run another
-    * organization's task, and the caller must be allowed to read its owner's tasks.
+    * Resolves the task a Run Now or a Stop Now is for: it must resolve in the caller's
+    * organization, otherwise the raw name would be passed to the global quartz scheduler and could
+    * run or stop another organization's task, and the caller must be allowed to read its owner's
+    * tasks.
     */
-   private ScheduleTask resolveRunTask(String taskName, Principal principal, Catalog catalog)
+   private ScheduleTask resolveRunOrStopTask(String taskName, Principal principal,
+                                             Catalog catalog)
       throws Exception
    {
       String currentOrgID = OrganizationManager.getInstance().getCurrentOrgID(principal);
@@ -2170,7 +2173,7 @@ public class ScheduleService {
    {
       taskName = Tool.byteDecode(taskName);
       Catalog catalog = Catalog.getCatalog(principal);
-      ScheduleTask task = resolveRunTask(taskName, principal, catalog);
+      ScheduleTask task = resolveRunOrStopTask(taskName, principal, catalog);
 
       // use the resolved task id from here on, the raw name may have been matched by the legacy
       // fallback in getScheduleTask() and name a different quartz job (another org's task)
@@ -2243,27 +2246,14 @@ public class ScheduleService {
    public void stopScheduledTask(String taskName, Principal principal)
       throws Exception
    {
-      String currentOrgID = OrganizationManager.getInstance().getCurrentOrgID(principal);
       taskName = Tool.byteDecode(taskName);
       Catalog catalog = Catalog.getCatalog(principal);
       String errorMsg = null;
-      ScheduleTask task = scheduleManager.getScheduleTask(taskName, currentOrgID);
-
-      // the task must resolve in the caller's organization, otherwise the raw name would be
-      // passed to the global quartz scheduler and could stop another organization's task
-      if(task == null) {
-         throw new MessageException(catalog.getString(
-            "em.scheduler.taskNotFound", SUtil.getTaskNameWithoutOrg(taskName)));
-      }
+      ScheduleTask task = resolveRunOrStopTask(taskName, principal, catalog);
 
       // use the resolved task id from here on, the raw name may have been matched by the legacy
       // fallback in getScheduleTask() and name a different quartz job (another org's task)
       String taskId = task.getTaskId();
-
-      if(!ScheduleManager.hasTaskPermission(task.getOwner(), principal, ResourceAction.READ)) {
-         throw new SecurityException(String.format(
-            "Unauthorized access to resource \"%s\" by %s", taskId, principal));
-      }
 
       if(!scheduleClient.isReady()) {
          errorMsg = catalog.getString("em.scheduler.notStarted");
