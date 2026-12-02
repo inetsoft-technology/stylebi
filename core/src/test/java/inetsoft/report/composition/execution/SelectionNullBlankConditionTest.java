@@ -389,7 +389,7 @@ class SelectionNullBlankConditionTest {
       assertCondition(conds, 0, XCondition.NULL);
    }
 
-   /** Show details of a measure keeps the non-blank rows: not null and not ''. */
+   /** Not blank (Others when the blank is shown) keeps the rows not null and not ''. */
    @Test
    void notBlankConditionExcludesEmptyAndNull() throws Exception {
       Condition cond = new Condition(XSchema.STRING);
