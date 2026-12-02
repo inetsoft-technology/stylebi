@@ -888,3 +888,69 @@ describe("MiniToolbar rendered - corner kebab", () => {
       expect(fixture.nativeElement.querySelector(".mini-toolbar-container")).toBeNull();
    });
 });
+
+// Bug #82971: a classic (unmarked) strip is main's: the container spans the object and each action
+// button is a white, gray-bordered bg-white2 bd-gray button. The pill chrome and its !important
+// declarations (which beat the template's [style.min-width.px] binding) are modern-only.
+describe("MiniToolbar rendered - classic strip keeps main's buttons, modern gets the pill", () => {
+   const groups = () => [new AssemblyActionGroup([makeAction("chart show-data")])];
+
+   it("binds bg-white2 and bd-gray on a classic strip's action buttons", async () => {
+      const { fixture } = await renderWithActions({ showingActions: groups() } as any, false);
+      const button = fixture.nativeElement.querySelector(".mini-toolbar-button-group button");
+
+      expect(button.classList.contains("bg-white2")).toBe(true);
+      expect(button.classList.contains("bd-gray")).toBe(true);
+   });
+
+   it("leaves them off a modern strip, whose chrome comes from the stylesheet", async () => {
+      const { fixture } = await renderWithActions(
+         { showingActions: groups(), getModel: () => ({ vizModern: true }) } as any, false);
+      const button = fixture.nativeElement.querySelector(".mini-toolbar-button-group button");
+
+      expect(button.classList.contains("bg-white2")).toBe(false);
+      expect(button.classList.contains("bd-gray")).toBe(false);
+   });
+
+   it("scopes the pill's fit-content, min-width and button chrome under .viz-modern", async () => {
+      await renderToolbar(groups(), false);
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join(" ");
+
+      // the selector of the rule that declares each !important pill override
+      const selectorOf = (declaration: string): string => {
+         const index = styleText.indexOf(declaration);
+         expect(index, declaration).toBeGreaterThan(-1);
+         const before = styleText.slice(0, index);
+         return before.slice(before.lastIndexOf("}") + 1);
+      };
+
+      for(const declaration of ["width: fit-content !important", "min-width: unset !important",
+         "border: none !important", "background-color: transparent !important"])
+      {
+         expect(selectorOf(declaration), declaration).toContain(".viz-modern");
+      }
+   });
+
+   it("gives the classic buttons main's fill and border tokens, outside .viz-modern", async () => {
+      await renderToolbar(groups(), false);
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join(" ");
+
+      const index = styleText.indexOf("--inet-toolbar-bg-color: #fcfcfc");
+      expect(index).toBeGreaterThan(-1);
+      const before = styleText.slice(0, index);
+      const selector = before.slice(before.lastIndexOf("}") + 1);
+      const rule = styleText.slice(index, styleText.indexOf("}", index));
+
+      // only the buttons the template marks classic (bg-white2), never a modern scope
+      expect(selector).toContain("button.bg-white2");
+      // a custom-theme page takes the theme's own tokens, as on main
+      expect(selector).toContain(".custom-theme");
+      expect(selector).toContain(":not(.custom-theme)");
+      expect(selector).not.toContain(".viz-modern");
+      expect(rule).toContain("--inet-default-border-color: #e0e0e0");
+   });
+});

@@ -173,6 +173,8 @@ class AxisLabelGapShrinkTest {
    void legendKeepsPositiveWidthWhenGapExceedsSize() {
       Object[][] rows = { { "State", "Sales" }, { "NJ", 200 }, { "NY", 3000 }, { "CA", 12000 } };
       EGraph graph = new EGraph();
+      // the gap clamp is the modern spacing
+      graph.setLegendModernSpacing(true);
       IntervalElement elem = new IntervalElement("State", "Sales");
       CategoricalColorFrame color = new CategoricalColorFrame("State");
       LegendSpec spec = new LegendSpec();
@@ -244,6 +246,21 @@ class AxisLabelGapShrinkTest {
          assertEquals(gap, bottom.getBounds().getHeight() - bottom.getLegend(0).getBounds().getHeight(),
                       0.5, "BOTTOM gap " + gap);
       }
+   }
+
+   /**
+    * A classic (unmarked) chart keeps main's behaviour: the full gap, no clamp to the content.
+    */
+   @Test
+   void classicLegendKeepsTheFullGapWithoutClamping() {
+      LegendGroup modern = legendChart(GraphConstants.RIGHT, 200, true).getLegendGroup();
+      LegendGroup classic = legendChart(GraphConstants.RIGHT, 200, false).getLegendGroup();
+
+      double classicGap = classic.getLegend(0).getBounds().getX() - classic.getBounds().getX();
+      double modernGap = modern.getLegend(0).getBounds().getX() - modern.getBounds().getX();
+
+      assertEquals(200, classicGap, 0.5, "classic keeps the full gap");
+      assertTrue(modernGap < 200, "modern clamps the gap, was " + modernGap);
    }
 
    /**
@@ -403,8 +420,13 @@ class AxisLabelGapShrinkTest {
    }
 
    private static VGraph legendChart(int layout, int gap) {
+      return legendChart(layout, gap, true);
+   }
+
+   private static VGraph legendChart(int layout, int gap, boolean modern) {
       Object[][] rows = { { "State", "Sales" }, { "NJ", 200 }, { "NY", 3000 }, { "CA", 12000 } };
       EGraph graph = new EGraph();
+      graph.setLegendModernSpacing(modern);
       IntervalElement elem = new IntervalElement("State", "Sales");
       CategoricalColorFrame color = new CategoricalColorFrame("State");
       LegendSpec spec = new LegendSpec();

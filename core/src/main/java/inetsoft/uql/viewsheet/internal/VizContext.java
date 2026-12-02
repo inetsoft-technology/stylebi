@@ -43,10 +43,28 @@ public final class VizContext {
    }
 
    private VizContext(boolean modern, boolean dark, String density, boolean transition) {
+      this(modern, dark, density, transition, false);
+   }
+
+   private VizContext(boolean modern, boolean dark, String density, boolean transition,
+                      boolean restore)
+   {
       this.modern = modern;
       this.dark = dark;
       this.density = density;
       this.transition = transition;
+      this.restore = restore;
+   }
+
+   /**
+    * The context a state or bookmark restore seeds under: what of(info) gives, additionally flagged
+    * as a restore. A restored legacy asset carries what its author saved, so a seed that writes a
+    * legacy default on creation must leave a stored value alone here (see
+    * VSObjectChromeDefaults.holdsModernBorder).
+    */
+   public static VizContext ofRestore(VSAssemblyInfo info) {
+      VizContext ctx = of(info);
+      return new VizContext(ctx.modern, ctx.dark, ctx.density, false, true);
    }
 
    /**
@@ -125,4 +143,9 @@ public final class VizContext {
     * creation and restore, which reach the same seed hook without the mark having changed.
     */
    public final boolean transition;
+   /**
+    * Whether this context was built for a state or bookmark restore. False for creation, Modernize
+    * and Revert.
+    */
+   public final boolean restore;
 }

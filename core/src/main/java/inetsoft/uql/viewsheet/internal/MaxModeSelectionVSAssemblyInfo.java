@@ -65,14 +65,22 @@ public abstract class MaxModeSelectionVSAssemblyInfo extends SelectionVSAssembly
 
       if(titleFormat != null) {
          VSFormat def = titleFormat.getDefaultFormat();
-         def.setBordersValue(VSTitleChromeDefaults.titleRuleBorders());
-         def.setBorderColorsValue(ctx.modern
-            ? VSTitleChromeDefaults.titleRuleColors(ctx) : legacyTitleRuleColors());
-         def.setForegroundValue(
-            ctx.modern ? VSTitleChromeDefaults.titleForegroundValue(ctx) : null);
-         // getForeground() falls back to the fg field when fgval yields nothing, so the legacy
-         // branch has to null both or a runtime foreground survives the clear
-         def.setForeground(null);
+
+         // a legacy restore rewrites the lane only over what modern wrote; a classic asset keeps
+         // its own stored rule colour (0x888888 on the Examples lists), borders and foreground,
+         // as on main. Creation and Revert always write, so Revert still restores the legacy lane
+         if(writesBorderColor(ctx, VSTitleChromeDefaults.holdsModernTitleRule(
+            def.getBorderColorsValue())))
+         {
+            def.setBordersValue(VSTitleChromeDefaults.titleRuleBorders());
+            def.setBorderColorsValue(ctx.modern
+               ? VSTitleChromeDefaults.titleRuleColors(ctx) : legacyTitleRuleColors());
+            def.setForegroundValue(
+               ctx.modern ? VSTitleChromeDefaults.titleForegroundValue(ctx) : null);
+            // getForeground() falls back to the fg field when fgval yields nothing, so the legacy
+            // branch has to null both or a runtime foreground survives the clear
+            def.setForeground(null);
+         }
       }
    }
 

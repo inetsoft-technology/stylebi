@@ -1336,6 +1336,8 @@ public abstract class GraphGenerator {
          graph.setLegendDistinctLabels(vizContext.modern);
          graph.setLegendEllipsis(vizContext.modern);
          graph.setLegendMilestoneShape(vizContext.modern);
+         // the extra paddings and GAPs are modern's; a classic or report chart keeps main's layout
+         graph.setLegendModernSpacing(vizContext.modern);
          // a filled radar keys its translucent fills solid, like its outline
          graph.setLegendOpaque(vizContext.modern && info.getRTChartType() == CHART_FILL_RADAR);
       }
