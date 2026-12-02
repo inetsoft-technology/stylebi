@@ -987,7 +987,7 @@ public class Condition extends AbstractCondition {
       }
       else if(op == NULL) {
          result = value == null ||
-            (value instanceof String && ((String) value).length() == 0) ||
+            (!emptyStringIsValue && value instanceof String && ((String) value).length() == 0) ||
             (value instanceof String && value.equals("null") && !isStrictMatchNull());
       }
 
@@ -2573,8 +2573,22 @@ public class Condition extends AbstractCondition {
       this.memoryOnly = memoryOnly;
    }
 
+   /**
+    * Check if an empty string is a regular value for a NULL condition, so that only a real
+    * null matches it (Bug #82974). It is a runtime-only marker (not written to XML, not
+    * part of equals), copied by clone().
+    */
+   public boolean isEmptyStringValue() {
+      return emptyStringIsValue;
+   }
+
+   public void setEmptyStringValue(boolean emptyStringIsValue) {
+      this.emptyStringIsValue = emptyStringIsValue;
+   }
+
    private boolean caseSensitive;
    private boolean memoryOnly;
+   private boolean emptyStringIsValue;
    // @by stephenwebster, For #621
    // Do not use Vector for 'values'.  It will cause a deadlock.
    // It seems unlikely to get a problem here, but if a ConcurrentModification
