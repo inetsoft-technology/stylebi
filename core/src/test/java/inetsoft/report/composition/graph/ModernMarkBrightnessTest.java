@@ -669,11 +669,13 @@ class ModernMarkBrightnessTest {
       }
    }
 
+   // the bubbles keep their alpha, but a modern point chart keys them with solid swatches
    @Test
-   void aBubblesLegendSwatchKeepsItsAlpha() {
+   void aBubblesLegendSwatchIsOpaqueWhileTheBubblesKeepTheirAlpha() {
       Built bubble = build(chart(GraphTypes.CHART_POINT, MODERN_1).sized().colorByRegion(),
                            VizMark.MODERN_LIGHT, null, null);
-      assertEquals(204, legendSwatch(bubble).getAlpha(), 1);
+      assertEquals(0.8, alphaOf(bubble.first(PointElement.class)), 1e-9);
+      assertEquals(255, legendSwatch(bubble).getAlpha(), 1);
    }
 
    // the first colour legend swatch of the plotted graph
