@@ -36,6 +36,13 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
     * return the normalized result.
     */
    public static Object normalize(Object obj) {
+      // a float is widened through its shortest decimal form, so the item 0.1 selected on a
+      // float column (Float 0.1f) is the same as the double 0.1 read from the database, instead
+      // of 0.10000000149011612 (83028)
+      if(obj instanceof Float && !((Float) obj).isNaN() && !((Float) obj).isInfinite()) {
+         obj = Double.valueOf(obj.toString());
+      }
+
       obj = Tool.normalize(obj);
 
       // a selection item of a time column stands for one second (the item value is formatted
