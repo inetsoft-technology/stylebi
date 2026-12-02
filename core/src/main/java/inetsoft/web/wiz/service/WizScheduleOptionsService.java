@@ -186,13 +186,17 @@ public class WizScheduleOptionsService {
       };
    }
 
-   private Permissions permissions(ActionFeatures features, Principal real) {
+   private Permissions permissions(ActionFeatures features, Principal real) throws Exception {
       return new Permissions(scheduleTaskService.isStartTimeEnabled(real),
                              scheduleTaskService.isTimeRangeEnabled(real),
                              features.emailDelivery(), features.saveToDisk(),
                              features.notificationEmail(), features.expandComponents(),
                              // the portal creates a task in the root folder without a folder right
-                             true);
+                             true,
+                             // adding a folder to the root and moving anything into it need the
+                             // Write right on the root, the check the folder tool makes
+                             scheduleTaskFolderService.checkFolderPermission(
+                                "/", real, ResourceAction.WRITE));
    }
 
    private Object timeRanges(Principal real) {
@@ -461,7 +465,8 @@ public class WizScheduleOptionsService {
 
    public record Permissions(boolean startTime, boolean timeRange, boolean emailDelivery,
                              boolean saveToDisk, boolean notificationEmail,
-                             boolean expandComponents, boolean canCreateInRoot)
+                             boolean expandComponents, boolean canCreateInRoot,
+                             boolean canWriteRoot)
    {
    }
 
