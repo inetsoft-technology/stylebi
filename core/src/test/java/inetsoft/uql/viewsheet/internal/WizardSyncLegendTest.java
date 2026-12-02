@@ -29,6 +29,7 @@ import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameWrapper;
+import inetsoft.uql.viewsheet.graph.aesthetic.LinearSizeFrameWrapper;
 import inetsoft.web.graph.handler.ChartRegionHandler;
 import inetsoft.web.vswizard.handler.SyncChartHandler;
 import inetsoft.web.vswizard.model.recommender.VSTemporaryInfo;
@@ -143,6 +144,53 @@ class WizardSyncLegendTest {
       sync(original, target);
 
       assertTrue(target.getChartInfo().isLegendCrowded());
+   }
+
+   @Test
+   void anAuthorShownSizeLegendOfATreemapSurvivesTheWizard() {
+      gateOn();
+      ChartVSAssembly original = treemapOn(new Viewsheet(), "Chart1");
+      LegendDescriptor from = legends(original).getSizeLegendDescriptor();
+      assertFalse(from.isVisible(), "premise: the treemap seeds its size legend hidden");
+      from.setAuthorVisible(true);
+      from.setAuthorMaxModeVisible(true);
+      ChartVSAssembly target = treemapOn(new Viewsheet(), "Chart2");
+
+      sync(original, target);
+
+      LegendDescriptor to = legends(target).getSizeLegendDescriptor();
+      assertTrue(to.isUserVisible());
+      assertTrue(to.isVisible());
+      assertTrue(to.isMaxModeVisible());
+   }
+
+   @Test
+   void aSeededHiddenSizeLegendOfATreemapStaysSeeded() {
+      gateOn();
+      ChartVSAssembly original = treemapOn(new Viewsheet(), "Chart1");
+      ChartVSAssembly target = treemapOn(new Viewsheet(), "Chart2");
+
+      sync(original, target);
+
+      LegendDescriptor to = legends(target).getSizeLegendDescriptor();
+      assertFalse(to.isUserVisible());
+      assertFalse(to.isVisible());
+   }
+
+   private static ChartVSAssembly treemapOn(Viewsheet vs, String name) {
+      ChartVSAssembly chart = barOn(vs, name);
+      VSChartInfo cinfo = chart.getChartInfo().getVSChartInfo();
+      VSAestheticRef size = new VSAestheticRef();
+      VSChartAggregateRef agg = new VSChartAggregateRef();
+      agg.setDataRef(new AttributeRef(null, "v"));
+      agg.setColumnValue("v");
+      agg.setFormula(AggregateFormula.SUM);
+      size.setDataRef(agg);
+      size.setVisualFrameWrapper(new LinearSizeFrameWrapper());
+      cinfo.setSizeField(size);
+      cinfo.setChartType(GraphTypes.CHART_TREEMAP);
+      chart.getChartInfo().seedChromeDefaults(VizContext.of(chart.getChartInfo()));
+      return chart;
    }
 
    private static void sync(ChartVSAssembly original, ChartVSAssembly target) {

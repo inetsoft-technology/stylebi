@@ -226,6 +226,7 @@ public class SyncChartHandler extends SyncAssemblyHandler {
       boolean targetMarked = targetChart.getVSAssemblyInfo().getVizMark() != null;
       // a seeded layout or title travels only between charts of the same mark state
       boolean seededTravels = fromMarked == targetMarked;
+      boolean markedEither = fromMarked || targetMarked;
 
       // once either chart is marked, only an author value travels
       if(fromMarked || targetMarked) {
@@ -253,31 +254,42 @@ public class SyncChartHandler extends SyncAssemblyHandler {
       if(oColorField != null && nColorField != null) {
          syncLegendProperties(olegendsDescriptor.getColorLegendDescriptor(),
                  nlegendsDescriptor.getColorLegendDescriptor(),
-                 oColorField.getFullName().equals(nColorField.getFullName()), seededTravels);
+                 oColorField.getFullName().equals(nColorField.getFullName()), seededTravels,
+                 markedEither);
       }
 
       if(oShapeField != null && nShapeField != null) {
          syncLegendProperties(olegendsDescriptor.getShapeLegendDescriptor(),
                  nlegendsDescriptor.getShapeLegendDescriptor(),
-                 oShapeField.getFullName().equals(nShapeField.getFullName()), seededTravels);
+                 oShapeField.getFullName().equals(nShapeField.getFullName()), seededTravels,
+                 markedEither);
       }
 
       if(oSizeField != null && nSizeField != null) {
          syncLegendProperties(olegendsDescriptor.getSizeLegendDescriptor(),
                  nlegendsDescriptor.getSizeLegendDescriptor(),
-                 oSizeField.getFullName().equals(nSizeField.getFullName()), seededTravels);
+                 oSizeField.getFullName().equals(nSizeField.getFullName()), seededTravels,
+                 markedEither);
       }
    }
 
    private void syncLegendProperties(LegendDescriptor olegendDescriptor,
                                      LegendDescriptor nlegendDescriptor,
-                                     boolean syncAlias, boolean seededTravels)
+                                     boolean syncAlias, boolean seededTravels,
+                                     boolean markedEither)
    {
       nlegendDescriptor.setTitleValue(olegendDescriptor.getTitleValue());
 
       if(seededTravels || olegendDescriptor.isUserTitleVisible()) {
          nlegendDescriptor.setTitleVisible(olegendDescriptor.isTitleVisible());
          nlegendDescriptor.setUserTitleVisible(olegendDescriptor.isUserTitleVisible());
+      }
+
+      // the author's show/hide choice travels so the target's seed leaves it
+      if(markedEither && olegendDescriptor.isUserVisible()) {
+         nlegendDescriptor.setVisible(olegendDescriptor.isVisible());
+         nlegendDescriptor.setMaxModeVisible(olegendDescriptor.isMaxModeVisible());
+         nlegendDescriptor.setUserVisible(true);
       }
 
       nlegendDescriptor.setNotShowNull(olegendDescriptor.isNotShowNull());
