@@ -64,6 +64,17 @@
 // gray-bordered bg-white2 bd-gray button (the template binds those classes only when not modern).
 // The !important declarations here beat the template's [style.min-width.px] binding, so they must
 // not reach a classic strip.
+// A classic strip's buttons (the template binds bg-white2 bd-gray only when the strip is not modern)
+// take main's fill and border. The fill is not .bg-white2's: `.mini-toolbar-button-group .btn` in
+// _themeable.scss paints --inet-toolbar-bg-color, and .bd-gray reads --inet-default-border-color.
+// The shell palette moved both on :root (#F1EFEA, #D9D5CC); main's are #fcfcfc and #e0e0e0. They are
+// declared on these buttons only, so the shell's toolbars, dialogs, the EM and modern strips keep
+// the epic's values, and the hover fill (--inet-ui-neutral-hover-bg-color) is untouched.
+.mini-toolbar .mini-toolbar-container button.bg-white2 {
+  --inet-toolbar-bg-color: #fcfcfc;
+  --inet-default-border-color: #e0e0e0;
+}
+
 :host-context(.viz-modern) .mini-toolbar .mini-toolbar-container {
   width: fit-content !important;
   min-width: unset !important;

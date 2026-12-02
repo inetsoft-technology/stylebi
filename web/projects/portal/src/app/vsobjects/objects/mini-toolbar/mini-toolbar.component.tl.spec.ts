@@ -932,4 +932,22 @@ describe("MiniToolbar rendered - classic strip keeps main's buttons, modern gets
          expect(selectorOf(declaration), declaration).toContain(".viz-modern");
       }
    });
+
+   it("gives the classic buttons main's fill and border tokens, outside .viz-modern", async () => {
+      await renderToolbar(groups(), false);
+      const styleText = Array.from(document.querySelectorAll("style"))
+         .map(s => s.textContent)
+         .join(" ");
+
+      const index = styleText.indexOf("--inet-toolbar-bg-color: #fcfcfc");
+      expect(index).toBeGreaterThan(-1);
+      const before = styleText.slice(0, index);
+      const selector = before.slice(before.lastIndexOf("}") + 1);
+      const rule = styleText.slice(index, styleText.indexOf("}", index));
+
+      // only the buttons the template marks classic (bg-white2), never a modern scope
+      expect(selector).toContain("button.bg-white2");
+      expect(selector).not.toContain(".viz-modern");
+      expect(rule).toContain("--inet-default-border-color: #e0e0e0");
+   });
 });
