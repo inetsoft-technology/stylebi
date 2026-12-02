@@ -18,6 +18,7 @@
 
 import { TestBed } from "@angular/core/testing";
 import { DateTypeFormatter } from "./date-type-formatter";
+import { getTimeZoneOffset } from "../schedule/time-zone-offset";
 
 describe("date-type-formatter", () => {
    beforeEach(() => {
@@ -244,5 +245,31 @@ describe("date-type-formatter", () => {
    it("formatStr", () => {
       expect(DateTypeFormatter.formatStr("2023-11-11T05:30:30", "YYYY-MM-DDTHH:mm:ss"))
          .toBe("2023-11-11T05:30:30");
+   });
+});
+
+describe("date-type-formatter time zone not in the options (Bug #83031)", () => {
+   const options = [<any>{ timeZoneId: "Asia/Shanghai", label: "Shanghai", minuteOffset: 480 }];
+   const nowOffset = (id: string) => getTimeZoneOffset(id) / 60000;
+
+   it("computes the offset of an unlisted zone instead of throwing", () => {
+      expect(DateTypeFormatter.getMinuteOffset("America/New_York", options))
+         .toBe(nowOffset("America/New_York"));
+   });
+
+   it("keeps using the listed offset when the zone is listed", () => {
+      expect(DateTypeFormatter.getMinuteOffset("Asia/Shanghai", options)).toBe(480);
+   });
+
+   it("converts with an unlisted zone and round trips", () => {
+      const t = Date.UTC(2026, 5, 1, 12, 0, 0);
+      expect(() => DateTypeFormatter.convertToLocalTimeZone(t, "America/New_York", options))
+         .not.toThrow();
+      const local = DateTypeFormatter.convertToLocalTimeZone(t, "America/New_York", options);
+      expect(DateTypeFormatter.convertToOtherTimeZone(local, "America/New_York", options)).toBe(t);
+   });
+
+   it("returns 0 for an invalid zone id", () => {
+      expect(DateTypeFormatter.getMinuteOffset("Not/AZone", options)).toBe(0);
    });
 });

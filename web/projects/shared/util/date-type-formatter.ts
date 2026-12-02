@@ -24,6 +24,7 @@ import toObject from "dayjs/plugin/toObject";
 import customParseFormat from "dayjs/plugin/customParseFormat";
 import advancedFormat from "dayjs/plugin/advancedFormat";
 import { TimeZoneModel } from "../schedule/model/time-zone-model";
+import { getTimeZoneOffset } from "../schedule/time-zone-offset";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -150,7 +151,17 @@ export class DateTypeFormatter {
       let result = timeZoneOptions.find((opt) => opt.timeZoneId == tz &&
          opt.minuteOffset != null);
 
-      return result.minuteOffset;
+      if(result) {
+         return result.minuteOffset;
+      }
+
+      // zone is not in the options, compute the offset at the current time, as the options do
+      try {
+         return getTimeZoneOffset(tz) / 60000;
+      }
+      catch(e) {
+         return 0;
+      }
    }
 
    public static format(value: number | Date, format: string, autoFix: boolean = true): string | null {

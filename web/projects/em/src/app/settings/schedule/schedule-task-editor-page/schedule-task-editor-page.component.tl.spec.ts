@@ -799,3 +799,24 @@ describe("ScheduleTaskEditorPageComponent — Bug #78728: Run Once date and time
    });
 
 });
+
+describe("ScheduleTaskEditorPageComponent — Bug #83031: task time zone added to the options", () => {
+   it("passes the task level time zone to updateTimeZoneOptions on load and after save", async () => {
+      const model = makeDialogModel({
+         taskOptionsPaneModel: { timeZone: "America/New_York" } as any
+      });
+      const { comp } = await renderComponent({ model });
+      const spy = comp["timeZoneService"].updateTimeZoneOptions as any;
+
+      expect(spy).toHaveBeenCalledWith(expect.anything(), expect.anything(), "America/New_York");
+
+      spy.mockClear();
+      vi.spyOn(comp["dataService"], "saveTask").mockReturnValue(of(makeDialogModel({
+         taskOptionsPaneModel: { timeZone: "America/New_York" } as any
+      })));
+      comp.taskChanged = true;
+      comp.save();
+      await waitFor(() => expect(spy).toHaveBeenCalledWith(
+         expect.anything(), expect.anything(), "America/New_York"));
+   });
+});
