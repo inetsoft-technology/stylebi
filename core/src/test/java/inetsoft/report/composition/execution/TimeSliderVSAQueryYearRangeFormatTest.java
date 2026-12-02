@@ -133,6 +133,131 @@ class TimeSliderVSAQueryYearRangeFormatTest {
       assertYyyyDropped(ORDERS, "calcDate");
    }
 
+   /** Bug #83056: the MV date column of the calc field has no meta (real MV build lens). */
+   @Test
+   void calcOverYearRangeWithNullMvMetaGetsYyyy() throws Exception {
+      addCalc("calcYear", "field['range']");
+
+      XEmbeddedTable data = runSlider(ORDERS, "calcYear", null);
+
+      for(String header : new String[] { "max", "min" }) {
+         XMetaInfo info = data.getXMetaInfo(header);
+         assertNotNull(info, header + " meta");
+         assertEquals("yyyy", info.getXFormatInfo().getFormatSpec());
+         assertEquals("true", info.getProperty("autoCreatedFormat"));
+      }
+   }
+
+   /** Bug #83056: a calc field that forwards a year level date range column keeps yyyy. */
+   @Test
+   void calcOverYearRangeKeepsYyyyMeta() throws Exception {
+      addCalc("calcYear", "field['range']");
+
+      assertYyyyKept(ORDERS, "calcYear");
+   }
+
+   /** A calc field over the aliased year range column resolves through the alias. */
+   @Test
+   void calcOverAliasedYearRangeKeepsYyyyMeta() throws Exception {
+      addCalc("calcYear", "field['YearAlias']");
+
+      assertYyyyKept(ORDERS, "calcYear");
+   }
+
+   /** A calc field of a calc field over a year range column. */
+   @Test
+   void calcOfCalcOverYearRangeGetsYyyy() throws Exception {
+      addCalc("calcYear", "field['range']");
+      addCalc("calcYear2", "field['calcYear']");
+
+      assertYyyyKept(ORDERS, "calcYear2");
+   }
+
+   /** A calc field over a month level date range column is still dropped (#53446). */
+   @Test
+   void calcOverMonthRangeDropsYyyyMeta() throws Exception {
+      addCalc("calcMonth", "field['mrange']");
+
+      assertYyyyDropped(ORDERS, "calcMonth");
+   }
+
+   /** A calc field that does more than forward the column is not known to be a year. */
+   @Test
+   void calcWithOtherExpressionDropsYyyyMeta() throws Exception {
+      addCalc("calcPlus", "field['range'] + 0");
+      addCalc("calcDq", "field[\"range\"]");
+      addCalc("calcMissing", "field['nothing']");
+
+      assertYyyyDropped(ORDERS, "calcPlus");
+      assertYyyyDropped(ORDERS, "calcDq");
+      assertYyyyDropped(ORDERS, "calcMissing");
+   }
+
+   /** A calc field referring to itself does not loop. */
+   @Test
+   void selfReferencingCalcDropsYyyyMeta() throws Exception {
+      addCalc("calcSelf", "field['calcSelf']");
+
+      assertYyyyDropped(ORDERS, "calcSelf");
+   }
+
+   /** A format on the MV column of the year calc field other than yyyy is not replaced. */
+   @Test
+   void calcOverYearRangeKeepsOtherMvFormat() throws Exception {
+      addCalc("calcYear", "field['range']");
+
+      XEmbeddedTable data = runSlider(ORDERS, "calcYear", meta("MM/dd/yyyy"));
+      assertNotNull(data.getXMetaInfo("max"));
+      assertEquals("MM/dd/yyyy", data.getXMetaInfo("max").getXFormatInfo().getFormatSpec());
+   }
+
+   /** The meta of the MV is shared: supplying yyyy works on a copy and keeps the drill info. */
+   @Test
+   void supplyingYyyyDoesNotMutateMvMeta() throws Exception {
+      addCalc("calcYear", "field['range']");
+      XMetaInfo mvMeta = new XMetaInfo();
+      XDrillInfo drill = new XDrillInfo();
+      mvMeta.setXDrillInfo(drill);
+
+      XEmbeddedTable data = runSlider(ORDERS, "calcYear", mvMeta);
+
+      assertNull(mvMeta.getXFormatInfo(), "MV meta must not be changed");
+      assertNull(mvMeta.getProperty("autoCreatedFormat"));
+      XMetaInfo info = data.getXMetaInfo("max");
+      assertNotNull(info);
+      assertEquals("yyyy", info.getXFormatInfo().getFormatSpec());
+      assertNotNull(info.getXDrillInfo());
+      assertNotSame(mvMeta, info);
+   }
+
+   /** A plain date column with no MV meta gets nothing. */
+   @Test
+   void plainDateColumnWithNullMvMetaGetsNoMeta() throws Exception {
+      XEmbeddedTable data = runSlider(ORDERS, "ORDER_DATE", null);
+      assertNull(data.getXMetaInfo("max"));
+   }
+
+   /** The reported label: month range slider over the calc field shows years. */
+   @Test
+   void calcOverYearRangeLabelsAreYears() throws Exception {
+      addCalc("calcYear", "field['range']");
+
+      List<String> labels = sliderLabels(runSlider(ORDERS, "calcYear", null));
+
+      assertEquals("2002", labels.get(0));
+      assertEquals("2005", labels.get(labels.size() - 1));
+   }
+
+   private void addCalc(String name, String expression) {
+      ExpressionRef exp = new ExpressionRef(null, name);
+      exp.setExpression(expression);
+      exp.setDataType(XSchema.DATE);
+      CalculateRef calc = new CalculateRef(true);
+      calc.setDataRef(exp);
+      calc.setDataType(XSchema.DATE);
+      vs.addCalcField(ORDERS, calc);
+   }
+
    /** A year level date range column with an alias: the mirror attribute is the alias. */
    @Test
    void aliasedYearDateRangeColumnKeepsYyyyMeta() throws Exception {
