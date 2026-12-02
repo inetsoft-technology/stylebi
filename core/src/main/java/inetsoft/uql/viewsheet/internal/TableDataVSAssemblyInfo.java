@@ -1748,15 +1748,30 @@ public abstract class TableDataVSAssemblyInfo extends DataVSAssemblyInfo
             def.setForegroundValue(VSTitleChromeDefaults.titleForegroundValue(ctx));
          }
          else {
-            def.setBackgroundValue(DEFAULT_TITLE_BG);
-            def.setBordersValue(new Insets(StyleConstants.THIN_LINE, StyleConstants.THIN_LINE,
-                                           StyleConstants.THIN_LINE, StyleConstants.THIN_LINE));
-            def.setForegroundValue(null);
+            // a legacy restore keeps what an older asset stored: these writes put the classic
+            // title back over modern chrome, not over the author's own
+            if(!ctx.keepsStored(def.getBackgroundValue())) {
+               def.setBackgroundValue(DEFAULT_TITLE_BG);
+            }
+
+            if(!ctx.keepsStored(def.getBordersValue(), VSTitleChromeDefaults.titleRuleBorders())) {
+               def.setBordersValue(new Insets(StyleConstants.THIN_LINE, StyleConstants.THIN_LINE,
+                                              StyleConstants.THIN_LINE,
+                                              StyleConstants.THIN_LINE));
+            }
+
+            if(!ctx.keepsStored(def.getForegroundValue(),
+                                VSTitleChromeDefaults.modernForegroundValues()))
+            {
+               def.setForegroundValue(null);
+            }
          }
 
          // getForeground() falls back to the fg field when fgval yields nothing, so the clear has
          // to null both or a runtime foreground survives it
-         def.setForeground(null);
+         if(!ctx.keepsStored(def.getForegroundValue())) {
+            def.setForeground(null);
+         }
       }
 
       // the cell's content padding. Seeded rather than resolved at render so it travels in an

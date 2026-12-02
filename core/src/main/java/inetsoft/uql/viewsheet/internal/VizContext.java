@@ -68,6 +68,32 @@ public final class VizContext {
    }
 
    /**
+    * Whether a legacy-branch seed write should leave the value that is already stored. True only
+    * on a legacy restore, and only when something is stored that no modern seed wrote: the legacy
+    * write exists to put the classic value back over a modern one (a bookmark taken before a
+    * Revert), never to replace what an older asset saved. Creation, Modernize and Revert are not
+    * restores and always write. The same rule as VSAssemblyInfo.writesBorderColor, for the values
+    * that are not border colours.
+    *
+    * @param current     the stored value, null if there is none (nothing to keep).
+    * @param modernSeeds the values a modern seed writes in this slot; a stored value equal to one
+    *                    of them is modern chrome the legacy write may replace.
+    */
+   public boolean keepsStored(Object current, Object... modernSeeds) {
+      if(!restore || modern || transition || current == null) {
+         return false;
+      }
+
+      for(Object seed : modernSeeds) {
+         if(current.equals(seed)) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /**
     * The org gate as it stands. Equivalent to the predicates each resolver used to evaluate itself.
     */
    public static VizContext ofGate() {

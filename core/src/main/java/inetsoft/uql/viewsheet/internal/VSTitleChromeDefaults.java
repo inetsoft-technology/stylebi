@@ -72,6 +72,17 @@ public final class VSTitleChromeDefaults {
    }
 
    /**
+    * Every foreground a modern title seed writes, light and dark. A legacy restore replaces a
+    * stored title foreground only when it is one of these - see VizContext.keepsStored.
+    */
+   public static Object[] modernForegroundValues() {
+      return new Object[] {
+         titleForegroundValue(VizContext.of(VizMark.MODERN_LIGHT)),
+         titleForegroundValue(VizContext.of(VizMark.MODERN_DARK))
+      };
+   }
+
+   /**
     * The rule's colour on all four sides, though only the bottom carries a width. A report text
     * box keeps one border colour and discards the rest, so one colour four times is what makes
     * that setter lossless here.

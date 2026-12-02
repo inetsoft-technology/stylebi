@@ -111,14 +111,28 @@ public class CurrentSelectionVSAssemblyInfo extends ContainerVSAssemblyInfo
             def.setForegroundValue(VSTitleChromeDefaults.titleForegroundValue(ctx));
          }
          else {
-            def.setBackgroundValue(DEFAULT_TITLE_BG);
-            def.setBordersValue(new Insets(StyleConstants.THIN_LINE, StyleConstants.THIN_LINE,
-                                           StyleConstants.THIN_LINE, StyleConstants.THIN_LINE));
-            def.setForegroundValue(null);
+            // a legacy restore keeps what an older asset stored
+            if(!ctx.keepsStored(def.getBackgroundValue())) {
+               def.setBackgroundValue(DEFAULT_TITLE_BG);
+            }
+
+            if(!ctx.keepsStored(def.getBordersValue(), VSTitleChromeDefaults.titleRuleBorders())) {
+               def.setBordersValue(new Insets(StyleConstants.THIN_LINE, StyleConstants.THIN_LINE,
+                                              StyleConstants.THIN_LINE,
+                                              StyleConstants.THIN_LINE));
+            }
+
+            if(!ctx.keepsStored(def.getForegroundValue(),
+                                VSTitleChromeDefaults.modernForegroundValues()))
+            {
+               def.setForegroundValue(null);
+            }
          }
 
          // getForeground() has the same field fallback getBackground() has
-         def.setForeground(null);
+         if(!ctx.keepsStored(def.getForegroundValue())) {
+            def.setForeground(null);
+         }
       }
 
       // no card inset: its children inset themselves, so one here would indent them twice
