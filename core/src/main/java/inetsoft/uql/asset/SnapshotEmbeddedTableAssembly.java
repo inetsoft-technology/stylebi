@@ -431,6 +431,12 @@ public class SnapshotEmbeddedTableAssembly extends EmbeddedTableAssembly {
                if(idx > 0) {
                   creators[i] = creators[i].substring(0, idx);
                }
+
+               // the data files of such a column are written as object columns, see
+               // toObjectTable (bug #83067)
+               if(stable.isObjectColumn(i)) {
+                  creators[i] = XObjectColumn.class.getName();
+               }
             }
          }
 
@@ -947,6 +953,56 @@ public class SnapshotEmbeddedTableAssembly extends EmbeddedTableAssembly {
     * the files (fileDirty), and the next save writes it again (bug #77963).
     */
    private synchronized boolean writeDataFiles(XSwappableTable stable) throws Exception {
+      // a column with a fragment replaced by an object column (a value out of the range of the
+      // long/int column) is not read back by the creator of the column, write it as objects
+      XSwappableTable objectTable = stable.hasObjectColumns() ? toObjectTable(stable) : null;
+
+      try {
+         return writeDataFiles0(objectTable != null ? objectTable : stable);
+      }
+      finally {
+         if(objectTable != null) {
+            objectTable.dispose();
+         }
+      }
+   }
+
+   /**
+    * Copy a table so that the columns that have a non-primitive fragment are object columns in
+    * every fragment, as the snapshot data holds one column type for all the fragments of a
+    * column (bug #83067).
+    */
+   private XSwappableTable toObjectTable(XSwappableTable stable) {
+      XTableColumnCreator[] src = stable.getCreators();
+      XTableColumnCreator[] creators = new XTableColumnCreator[src.length];
+
+      for(int i = 0; i < creators.length; i++) {
+         if(stable.isObjectColumn(i)) {
+            creators[i] = XObjectColumn.getCreator();
+            creators[i].setDynamic(false);
+         }
+         else {
+            creators[i] = src[i];
+         }
+      }
+
+      XSwappableTable table = new XSwappableTable(creators);
+      int count = stable.getRowCount();
+      Object[] row = new Object[creators.length];
+
+      for(int r = 0; r < count; r++) {
+         for(int c = 0; c < row.length; c++) {
+            row[c] = stable.getObject(r, c);
+         }
+
+         table.addRow(row.clone());
+      }
+
+      table.complete();
+      return table;
+   }
+
+   private boolean writeDataFiles0(XSwappableTable stable) throws Exception {
       String tprefix = getTablePrefix();
       String[] prefixes = stable.getPrefixes();
       XTableFragment[] tables = stable.getTables();

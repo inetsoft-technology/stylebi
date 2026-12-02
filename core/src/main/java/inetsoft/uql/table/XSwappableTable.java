@@ -759,6 +759,22 @@ public class XSwappableTable implements XTable, Externalizable {
    }
 
    /**
+    * Check if a fragment of the column was replaced by a non-primitive column (a value out of
+    * the range of the primitive column).
+    */
+   public final boolean isObjectColumn(int col) {
+      boolean[] objects = objectColumns;
+      return objects != null && col < objects.length && objects[col];
+   }
+
+   /**
+    * Check if any column has a fragment replaced by a non-primitive column.
+    */
+   public final boolean hasObjectColumns() {
+      return objectColumns != null;
+   }
+
+   /**
     * Mark a column as having a non-primitive fragment. Called by the thread adding the rows.
     */
    private void markObjectColumn(int col) {
