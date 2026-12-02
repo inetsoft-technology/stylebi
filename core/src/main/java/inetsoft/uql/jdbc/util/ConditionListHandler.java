@@ -585,7 +585,7 @@ public class ConditionListHandler {
             break;
          }
 
-         condValue = toDecimalValue(field, fixConditionValue(field, condValue));
+         condValue = toDecimalValue(field, fixConditionValue(field, condValue, cond.getType()));
          condnode = new XBinaryCondition(field, getExpression(cond, condValue, vars, true), "=");
          break;
       }
@@ -888,7 +888,7 @@ public class ConditionListHandler {
       return decimal == null ? value : decimal;
    }
 
-   private Object fixConditionValue(XExpression field, Object condValue) {
+   private Object fixConditionValue(XExpression field, Object condValue, String condType) {
       if(field == null || condValue == null || !field.isSqlTypeSet()) {
          return condValue;
       }
@@ -908,6 +908,16 @@ public class ConditionListHandler {
       // filtered with a Boolean value is unaffected and keeps its existing string coercion.
       if(condValue instanceof Boolean && sql_type == Types.VARCHAR &&
          XExpression.EXPRESSION.equals(field.getType()))
+      {
+         return condValue;
+      }
+
+      // bug #82976: the sql type of a column that is not a database column (an aggregate)
+      // defaults to VARCHAR. A floating point condition on it must not be bound as a string,
+      // PostgreSQL has no implicit cast from varchar to a number.
+      if(sql_type == Types.VARCHAR && condValue instanceof Number &&
+         (inetsoft.uql.schema.XSchema.DOUBLE.equals(condType) ||
+          inetsoft.uql.schema.XSchema.FLOAT.equals(condType)))
       {
          return condValue;
       }
