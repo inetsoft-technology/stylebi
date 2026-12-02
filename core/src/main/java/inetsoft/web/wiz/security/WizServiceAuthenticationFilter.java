@@ -136,13 +136,9 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          // Hard-401'ing unconditionally here turns that into a permanent, silent hang for
          // anything routed through this filter (bug #76489) even when a perfectly good
          // session already exists. Falling through to let that session handle the request
-         // is only safe if its own principal is still a genuinely active user: this filter
-         // is InvalidateSessionFilter's ONLY gate for any isWizRequest()==true request --
-         // that filter skips its own stale/deactivated-user check entirely whenever
-         // isWizRequest() is true, trusting this filter to be authoritative (see
-         // AbstractSecurityFilter#isWizRequest's own doc comment). So the equivalent check
-         // must run HERE before falling through, or an already-deactivated user's stale
-         // session could ride through unauthenticated-but-unrejected.
+         // is only safe if its own principal is still a genuinely active user, so that check
+         // runs here before falling through (InvalidateSessionFilter also checks every
+         // non-wiz session principal; a wiz_auth cookie or /api/wiz path no longer exempts it).
          if(hasValidActiveSession(httpRequest)) {
             chain.doFilter(request, response);
             return;
@@ -221,14 +217,11 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
    }
 
    /**
-    * Mirrors {@link inetsoft.web.security.InvalidateSessionFilter}'s own active-user check --
-    * that filter skips it entirely for any {@code isWizRequest()} request, trusting this filter
-    * to be the sole gate (see this class's own doc comment and
-    * {@code AbstractSecurityFilter#isWizRequest}'s). When the JWT itself is invalid or expired,
-    * falling through to let an already-established StyleBI session handle the request is only
-    * safe if that session's own principal is still genuinely active -- otherwise a request from
-    * an already-deactivated or logged-out user could slip through with neither this filter's own
-    * JWT check nor InvalidateSessionFilter's (skipped) check ever having verified it.
+    * Mirrors {@link inetsoft.web.security.InvalidateSessionFilter}'s own active-user check.
+    * When the JWT itself is invalid or expired, falling through to let an already-established
+    * StyleBI session handle the request is only safe if that session's own principal is still
+    * genuinely active -- otherwise a request from an already-deactivated or logged-out user
+    * could slip through with no check having verified it.
     *
     * @return {@code true} if an existing session already carries a principal that is either a
     *         genuinely active user, or security is disabled entirely (mirroring
