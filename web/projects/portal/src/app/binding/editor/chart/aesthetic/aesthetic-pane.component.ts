@@ -38,6 +38,7 @@ import { ShapeFieldMc } from "./shape-field-mc.component";
 import { ColorFieldMc } from "./color-field-mc.component";
 import { NgbDropdown, NgbDropdownToggle, NgbDropdownMenu } from "@ng-bootstrap/ng-bootstrap";
 import { NgTemplateOutlet } from "@angular/common";
+import { GuiTool } from "../../../../common/util/gui-tool";
 
 
 const TEXTURE_MODE_URI: string = "../api/composer/chart/texturemode";
@@ -235,6 +236,12 @@ export class AestheticPane implements OnChanges {
 
    isRelationChart(): boolean {
       return GraphTypes.isRelation(this.chartModel?.chartType);
+   }
+
+   // The layout designer is a modern-shell feature: a classic organization (the Modern
+   // Visualization switch off) keeps the main branch's Text row without its button.
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    openLayoutDesigner(): void {
