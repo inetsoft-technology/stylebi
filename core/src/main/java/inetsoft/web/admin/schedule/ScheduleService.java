@@ -2101,6 +2101,44 @@ public class ScheduleService {
       return scheduleClient.isReady();
    }
 
+   /**
+    * Refuses what {@link #runScheduledTask} refuses before it asks the scheduler to do anything
+    * (a task that does not resolve in the caller's organization, no read right on the task's
+    * owner, a scheduler that is not started, a disabled task), with the same exception and text,
+    * and does not ask the scheduler to do anything or write an audit record. Lets a caller show
+    * what "Run Now" would do before it is done. Keep it in step with {@link #runScheduledTask}.
+    */
+   public void checkRunNow(String taskName, Principal principal) throws Exception {
+      String currentOrgID = OrganizationManager.getInstance().getCurrentOrgID(principal);
+      taskName = Tool.byteDecode(taskName);
+      Catalog catalog = Catalog.getCatalog(principal);
+      ScheduleTask task = scheduleManager.getScheduleTask(taskName, currentOrgID);
+
+      if(task == null) {
+         throw new MessageException(catalog.getString(
+            "em.scheduler.taskNotFound", SUtil.getTaskNameWithoutOrg(taskName)));
+      }
+
+      String taskId = task.getTaskId();
+
+      if(!ScheduleManager.hasTaskPermission(task.getOwner(), principal, ResourceAction.READ)) {
+         throw new SecurityException(String.format(
+            "Unauthorized access to resource \"%s\" by %s", taskId, principal));
+      }
+
+      if(!scheduleClient.isReady()) {
+         throw new MessageException(
+            catalog.getString("em.scheduler.notStarted"), LogLevel.INFO, false);
+      }
+
+      if(!task.isEnabled()) {
+         throw new MessageException(
+            catalog.getString("em.scheduler.startDisabledTask",
+                              SUtil.getTaskNameWithoutOrg(taskId)),
+            LogLevel.INFO, true);
+      }
+   }
+
    public void runScheduledTask(String taskName, Principal principal)
       throws Exception
    {

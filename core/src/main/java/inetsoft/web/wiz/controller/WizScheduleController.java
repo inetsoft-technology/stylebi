@@ -180,6 +180,39 @@ public class WizScheduleController {
    }
 
    /**
+    * The task "Run Now" would start; refuses what "Run Now" refuses (a task the caller cannot see,
+    * a scheduler that is not started, a disabled task), starts nothing.
+    */
+   @PostMapping(value = "/tasks/{name}/run/validate", produces = MediaType.APPLICATION_JSON_VALUE)
+   public TaskView validateRun(@PathVariable("name") String name,
+                               @RequestParam(value = "owner", required = false) String owner,
+                               Principal principal)
+      throws Exception
+   {
+      return service.validateRun(name, owner, principal);
+   }
+
+   /** Asks the Scheduler to run the task now, as the Schedule page's "Run Now" does. */
+   @PostMapping(value = "/tasks/{name}/run", produces = MediaType.APPLICATION_JSON_VALUE)
+   public WizScheduleService.RunResult run(
+      @PathVariable("name") String name,
+      @RequestParam(value = "owner", required = false) String owner, Principal principal)
+      throws Exception
+   {
+      return service.run(name, owner, principal);
+   }
+
+   /** Asks the Scheduler to cancel the task's current run, as the page's "Stop Now" does. */
+   @PostMapping(value = "/tasks/{name}/stop", produces = MediaType.APPLICATION_JSON_VALUE)
+   public WizScheduleService.RunResult stop(
+      @PathVariable("name") String name,
+      @RequestParam(value = "owner", required = false) String owner, Principal principal)
+      throws Exception
+   {
+      return service.stop(name, owner, principal);
+   }
+
+   /**
     * What the matching folder operation (create, rename, move, delete) would do; refuses what it
     * would refuse, changes nothing.
     */

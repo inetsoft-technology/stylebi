@@ -104,6 +104,70 @@ class WizScheduleControllerRefusalTest {
          .andExpect(jsonPath("$.error", containsString("Delete right")));
    }
 
+   @Test
+   void aRunAnswersThatTheSchedulerWasAskedAndPassesTheOwner() throws Exception {
+      when(service.run(org.mockito.ArgumentMatchers.eq("Daily"),
+                       org.mockito.ArgumentMatchers.eq("alice"), any()))
+         .thenReturn(new WizScheduleService.RunResult("run", true, null));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/run").param("owner", "alice")
+                     .accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isOk())
+         .andExpect(jsonPath("$.action").value("run"))
+         .andExpect(jsonPath("$.requested").value(true));
+   }
+
+   @Test
+   void aStopAnswersThatTheSchedulerWasAsked() throws Exception {
+      when(service.stop(org.mockito.ArgumentMatchers.eq("Daily"),
+                        org.mockito.ArgumentMatchers.isNull(), any()))
+         .thenReturn(new WizScheduleService.RunResult("stop", true, null));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/stop")
+                     .accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isOk())
+         .andExpect(jsonPath("$.action").value("stop"))
+         .andExpect(jsonPath("$.requested").value(true));
+   }
+
+   // the scheduler not being started, a disabled task: the portal's own message, a client error
+   @Test
+   void aRunThePortalRefusesIsABadRequestWithThePortalText() throws Exception {
+      when(service.run(anyString(), any(), any())).thenThrow(
+         new MessageException("The scheduler has not been started."));
+      when(service.validateRun(anyString(), any(), any())).thenThrow(
+         new MessageException("The scheduler has not been started."));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/run").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isBadRequest())
+         .andExpect(jsonPath("$.error").value("The scheduler has not been started."));
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/run/validate")
+                     .accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isBadRequest())
+         .andExpect(jsonPath("$.error").value("The scheduler has not been started."));
+   }
+
+   @Test
+   void aStopThePortalRefusesIsABadRequestNotAServerFault() throws Exception {
+      when(service.stop(anyString(), any(), any())).thenThrow(
+         new IllegalArgumentException("Task Daily is disabled."));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/stop").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isBadRequest())
+         .andExpect(jsonPath("$.error").value("Task Daily is disabled."));
+   }
+
+   @Test
+   void aRunWithoutTheRightIsForbiddenWithItsReason() throws Exception {
+      when(service.run(anyString(), any(), any())).thenThrow(
+         new inetsoft.sree.security.SecurityException(
+            "You do not have permission to use the Schedule tab."));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/run").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isForbidden())
+         .andExpect(jsonPath("$.error", containsString("Schedule tab")));
+   }
+
    // a key a folder request does not have is refused, not ignored: with the application's own
    // mapper (WebConfig builds a plain ObjectMapper, which fails on an unknown property)
    @Test

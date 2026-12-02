@@ -1,0 +1,379 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.wiz.service;
+
+import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.schedule.ScheduleClient;
+import inetsoft.sree.schedule.ScheduleManager;
+import inetsoft.sree.schedule.ScheduleTask;
+import inetsoft.sree.schedule.TimeCondition;
+import inetsoft.sree.schedule.ViewsheetAction;
+import inetsoft.sree.security.IdentityID;
+import inetsoft.sree.security.OrganizationManager;
+import inetsoft.sree.security.ResourceAction;
+import inetsoft.sree.security.ResourceType;
+import inetsoft.sree.security.SRPrincipal;
+import inetsoft.sree.security.SecurityEngine;
+import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.util.XSessionService;
+import inetsoft.util.MessageException;
+import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
+import inetsoft.web.admin.schedule.ScheduleService;
+import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
+import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.admin.schedule.model.ScheduleTaskModel;
+import inetsoft.web.wiz.service.WizScheduleService.RunResult;
+import inetsoft.web.wiz.service.WizScheduleService.TaskView;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
+
+import java.security.Principal;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Vector;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Redmine #82563 (S6): the Schedule page's "Run Now" and "Stop Now" for the plugin. The portal's
+ * own {@link ScheduleService#runScheduledTask} and {@link ScheduleService#stopScheduledTask} run
+ * for real here, with the real {@link ScheduleService#checkRunNow} of the dry run: only the task
+ * manager, the scheduler client and the task model of the Schedule page are stand-ins. What is
+ * pinned: the task id the portal service is given is the one the portal client sends, the portal's
+ * own refusals (scheduler not started, disabled task, no read right on the owner, a task of
+ * another organization) keep their text and become client errors, a dry run says what the run
+ * says, and a task the caller cannot see is not found and reaches nothing.
+ */
+@Tag("core")
+class WizScheduleRunTest {
+   private static final String ORG = "orgA";
+   private static final IdentityID BOB = new IdentityID("bob", ORG);
+   private static final IdentityID ALICE = new IdentityID("alice", ORG);
+
+   private MockedStatic<XSessionService> sessionStatic;
+   private MockedStatic<OrganizationManager> orgStatic;
+   private MockedStatic<ScheduleManager> managerStatic;
+   private MockedStatic<Audit> auditStatic;
+   private MockedStatic<SUtil> sutilStatic;
+
+   private final SecurityEngine engine = mock(SecurityEngine.class);
+   private final ScheduleManager manager = mock(ScheduleManager.class);
+   private final ScheduleClient client = mock(ScheduleClient.class);
+   private final Map<String, ScheduleTask> stored = new HashMap<>();
+   private ScheduleService portal;
+   private WizScheduleService service;
+   private SRPrincipal wiz;
+   private boolean ownerReadable = true;
+
+   @BeforeEach
+   void setUp() throws Exception {
+      sessionStatic = mockStatic(XSessionService.class);
+      sessionStatic.when(XSessionService::getService).thenReturn(mock(XSessionService.class));
+
+      OrganizationManager organizations = mock(OrganizationManager.class);
+      orgStatic = mockStatic(OrganizationManager.class);
+      orgStatic.when(OrganizationManager::getInstance).thenReturn(organizations);
+      lenient().when(organizations.getCurrentOrgID(any(Principal.class))).thenReturn(ORG);
+
+      // everything real but the owner's read right, which the portal service asks the manager for
+      managerStatic = mockStatic(ScheduleManager.class, CALLS_REAL_METHODS);
+      managerStatic.when(() -> ScheduleManager.hasTaskPermission(
+         any(IdentityID.class), any(Principal.class), eq(ResourceAction.READ)))
+         .thenAnswer(inv -> ownerReadable);
+
+      auditStatic = mockStatic(Audit.class);
+      auditStatic.when(Audit::getInstance).thenReturn(mock(Audit.class));
+      // the audit record reads server properties, which a unit test does not have
+      sutilStatic = mockStatic(SUtil.class, CALLS_REAL_METHODS);
+      // a principal's text (in a refusal message) asks the server whether it is multi-tenant
+      sutilStatic.when(SUtil::isMultiTenant).thenReturn(false);
+      sutilStatic.when(() -> SUtil.getActionRecord(
+         any(Principal.class), anyString(), anyString(), anyString()))
+         .thenReturn(mock(ActionRecord.class));
+
+      // the portal service itself is real; the task model of the Schedule page is not
+      portal = spy(new ScheduleService(null, manager, client, null, null, null, null, null, null,
+                                       null, null, null, null));
+      doReturn(mock(ScheduleTaskModel.class)).when(portal).createTaskModel(any(), any(), any(), any());
+      doReturn(true).when(portal).isPortalVisible(any(), any());
+      doReturn(null).when(portal).getActivity(anyString());
+
+      ScheduleTaskService tasks = mock(ScheduleTaskService.class);
+      when(engine.checkPermission(any(), any(ResourceType.class), anyString(),
+                                  any(ResourceAction.class))).thenReturn(true);
+      WizDashboardAccess access = new WizDashboardAccess(mock(AssetRepository.class), engine);
+      WizScheduleViews views = new WizScheduleViews(
+         portal, tasks, access, condition -> condition.getClass().getSimpleName());
+      service = new WizScheduleService(
+         access, manager, tasks, portal, mock(ScheduleTaskFolderService.class), views,
+         new WizScheduleConditions(portal, tasks), new WizScheduleService.Environment() {
+            @Override
+            public inetsoft.uql.viewsheet.VSBookmarkInfo[] bookmarks(AssetEntry entry,
+                                                                     IdentityID caller)
+            {
+               return new inetsoft.uql.viewsheet.VSBookmarkInfo[0];
+            }
+
+            @Override
+            public String sender(IdentityID caller) {
+               return "bob@x.com";
+            }
+         });
+
+      when(manager.getScheduleTasks(any(Principal.class))).thenReturn(new Vector<>());
+      when(manager.getScheduleTask(anyString())).thenAnswer(
+         inv -> stored.get((String) inv.getArgument(0)));
+      when(manager.getScheduleTask(anyString(), anyString())).thenAnswer(
+         inv -> stored.get((String) inv.getArgument(0)));
+
+      wiz = new SRPrincipal(BOB, new IdentityID[0], new String[0], ORG, 42L);
+      wiz.setProperty("wiz", "true");
+   }
+
+   @AfterEach
+   void tearDown() {
+      sutilStatic.close();
+      auditStatic.close();
+      managerStatic.close();
+      orgStatic.close();
+      sessionStatic.close();
+   }
+
+   @Test
+   void runAsksTheSchedulerForTheTaskIdTheSchedulePageSends() throws Exception {
+      ScheduleTask task = store("Daily", BOB);
+      when(client.isReady()).thenReturn(true);
+
+      RunResult result = service.run("Daily", null, wiz);
+
+      assertEquals("run", result.action());
+      assertTrue(result.requested());
+      assertEquals("Daily", result.task().name());
+      // the page sends Tool.byteEncode(task id); the portal service decodes it
+      verify(client).runNow(task.getTaskId());
+      verify(client, never()).stopNow(anyString());
+   }
+
+   @Test
+   void aTaskIdWithNonLatinCharactersGoesThroughTheSameEncodingTheSchedulePageUses()
+      throws Exception
+   {
+      ScheduleTask task = store("日报", BOB);
+      when(client.isReady()).thenReturn(true);
+
+      service.run("日报", null, wiz);
+
+      // byteEncode turns the characters into [..] escapes and the portal service decodes them
+      // again: the scheduler receives the task id as stored
+      assertNotEquals(task.getTaskId(), Tool.byteEncode(task.getTaskId()));
+      verify(client).runNow(task.getTaskId());
+   }
+
+   @Test
+   void aSchedulerThatIsNotStartedRefusesTheRunWithThePortalTextAndRunsNothing() throws Exception {
+      store("Daily", BOB);
+      when(client.isReady()).thenReturn(false);
+
+      MessageException dry = assertThrows(MessageException.class,
+         () -> service.validateRun("Daily", null, wiz));
+      MessageException real = assertThrows(MessageException.class,
+         () -> service.run("Daily", null, wiz));
+
+      assertNotNull(real.getMessage());
+      assertEquals(real.getMessage(), dry.getMessage(), "the dry run says what the run says");
+      verify(client, never()).runNow(anyString());
+   }
+
+   @Test
+   void aDisabledTaskIsRefusedLikeThePortalDoes() throws Exception {
+      ScheduleTask task = store("Daily", BOB);
+      task.setEnabled(false);
+      when(client.isReady()).thenReturn(true);
+
+      MessageException dry = assertThrows(MessageException.class,
+         () -> service.validateRun("Daily", null, wiz));
+      MessageException real = assertThrows(MessageException.class,
+         () -> service.run("Daily", null, wiz));
+
+      assertEquals(real.getMessage(), dry.getMessage());
+      verify(client, never()).runNow(anyString());
+   }
+
+   @Test
+   void aDryRunShowsTheTaskAndStartsNothing() throws Exception {
+      store("Daily", BOB);
+      when(client.isReady()).thenReturn(true);
+
+      TaskView view = service.validateRun("Daily", null, wiz);
+
+      assertEquals("Daily", view.name());
+      verify(client, never()).runNow(anyString());
+      // no audit record: "Run Now" has not happened
+      sutilStatic.verify(() -> SUtil.getActionRecord(
+         any(Principal.class), anyString(), anyString(), anyString()), never());
+   }
+
+   @Test
+   void noReadRightOnTheOwnerIsASecurityRefusalForTheRunAndTheDryRun() throws Exception {
+      store("Daily", BOB);
+      when(client.isReady()).thenReturn(true);
+      ownerReadable = false;
+
+      assertThrows(inetsoft.sree.security.SecurityException.class,
+                   () -> service.validateRun("Daily", null, wiz));
+      assertThrows(inetsoft.sree.security.SecurityException.class,
+                   () -> service.run("Daily", null, wiz));
+      assertThrows(inetsoft.sree.security.SecurityException.class,
+                   () -> service.stop("Daily", null, wiz));
+      verify(client, never()).runNow(anyString());
+      verify(client, never()).stopNow(anyString());
+   }
+
+   @Test
+   void aTaskTheCallerCannotSeeIsNotFoundAndReachesNothing() throws Exception {
+      store("Private", ALICE);
+      when(client.isReady()).thenReturn(true);
+      doReturn(false).when(portal).isPortalVisible(any(), any());
+
+      for(IllegalArgumentException e : List.of(
+         assertThrows(IllegalArgumentException.class,
+                      () -> service.run("Private", "alice", wiz)),
+         assertThrows(IllegalArgumentException.class,
+                      () -> service.stop("Private", "alice", wiz)),
+         assertThrows(IllegalArgumentException.class,
+                      () -> service.validateRun("Private", "alice", wiz)),
+         // a task that does not exist answers the same
+         assertThrows(IllegalArgumentException.class,
+                      () -> service.run("Nope", "alice", wiz))))
+      {
+         assertTrue(e.getMessage().contains("that you can see"), e.getMessage());
+      }
+
+      verify(client, never()).runNow(anyString());
+      verify(client, never()).stopNow(anyString());
+   }
+
+   @Test
+   void aTaskOfAnotherOwnerThePageListsRunsAsThatTask() throws Exception {
+      ScheduleTask shared = store("Shared", ALICE);
+      when(client.isReady()).thenReturn(true);
+
+      RunResult result = service.run("Shared", "alice", wiz);
+
+      assertEquals("Shared", result.task().name());
+      verify(client).runNow(shared.getTaskId());
+   }
+
+   @Test
+   void withoutTheScheduleTabOrSchedulerAccessNothingIsAskedOfTheScheduler() throws Exception {
+      store("Daily", BOB);
+      when(client.isReady()).thenReturn(true);
+      when(engine.checkPermission(any(), eq(ResourceType.SCHEDULER), anyString(),
+                                  any(ResourceAction.class))).thenReturn(false);
+
+      assertThrows(SecurityException.class, () -> service.run("Daily", null, wiz));
+      assertThrows(SecurityException.class, () -> service.stop("Daily", null, wiz));
+      assertThrows(SecurityException.class, () -> service.validateRun("Daily", null, wiz));
+      verifyNoInteractions(client);
+   }
+
+   @Test
+   void stopAsksTheSchedulerToCancelTheTaskId() throws Exception {
+      ScheduleTask task = store("Daily", BOB);
+      when(client.isReady()).thenReturn(true);
+
+      RunResult result = service.stop("Daily", null, wiz);
+
+      assertEquals("stop", result.action());
+      assertTrue(result.requested());
+      verify(client).stopNow(task.getTaskId());
+      verify(client, never()).runNow(anyString());
+   }
+
+   /**
+    * The portal reports a stop it refuses as a plain exception, which a wiz route would answer as
+    * a server fault; here it is a client error that carries the portal's text.
+    */
+   @Test
+   void aRefusedStopIsAClientErrorWithThePortalText() throws Exception {
+      store("Daily", BOB);
+      when(client.isReady()).thenReturn(false);
+
+      IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+         () -> service.stop("Daily", null, wiz));
+
+      assertNotNull(refused.getMessage());
+      assertFalse(refused.getMessage().isBlank());
+      verify(client, never()).stopNow(anyString());
+   }
+
+   @Test
+   void aDisabledTaskCannotBeStoppedEither() throws Exception {
+      ScheduleTask task = store("Daily", BOB);
+      task.setEnabled(false);
+      when(client.isReady()).thenReturn(true);
+
+      assertThrows(IllegalArgumentException.class, () -> service.stop("Daily", null, wiz));
+      verify(client, never()).stopNow(anyString());
+   }
+
+   @Test
+   void aSchedulerThatFailsToStartTheTaskIsTheStartFailedMessage() throws Exception {
+      store("Daily", BOB);
+      when(client.isReady()).thenReturn(true);
+      doThrow(new java.rmi.RemoteException("gone")).when(client).runNow(anyString());
+
+      MessageException refused = assertThrows(MessageException.class,
+         () -> service.run("Daily", null, wiz));
+
+      assertNotNull(refused.getMessage());
+      assertFalse(refused.getMessage().contains("gone"),
+                  "the portal's own message, not the exception's text");
+   }
+
+   @Test
+   void theFeatureIsReported() {
+      assertTrue(WizScheduleService.FEATURES.contains("run"));
+   }
+
+   private ScheduleTask store(String name, IdentityID owner) {
+      ScheduleTask task = new ScheduleTask();
+      task.setName(name);
+      task.setOwner(owner);
+      task.setEnabled(true);
+      task.addCondition(TimeCondition.at(8, 30, 0));
+      ViewsheetAction action = new ViewsheetAction();
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "Sales/Overview", null, ORG);
+      action.setViewsheet(entry.toIdentifier());
+      action.setEmails("a@x.com");
+      action.setFileFormat("Excel");
+      task.addAction(action);
+      stored.put(task.getTaskId(), task);
+      return task;
+   }
+}
