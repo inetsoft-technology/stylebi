@@ -1874,6 +1874,46 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Find the expression column of the source table that a column of a mirror table stands
+    * for, following a chain of mirror tables.
+    * @return the expression column, or null if the column is not a mirrored expression.
+    */
+   private ColumnRef getMirroredExpression(ColumnRef column) {
+      TableAssembly table = getTable();
+
+      for(int depth = 0; column != null && depth < 32 &&
+          table instanceof MirrorTableAssembly mirror &&
+          mirror.getAssembly() instanceof TableAssembly source; depth++)
+      {
+         DataRef base = getBaseAttribute(column);
+
+         if(!(base instanceof AttributeRef attr)) {
+            return null;
+         }
+
+         ColumnSelection cols = source.getColumnSelection(false);
+         DataRef found = cols.getAttribute(attr.getAttribute());
+
+         if(found == null) {
+            found = cols.getAttribute(attr.getName());
+         }
+
+         if(!(found instanceof ColumnRef scol)) {
+            return null;
+         }
+
+         if(getBaseAttribute(scol).isExpression()) {
+            return scol;
+         }
+
+         column = scol;
+         table = source;
+      }
+
+      return null;
+   }
+
+   /**
     * Check if a Float condition value compared in the SQL with an expression on this
     * column (an expression column or an aggregate) may be bound as the decimal it was
     * typed as. The expression itself has no sql type (Bug #82379), so use the columns it
@@ -4814,6 +4854,12 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             // leave the sqlType unset, the condition value is already typed by dataType;
             // only let a Float value be bound as a decimal per the columns it is built on
             field.setFloatAsDecimal(isFloatAsDecimal(column));
+         }
+         // A mirror table (e.g. the runtime mirror a viewsheet selection is set on) refers to
+         // an expression column of its source table as a plain attribute of that table, so
+         // the check above does not see the expression. Treat it the same (Bug #83026).
+         else if(getMirroredExpression(column) != null) {
+            field.setFloatAsDecimal(isFloatAsDecimal(getMirroredExpression(column)));
          }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());

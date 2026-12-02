@@ -238,6 +238,34 @@ class PreConditionExpressionColumnSqlTypeTest {
       assertBound(String.class, "2");
    }
 
+   /**
+    * Bug #83026: a viewsheet selection is set on the runtime mirror over the bound table, where
+    * the expression column is a plain attribute of the source table; the value must still be
+    * bound with its type.
+    */
+   @Test
+   void equalToOnMirroredExpressionColumnBindsInteger() throws Exception {
+      assertEquals(List.of(2), ids("TWICE", 4, false, XCondition.EQUAL_TO, true),
+                   "sql " + lastSql());
+      assertBound(Integer.class, 4);
+   }
+
+   @Test
+   void equalToOnMirroredExpressionColumnKeepsLongAboveDoublePrecision() throws Exception {
+      long value = 9007199254740995L;
+      assertEquals(List.of(), ids("TWICE", value, false, XCondition.EQUAL_TO, true),
+                   "sql " + lastSql());
+      assertBound(Long.class, value);
+   }
+
+   /** Control: a VARCHAR physical column seen through a mirror still binds a String. */
+   @Test
+   void equalToOnMirroredVarcharColumnStillBindsString() throws Exception {
+      assertEquals(List.of(2), ids("code", 2, false, XCondition.EQUAL_TO, true),
+                   "sql " + lastSql());
+      assertBound(String.class, "2");
+   }
+
    private static void assertBound(Class<?> type, Object value) {
       assertEquals(1, BOUND.size(), "one bound condition value expected: " + BOUND +
                    "; sql " + lastSql());
@@ -262,11 +290,27 @@ class PreConditionExpressionColumnSqlTypeTest {
    private List<Object> ids(String column, Object value, boolean negated, int op)
       throws Exception
    {
+      return ids(column, value, negated, op, false);
+   }
+
+   /** @param mirror true to set the condition on a mirror table over the SQL-bound table. */
+   private List<Object> ids(String column, Object value, boolean negated, int op, boolean mirror)
+      throws Exception
+   {
       AssetDataCache.getCache().clearCache();
       SENT.clear();
       BOUND.clear();
       Worksheet ws = new Worksheet();
-      SQLBoundTableAssembly table = sqlTable(ws);
+      SQLBoundTableAssembly base = sqlTable(ws);
+      TableAssembly table = base;
+      String name = "T1";
+
+      if(mirror) {
+         table = new MirrorTableAssembly(ws, "M", base);
+         ws.addAssembly(table);
+         name = "M";
+      }
+
       AssetCondition cond = new AssetCondition();
       cond.setOperation(op);
       cond.setType(XSchema.INTEGER);
@@ -277,7 +321,7 @@ class PreConditionExpressionColumnSqlTypeTest {
       table.setPreConditionList(list);
 
       AssetQuerySandbox box = new AssetQuerySandbox(ws);
-      TableLens lens = box.getTableLens("T1", AbstractSheet.SHEET_RUNTIME_MODE);
+      TableLens lens = box.getTableLens(name, AbstractSheet.SHEET_RUNTIME_MODE);
       assertNotNull(lens);
       assertTrue(lastSql().contains("where"), "the condition must be merged into the SQL: " +
                  lastSql());
@@ -298,7 +342,7 @@ class PreConditionExpressionColumnSqlTypeTest {
     * The table's column re-read from XML whose sqlType attribute is "12", the value every
     * ColumnRef was written with before Bug #71789 changed the default from VARCHAR to unset.
     */
-   private static ColumnRef legacyRef(SQLBoundTableAssembly table, String column) throws Exception {
+   private static ColumnRef legacyRef(TableAssembly table, String column) throws Exception {
       ColumnRef ref = (ColumnRef) table.getColumnSelection(false).getAttribute(column);
       StringWriter out = new StringWriter();
 
