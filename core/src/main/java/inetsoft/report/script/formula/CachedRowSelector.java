@@ -41,7 +41,8 @@ class CachedRowSelector extends AbstractGroupRowSelector {
                                                Map<String, NamedCellRange.GroupSpec> specs)
    {
       CachedRowSelectorRef ref;
-      SelectorKey key = new SelectorKey(table, specs.keySet());
+      // a group that merges null and "" keys its rows differently, so it has its own map
+      SelectorKey key = new SelectorKey(table, specs.keySet(), getBlankMerged(specs));
       Lock lock = locks.get(key);
       lock.lock();
 
@@ -58,6 +59,22 @@ class CachedRowSelector extends AbstractGroupRowSelector {
       }
 
       return ref.get();
+   }
+
+   /**
+    * The names of the groups whose null and empty string are one group (Bug #82990).
+    */
+   private static Set<String> getBlankMerged(Map<String, NamedCellRange.GroupSpec> specs) {
+      Set<String> names = null;
+
+      for(Map.Entry<String, NamedCellRange.GroupSpec> e : specs.entrySet()) {
+         if(e.getValue() != null && e.getValue().isBlankMerged()) {
+            names = names == null ? new HashSet<>() : names;
+            names.add(e.getKey());
+         }
+      }
+
+      return names == null ? Collections.emptySet() : names;
    }
 
    /**
@@ -110,7 +127,7 @@ class CachedRowSelector extends AbstractGroupRowSelector {
             value = getData(value, gcolumns[i]);
          }
 
-         tupleValues.add(value);
+         tupleValues.add(blankKey(value, i));
       }
 
       Tuple tuple = new Tuple(tupleValues.toArray());
@@ -205,10 +222,18 @@ class CachedRowSelector extends AbstractGroupRowSelector {
             value = getData(value, gcolumns[i]);
          }
 
-         vec.add(value);
+         vec.add(blankKey(value, i));
       }
 
       return new Tuple(vec.toArray());
+   }
+
+   /**
+    * The key of a group value: a null is keyed as an empty string in a group that shows
+    * a null and an empty string as one (Bug #82990), apart from it otherwise (Bug #82397).
+    */
+   private Object blankKey(Object value, int idx) {
+      return value == null && blankMerged != null && blankMerged[idx] ? "" : value;
    }
 
    /**
