@@ -21,7 +21,7 @@ package inetsoft.uql.tabular;
  * One page of a {@link TabularCatalogProvider#listDatasets(TabularDataSource, TabularCatalogRequest)}
  * request.
  *
- * @param nameContains a substring of a {@link TabularDatasetRef#id()}, matched case-insensitively.
+ * @param nameContains a substring of a {@link TabularDatasetRef#id()} or {@link TabularDatasetRef#name()}, matched case-insensitively.
  *                      {@code null} or blank means no filtering -- every dataset matches. This is
  *                      deliberately the ONLY filter dimension this contract carries.
  * @param limit         the maximum number of datasets one page may hold. Must be greater than 0 --

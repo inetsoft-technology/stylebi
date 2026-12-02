@@ -63,6 +63,18 @@ public class DatabaseTableInfo {
       this.table = table;
    }
 
+   /**
+    * Optional human-readable title of a tabular dataset whose id is opaque; {@code null} for the
+    * JDBC path and when it adds nothing over {@link #getTable()}. Display only, never a key.
+    */
+   public String getDisplayName() {
+      return displayName;
+   }
+
+   public void setDisplayName(String displayName) {
+      this.displayName = displayName;
+   }
+
    public AssetEntry getAssetData() {
       return assetData;
    }
@@ -84,6 +96,7 @@ public class DatabaseTableInfo {
    private String catalog;
    private String schema;
    private String table;
+   private String displayName;
    private AssetEntry assetData;
    private List<String> primaryKeyColumns;
 }

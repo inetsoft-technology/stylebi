@@ -153,7 +153,7 @@ public interface TabularCatalogProvider {
     * {@link TabularDatasetRef#id()}) before returning from {@link #listDatasets(TabularDataSource)}
     * -- there is no separate ordering hook for the paged method to use instead.
     *
-    * <p><b>Filtering.</b> {@code nameContains} matches a {@link TabularDatasetRef} id as a
+    * <p><b>Filtering.</b> {@code nameContains} matches a {@link TabularDatasetRef} id or display name as a
     * case-insensitive substring ({@link Locale#ROOT}, not the platform default locale, so
     * this does not depend on where the JVM runs) -- not a prefix, not a whole-name match. {@code
     * null} or blank means every dataset matches; it never means match nothing.
@@ -221,7 +221,8 @@ public interface TabularCatalogProvider {
          return true;
       }
 
-      return ref.id() != null && ref.id().toUpperCase(Locale.ROOT).contains(normalizedNameContains);
+      return ref.id() != null && ref.id().toUpperCase(Locale.ROOT).contains(normalizedNameContains) ||
+         ref.name() != null && ref.name().toUpperCase(Locale.ROOT).contains(normalizedNameContains);
    }
 
    private static int decodeCursor(String cursor) {

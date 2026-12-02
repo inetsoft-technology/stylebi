@@ -2395,7 +2395,7 @@ public class MetadataApiService {
     * Gets all tables and their FK relationships for the specified datasource.
     *
     * @param dsName       the datasource name/path.
-    * @param nameContains optional case-insensitive substring filter on the dataset/table id.
+    * @param nameContains optional case-insensitive substring filter that matches the dataset/table id or the display name.
     *                      {@code null} or blank matches everything. Ignored (as if {@code null})
     *                      when {@code limit} is {@code null}.
     * @param limit         optional page size. {@code null} means "no paging" -- this method
