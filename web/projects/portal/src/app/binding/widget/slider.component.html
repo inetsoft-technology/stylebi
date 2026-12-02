@@ -15,19 +15,51 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div [style.width]="sliderWidth + 'px'"
-  class="slider unselectable-canvas"
-  [class.disabled]="!enabled">
-  <div class="wrapper">
-    <div class="slider-track" (click)="moveHandleHere($event)"></div>
-    <div class="slider-tracked" [style.width]="trackWidth"></div>
-    <div class="slider-handle" [style.left]="labelLeft"
-      [class.is-dragging]="isDragging"
-      (mousedown)="mouseDown($event)">
+<!--Modern shell only (the organization's Modern Visualization switch). With it off the slider
+    keeps the main branch markup and look (the @else branch).-->
+@if (vizShell) {
+  <div [style.width]="sliderWidth + 'px'"
+    class="slider unselectable-canvas"
+    [class.disabled]="!enabled"
+    [class.slider--override]="labelOverride != null">
+    <div class="wrapper">
+      <div class="slider-track" (click)="moveHandleHere($event)"></div>
+      <div class="slider-tracked" [style.width]="trackWidth"></div>
+      <div class="slider-handle" [style.left]="labelLeft"
+        [class.is-dragging]="isDragging"
+        role="slider" aria-label="_#(Size)"
+        [attr.tabindex]="enabled ? 0 : -1"
+        [attr.aria-disabled]="enabled ? null : 'true'"
+        [attr.aria-valuemin]="model.min"
+        [attr.aria-valuemax]="model.max"
+        [attr.aria-valuenow]="valueNow"
+        [attr.aria-valuetext]="valueText"
+        (mousedown)="mouseDown($event)"
+        (keydown)="onKeyDown($event)"
+        (keyup)="onKeyUp()">
+      </div>
+      @for (tick of ticks; track tick.left) {
+        <div class="slider-tick" [style.left]="tick.left"
+          [class.slider-tick--near-handle]="isTickNearHandle(tick)"></div>
+      }
+      <div class="slider-value" #valueEl>{{valueText}}</div>
     </div>
-    @for (tick of ticks; track tick.left) {
-      <div class="slider-tick" [style.left]="tick.left"></div>
-    }
-    <div class="slider-value" [style.left]="labelLeft">{{sliderLabel}}</div>
   </div>
-</div>
+} @else {
+  <div [style.width]="sliderWidth + 'px'"
+    class="slider unselectable-canvas"
+    [class.disabled]="!enabled">
+    <div class="wrapper">
+      <div class="slider-track" (click)="moveHandleHere($event)"></div>
+      <div class="slider-tracked" [style.width]="trackWidth"></div>
+      <div class="slider-handle" [style.left]="labelLeft"
+        [class.is-dragging]="isDragging"
+        (mousedown)="mouseDown($event)">
+      </div>
+      @for (tick of ticks; track tick.left) {
+        <div class="slider-tick" [style.left]="tick.left"></div>
+      }
+      <div class="slider-value" [style.left]="labelLeft">{{sliderLabel}}</div>
+    </div>
+  </div>
+}

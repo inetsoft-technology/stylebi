@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../common/util/gui-tool";
 import {
    Component,
    ElementRef,
@@ -48,6 +49,11 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../widget/custo
     imports: [NgIf, FormsModule, NgFor, AlphaDropdown, LargeFormFieldComponent, NotificationsComponent, TipCustomizeDialog, CustomSelectComponent]
 })
 export class TipPane implements OnDestroy {
+   // org-level modern switch: with it off the pane keeps the main branch spacing and chrome
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: TipPaneModel;
    @Input() tooltipOnly: boolean = false;
    @Input() hideTip: boolean = false;

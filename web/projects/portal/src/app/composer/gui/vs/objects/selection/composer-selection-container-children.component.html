@@ -82,8 +82,18 @@
           [class.bb-highlight-med]="isDropChildBottom(i, false)">
         </editable-object-container>
       }
+      <!--
+      padding-tight marks a nearly full container: paddingHeight below 6, the smallest padding at which
+      all three bottom-edge terminal dots (the padding row's, and the last child's for a reorder and for a
+      field insert) are whole without a nudge. Only under it do the bottom-edge dots move inward: the
+      padding-row, last-child and last-title-row rules in composer-selection-container-children.component.scss
+      and the last child's editor rule in editable-object-container.component.scss. An overflowing container
+      clamps paddingHeight to 0, so it applies there too. The threshold of 6 is pinned by
+      composer-selection-container-children.component.interaction.tl.spec.ts.
+      -->
       <div class="scrollbar-vertical-padding"
         [class.bt-highlight-med]="isContainerDragover && (dragOverBorder == 0 || childWithBorder < 0)"
+        [class.padding-tight]="paddingHeight < 6"
         [style.width.px]="bodyWidth"
         [style.height.px]="paddingHeight"
         (click)="select($event)">

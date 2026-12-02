@@ -298,8 +298,10 @@ $dashboard-content: ".vs-pane, .viewer-root, .wizard-preview-container .assembly
 // report (Power BI and Tableau dark mode docs, Power BI slicer dropdown theme colors). App command
 // menus attached to body (context menus, the mini-toolbar More menu) and tooltips stay shell chrome.
 // A dark-marked assembly's calendar is the exception: it follows its assembly's mark in both shells
-// (the .dropdown-datepicker.viz-dark block at the end of _shell-dark.scss). The combo box list stays
-// light when marked.
+// (the .dropdown-datepicker.viz-dark block at the end of _shell-dark.scss). So does a dark-marked
+// combo box list whose format background does not cover it (unset, or alpha below 100%): it takes
+// the dark surface (.vs-combo-box__list.viz-dark, same file). With an opaque format fill the list
+// stays light, hover and selected included (Bug #82946).
 $content-popup: ".vs-combo-box__list, .dropdown-datepicker";
 // The hidden-annotation tooltip and the visible annotation's overflow tooltip. Other tooltips are
 // body-attached shell chrome and go dark, but these show the annotation's own rich text on the
@@ -923,5 +925,49 @@ $surface-hover-containers: (
     --inet-check-mark-color: #{$inet-check-mark-color};
     // the hover/focus fill is lighter, so pick its label from the hover fill itself
     --inet-button-primary-hover-text-color: #{$inet-on-hover-fill};
+  }
+}
+
+// Classic: an organization with the Modern Visualization switch off (body.viz-classic, set next to
+// body.viz-shell by the portal, composer and viewer shells) keeps the main branch's primary orange
+// and thin orange focus ring instead of the shell palette (Bug #82528). Same pattern as the dashboard
+// content block above: the base tokens and every token derived from them on :root are declared again
+// on body, so the derived tokens resolve from the classic values. Modern organizations, the EM and
+// the login page never get the class and are untouched. A custom theme sets its own tokens, which
+// win: the block is skipped on themed pages. Values are main's (origin/main _variables.scss).
+$classic-on-hover-fill: color(from var(--inet-button-primary-hover-bg-color) srgb-linear clamp(0, clamp(0, (0.179 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 10000000, 1) + clamp(0, ((0.2126 * r + 0.7152 * g + 0.0722 * b) - 0.179) * 0.2, 0.0144), 1) clamp(0, clamp(0, (0.179 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 10000000, 1) + clamp(0, ((0.2126 * r + 0.7152 * g + 0.0722 * b) - 0.179) * 0.2, 0.0144), 1) clamp(0, clamp(0, (0.179 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 10000000, 1) + clamp(0, ((0.2126 * r + 0.7152 * g + 0.0722 * b) - 0.179) * 0.2, 0.0144), 1));
+$classic-on-fill: color(from var(--inet-button-primary-bg-color) srgb-linear clamp(0, clamp(0, (0.179 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 10000000, 1) + clamp(0, ((0.2126 * r + 0.7152 * g + 0.0722 * b) - 0.179) * 0.2, 0.0144), 1) clamp(0, clamp(0, (0.179 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 10000000, 1) + clamp(0, ((0.2126 * r + 0.7152 * g + 0.0722 * b) - 0.179) * 0.2, 0.0144), 1) clamp(0, clamp(0, (0.179 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 10000000, 1) + clamp(0, ((0.2126 * r + 0.7152 * g + 0.0722 * b) - 0.179) * 0.2, 0.0144), 1));
+
+:where(:root:not(.custom-theme)) body.viz-classic {
+  --inet-primary-color: #ed711c;
+  --inet-primary-color-light: #ffb17c;
+  --inet-primary-color-dark: #d25f11;
+  --inet-primary-color-hover: #{$inet-primary-hover-mix};
+  --inet-navbar-selected-border-color: var(--inet-primary-color);
+  --inet-navbar-logo-color: var(--inet-primary-color);
+  --inet-nav-tabs-selected-border-color: var(--inet-primary-color);
+  --inet-composer-primary-accent: var(--inet-primary-color);
+  --inet-composer-primary-hover: var(--inet-primary-color-dark);
+
+  --inet-button-primary-bg-color: var(--inet-primary-color);
+  --inet-button-primary-text-color: #{$inet-on-orange};
+  --inet-button-primary-border-color: var(--inet-primary-color);
+  --inet-button-primary-hover-bg-color: var(--inet-primary-color-hover);
+  --inet-button-primary-hover-text-color: var(--inet-button-primary-text-color);
+  --inet-button-primary-hover-border-color: var(--inet-primary-color-hover);
+  // main filled the check mark with the primary button's label colour
+  --inet-check-mark-color: var(--inet-button-primary-text-color);
+
+  // main's focus: Bootstrap's 1px ring in the primary colour ($input-btn-focus-width/-color)
+  --inet-focus-ring-width: 1px;
+  --inet-focus-ring-color: var(--inet-primary-color);
+  --inet-focus-ring: 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color);
+}
+
+@supports (color: color(from red srgb-linear r g b)) {
+  :where(:root:not(.custom-theme)) body.viz-classic {
+    --inet-button-primary-text-color: #{$classic-on-fill};
+    --inet-check-mark-color: var(--inet-button-primary-text-color);
+    --inet-button-primary-hover-text-color: #{$classic-on-hover-fill};
   }
 }

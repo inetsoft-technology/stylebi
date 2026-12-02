@@ -140,6 +140,9 @@ async function renderPane(opts: RenderOpts = {}) {
 }
 
 let capturedDialog: any;
+// the handlers the pane hands to showDialog, to play the dialog closing
+let capturedCommit: (value: any) => any;
+let capturedCancel: (value: any) => any;
 
 afterEach(() => {
    capturedDialog = null;
@@ -184,8 +187,10 @@ describe("Group 2 - calculateValue setter", () => {
 describe("Group 3 - openCalculateDialog", () => {
    beforeEach(() => {
       vi.spyOn(ComponentTool, "showDialog").mockImplementation(
-         (_modal, _type, _onCommit) => {
+         (_modal, _type, onCommit, _options, onCancel) => {
             capturedDialog = {};
+            capturedCommit = onCommit;
+            capturedCancel = onCancel;
             return capturedDialog;
          },
       );
@@ -239,6 +244,8 @@ describe("Group 3 - openCalculateDialog", () => {
       expect(ComponentTool.showDialog).toHaveBeenCalledWith(
          MODAL_MOCK,
          CalculatePaneDialog,
+         expect.any(Function),
+         {},
          expect.any(Function),
       );
       expect(capturedDialog.aggreName).toBe("Sum(Sales)");
@@ -303,6 +310,58 @@ describe("Group 3 - openCalculateDialog", () => {
          expect(capturedDialog.resetOptsMap.get(CalculatorConstants.INNER_DIMENSION))
             .toEqual([{ label: "Day", data: 4 }]);
       });
+   });
+});
+
+describe("Group 3b - the Calculation dialog reports that it is open", () => {
+   // the editor behind it is dimmed and not to be clicked while the dialog is up, so it has to
+   // hear every way the dialog ends, or it stays dimmed
+   beforeEach(() => {
+      vi.spyOn(ComponentTool, "showDialog").mockImplementation(
+         (_modal, _type, onCommit, _options, onCancel) => {
+            capturedDialog = {};
+            capturedCommit = onCommit;
+            capturedCancel = onCancel;
+            return capturedDialog;
+         },
+      );
+   });
+
+   async function renderOpen() {
+      const { comp } = await renderPane();
+      comp.aggregate = makeAggregateRef();
+      const states: boolean[] = [];
+      comp.dialogOpen.subscribe((v: boolean) => states.push(v));
+      comp.openCalculateDialog();
+      return { comp, states };
+   }
+
+   it("should report open when the dialog is opened", async () => {
+      const { states } = await renderOpen();
+
+      expect(states).toEqual([true]);
+   });
+
+   it("should report closed when the dialog is committed, and still apply the result", async () => {
+      const { comp, states } = await renderOpen();
+      const changed = vi.fn();
+      comp.onCalcChanged.subscribe(changed);
+
+      capturedCommit({ calc: new PercentCalcInfo(), percentageDirection: "1" });
+
+      expect(states).toEqual([true, false]);
+      expect(changed).toHaveBeenCalled();
+   });
+
+   it("should report closed when the dialog is cancelled, closed with the X or with Esc", async () => {
+      const { comp, states } = await renderOpen();
+      const changed = vi.fn();
+      comp.onCalcChanged.subscribe(changed);
+
+      capturedCancel("cancel");
+
+      expect(states).toEqual([true, false]);
+      expect(changed).not.toHaveBeenCalled();
    });
 });
 

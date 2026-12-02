@@ -17,6 +17,10 @@
  */
 import { Component, EventEmitter, Input, Output, OnChanges, SimpleChanges,
          ViewChild } from "@angular/core";
+import { HttpClient, HttpParams } from "@angular/common/http";
+import { catchError } from "rxjs/operators";
+import { of } from "rxjs";
+import { TexturePatternContext } from "./texture-pattern-context";
 import { AestheticInfo } from "../../../data/chart/aesthetic-info";
 import { AllChartAggregateRef } from "../../../data/chart/all-chart-aggregate-ref";
 import { ChartAggregateRef } from "../../../data/chart/chart-aggregate-ref";
@@ -36,10 +40,13 @@ import { NgbDropdown, NgbDropdownToggle, NgbDropdownMenu } from "@ng-bootstrap/n
 import { NgTemplateOutlet } from "@angular/common";
 
 
+const TEXTURE_MODE_URI: string = "../api/composer/chart/texturemode";
+
 @Component({
     selector: "aesthetic-pane",
     templateUrl: "aesthetic-pane.component.html",
     styleUrls: ["aesthetic-pane.scss"],
+    providers: [TexturePatternContext],
     imports: [NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, ColorFieldMc, ShapeFieldMc, SizeFieldMc, TextFieldMc, NgTemplateOutlet]
 })
 export class AestheticPane implements OnChanges {
@@ -54,10 +61,17 @@ export class AestheticPane implements OnChanges {
    @Output() onUpdateData: EventEmitter<string> = new EventEmitter<string>();
    _aggrIndex: number = 0;
 
-   constructor(private chartService: ChartEditorService) {
+   constructor(private chartService: ChartEditorService,
+               private http: HttpClient,
+               private texturePatterns: TexturePatternContext)
+   {
    }
 
    ngOnChanges(changes: SimpleChanges) {
+      if(changes.hasOwnProperty("vsId") || changes.hasOwnProperty("assemblyName")) {
+         this.updateTexturePatterns();
+      }
+
       if(changes.hasOwnProperty("bindingModel")) {
          if(!!this.bindingModel && this.bindingModel.multiStyles
             && this._aggrIndex > this.aggregates.length - 1)
@@ -65,6 +79,33 @@ export class AestheticPane implements OnChanges {
             this.setCurrentAggrIndex(this.aggregates.length - 1);
          }
       }
+   }
+
+   /**
+    * The texture pickers show the patterns the chart will draw: the upright ones for a chart
+    * marked modern, the classic ones for any other. A chart whose mark cannot be resolved is
+    * classic.
+    */
+   private updateTexturePatterns(): void {
+      this.texturePatterns.modern.set(false);
+
+      if(!this.vsId || !this.assemblyName) {
+         return;
+      }
+
+      const params = new HttpParams().set("vsId", this.vsId)
+         .set("assemblyName", this.assemblyName);
+      const vsId = this.vsId;
+      const assemblyName = this.assemblyName;
+
+      this.http.get<boolean>(TEXTURE_MODE_URI, { params })
+         .pipe(catchError(() => of(false)))
+         .subscribe(modern => {
+            // ignore the answer for a chart the pane has moved off
+            if(vsId === this.vsId && assemblyName === this.assemblyName) {
+               this.texturePatterns.modern.set(modern === true);
+            }
+         });
    }
 
    get aggregates(): ChartAggregateRef[] {

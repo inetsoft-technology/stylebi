@@ -26,6 +26,9 @@ import { HttpClient } from "@angular/common/http";
 import { ModelService } from "../../../../widget/services/model.service";
 
 describe("Static Shape Pane Unit Test", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    let fixture: ComponentFixture<StaticShapePane>;
    let shapePane: StaticShapePane;
    let httpService = { get: vi.fn(), post: vi.fn() };

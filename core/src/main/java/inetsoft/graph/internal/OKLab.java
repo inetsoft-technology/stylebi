@@ -90,6 +90,26 @@ public final class OKLab {
       return toColor(lab[0], lab[1], lab[2]);
    }
 
+   /**
+    * Mix a colour toward another in OKLab, brought into sRGB by reducing chroma only. The
+    * colour's alpha is kept.
+    * @param t the fraction of the way to the target, 0 for the colour itself.
+    */
+   public static Color mix(Color color, Color target, double t) {
+      double[] from = fromColor(color);
+      double[] to = fromColor(target);
+      double[] mix = new double[3];
+
+      for(int i = 0; i < mix.length; i++) {
+         mix[i] = from[i] + (to[i] - from[i]) * t;
+      }
+
+      double[] lch = toLCH(mix);
+      Color stepped = toColorInGamut(lch[0], lch[1], lch[2]);
+
+      return new Color(stepped.getRed(), stepped.getGreen(), stepped.getBlue(), color.getAlpha());
+   }
+
    private static boolean inGamut(double l, double c, double h) {
       double[] lab = fromLCH(l, c, h);
       double[] rgb = toLinearRGB(lab[0], lab[1], lab[2]);

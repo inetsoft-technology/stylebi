@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, Output, EventEmitter } from "@angular/core";
 import { ShapeComboBox } from "./shape-combo-box.component";
 import { StaticShapeModel } from "../../../../common/data/visual-frame-model";
@@ -28,6 +29,11 @@ import { StaticShapeModel } from "../../../../common/data/visual-frame-model";
 })
 
 export class StaticShapeEditor {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() aggrName: string;
    @Input() shapeStr: string;
    @Output() shapeChanged: EventEmitter<string> = new EventEmitter<string>();

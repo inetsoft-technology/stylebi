@@ -72,7 +72,7 @@ class ColorLegendMilestoneShapeTest {
    void milestoneColorLegendDrawsMilestoneShape() {
       CategoricalColorFrame color = colorFrame();
       PointElement point = milestone(color);
-      EGraph graph = new EGraph();
+      EGraph graph = modernGraph();
       graph.addElement(new IntervalElement());
       graph.addElement(point);
 
@@ -89,7 +89,7 @@ class ColorLegendMilestoneShapeTest {
       CategoricalColorFrame color = colorFrame();
       IntervalElement bar = new IntervalElement();
       bar.setColorFrame(color);
-      EGraph graph = new EGraph();
+      EGraph graph = modernGraph();
       graph.addElement(bar);
 
       LegendItem item = new ColorLegend(color, graph).createLegendItem("a", "a");
@@ -104,7 +104,7 @@ class ColorLegendMilestoneShapeTest {
       CategoricalColorFrame color = colorFrame();
       IntervalElement bar = new IntervalElement();
       bar.setColorFrame(color);
-      EGraph graph = new EGraph();
+      EGraph graph = modernGraph();
       graph.addElement(bar);
       graph.addElement(milestone(color));
 
@@ -120,7 +120,7 @@ class ColorLegendMilestoneShapeTest {
       CategoricalColorFrame color = colorFrame();
       IntervalElement bar = new IntervalElement();
       bar.setColorFrame(color);
-      EGraph graph = new EGraph();
+      EGraph graph = modernGraph();
       graph.addElement(bar);
       graph.addElement(milestone(new StaticColorFrame()));
 
@@ -141,7 +141,7 @@ class ColorLegendMilestoneShapeTest {
       PointElement point = milestone(color);
       point.setShapeFrame(shape);
       point.addVar("Milestone Date");
-      EGraph graph = new EGraph();
+      EGraph graph = modernGraph();
       graph.addElement(new IntervalElement());
       graph.addElement(point);
 
@@ -160,7 +160,7 @@ class ColorLegendMilestoneShapeTest {
       bar.addVar("Start Date");
       PointElement point = milestone(color);
       point.addVar("Milestone Date");
-      EGraph graph = new EGraph();
+      EGraph graph = modernGraph();
       graph.addElement(bar);
       graph.addElement(point);
       ColorLegend legend = new ColorLegend(color, graph);
@@ -179,7 +179,7 @@ class ColorLegendMilestoneShapeTest {
       StaticShapeFrame shape = new StaticShapeFrame(GShape.FILLED_DIAMOND);
       shape.setField("Status");
       point.setShapeFrame(shape);
-      EGraph graph = new EGraph();
+      EGraph graph = modernGraph();
       graph.addElement(new IntervalElement());
       graph.addElement(point);
 
@@ -187,6 +187,48 @@ class ColorLegendMilestoneShapeTest {
       BufferedImage img = paintSymbol(item);
 
       assertNotEquals(0, alpha(img, X + 1, Y + 1), "a field-bound shape keeps the square");
+   }
+
+   @Test
+   void classicChartKeepsSquareForMilestone() {
+      // the milestone shape is for a modern chart only; a classic chart (flag off) must look
+      // like main, the square swatch, even though the graph has a milestone point
+      CategoricalColorFrame color = colorFrame();
+      PointElement point = milestone(color);
+      EGraph graph = new EGraph();
+      graph.addElement(new IntervalElement());
+      graph.addElement(point);
+
+      LegendItem item = new ColorLegend(color, graph).createLegendItem("a", "a");
+      BufferedImage img = paintSymbol(item);
+
+      assertFalse(graph.isLegendMilestoneShape(), "premise: off by default");
+      assertNotEquals(0, alpha(img, X + 1, Y + 1), "a classic chart keeps the square");
+   }
+
+   @Test
+   void classicChartKeepsSquareForSharedMeasureLegend() {
+      CategoricalColorFrame color = colorFrame();
+      IntervalElement bar = new IntervalElement();
+      bar.setColorFrame(color);
+      bar.addVar("Start Date");
+      PointElement point = milestone(color);
+      point.addVar("Milestone Date");
+      EGraph graph = new EGraph();
+      graph.addElement(bar);
+      graph.addElement(point);
+
+      LegendItem item = new ColorLegend(color, graph)
+         .createLegendItem("Milestone Date", "Milestone Date");
+      BufferedImage img = paintSymbol(item);
+
+      assertNotEquals(0, alpha(img, X + 1, Y + 1), "a classic chart keeps the square");
+   }
+
+   private static EGraph modernGraph() {
+      EGraph graph = new EGraph();
+      graph.setLegendMilestoneShape(true);
+      return graph;
    }
 
    private static CategoricalColorFrame colorFrame() {

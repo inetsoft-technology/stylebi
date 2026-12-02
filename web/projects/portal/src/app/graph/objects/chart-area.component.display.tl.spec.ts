@@ -227,6 +227,30 @@ describe("ChartArea — drawDropRegion (hit-detection)", () => {
       expect(chartService.drawRectangle).toHaveBeenCalled();
    });
 
+   it("passes the drop region colours to drawRectangle", () => {
+      const { comp, chartService } = createComponent();
+      setupRegions(comp);
+      comp.model.legends = [makeLegend({ bounds: new Rectangle(300, 300, 40, 40), aestheticType: "shape" })];
+      vi.spyOn(ChartTool, "getAestheticType").mockReturnValue(7);
+      const colors = { stroke: "#123C44", halo: "#FFFFFF" };
+      vi.spyOn(comp, "getDropRegionColors").mockReturnValue(colors);
+
+      (comp as any).drawDropRegion(310, 310);
+
+      expect(chartService.drawRectangle).toHaveBeenCalledWith(
+         expect.anything(), new Rectangle(301, 301, 38, 38), colors);
+   });
+
+   it("passes null colours when the canvas resolves no drop region tokens", () => {
+      const { comp, chartService } = createComponent();
+      setupRegions(comp);
+
+      (comp as any).drawDropRegion(100, 100);
+
+      expect(chartService.drawRectangle).toHaveBeenCalledTimes(1);
+      expect((chartService.drawRectangle as any).mock.calls[0][2]).toBeNull();
+   });
+
    it("should not draw anything when the point is outside every named region and every legend", () => {
       const { comp, chartService } = createComponent();
       setupRegions(comp);
@@ -668,5 +692,32 @@ describe("ChartArea — isGeoAcceptable", () => {
    it("should reject a null/undefined entry", () => {
       const { comp } = createComponent();
       expect((comp as any).isGeoAcceptable(null)).toBe(false);
+   });
+});
+
+// ---------------------------------------------------------------------------
+// the drop zones of an empty chart are the modern look
+// ---------------------------------------------------------------------------
+
+describe("ChartArea — modernZones", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("should be the modern drop zones only with the switch on and a drop possible", () => {
+      const { comp } = createComponent();
+      document.body.classList.add("viz-shell");
+
+      comp.dropEnabled = true;
+      expect(comp.modernZones).toBe(true);
+
+      // the wizard chooses fields with checkboxes, so nothing is dropped there
+      comp.dropEnabled = false;
+      expect(comp.modernZones).toBe(false);
+   });
+
+   it("should keep the plain X and Y areas with the switch off", () => {
+      const { comp } = createComponent();
+      comp.dropEnabled = true;
+
+      expect(comp.modernZones).toBe(false);
    });
 });

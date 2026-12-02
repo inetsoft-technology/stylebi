@@ -39,3 +39,99 @@
   left: 0;
   top: 0;
 }
+
+// Selection-container insertion bars on the rows: a child (reorder), a title row (reorder) and the
+// padding row (field insert, top bar only). The same two-tone bar as the child .object's in
+// editable-object-container.component.scss: a 2px stroke bar with a 1px halo edge outside and one
+// inside. !important on the border beats the global .bt/.bb-highlight-med (!important,
+// _themeable.scss), which it falls back to; the halo has no fallback, so a themed page computes none.
+editable-object-container.bt-highlight-med,
+current-selection.bt-highlight-med,
+.scrollbar-vertical-padding.bt-highlight-med {
+  border-top: 2px solid var(--inet-composer-overlay-stroke, var(--inet-drag-drop-highlight-color)) !important;
+  box-shadow: 0 -1px 0 var(--inet-composer-overlay-halo), inset 0 1px 0 var(--inet-composer-overlay-halo) !important;
+}
+
+editable-object-container.bb-highlight-med,
+current-selection.bb-highlight-med {
+  border-bottom: 2px solid var(--inet-composer-overlay-stroke, var(--inet-drag-drop-highlight-color)) !important;
+  box-shadow: 0 1px 0 var(--inet-composer-overlay-halo), inset 0 -1px 0 var(--inet-composer-overlay-halo) !important;
+}
+
+// Raise the row that carries a bar: its outer halo edge sits in the previous row's last pixel row,
+// under that row's positioned content (a child's editor is relative with a numeric z-index, a title
+// row's .current-selection is relative). 1001 is above a child's container-drop-target 1000. It also
+// anchors the row's dot. Gated: a themed page draws no halo edge or dot.
+:host-context(:root:where(:not(.custom-theme))) :is(editable-object-container, current-selection, .scrollbar-vertical-padding):is(.bt-highlight-med, .bb-highlight-med) {
+  position: relative;
+  z-index: 1001;
+}
+
+// the terminal dot at the leading end of an insertion bar: a stroke disc with a 1px halo ring, at
+// left: 1px so the whole dot stays inside the clipping scroller; 1001 is above a child editor's own
+// z-index inside the raised row
+@mixin terminal-dot {
+  content: "";
+  position: absolute;
+  left: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--inet-composer-overlay-stroke);
+  box-shadow: 0 0 0 1px var(--inet-composer-overlay-halo);
+  pointer-events: none;
+  z-index: 1001;
+}
+
+// The row's bar is its own border, outside the padding box the dot is placed against (y -2..0):
+// -5px centres the 8px dot on it. One dot per state: the field insert's padding row, or the reorder's
+// child or title row (in a reorder the child's .object carries no bar). Gated.
+:host-context(:root:where(:not(.custom-theme))) .scrollbar-vertical-padding.bt-highlight-med::before,
+:host-context(:root:where(:not(.custom-theme))) editable-object-container.bt-highlight-med::before,
+:host-context(:root:where(:not(.custom-theme))) current-selection.bt-highlight-med::before {
+  @include terminal-dot;
+  top: -5px;
+}
+
+// The first row of the clipping scroller, and the last row of a nearly full one, have their dots moved
+// inward by 4px: the exception to "dot centred on the bar". The bar's own outer 1px halo edge stays
+// clipped there, which is accepted. The last-row nudges apply only under .padding-tight (the template sets
+// it when the padding is below 6px), where the last row is at or near the bottom of the clip;
+// otherwise the dot stays centred on the bar. An overflowing container clamps its padding to 0, so the
+// class applies there too, which is right when its last row is scrolled flush with the bottom.
+
+// The padding row of a nearly full container with rows sits at the bottom of the scroller and is little
+// more than its 2px border, so a dot at -5px (y -5..3 on the padding box) would lose its bottom half and
+// ring. It moves inward (upward) by 4px (y -9..-1, ring -10..0). :not(:first-child) leaves the empty
+// container to the first-row rule below, so the two never both apply. Gated. After the generic rule above
+// and more specific, so it wins.
+:host-context(:root:where(:not(.custom-theme))) .scrollbar-vertical-padding.padding-tight:not(:first-child).bt-highlight-med::before {
+  top: -9px;
+}
+
+// Whichever row is first in the clipping scroller (a title row, a child host when there are no title
+// rows, or the padding row of an empty container) is flush with its top, so a dot at -5px would lose its
+// top half and ring. It moves inward by 4px here (y 1..9, ring 0..10). Gated. After the generic rules
+// above and more specific, so it wins.
+:host-context(:root:where(:not(.custom-theme))) :is(current-selection, editable-object-container, .scrollbar-vertical-padding):first-child.bt-highlight-med::before {
+  top: -1px;
+}
+
+:host-context(:root:where(:not(.custom-theme))) editable-object-container.bb-highlight-med::before,
+:host-context(:root:where(:not(.custom-theme))) current-selection.bb-highlight-med::before {
+  @include terminal-dot;
+  bottom: -5px;
+}
+
+// The last row before the padding row (the padding row always follows it, so not :last-child) is at or
+// near the bottom of the clipping scroller when the padding is tight, so its dot moves inward (upward) by
+// 4px (ring 0..10 above the row's bottom edge). Only under .padding-tight. Gated. Each comes after the
+// generic rule above and is more specific, so it wins. The last child host:
+:host-context(:root:where(:not(.custom-theme))) editable-object-container:has(+ .scrollbar-vertical-padding.padding-tight).bb-highlight-med::before {
+  bottom: -1px;
+}
+
+// and the last title row of a container with no children:
+:host-context(:root:where(:not(.custom-theme))) current-selection:has(+ .scrollbar-vertical-padding.padding-tight).bb-highlight-med::before {
+  bottom: -1px;
+}

@@ -172,6 +172,41 @@ public class AxisScriptableTest {
       assertFalse(seededOff.isUserLineVisible(), "a seeded line already off");
    }
 
+   @Test
+   void scriptSharedRangeStampsTheAuthorFlag() {
+      AxisDescriptor axis = new AxisDescriptor();
+      axis.setSharedRange(false);
+
+      new AxisScriptable(chartWithValueAxis(axis), "Sum(High)").putMember("sharedRange", true);
+
+      assertTrue(axis.isSharedRange());
+      assertTrue(axis.isUserSharedRange());
+   }
+
+   @Test
+   void scriptAssigningTheCurrentRangeStampsNothing() {
+      AxisDescriptor seededOff = new AxisDescriptor();
+      seededOff.setSharedRange(false);
+      AxisDescriptor before = seededOff.clone();
+
+      new AxisScriptable(chartWithValueAxis(seededOff), "Sum(High)")
+         .putMember("sharedRange", false);
+
+      assertFalse(seededOff.isUserSharedRange(), "a seeded range already off");
+      // the render compares runtime and design descriptors by content
+      assertTrue(before.equalsContent(seededOff));
+   }
+
+   // a chart whose "Sum(High)" measure reads the chart's runtime value axis, as a candle's does
+   private ChartInfo chartWithValueAxis(AxisDescriptor axis) {
+      VSChartInfo info = mock(VSChartInfo.class);
+      VSChartAggregateRef ref = mock(VSChartAggregateRef.class);
+      when(ref.isMeasure()).thenReturn(true);
+      when(info.getFieldByName("Sum(High)", true)).thenReturn(ref);
+      when(info.getRTAxisDescriptor()).thenReturn(axis);
+      return info;
+   }
+
    // a chart whose "state" dimension owns the given axis descriptor
    private ChartInfo chartWithDimensionAxis(AxisDescriptor axis) {
       ChartInfo info = mock(ChartInfo.class);

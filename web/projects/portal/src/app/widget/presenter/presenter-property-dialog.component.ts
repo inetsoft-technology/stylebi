@@ -33,6 +33,7 @@ import { StyleDropdown } from "../format/style-dropdown.component";
 
 import { ModalHeaderComponent } from "../modal-header/modal-header.component";
 
+import { GuiTool } from "../../common/util/gui-tool";
 import { NumberStepperComponent } from "../number-stepper/number-stepper.component";
 @Component({
     selector: "presenter-property-dialog",
@@ -51,6 +52,11 @@ export class PresenterPropertyDialog {
    imagePreviewPaneModel: ImagePreviewPaneModel;
 
    constructor(private modalService: NgbModal) {}
+
+   // read on every change detection: the shell class can be set after the component is created
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    openEditImageDialog(index: number) {
       const descriptor: PresenterDescriptorModel = this.model.descriptors[index];

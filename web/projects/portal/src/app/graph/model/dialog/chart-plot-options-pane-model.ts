@@ -87,6 +87,7 @@ export interface ChartPlotOptionsPaneModel {
    pieRatio?: number;
    barCornerRadius?: number;
    barCornerRadiusVisible?: boolean;
+   boxCornerOnly?: boolean;
    barRoundAllCorners?: boolean;
    barRoundAllCornersVisible?: boolean;
    nodeCornerRadius?: number;

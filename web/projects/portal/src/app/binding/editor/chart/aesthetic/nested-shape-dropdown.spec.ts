@@ -74,6 +74,9 @@ function openDropdowns(): number {
 }
 
 describe("Edit Shape popup with nested texture/line combo boxes (Bug #78604)", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    let fixture: ComponentFixture<EditShapeHost>;
 
    async function open(toggle: HTMLElement): Promise<void> {

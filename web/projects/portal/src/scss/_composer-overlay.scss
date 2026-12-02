@@ -28,6 +28,9 @@
   // the layout pane draws its indicator as a band (border): solid halo here, while a themed page
   // falls back to the old dotted or dashed border in the assembly outline colour
   --inet-composer-overlay-band: solid;
+  // the line-end snap ring's outline (editable-object-container): the whole shorthand, so a themed page
+  // falls back to the old green outline as one value
+  --inet-composer-drop-snap: 2px solid var(--inet-composer-overlay-stroke);
 }
 
 // The move handles' glyph (an icon font) draws in var(--inet-icon-color), set on the icon class in
@@ -48,4 +51,12 @@
 :root:where(:not(.custom-theme)) .composer-selection-box {
   box-shadow: inset 0 0 0 1px var(--inet-composer-overlay-stroke), inset 0 0 0 2px var(--inet-composer-overlay-halo) !important;
   background-color: rgba(18, 60, 68, 0.06) !important;
+}
+
+// The chart drop region (the rectangle drawn on a canvas while a field is dragged over a chart) is
+// two-tone on the authoring surfaces only: the composer canvas and the binding editor. The viewer, the
+// wizard preview and themed pages leave the pair undeclared, and the canvas keeps its single green stroke.
+:root:where(:not(.custom-theme)) :is(.vs-pane, .binding-editor .object-view) {
+  --inet-composer-drop-region-stroke: var(--inet-composer-overlay-stroke);
+  --inet-composer-drop-region-halo: var(--inet-composer-overlay-halo);
 }

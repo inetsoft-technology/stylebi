@@ -64,7 +64,7 @@ describe("GraphUtil.getVisualFrames direction frames", () => {
 
       const frames = GraphUtil.getVisualFrames("colorFrame", model);
 
-      expect(frames.map(f => f.name)).toEqual(["Up", "Down"]);
+      expect(frames.map(f => f.name)).toEqual(["_#(js:Up)", "_#(js:Down)"]);
       expect(frames[0].frame).toBe(model.upColorFrame);
       expect(frames[1].frame).toBe(model.downColorFrame);
    });
@@ -75,7 +75,7 @@ describe("GraphUtil.getVisualFrames direction frames", () => {
 
       const frames = GraphUtil.getVisualFrames("colorFrame", model);
 
-      expect(frames.map(f => f.name)).toEqual(["Increase", "Decrease", "Total"]);
+      expect(frames.map(f => f.name)).toEqual(["_#(js:Increase)", "_#(js:Decrease)", "_#(js:Total)"]);
       expect(frames[0].frame).toBe(model.upColorFrame);
       expect(frames[1].frame).toBe(model.downColorFrame);
       expect(frames[2].summary).toBe(true);

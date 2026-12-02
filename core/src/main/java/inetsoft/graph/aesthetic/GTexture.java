@@ -39,7 +39,15 @@ import java.util.Objects;
  */
 @TernClass(url = "#cshid=GTexture")
 public class GTexture implements Cloneable, Serializable {
+   private static final int GAP0 = 3;
+   private static final int GAP1 = 4;
+   private static final int GAP2 = 5;
    private static final int WIDTH0 = 1;
+   private static final int WIDTH1 = 2;
+   private static final double ROTATION0 = Math.PI / 4;
+   private static final double ROTATION1 = 3 * Math.PI / 4;
+   private static final double ROTATION2 = Math.atan(2d);
+   private static final double ROTATION3 = Math.PI - Math.atan(1d / 2d);
    // the white margin, in pixels, between a built-in pattern and the edge of the shape
    private static final double PATTERN_MARGIN = 2;
    // a path of one piece with no more segments than this is a simple shape, such as a bar or slice
@@ -49,140 +57,160 @@ public class GTexture implements Cloneable, Serializable {
     */
    @TernField
    public static final GTexture PATTERN_0 =
-      new GTexture(TexturePattern.values()[0]);
+      new GTexture(GAP0, WIDTH0, ROTATION0, 1);
 
    /**
     * Pattern1.
     */
    @TernField
    public static final GTexture PATTERN_1 =
-      new GTexture(TexturePattern.values()[1]);
+      new GTexture(GAP0, WIDTH0, ROTATION0, 2);
 
    /**
     * Pattern2.
     */
    @TernField
    public static final GTexture PATTERN_2 =
-      new GTexture(TexturePattern.values()[2]);
+      new GTexture(GAP2, WIDTH0, ROTATION1, 1);
 
    /**
     * Pattern3.
     */
    @TernField
    public static final GTexture PATTERN_3 =
-      new GTexture(TexturePattern.values()[3]);
+      new GTexture(GAP0, WIDTH1, ROTATION1, 1);
 
    /**
     * Pattern4.
     */
    @TernField
    public static final GTexture PATTERN_4 =
-      new GTexture(TexturePattern.values()[4]);
+      new GTexture(GAP2, WIDTH0, ROTATION2, 1);
 
    /**
     * Pattern5.
     */
    @TernField
    public static final GTexture PATTERN_5 =
-      new GTexture(TexturePattern.values()[5]);
+      new GTexture(GAP2, WIDTH1, ROTATION0, 2);
 
    /**
     * Pattern6.
     */
    @TernField
    public static final GTexture PATTERN_6 =
-      new GTexture(TexturePattern.values()[6]);
+      new GTexture(GAP0, WIDTH0, ROTATION2, 1);
 
    /**
     * Pattern7.
     */
    @TernField
    public static final GTexture PATTERN_7 =
-      new GTexture(TexturePattern.values()[7]);
+      new GTexture(GAP2, WIDTH1, ROTATION1, 1);
 
    /**
     * Pattern8.
     */
    @TernField
    public static final GTexture PATTERN_8 =
-      new GTexture(TexturePattern.values()[8]);
+      new GTexture(GAP2, WIDTH0, ROTATION3, 1);
 
    /**
     * Pattern9.
     */
    @TernField
    public static final GTexture PATTERN_9 =
-      new GTexture(TexturePattern.values()[9]);
+      new GTexture(GAP0, WIDTH1, ROTATION0, 1);
 
    /**
     * Pattern10.
     */
    @TernField
    public static final GTexture PATTERN_10 =
-      new GTexture(TexturePattern.values()[10]);
+      new GTexture(GAP2, WIDTH0, ROTATION0, 1);
 
    /**
     * Pattern11.
     */
    @TernField
    public static final GTexture PATTERN_11 =
-      new GTexture(TexturePattern.values()[11]);
+      new GTexture(GAP0, WIDTH1, ROTATION3, 1);
 
    /**
     * Pattern12.
     */
    @TernField
    public static final GTexture PATTERN_12 =
-      new GTexture(TexturePattern.values()[12]);
+      new GTexture(GAP0, WIDTH0, ROTATION1, 1);
 
    /**
     * Pattern13.
     */
    @TernField
    public static final GTexture PATTERN_13 =
-      new GTexture(TexturePattern.values()[13]);
+      new GTexture(GAP0, WIDTH1, ROTATION0, 2);
 
    /**
     * Pattern14.
     */
    @TernField
    public static final GTexture PATTERN_14 =
-      new GTexture(TexturePattern.values()[14]);
+      new GTexture(GAP0, WIDTH1, ROTATION2, 1);
 
    /**
     * Pattern15.
     */
    @TernField
    public static final GTexture PATTERN_15 =
-      new GTexture(TexturePattern.values()[15]);
+      new GTexture(GAP2, WIDTH1, ROTATION2, 1);
 
    /**
     * Pattern16.
     */
    @TernField
    public static final GTexture PATTERN_16 =
-      new GTexture(TexturePattern.values()[16]);
+      new GTexture(GAP2, WIDTH0, ROTATION0, 2);
 
    /**
     * Pattern17.
     */
    @TernField
    public static final GTexture PATTERN_17 =
-      new GTexture(TexturePattern.values()[17]);
+      new GTexture(GAP2, WIDTH1, ROTATION3, 1);
 
    /**
     * Pattern18.
     */
    @TernField
    public static final GTexture PATTERN_18 =
-      new GTexture(TexturePattern.values()[18]);
+      new GTexture(GAP0, WIDTH0, ROTATION3, 1);
 
    /**
     * Pattern19.
     */
    @TernField
    public static final GTexture PATTERN_19 =
-      new GTexture(TexturePattern.values()[19]);
+      new GTexture(GAP2, WIDTH1, ROTATION0, 1);
+
+   /**
+    * The upright patterns drawn for a modern chart, in the same order as PATTERN_0 to PATTERN_19.
+    * They are separate instances; the classic PATTERN_n singletons keep their diagonal stripes.
+    */
+   private static final GTexture[] MODERN_PATTERNS = new GTexture[20];
+
+   private static final GTexture[] LEGACY_PATTERNS = {
+      PATTERN_0, PATTERN_1, PATTERN_2, PATTERN_3, PATTERN_4, PATTERN_5, PATTERN_6,
+      PATTERN_7, PATTERN_8, PATTERN_9, PATTERN_10, PATTERN_11, PATTERN_12, PATTERN_13,
+      PATTERN_14, PATTERN_15, PATTERN_16, PATTERN_17, PATTERN_18, PATTERN_19
+   };
+
+   static {
+      TexturePattern[] patterns = TexturePattern.values();
+
+      for(int i = 0; i < MODERN_PATTERNS.length; i++) {
+         MODERN_PATTERNS[i] = new GTexture(patterns[i]);
+      }
+   }
 
    /**
     * Create a solid fill.
@@ -191,7 +219,28 @@ public class GTexture implements Cloneable, Serializable {
    }
 
    /**
-    * Create one of the built-in patterns.
+    * Create a texture with specified fill pattern.
+    * @param gap the line gap.
+    * @param width the line stroke.
+    * @param rotation the angle to be rotated.
+    * @param size the number of the line.
+    */
+   private GTexture(int gap, int width, double rotation, int size) {
+      for(int i = 0; i < size; i++) {
+         gaps.add(gap);
+         widths.add(width);
+
+         if(i == 1) {
+            rotations.add(Math.PI - rotation);
+         }
+         else {
+            rotations.add(rotation);
+         }
+      }
+   }
+
+   /**
+    * Create one of the upright built-in patterns of a modern chart.
     */
    private GTexture(TexturePattern pattern) {
       this.pattern = pattern;
@@ -464,6 +513,50 @@ public class GTexture implements Cloneable, Serializable {
       }
 
       return true;
+   }
+
+   /**
+    * Get the index (0 to 19) of a built-in texture, either the classic PATTERN_n singleton or
+    * its modern counterpart, matched by reference.
+    * @return the index, or -1 if the texture is not one of the built-in patterns.
+    */
+   public static int getPatternIndex(GTexture texture) {
+      if(texture == null) {
+         return -1;
+      }
+
+      for(int i = 0; i < LEGACY_PATTERNS.length; i++) {
+         if(LEGACY_PATTERNS[i] == texture || MODERN_PATTERNS[i] == texture) {
+            return i;
+         }
+      }
+
+      return -1;
+   }
+
+   /**
+    * Get the upright counterpart of a classic PATTERN_n singleton. The texture is matched by
+    * reference, not equals, so a texture built by a tilt, grid or orientation frame that happens
+    * to have the same lines as a built-in one is returned as is.
+    * @return the modern pattern, or the texture itself if it is not a classic singleton.
+    */
+   public static GTexture modernOf(GTexture texture) {
+      for(int i = 0; i < LEGACY_PATTERNS.length; i++) {
+         if(LEGACY_PATTERNS[i] == texture) {
+            return MODERN_PATTERNS[i];
+         }
+      }
+
+      return texture;
+   }
+
+   /**
+    * Get the classic PATTERN_n singleton of a texture, matched by reference.
+    * @return the classic pattern for a modern one or a classic one, otherwise null.
+    */
+   public static GTexture legacyOf(GTexture texture) {
+      int idx = getPatternIndex(texture);
+      return idx < 0 ? null : LEGACY_PATTERNS[idx];
    }
 
    /**

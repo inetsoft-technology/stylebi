@@ -29,7 +29,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The built-in texture patterns are tiles of upright lines, dots and shapes, repeated from the
+ * The built-in texture patterns of a modern chart are tiles of upright lines, dots and shapes, repeated from the
  * bottom-left corner of whatever they fill.
  */
 @Tag("core")
@@ -39,7 +39,8 @@ class GTexturePatternTest {
    private static final int WHITE = 0xFFFFFFFF;
 
    private static GTexture pattern(int i) throws Exception {
-      return (GTexture) GTexture.class.getField("PATTERN_" + i).get(null);
+      // the upright patterns of a modern chart; PATTERN_n themselves are the classic stripes
+      return GTexture.modernOf((GTexture) GTexture.class.getField("PATTERN_" + i).get(null));
    }
 
    /** Paint the texture into a transparent image, in the shape at (x, y, w, h). */
@@ -253,6 +254,6 @@ class GTexturePatternTest {
    }
 
    private static GTexture pattern0() {
-      return GTexture.PATTERN_0;
+      return GTexture.modernOf(GTexture.PATTERN_0);
    }
 }

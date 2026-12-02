@@ -21,6 +21,7 @@ import { Observable } from "rxjs";
 import { Tool } from "../../../../../../../shared/util/tool";
 import * as V from "../../../../common/data/visual-frame-model";
 import { ModelService } from "../../../../widget/services/model.service";
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { LinearColorDropdown } from "./linear-color-dropdown.component";
 import { GradientColorEditor } from "./gradient-color-editor.component";
 import { FormsModule } from "@angular/forms";
@@ -40,6 +41,12 @@ export class LinearColorPane implements OnInit {
    @Output() onChangeColorFrame: EventEmitter<any> = new EventEmitter<any>();
    @Output() apply: EventEmitter<boolean> = new EventEmitter<boolean>();
    originalFrame: V.ColorFrameModel;
+
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    gradientModel: V.GradientColorModel = new V.GradientColorModel();
    heatModel: V.HeatColorModel = new V.HeatColorModel();
    singleHueModel: V.BluesColorModel = new V.BluesColorModel();

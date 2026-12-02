@@ -205,6 +205,48 @@ class IconCounterPresenterTest {
       assertEquals(stars.getPreferredSize(1.0), stars.getPreferredSize(1.0000000000000002));
    }
 
+   // Bug #82943: only a modern table scales an icon taller than the cell down to it; a classic
+   // table draws the icon at its own size, as before
+   @ParameterizedTest
+   @ValueSource(booleans = { false, true })
+   void onlyAModernTableScalesAnIconTallerThanTheCell(boolean modern) {
+      BufferedImage icon = new BufferedImage(STAR, STAR, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D ig = icon.createGraphics();
+      ig.setColor(Color.RED);
+      ig.fillRect(0, 0, STAR, STAR);
+      ig.dispose();
+
+      IconCounterPresenter stars = new IconCounterPresenter(icon);
+
+      if(modern) {
+         stars.useModernStyle(new Color(0xF5, 0xA6, 0x23));
+      }
+
+      // a 8px high row is shorter than the 12px icon
+      BufferedImage image = new BufferedImage(W, 8, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = image.createGraphics();
+      g.setClip(0, 0, W, 8);
+      stars.paint(g, 1.0, 0, 0, W, 8);
+      g.dispose();
+
+      int right = -1;
+
+      for(int x = 0; x < W; x++) {
+         for(int y = 0; y < 8; y++) {
+            if((image.getRGB(x, y) >>> 24) != 0) {
+               right = x;
+            }
+         }
+      }
+
+      if(modern) {
+         assertTrue(right >= 0 && right < 2 + STAR - 1, "scaled down, ends at " + right);
+      }
+      else {
+         assertEquals(2 + STAR - 1, right, "the icon at its own size");
+      }
+   }
+
    private static IconCounterPresenter presenter(boolean modern) {
       IconCounterPresenter stars = new IconCounterPresenter();
 

@@ -18,12 +18,12 @@
 @let hintText = getHint();
 <div dropHighlight (drop)="drop($event)" [disabled]="!_isEnabled"
   outOfZone (onDragover)="dragOver($event)">
-  <div class="field-pane field-pane--surface" [class.disabled-grayout]="!_isEnabled">
+  <div class="field-pane" [class.field-pane--surface]="vizShell" [class.bd-gray]="!vizShell" [class.disabled-grayout]="!_isEnabled">
     <div class="field-container" data-test="color-field-container">
       <!--color cells-->
       <div [fixedDropdown]="dropdownMenu" [autoClose]="false" [zIndex]="10000"
         [closeOnEsc]="!dialogOpened"
-        class="field-icon hover-bg-neutral" (openChange)="openChanged($event)">
+        class="field-icon" [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell" (openChange)="openChanged($event)">
         @if (_isEditEnabled && (field || frames.length > 1 || isContour())) {
           <div
             title="_#(Edit Color)" class="visual-cell-container">

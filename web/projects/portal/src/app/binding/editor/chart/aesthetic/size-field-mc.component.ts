@@ -30,6 +30,7 @@ import { AestheticFieldMc } from "./aesthetic-field-mc";
 import { CombinedSizePane } from "./combined-size-pane.component";
 import { BindingSizePane } from "./binding-size-pane.component";
 import { StaticSizePane } from "./static-size-pane.component";
+import { SizeCell } from "./size-cell.component";
 import { ChartAestheticMc } from "./chart-aesthetic-mc.component";
 
 import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
@@ -40,7 +41,7 @@ import { DropHighlightDirective } from "../../../widget/drophighlight.directive"
     selector: "size-field-mc",
     templateUrl: "size-field-mc.component.html",
     styleUrls: ["aesthetic-field-mc.scss"],
-    imports: [DropHighlightDirective, OutOfZoneDirective, FixedDropdownDirective, ChartAestheticMc, StaticSizePane, BindingSizePane, CombinedSizePane]
+    imports: [DropHighlightDirective, OutOfZoneDirective, FixedDropdownDirective, SizeCell, ChartAestheticMc, StaticSizePane, BindingSizePane, CombinedSizePane]
 })
 export class SizeFieldMc extends AestheticFieldMc implements OnChanges {
    chartRefs: ChartRef[];

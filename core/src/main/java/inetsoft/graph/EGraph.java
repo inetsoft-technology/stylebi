@@ -310,6 +310,38 @@ public class EGraph implements Cloneable, Serializable {
    }
 
    /**
+    * Check whether a color legend entry for a Gantt milestone is drawn with the milestone's shape
+    * instead of the plain square swatch.
+    */
+   public boolean isLegendMilestoneShape() {
+      return legendMilestoneShape;
+   }
+
+   /**
+    * Set whether a color legend entry for a Gantt milestone is drawn with the milestone's shape
+    * instead of the plain square swatch.
+    */
+   public void setLegendMilestoneShape(boolean milestoneShape) {
+      this.legendMilestoneShape = milestoneShape;
+   }
+
+   /**
+    * Check whether legend symbols and colour bands draw opaque instead of at the alpha of their
+    * element.
+    */
+   public boolean isLegendOpaque() {
+      return legendOpaque;
+   }
+
+   /**
+    * Set whether legend symbols and colour bands draw opaque instead of at the alpha of their
+    * element.
+    */
+   public void setLegendOpaque(boolean opaque) {
+      this.legendOpaque = opaque;
+   }
+
+   /**
     * Get the space in pixels kept empty above the graph content.
     * @hidden
     */
@@ -651,6 +683,8 @@ public class EGraph implements Cloneable, Serializable {
       legendInMarkOrder = false;
       legendDistinctLabels = false;
       legendEllipsis = false;
+      legendMilestoneShape = false;
+      legendOpaque = false;
       topInset = 0;
       xTitleSpec = new TitleSpec();
       yTitleSpec = new TitleSpec();
@@ -756,6 +790,8 @@ public class EGraph implements Cloneable, Serializable {
    private boolean legendInMarkOrder;
    private boolean legendDistinctLabels;
    private boolean legendEllipsis;
+   private boolean legendMilestoneShape;
+   private boolean legendOpaque;
    private double topInset;
    private TitleSpec xTitleSpec;
    private TitleSpec yTitleSpec;

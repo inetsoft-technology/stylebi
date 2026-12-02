@@ -373,8 +373,10 @@ public class VGraphPair {
       initSize(box, cname, maxsize, export);
       final ChartVSAssemblyInfo ainfo = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
       fixChartFormat(ainfo);
+      this.assemblyInfo = ainfo;
       this.vsrc = GraphUtil.getVisualSource(ainfo);
       VariableTable vars = box.getAllVariables();
+      this.modern = VizContext.of(ainfo).modern;
       Insets layoutPadding = ainfo.getLayoutPadding();
       this.topPadding = layoutPadding.top;
       this.leftPadding = layoutPadding.left;
@@ -682,6 +684,13 @@ public class VGraphPair {
             scaleTextSpecs(egraph, sf);
             scaleTextSpecs(egraph2, sf);
          }
+      }
+
+      // the upright texture patterns are only for a modern chart; a classic chart keeps the
+      // classic ones (Bug #82588). Set on the final graphs, after the script has run.
+      if(modern) {
+         GraphUtil.setModernTextures(egraph);
+         GraphUtil.setModernTextures(egraph2);
       }
 
       if(this.data == null) {
@@ -1484,7 +1493,7 @@ public class VGraphPair {
       // Radar charts render PolarAxis (spokes/rings) inside the plot tile, so paintAxes must
       // be true for them. All other types suppress axes to prevent label bleed into plot tiles.
       return getFlipYSubimage(vgraph, gbounds.getPlotBounds(), row, col, true,
-         getEVGraphContext(hasRadarCoord(vgraph), true));
+         getPlotContext(vgraph));
    }
 
    /**
@@ -1528,11 +1537,8 @@ public class VGraphPair {
    }
 
    /**
-    * Get the image for bottom x axis.
-    * Note: unlike getBottomXGraphic, this path does not apply a 1px translateY correction.
-    * The SVG flip transform that pushes the axis line out of the viewport is specific to the
-    * SVG rendering pipeline; BufferedImage rendering does not share that transform, so no
-    * correction is needed here.
+    * Get the image for bottom x axis. Like getBottomXGraphic, the first tile row of a modern
+    * chart includes the row above the axis bounds, where the axis line is painted.
     */
    public BufferedImage getBottomXImage(int row, int col) {
       final VGraph evgraph = getExpandedVGraph();
@@ -1552,7 +1558,8 @@ public class VGraphPair {
             ebounds.getWidth(), bounds.getHeight());
       }
 
-      return getFlipYSubimage(evgraph, ebounds, row, col, true, getEVGraphContext(true));
+      return getSubimage(evgraph, getFlipYBounds(evgraph, ebounds), row, col, true,
+                         getEVGraphContext(true), getBottomXTopRows(row));
    }
 
    /**
@@ -1641,7 +1648,7 @@ public class VGraphPair {
    public BufferedImage getFacetTLImage() {
       final VGraph vgraph = getRealSizeVGraph();
       final GraphBounds gbounds = new GraphBounds(vgraph, vgraph, cinfo);
-      final GraphPaintContext ctx = new GraphPaintContextImpl.Builder()
+      final GraphPaintContext ctx = paintBuilder()
          .paintLegends(false)
          .paintVOVisuals(evgraph == null)
          .build();
@@ -1654,7 +1661,7 @@ public class VGraphPair {
    public BufferedImage getFacetTRImage() {
       final VGraph vgraph = getRealSizeVGraph();
       final GraphBounds gbounds = new GraphBounds(vgraph, vgraph, cinfo);
-      final GraphPaintContext ctx = new GraphPaintContextImpl.Builder()
+      final GraphPaintContext ctx = paintBuilder()
          .paintLegends(false)
          .paintVOVisuals(evgraph == null)
          .build();
@@ -1790,12 +1797,24 @@ public class VGraphPair {
    private BufferedImage getSubimage(VGraph graph, Rectangle2D bounds,
                                      int row, int col, boolean restrict, GraphPaintContext ctx)
    {
-      final Rectangle subox = getSubBounds(graph, bounds, row, col, restrict);
+      return getSubimage(graph, bounds, row, col, restrict, ctx, 0);
+   }
+
+   /**
+    * Get sub image of a graph.
+    * @param bounds the sub image bounds.
+    * @param topRows the rows to paint above the sub image bounds.
+    */
+   private BufferedImage getSubimage(VGraph graph, Rectangle2D bounds, int row, int col,
+                                     boolean restrict, GraphPaintContext ctx, int topRows)
+   {
+      Rectangle subox = getSubBounds(graph, bounds, row, col, restrict);
 
       if(subox == null) {
          return null;
       }
 
+      subox = addTopRows(subox, topRows);
       int w = (int) subox.getWidth();
       int h = (int) subox.getHeight();
       BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
@@ -1852,9 +1871,21 @@ public class VGraphPair {
       final GraphBounds gbounds = new GraphBounds(vgraph, getRealSizeVGraph(), cinfo);
       // Radar charts render PolarAxis (spokes/rings) inside the plot tile, so paintAxes must
       // be true for them. All other types suppress axes to prevent label bleed into plot tiles.
-      // applyHint=true: only the plot tile carries the animation/hover hint; title and axis tiles
-      // have no hover annotations and must not receive it.
-      return getFlipYSubGraphic(vgraph, gbounds.getPlotBounds(), row, col, true, getEVGraphContext(hasRadarCoord(vgraph), true), animate, true);
+      // applyHint: only the plot tile carries the animation/hover hint; title and axis tiles
+      // have no hover annotations and must not receive it. Only a chart delivered as inline SVG
+      // gets it: a classic chart shows the plot in an <img>, where the injected hover CSS has no
+      // effect and the entrance animation and area ghost fills would change its rendering.
+      return getFlipYSubGraphic(vgraph, gbounds.getPlotBounds(), row, col, true, getPlotContext(vgraph), animate, isInlineSvg());
+   }
+
+   /**
+    * Whether this chart's plot tile is delivered as inline SVG. Resolved with the same rule as
+    * the ChartModel flag the client reads, so the markup the server injects is exactly the markup
+    * the client puts in the page. A pair no viewsheet chart owns reads as classic.
+    */
+   private boolean isInlineSvg() {
+      return VSChartInteractionDefaults.isInlineSvg(
+         assemblyInfo == null ? VizContext.LEGACY : VizContext.of(assemblyInfo));
    }
 
    /**
@@ -2010,7 +2041,7 @@ public class VGraphPair {
    public Graphics2D getFacetTLGraphic() {
       final VGraph vgraph = getRealSizeVGraph();
       final GraphBounds gbounds = new GraphBounds(vgraph, vgraph, cinfo);
-      final GraphPaintContext ctx = new GraphPaintContextImpl.Builder()
+      final GraphPaintContext ctx = paintBuilder()
          .paintLegends(false)
          .paintVOVisuals(evgraph == null)
          .build();
@@ -2025,7 +2056,7 @@ public class VGraphPair {
       final VGraph vgraph = getRealSizeVGraph();
 
       GraphBounds gbounds = new GraphBounds(vgraph, vgraph, cinfo);
-      final GraphPaintContext ctx = new GraphPaintContextImpl.Builder()
+      final GraphPaintContext ctx = paintBuilder()
          .paintLegends(false)
          .paintVOVisuals(evgraph == null)
          .build();
@@ -2182,16 +2213,20 @@ public class VGraphPair {
    private Graphics2D getBottomXSubGraphic(VGraph graph, Rectangle2D bounds,
                                            int row, int col, GraphPaintContext ctx)
    {
-      // The bottom axis line is on the maxY edge of the graph-space axis bounds.
-      // VGraph.paintGraph() flips with height - 1, so the normal SVG tile transform
-      // places that one-pixel stroke at y=-0.5. Move the first tile row down so the
-      // line is painted inside the bottom-axis SVG instead of relying on the plot tile.
-      // Assumption: the bottom axis is short enough that it never needs more than one
-      // tile row. Row 1+ (if ever generated by unusually tall axis labels) are not shifted.
-      double translateY = row == 0 ? 1D : 0D;
       // Bottom-axis tile: no animation and no hover hint (applyHint=false).
       return getSubGraphic(graph, getFlipYBounds(graph, bounds), row, col, true, ctx, false,
-         false, translateY);
+         false, getBottomXTopRows(row));
+   }
+
+   /**
+    * Get the rows a bottom x axis tile paints above its bounds. Unless the chart scrolls, the
+    * axis line lies on the plot's last row, just above the axis bounds. A modern plot tile
+    * paints no axes, so the first tile row of a modern chart takes that row too, and the client
+    * places that tile one row higher, so it keeps the frame of every other tile. A classic plot
+    * tile paints the line itself.
+    */
+   private int getBottomXTopRows(int row) {
+      return modern && row == 0 ? 1 : 0;
    }
 
    /**
@@ -2202,18 +2237,24 @@ public class VGraphPair {
                                     int row, int col, boolean restrict, GraphPaintContext ctx,
                                     boolean animate, boolean applyHint)
    {
-      return getSubGraphic(graph, bounds, row, col, restrict, ctx, animate, applyHint, 0D);
+      return getSubGraphic(graph, bounds, row, col, restrict, ctx, animate, applyHint, 0);
    }
 
+   /**
+    * Get sub image of a graph.
+    * @param topRows the rows to paint above the sub image bounds.
+    */
    private Graphics2D getSubGraphic(VGraph graph, Rectangle2D bounds,
                                     int row, int col, boolean restrict, GraphPaintContext ctx,
-                                    boolean animate, boolean applyHint, double translateY)
+                                    boolean animate, boolean applyHint, int topRows)
    {
       Rectangle subox = getSubBounds(graph, bounds, row, col, restrict);
 
       if(subox == null || subox.isEmpty()) {
          return null;
       }
+
+      subox = addTopRows(subox, topRows);
 
       // need to add 1 (0.5) to avoid clipping half of a line off in case the line is
       // at the edge of the image. for example, a vertical line would have a width of 1px.
@@ -2226,7 +2267,7 @@ public class VGraphPair {
       g.clipRect(0, 0, w, h);
       // shift by GDefaults.SVG_TILE_TRANSLATE to avoid clipping half of line. see above.
       g.translate(-subox.getX() + GDefaults.SVG_TILE_TRANSLATE,
-                  -subox.getY() + GDefaults.SVG_TILE_TRANSLATE + translateY);
+                  -subox.getY() + GDefaults.SVG_TILE_TRANSLATE);
       graph.paintGraph(g, ctx);
 
       // Only the plot tile (applyHint=true) carries the animation/hover hint; title, axis and
@@ -2582,6 +2623,14 @@ public class VGraphPair {
    }
 
    /**
+    * Grow sub-image bounds upward by the given rows, keeping the graph-to-tile mapping.
+    */
+   private static Rectangle addTopRows(Rectangle subox, int topRows) {
+      return topRows == 0 ? subox : new Rectangle(subox.x, subox.y - topRows, subox.width,
+                                                  subox.height + topRows);
+   }
+
+   /**
     * Caculate the real index image width or height.
     */
    private double calculateSize(double size, int index) {
@@ -2626,12 +2675,40 @@ public class VGraphPair {
       return getEVGraphContext(axes, false);
    }
 
+   /**
+    * A paint context builder with the paint rule of the chart's look.
+    */
+   private GraphPaintContextImpl.Builder paintBuilder() {
+      return new GraphPaintContextImpl.Builder().classicPaint(!modern);
+   }
+
+   /**
+    * The paint context of the plot tile. The modern look leaves the axes to the axis tiles
+    * (a radar draws its own inside the plot); the classic look paints them in the plot tile too.
+    */
+   private GraphPaintContext getPlotContext(VGraph vgraph) {
+      return modern ? getEVGraphContext(hasRadarCoord(vgraph), true) : getEVGraphContext(true);
+   }
+
    private GraphPaintContext getEVGraphContext(boolean axes, boolean paintVOVisuals) {
+      if(!modern) {
+         // classic: as before the modern tile guards, the tile shows what the whole graph has
+         if(evgraph != null) {
+            return paintBuilder()
+               .paintLegends(false)
+               .paintTitles(false)
+               .paintAxes(axes)
+               .build();
+         }
+
+         return getVGraphContext();
+      }
+
       if(evgraph != null) {
          // paintBackground mirrors paintVOVisuals: plot tiles need both; axis tiles
          // need neither (suppressing the background prevents plot fill from bleeding
          // into the axis tile image).
-         return new GraphPaintContextImpl.Builder()
+         return paintBuilder()
             .paintLegends(false)
             .paintTitles(false)
             .paintAxes(axes)
@@ -2643,7 +2720,7 @@ public class VGraphPair {
          // Non-scrollable chart: vgraph has everything. Suppress data visuals in axis
          // tiles to prevent boundary bleed, but keep paintBackground=true (default) so
          // facet chart header backgrounds and labels still render.
-         return new GraphPaintContextImpl.Builder()
+         return paintBuilder()
             .paintLegends(false)
             .paintAxes(axes)
             .paintVOVisuals(paintVOVisuals)
@@ -2652,7 +2729,7 @@ public class VGraphPair {
    }
 
    private GraphPaintContext getVGraphContext() {
-      return new GraphPaintContextImpl.Builder()
+      return paintBuilder()
          .paintLegends(false)
          .paintAxes(evgraph == null)
          .paintVOVisuals(evgraph == null)
@@ -2741,7 +2818,7 @@ public class VGraphPair {
     * Paint the graph.
     */
    private void paint(Graphics2D g, VGraph graph, boolean matchLayout) {
-      final GraphPaintContextImpl.Builder builder = new GraphPaintContextImpl.Builder()
+      final GraphPaintContextImpl.Builder builder = paintBuilder()
          .paintLegends(false);
 
       if(!matchLayout && evgraph == null && GraphUtil.isScrollable(vgraph, getChartInfo())) {
@@ -3008,9 +3085,14 @@ public class VGraphPair {
    private boolean cscript = false;
    // set when a legend count changed the saved layout, so initGraph draws once more
    private boolean legendRecount = false;
+   // the chart is marked modern; the classic look paints its tiles exactly as before (Bug #82505)
+   private volatile boolean modern = false;
    private boolean isStructureChanged = false;
    private ViewsheetSandbox vbox;
    private String vsrc;
+   // the owning chart's info, read at plot-request time to decide whether the plot tile is
+   // delivered as inline SVG; null for a pair no viewsheet chart owns
+   private ChartVSAssemblyInfo assemblyInfo;
    private ChartDescriptor odesc; // descriptor used for initGraph
    private Color brushHLColor = BrushingColor.getHighlightColor();
    private ChartInfo cinfo;

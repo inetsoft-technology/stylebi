@@ -15,18 +15,29 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, Input } from "@angular/core";
+import { Component, Input, inject } from "@angular/core";
+import { NgClass } from "@angular/common";
 import { ChartConfig } from "../../../../common/util/chart-config";
 import { TEXTURE_PATTERNS, TexturePatternTile } from "./texture-patterns";
+import { TexturePatternContext } from "./texture-pattern-context";
 
 /**
- * A 20px swatch of a texture pattern in a frame, drawn as svg from the same designs the server
- * draws in charts. The tiles start at the bottom-left of the swatch, as they do in a chart. The
+ * A 20px swatch of a texture pattern in a frame. A classic chart keeps the classic diagonal
+ * patterns, shown with the icon font; a modern chart draws the upright patterns, shown as svg
+ * (Bug #82588). Which one is decided by the modern input, or when it is not set, by the
+ * TexturePatternContext of the aesthetic pane, or else classic.
+ *
+ * The svg swatch is drawn from the same designs the server draws in charts. The tiles start at the bottom-left of the swatch, as they do in a chart. The
  * swatch is in the text color, so it follows the theme.
  */
 @Component({
     selector: "texture-item",
+    imports: [NgClass],
     template: `
+      @if(!isModern) {
+        <i [ngClass]="iconSource + ' align-middle'"></i>
+      }
+      @else {
       <svg class="texture-item__swatch" width="20" height="20" viewBox="0 0 20 20"
            aria-hidden="true" fill="currentColor" stroke="none">
         <svg x="2" y="2" width="16" height="16" viewBox="0 0 16 16">
@@ -62,11 +73,53 @@ import { TEXTURE_PATTERNS, TexturePatternTile } from "./texture-patterns";
           }
         </svg>
         <rect x="0.5" y="0.5" width="19" height="19" fill="none" stroke="currentColor"/>
-      </svg>`,
+      </svg>
+      }`,
     styles: [".texture-item__swatch { display: block; }"]
 })
 export class TextureItem {
    @Input() isLongerImage: boolean = false;
+   /** Show the modern patterns; null follows the TexturePatternContext, which is classic if none. */
+   @Input() modern: boolean = null;
+   private readonly context = inject(TexturePatternContext, { optional: true });
+   textures: number[] = ChartConfig.TEXTURE_STYLES;
+   iconsAll: string[] = [
+       "shape-pattern-solid-icon", "shape-pattern-R60-thin-dense-icon",
+       "shape-pattern-cross-thin-dense-icon", "shape-pattern-L30-thin-sparse-icon",
+       "shape-pattern-L30-thick-dense-icon", "shape-pattern-R30-thin-sparse-icon",
+       "shape-pattern-cross-thick-sparse-icon", "shape-pattern-R30-thin-dense-icon",
+       "shape-pattern-L30-thick-sparse-icon", "shape-pattern-L60-thin-sparse-icon",
+       "shape-pattern-R60-thick-dense-icon", "shape-pattern-R60-thin-sparse-icon",
+       "shape-pattern-L60-thick-dense-icon", "shape-pattern-L30-thin-dense-icon",
+       "shape-pattern-cross-thick-dense-icon", "shape-pattern-R30-thick-dense-icon",
+       "shape-pattern-R30-thick-sparse-icon", "shape-pattern-cross-thin-sparse-icon",
+       "shape-pattern-L60-thick-sparse-icon", "shape-pattern-L60-thin-dense-icon",
+       "shape-pattern-R60-thick-sparse-icon"
+   ];
+
+   get isModern(): boolean {
+      return this.modern ?? this.context?.modern() ?? false;
+   }
+
+   /** The icon font class of the classic pattern, as before the upright patterns. */
+   get iconSource(): string {
+      let iconSrc: string;
+
+      if(this._texture == -1) {
+         iconSrc = "shape-pattern-solid-icon";
+      }
+      else {
+         for(let i = 0; i < this.textures.length; i++) {
+            if(this.textures[i] == this._texture) {
+               iconSrc = this.iconsAll[i];
+               break;
+            }
+         }
+      }
+
+      return iconSrc + " icon-size-medium";
+   }
+
    pattern: TexturePatternTile = null;
    tiles: { x: number, y: number }[] = [];
    // how much the tiles are scaled down so the 16px swatch shows at least two across

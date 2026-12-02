@@ -129,6 +129,24 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    @Input() pan: boolean = false;
    @Input() dateComparisonDefined: boolean = false;
    @Input() emptyPlotLinkTooltip: string = null;
+   // the label of a button shown in the plot area of an empty chart, e.g. to open its binding; no
+   // button when null
+   @Input() emptyActionLabel: string = null;
+   // whether fields can be dropped onto the X and Y areas of an empty chart; false where they are
+   // chosen some other way, as in the wizard
+   @Input() dropEnabled: boolean = true;
+
+   // org-level modern switch: with it off the empty chart keeps the plain X and Y areas
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   // the dashed drop zones with their "Drop X field" and "Drop Y field" labels: the modern look of
+   // an empty chart that can take a drop
+   get modernZones(): boolean {
+      return this.dropEnabled && this.vizShell;
+   }
+   @Output() onEmptyAction = new EventEmitter<void>();
    @ViewChild("axisResize") axisResize_: ElementRef;
    onTitle: boolean = false;
 
@@ -954,6 +972,18 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       return ChartTool.getSelectedRegions(this.model.chartSelection, areaName);
    }
 
+   /**
+    * The two-tone drop region pair, declared only on authoring surfaces (the composer canvas and the
+    * binding editor); null when either is undeclared, so the viewer and themed pages keep the single
+    * green stroke.
+    */
+   getDropRegionColors(): { stroke: string; halo: string } | null {
+      const style = getComputedStyle(this.dropRegionCanvas.nativeElement);
+      const stroke = style.getPropertyValue("--inet-composer-drop-region-stroke").trim();
+      const halo = style.getPropertyValue("--inet-composer-drop-region-halo").trim();
+      return stroke && halo ? { stroke, halo } : null;
+   }
+
    private getDropRegionContext(): CanvasRenderingContext2D {
       return this.dropRegionCanvas.nativeElement.getContext("2d");
    }
@@ -1393,7 +1423,7 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
                              Math.max(box.height, edge - 2));
       }
 
-      this.chartService.drawRectangle(this.getDropRegionContext(), box);
+      this.chartService.drawRectangle(this.getDropRegionContext(), box, this.getDropRegionColors());
    }
 
    /**

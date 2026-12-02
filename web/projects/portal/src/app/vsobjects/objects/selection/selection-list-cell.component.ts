@@ -71,6 +71,8 @@ export class SelectionListCell implements OnInit, OnChanges, OnDestroy {
    @Input() scrollbarWidth: number;
    @Input() keyNav: boolean = false;
    @Input() maxMode: boolean = false;
+   // the owning assembly's own mark (model.vizModern); the label ellipsis is modern-only
+   @Input() vizModern: boolean = false;
    @Output() selectionStateChanged = new EventEmitter<any>();
    @Output() resizeCell = new EventEmitter<number>();
    @Output() resizeMeasures = new EventEmitter<{text: number, bar: number}>();

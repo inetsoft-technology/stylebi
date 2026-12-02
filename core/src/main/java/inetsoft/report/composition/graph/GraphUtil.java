@@ -146,6 +146,26 @@ public class GraphUtil {
    }
 
    /**
+    * Draw the built-in textures of a modern chart with the upright patterns. Every element's
+    * texture frame is set (a stacked measures frame sets the frames it delegates to), so the
+    * marks and the legend, which read the same frame, agree. Called on the final graph, after
+    * the chart script has run, so a texture frame the script put on an element is covered too.
+    */
+   public static void setModernTextures(EGraph graph) {
+      if(graph == null) {
+         return;
+      }
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         TextureFrame frame = graph.getElement(i).getTextureFrame();
+
+         if(frame != null) {
+            frame.setModernPatterns(true);
+         }
+      }
+   }
+
+   /**
     * Get the caption of a data ref.
     */
    public static String getCaption(DataRef ref) {
@@ -1148,6 +1168,49 @@ public class GraphUtil {
 
       int idx = getColorIndex(usedColors, clrs, aggrIdx);
       frame.setDefaultColor(new Color(clrs[idx].getRGB()));
+   }
+
+   /**
+    * Give a modern Gantt milestone the second palette slot, or the next slot the bars' colour
+    * leaves free, so the diamonds stand apart from the bars. An author colour still wins.
+    *
+    * @param runtime true to read the runtime start and end fields.
+    */
+   public static void fixMilestoneColor(ChartAggregateRef milestone, GanttChartInfo info,
+                                        boolean runtime, VizContext ctx)
+   {
+      if(milestone == null || info == null || !ctx.modern ||
+         !(milestone.getColorFrameWrapper() instanceof StaticColorFrameWrapper))
+      {
+         return;
+      }
+
+      Set<Color> barColors = new HashSet<>();
+      ChartRef[] bars = runtime ? new ChartRef[] { info.getRTStartField(), info.getRTEndField() }
+         : new ChartRef[] { info.getStartField(), info.getEndField() };
+
+      for(ChartRef bar : bars) {
+         // a field moving from the bars to the milestone is no longer a bar
+         if(bar != milestone && bar instanceof ChartAggregateRef &&
+            ((ChartAggregateRef) bar).getColorFrameWrapper() instanceof StaticColorFrameWrapper)
+         {
+            barColors.add(((StaticColorFrameWrapper)
+               ((ChartAggregateRef) bar).getColorFrameWrapper()).getColor());
+         }
+      }
+
+      Color[] clrs = VSChartPaletteDefaults.staticPalette(ctx);
+      Color color = clrs[1 % clrs.length];
+
+      for(int i = 1; i < clrs.length; i++) {
+         if(!barColors.contains(clrs[i])) {
+            color = clrs[i];
+            break;
+         }
+      }
+
+      ((StaticColorFrameWrapper) milestone.getColorFrameWrapper())
+         .setDefaultColor(new Color(color.getRGB()));
    }
 
    /**

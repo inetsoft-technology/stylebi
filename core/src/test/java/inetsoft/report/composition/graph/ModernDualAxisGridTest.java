@@ -52,6 +52,7 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -156,6 +157,76 @@ class ModernDualAxisGridTest {
    }
 
    @Test
+   void aMarkedChartWithOnlyTheSecondaryLabelsShownDrawsTheGridOnTheSecondaryTicks() {
+      // labels hidden in Axis Properties, or the whole axis hidden from its menu
+      for(boolean line : new boolean[] { true, false }) {
+         RectCoord rect = draw(dual(VizMark.MODERN_LIGHT, DUAL, false, cinfo -> {
+            cinfo.getAxisDescriptor().setLabelVisible(false);
+            cinfo.getAxisDescriptor().setLineVisible(line);
+         })).rect();
+
+         assertTrue(rect.getYScale2().getAxisSpec().isLabelVisible(), "premise: Y2 labels show");
+         assertGridOnSecondary(rect);
+         assertFalse(rect.getYScale().getAxisSpec().isEdgeGridTrimmed());
+      }
+   }
+
+   @Test
+   void aMarkedChartWithNoValueLabelsKeepsTheGridOnThePrimaryTicks() {
+      Drawn drawn = draw(dual(VizMark.MODERN_LIGHT, DUAL, false, cinfo -> {
+         cinfo.getAxisDescriptor().setLabelVisible(false);
+         cinfo.getAxisDescriptor2().setLabelVisible(false);
+      }));
+
+      assertGridOnPrimary(drawn.rect(), drawn.vgraph.getPlotBounds());
+   }
+
+   @Test
+   void theZeroLineReplacesTheSecondaryZeroGridLineWhenOnlyTheSecondaryLabelsShow() {
+      RectCoord rect = draw(dual(VizMark.MODERN_LIGHT, DUAL_NEGATIVE, false,
+                                 cinfo -> cinfo.getAxisDescriptor().setLabelVisible(false))).rect();
+      DefaultAxis primary = rect.getAxisAt(ICoordinate.LEFT_AXIS);
+      DefaultAxis secondary = rect.getAxisAt(ICoordinate.RIGHT_AXIS);
+      GridLine zero = primary.getZeroLine();
+
+      assertNotNull(zero, "the zero line stays");
+      assertGridOnSecondary(rect);
+      assertNoGridLineAtTheZeroLine(secondary, zero);
+   }
+
+   @Test
+   void aClassicChartWithOnlyTheSecondaryLabelsShownKeepsItsSecondaryZeroGridLine() {
+      RectCoord rect = draw(dual(null, DUAL_NEGATIVE, false,
+                                 cinfo -> cinfo.getAxisDescriptor().setLabelVisible(false))).rect();
+      DefaultAxis primary = rect.getAxisAt(ICoordinate.LEFT_AXIS);
+      DefaultAxis secondary = rect.getAxisAt(ICoordinate.RIGHT_AXIS);
+      Color dark = GTool.darken(secondary.getScale().getAxisSpec().getGridColor(), 0.85);
+      boolean darkZero = false;
+
+      assertNull(primary.getZeroLine(), "premise: classic draws no zero line");
+      assertGridOnSecondary(rect);
+      assertFalse(rect.getYScale().getAxisSpec().isEdgeGridTrimmed());
+
+      for(int i = 0; i < secondary.getGridLineCount(); i++) {
+         darkZero |= dark.equals(secondary.getGridLine(i).getColor());
+      }
+
+      assertTrue(darkZero, "the darkened 0 grid line stays");
+   }
+
+   // no grid line under the zero line, and no darkened 0 grid line
+   private static void assertNoGridLineAtTheZeroLine(DefaultAxis axis, GridLine zero) {
+      double zeroY = zero.getShape().getBounds2D().getY();
+      Color dark = GTool.darken(axis.getScale().getAxisSpec().getGridColor(), 0.85);
+
+      for(int i = 0; i < axis.getGridLineCount(); i++) {
+         GridLine line = axis.getGridLine(i);
+         assertNotEquals(zeroY, line.getShape().getBounds2D().getY(), 0.5);
+         assertNotEquals(dark, line.getColor(), "a darkened 0 grid line");
+      }
+   }
+
+   @Test
    void aClassicParetoKeepsTheGridOnThePercentTicks() {
       for(Object[][] rows : new Object[][][] { PARETO_8, PARETO_ROUND }) {
          assertGridOnSecondary(draw(pareto(null, rows)).rect());
@@ -165,6 +236,11 @@ class ModernDualAxisGridTest {
    @Test
    void aClassicBarAndLineOnY2KeepsTheGridOnTheSecondaryTicks() {
       RectCoord rect = draw(dual(null, DUAL, false)).rect();
+      assertGridOnSecondary(rect);
+      assertFalse(rect.getYScale().getAxisSpec().isEdgeGridTrimmed());
+
+      rect = draw(dual(null, DUAL, false,
+                       cinfo -> cinfo.getAxisDescriptor().setLabelVisible(false))).rect();
       assertGridOnSecondary(rect);
       assertFalse(rect.getYScale().getAxisSpec().isEdgeGridTrimmed());
    }
@@ -255,8 +331,15 @@ class ModernDualAxisGridTest {
       return generator(cinfo, mark, rows(data, defect, count));
    }
 
-   // Revenue a bar, Margin a line on the secondary axis, by Region when faceted
    private static GraphGenerator dual(VizMark mark, Object[][] data, boolean facet) {
+      return dual(mark, data, facet, cinfo -> {});
+   }
+
+   // Revenue a bar, Margin a line on the secondary axis, by Region when faceted; then the
+   // author's edit
+   private static GraphGenerator dual(VizMark mark, Object[][] data, boolean facet,
+                                      Consumer<VSChartInfo> edit)
+   {
       VSChartInfo cinfo = new DefaultVSChartInfo();
       cinfo.setChartType(GraphTypes.CHART_BAR);
       cinfo.setRTChartType(GraphTypes.CHART_BAR);
@@ -289,7 +372,7 @@ class ModernDualAxisGridTest {
       refs.add(revenue);
       refs.add(margin);
 
-      return generator(cinfo, mark, rows(data, refs.toArray(new ChartRef[0])));
+      return generator(cinfo, mark, rows(data, refs.toArray(new ChartRef[0])), edit);
    }
 
    // only a Margin line, on the secondary axis
@@ -314,12 +397,19 @@ class ModernDualAxisGridTest {
    }
 
    private static GraphGenerator generator(VSChartInfo cinfo, VizMark mark, Object[][] rows) {
+      return generator(cinfo, mark, rows, info -> {});
+   }
+
+   private static GraphGenerator generator(VSChartInfo cinfo, VizMark mark, Object[][] rows,
+                                           Consumer<VSChartInfo> edit)
+   {
       ChartVSAssemblyInfo assemblyInfo = new ChartVSAssemblyInfo();
       assemblyInfo.setVSChartInfo(cinfo);
       assemblyInfo.setChartDescriptor(new ChartDescriptor());
       assemblyInfo.setVizMark(mark);
       // the seed a chart is created with
       VizModernizeUtil.reseedAfterRestore(assemblyInfo);
+      edit.accept(cinfo);
 
       return GraphGenerator.getGenerator(
          assemblyInfo, null, new DefaultDataSet(rows), new VariableTable(), null,

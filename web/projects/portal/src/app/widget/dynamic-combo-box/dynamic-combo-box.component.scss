@@ -65,12 +65,16 @@ button.form-control {
   }
 }
 
-.dynamic-combo-box-body {
+// The modern shell lays the body out itself (no input-group class); with the organization's modern
+// switch off the body keeps the main branch's input-group.
+:host-context(.viz-shell) .dynamic-combo-box-body {
   display: flex;
   align-items: stretch;
   gap: 0.375rem;
   min-width: 0;
+}
 
+.dynamic-combo-box-body {
   span.values-caret {
     flex-grow: 0;
     opacity: unset;
@@ -93,9 +97,24 @@ button.form-control {
     text-align: left;
   }
 
-  // The value type (f(x)) toggle is a bordered square the height of the input beside it, like
-  // the shelf tiles and the field icon buttons, so it reads as a button wherever the combo box is
-  // used. The body's own gap separates it from the input.
+  .type-toggle {
+    padding: 0 3px;
+    padding-top: 0.1em;
+  }
+
+  .no-select-input-text {
+    text-align: left;
+  }
+
+  .form-control[readonly] {
+    opacity: unset;
+  }
+}
+
+// The value type (f(x)) toggle is a bordered square the height of the input beside it, like
+// the shelf tiles and the field icon buttons, so it reads as a button wherever the combo box is
+// used. The body's own gap separates it from the input.
+:host-context(.viz-shell) .dynamic-combo-box-body {
   .type-toggle {
     box-sizing: border-box;
     flex: none;
@@ -119,20 +138,13 @@ button.form-control {
       background-color: var(--inet-ui-neutral-hover-bg-color);
     }
 
-    // The icon font sits the f(x) glyph high in its box. The old padding-top: 0.1em hid that;
-    // with the padding gone, move the glyph down to the middle.
+    // The glyph is the plain ƒ, with no frame of its own, like the sort and summary glyphs of the
+    // field icon buttons beside it, at their 18px. The icon font sits it about 1px high in its
+    // box; the old padding-top: 0.1em hid that, so with the padding gone, move it down to the middle.
     > i {
       position: relative;
       top: 1px;
     }
-  }
-
-  .no-select-input-text {
-    text-align: left;
-  }
-
-  .form-control[readonly] {
-    opacity: unset;
   }
 }
 

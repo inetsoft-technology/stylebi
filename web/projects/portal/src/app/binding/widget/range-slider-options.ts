@@ -15,8 +15,11 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../common/util/gui-tool";
+
 export class RangeSliderOptions {
-   width: number = 270;
+   // the modern track is 264px, so its end caps fit the 288px pop-up row; main's is 270px
+   width: number = GuiTool.isVizShell() ? 264 : 270;
    min: number = 1;
    max: number = 30;
    selectStart: number = 1;

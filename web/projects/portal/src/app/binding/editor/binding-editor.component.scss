@@ -180,16 +180,27 @@
   overflow: hidden;
 }
 
-/* The Text layout designer is a floating panel like the Color and Shape panels, not a cover over the
-   whole editor: it is as tall as its rows (the grid scrolls past its maximum height), sits by the
-   Text shelf's layout button, and leaves the chart, the shelves and the binding tree in view and usable, which a
-   field dropped into a row needs. The wrapper does not take pointer events; the panel does. */
+/* The Text layout designer covers the whole editor (the pre-restyle look), so the classic look keeps
+   it. With the modern shell (org switch on) it is a floating panel like the Color and Shape panels,
+   not a cover over the whole editor: it is as tall as its rows (the grid scrolls past its maximum
+   height), sits by the Text shelf's layout button, and leaves the chart, the shelves and the binding
+   tree in view and usable, which a field dropped into a row needs. The wrapper does not take pointer
+   events; the panel does. */
 .layout-designer-overlay {
   position: absolute;
   inset: 0;
   z-index: 10;
-  pointer-events: none;
+  background: var(--inet-dark-surface-color, var(--inet-shell-surface, #fff));
   display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+:host-context(.viz-shell) .layout-designer-overlay {
+  background: transparent;
+  flex-direction: row;
+  overflow: visible;
+  pointer-events: none;
   align-items: flex-end;
   justify-content: flex-start;
   padding: 12px;

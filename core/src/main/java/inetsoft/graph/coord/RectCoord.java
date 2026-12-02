@@ -1798,7 +1798,9 @@ public class RectCoord extends Coordinate {
       }
 
       boolean drawn = primary.createZeroLine(other, cross);
-      gridAxis.setZeroGridLineHidden(drawn && gridAxis.getScale() == primary.getScale());
+      // alignZero puts the secondary scale's 0 under the line too
+      gridAxis.setZeroGridLineHidden(drawn && (gridAxis.getScale() == primary.getScale() ||
+                                               gridAxis.getScale() == yscale2));
       return drawn;
    }
 

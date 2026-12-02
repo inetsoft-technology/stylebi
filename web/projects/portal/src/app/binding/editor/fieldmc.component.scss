@@ -52,6 +52,23 @@
    max-width: 200px;
 }
 
+// While a dialog opened from the editor is up (the Calculation dialog, manual order), the editor
+// stays behind it, dimmed and not to be clicked, so there is one place to commit and no edits
+// crossing each other. It is dimmed by a veil over it and not faded: a faded editor lets the chart
+// and the shelf behind it show through. Only with the modern switch on; the main look has no veil.
+:host-context(.viz-shell) .dropdown-pane--behind-dialog {
+  position: relative;
+  pointer-events: none;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--inet-shell-surface-default) 60%, transparent);
+  }
+}
+
 .fieldCombo {
   flex-grow: 1;
   min-width: 50px;
@@ -91,9 +108,18 @@
   }
 }
 
+// With the organization's modern switch off the field icon keeps the main branch look: a bare glyph
+// (the <button> is reset to look like main's <div>).
+button.fieldEditIcon {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+
 // The 3px radius of the mixin beats the larger one of the .fieldEditIcon rule below by specificity
 // (an element and a class against a class), so the buttons stay square-cornered like the tiles.
-button.fieldEditIcon {
+:host-context(.viz-shell) button.fieldEditIcon {
   @include field-icon-button;
 
   // a click leaves focus on the button: only keyboard focus (and an open menu) shows the ring
@@ -113,12 +139,15 @@ button.fieldEditIcon {
 }
 
 .fieldEditIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   line-height: 1;
   margin-left: 0.25em;
   margin-right: 0.25em;
+}
+
+:host-context(.viz-shell) .fieldEditIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: var(--inet-radius-lg);
 
   // an icon button: the neutral chip and a stronger glyph on hover, like the sort and eye buttons

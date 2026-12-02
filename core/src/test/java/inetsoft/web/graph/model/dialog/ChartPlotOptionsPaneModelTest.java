@@ -111,6 +111,49 @@ class ChartPlotOptionsPaneModelTest {
       assertFalse(modelFor(GraphTypes.CHART_BOXPLOT).isBarCornerRadiusVisible());
    }
 
+   // --- boxCornerOnly (the field's label names the box) ---
+
+   @Test
+   void aMarkedBoxPlotNamesTheCornerAfterTheBox() {
+      VSChartInfo info = new VSChartInfo();
+      info.setChartType(GraphTypes.CHART_BOXPLOT);
+      ChartPlotOptionsPaneModel model = new ChartPlotOptionsPaneModel(
+         info, new PlotDescriptor(), VizContext.of(VizMark.MODERN_LIGHT));
+      assertTrue(model.isBoxCornerOnly());
+   }
+
+   @Test
+   void aMarkedBarKeepsTheBarName() {
+      VSChartInfo info = new VSChartInfo();
+      info.setChartType(GraphTypes.CHART_BAR);
+      ChartPlotOptionsPaneModel model = new ChartPlotOptionsPaneModel(
+         info, new PlotDescriptor(), VizContext.of(VizMark.MODERN_LIGHT));
+      assertTrue(model.isBarCornerRadiusVisible());
+      assertFalse(model.isBoxCornerOnly());
+   }
+
+   @Test
+   void aMarkedBarAndBoxPlotKeepsTheBarName() {
+      VSChartInfo info = new VSChartInfo();
+      info.setChartType(GraphTypes.CHART_BAR);
+      info.setMultiStyles(true);
+      VSChartAggregateRef bar = new VSChartAggregateRef();
+      bar.setChartType(GraphTypes.CHART_BAR);
+      VSChartAggregateRef box = new VSChartAggregateRef();
+      box.setChartType(GraphTypes.CHART_BOXPLOT);
+      info.addYField(bar);
+      info.addYField(box);
+      ChartPlotOptionsPaneModel model = new ChartPlotOptionsPaneModel(
+         info, new PlotDescriptor(), VizContext.of(VizMark.MODERN_LIGHT));
+      assertTrue(model.isBarCornerRadiusVisible());
+      assertFalse(model.isBoxCornerOnly());
+   }
+
+   @Test
+   void aClassicBoxPlotHasNoBoxName() {
+      assertFalse(modelFor(GraphTypes.CHART_BOXPLOT).isBoxCornerOnly());
+   }
+
    // --- barRoundAllCornersVisible ---
 
    @Test

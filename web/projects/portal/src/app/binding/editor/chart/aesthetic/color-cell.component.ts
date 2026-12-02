@@ -173,6 +173,13 @@ export class ColorCell extends AestheticIconCell {
          return "assets/color_YlOrBr.png";
       case "YlOrRdColorModel":
          return "assets/color_YlOrRd.png";
+      // the modern ramps: Teal is what a measure on Color gets in a modern dashboard
+      case "TealColorModel":
+         return "assets/color_Teal.png";
+      case "AmberColorModel":
+         return "assets/color_Amber.png";
+      case "VarianceColorModel":
+         return "assets/color_Variance.png";
       default:
          return "assets/color_categorical.png";
       }
@@ -218,7 +225,7 @@ export class ColorCell extends AestheticIconCell {
       const to = this.getGradientColor();
       const hex = /^#[0-9a-f]{6}$/i;
 
-      if((<GradientColorModel>this.frameModel).smooth && hex.test(from) && hex.test(to)) {
+      if(this.vizShell && (<GradientColorModel>this.frameModel).smooth && hex.test(from) && hex.test(to)) {
          return oklabStops(from, to);
       }
 

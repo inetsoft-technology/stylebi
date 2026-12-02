@@ -25,22 +25,26 @@ import {
    NgZone,
    OnChanges,
    OnDestroy,
+   DoCheck,
    OnInit,
    Optional,
    SimpleChanges
 } from "@angular/core";
 import { Tool } from "../../../../../../shared/util/tool";
 import { DragService } from "../../../widget/services/drag.service";
+import { DragEvent } from "../../../common/data/drag-event";
 import { DataRef } from "../../../common/data/data-ref";
 import { GuiTool } from "../../../common/util/gui-tool";
 import { DomService } from "../../../widget/dom-service/dom.service";
 import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { Viewsheet } from "../../data/vs/viewsheet";
+import { ComposerObjectService } from "../vs/composer-object.service";
 import { toolbox, toolboxDeployed } from "./toolbox.config";
 import { map } from "rxjs/operators";
 import { Subscription } from "rxjs";
 import { TreeTool } from "../../../common/util/tree-tool";
 import { VirtualScrollTreeDatasource } from "../../../widget/tree/virtual-scroll-tree-datasource";
+import { TreeComponent } from "../../../widget/tree/tree.component";
 import { ComposerBindingTree } from "./composer-binding-tree.component";
 import { BindingTreeService } from "../../../binding/widget/binding-tree/binding-tree.service";
 
@@ -48,9 +52,9 @@ import { BindingTreeService } from "../../../binding/widget/binding-tree/binding
     selector: "composer-toolbox-pane",
     templateUrl: "toolbox-pane.component.html",
     styleUrls: ["toolbox-pane.component.scss"],
-    imports: [ComposerBindingTree, NgClass]
+    imports: [ComposerBindingTree, NgClass, TreeComponent]
 })
-export class ToolboxPane implements OnChanges, OnInit, OnDestroy {
+export class ToolboxPane implements OnChanges, OnInit, DoCheck, OnDestroy {
    @HostBinding("hidden")
    @Input() inactive: boolean;
    @Input() deployed: boolean;
@@ -62,6 +66,9 @@ export class ToolboxPane implements OnChanges, OnInit, OnDestroy {
    private vScrollSubscription = Subscription.EMPTY;
    private bindingTreeSubscription = Subscription.EMPTY;
    private combinationTreeRoot: TreeNodeModel;
+   private bindingRoot: TreeNodeModel;
+   // whether combinationTreeRoot was built for the modern shell (components not in the tree)
+   private treeBuiltForVizShell: boolean;
    private doNotShowNodes: TreeNodeModel[] = [];
    virtualTop = 0;
    virtualBot = 0;
@@ -70,7 +77,10 @@ export class ToolboxPane implements OnChanges, OnInit, OnDestroy {
    // whether the pinned components section is folded to its header; remembered per browser
    componentsCollapsed = false;
    private readonly dragService = inject(DragService);
+   private readonly composerObjectService = inject(ComposerObjectService);
    private static readonly COLLAPSED_KEY = "inetsoft.composer.toolbox.componentsCollapsed";
+   // the margin, in canvas pixels, around an object added by a click
+   private static readonly ADD_GAP = 10;
 
    constructor(private cd: ChangeDetectorRef,
                private zone: NgZone,
@@ -101,6 +111,21 @@ export class ToolboxPane implements OnChanges, OnInit, OnDestroy {
          .subscribe((root) => this.treeNodesLoaded(root));
    }
 
+   /**
+    * Modern shell only: the components are pinned tiles. With the organization's modern switch off
+    * (classic) the pane keeps the main branch's component tree. The body class is set when the
+    * portal model arrives, which can be after this pane has loaded its tree.
+    */
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   ngDoCheck(): void {
+      if(this.combinationTreeRoot && this.treeBuiltForVizShell !== this.vizShell) {
+         this.treeNodesLoaded(this.bindingRoot);
+      }
+   }
+
    ngOnChanges(changes: SimpleChanges) {
       if(this.inactive) {
          this.cd.detach();
@@ -126,6 +151,17 @@ export class ToolboxPane implements OnChanges, OnInit, OnDestroy {
       }
 
       this.bindingTreeSubscription.unsubscribe();
+   }
+
+   nodeDrag(event: DragEvent): void {
+      const textData = event.dataTransfer.getData("text");
+
+      if(textData) {
+         const jsonData = JSON.parse(textData);
+         const labels = jsonData.dragName.map(n => this.findLabel(n));
+         const elem = GuiTool.createDragImage(labels, jsonData.dragName);
+         GuiTool.setDragImage(event, elem, this.zone, this.domService);
+      }
    }
 
    /**
@@ -169,6 +205,42 @@ export class ToolboxPane implements OnChanges, OnInit, OnDestroy {
       GuiTool.setDragImage(event, elem, this.zone, this.domService);
    }
 
+   /**
+    * Tooltip of a tile: the component's name, and that it can be clicked as well as dragged.
+    */
+   tileTitle(item: TreeNodeModel): string {
+      return item.label + " — _#(js:Click to add, or drag onto the canvas)";
+   }
+
+   /**
+    * Add a component to the canvas without a drag: click a tile, or press Enter or Space on it.
+    * It is placed under the lowest existing object, or in the top-left corner of an empty canvas,
+    * so it never lands on top of another object.
+    */
+   addComponent(item: TreeNodeModel, event?: Event): void {
+      // Space would otherwise scroll the sidebar
+      event?.preventDefault();
+      const vs = this.focusedViewsheet;
+
+      if(!vs || vs.preview || !item?.dragName) {
+         return;
+      }
+
+      let bottom = 0;
+
+      for(const obj of vs.vsObjects || []) {
+         // objects inside a container are positioned relative to it
+         if(obj.container || !obj.objectFormat) {
+            continue;
+         }
+
+         bottom = Math.max(bottom, (obj.objectFormat.top || 0) + (obj.objectFormat.height || 0));
+      }
+
+      const y = bottom > 0 ? bottom + ToolboxPane.ADD_GAP : ToolboxPane.ADD_GAP;
+      this.composerObjectService.addNewObject(vs, item.dragName, ToolboxPane.ADD_GAP, y, null);
+   }
+
    expandNode(node: TreeNodeModel) {
       this.virtualScrollTreeDatasource.nodeExpanded(this.combinationTreeRoot, node, this.doNotShowNodes);
    }
@@ -184,16 +256,45 @@ export class ToolboxPane implements OnChanges, OnInit, OnDestroy {
       };
 
       this.doNotShowNodes = [];
+      this.bindingRoot = bindingRoot;
+      this.treeBuiltForVizShell = this.vizShell;
 
       if(bindingRoot) {
          combinationTree.children.push(bindingRoot);
          this.doNotShowNodes.push(bindingRoot);
       }
 
-      // the components are tiles above the tree now, not rows of it
+      // modern shell: the components are tiles above the tree, not rows of it
+      if(!this.treeBuiltForVizShell) {
+         combinationTree.children.push(this.toolbox);
+      }
+
       this.combinationTreeRoot = combinationTree;
       this.useVirtualScroll = TreeTool.needUseVirtualScroll(this.combinationTreeRoot);
       this.virtualScrollTreeDatasource.refreshByRoot(this.combinationTreeRoot, undefined, this.doNotShowNodes);
+   }
+
+   private findLabel(dragName: string): string {
+      const label = this.findLabel0(this.toolbox, dragName);
+      return label ? label : dragName;
+   }
+
+   private findLabel0(root: TreeNodeModel, dragName: string): string {
+      if(root.dragName == dragName) {
+         return root.label;
+      }
+
+      if(root.children) {
+         for(let child of root.children) {
+            const label = this.findLabel0(child, dragName);
+
+            if(label) {
+               return label;
+            }
+         }
+      }
+
+      return null;
    }
 
    private subscribeVScroll(): void {

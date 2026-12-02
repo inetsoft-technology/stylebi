@@ -73,6 +73,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    implements TipVSAssemblyInfo, ContentObject, TitledVSAssemblyInfo, DateCompareAbleAssemblyInfo
 {
    /**
+    * The title of a new chart, before it gets one from its binding or from its author.
+    */
+   public static final String DEFAULT_TITLE = "Chart";
+
+   /**
     * Constructor.
     */
    public ChartVSAssemblyInfo() {
@@ -387,6 +392,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
    // moves each static default colour to the same position in the mark's palette
    private void seedMeasureColors(VSChartInfo info, VizContext ctx) {
+      // the classic branch reads the modern milestone slot before the mapping moves it
+      if(!ctx.modern) {
+         seedMilestoneColor(info, ctx);
+      }
+
       for(boolean runtime : new boolean[]{ false, true }) {
          for(ChartRef ref : info.getBindingRefs(runtime)) {
             if(ref instanceof ChartAggregateRef) {
@@ -395,7 +405,44 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          }
       }
 
+      if(ctx.modern) {
+         seedMilestoneColor(info, ctx);
+      }
+
       seedNodeColor(info, ctx);
+   }
+
+   // a modern Gantt milestone on slot one takes the second slot, off the bars' colour; a classic
+   // one on the modern second slot goes back to the classic slot one
+   private void seedMilestoneColor(VSChartInfo info, VizContext ctx) {
+      if(!(info instanceof GanttChartInfo)) {
+         return;
+      }
+
+      GanttChartInfo gantt = (GanttChartInfo) info;
+      Color slotOne = VSChartPaletteDefaults.staticPalette(ctx)[0];
+
+      for(boolean runtime : new boolean[]{ false, true }) {
+         ChartRef ref = runtime ? gantt.getRTMilestoneField() : gantt.getMilestoneField();
+
+         if(!(ref instanceof ChartAggregateRef) ||
+            !(((ChartAggregateRef) ref).getColorFrameWrapper() instanceof StaticColorFrameWrapper))
+         {
+            continue;
+         }
+
+         ChartAggregateRef milestone = (ChartAggregateRef) ref;
+         StaticColorFrameWrapper sw = (StaticColorFrameWrapper) milestone.getColorFrameWrapper();
+
+         if(ctx.modern && slotOne.equals(sw.getDefaultColor())) {
+            GraphUtil.fixMilestoneColor(milestone, gantt, runtime, ctx);
+         }
+         else if(!ctx.modern &&
+            VSChartPaletteDefaults.isModernSecondSlotColor(sw.getDefaultColor()))
+         {
+            sw.setDefaultColor(slotOne);
+         }
+      }
    }
 
    // the relation node frame; a fresh relation info starts it at the classic slot one
@@ -585,6 +632,26 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private static void seedAxisLine(AxisDescriptor desc, boolean visible) {
       if(desc != null && !desc.isUserLineVisible()) {
          desc.setLineVisible(visible);
+      }
+   }
+
+   // the chart's own value axis, which a candle's panels scale by
+   private void seedSharedRange(VizContext ctx, ResolvedChartType type) {
+      VSChartInfo info = getVSChartInfo();
+
+      if(info == null) {
+         return;
+      }
+
+      boolean shared = !ctx.modern || VSChartTypeDefaults.sharedRange(type);
+      seedSharedRange(info.getAxisDescriptor(), shared);
+      // a script-made runtime copy, which the render prefers
+      seedSharedRange(info.getRTAxisDescriptor(), shared);
+   }
+
+   private static void seedSharedRange(AxisDescriptor desc, boolean shared) {
+      if(desc != null && !desc.isUserSharedRange()) {
+         desc.setSharedRange(shared);
       }
    }
 
@@ -3370,6 +3437,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       seedShapeLists(ctx);
       // values that depend on the resolved type; written on both branches
       seedAxisLines(ctx, type);
+      seedSharedRange(ctx, type);
       seedAxisTitles(ctx, type);
       seedXGrid(ctx, type);
       seedYGrid(ctx, type);
@@ -4001,7 +4069,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private Hyperlink emptyPlotLinkValue;
    private String cubeType = null;
    private DimensionD scalingRatio = new DimensionD(1.0, 1.0);
-   private TitleInfo titleInfo = new TitleInfo("Chart");
+   private TitleInfo titleInfo = new TitleInfo(DEFAULT_TITLE);
    private final ChartTree chartTree = new ChartTree();
    private DrillFilterInfo drillFilter = new DrillFilterInfo();
    private String comparisonShareFrom;

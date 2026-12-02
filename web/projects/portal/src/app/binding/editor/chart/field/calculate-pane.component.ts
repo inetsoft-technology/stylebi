@@ -58,6 +58,8 @@ export class CalculatePane {
    @Input() cube: boolean = false;
    @Input() supportPercentageDirection: boolean = false;
    @Output() onCalcChanged: EventEmitter<any> = new EventEmitter<any>();
+   // the Calculation dialog is open (true) or closed (false), by OK, Cancel, the X or Esc
+   @Output() dialogOpen = new EventEmitter<boolean>();
    formulas: AggregateFormula[] = AssetUtil.getDefaultFormulas();
    baseCalcs: Array<any>;
    defaultCalcs: Array<any>;
@@ -148,8 +150,11 @@ export class CalculatePane {
    }
 
    openCalculateDialog() {
+      this.dialogOpen.emit(true);
       let calculateDialog = ComponentTool.showDialog(this.dialogService, CalculatePaneDialog,
          (result: any) => {
+            this.dialogOpen.emit(false);
+
             if(!!result) {
                this.aggregate.calculateInfo = result.calc;
                this.percentageDirection = result.percentageDirection;
@@ -160,7 +165,7 @@ export class CalculatePane {
                   percentageDirection: this.percentageDirection
                });
             }
-         });
+         }, {}, () => this.dialogOpen.emit(false));
 
       calculateDialog.calculator = Tool.clone(this.aggregate.calculateInfo);
       calculateDialog.aggreName = this.getAggregateName();

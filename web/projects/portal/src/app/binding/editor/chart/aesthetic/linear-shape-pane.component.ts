@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, Output, EventEmitter } from "@angular/core";
 import { ShapeFrameModel, FillShapeModel, TriangleShapeModel, PolygonShapeModel,
          OrientationShapeModel } from "../../../../common/data/visual-frame-model";
@@ -27,6 +28,11 @@ import { FormsModule } from "@angular/forms";
     imports: [FormsModule]
 })
 export class LinearShapePane {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() frameModel: ShapeFrameModel;
    @Output() frameModelChange: EventEmitter<any> = new EventEmitter<any>();
 

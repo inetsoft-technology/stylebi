@@ -16,7 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 // The host is a block so the pinned components can stick to the top of the sidebar's scroll area.
-:host {
+// Modern shell only; classic keeps the main branch's layout.
+:host-context(.viz-shell) {
   display: block;
 }
 
@@ -90,5 +91,10 @@
 
   &:active {
     cursor: grabbing;
+  }
+
+  // nothing to add to: no dashboard is open, or it is in preview
+  &[aria-disabled="true"] {
+    opacity: 0.5;
   }
 }

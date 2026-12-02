@@ -27,11 +27,20 @@ function palette(name: string): CategoricalColorModel {
 }
 
 describe("paletteLabel", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("keeps the stored name of the original palette, which customer CSS overrides by name", () => {
       expect(LEGACY_PALETTE_NAME).toBe("Default");
    });
 
-   it("shows the original palette as Legacy", () => {
+   it("keeps the original palette's own name when the modern switch is off", () => {
+      document.body.classList.remove("viz-shell");
+
+      expect(paletteLabel("Default")).toBe("Default");
+   });
+
+   it("shows the original palette as Legacy on a modern shell", () => {
       expect(paletteLabel("Default")).toBe("_#(js:Legacy)");
    });
 
@@ -47,6 +56,9 @@ describe("paletteLabel", () => {
 });
 
 describe("GraphPaletteDialog palette names", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("labels the original palette Legacy and the others by name", () => {
       const dialog = new GraphPaletteDialog();
       dialog.colorPalettes = [palette("Default"), palette("Modern"), palette("Soft")];

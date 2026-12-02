@@ -88,3 +88,29 @@
     object-fit: contain;
   }
 }
+
+// The main branch's layout, with the organization's modern switch off (the .sp-* rules above are
+// for the modern markup).
+:host-context(body:not(.viz-shell)) {
+  .toolbar-row {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .content {
+    display: flex;
+    align-items: center;
+  }
+
+  .shape-pane {
+    flex-grow: 1;
+    display: flex;
+    flex-wrap: wrap;
+    width: 15rem;
+  }
+
+  shape-item {
+    min-width: 22px;
+    min-height: 26px;
+  }
+}

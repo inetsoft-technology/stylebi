@@ -123,13 +123,15 @@ public class ChartPlotOptionsPaneModel implements Serializable {
       this.pieRatio = plotDesc.getPieRatio() > 0 ? plotDesc.getPieRatio() : null;
       this.barCornerRadius = plotDesc.getBarCornerRadius() > 0
          ? plotDesc.getBarCornerRadius() : null;
-      // a marked box plot draws its box with the bar corner
-      this.barCornerRadiusVisible = GraphTypeUtil.checkType(info, ctype ->
+      boolean barCorner = GraphTypeUtil.checkType(info, ctype ->
          (GraphTypes.isBar(ctype) || GraphTypes.isInterval(ctype) ||
           GraphTypes.isPareto(ctype) || GraphTypes.isWaterfall(ctype) ||
           GraphTypes.isGantt(ctype)) &&
-         !GraphTypes.is3DBar(ctype) && !GraphTypes.isFunnel(ctype) ||
-         ctx.modern && GraphTypes.isBoxplot(ctype));
+         !GraphTypes.is3DBar(ctype) && !GraphTypes.isFunnel(ctype));
+      // a marked box plot draws its box with the bar corner
+      boolean boxCorner = ctx.modern && GraphTypeUtil.checkType(info, GraphTypes::isBoxplot);
+      this.barCornerRadiusVisible = barCorner || boxCorner;
+      this.boxCornerOnly = boxCorner && !barCorner;
       // "Round All Corners" hidden for interval, waterfall, and gantt — all always round all corners
       this.barRoundAllCornersVisible = GraphTypeUtil.checkType(info, ctype ->
          (GraphTypes.isBar(ctype) || GraphTypes.isPareto(ctype)) &&
@@ -1001,6 +1003,15 @@ public class ChartPlotOptionsPaneModel implements Serializable {
       this.barCornerRadiusVisible = barCornerRadiusVisible;
    }
 
+   // the corner field rounds only box plot boxes
+   public boolean isBoxCornerOnly() {
+      return boxCornerOnly;
+   }
+
+   public void setBoxCornerOnly(boolean boxCornerOnly) {
+      this.boxCornerOnly = boxCornerOnly;
+   }
+
    public boolean isBarRoundAllCorners() {
       return barRoundAllCorners;
    }
@@ -1109,6 +1120,7 @@ public class ChartPlotOptionsPaneModel implements Serializable {
    private Double pieRatio;
    private Double barCornerRadius;
    private boolean barCornerRadiusVisible;
+   private boolean boxCornerOnly;
    private boolean barRoundAllCornersVisible;
    private boolean barRoundAllCorners;
    private Double nodeCornerRadius;

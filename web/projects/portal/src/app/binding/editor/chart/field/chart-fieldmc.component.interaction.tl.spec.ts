@@ -187,6 +187,76 @@ describe("ChartFieldmc — Pass 1: Interaction", () => {
       });
    });
 
+   describe("Group 3b — cancelEdit and the dialog flag [Risk 3]", () => {
+      async function renderOpened() {
+         const field = TestUtils.createMockChartDimensionRef("state");
+         field.order = StyleConstants.SORT_ASC;
+         const { fixture } = await renderChartFieldmc({ field, fieldType: "xfields" });
+         const comp = fixture.componentInstance;
+         const processChangeSpy = vi.spyOn(comp, "processChange");
+
+         comp.openChange(true);
+         return { comp, field, processChangeSpy };
+      }
+
+      it("should put the field back as it was when the editor opened, and apply nothing", async () => {
+         const { comp, field, processChangeSpy } = await renderOpened();
+         field.order = StyleConstants.SORT_DESC;
+
+         comp.cancelEdit();
+
+         expect(field.order).toBe(StyleConstants.SORT_ASC);
+         expect(comp.dropdown.close).toHaveBeenCalled();
+         expect(processChangeSpy).not.toHaveBeenCalled();
+      });
+
+      // the dropdown can report one close twice, once for the close event and once for close()
+      it("should apply nothing however many times the close is reported after Cancel", async () => {
+         const { comp, processChangeSpy } = await renderOpened();
+
+         comp.cancelEdit();
+         comp.openChange(false);
+         comp.openChange(false);
+
+         expect(processChangeSpy).not.toHaveBeenCalled();
+      });
+
+      it("should apply again when the editor is opened again after a Cancel", async () => {
+         const { comp, field, processChangeSpy } = await renderOpened();
+         comp.cancelEdit();
+         comp.openChange(false);
+
+         comp.openChange(true);
+         field.order = StyleConstants.SORT_DESC;
+         comp.openChange(false);
+
+         expect(processChangeSpy).toHaveBeenCalledTimes(1);
+         expect(field.order).toBe(StyleConstants.SORT_DESC);
+      });
+
+      it("should snapshot the field again each time the editor opens", async () => {
+         const { comp, field } = await renderOpened();
+         field.order = StyleConstants.SORT_DESC;
+         comp.openChange(false);
+
+         comp.openChange(true);
+         field.order = StyleConstants.SORT_NONE;
+         comp.cancelEdit();
+
+         // back to what it was at the second opening, not at the first
+         expect(field.order).toBe(StyleConstants.SORT_DESC);
+      });
+
+      it("should clear the dialog flag when the editor closes, so it cannot stay dimmed", async () => {
+         const { comp } = await renderOpened();
+         comp.dialogOpened = true;
+
+         comp.openChange(false);
+
+         expect(comp.dialogOpened).toBe(false);
+      });
+   });
+
    describe("Group 4 — processChange [Risk 3]", () => {
       it("should update binding and call changeChartRef when binding changed", async () => {
          const field = TestUtils.createMockChartAggregateRef("sales");

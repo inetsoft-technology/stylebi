@@ -146,6 +146,9 @@ async function renderPane(options: {
 }
 
 describe("CategoricalColorPane — ngOnInit [Group 1, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should load color palettes on init", async () => {
       const { modelService } = await renderPane();
 
@@ -154,6 +157,9 @@ describe("CategoricalColorPane — ngOnInit [Group 1, Risk 2]", () => {
 });
 
 describe("CategoricalColorPane — clickPaletteButton [Group 2, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should emit openDialog and apply selected palette colors", async () => {
       const { fixture, container } = await renderPane();
       const openSpy = vi.fn();
@@ -175,6 +181,9 @@ describe("CategoricalColorPane — clickPaletteButton [Group 2, Risk 2]", () => 
 });
 
 describe("CategoricalColorPane — clickColorMappingButton [Group 3, Risk 3]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should open dialog immediately when mapping model is cached", async () => {
       const mappingModel = createColorMappingModel();
       const { modelService } = await renderPane({ mappingModel });
@@ -198,6 +207,9 @@ describe("CategoricalColorPane — clickColorMappingButton [Group 3, Risk 3]", (
 });
 
 describe("CategoricalColorPane — openColorMappingDialog [Group 4, Risk 3]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    // 🔁 Regression-sensitive: resetted must fire when color maps change (57425 force submit)
    it("should emit resetted and update local colorMaps when maps differ", async () => {
       const mappingModel = createColorMappingModel();
@@ -258,6 +270,9 @@ describe("CategoricalColorPane — openColorMappingDialog [Group 4, Risk 3]", ()
 });
 
 describe("CategoricalColorPane — changeColor and reset [Group 5, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should update swatch color at index", async () => {
       const { fixture, container } = await renderPane();
 
@@ -283,6 +298,9 @@ describe("CategoricalColorPane — changeColor and reset [Group 5, Risk 2]", () 
 });
 
 describe("CategoricalColorPane — pane helpers [Group 6, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should emit apply on applyClick and expose frame item count", async () => {
       const { fixture, container } = await renderPane();
       const applied = vi.fn();
@@ -315,6 +333,9 @@ describe("CategoricalColorPane — pane helpers [Group 6, Risk 2]", () => {
 });
 
 describe("CategoricalColorPane — palette request context [Group 1, Risk 2]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    function paletteParams(modelService: { getModel: any }): HttpParams {
       return modelService.getModel.mock.calls
          .find(([uri]: [string]) => uri.includes("colorpalettes"))[1];

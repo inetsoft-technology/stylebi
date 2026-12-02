@@ -1366,6 +1366,8 @@ public class DefaultAxis extends Axis {
          tlocs = midTlocs;
       }
       int skip = 0;
+      // the 0 label the skipping leaves for the thinning, which keeps it
+      VDimensionLabel zeroLabel = null;
 
       // optimization, avoid layout large number of labels
       // if some labels are hidden by user, don't skip since the overlapping is
@@ -1375,6 +1377,15 @@ public class DefaultAxis extends Axis {
          !isThinnedInOneStep())
       {
          skip = (int) (visibleLabelCnt * 10 / pos1.distance(pos2));
+         List<VDimensionLabel> labels = Arrays.asList(vlabels);
+         zeroLabel = getZeroLineLabel(labels);
+         int zeroIdx = labels.indexOf(zeroLabel);
+
+         // a shown 0 next to an end label stops that label moving inside (moveInside), and
+         // both are then lost out of bounds
+         if(zeroIdx < 2 || zeroIdx > vlabels.length - 3) {
+            zeroLabel = null;
+         }
       }
 
       for(int i = 0; i < vlabels.length; i++) {
@@ -1382,7 +1393,7 @@ public class DefaultAxis extends Axis {
             !isMaxTickVisible() && i == vlabels.length - 1 ||
             labelMode == LABELS_NONE ||
             labelMode == LABELS_OUTERMOST && i < vlabels.length - 1 ||
-            skip > 0 && i % skip != 0 && i < vlabels.length - 1)
+            skip > 0 && i % skip != 0 && i < vlabels.length - 1 && vlabels[i] != zeroLabel)
          {
             vlabels[i].setZIndex(-1);
             updateAnchor(vlabels, i);

@@ -21,3 +21,9 @@
   display: flex;
   align-items: center;
 }
+
+// the main branch's toggle layout, with the organization's modern switch off
+:host-context(body:not(.viz-shell)) .dropdown-toggle {
+  display: flex;
+  align-items: center;
+}

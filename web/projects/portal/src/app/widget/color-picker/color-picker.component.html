@@ -21,12 +21,13 @@
   }
   <span class="input-group-btn">
     @if (display) {
-      <button #trigger type="button" class="btn form-control dropdown-toggle no-caret input-group-addon-action color-picker__trigger"
+      <button #trigger type="button" class="btn form-control dropdown-toggle input-group-addon-action"
+        [class.no-caret]="vizShell" [class.color-picker__trigger]="vizShell" [class.bd-gray]="!vizShell"
         [class.color-picker__trigger--open]="open"
         data-toggle="dropdown" aria-haspopup="true" aria-expanded="false"
         [disabled]="!enabled" [class.disabled]="!enabled" [fixedDropdown]="dropdownMenu"
         [autoClose]="false" [closeOnOutsideClick]="true" (openChange)="handleOpenChange($event)">
-        <span class="color-picker-swatch color-picker__swatch" [class.transparent-swatch]="!colorString"
+        <span class="color-picker-swatch" [class.color-picker__swatch]="vizShell" [class.bd-gray]="!vizShell" [class.transparent-swatch]="!colorString"
           [style.background-color]="colorString">
           <span class="visually-hidden">{{color}}</span>
         </span>

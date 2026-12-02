@@ -27,6 +27,7 @@ import {
 } from "@angular/core";
 import { UntypedFormGroup, FormsModule } from "@angular/forms";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { GuiTool } from "../../common/util/gui-tool";
 import { Tool } from "../../../../../shared/util/tool";
 import { getImageName, getImageType } from "../../composer/util/image-util";
 import { TreeNodeModel } from "../tree/tree-node-model";
@@ -67,6 +68,11 @@ export class ImagePreviewPane implements OnInit, AfterViewInit {
    blackBackground: boolean;
    @ViewChild("uploadInput") uploadInput: ElementRef;
    @ViewChild("notifications") notifications: NotificationsComponent;
+
+   // read on every change detection: the shell class can be set after the component is created
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    constructor(private http: HttpClient, private changeDetectorRef: ChangeDetectorRef,
                private modalService: NgbModal) {

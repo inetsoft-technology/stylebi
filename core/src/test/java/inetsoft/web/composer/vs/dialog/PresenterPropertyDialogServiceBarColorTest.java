@@ -30,6 +30,7 @@ import inetsoft.report.painter.TrafficLightPresenter;
 import inetsoft.report.painter.PresenterPainter;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.TableVSAssembly;
+import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.TableVSAssemblyInfo;
@@ -46,6 +47,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -67,6 +70,7 @@ import static org.mockito.Mockito.when;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome()
 @ExtendWith({MockitoExtension.class})
+@MockitoSettings(strictness = Strictness.LENIENT)
 @Tag("core")
 public class PresenterPropertyDialogServiceBarColorTest {
    private static final String BAR = "inetsoft.report.painter.BarPresenter";
@@ -75,6 +79,8 @@ public class PresenterPropertyDialogServiceBarColorTest {
    private static final String LIGHT = "inetsoft.report.painter.TrafficLightPresenter";
    private static final Color TINT = new Color(0x75C2FF);
    private static final Color AUTHOR = new Color(0x123456);
+   private static final String MAROON =
+      "#" + Tool.colorToHTMLString(Bar2Presenter.DEFAULT_NEGATIVE_COLOR);
 
    @BeforeEach
    public void setup() throws Exception {
@@ -109,6 +115,7 @@ public class PresenterPropertyDialogServiceBarColorTest {
 
    @Test
    public void aSignedBarsFilledInColoursAreNotShownEither() throws Exception {
+      info.setVizMark(VizMark.MODERN_LIGHT);
       Bar2Presenter live = new Bar2Presenter(100, TINT, new Color(0xD2A881));
       store(new PresenterRef(BAR2), new PresenterPainter(5, live));
       PresenterPropertyDialogModel model = model(BAR2);
@@ -118,10 +125,63 @@ public class PresenterPropertyDialogServiceBarColorTest {
    }
 
    @Test
-   public void aSignedBarsNegativeColourIsEmptyOnAClassicTableToo() throws Exception {
+   public void aSignedBarsNegativeColourIsTheDefaultOnAClassicTable() throws Exception {
+      store(new PresenterRef(BAR2), new PresenterPainter(5, new Bar2Presenter()));
+
+      assertEquals(MAROON, colour(model(BAR2), "negativeColor"));
+   }
+
+   @Test
+   public void aSignedBarsNegativeColourIsEmptyOnAModernTable() throws Exception {
+      info.setVizMark(VizMark.MODERN_LIGHT);
       store(new PresenterRef(BAR2), new PresenterPainter(5, new Bar2Presenter()));
 
       assertEquals("", colour(model(BAR2), "negativeColor"));
+   }
+
+   @Test
+   public void aModernTableShowsAnExplicitMaroonNegativeColour() throws Exception {
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      PresenterRef ref = new PresenterRef(BAR2);
+      ref.setParameter("negativeColor", Bar2Presenter.DEFAULT_NEGATIVE_COLOR);
+      store(ref, new PresenterPainter(5, new Bar2Presenter()));
+
+      assertEquals(MAROON, colour(model(BAR2), "negativeColor"));
+   }
+
+   @Test
+   public void aTextShowsTheDefaultNegativeColourEvenWithAModernMark() throws Exception {
+      TextVSAssembly text = new TextVSAssembly();
+      text.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+      when(viewsheet.getAssembly(anyString())).thenReturn(text);
+
+      assertEquals(MAROON, colour(model(BAR2), "negativeColor"));
+   }
+
+   @Test
+   public void aNewSignedBarHasTheDefaultNegativeColour() {
+      assertEquals(Bar2Presenter.DEFAULT_NEGATIVE_COLOR, new Bar2Presenter().getNegativeColor());
+   }
+
+   @Test
+   public void okOnAClassicTableStoresTheDefaultNegativeColour() throws Exception {
+      PresenterRef ref = new PresenterRef(BAR2);
+      store(ref, new PresenterPainter(5, new Bar2Presenter()));
+
+      save(model(BAR2));
+
+      assertEquals(Bar2Presenter.DEFAULT_NEGATIVE_COLOR, ref.getParameter("negativeColor"));
+   }
+
+   @Test
+   public void okOnAModernTableStoresNoNegativeColour() throws Exception {
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      PresenterRef ref = new PresenterRef(BAR2);
+      store(ref, new PresenterPainter(5, new Bar2Presenter()));
+
+      save(model(BAR2));
+
+      assertNull(ref.getParameter("negativeColor"));
    }
 
    @Test
@@ -195,6 +255,23 @@ public class PresenterPropertyDialogServiceBarColorTest {
       assertEquals(Boolean.FALSE, flag(model(BAR), "autoMaximum"));
    }
 
+   @Test
+   public void theImageHintIsShownOnAModernTableOnly() throws Exception {
+      String image = "inetsoft.report.painter.ImagePresenter";
+      store(new PresenterRef(image), new PresenterPainter(5, new BarPresenter(100, TINT)));
+      assertNull(model(image).description());
+
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      assertNotNull(model(image).description());
+   }
+
+   @Test
+   public void theNumberHintIsShownOnAClassicTableToo() throws Exception {
+      store(new PresenterRef(BAR), new PresenterPainter(5, new BarPresenter(100, TINT)));
+
+      assertNotNull(model(BAR).description());
+   }
+
    private static Boolean flag(PresenterPropertyDialogModel model, String name) {
       for(PresenterDescriptorModel descriptor : model.descriptors()) {
          if(name.equals(descriptor.name())) {
@@ -211,6 +288,11 @@ public class PresenterPropertyDialogServiceBarColorTest {
       format.getUserDefinedFormat().setPresenterValue(ref);
       info.getFormatInfo().setFormat(path, format);
       when(lens.getObject(anyInt(), anyInt())).thenReturn(painter);
+   }
+
+   private void save(PresenterPropertyDialogModel model) throws Exception {
+      service.setPresenterDialogModel(
+         "Viewsheet1", "Table1", 1, 1, false, 0, model, null, null, null);
    }
 
    private PresenterPropertyDialogModel model(String presenter) throws Exception {

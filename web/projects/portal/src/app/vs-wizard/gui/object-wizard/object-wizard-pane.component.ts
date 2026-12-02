@@ -111,6 +111,8 @@ export class ObjectWizardPane extends CommandProcessor implements OnInit, OnDest
    @Input() originalName: string;
    @Input() oldOriginalName: string;
    @Input() viewer: boolean;
+   /** The id of the dashboard being edited: "scope^type^user^path^org". */
+   @Input() assetId: string;
    @Input() set aiAssistantPermission(value: boolean) {
       this.aiAssistantService.aiAssistantVisible = value ?? false;
    }
@@ -179,6 +181,15 @@ export class ObjectWizardPane extends CommandProcessor implements OnInit, OnDest
 
    get sourceName(): string {
       return !!this._bindingModel ? this._bindingModel.sourceName : null;
+   }
+
+   /**
+    * The name of the dashboard being edited, for the header's trail. It is the last segment of
+    * the path in the asset id, as the binding editor takes it.
+    */
+   get sheetName(): string | null {
+      const path = this.assetId ? this.assetId.split("^")[3] : null;
+      return path ? path.substring(path.lastIndexOf("/") + 1) : null;
    }
 
    get assemblyType(): number {

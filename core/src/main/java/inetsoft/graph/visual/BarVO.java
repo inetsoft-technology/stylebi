@@ -21,11 +21,13 @@ import inetsoft.graph.*;
 import inetsoft.graph.aesthetic.*;
 import inetsoft.graph.coord.Coordinate;
 import inetsoft.graph.coord.PolarCoord;
+import inetsoft.graph.coord.RectCoord;
 import inetsoft.graph.element.GraphElement;
 import inetsoft.graph.element.IntervalElement;
 import inetsoft.graph.geometry.*;
 import inetsoft.graph.guide.VLabel;
 import inetsoft.graph.internal.*;
+import inetsoft.graph.scale.CategoricalScale;
 import inetsoft.report.pdf.PDFDevice;
 import inetsoft.util.CoreTool;
 import inetsoft.util.graphics.SVGSupport;
@@ -77,6 +79,14 @@ public class BarVO extends ElementVO {
       has_border = geom.getTexture(0) != null || geom.getLine(0) != null ||
          elem.getBorderColor() != null;
       negative = height < 0;
+
+      // a funnel stage's place from the top; the stage axis runs up the plot
+      if(elem.getStageStepBase() != null && coord instanceof RectCoord rect &&
+         rect.getXScale() instanceof CategoricalScale scale)
+      {
+         stageCount = scale.getValues().length;
+         stage = stageCount - 1 - (int) Math.floor(geom.getTuple()[0]);
+      }
 
       // one scale is null?
       if(isRect1(coord)) {
@@ -284,7 +294,7 @@ public class BarVO extends ElementVO {
    public void paint(Graphics2D g) {
       ElementGeometry gobj = (ElementGeometry) getGeometry();
       GraphElement elem = gobj.getElement();
-      Color color = gobj.getColor(0);
+      Color color = getFillColor();
       GTexture fill = gobj.getTexture(0);
       GLine line = gobj.getLine(0);
       Color borderColor = elem.getBorderColor();
@@ -356,6 +366,18 @@ public class BarVO extends ElementVO {
          g.setStroke(ostroke);
          g.setPaint(opaint);
       }
+   }
+
+   // the colour the bar fills with, a funnel stage stepped toward the card
+   private Color getFillColor() {
+      ElementGeometry gobj = (ElementGeometry) getGeometry();
+      Color color = gobj.getColor(0);
+
+      if(stage < 0) {
+         return color;
+      }
+
+      return ((IntervalElement) gobj.getElement()).getStageColor(color, stage, stageCount);
    }
 
    /**
@@ -715,7 +737,7 @@ public class BarVO extends ElementVO {
 
          // text in middle of bar, support auto text color
          if(elem.isAutoTextColor() && !(elem.isValueFitInside() && isHighlightColor(vtext, elem))) {
-            vtext.setAutoBackground(gobj.getColor(0));
+            vtext.setAutoBackground(getFillColor());
             vtext.setContrastInk(elem.isContrastInk());
          }
 
@@ -2068,6 +2090,9 @@ public class BarVO extends ElementVO {
    private VOText stackText;
    private Coordinate coord;
    private boolean has_border = false;
+   // a funnel stage's place from the top and the number of stages, -1 for no stage
+   private int stage = -1;
+   private int stageCount = 0;
    // the centre a clamped bar scales about, pre-screen; null for its own centre
    private Point2D clusterCenter;
    // the bars dodged into this bar's slot, which share its width floor

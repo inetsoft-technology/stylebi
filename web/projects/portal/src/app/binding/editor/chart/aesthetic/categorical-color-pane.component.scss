@@ -15,6 +15,26 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+// With the organization's modern switch off the pane keeps the main branch look (the rules for
+// the .color-pane layout below are modern only).
+.share-color-option {
+  display: flex;
+  width: 100%;
+  margin-bottom: 0;
+  padding-left: 8px;
+  align-items: center;
+
+  input {
+    margin-left: 5px;
+    margin-right: 5px;
+  }
+}
+
+.color-value-frame {
+  margin-left: 30px;
+  margin-top: 5px;
+}
+
 // The pane sits in the shelf's dropdown, which supplies the popover border, radius and shadow.
 .color-pane {
   box-sizing: border-box;
@@ -28,9 +48,10 @@
   gap: 8px;
 }
 
-.share-color-option {
+.color-pane .share-color-option {
   display: flex;
   flex: 1 1 auto;
+  width: auto;
   min-height: var(--inet-control-height-md);
   margin-bottom: 0;
   padding-left: 0;
@@ -171,7 +192,7 @@
   color: var(--inet-text-muted-color);
 }
 
-.color-value-frame {
+.color-pane .color-value-frame {
   margin-left: 0;
   margin-top: 8px;
   display: flex;

@@ -15,8 +15,9 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output,
-         Renderer2, ChangeDetectorRef, SimpleChanges } from "@angular/core";
+import { AfterViewChecked, Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy,
+         OnInit, Output, Renderer2, ChangeDetectorRef, SimpleChanges,
+         ViewChild } from "@angular/core";
 import { SliderOptions } from "./slider-options";
 import { GuiTool } from "../../common/util/gui-tool";
 
@@ -24,7 +25,13 @@ import { GuiTool } from "../../common/util/gui-tool";
 interface SliderTick {
    left: string;
    label: string;
+   x: number;
 }
+
+// a tick closer than this to a visible pill's centre is hidden
+const TICK_HANDLE_CLEARANCE = 9;
+// the track's end caps extend this far past the line (--slider-track-overhang)
+const TRACK_OVERHANG = 12;
 
 @Component({
     selector: "slider",
@@ -32,15 +39,26 @@ interface SliderTick {
     styleUrls: ["slider.component.scss"],
     imports: []
 })
-export class Slider implements OnChanges, OnInit, OnDestroy {
+export class Slider implements OnChanges, OnInit, OnDestroy, AfterViewChecked {
+   // org-level modern switch: with it off the slider keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() model: SliderOptions;
    @Input() enabled: boolean = true;
+   // text shown in place of the value (e.g. "Auto"); hides the pill and the fill while set
+   @Input() labelOverride: string = null;
    @Output() sliderChanged = new EventEmitter();
    @Output() changeCompleted = new EventEmitter();
+   @ViewChild("valueEl") valueEl: ElementRef<HTMLElement>;
    ticks: SliderTick[] = [];
    private mouseDownX: number = NaN;
    private mouseDelta: number = 0;
-   public sliderWidth: number = 270;
+   private keyChanged: boolean = false;
+   private valueLeft: number = NaN;
+   // the modern track is 264px, so its end caps fit the 288px pop-up row; main's is 270px
+   public sliderWidth: number = GuiTool.isVizShell() ? 264 : 270;
    private cancelMouseMove: Function | null = null;
    private cancelMouseUp: Function | null = null;
 
@@ -48,6 +66,7 @@ export class Slider implements OnChanges, OnInit, OnDestroy {
    sliderLabel: string = "";
    labelLeft: string = "0px";
    trackWidth: string = "0px";
+   handleX: number = 0;
 
    constructor(private renderer: Renderer2,
                private changeRef: ChangeDetectorRef) {
@@ -56,17 +75,57 @@ export class Slider implements OnChanges, OnInit, OnDestroy {
    public ngOnChanges(changes: SimpleChanges): void {
       if(changes["model"]) {
          this.ticks = this.getTicks();
-         this.sliderLabel = this.getLabel();
-         this.labelLeft = this.getLabelLeft();
-         this.trackWidth = this.getValueLeft();
+         this.updateCache();
       }
    }
 
    public ngOnInit(): void {
       this.ticks = this.getTicks();
+      this.updateCache();
+   }
+
+   // Place the value text after render, from its rendered width, so that it stays inside the
+   // track and its end caps. Written with the renderer, not bound, to avoid changing a binding
+   // after the view was checked.
+   public ngAfterViewChecked(): void {
+      const elem = this.valueEl?.nativeElement;
+
+      if(!elem) {
+         return;
+      }
+
+      const lineWidth = this.getLineWidth();
+      const centre = this.labelOverride != null ? lineWidth / 2 : this.handleX;
+      const width = elem.offsetWidth || 0;
+      const left = Math.max(-TRACK_OVERHANG,
+         Math.min(centre - width / 2, lineWidth + TRACK_OVERHANG - width));
+
+      if(left !== this.valueLeft) {
+         this.valueLeft = left;
+         this.renderer.setStyle(elem, "left", left + "px");
+      }
+   }
+
+   private updateCache(): void {
       this.sliderLabel = this.getLabel();
       this.labelLeft = this.getLabelLeft();
       this.trackWidth = this.getValueLeft();
+      this.handleX = this.getValueX();
+   }
+
+   // the text shown under the track, also the handle's aria-valuetext
+   get valueText(): string {
+      return this.labelOverride != null ? this.labelOverride : this.sliderLabel;
+   }
+
+   get valueNow(): number {
+      const value = parseFloat(this.sliderLabel);
+      return isNaN(value) ? null : value;
+   }
+
+   isTickNearHandle(tick: SliderTick): boolean {
+      return this.labelOverride == null &&
+         Math.abs(tick.x - this.handleX) < TICK_HANDLE_CLEARANCE;
    }
 
    public ngOnDestroy(): void {
@@ -111,7 +170,7 @@ export class Slider implements OnChanges, OnInit, OnDestroy {
       return this.getValueX() + "px";
    }
 
-   // css left for value label — CSS uses transform: translateX(-50%) to centre on this position
+   // css left for the handle
    getLabelLeft(): string {
       return this.getValueX() + "px";
    }
@@ -142,7 +201,7 @@ export class Slider implements OnChanges, OnInit, OnDestroy {
             // the exact pixel that corresponds to its whole-number value.
             const x = Math.min(i * incWidth, lineWidth);
             const value = this.model.min + i * this.model.increment;
-            ticks.push({label: this.toLabel(value), left: x + "px"});
+            ticks.push({label: this.toLabel(value), left: x + "px", x});
          }
       }
 
@@ -237,11 +296,13 @@ export class Slider implements OnChanges, OnInit, OnDestroy {
    }
 
    moveHandleHere(event: MouseEvent): void {
+      if(!this.enabled) {
+         return;
+      }
+
       const x = Math.max(0, Math.min(event.offsetX, this.getLineWidth()));
       this.model.value = this.model.min + (x / this.getLineWidth()) * (this.model.max - this.model.min);
-      this.sliderLabel = this.getLabel();
-      this.labelLeft = this.getLabelLeft();
-      this.trackWidth = this.getValueLeft();
+      this.updateCache();
       this.sliderChanged.emit(parseFloat(this.toLabel(this.model.value)));
       this.changeCompleted.emit(true);
       this.changeRef.detectChanges();
@@ -261,9 +322,7 @@ export class Slider implements OnChanges, OnInit, OnDestroy {
       this.cancelMouseMove =
          this.renderer.listen("document", "mousemove", (e: MouseEvent) => {
             this.mouseDelta = e.pageX - this.mouseDownX;
-            this.sliderLabel = this.getLabel();
-            this.labelLeft = this.getLabelLeft();
-            this.trackWidth = this.getValueLeft();
+            this.updateCache();
             this.sliderChanged.emit(parseFloat(this.sliderLabel));
             this.changeRef.detectChanges();
          });
@@ -273,9 +332,7 @@ export class Slider implements OnChanges, OnInit, OnDestroy {
             this.model.value = parseFloat(this.getLabel());
             this.mouseDownX = NaN;
             this.mouseDelta = 0;
-            this.sliderLabel = this.getLabel();
-            this.labelLeft = this.getLabelLeft();
-            this.trackWidth = this.getValueLeft();
+            this.updateCache();
             this.cancelMouseMove?.();
             this.cancelMouseUp?.();
             this.cancelMouseMove = null;
@@ -284,4 +341,65 @@ export class Slider implements OnChanges, OnInit, OnDestroy {
          });
    }
 
+   // Left/Down -1 step, Right/Up +1, PageDown/PageUp -/+5, Home/End min/max. Esc is left to the
+   // pop-up. Emits sliderChanged per change; changeCompleted follows on key release.
+   onKeyDown(event: KeyboardEvent): void {
+      if(!this.enabled || !this.model) {
+         return;
+      }
+
+      const step = this.model.increment || 1;
+      const current = this.model.value;
+      let value: number;
+
+      switch(event.key) {
+      case "ArrowLeft":
+      case "ArrowDown":
+         value = current - step;
+         break;
+      case "ArrowRight":
+      case "ArrowUp":
+         value = current + step;
+         break;
+      case "PageDown":
+         value = current - 5 * step;
+         break;
+      case "PageUp":
+         value = current + 5 * step;
+         break;
+      case "Home":
+         value = this.model.min;
+         break;
+      case "End":
+         value = this.model.max;
+         break;
+      default:
+         return;
+      }
+
+      event.preventDefault();
+
+      // a mouse drag in progress owns the value
+      if(this.isDragging) {
+         return;
+      }
+
+      value = parseFloat(this.toLabel(Math.max(this.model.min, Math.min(this.model.max, value))));
+
+      if(value === current) {
+         return;
+      }
+
+      this.model.value = value;
+      this.keyChanged = true;
+      this.updateCache();
+      this.sliderChanged.emit(value);
+   }
+
+   onKeyUp(): void {
+      if(this.keyChanged) {
+         this.keyChanged = false;
+         this.changeCompleted.emit(true);
+      }
+   }
 }

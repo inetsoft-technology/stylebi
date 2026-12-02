@@ -121,6 +121,39 @@ describe("EditableObjectContainer — showEdit getter", () => {
       expect(comp.showEdit).toBe(false);
    });
 
+   // the label an empty chart shows in its own plot area; the chart draws it only while it is empty
+   describe("emptyChartActionLabel", () => {
+      beforeEach(() => document.body.classList.add("viz-shell"));
+      afterEach(() => document.body.classList.remove("viz-shell"));
+
+      function chartLabel(props: Record<string, any>, dragging = false): string {
+         const { comp, mocks } = makeComponent();
+         const model = Object.assign(makeVsObjectModel("VSChart", "Chart1"),
+                                     { empty: true, changedByScript: false }, props) as any;
+         comp.vsObjectModel = model;
+         mocks.dragService.currentlyDragging = dragging;
+         return comp.emptyChartActionLabel;
+      }
+
+      it("is the binding label for an empty chart", () => {
+         expect(chartLabel({})).toBe("_#(js:Binding)...");
+      });
+
+      it("is null when the chart is not empty, is dragged over, or was changed by a script", () => {
+         expect(chartLabel({ empty: false })).toBeNull();
+         expect(chartLabel({}, true)).toBeNull();
+         expect(chartLabel({ changedByScript: true })).toBeNull();
+      });
+
+      // with the switch off the empty chart keeps the Edit button of the overlay, not a button in
+      // its plot area
+      it("is null with the modern switch off, so the chart draws no button of its own", () => {
+         document.body.classList.remove("viz-shell");
+
+         expect(chartLabel({})).toBeNull();
+      });
+   });
+
    it("returns false for empty VSChart when objectComponent.emptyChart is false", () => {
       const { comp, mocks } = makeComponent();
       const model = makeVsObjectModel("VSChart", "Ch1") as any;

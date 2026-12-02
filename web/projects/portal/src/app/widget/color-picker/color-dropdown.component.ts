@@ -18,6 +18,7 @@
 import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { NgbDropdown } from "@ng-bootstrap/ng-bootstrap";
 import { ColorEditor } from "./color-editor.component";
+import { GuiTool } from "../../common/util/gui-tool";
 import { ColorPalette } from "./color-classes";
 import { DefaultPalette } from "./default-palette";
 
@@ -33,7 +34,7 @@ export class ColorDropdown {
    @Input() isBg: boolean = false;
    @Input() enabled: boolean = true;
    @Input() label: string = null;
-   @Input() chart: boolean = false;
+   @Input() chart: boolean = !GuiTool.isVizShell();
    @Input() isTableStyle: boolean = false;
    @Output() colorChange = new EventEmitter<string>();
    static STATIC: string = "Static";

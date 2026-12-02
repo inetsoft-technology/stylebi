@@ -270,7 +270,7 @@
                            (valueChange)="model.barCornerRadius = $event"
                            [invalid]="form.controls['barCornerRadius']?.invalid">
            </number-stepper>
-            <label><span>_#(Bar Corner Radius)</span></label>
+            <label><span>{{model.boxCornerOnly ? "_#(Box Corner Radius)" : "_#(Bar Corner Radius)"}}</span></label>
           </div>
           @if (model.barRoundAllCornersVisible && model.barCornerRadius) {
             <div class="col-auto">
@@ -301,7 +301,11 @@
   }
   @if (form.controls['barCornerRadius']?.errors && model.barCornerRadius != null) {
     <div class="shell-alert shell-alert--danger error">
-      _#(viewer.viewsheet.chart.barCornerRadius.rangeWarning)
+      @if (model.boxCornerOnly) {
+        _#(viewer.viewsheet.chart.boxCornerRadius.rangeWarning)
+      } @else {
+        _#(viewer.viewsheet.chart.barCornerRadius.rangeWarning)
+      }
     </div>
   }
   @if (form.controls['nodeCornerRadius']?.errors && model.nodeCornerRadius != null) {

@@ -15,37 +15,64 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="popup-editor__container">
-  <div class="popup-editor__button-group">
-    <button class="popup-editor__button btn" (click)="applyClick()"
-      title="_#(Apply)">
-      <i class="submit-icon icon-size-small btn-icon" aria-hidden="true"></i>
-    </button>
+<!--Modern shell only (the organization's Modern Visualization switch). With it off the pop-up
+    keeps the main branch markup (the @else branch).-->
+@if (vizShell) {
+  <div class="sp-root szp-root">
+    <div class="szp-slider">
+      @if (!singleValue) {
+        <range-slider [model]="sliderOptions"
+          (sliderChanged)="sliderChanged($event)">
+        </range-slider>
+      }
+      @if (singleValue) {
+        <slider [model]="slider2Options"
+          (sliderChanged)="slider2Changed($event)">
+        </slider>
+      }
+    </div>
+    <div class="szp-ends" aria-hidden="true">
+      <span>_#(Smallest)</span>
+      <span>_#(Largest)</span>
+    </div>
+    <div class="sp-footer">
+      <button type="button" class="btn btn-primary" title="_#(Apply)"
+        (click)="applyClick()">_#(Apply)</button>
+    </div>
   </div>
-  <div style="display:table;width:100%;">
-    <div style="display:table;">
-      <div class="slider-container">
-        @if (!singleValue) {
-          <range-slider [model]="sliderOptions"
-            (sliderChanged)="sliderChanged($event)">
-          </range-slider>
-        }
-        @if (singleValue) {
-          <slider [model]="slider2Options"
-            (sliderChanged)="slider2Changed($event)">
-          </slider>
-        }
+} @else {
+  <div class="popup-editor__container">
+    <div class="popup-editor__button-group">
+      <button class="popup-editor__button btn" (click)="applyClick()"
+        title="_#(Apply)">
+        <i class="submit-icon icon-size-small btn-icon" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div style="display:table;width:100%;">
+      <div style="display:table;">
+        <div class="slider-container">
+          @if (!singleValue) {
+            <range-slider [model]="sliderOptions"
+              (sliderChanged)="sliderChanged($event)">
+            </range-slider>
+          }
+          @if (singleValue) {
+            <slider [model]="slider2Options"
+              (sliderChanged)="slider2Changed($event)">
+            </slider>
+          }
+        </div>
+      </div>
+    </div>
+    <div style="display:table;width:100%;padding-left:5px;padding-right:5px;">
+      <div style="display:table-row">
+        <div style="display:table-cell;width:50%;text-align:left;">
+          <label>_#(Smallest)</label>
+        </div>
+        <div style="display:table-cell;width:50%;text-align:right;">
+          <label>_#(Largest)</label>
+        </div>
       </div>
     </div>
   </div>
-  <div style="display:table;width:100%;padding-left:5px;padding-right:5px;">
-    <div style="display:table-row">
-      <div style="display:table-cell;width:50%;text-align:left;">
-        <label>_#(Smallest)</label>
-      </div>
-      <div style="display:table-cell;width:50%;text-align:right;">
-        <label>_#(Largest)</label>
-      </div>
-    </div>
-  </div>
-</div>
+}

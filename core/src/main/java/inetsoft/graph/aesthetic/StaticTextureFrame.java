@@ -121,7 +121,7 @@ public class StaticTextureFrame extends TextureFrame {
    public GTexture getTexture(Object val) {
       if(negtexture != null && val instanceof Number) {
          if(((Number) val).doubleValue() < 0) {
-            return negtexture;
+            return modeTexture(negtexture);
          }
       }
       else {
@@ -131,19 +131,19 @@ public class StaticTextureFrame extends TextureFrame {
             if(val instanceof Number) {
                try {
                   String pattern = "PATTERN_" + ((Number) val).intValue();
-                  return (GTexture) GTexture.class.getField(pattern).get(null);
+                  return modeTexture((GTexture) GTexture.class.getField(pattern).get(null));
                }
                catch(Exception ex) {
                   // ignore
                }
             }
             else if(val instanceof GTexture) {
-               return (GTexture) val;
+               return modeTexture((GTexture) val);
             }
          }
       }
 
-      return texture;
+      return modeTexture(texture);
    }
 
    /**

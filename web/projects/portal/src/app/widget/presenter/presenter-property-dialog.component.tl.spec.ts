@@ -128,6 +128,53 @@ describe("PresenterPropertyDialog — description", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Classic vs modern shell layout (#82944)
+// ---------------------------------------------------------------------------
+
+describe("PresenterPropertyDialog — shell layout", () => {
+   const descriptors = [
+      { name: "autoSize", displayName: "Auto Size", editor: "AsCheckboxPropertyEditor", value: true },
+      { name: "text", displayName: "Text", editor: "AsTextPropertyEditor", value: "x" },
+   ] as any[];
+
+   // body classes are shared with the other specs of the worker (isolate: false)
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("should render the form-group rows with a col-9 editor in a classic context", async () => {
+      document.body.classList.remove("viz-shell");
+      const { fixture } = await renderComponent({ descriptors });
+      const el: HTMLElement = fixture.nativeElement;
+
+      expect(el.querySelector(".presenter-fields")).toBeNull();
+      expect(el.querySelector(".presenter-field")).toBeNull();
+      expect(el.querySelectorAll(".form-group.row").length).toBe(2);
+      expect(el.querySelectorAll(".form-group.row > .col-9.descriptor-div").length).toBe(2);
+   });
+
+   it("should render the label and editor grid in the modern shell", async () => {
+      document.body.classList.add("viz-shell");
+      const { fixture } = await renderComponent({ descriptors });
+      const el: HTMLElement = fixture.nativeElement;
+
+      expect(el.querySelector(".presenter-fields")).not.toBeNull();
+      expect(el.querySelectorAll(".presenter-fields > .presenter-field").length).toBe(2);
+      expect(el.querySelector(".form-group")).toBeNull();
+      expect(el.querySelector(".col-9")).toBeNull();
+   });
+
+   for(const shell of [false, true]) {
+      it("should keep the editors of every row with viz-shell " + shell, async () => {
+         document.body.classList.toggle("viz-shell", shell);
+         const { fixture } = await renderComponent({ descriptors });
+         const el: HTMLElement = fixture.nativeElement;
+
+         expect(el.querySelector("input[type=checkbox]")).not.toBeNull();
+         expect(el.querySelector("input[type=text]")).not.toBeNull();
+      });
+   }
+});
+
+// ---------------------------------------------------------------------------
 // Group 1: isColorEnable [Risk 3]
 // ---------------------------------------------------------------------------
 

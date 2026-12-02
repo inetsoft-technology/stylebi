@@ -48,6 +48,8 @@ import { VSObjectModel } from "../../../vsobjects/model/vs-object-model";
 @Component({ selector: "object-wizard-tool-bar", template: "", standalone: true })
 export class ObjectWizardToolBarStub {
    @Input() runtimeId: any;
+   @Input() sourceName: any;
+   @Input() sheetName: any;
    @Input() assemblyType: any;
    @Input() isFullEditorVisible: any;
    @Input() vsObject: any;

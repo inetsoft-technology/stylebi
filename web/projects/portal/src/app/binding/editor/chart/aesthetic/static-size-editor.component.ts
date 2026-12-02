@@ -15,8 +15,9 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, Output, EventEmitter } from "@angular/core";
-import { SizeFrameModel } from "../../../../common/data/visual-frame-model";
+import { SizeFrameModel, StaticSizeModel } from "../../../../common/data/visual-frame-model";
 import { SizeCell } from "./size-cell.component";
 import { StaticSizePane } from "./static-size-pane.component";
 import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
@@ -24,9 +25,32 @@ import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-
 @Component({
     selector: "static-size-editor",
     templateUrl: "static-size-editor.component.html",
+    styleUrls: ["size-pane.scss"],
     imports: [SizeCell, FixedDropdownDirective, StaticSizePane]
 })
 export class StaticSizeEditor {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   @Input() aggrName: string;
    @Input() sframe: SizeFrameModel;
    @Output() sizeChanged: EventEmitter<any> = new EventEmitter<any>();
+   open: boolean = false;
+
+   // a static frame shows its size (or "Auto"); a null or other frame shows the linear icon
+   get isStatic(): boolean {
+      return !!this.sframe && !!this.sframe.clazz &&
+         this.sframe.clazz.indexOf("StaticSizeModel") != -1;
+   }
+
+   get sizeLabel(): string {
+      const frame = <StaticSizeModel> this.sframe;
+      return frame.changed ? frame.size + "" : "_#(js:Auto)";
+   }
+
+   get ariaLabel(): string {
+      return this.isStatic ? "_#(js:Size): " + this.sizeLabel : "_#(js:Size)";
+   }
 }

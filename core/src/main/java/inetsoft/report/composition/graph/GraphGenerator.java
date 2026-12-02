@@ -1335,6 +1335,9 @@ public abstract class GraphGenerator {
          graph.setLegendInMarkOrder(vizContext.modern);
          graph.setLegendDistinctLabels(vizContext.modern);
          graph.setLegendEllipsis(vizContext.modern);
+         graph.setLegendMilestoneShape(vizContext.modern);
+         // a filled radar keys its translucent fills solid, like its outline
+         graph.setLegendOpaque(vizContext.modern && info.getRTChartType() == CHART_FILL_RADAR);
       }
 
       // for separator chart, we must use measure to get chart type
@@ -2624,7 +2627,7 @@ public abstract class GraphGenerator {
          Scale[] scales = coord.getScales();
 
          for(int i = 0; i < scales.length; i++) {
-            AxisSpec axis = new AxisSpec();
+            AxisSpec axis = newAxisSpec();
             Scale scale = scales[i];
 
             if(scale.getFields() == null || scale.getFields().length <= 0) {
@@ -2989,12 +2992,26 @@ public abstract class GraphGenerator {
       }
    }
 
+   /**
+    * Create an axis spec with the style of the chart's look. The engine default is the classic
+    * double axis (plot frame); only a modern chart asks for the single axis. (Bug #82505)
+    */
+   protected final AxisSpec newAxisSpec() {
+      AxisSpec spec = new AxisSpec();
+
+      if(vizContext.modern) {
+         spec.setModernSingleAxis();
+      }
+
+      return spec;
+   }
+
    // Create AxisSpec from AxisDescriptor and PlotDescriptor
    protected AxisSpec createAxisSpec(AxisDescriptor xdesc, PlotDescriptor plotdesc,
                                      String[] flds, Scale scale, boolean secondary,
                                      boolean inner, boolean x)
    {
-      AxisSpec spec = new AxisSpec();
+      AxisSpec spec = newAxisSpec();
       boolean inverted = info.isInvertedGraph();
 
       if(x) {
@@ -4996,7 +5013,12 @@ public abstract class GraphGenerator {
             {
                // multi element should not share a darken color frame
                ColorFrame color0 = (ColorFrame) (all ? acolor : frame).clone();
-               setColorFrameBrightness(elem, frame, color0);
+
+               // kept as its own frame even undarkened, so the legend keeps its element
+               if(!keepsPaletteBrightness(elem)) {
+                  setColorFrameBrightness(elem, frame, color0);
+               }
+
                elem.setColorFrame(color0);
             }
          }
@@ -5355,6 +5377,14 @@ public abstract class GraphGenerator {
          if(interval.isWaterfall()) {
             interval.setMinStepPx(2);
          }
+
+         // a funnel in its own colour steps its stages toward the card
+         if(GraphTypes.isFunnel(chartType) &&
+            (interval.getCollisionModifier() & GraphElement.MOVE_MIDDLE) != 0)
+         {
+            interval.setStageStep(getStageStepBase(interval),
+                                  VSObjectChromeDefaults.cardComposite(vizContext));
+         }
       }
       else if(elem instanceof MekkoElement mekko) {
          mekko.setThinSegmentLine(true);
@@ -5419,6 +5449,38 @@ public abstract class GraphGenerator {
    }
 
    /**
+    * Get the colour a funnel steps its stages down from: its own static colour, or null for no
+    * steps when a colour field is bound or the author picked the colour.
+    */
+   private Color getStageStepBase(IntervalElement elem) {
+      ColorFrame frame = elem.getColorFrame();
+
+      // highlight and brushing put the funnel's own frame last
+      while(frame instanceof CompositeColorFrame composite && composite.getFrameCount() > 0) {
+         frame = (ColorFrame) composite.getFrame(composite.getFrameCount() - 1);
+      }
+
+      // brushing vars carry a prefix on the measure name
+      String[] vars = Arrays.stream(elem.getVars())
+         .map(GraphGenerator::getMeasureName).toArray(String[]::new);
+
+      if(vars.length == 0 || info.isColorChanged(vars)) {
+         return null;
+      }
+
+      // with no colour field, each measure takes its own colour
+      if(frame instanceof MultiMeasureColorFrame measures && measures.getField() == null) {
+         return measures.getColor(vars[0]);
+      }
+
+      if(frame instanceof StaticColorFrame color && color.getField() == null) {
+         return color.getColor((Object) null);
+      }
+
+      return null;
+   }
+
+   /**
     * Check if a modern box plot box is 30% of its slot, 6-28px wide. A size the author set or
     * a size binding keeps today's width.
     */
@@ -5468,6 +5530,12 @@ public abstract class GraphGenerator {
       while(var != null && !var.equals(prev));
 
       return var;
+   }
+
+   // a modern dark chart and a modern Gantt milestone draw the palette colour as is
+   private boolean keepsPaletteBrightness(GraphElement elem) {
+      return vizContext.modern && (vizContext.dark ||
+         "true".equals(elem.getHint(PointElement.HINT_GANTT_MILESTONE)));
    }
 
    private void setColorFrameBrightness(GraphElement elem, ColorFrame frame, ColorFrame color0) {

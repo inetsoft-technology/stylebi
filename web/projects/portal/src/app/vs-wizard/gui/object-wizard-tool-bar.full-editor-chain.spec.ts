@@ -96,7 +96,7 @@ describe("Bug #78734 - Full Editor before the preview arrives opens the recommen
    afterEach(() => http.verify());
 
    function clickFullEditor(): void {
-      fixture.componentInstance.actions.find(a => a.label === "_#(js:Full Editor)").action();
+      fixture.componentInstance.openFullEditor();
    }
 
    function request() {

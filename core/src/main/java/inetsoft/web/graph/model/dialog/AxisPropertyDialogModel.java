@@ -312,7 +312,11 @@ public class AxisPropertyDialogModel implements Serializable {
                                     ? null : Float.parseFloat(minorIncrement));
          axisDesc.setLogarithmicScale(axisLinePaneModel.isLogarithmicScale());
          axisDesc.setReversed(axisLinePaneModel.isReverse());
-         axisDesc.setSharedRange(axisLinePaneModel.isShared());
+
+         // only a change is the author's, so an Apply leaves a seeded range to the seed
+         if(axisLinePaneModel.isShared() != axisDesc.isSharedRange()) {
+            axisDesc.setAuthorSharedRange(axisLinePaneModel.isShared());
+         }
       }
       else {
          axisDesc.setNoNull(axisLinePaneModel.isIgnoreNull());

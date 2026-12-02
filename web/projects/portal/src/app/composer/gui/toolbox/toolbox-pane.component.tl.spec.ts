@@ -59,12 +59,15 @@ function makeTreeServiceMock(subject = new BehaviorSubject<TreeNodeModel>(null))
    return { bindingTreeChanged: vi.fn(() => subject.asObservable()) };
 }
 
+const objectService = { addNewObject: vi.fn(), removeObjects: vi.fn() };
+
 async function renderComponent(inputs: Partial<ToolboxPane> = {}) {
    return render(ToolboxPane, {
       schemas: [NO_ERRORS_SCHEMA],
       componentImports: [],
       providers: [
          { provide: BindingTreeService, useValue: makeTreeServiceMock() },
+         { provide: ComposerObjectService, useValue: objectService },
       ],
       componentProviders: [
          { provide: DomService, useValue: DOM_SERVICE_MOCK },
@@ -107,6 +110,7 @@ async function renderWithRealBindingTree(root: TreeNodeModel) {
 
 beforeEach(() => {
    DOM_SERVICE_MOCK.requestAnimationFrame.mockReset();
+   objectService.addNewObject.mockReset();
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -226,6 +230,9 @@ describe("ToolboxPane — ngOnChanges containerView set", () => {
 });
 
 describe("ToolboxPane — treeNodesLoaded with bindingRoot", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should set combinationTreeRoot with the binding root only and doNotShowNodes containing it", async () => {
       vi.spyOn(TreeTool, "expandAllNodes").mockImplementation(() => {});
       vi.spyOn(TreeTool, "needUseVirtualScroll").mockReturnValue(false);
@@ -252,6 +259,9 @@ describe("ToolboxPane — treeNodesLoaded with bindingRoot", () => {
 });
 
 describe("ToolboxPane — treeNodesLoaded without bindingRoot", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
    it("should set combinationTreeRoot with no children and empty doNotShowNodes when bindingRoot is null", async () => {
       vi.spyOn(TreeTool, "expandAllNodes").mockImplementation(() => {});
       vi.spyOn(TreeTool, "needUseVirtualScroll").mockReturnValue(false);
@@ -341,6 +351,7 @@ describe("ToolboxPane — Bug #76714 NG0100 on first check", () => {
          componentImports: [],
          providers: [
             { provide: BindingTreeService, useValue: makeTreeServiceMock(subject) },
+            { provide: ComposerObjectService, useValue: objectService },
          ],
          componentProviders: [
             { provide: DomService, useValue: DOM_SERVICE_MOCK },
@@ -376,6 +387,7 @@ describe("ToolboxPane — Bug #76714 NG0100 on first check", () => {
          componentImports: [],
          providers: [
             { provide: BindingTreeService, useValue: makeTreeServiceMock(subject) },
+            { provide: ComposerObjectService, useValue: objectService },
          ],
          componentProviders: [
             { provide: DomService, useValue: DOM_SERVICE_MOCK },
@@ -390,11 +402,17 @@ describe("ToolboxPane — Bug #76714 NG0100 on first check", () => {
    });
 });
 
-describe("ToolboxPane — pinned component tiles", () => {
+describe("ToolboxPane — pinned component tiles (modern shell)", () => {
    const COLLAPSED_KEY = "inetsoft.composer.toolbox.componentsCollapsed";
 
-   beforeEach(() => localStorage.removeItem(COLLAPSED_KEY));
-   afterEach(() => localStorage.removeItem(COLLAPSED_KEY));
+   beforeEach(() => {
+      localStorage.removeItem(COLLAPSED_KEY);
+      document.body.classList.add("viz-shell");
+   });
+   afterEach(() => {
+      localStorage.removeItem(COLLAPSED_KEY);
+      document.body.classList.remove("viz-shell");
+   });
 
    const leaves = (root: TreeNodeModel): TreeNodeModel[] =>
       (root.children || []).flatMap(c => c.leaf ? [c] : leaves(c));
@@ -458,13 +476,82 @@ describe("ToolboxPane — pinned component tiles", () => {
       expect(container.querySelectorAll(".toolbox-components__tile").length).toBe(0);
    });
 
-   it("should list the tiles as labelled list items, since they are dragged and not pressed", async () => {
+   it("should list the tiles as labelled, focusable list items", async () => {
       const { container } = await renderComponent({});
       const tile = container.querySelector(".toolbox-components__tile");
 
       expect(tile.getAttribute("role")).toBe("listitem");
       expect(tile.parentElement.getAttribute("role")).toBe("list");
       expect(tile.getAttribute("aria-label")).toBeTruthy();
+      expect(tile.getAttribute("tabindex")).toBe("0");
+   });
+
+   it("should say in the tooltip that a tile can be clicked or dragged", async () => {
+      const { container } = await renderComponent({});
+      const tile = container.querySelector(".toolbox-components__tile");
+
+      expect(tile.getAttribute("title")).toContain(tile.getAttribute("aria-label"));
+      expect(tile.getAttribute("title")).toContain("Click to add, or drag onto the canvas");
+   });
+
+   describe("click to add", () => {
+      const vsOf = (objects: any[], preview = false) => ({ vsObjects: objects, preview } as any);
+      const tileAt = (container: HTMLElement, index: number) =>
+         container.querySelectorAll(".toolbox-components__tile")[index] as HTMLElement;
+
+      it("should add the component to an empty canvas at the top-left corner", async () => {
+         const vs = vsOf([]);
+         const { container } = await renderComponent({ focusedViewsheet: vs });
+
+         tileAt(container, 0).click();   // Chart
+
+         expect(objectService.addNewObject).toHaveBeenCalledWith(vs, "dragchart", 10, 10, null);
+      });
+
+      it("should place the component under the lowest object, ignoring objects in a container", async () => {
+         const vs = vsOf([
+            { objectFormat: { top: 0, height: 100 } },
+            { objectFormat: { top: 150, height: 50 } },
+            { objectFormat: { top: 500, height: 400 }, container: "Tab1" }
+         ]);
+         const { container } = await renderComponent({ focusedViewsheet: vs });
+
+         tileAt(container, 1).click();   // Crosstab
+
+         expect(objectService.addNewObject).toHaveBeenCalledWith(vs, "dragcrosstab", 10, 210, null);
+      });
+
+      it("should add on Enter and Space, and keep Space from scrolling the sidebar", async () => {
+         const vs = vsOf([]);
+         const { container } = await renderComponent({ focusedViewsheet: vs });
+         const tile = tileAt(container, 2);   // Table
+
+         for(const key of ["Enter", " "]) {
+            const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+            tile.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(true);
+         }
+
+         expect(objectService.addNewObject).toHaveBeenCalledTimes(2);
+      });
+
+      it("should do nothing without an open dashboard", async () => {
+         const { container } = await renderComponent({});
+
+         tileAt(container, 0).click();
+
+         expect(tileAt(container, 0).getAttribute("aria-disabled")).toBe("true");
+         expect(objectService.addNewObject).not.toHaveBeenCalled();
+      });
+
+      it("should do nothing while the dashboard is in preview", async () => {
+         const { container } = await renderComponent({ focusedViewsheet: vsOf([], true) });
+
+         tileAt(container, 0).click();
+
+         expect(tileAt(container, 0).getAttribute("aria-disabled")).toBe("true");
+         expect(objectService.addNewObject).not.toHaveBeenCalled();
+      });
    });
 
    it("should start folded when it was left folded", async () => {
@@ -493,5 +580,77 @@ describe("ToolboxPane — pinned component tiles", () => {
       const sent = JSON.parse(setData.mock.calls[0][1]);
       expect(sent.dragName).toEqual(["dragchart"]);
       expect(dragService.get("dragchart")).toBeDefined();
+   });
+});
+
+// Bug #82934: classic dashboards and organizations with the modern switch off keep the main
+// branch's component tree; the pinned tiles are for the modern shell only.
+describe("ToolboxPane — classic (no viz-shell) keeps the component tree", () => {
+   const COLLAPSED_KEY = "inetsoft.composer.toolbox.componentsCollapsed";
+
+   beforeEach(() => {
+      localStorage.removeItem(COLLAPSED_KEY);
+      document.body.classList.remove("viz-shell");
+   });
+   afterEach(() => {
+      localStorage.removeItem(COLLAPSED_KEY);
+      document.body.classList.remove("viz-shell");
+   });
+
+   it("should not render the pinned tiles and should render the toolbox tree", async () => {
+      const { container } = await renderComponent({});
+
+      expect(container.querySelector(".toolbox-components")).toBeNull();
+      expect(container.querySelectorAll(".toolbox-components__tile").length).toBe(0);
+      expect(container.querySelector("tree")).not.toBeNull();
+   });
+
+   it("should keep the components in the combined tree, after the binding root", async () => {
+      vi.spyOn(TreeTool, "needUseVirtualScroll").mockReturnValue(false);
+      const { fixture } = await renderComponent({});
+      const comp = fixture.componentInstance;
+      const bindingRoot: TreeNodeModel = { label: "Binding Root", children: [], leaf: false };
+
+      comp.treeNodesLoaded(bindingRoot);
+
+      const root: TreeNodeModel = (comp as any).combinationTreeRoot;
+      expect(root.children).toEqual([bindingRoot, comp.toolbox]);
+      expect((comp as any).doNotShowNodes).toEqual([bindingRoot]);
+   });
+
+   it("should not touch the modern tiles' remembered fold state", async () => {
+      const getItem = vi.spyOn(Storage.prototype, "setItem");
+      await renderComponent({});
+
+      expect(getItem).not.toHaveBeenCalled();
+   });
+
+   it("should name a dragged component by its label for the drag image", async () => {
+      const createDragImage = vi.spyOn(GuiTool, "createDragImage")
+         .mockReturnValue(document.createElement("div"));
+      vi.spyOn(GuiTool, "setDragImage").mockResolvedValue(undefined);
+      const { fixture } = await renderComponent({});
+      const event = {
+         dataTransfer: { getData: () => JSON.stringify({ dragName: ["dragchart"] }) }
+      } as any;
+
+      fixture.componentInstance.nodeDrag(event);
+
+      expect(createDragImage).toHaveBeenCalledWith([toolbox.children[0].children[0].label], ["dragchart"]);
+   });
+
+   it("should switch to tiles and a tree without the components when the shell turns modern", async () => {
+      vi.spyOn(TreeTool, "needUseVirtualScroll").mockReturnValue(false);
+      const { fixture, container } = await renderComponent({});
+      const comp = fixture.componentInstance;
+      const bindingRoot: TreeNodeModel = { label: "Binding Root", children: [], leaf: false };
+      comp.treeNodesLoaded(bindingRoot);
+
+      document.body.classList.add("viz-shell");
+      fixture.detectChanges();
+
+      expect(container.querySelector(".toolbox-components")).not.toBeNull();
+      expect(container.querySelector("tree")).toBeNull();
+      expect((comp as any).combinationTreeRoot.children).toEqual([bindingRoot]);
    });
 });

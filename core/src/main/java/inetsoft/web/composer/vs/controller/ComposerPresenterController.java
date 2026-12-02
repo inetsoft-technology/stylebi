@@ -20,6 +20,7 @@ package inetsoft.web.composer.vs.controller;
 import inetsoft.report.Presenter;
 import inetsoft.report.internal.table.PresenterRef;
 import inetsoft.sree.SreeEnv;
+import inetsoft.uql.viewsheet.internal.VSDensityDefaults;
 import inetsoft.util.Catalog;
 import inetsoft.web.composer.model.TreeNodeModel;
 import inetsoft.web.composer.vs.PresenterValueHint;
@@ -127,7 +128,9 @@ public class ComposerPresenterController {
                data.put("hasDescriptors", hasDescriptors);
 
                // what the presenter does with a value it cannot draw, as the dropdown's tooltip
-               String hint = PresenterValueHint.of(pobj);
+               // (no assembly is in scope for the one org-wide list, so the Image hint follows
+               // the org's Modern Visualization switch)
+               String hint = PresenterValueHint.of(pobj, VSDensityDefaults.isModern());
 
                TreeNodeModel node = TreeNodeModel.builder()
                   .label(pobj.getDisplayName())

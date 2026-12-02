@@ -167,6 +167,15 @@ public class PresenterPropertyDialogService {
       // so the dialog shows it ticked and pressing OK keeps what is drawn
       if(isModernTableCell(assembly)) {
          ModernAutoDefault.apply(pr);
+
+         // a modern table draws its own down color for a bar with no negative color of the author's,
+         // so the dialog shows the field empty and pressing OK stores nothing, instead of the
+         // class default maroon the table never draws. Only the fresh presenter is changed here.
+         if(pr instanceof Bar2Presenter && ref.getParameter("negativeColor") == null &&
+            Bar2Presenter.DEFAULT_NEGATIVE_COLOR.equals(((Bar2Presenter) pr).getNegativeColor()))
+         {
+            ((Bar2Presenter) pr).setNegativeColor(null);
+         }
       }
 
       PropertyDescriptor[] descs = ref.getPropertyDescriptors();
@@ -183,7 +192,8 @@ public class PresenterPropertyDialogService {
          }
       }
 
-      String hint = PresenterValueHint.of(pr);
+      // the Image hint is shown for a modern assembly only; a classic one keeps the dialog as it was
+      String hint = PresenterValueHint.of(pr, isModernAssembly(assembly));
 
       return PresenterPropertyDialogModel.builder()
          .descriptors(descriptors)
@@ -340,6 +350,15 @@ public class PresenterPropertyDialogService {
       }
 
       return value;
+   }
+
+   /**
+    * Whether the assembly carries the modern mark (a table or a text), for what the dialog shows
+    * of it. The org switch is not read: an assembly's own mark decides, as for the table defaults.
+    */
+   static boolean isModernAssembly(VSAssembly assembly) {
+      VizContext ctx = assembly == null ? null : VizContext.of(assembly.getVSAssemblyInfo());
+      return ctx != null && ctx.modern;
    }
 
    /**

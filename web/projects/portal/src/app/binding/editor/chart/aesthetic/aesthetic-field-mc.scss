@@ -21,13 +21,27 @@
   display: flex;
   align-iterms: center;
   overflow-x: clip;
-  border: 1px solid var(--inet-default-border-color);
-  border-radius: var(--inet-radius-md);
-  background: var(--inet-shell-surface-subtle);
 
   &:hover {
     overflow-x: auto;
   }
+
+  .field-icon {
+    border: 1px solid transparent;
+    border-radius: 3px;
+  }
+}
+
+.field-pane:hover .field-icon {
+  border: 1px solid lightgray;
+}
+
+// Modern shell only (the organization's Modern Visualization switch). With it off the tiles keep
+// the main branch look above: borderless until the pane is hovered.
+:host-context(.viz-shell) .field-pane {
+  border: 1px solid var(--inet-default-border-color);
+  border-radius: var(--inet-radius-md);
+  background: var(--inet-shell-surface-subtle);
 
   // The tiles were borderless until the pane was hovered, so at rest nothing said they were
   // buttons, and each came out a different size (30-34px) from its content. A visible edge and one

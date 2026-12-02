@@ -2091,6 +2091,40 @@ export class EditableObjectContainer extends AbstractActionComponent
          (this.vsObject.objectType !== "VSChart" || (<any> this.objectComponent)?.emptyChart);
    }
 
+   /**
+    * The label of the button in the plot area of an empty chart, or null when there is none. It
+    * does not look at the chart component, as showEdit does, since the chart only draws the button
+    * while it is empty.
+    */
+   get emptyChartActionLabel(): string {
+      const empty = !!this.vsObject && (<any> this.vsObject).empty &&
+         !this.dragService.currentlyDragging && !(<any> this.vsObject).changedByScript;
+      // with the modern switch off the empty chart keeps the Edit button of the overlay
+      return empty && this.vizShell ? this.editButtonLabel : null;
+   }
+
+   // org-level modern switch: with it off the empty objects keep the main branch look, the Edit
+   // button on the overlay
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /**
+    * The label of the button on an empty object. With the modern switch on, objects with a binding
+    * editor name it as their menu does ("Binding..."); the rest, such as a text or an image, have
+    * only properties to edit, and with the switch off all of them keep "Edit".
+    */
+   get editButtonLabel(): string {
+      switch(this.vsObject?.objectType) {
+      case "VSChart":
+      case "VSTable":
+      case "VSCrosstab":
+         return this.vizShell ? "_#(js:Binding)..." : "_#(js:Edit)";
+      default:
+         return "_#(js:Edit)";
+      }
+   }
+
    setMovingResizing(flag: boolean) {
       if(flag) {
          this.objectEditor.nativeElement.classList.add("moving-resizing");
