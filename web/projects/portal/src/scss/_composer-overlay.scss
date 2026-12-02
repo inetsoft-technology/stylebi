@@ -56,7 +56,13 @@
 // The chart drop region (the rectangle drawn on a canvas while a field is dragged over a chart) is
 // two-tone on the authoring surfaces only: the composer canvas and the binding editor. The viewer, the
 // wizard preview and themed pages leave the pair undeclared, and the canvas keeps its single green stroke.
+// The resize feedback pair sits in the same block for the same reason: the composer draws one overlay
+// language, so the pair keeps resize feedback independent of the content under it, and the viewer, which
+// shares the resize components, must not inherit it. The resize value labels (a 1px halo ring around the
+// stroke fill) are the first consumers; a themed page computes today's grey and no ring.
 :root:where(:not(.custom-theme)) :is(.vs-pane, .binding-editor .object-view) {
   --inet-composer-drop-region-stroke: var(--inet-composer-overlay-stroke);
   --inet-composer-drop-region-halo: var(--inet-composer-overlay-halo);
+  --inet-composer-resize-stroke: var(--inet-composer-overlay-stroke);
+  --inet-composer-resize-halo: var(--inet-composer-overlay-halo);
 }

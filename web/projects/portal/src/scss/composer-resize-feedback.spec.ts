@@ -1,0 +1,243 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { execFileSync } from "node:child_process";
+import { execPath } from "node:process";
+import { readdirSync, readFileSync, statSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
+
+// Resize feedback on the composer canvas takes a two-tone pair (the PR8 stroke and halo) through the scoped
+// tokens --inet-composer-resize-stroke and --inet-composer-resize-halo, declared in _composer-overlay.scss on
+// the authoring roots only. The composer draws one overlay language, and the pair keeps resize feedback
+// independent of the content under it. The viewer shares the components and keeps today's grey.
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const src = join(__dirname, "..");
+const read = (...p: string[]) => readFileSync(join(...p), "utf-8");
+
+function scssFiles(dir: string): string[] {
+   return readdirSync(dir).flatMap(name => {
+      const p = join(dir, name);
+      return statSync(p).isDirectory() ? scssFiles(p) : p.endsWith(".scss") ? [p] : [];
+   });
+}
+
+// the block that starts at the first match of `start` and ends at its matching brace
+function block(text: string, start: RegExp): string {
+   const i = text.search(start);
+
+   // a missing anchor must fail the test, not hand an empty block to a not.toContain
+   if(i < 0) {
+      throw new Error(`anchor not found: ${start}`);
+   }
+
+   let depth = 0;
+
+   for(let j = text.indexOf("{", i); j < text.length; j++) {
+      if(text[j] === "{") {
+         depth++;
+      }
+      else if(text[j] === "}" && --depth === 0) {
+         return text.slice(i, j + 1);
+      }
+   }
+
+   return text.slice(i);
+}
+
+const app = join(src, "app");
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// a component stylesheet compiled by the sass command line in a node child process (as
+// shell-palette.spec.ts does: sass's JS API refuses to compile under jsdom), CSS comments stripped
+const compiled = new Map<string, string>();
+const compile = (file: string): string => {
+   if(!compiled.has(file)) {
+      const web = join(src, "..", "..", "..");
+      compiled.set(file, execFileSync(execPath, [
+         join(web, "node_modules", "sass", "sass.js"),
+         `--load-path=${web}`,
+         `--load-path=${join(web, "node_modules")}`,
+         "--no-source-map",
+         "--quiet",
+         file,
+      ], { encoding: "utf-8", maxBuffer: 16 * 1024 * 1024 }).replace(/\/\*[\s\S]*?\*\//g, ""));
+   }
+
+   return compiled.get(file);
+};
+
+// split a selector list at its top-level commas (:is() and :has() hold commas of their own)
+function selectorList(text: string): string[] {
+   const out: string[] = [];
+   let depth = 0;
+   let start = 0;
+
+   for(let i = 0; i < text.length; i++) {
+      if(text[i] === "(") {
+         depth++;
+      }
+      else if(text[i] === ")") {
+         depth--;
+      }
+      else if(text[i] === "," && depth === 0) {
+         out.push(text.slice(start, i));
+         start = i + 1;
+      }
+   }
+
+   out.push(text.slice(start));
+   return out.map(s => s.replace(/\s+/g, " ").trim()).filter(s => s.length > 0);
+}
+
+interface Rule {
+   selectors: string[];
+   body: string;
+   index: number;
+}
+
+// the innermost rules of flat CSS, in source order
+function rules(css: string): Rule[] {
+   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .map(m => ({ selectors: selectorList(m[1]), body: m[2], index: m.index }));
+}
+
+// the declarations every rule naming exactly `selector` applies to it, in source order
+const declarationsOf = (css: string, selector: string): string =>
+   rules(css).filter(r => r.selectors.includes(selector)).map(r => r.body).join(";");
+
+// the stylesheet text without its block and line comments
+const stripComments = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/mg, "");
+
+const OVERLAY = join(__dirname, "_composer-overlay.scss");
+
+// the value labels: the file, the compiled selector, the background property it uses, and today's colour
+const LABELS: [file: string, selector: string, property: "background" | "background-color", today: "gray"][] = [
+   [join(app, "graph/objects/chart-area.component.scss"), ".resize-label", "background", "gray"],
+   [join(app, "vsobjects/objects/table/base-table.scss"), ".resize-label", "background", "gray"],
+   [join(app, "vsobjects/objects/selection/vs-selection.component.scss"), ".resize-label", "background", "gray"],
+   [join(app, "vsobjects/objects/selection/selection-list-cell.component.scss"), ".resize-label", "background", "gray"],
+   [join(app, "vsobjects/objects/check-box/vs-compound.scss"), ".resize-label", "background", "gray"],
+   [join(app, "vsobjects/objects/title/vs-title.component.scss"), ".row-resize-label", "background-color", "gray"],
+   [join(app, "vsobjects/objects/title-cell/title-cell.component.scss"), ".row-resize-label", "background-color", "gray"],
+   [join(app, "vsobjects/objects/calendar/vs-calendar.component.scss"), ".row-resize-label", "background-color", "gray"],
+];
+
+// the number of var(--inet-composer-resize-halo uses the stylesheets must have; Tasks 3 and 4 raise it as
+// the lines and frames take the halo
+const MIN_HALO_USES = 8;
+
+const ABSENT = "absent";
+const POSITION_PROPERTIES = ["position", "left", "top", "bottom", "min-width", "min-height", "padding",
+                             "padding-top", "z-index"] as const;
+type Layout = Record<typeof POSITION_PROPERTIES[number], string>;
+
+// the layout of each label rule at the epic's 56ee484da8, before PR10: PR10 changes the colour and adds a
+// ring, nothing that places or sizes the box
+const POSITIONS: [file: string, selector: string, values: Layout][] = [
+   [LABELS[0][0], ".resize-label", { position: "absolute", left: ABSENT, top: ABSENT, bottom: ABSENT,
+      "min-width": "40px", "min-height": "20px", padding: ABSENT, "padding-top": ABSENT, "z-index": ABSENT }],
+   [LABELS[1][0], ".resize-label", { position: "absolute", left: ABSENT, top: ABSENT, bottom: ABSENT,
+      "min-width": "40px", "min-height": "20px", padding: "2px", "padding-top": ABSENT, "z-index": ABSENT }],
+   // where the label sits inside the row and column resize handles (base-table.scss)
+   [LABELS[1][0], ".row-resize-handle .resize-label", { position: ABSENT, left: "50%", top: "0", bottom: ABSENT,
+      "min-width": ABSENT, "min-height": ABSENT, padding: ABSENT, "padding-top": ABSENT, "z-index": ABSENT }],
+   [LABELS[1][0], ".col-resize-handle .resize-label", { position: ABSENT, left: "0", top: "50%", bottom: ABSENT,
+      "min-width": ABSENT, "min-height": ABSENT, padding: ABSENT, "padding-top": ABSENT, "z-index": ABSENT }],
+   [LABELS[2][0], ".resize-label", { position: "absolute", left: ABSENT, top: ABSENT, bottom: ABSENT,
+      "min-width": "40px", "min-height": "20px", padding: "2px", "padding-top": ABSENT, "z-index": ABSENT }],
+   [LABELS[3][0], ".resize-label", { position: "absolute", left: "50%", top: ABSENT, bottom: "0",
+      "min-width": "35px", "min-height": "16px", padding: "2px", "padding-top": ABSENT, "z-index": ABSENT }],
+   [LABELS[4][0], ".resize-label", { position: "absolute", left: ABSENT, top: ABSENT, bottom: ABSENT,
+      "min-width": "40px", "min-height": "20px", padding: "2px", "padding-top": ABSENT, "z-index": ABSENT }],
+   ...[LABELS[5][0], LABELS[6][0], LABELS[7][0]].map((file): [string, string, Layout] => [
+      file, ".row-resize-label", { position: "absolute", left: "50%", top: ABSENT, bottom: "0",
+         "min-width": "35px", "min-height": "16px", padding: ABSENT, "padding-top": "2px", "z-index": "99" }]),
+];
+
+// the last value a declaration block gives `property`, or ABSENT; the property must start a declaration,
+// so `padding` does not read `padding-top`
+const valueOf = (declarations: string, property: string): string => {
+   const found = [...declarations.matchAll(new RegExp(String.raw`(?:^|[;\s])${escape(property)}\s*:\s*([^;]+)`, "g"))];
+   return found.length === 0 ? ABSENT : found[found.length - 1][1].trim();
+};
+
+describe("composer resize feedback", () => {
+   it("resizePairOnlyOnAuthoringRoots", () => {
+      const text = stripComments(read(OVERLAY));
+      const selector = ":root:where(:not(.custom-theme)) :is(.vs-pane, .binding-editor .object-view)";
+      const region = block(text, new RegExp(String.raw`^${escape(selector)}\s*\{`, "m"));
+
+      for(const [token, value] of [["stroke", "overlay-stroke"], ["halo", "overlay-halo"]]) {
+         const name = `--inet-composer-resize-${token}`;
+         const declaration = new RegExp(String.raw`${escape(name)}\s*:`, "g");
+         const found = scssFiles(src).filter(f => stripComments(read(f)).search(declaration) >= 0);
+         expect(found, `${name}: declared only in _composer-overlay.scss`).toEqual([OVERLAY]);
+         expect(text.match(declaration), `${name}: declared once`).toHaveLength(1);
+         expect(region.match(new RegExp(String.raw`${escape(name)}\s*:\s*var\(--inet-composer-${value}\)\s*;`, "g")),
+            `${name}: declared once in the authoring-roots block, as PR8's ${token}`).toHaveLength(1);
+      }
+
+      expect(text, "never under .shell-dark or in a mixin")
+         .not.toMatch(/(\.shell-dark|@mixin)[^{]*\{[^}]*--inet-composer-resize/);
+   });
+
+   it("labelsTakeTheStrokeWithTodaysGrey", () => {
+      for(const [file, selector, property] of LABELS) {
+         const label = declarationsOf(compile(file), selector);
+         const name = `${file.slice(app.length + 1)} ${selector}`;
+         expect(label, `${name}: the fill is the stroke, falling back to today's grey`)
+            .toMatch(new RegExp(String.raw`(^|[;\s])${property}:\s*var\(--inet-composer-resize-stroke,\s*gray\)`));
+         expect(label, `${name}: a 1px halo ring with no fallback, so a themed page computes none`)
+            .toContain("box-shadow: 0 0 0 1px var(--inet-composer-resize-halo)");
+         expect(label, `${name}: the text stays white`).toContain("color: white");
+      }
+   });
+
+   it("haloNeverHasAFallback", () => {
+      let uses = 0;
+
+      for(const file of scssFiles(src)) {
+         const text = stripComments(read(file));
+         const halo = [...text.matchAll(/var\(--inet-composer-resize-halo(.?)/g)];
+         uses += halo.length;
+
+         for(const m of halo) {
+            expect(m[1], `${file}: the halo has no fallback`).toBe(")");
+         }
+      }
+
+      expect(uses, "the stylesheets use the halo, so the check above is not vacuous")
+         .toBeGreaterThanOrEqual(MIN_HALO_USES);
+   });
+
+   // a guard, not a first-failing test: PR10 changes the colour and adds a ring, so the layout of every label
+   // is the epic's. It passes before and after
+   it("labelPositionsUnchanged", () => {
+      for(const [file, selector, values] of POSITIONS) {
+         const declarations = declarationsOf(compile(file), selector);
+         expect(declarations, `${file.slice(app.length + 1)} ${selector}: the rule exists`).not.toBe("");
+
+         for(const property of POSITION_PROPERTIES) {
+            expect(valueOf(declarations, property), `${file.slice(app.length + 1)} ${selector}: ${property}`)
+               .toBe(values[property]);
+         }
+      }
+   });
+});

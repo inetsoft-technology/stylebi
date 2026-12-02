@@ -72,7 +72,8 @@
   min-width: 35px;
   min-height: 16px;
   text-align: center;
-  background-color: gray;
+  background-color: var(--inet-composer-resize-stroke, gray);
+  box-shadow: 0 0 0 1px var(--inet-composer-resize-halo);
   z-index: 99;
   position: absolute;
 }

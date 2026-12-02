@@ -234,7 +234,8 @@ td {
   position: absolute;
   min-width: 40px;
   min-height: 20px;
-  background: gray;
+  background: var(--inet-composer-resize-stroke, gray);
+  box-shadow: 0 0 0 1px var(--inet-composer-resize-halo);
   color: white;
   vertical-align: middle;
   text-align: center;
