@@ -86,23 +86,35 @@ class WizardSliderPreviewSizeTest {
    @Test
    void newChartPreviewKeepsDefaultProportionsAndIsEnlargedAtMostTwice() {
       // the default chart is 400x240; the pane has room for far more than twice that
-      assertEquals(new Dimension(800, 480), chartPreview(new Dimension(1000, 1100), null));
+      assertEquals(new Dimension(800, 480), chartPreview(true, new Dimension(1000, 1100), null));
       // a pane with less room limits the enlargement by its width, keeping 5:3
-      assertEquals(new Dimension(600, 360), chartPreview(new Dimension(600, 900), null));
+      assertEquals(new Dimension(600, 360), chartPreview(true, new Dimension(600, 900), null));
    }
 
    @Test
    void chartPreviewShrinksToFitASmallPane() {
-      assertEquals(new Dimension(300, 180), chartPreview(new Dimension(300, 600), null));
+      assertEquals(new Dimension(300, 180), chartPreview(true, new Dimension(300, 600), null));
+   }
+
+   @Test
+   void classicChartPreviewFillsThePaneLikeMain() {
+      assertEquals(new Dimension(1000, 1100), chartPreview(false, new Dimension(1000, 1100), null));
+      assertEquals(new Dimension(1000, 500),
+                   chartPreview(false, new Dimension(1000, 500), new Dimension(600, 300)));
+   }
+
+   @Test
+   void classicChartPreviewFillsASmallPaneToo() {
+      assertEquals(new Dimension(300, 600), chartPreview(false, new Dimension(300, 600), null));
    }
 
    @Test
    void editedChartPreviewUsesTheSizeOfTheObjectBeingEdited() {
       // 600x300 (2:1) at twice its size would be 1200x600, which the 1000x500 pane limits
       assertEquals(new Dimension(1000, 500),
-                   chartPreview(new Dimension(1000, 1100), new Dimension(600, 300)));
+                   chartPreview(true, new Dimension(1000, 1100), new Dimension(600, 300)));
       assertEquals(new Dimension(600, 300),
-                   chartPreview(new Dimension(600, 1100), new Dimension(300, 150)));
+                   chartPreview(true, new Dimension(600, 1100), new Dimension(300, 150)));
    }
 
    @Test
@@ -115,9 +127,10 @@ class WizardSliderPreviewSizeTest {
    }
 
    /**
+    * @param marked   whether the temp chart carries a modern mark (classic is unmarked)
     * @param original the size of the chart being edited, or null for a new chart
     */
-   private Dimension chartPreview(Dimension pane, Dimension original) {
+   private Dimension chartPreview(boolean marked, Dimension pane, Dimension original) {
       Viewsheet vs = new Viewsheet();
       RuntimeViewsheet rvs = null;
 
@@ -130,6 +143,7 @@ class WizardSliderPreviewSizeTest {
       }
 
       ChartVSAssembly assembly = new ChartVSAssembly(vs, "TempChart");
+      assembly.getVSAssemblyInfo().setVizMark(marked ? VizMark.MODERN_LIGHT : null);
       fixSize(assembly.getVSAssemblyInfo(), temporaryInfo(pane, original == null ? null : "Chart1"),
               rvs);
       return assembly.getVSAssemblyInfo().getPixelSize();

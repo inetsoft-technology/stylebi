@@ -187,7 +187,16 @@ describe("ObjectWizardToolBarComponent — openFullEditor()", () => {
 // ---------------------------------------------------------------------------
 
 describe("ObjectWizardToolBarComponent — the header", () => {
-   it("should title the header Recommender and give it the trail of the dashboard and source", async () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   it("should title the classic header Visualization Recommender", async () => {
+      const { header } = await renderComponent({});
+
+      expect(header.elementName).toBe("_#(js:Visualization Recommender)");
+   });
+
+   it("should title the modern header Recommender and give it the trail of the dashboard and source", async () => {
+      document.body.classList.add("viz-shell");
       const { header } = await renderComponent({ sheetName: "Presenter Image Demo", sourceName: "VIZ_TEST_DATA" });
 
       expect(header.elementName).toBe("_#(js:Recommender)");
