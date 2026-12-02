@@ -122,6 +122,126 @@ class AutoDivergingColorFrameTest {
                  "a reversed scale runs from +M down to -M");
    }
 
+   // a Teal whose scale carries an author's min and/or max, as a script leaves it
+   private static AutoDivergingColorFrame authorFrame(Number min, Number max, boolean reversed) {
+      TealColorFrame teal = new TealColorFrame();
+      teal.setField(FIELD);
+      LinearScale scale = new LinearScale(FIELD);
+
+      if(min != null) {
+         scale.setMin(min);
+      }
+
+      if(max != null) {
+         scale.setMax(max);
+      }
+
+      // reversed after the bounds, so they stay the low and high values
+      scale.setReversed(reversed);
+      teal.setScale(scale);
+      return AutoDivergingColorFrame.from(teal);
+   }
+
+   @Test
+   void anAuthorsMinAndMaxAreKept() {
+      AutoDivergingColorFrame frame = authorFrame(-1, 4, false);
+      frame.init(data(-2, 6));
+      assertTrue(frame.isDiverging());
+      assertEquals(-1, frame.getScale().getMin());
+      assertEquals(4, frame.getScale().getMax());
+      assertEquals(new VarianceColorFrame().getColor(0.0), frame.getColor((Object) (-1.0)));
+      assertEquals(new VarianceColorFrame().getColor(1.0), frame.getColor((Object) 4.0));
+   }
+
+   @Test
+   void anAuthorsReversedBoundsAreKept() {
+      AutoDivergingColorFrame frame = authorFrame(-1, 4, true);
+      frame.init(data(-2, 6));
+      assertTrue(frame.isDiverging());
+      // reversed: the min runs from the larger bound
+      assertEquals(4, frame.getScale().getMin());
+      assertEquals(-1, frame.getScale().getMax());
+   }
+
+   @Test
+   void anAuthorsRangeFromZeroStaysTeal() {
+      AutoDivergingColorFrame frame = authorFrame(0, null, false);
+      frame.setSignData(data(-2, 6));
+      frame.init(data(-2, 6));
+      assertFalse(frame.isDiverging());
+      assertEquals(0, frame.getScale().getMin());
+      assertTrue(frame.getScale().getMax() >= 6, "premise: the open side covers the data");
+      assertEquals(new TealColorFrame().getColor(0.5), frame.getColor(0.5));
+   }
+
+   @Test
+   void anAuthorsRangeUpToZeroStaysTeal() {
+      AutoDivergingColorFrame frame = authorFrame(-5, 0, false);
+      frame.setSignData(data(-6, 2));
+      frame.init(data(-6, 2));
+      assertFalse(frame.isDiverging());
+      assertEquals(-5, frame.getScale().getMin());
+      assertEquals(0, frame.getScale().getMax());
+   }
+
+   // a chart script sets a bound on the drawn frame's scale, then the plotter inits the frame again
+   private static AutoDivergingColorFrame reinit(DataSet data, Number min, Number max) {
+      AutoDivergingColorFrame frame = frame(data);
+      assertTrue(frame.isDiverging(), "premise: the first init diverges");
+      LinearScale scale = (LinearScale) frame.getScale();
+
+      if(min != null) {
+         scale.setMin(min);
+      }
+
+      if(max != null) {
+         scale.setMax(max);
+      }
+
+      frame.init(data);
+      return frame;
+   }
+
+   @Test
+   void aMinSetAfterInitIsKept() {
+      AutoDivergingColorFrame frame = reinit(data(-2, 6), -1, null);
+      assertTrue(frame.isDiverging());
+      assertEquals(-1, frame.getScale().getMin());
+      assertEquals(6, frame.getScale().getMax());
+   }
+
+   @Test
+   void aMaxSetAfterInitIsKept() {
+      AutoDivergingColorFrame frame = reinit(data(-6, 2), null, 4);
+      assertTrue(frame.isDiverging());
+      assertEquals(-6, frame.getScale().getMin());
+      assertEquals(4, frame.getScale().getMax());
+   }
+
+   @Test
+   void aLargerMaxSetAfterInitWidensTheOpenMin() {
+      // the -6 the first init set is the frame's, not the author's
+      AutoDivergingColorFrame frame = reinit(data(-2, 6), null, 10);
+      assertTrue(frame.isDiverging());
+      assertEquals(-10, frame.getScale().getMin());
+      assertEquals(10, frame.getScale().getMax());
+   }
+
+   @Test
+   void aMinOfZeroSetAfterInitStaysTeal() {
+      AutoDivergingColorFrame frame = reinit(data(-2, 6), 0, null);
+      assertFalse(frame.isDiverging());
+      assertEquals(0, frame.getScale().getMin());
+   }
+
+   @Test
+   void aReinitWithoutAnAuthorBoundStaysCentred() {
+      AutoDivergingColorFrame frame = reinit(data(-2, 6), null, null);
+      assertTrue(frame.isDiverging());
+      assertEquals(-6, frame.getScale().getMin());
+      assertEquals(6, frame.getScale().getMax());
+   }
+
    @Test
    void aLogScaleNeverDiverges() {
       DataSet data = data(-2, 6);

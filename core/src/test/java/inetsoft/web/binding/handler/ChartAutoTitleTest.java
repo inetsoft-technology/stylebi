@@ -23,6 +23,7 @@ import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizMark;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -137,6 +138,39 @@ class ChartAutoTitleTest {
       verify(ninfo, never()).setTitleValue(anyString());
    }
 
+   @Test
+   void classicChartKeepsItsTitleAfterABindingChange() {
+      ChartVSAssemblyInfo oinfo = info(DEFAULT, binding(refs(), refs()));
+      ChartVSAssemblyInfo ninfo = info(DEFAULT, binding(refs("CAT"), refs("Sum(DISC)")));
+      when(ninfo.getVizMark()).thenReturn(null);
+
+      ChartAutoTitle.sync(oinfo, ninfo);
+
+      verify(ninfo, never()).setTitleValue(anyString());
+   }
+
+   @Test
+   void classicChartKeepsAGeneratedLookingTitle() {
+      ChartVSAssemblyInfo oinfo = info("Sum(DISC) by CAT", binding(refs("CAT"), refs("Sum(DISC)")));
+      ChartVSAssemblyInfo ninfo = info("Sum(DISC) by CAT", binding(refs("REGION"), refs("Sum(DISC)")));
+      when(ninfo.getVizMark()).thenReturn(null);
+
+      ChartAutoTitle.sync(oinfo, ninfo);
+
+      verify(ninfo, never()).setTitleValue(anyString());
+   }
+
+   @Test
+   void markedDarkChartIsRetitled() {
+      ChartVSAssemblyInfo oinfo = info(DEFAULT, binding(refs(), refs()));
+      ChartVSAssemblyInfo ninfo = info(DEFAULT, binding(refs("CAT"), refs("Sum(DISC)")));
+      when(ninfo.getVizMark()).thenReturn(VizMark.MODERN_DARK);
+
+      ChartAutoTitle.sync(oinfo, ninfo);
+
+      verify(ninfo).setTitleValue("Sum(DISC) by CAT");
+   }
+
    private static ChartRef[] refs(String... views) {
       ChartRef[] refs = new ChartRef[views.length];
 
@@ -159,6 +193,7 @@ class ChartAutoTitleTest {
       ChartVSAssemblyInfo info = mock(ChartVSAssemblyInfo.class);
       when(info.getTitleValue()).thenReturn(title);
       when(info.getVSChartInfo()).thenReturn(binding);
+      when(info.getVizMark()).thenReturn(VizMark.MODERN_LIGHT);
       return info;
    }
 }

@@ -2682,7 +2682,10 @@ public class VSWizardBindingHandler {
       }
 
       if(info instanceof ChartVSAssemblyInfo) {
-         info.setPixelSize(getChartPreviewSize(temporaryInfo, rvs));
+         // the content follows the temp chart's mark (as the slider below): a marked chart is
+         // previewed in the shape it will have, an unmarked (classic) one fills the pane
+         info.setPixelSize(info.getVizMark() != null ? getChartPreviewSize(temporaryInfo, rvs) :
+                              temporaryInfo.getPreviewPaneSize());
       }
       else if(info instanceof TableVSAssemblyInfo || info instanceof CrosstabVSAssemblyInfo) {
          // a table has no fixed shape, so it fills the pane and scrolls

@@ -587,6 +587,8 @@ public abstract class GraphGenerator {
          if(desc2 != null) {
             desc.setLineColor(desc2.getLineColor());
             desc.setLineVisible(desc2.isLineVisible());
+            // a line the author hid is not a seeded-off one
+            desc.setUserLineVisible(desc2.isUserLineVisible());
          }
       }
 
@@ -1334,6 +1336,7 @@ public abstract class GraphGenerator {
          graph.setLegendAlignment(row ? legends.getAlignment() : 0);
          graph.setLegendInMarkOrder(vizContext.modern);
          graph.setLegendDistinctLabels(vizContext.modern);
+         graph.setLegendCrispBand(vizContext.modern);
          graph.setLegendEllipsis(vizContext.modern);
          graph.setLegendMilestoneShape(vizContext.modern);
          // the extra paddings and GAPs are modern's; a classic or report chart keeps main's layout
@@ -2611,6 +2614,7 @@ public abstract class GraphGenerator {
                   yscale.getAxisSpec().setLineColor(
                      VSChartChromeDefaults.resolveAxisLineColor(xdesc.getLineColor(), ctx));
                   yscale.getAxisSpec().setLineVisible(xdesc.isLineVisible());
+                  copySeededOff(xscale.getAxisSpec(), yscale.getAxisSpec());
                }
             }
          }
@@ -4527,6 +4531,7 @@ public abstract class GraphGenerator {
                if(top != null) {
                   linear.getAxisSpec().setLineColor(top.getAxisSpec().getLineColor());
                   linear.getAxisSpec().setLineVisible(top.getAxisSpec().isLineVisible());
+                  copySeededOff(top.getAxisSpec(), linear.getAxisSpec());
                }
 
                if(topFacetAxis != null && topFacetAxis.getFields().length > 0 &&
@@ -4648,6 +4653,16 @@ public abstract class GraphGenerator {
    // a line off only because of the modern seed still counts for the facet separators
    private boolean isLineShown(AxisSpec spec) {
       return spec.isLineVisible() || seededOffLines.contains(spec);
+   }
+
+   // a line copied from another axis is off by the seed only when its source is
+   private void copySeededOff(AxisSpec from, AxisSpec to) {
+      if(seededOffLines.contains(from)) {
+         seededOffLines.add(to);
+      }
+      else {
+         seededOffLines.remove(to);
+      }
    }
 
    /**
@@ -7349,9 +7364,11 @@ public abstract class GraphGenerator {
    }
 
    // the plot width an X axis draws in: the graph less padding, the Y labels, title and legend
-   private double estimateAxisLength(Scale primaryY) {
+   double estimateAxisLength(Scale primaryY) {
       double width = graphSize != null ? graphSize.width : 1000;
-      Insets padding = VSDensityDefaults.chartPadding(vizContext);
+      // the chart's own padding, as the layout uses
+      Insets padding = chartPadding != null ? chartPadding
+         : VSDensityDefaults.chartPadding(vizContext);
       double length = width - padding.left - padding.right;
 
       if(primaryY != null) {
