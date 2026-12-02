@@ -197,7 +197,8 @@ export class ScheduleTaskEditorPageComponent implements OnInit {
                   timeZoneName: "long",
                }).slice(4);
                this.model.timeZoneOptions = this.timeZoneService.updateTimeZoneOptions(
-                  this.model.timeZoneOptions, this.model.taskConditionPaneModel.conditions);
+                  this.model.timeZoneOptions, this.model.taskConditionPaneModel.conditions,
+                  this.model.taskOptionsPaneModel?.timeZone);
 
                let queryParam = GuiTool.getQueryParameters().get("path");
                this.returnPath = queryParam != null ? queryParam[0] : "/";
@@ -384,7 +385,8 @@ export class ScheduleTaskEditorPageComponent implements OnInit {
          .subscribe((newModel) => {
             this.model = newModel;
             this.model.timeZoneOptions = this.timeZoneService.updateTimeZoneOptions(
-               this.model.timeZoneOptions, this.model.taskConditionPaneModel.conditions);
+               this.model.timeZoneOptions, this.model.taskConditionPaneModel.conditions,
+               this.model.taskOptionsPaneModel?.timeZone);
             this.updateLists();
             this.originalModel = Tool.clone(this.model);
 

@@ -31,9 +31,12 @@ export class TimeZoneService {
     * Add the local (client) time zone option and add the time zones that are in the conditions
     * that are missing
     * @param timeZoneOptions
+    * @param conditions
+    * @param taskTimeZoneId the task level time zone id, added if it is missing from the options
     */
    public updateTimeZoneOptions(timeZoneOptions: TimeZoneModel[],
-                                conditions: ScheduleConditionModel[]): TimeZoneModel[]
+                                conditions: ScheduleConditionModel[],
+                                taskTimeZoneId?: string): TimeZoneModel[]
    {
       if(!timeZoneOptions) {
          return timeZoneOptions;
@@ -51,6 +54,10 @@ export class TimeZoneService {
 
       if(!timeZoneOptions.length || timeZoneOptions[0].label != localTimeZone.label) {
          timeZoneOptions.unshift(localTimeZone);
+      }
+
+      if(taskTimeZoneId && !timeZoneOptions.find(opt => opt.timeZoneId === taskTimeZoneId)) {
+         timeZoneOptions.push(this.createTimeZoneOption(taskTimeZoneId, null));
       }
 
       if(!conditions) {

@@ -52,6 +52,31 @@ describe("TimeZoneService", () => {
    // Group 1 [Risk 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2] — updateTimeZoneOptions (13 cases)
    // ---------------------------------------------------------------------------
    describe("updateTimeZoneOptions()", () => {
+      it("[Bug #83031] adds an unlisted task time zone once, with a finite offset", () => {
+         const options: TimeZoneModel[] = [];
+         service.updateTimeZoneOptions(options, [], "America/New_York");
+         const result = service.updateTimeZoneOptions(options, [], "America/New_York");
+         const added = result.filter(o => o.timeZoneId === "America/New_York");
+
+         expect(added.length).toBe(1);
+         expect(Number.isFinite(added[0].minuteOffset)).toBe(true);
+      });
+
+      it("[Bug #83031] does not add a task time zone that is already listed under any label", () => {
+         const options = [<TimeZoneModel>{
+            timeZoneId: "Europe/Paris", label: "Central European", minuteOffset: 60
+         }];
+         const result = service.updateTimeZoneOptions(options, [], "Europe/Paris");
+
+         expect(result.filter(o => o.timeZoneId === "Europe/Paris").length).toBe(1);
+      });
+
+      it("[Bug #83031] adds the task time zone even when there are no conditions", () => {
+         const result = service.updateTimeZoneOptions([], null, "America/New_York");
+
+         expect(result.some(o => o.timeZoneId === "America/New_York")).toBe(true);
+      });
+
       it("[Risk 2] returns null as-is when timeZoneOptions is null", () => {
          expect(service.updateTimeZoneOptions(null as any, [])).toBeNull();
       });
