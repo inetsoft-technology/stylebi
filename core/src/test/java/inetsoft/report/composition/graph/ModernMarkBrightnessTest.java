@@ -21,23 +21,37 @@ import inetsoft.graph.EGraph;
 import inetsoft.graph.Plotter;
 import inetsoft.graph.VGraph;
 import inetsoft.graph.aesthetic.ColorFrame;
+import inetsoft.graph.aesthetic.CompositeColorFrame;
 import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.*;
 import inetsoft.graph.guide.legend.LegendGroup;
 import inetsoft.graph.guide.legend.LegendItem;
+import inetsoft.report.filter.HighlightGroup;
+import inetsoft.report.filter.TextHighlight;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.ConditionItem;
+import inetsoft.uql.ConditionList;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.XCondition;
+import inetsoft.uql.asset.AssetCondition;
+import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.graph.aesthetic.BrightnessColorFrameWrapper;
+import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameWrapper;
+import inetsoft.uql.viewsheet.graph.aesthetic.LinearSizeFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.VizModernizeUtil;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -53,8 +67,9 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Line and point marks draw their colour at 0.75 brightness, except on a modern dark chart and
- * for a modern Gantt milestone, which draw the palette colour as is.
+ * Line and point marks of a classic chart draw their colour at 0.75 brightness. A modern chart
+ * draws the frame colour as is, so a mark equals the Color tile; a plain modern point also draws
+ * opaque.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -122,13 +137,14 @@ class ModernMarkBrightnessTest {
    }
 
    @Test
-   void aModernLightLineIsStillDarkened() {
-      assertEquals(darkened(MODERN_1), drawn(GraphTypes.CHART_LINE, VizMark.MODERN_LIGHT, MODERN_1));
+   void aModernLightLineDrawsItsPaletteColour() {
+      assertEquals(MODERN_1, drawn(GraphTypes.CHART_LINE, VizMark.MODERN_LIGHT, MODERN_1));
    }
 
    @Test
-   void aModernLightPointIsStillDarkened() {
-      assertEquals(darkened(MODERN_1), drawn(GraphTypes.CHART_POINT, VizMark.MODERN_LIGHT, MODERN_1));
+   void aModernLightPointDrawsItsPaletteColourOpaque() {
+      assertEquals(MODERN_1, drawn(GraphTypes.CHART_POINT, VizMark.MODERN_LIGHT, MODERN_1));
+      assertNull(pointAlpha(GraphTypes.CHART_POINT, VizMark.MODERN_LIGHT, MODERN_1));
    }
 
    @Test
@@ -291,5 +307,588 @@ class ModernMarkBrightnessTest {
       agg.setFormulaValue(formula);
       ((StaticColorFrameWrapper) agg.getColorFrameWrapper()).setDefaultColor(color);
       return agg;
+   }
+
+   // ---- a modern mark equals the Color tile (bug 83033) ----
+
+   @Test
+   void modernLinesAndStepsDrawTheExactSlotUndarkened() {
+      int[] types = { GraphTypes.CHART_LINE, GraphTypes.CHART_STEP, GraphTypes.CHART_JUMP,
+                      GraphTypes.CHART_LINE_STACK };
+
+      for(int type : types) {
+         Built b = build(chart(type, MODERN_1), VizMark.MODERN_LIGHT, null, null);
+         GraphElement elem = b.first(GraphElement.class);
+         assertEquals(MODERN_1, b.color(elem, 0), "type " + type);
+         assertEquals(1.0, brightness(elem, 0), 1e-9, "type " + type);
+
+         Built classic = build(chart(type, LEGACY_1), null, null, null);
+         GraphElement old = classic.first(GraphElement.class);
+         assertEquals(darkened(LEGACY_1), classic.color(old, 0), "classic " + type);
+         assertEquals(0.75, brightness(old, 0), 1e-9, "classic " + type);
+      }
+   }
+
+   @Test
+   void aModernDarkLineAndPointAreUnchangedExceptThePointIsOpaque() {
+      Built line = build(chart(GraphTypes.CHART_LINE, DARK_1), VizMark.MODERN_DARK, null, null);
+      assertEquals(DARK_1, line.color(line.first(GraphElement.class), 0));
+      Built point = build(chart(GraphTypes.CHART_POINT, DARK_1), VizMark.MODERN_DARK, null, null);
+      PointElement elem = point.first(PointElement.class);
+      assertEquals(DARK_1, point.color(elem, 0));
+      assertNull(elem.getHint(GraphElement.HINT_ALPHA));
+   }
+
+   @Test
+   void aModernPointStackIsOpaqueAndExact() {
+      Built b = build(chart(GraphTypes.CHART_POINT_STACK, MODERN_1), VizMark.MODERN_LIGHT,
+                      null, null);
+      PointElement elem = b.first(PointElement.class);
+      assertEquals(MODERN_1, b.color(elem, 0));
+      assertNull(elem.getHint(GraphElement.HINT_ALPHA));
+   }
+
+   @Test
+   void anAuthorAlphaWinsOverTheOpaqueRule() {
+      for(double alpha : new double[] { 0.5, 1.0, 0.0 }) {
+         ChartDescriptor desc = new ChartDescriptor();
+         desc.getPlotDescriptor().setAlpha(alpha);
+         Built b = build(chart(GraphTypes.CHART_POINT, MODERN_1), VizMark.MODERN_LIGHT, desc, null);
+         PointElement elem = b.first(PointElement.class);
+         assertEquals(alpha, alphaOf(elem), 1e-9);
+         assertEquals(MODERN_1, b.color(elem, 0));
+      }
+   }
+
+   @Test
+   void aBubbleKeepsItsAlphaButNotTheDarkening() {
+      Built b = build(chart(GraphTypes.CHART_POINT, MODERN_1).sized(), VizMark.MODERN_LIGHT,
+                      null, null);
+      PointElement elem = b.first(PointElement.class);
+      assertEquals(MODERN_1, b.color(elem, 0));
+      assertEquals(0.8, alphaOf(elem), 1e-9);
+
+      Built dark = build(chart(GraphTypes.CHART_POINT, DARK_1).sized(), VizMark.MODERN_DARK,
+                         null, null);
+      assertEquals(DARK_1, dark.color(dark.first(PointElement.class), 0));
+      assertEquals(0.8, alphaOf(dark.first(PointElement.class)), 1e-9);
+
+      Built classic = build(chart(GraphTypes.CHART_POINT, LEGACY_1).sized(), null, null, null);
+      PointElement old = classic.first(PointElement.class);
+      assertEquals(0.75, brightness(old, 0), 1e-9);
+      assertEquals(0.8, alphaOf(old), 1e-9);
+   }
+
+   @Test
+   void anAuthorPickedPointColourIsOpaqueAndUnchanged() {
+      Color pick = new Color(0xE5197E);
+      Chart chart = chart(GraphTypes.CHART_POINT, MODERN_1);
+      StaticColorFrameWrapper wrapper =
+         (StaticColorFrameWrapper) chart.aggs[0].getColorFrameWrapper();
+      wrapper.setUserColor(pick);
+      wrapper.setChanged(true);
+      Built b = build(chart, VizMark.MODERN_LIGHT, null, null);
+      PointElement elem = b.first(PointElement.class);
+      assertEquals(pick, b.color(elem, 0));
+      assertNull(elem.getHint(GraphElement.HINT_ALPHA));
+   }
+
+   @Test
+   void aColourDimensionKeepsPointAlphaAndDrawsExactSlots() {
+      for(int type : new int[] { GraphTypes.CHART_LINE, GraphTypes.CHART_POINT }) {
+         Built b = build(chart(type, MODERN_1).colorByRegion(), VizMark.MODERN_LIGHT, null, null,
+                         false);
+         GraphElement elem = b.first(GraphElement.class);
+         ColorFrame frame = (ColorFrame) elem.getColorFrame();
+         assertEquals(1.0, frame.getBrightness(), 1e-9, "type " + type);
+
+         // the classic frame is the same palette at 0.75
+         ColorFrame old = (ColorFrame) build(chart(type, LEGACY_1).colorByRegion(), null, null,
+                                             null).first(GraphElement.class).getColorFrame();
+         assertEquals(0.75, old.getBrightness(), 1e-9);
+         old.setBrightness(1.0);
+         assertNotEquals(frame.getColor("West"), frame.getColor("East"));
+         assertEquals(old.getColor("West"), frame.getColor("West"), "type " + type);
+         assertEquals(old.getColor("East"), frame.getColor("East"), "type " + type);
+
+         if(type == GraphTypes.CHART_POINT) {
+            assertEquals(0.8, alphaOf(elem), 1e-9);
+         }
+      }
+
+      Built dark = build(chart(GraphTypes.CHART_POINT, DARK_1).colorByRegion(),
+                         VizMark.MODERN_DARK, null, null);
+      PointElement elem = dark.first(PointElement.class);
+      assertEquals(1.0, ((ColorFrame) elem.getColorFrame()).getBrightness(), 1e-9);
+      assertEquals(0.8, alphaOf(elem), 1e-9);
+   }
+
+   @Test
+   void aColourRampKeepsPointAlphaAndHasNoDarkening() {
+      for(int type : new int[] { GraphTypes.CHART_LINE, GraphTypes.CHART_POINT }) {
+         Built b = build(chart(type, MODERN_1).colorByRamp(), VizMark.MODERN_LIGHT, null, null);
+         GraphElement elem = b.first(GraphElement.class);
+         ColorFrame frame = (ColorFrame) elem.getColorFrame();
+         assertNotNull(frame.getField(), "premise: a ramp field");
+         assertEquals(1.0, frame.getBrightness(), 1e-9, "type " + type);
+
+         if(type == GraphTypes.CHART_POINT) {
+            assertEquals(0.8, alphaOf(elem), 1e-9);
+         }
+      }
+   }
+
+   @Test
+   void aMultiMeasureChartDrawsEachMeasureExactAndPointsOpaque() {
+      Built line = build(chart(GraphTypes.CHART_LINE, MODERN_1, MODERN_2), VizMark.MODERN_LIGHT,
+                         null, null);
+      Built point = build(chart(GraphTypes.CHART_POINT, MODERN_1, MODERN_2),
+                          VizMark.MODERN_LIGHT, null, null);
+      List<Color> colors = new ArrayList<>();
+
+      for(Built b : new Built[] { line, point }) {
+         for(GraphElement elem : b.all(GraphElement.class)) {
+            for(int i = 0; i < elem.getVarCount(); i++) {
+               colors.add(b.color(elem, i));
+               assertEquals(1.0, brightness(elem, i), 1e-9);
+            }
+         }
+      }
+
+      assertTrue(colors.contains(MODERN_1) && colors.contains(MODERN_2), "colors " + colors);
+      assertFalse(colors.contains(darkened(MODERN_1)), "colors " + colors);
+
+      for(PointElement elem : point.all(PointElement.class)) {
+         assertNull(elem.getHint(GraphElement.HINT_ALPHA));
+      }
+   }
+
+   @Test
+   void aScatterMatrixDrawsExactMeasureColoursOpaque() {
+      for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK, null }) {
+         Color c1 = mark == null ? LEGACY_1 : mark == VizMark.MODERN_DARK ? DARK_1 : MODERN_1;
+         Color c2 = mark == null ? LEGACY_1 : mark == VizMark.MODERN_DARK ? DARK_2 : MODERN_2;
+         Built b = build(scatterMatrix(c1, c2), mark, null, null);
+         List<PointElement> elems = b.all(PointElement.class);
+         assertFalse(elems.isEmpty(), "premise: point elements");
+
+         for(PointElement elem : elems) {
+            ColorFrame frame = (ColorFrame) elem.getColorFrame();
+
+            if(mark == null) {
+               assertEquals(0.75, frame.getBrightness(), 1e-9);
+               assertEquals(0.8, alphaOf(elem), 1e-9);
+            }
+            else {
+               assertEquals(1.0, frame.getBrightness(), 1e-9);
+               assertNull(elem.getHint(GraphElement.HINT_ALPHA));
+
+               for(int i = 0; i < elem.getVarCount(); i++) {
+                  Color drawn = b.color(elem, i);
+                  assertTrue(drawn.equals(c1) || drawn.equals(c2), mark + " " + drawn);
+               }
+            }
+         }
+      }
+   }
+
+   @Test
+   void aMultiStyleChartTreatsEachElementOnItsOwn() {
+      Built b = build(multiStyle(GraphTypes.CHART_POINT, GraphTypes.CHART_LINE, MODERN_1, MODERN_2),
+                      VizMark.MODERN_LIGHT, null, null);
+      Built classic = build(multiStyle(GraphTypes.CHART_POINT, GraphTypes.CHART_LINE, LEGACY_1,
+                                       LEGACY_1), null, null, null);
+      boolean sawPoint = false;
+      boolean sawLine = false;
+
+      for(GraphElement elem : b.all(GraphElement.class)) {
+         if(elem instanceof PointElement) {
+            sawPoint = true;
+            assertNull(elem.getHint(GraphElement.HINT_ALPHA));
+            assertEquals(MODERN_1, b.color(elem, 0));
+         }
+         else if(elem instanceof LineElement) {
+            sawLine = true;
+            assertEquals(MODERN_2, b.color(elem, 0));
+            assertEquals(classic.first(LineElement.class).getHint(GraphElement.HINT_ALPHA),
+                         elem.getHint(GraphElement.HINT_ALPHA));
+         }
+      }
+
+      assertTrue(sawPoint && sawLine, "premise: a point and a line element");
+   }
+
+   private static Chart multiStyle(int type1, int type2, Color c1, Color c2) {
+      Chart chart = chart(type1, c1, c2);
+      chart.aggs[0].setChartType(type1);
+      chart.aggs[0].setRTChartType(type1);
+      chart.aggs[1].setChartType(type2);
+      chart.aggs[1].setRTChartType(type2);
+      chart.info.setMultiStyles(true);
+      return chart;
+   }
+
+   @Test
+   void aHighlightOverAStaticFrameIsOpaqueAndOverACategoricalFrameKeepsAlpha() {
+      Chart plain = chart(GraphTypes.CHART_POINT, MODERN_1);
+      highlight(plain.aggs[0]);
+      PointElement stat = build(plain, VizMark.MODERN_LIGHT, null, null).first(PointElement.class);
+      assertTrue(stat.getColorFrame() instanceof CompositeColorFrame, "premise: highlight composite");
+      assertNull(stat.getHint(GraphElement.HINT_ALPHA));
+
+      Chart byRegion = chart(GraphTypes.CHART_POINT, MODERN_1).colorByRegion();
+      highlight(byRegion.aggs[0]);
+      PointElement cat = build(byRegion, VizMark.MODERN_LIGHT, null, null).first(PointElement.class);
+      assertTrue(cat.getColorFrame() instanceof CompositeColorFrame, "premise: highlight composite");
+      assertEquals(0.8, alphaOf(cat), 1e-9);
+   }
+
+   @Test
+   void brushingOverAStaticFrameIsOpaqueAndOverACategoricalFrameKeepsAlpha() {
+      Chart plain = chart(GraphTypes.CHART_POINT, MODERN_1);
+      Built b = build(plain, VizMark.MODERN_LIGHT, null, new Object[][] { plain.rows[0], plain.rows[1] });
+      assertFalse(b.all(PointElement.class).isEmpty(), "premise: point elements");
+
+      for(PointElement elem : b.all(PointElement.class)) {
+         assertTrue(elem.getColorFrame() instanceof CompositeColorFrame, "premise: brush composite");
+         assertNull(elem.getHint(GraphElement.HINT_ALPHA));
+         assertNotEquals(darkened(MODERN_1), b.color(elem, 0));
+      }
+
+      Chart byRegion = chart(GraphTypes.CHART_POINT, MODERN_1).colorByRegion();
+      Built c = build(byRegion, VizMark.MODERN_LIGHT, null,
+                      new Object[][] { byRegion.rows[0], byRegion.rows[1] });
+      assertFalse(c.all(PointElement.class).isEmpty(), "premise: point elements");
+
+      for(PointElement elem : c.all(PointElement.class)) {
+         assertEquals(0.8, alphaOf(elem), 1e-9);
+      }
+   }
+
+   @Test
+   void aSparklinePointIsOpaqueUnlessColouredByAField() {
+      ChartDescriptor desc = new ChartDescriptor();
+      desc.setSparkline(true);
+      PointElement plain = build(chart(GraphTypes.CHART_POINT, MODERN_1), VizMark.MODERN_LIGHT,
+                                 desc, null).first(PointElement.class);
+      assertNull(plain.getHint(GraphElement.HINT_ALPHA));
+
+      ChartDescriptor desc2 = new ChartDescriptor();
+      desc2.setSparkline(true);
+      PointElement colored = build(chart(GraphTypes.CHART_POINT, MODERN_1).colorByRegion(),
+                                   VizMark.MODERN_LIGHT, desc2, null).first(PointElement.class);
+      assertEquals(0.8, alphaOf(colored), 1e-9);
+   }
+
+   @Test
+   void aClassicOrUnmarkedChartIsUnchanged() {
+      for(int type : new int[] { GraphTypes.CHART_LINE, GraphTypes.CHART_POINT,
+                                 GraphTypes.CHART_POINT_STACK, GraphTypes.CHART_STEP })
+      {
+         Built b = build(chart(type, LEGACY_1), null, null, null);
+         GraphElement elem = b.first(GraphElement.class);
+         assertEquals(darkened(LEGACY_1), b.color(elem, 0), "type " + type);
+
+         if(elem instanceof PointElement) {
+            assertEquals(0.8, alphaOf(elem), 1e-9);
+         }
+      }
+   }
+
+   @Test
+   void aReportEngineChartKeepsTodaysDarkeningAndAlpha() {
+      for(int type : new int[] { GraphTypes.CHART_LINE, GraphTypes.CHART_POINT }) {
+         Chart chart = chart(type, LEGACY_1);
+         DefaultDataSet data = new DefaultDataSet(chart.rows);
+         GraphGenerator gen = GraphGenerator.getGenerator(
+            chart.info, new ChartDescriptor(), null, null, data, new VariableTable(),
+            XSourceInfo.NONE, null);
+         EGraph graph = gen.createEGraph();
+         GraphElement elem = graph.getElement(0);
+         assertEquals(darkened(LEGACY_1),
+                      ((ColorFrame) elem.getColorFrame()).getColor(gen.getData(), elem.getVar(0), 0),
+                      "type " + type);
+
+         if(elem instanceof PointElement) {
+            assertEquals(0.8, alphaOf(elem), 1e-9);
+         }
+      }
+   }
+
+   @Test
+   void aComboLineSharingTheBarColourEqualsTheBar() {
+      Built b = build(multiStyle(GraphTypes.CHART_BAR, GraphTypes.CHART_LINE, MODERN_1, MODERN_1),
+                      VizMark.MODERN_LIGHT, null, null);
+      Color bar = null;
+      Color line = null;
+
+      for(GraphElement elem : b.all(GraphElement.class)) {
+         if(elem instanceof IntervalElement) {
+            bar = b.color(elem, 0);
+         }
+         else if(elem instanceof LineElement) {
+            line = b.color(elem, 0);
+         }
+      }
+
+      assertEquals(MODERN_1, bar);
+      assertEquals(bar, line);
+   }
+
+   @Test
+   void aPointLineChartStaysOpaqueAndExact() {
+      ChartDescriptor desc = new ChartDescriptor();
+      desc.getPlotDescriptor().setPointLine(true);
+      Built b = build(chart(GraphTypes.CHART_POINT, MODERN_1), VizMark.MODERN_LIGHT, desc, null);
+
+      for(GraphElement elem : b.all(GraphElement.class)) {
+         assertEquals(MODERN_1, b.color(elem, 0));
+
+         if(elem instanceof PointElement) {
+            Object alpha = elem.getHint(GraphElement.HINT_ALPHA);
+            assertTrue(alpha == null || ((Number) alpha).doubleValue() == 1.0, "alpha " + alpha);
+         }
+      }
+   }
+
+   @Test
+   void aBoxPlotOutlierKeepsItsAlphaAndEqualsTheBoxColour() {
+      Built b = build(chart(GraphTypes.CHART_BOXPLOT, MODERN_1), VizMark.MODERN_LIGHT, null, null);
+      Color box = null;
+
+      for(GraphElement elem : b.all(SchemaElement.class)) {
+         box = b.color(elem, 0);
+         assertEquals(1.0, brightness(elem, 0), 1e-9);
+      }
+
+      assertEquals(MODERN_1, box);
+
+      for(PointElement outlier : b.all(PointElement.class)) {
+         assertEquals(box, b.color(outlier, 0));
+         assertEquals(0.8, alphaOf(outlier), 1e-9);
+      }
+   }
+
+   @Test
+   void aBubblesLegendSwatchKeepsItsAlpha() {
+      Built bubble = build(chart(GraphTypes.CHART_POINT, MODERN_1).sized().colorByRegion(),
+                           VizMark.MODERN_LIGHT, null, null);
+      assertEquals(204, legendSwatch(bubble).getAlpha(), 1);
+   }
+
+   // the first colour legend swatch of the plotted graph
+   private static Color legendSwatch(Built b) {
+      VGraph vgraph = Plotter.getPlotter(b.graph).plotAndLayout(b.data, 0, 0, 400, 300);
+      LegendGroup legends = vgraph.getLegendGroup();
+      assertNotNull(legends, "premise: a legend");
+
+      for(int i = 0; i < legends.getLegendCount(); i++) {
+         for(LegendItem[] row : legends.getLegend(i).getItems()) {
+            for(LegendItem item : row) {
+               if(item != null) {
+                  return item.getSymbolColor();
+               }
+            }
+         }
+      }
+
+      return fail("premise: a legend item");
+   }
+
+   private static void highlight(VSChartAggregateRef agg) {
+      TextHighlight h = new TextHighlight();
+      h.setName("small");
+      h.setForeground(new Color(0xFF00FF));
+      AssetCondition c = new AssetCondition(XSchema.DOUBLE);
+      c.setOperation(XCondition.LESS_THAN);
+      c.addValue(600.0);
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(
+         new ColumnRef(new AttributeRef(null, GraphUtil.getName(agg))), c, 0));
+      h.setConditionGroup(list);
+      HighlightGroup group = new HighlightGroup();
+      group.addHighlight("small", h);
+      agg.setHighlightGroup(group);
+   }
+
+   private static Double pointAlpha(int type, VizMark mark, Color color) {
+      Built b = build(chart(type, color), mark, null, null);
+      Object alpha = b.first(PointElement.class).getHint(GraphElement.HINT_ALPHA);
+      return alpha == null ? null : ((Number) alpha).doubleValue();
+   }
+
+   private static double alphaOf(GraphElement elem) {
+      Object alpha = elem.getHint(GraphElement.HINT_ALPHA);
+      assertNotNull(alpha, "premise: an alpha hint");
+      return ((Number) alpha).doubleValue();
+   }
+
+   private static double brightness(GraphElement elem, int var) {
+      ColorFrame frame = (ColorFrame) elem.getColorFrame();
+      return frame instanceof MultiMeasureColorFrame multi ? multi.getBrightness(elem.getVar(var))
+         : frame.getBrightness();
+   }
+
+   private static final class Built {
+      final EGraph graph;
+      final DataSet data;
+
+      Built(EGraph graph, DataSet data) {
+         this.graph = graph;
+         this.data = data;
+      }
+
+      <T> T first(Class<T> type) {
+         List<T> all = all(type);
+         assertFalse(all.isEmpty(), "premise: a " + type.getSimpleName());
+         return all.get(0);
+      }
+
+      <T> List<T> all(Class<T> type) {
+         List<T> list = new ArrayList<>();
+
+         for(int i = 0; i < graph.getElementCount(); i++) {
+            if(type.isInstance(graph.getElement(i))) {
+               list.add(type.cast(graph.getElement(i)));
+            }
+         }
+
+         return list;
+      }
+
+      Color color(GraphElement elem, int var) {
+         return ((ColorFrame) elem.getColorFrame()).getColor(data, elem.getVar(var), 0);
+      }
+   }
+
+   private static final class Chart {
+      VSChartInfo info;
+      VSChartAggregateRef[] aggs;
+      VSChartAggregateRef qty;
+      Object[][] rows;
+
+      Chart sized() {
+         VSAestheticRef size = new VSAestheticRef();
+         size.setDataRef(qty);
+         size.setRTDataRef(qty);
+         size.setVisualFrameWrapper(new LinearSizeFrameWrapper());
+         info.setSizeField(size);
+         info.updateChartType(false);
+         return this;
+      }
+
+      Chart colorByRegion() {
+         VSAestheticRef color = new VSAestheticRef();
+         VSChartDimensionRef region = dim("Region");
+         color.setDataRef(region);
+         color.setRTDataRef(region);
+         color.setVisualFrameWrapper(new CategoricalColorFrameWrapper());
+         info.setColorField(color);
+         info.updateChartType(false);
+         return this;
+      }
+
+      Chart colorByRamp() {
+         VSAestheticRef color = new VSAestheticRef();
+         color.setDataRef(qty);
+         color.setRTDataRef(qty);
+         color.setVisualFrameWrapper(new BrightnessColorFrameWrapper());
+         info.setColorField(color);
+         info.updateChartType(false);
+         return this;
+      }
+   }
+
+   // Total [, Cost] by State, with Region and Qty available for Color and Size
+   private static Chart chart(int chartType, Color... colors) {
+      Chart chart = new Chart();
+      String[] names = { "Total", "Cost" };
+      chart.aggs = new VSChartAggregateRef[colors.length];
+      chart.qty = agg("Qty", "Sum", MODERN_1);
+      chart.info = new DefaultVSChartInfo();
+      chart.info.setChartType(chartType);
+      chart.info.setRTChartType(chartType);
+      chart.info.addXField(dim("State"));
+
+      for(int i = 0; i < colors.length; i++) {
+         chart.aggs[i] = agg(names[i], "Sum", colors[i]);
+         chart.info.addYField(chart.aggs[i]);
+      }
+
+      chart.info.updateChartType(false);
+      Object[][] rows = new Object[4][colors.length + 3];
+      rows[0][0] = "State";
+      rows[0][1] = "Region";
+
+      for(int i = 0; i < colors.length; i++) {
+         rows[0][2 + i] = GraphUtil.getName(chart.aggs[i]);
+      }
+
+      rows[0][colors.length + 2] = GraphUtil.getName(chart.qty);
+      String[][] who = { { "CA", "West" }, { "NY", "East" }, { "TX", "South" } };
+      double[] total = { 200.0, 50.0, 1200.0 };
+      double[] qty = { 3.0, 7.0, 11.0 };
+
+      for(int r = 0; r < 3; r++) {
+         rows[r + 1][0] = who[r][0];
+         rows[r + 1][1] = who[r][1];
+
+         for(int i = 0; i < colors.length; i++) {
+            rows[r + 1][2 + i] = total[r] * (i + 1);
+         }
+
+         rows[r + 1][colors.length + 2] = qty[r];
+      }
+
+      chart.rows = rows;
+      return chart;
+   }
+
+   // two measures on both X and Y, no dimension
+   private static Chart scatterMatrix(Color c1, Color c2) {
+      Chart chart = new Chart();
+      VSChartAggregateRef a = agg("Total", "Sum", c1);
+      VSChartAggregateRef b = agg("Cost", "Sum", c2);
+      chart.aggs = new VSChartAggregateRef[] { a, b };
+      chart.qty = agg("Qty", "Sum", c1);
+      chart.info = new DefaultVSChartInfo();
+      chart.info.setChartType(GraphTypes.CHART_POINT);
+      chart.info.setRTChartType(GraphTypes.CHART_POINT);
+      chart.info.addXField(a);
+      chart.info.addXField(b);
+      chart.info.addYField(agg("Total", "Sum", c1));
+      chart.info.addYField(agg("Cost", "Sum", c2));
+      chart.info.updateChartType(false);
+      chart.rows = new Object[][] {
+         { GraphUtil.getName(a), GraphUtil.getName(b) },
+         { 200.0, 20.0 }, { 50.0, 70.0 }, { 1200.0, 11.0 },
+      };
+      return chart;
+   }
+
+   private static Built build(Chart chart, VizMark mark, ChartDescriptor desc, Object[][] brushed) {
+      return build(chart, mark, desc, brushed, false);
+   }
+
+   private static Built build(Chart chart, VizMark mark, ChartDescriptor desc, Object[][] brushed,
+                              boolean reseed)
+   {
+      ChartVSAssemblyInfo assemblyInfo = new ChartVSAssemblyInfo();
+      assemblyInfo.setVSChartInfo(chart.info);
+      assemblyInfo.setChartDescriptor(desc == null ? new ChartDescriptor() : desc);
+      assemblyInfo.setVizMark(mark);
+
+      if(mark != null && reseed) {
+         VizModernizeUtil.reseedAfterRestore(assemblyInfo);
+      }
+
+      DefaultDataSet all = new DefaultDataSet(chart.rows);
+      GraphGenerator gen = brushed == null
+         ? GraphGenerator.getGenerator(assemblyInfo, null, all, new VariableTable(), null,
+                                       XSourceInfo.NONE, null)
+         : GraphGenerator.getGenerator(assemblyInfo, all, new DefaultDataSet(brushed),
+                                       new VariableTable(), null, XSourceInfo.NONE, null);
+      EGraph graph = gen.createEGraph();
+      return new Built(graph, gen.getData());
    }
 }

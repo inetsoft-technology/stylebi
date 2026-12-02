@@ -5009,14 +5009,16 @@ public abstract class GraphGenerator {
          case GraphTypes.CHART_BOXPLOT:
             ColorFrame frame = getColorFrame(elem);
 
-            // darken color for line and points so they stand out more; direction colours draw as is
+            // darken color for line and points so they stand out more (classic and report-engine
+            // charts only; a modern chart draws its frame colour); direction colours draw as is
             if(!info.isColorChanged(elem.getVars()) && !GraphTypeUtil.isHeatMap(info) &&
                dateComparison == null && !directionColors)
             {
                // multi element should not share a darken color frame
                ColorFrame color0 = (ColorFrame) (all ? acolor : frame).clone();
 
-               // kept as its own frame even undarkened, so the legend keeps its element
+               // a modern chart keeps its own frame undarkened, so the legend keeps its element
+               // and the mark equals the Color tile
                if(!keepsPaletteBrightness(elem)) {
                   setColorFrameBrightness(elem, frame, color0);
                }
@@ -5371,6 +5373,14 @@ public abstract class GraphGenerator {
       elem.setContrastInk(true);
       elem.setLabelEllipsis(true);
 
+      // a plain point (no size field, no colour field, no author alpha) draws opaque so the dot
+      // equals the Color tile; bubbles, field-coloured points and an author alpha keep theirs
+      if(elem instanceof PointElement && GraphTypes.isPoint(chartType) &&
+         desc.getPlotDescriptor().getAlpha() < 0 && isPlainPoint(elem))
+      {
+         elem.setHint(GraphElement.HINT_ALPHA, null);
+      }
+
       if(elem instanceof IntervalElement interval) {
          interval.setCornerFloor(true);
          interval.setWidthClamp(isWidthClamped(interval, chartType));
@@ -5429,6 +5439,30 @@ public abstract class GraphGenerator {
             treemap.setHint(CircularVOText.HINT_ELLIPSIS, "true");
          }
       }
+   }
+
+   /**
+    * Check if a point has neither a size field nor a colour field.
+    */
+   private boolean isPlainPoint(GraphElement elem) {
+      SizeFrame size = elem.getSizeFrame();
+
+      if(size != null && size.getField() != null) {
+         return false;
+      }
+
+      VisualFrame frame = elem.getColorFrame();
+
+      // highlight and brushing put the element's own frame last
+      while(frame instanceof CompositeColorFrame composite && composite.getFrameCount() > 0 &&
+         composite.getFrame(composite.getFrameCount() - 1) instanceof ColorFrame)
+      {
+         frame = composite.getFrame(composite.getFrameCount() - 1);
+      }
+
+      // MultiMeasureColorFrame is a CategoricalColorFrame
+      return frame instanceof StaticColorFrame stat && stat.getField() == null ||
+         frame instanceof CategoricalColorFrame cat && cat.getField() == null;
    }
 
    /**
@@ -5534,10 +5568,10 @@ public abstract class GraphGenerator {
       return var;
    }
 
-   // a modern dark chart and a modern Gantt milestone draw the palette colour as is
+   // a modern chart draws the frame colour as is, so the mark equals the Color tile; only classic
+   // and report-engine charts darken the line family
    private boolean keepsPaletteBrightness(GraphElement elem) {
-      return vizContext.modern && (vizContext.dark ||
-         "true".equals(elem.getHint(PointElement.HINT_GANTT_MILESTONE)));
+      return vizContext.modern;
    }
 
    private void setColorFrameBrightness(GraphElement elem, ColorFrame frame, ColorFrame color0) {
