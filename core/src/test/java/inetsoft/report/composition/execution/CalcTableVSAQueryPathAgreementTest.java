@@ -165,24 +165,258 @@ class CalcTableVSAQueryPathAgreementTest {
                                   "\n  script: " + script + "\n  " + String.join("\n  ", diffs));
    }
 
-   /**
-    * The script path lists a null group value and an empty string as two groups, so each of them
-    * must be summed on its own: null -> 1, "" -> 2.
-    */
-   @Test
-   void scriptPathSumsANullGroupAndAnEmptyGroupSeparately() throws Exception {
-      Scenario sc = new Scenario("null and empty group", sales(row(null, 1, 1.0),
-                                                              row("", 2, 2.0),
-                                                              row("a", 3, 4.0)),
-                                 2, false, l -> {
+   // ---- Bug #82990: a Freehand table shows a null group and an empty-string group as one blank
+   // row, like the crosstab and the quick path, whether or not the table has a formula cell. The
+   // group cells the script path generates list the two as one group (mergeblank) and every
+   // lookup of that group selects the rows of both. A user's own toList() keeps them apart
+   // (#82397).
+
+   /** Region/Total = null 1.0, "" 2.0, a 4.0. */
+   private static Object[][] nullAndEmptySales() {
+      return sales(row(null, 1, 1.0), row("", 2, 2.0), row("a", 3, 4.0));
+   }
+
+   /** Group Region (g1) and the Sum of Total of each group. */
+   private static Scenario nullAndEmptyScenario(String name, Object[][] data) {
+      return new Scenario(name, data, 2, false, l -> {
          l.setCellBinding(1, 0, group("Region"));
          l.setCellBinding(1, 1, summary("Total", "Sum"));
       });
-      List<List<Object>> script = run(sc, true);
+   }
+
+   /** The second column of each row below the header, keyed by the first column. */
+   private static Map<Object, Object> sumsByGroup(List<List<Object>> rows) {
       Map<Object, Object> sums = new LinkedHashMap<>();
-      script.stream().skip(1).forEach(r -> sums.put(r.get(0), r.get(1)));
-      assertEquals(1.0, ((Number) sums.get(null)).doubleValue(), "null group, script path");
-      assertEquals(2.0, ((Number) sums.get("")).doubleValue(), "empty group, script path");
+      rows.stream().skip(1).forEach(r -> sums.put(r.get(0), r.get(1)));
+      return sums;
+   }
+
+   @Test
+   void aNullGroupAndAnEmptyGroupAreOneBlankRowOnTheScriptPath() throws Exception {
+      Scenario sc = nullAndEmptyScenario("null and empty group", nullAndEmptySales());
+      List<List<Object>> script = run(sc, true);
+
+      assertEquals(List.of(List.of("", 3.0), List.of("a", 4.0)),
+                   script.subList(1, script.size()), "script path");
+   }
+
+   // the decision asks for the same rows with and without a formula cell: the formula cell is
+   // what sends the table to the script path
+   @Test
+   void aNullAndAnEmptyGroupGiveTheSameRowCountWithAndWithoutAFormulaCell() throws Exception {
+      Scenario sc = nullAndEmptyScenario("null and empty group", nullAndEmptySales());
+      List<List<Object>> quick = run(sc, false);
+      assertTrue(boundTables.stream().anyMatch(
+         n -> n.startsWith(CalcTableVSAQuery.TEMP_ASSEMBLY_PREFIX)), "the quick path ran");
+      List<List<Object>> script = run(sc, true);
+
+      assertEquals(3, quick.size(), "quick path rows: " + quick);
+      assertEquals(quick.size(), script.size(), "script path rows: " + script);
+      quickPathAndScriptPathGiveTheSameCells(sc);
+   }
+
+   // a null group alone keeps its value (null) on the script path; only its label differs from
+   // the quick path's empty string, both show blank
+   @Test
+   void aNullGroupAloneIsOneRowOnBothPaths() throws Exception {
+      Scenario sc = nullAndEmptyScenario("null group only", sales(row(null, 1, 1.0),
+                                                                  row("a", 2, 2.0),
+                                                                  row(null, 3, 4.0)));
+      List<List<Object>> script = run(sc, true);
+
+      assertEquals(Arrays.asList(null, 5.0), script.get(1), "script path");
+      assertEquals(List.of("a", 2.0), script.get(2), "script path");
+      assertEquals(3, script.size(), "script path rows");
+      quickPathAndScriptPathGiveTheSameCells(sc.nullIsEmpty());
+   }
+
+   @Test
+   void anEmptyGroupAloneIsOneRowOnBothPaths() throws Exception {
+      quickPathAndScriptPathGiveTheSameCells(
+         nullAndEmptyScenario("empty group only", sales(row("", 1, 1.0), row("a", 2, 2.0),
+                                                        row("", 3, 4.0))));
+   }
+
+   // the outer group of a nested layout: its inner groups and summaries hold the rows of both
+   @Test
+   void aNullAndAnEmptyOuterGroupAreOneGroupOnBothPaths() throws Exception {
+      Scenario sc = new Scenario("null and empty outer group", nestedTypes(), nested(
+         nrow(null, "x", 1, 1.0), nrow("", "x", 2, 2.0), nrow("", "y", 3, 4.0),
+         nrow(null, "z", 4, 8.0), nrow("E", "x", 5, 16.0)), 4, false, nestedLayout());
+      List<List<Object>> script = run(sc, true);
+
+      assertEquals(List.of(List.of("", "x", 3.0, 15.0), List.of("", "y", 4.0, 15.0),
+                           List.of("", "z", 8.0, 15.0), List.of("E", "x", 16.0, 16.0)),
+                   script.subList(1, script.size()), "script path");
+      quickPathAndScriptPathGiveTheSameCells(sc);
+   }
+
+   @Test
+   void aNullAndAnEmptyInnerGroupAreOneGroupOnBothPaths() throws Exception {
+      Scenario sc = new Scenario("null and empty inner group", nestedTypes(), nested(
+         nrow("E", null, 1, 1.0), nrow("E", "", 2, 2.0), nrow("E", "x", 3, 4.0),
+         nrow("W", null, 4, 8.0)), 4, false, nestedLayout());
+      List<List<Object>> script = run(sc, true);
+
+      assertEquals(4, script.size(), "script path rows: " + script);
+      assertEquals(List.of("E", "", 3.0, 7.0), script.get(1), "script path");
+      quickPathAndScriptPathGiveTheSameCells(sc.nullIsEmpty());
+   }
+
+   /** Region g1 > Cat g2, the Sum of Total per g2 and per g1. */
+   private static Consumer<TableLayout> nestedLayout() {
+      return l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         TableCellBinding inner = TableCellBinding.getGroupBinding("Cat");
+         inner.setCellName("g2");
+         inner.setRowGroup(GROUP_CELL);
+         l.setCellBinding(1, 1, inner);
+         TableCellBinding byInner = summary("Total", "Sum");
+         byInner.setRowGroup("g2");
+         l.setCellBinding(1, 2, byInner);
+         l.setCellBinding(1, 3, summary("Total", "Sum"));
+      };
+   }
+
+   @Test
+   void aNullAndAnEmptyColumnGroupAreOneColumnOnBothPaths() throws Exception {
+      Scenario sc = new Scenario("null and empty column group", nullAndEmptySales(), 4, false,
+                                 l -> {
+         TableCellBinding g = group("Region");
+         g.setExpansion(TableCellBinding.EXPAND_H);
+         l.setCellBinding(0, 1, g);
+         l.setCellBinding(1, 1, summaryOfColumns("Total", "Sum"));
+      });
+      List<List<Object>> script = run(sc, true);
+
+      assertEquals(Arrays.asList(null, "", "a", null), script.get(0), "script path header");
+      assertEquals(Arrays.asList(null, 3.0, 4.0, null), script.get(1), "script path");
+      quickPathAndScriptPathGiveTheSameCells(sc);
+   }
+
+   /** Region/Total = null 1.0, "" 2.0, a 2.5, b 0.1. */
+   private static Object[][] rankedBlanks() {
+      return sales(row(null, 1, 1.0), row("", 2, 2.0), row("a", 3, 2.5), row("b", 4, 0.1));
+   }
+
+   // Top N without Others: the summaries and the grand total of a Top N group are restricted to
+   // the listed groups (inGroups), which must take the null rows into the blank group
+   @Test
+   void aTopNWithoutOthersCountsTheNullRowsInTheBlankGroup() throws Exception {
+      Scenario sc = new Scenario("top 2 with null and empty", rankedBlanks(), 3, false, l -> {
+         TableCellBinding g = group("Region");
+         g.setTopN(topN(2, false));
+         l.setCellBinding(1, 0, g);
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+         TableCellBinding all = summary("Total", "Sum");
+         all.setRowGroup(null);
+         l.setCellBinding(1, 2, all);
+      });
+      List<List<Object>> script = run(sc, true);
+
+      assertEquals(List.of(List.of("", 3.0, 5.5), List.of("a", 2.5, 5.5)),
+                   script.subList(1, script.size()), "script path");
+      quickPathAndScriptPathGiveTheSameCells(sc);
+   }
+
+   // Top N with Others: the null rows belong to the blank group, not to Others
+   @Test
+   void aTopNWithOthersKeepsTheNullRowsOutOfOthers() throws Exception {
+      Scenario sc = new Scenario("top 2 others with null and empty", rankedBlanks(), 2, false,
+                                 l -> {
+         TableCellBinding g = group("Region");
+         g.setTopN(topN(2, true));
+         l.setCellBinding(1, 0, g);
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+      });
+      List<List<Object>> quick = run(sc, false);
+      List<List<Object>> script = run(sc, true);
+
+      assertEquals(List.of(List.of("", 3.0), List.of("a", 2.5), List.of("Others", 0.1)),
+                   trimLabels(quick.subList(1, quick.size())), "quick path");
+      // the script path labels Others with a trailing space (accepted, see the Others scenarios)
+      assertEquals(trimLabels(quick), trimLabels(script), "script path");
+   }
+
+   private static List<List<Object>> trimLabels(List<List<Object>> rows) {
+      List<List<Object>> trimmed = new ArrayList<>();
+
+      for(List<Object> row : rows) {
+         List<Object> copy = new ArrayList<>(row);
+         copy.set(0, copy.get(0) instanceof String ? ((String) copy.get(0)).trim() : copy.get(0));
+         trimmed.add(copy);
+      }
+
+      return trimmed;
+   }
+
+   // the ranking of a Top N takes the rows of both: the blank group is 2.5, not the 1.0 of its
+   // empty-string rows, so it is in the top 2
+   @Test
+   void aTopNRanksTheBlankGroupByTheRowsOfBoth() throws Exception {
+      Scenario sc = new Scenario("top 2 ranks null and empty together",
+                                 sales(row(null, 1, 1.5), row("", 2, 1.0), row("a", 3, 2.0),
+                                       row("b", 4, 2.2)), 2, false, l -> {
+         TableCellBinding g = group("Region");
+         g.setTopN(topN(2, false));
+         l.setCellBinding(1, 0, g);
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+      });
+      List<List<Object>> script = run(sc, true);
+
+      assertEquals(List.of(List.of("", 2.5), List.of("b", 2.2)),
+                   script.subList(1, script.size()), "script path");
+      quickPathAndScriptPathGiveTheSameCells(sc);
+   }
+
+   // a user's formula cell that refers to the generated group cell selects the rows of the
+   // blank group the generated summary next to it sums
+   @Test
+   void aUserFormulaOnTheGeneratedGroupCellSumsTheBlankGroup() throws Exception {
+      Scenario sc = new Scenario("user formula on g1", nullAndEmptySales(), 3, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+         l.setCellBinding(1, 2, new TableCellBinding(CellBinding.BIND_FORMULA,
+                                                     "sum(data['Total@Region:$g1'])"));
+      });
+      List<List<Object>> rows = run(sc, false);
+
+      assertEquals(List.of(List.of("", 3.0, 3.0), List.of("a", 4.0, 4.0)),
+                   rows.subList(1, rows.size()));
+   }
+
+   /** A user's own group cell u1 (a formula) and the Sum of Total of its groups. */
+   private static Scenario userListScenario(String list) {
+      return new Scenario("user toList " + list, nullAndEmptySales(), 2, false, l -> {
+         TableCellBinding u1 = new TableCellBinding(CellBinding.BIND_FORMULA, list);
+         u1.setExpansion(TableCellBinding.EXPAND_V);
+         u1.setCellName("u1");
+         l.setCellBinding(1, 0, u1);
+         l.setCellBinding(1, 1, new TableCellBinding(CellBinding.BIND_FORMULA,
+                                                     "sum(data['Total@Region:$u1'])"));
+      });
+   }
+
+   // Bug #82397 stays fixed for a user's own script: a toList() without the option lists a null
+   // and an empty string as two groups, and each sums only its own rows (null 1, "" 2)
+   @Test
+   void aUsersOwnToListSumsANullGroupAndAnEmptyGroupSeparately() throws Exception {
+      Map<Object, Object> sums = sumsByGroup(run(userListScenario("toList(data['Region'])"), true));
+
+      assertEquals(3, sums.size(), "groups: " + sums);
+      assertEquals(1.0, ((Number) sums.get(null)).doubleValue(), "null group");
+      assertEquals(2.0, ((Number) sums.get("")).doubleValue(), "empty group");
+      assertEquals(4.0, ((Number) sums.get("a")).doubleValue(), "a group");
+   }
+
+   // the generated group formula copied into a cell ("switch to formula") keeps the option, and
+   // the lookups of the cell follow it: one blank group of 3
+   @Test
+   void aUsersToListWithTheMergeOptionSumsTheBlankGroupOfBoth() throws Exception {
+      List<List<Object>> rows = run(
+         userListScenario("toList(data['Region'],'sort=asc,mergeblank=true')"), true);
+
+      assertEquals(List.of(List.of("", 3.0), List.of("a", 4.0)), rows.subList(1, rows.size()));
    }
 
    // ---- saved and opened again. A freehand table is stored as XML; a binding attribute that is
@@ -5165,22 +5399,7 @@ class CalcTableVSAQueryPathAgreementTest {
          new Scenario("P5 special group values", special, 2, false, l -> {
             l.setCellBinding(1, 0, group("Region"));
             l.setCellBinding(1, 1, summary("Total", "Sum"));
-         }).knownDifference("Bug #82397: the quick path merges null and empty string into one " +
-                            "group (3.0) like a crosstab; the script path keeps them apart " +
-                            "(null 1.0, empty 2.0)",
-                            "row count: quick 7 script 8",
-                            "[1,0] quick=:String script=null",
-                            "[1,1] quick=3.0:Double script=1.0:Double",
-                            "[2,0] quick=(p:String script=:String",
-                            "[2,1] quick=64.0:Double script=2.0:Double",
-                            "[3,0] quick=a,b:String script=(p:String",
-                            "[3,1] quick=132.0:Double script=64.0:Double",
-                            "[4,0] quick=O'Brien:String script=a,b:String",
-                            "[4,1] quick=16.0:Double script=132.0:Double",
-                            "[5,0] quick=say \"hi\":String script=O'Brien:String",
-                            "[5,1] quick=8.0:Double script=16.0:Double",
-                            "[6,0] quick=x]y:String script=say \"hi\":String",
-                            "[6,1] quick=32.0:Double script=8.0:Double"),
+         }),
          new Scenario("P3 top 2 without Others", ranked, 2, false, l -> {
             TableCellBinding g = group("Region");
             g.setTopN(topN(2, false));
