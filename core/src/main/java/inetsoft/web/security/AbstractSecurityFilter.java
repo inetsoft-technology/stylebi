@@ -746,12 +746,12 @@ public abstract class AbstractSecurityFilter
    }
 
    /**
-    * Determines if an HTTP request originates from the WIZ service — either by path
+    * Determines if an HTTP request looks like a WIZ service request -- either by path
     * ({@code /api/wiz/**}) or by the presence of the {@code wiz_auth} cookie set during
-    * WIZ service login. Requests matched by cookie alone may not target a WIZ endpoint
-    * (e.g. {@code getAssemblyImage}), but they are still authenticated by
-    * {@link inetsoft.web.wiz.security.WizServiceAuthenticationFilter} via JWT and must
-    * not have their sessions invalidated by the standard active-user check.
+    * WIZ service login. The cookie value is not inspected, so this is only a hint of which
+    * filter should look at the request ({@link inetsoft.web.wiz.security.WizServiceAuthenticationFilter}
+    * verifies the JWT itself). It must not be used to skip an authentication or
+    * active-session check.
     *
     * @param request the HTTP request object.
     * @return {@code true} if the request is a WIZ service request.
