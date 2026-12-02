@@ -2557,7 +2557,24 @@ public class Condition extends AbstractCondition {
       this.sortedValues = null;
    }
 
+   /**
+    * Check if this condition must be evaluated in memory and never be merged into the
+    * query sent to the database (Bug #82975). It is a runtime-only marker (not written to
+    * XML, not part of equals), copied by clone().
+    */
+   public boolean isMemoryOnly() {
+      return memoryOnly;
+   }
+
+   /**
+    * Set whether this condition must be evaluated in memory instead of by the database.
+    */
+   public void setMemoryOnly(boolean memoryOnly) {
+      this.memoryOnly = memoryOnly;
+   }
+
    private boolean caseSensitive;
+   private boolean memoryOnly;
    // @by stephenwebster, For #621
    // Do not use Vector for 'values'.  It will cause a deadlock.
    // It seems unlikely to get a problem here, but if a ConcurrentModification

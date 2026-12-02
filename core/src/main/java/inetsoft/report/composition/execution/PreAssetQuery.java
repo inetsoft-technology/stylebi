@@ -490,6 +490,11 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       Condition cond0 = (Condition) xcond;
 
+      // Bug #82975, compared in memory with the order of the slider ticks, not by the db
+      if(cond0.isMemoryOnly()) {
+         return false;
+      }
+
       // check field value
       DataRef[] refs = cond0.getDataRefValues();
 
@@ -3360,6 +3365,11 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
 
          Condition cond0 = (Condition) xcond;
+
+         // Bug #82975, kept in step with isConditionItemMergeable
+         if(cond0.isMemoryOnly()) {
+            return false;
+         }
 
          // check field value
          DataRef[] refs = cond0.getDataRefValues();
