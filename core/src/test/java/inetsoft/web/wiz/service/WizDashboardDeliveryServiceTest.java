@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.service;
 
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
@@ -35,6 +36,7 @@ import inetsoft.web.viewsheet.model.dialog.EmailDialogModel;
 import inetsoft.web.viewsheet.model.dialog.EmailPaneModel;
 import inetsoft.web.viewsheet.model.dialog.FileFormatPaneModel;
 import inetsoft.web.viewsheet.model.dialog.MessageDialogModel;
+import inetsoft.web.viewsheet.service.VSExportService;
 import inetsoft.web.wiz.service.WizDashboardDeliveryService.EmailRequest;
 import inetsoft.web.wiz.service.WizDashboardDeliveryService.ShareRequest;
 import inetsoft.uql.util.XSessionService;
@@ -180,6 +182,8 @@ class WizDashboardDeliveryServiceTest {
       }
 
       verify(f.viewsheets, never()).openViewsheet(any(AssetEntry.class), any(), anyBoolean());
+      verify(f.exportService, never())
+         .openForExport(any(AssetEntry.class), any(), any(), any(), any());
       verifyNoInteractions(f.email);
    }
 
@@ -193,6 +197,60 @@ class WizDashboardDeliveryServiceTest {
       }
 
       verify(f.viewsheets, never()).openViewsheet(any(AssetEntry.class), any(), anyBoolean());
+      verify(f.exportService, never())
+         .openForExport(any(AssetEntry.class), any(), any(), any(), any());
+      verifyNoInteractions(f.email);
+   }
+
+   @Test
+   void theCurrentViewIsExportedFromARuntimeOpenedAndRefreshedForExport() throws Exception {
+      Fixture f = new Fixture(true);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(f.viewsheets.getViewsheet("rt1", f.wiz)).thenReturn(rvs);
+
+      {
+         f.service.email(request(List.of("a@x.com"), null, null), f.wiz, "u/");
+      }
+
+      // a bare open leaves text, selection and KPI assemblies unexecuted, so the mail carries
+      // the design-time placeholders
+      verify(f.exportService).openForExport(any(AssetEntry.class), eq(f.wiz), any(), any(), any());
+      verify(f.exportService).resetTableDataMaps(rvs);
+      verify(f.viewsheets, never()).openViewsheet(any(AssetEntry.class), any(), anyBoolean());
+      verify(f.email).emailViewsheet(eq("rt1"), any(), eq(f.wiz), any());
+   }
+
+   @Test
+   void theCurrentViewIsOnlyExportedWhenNoBookmarkIsGiven() throws Exception {
+      Fixture f = new Fixture(true);
+
+      {
+         f.service.email(request(List.of("a@x.com"), null, null), f.wiz, "u/");
+         assertTrue(f.sentModel().fileFormatPaneModel().includeCurrent());
+
+         f.service.email(request(List.of("a@x.com"), null, List.of()), f.wiz, "u/");
+         assertTrue(f.sentModel().fileFormatPaneModel().includeCurrent());
+
+         // bookmarks replace the current view, which would otherwise come first as an extra page
+         f.service.email(request(List.of("a@x.com"), null, List.of("Q1")), f.wiz, "u/");
+         assertFalse(f.sentModel().fileFormatPaneModel().includeCurrent());
+
+         f.service.email(request(List.of("a@x.com"), null, List.of("Q1", "(Home)")), f.wiz, "u/");
+         assertFalse(f.sentModel().fileFormatPaneModel().includeCurrent());
+      }
+   }
+
+   @Test
+   void aFailedOpenForExportMailsNothing() throws Exception {
+      Fixture f = new Fixture(true);
+      when(f.exportService.openForExport(any(AssetEntry.class), any(), any(), any(), any()))
+         .thenThrow(new Exception("mv"));
+
+      {
+         assertThrows(Exception.class,
+                      () -> f.service.email(request(List.of("a@x.com"), null, null), f.wiz, "u/"));
+      }
+
       verifyNoInteractions(f.email);
    }
 
@@ -374,9 +432,11 @@ class WizDashboardDeliveryServiceTest {
       final ViewsheetService viewsheets = mock(ViewsheetService.class);
       final EmailDialogServiceProxy email = mock(EmailDialogServiceProxy.class);
       final ShareController shares = mock(ShareController.class);
+      final VSExportService exportService = mock(VSExportService.class);
       final WizDashboardAccess access = new WizDashboardAccess(repository, engine);
       final WizDashboardDeliveryService service =
-         new WizDashboardDeliveryService(access, viewsheets, email, shares, () -> FORMATS);
+         new WizDashboardDeliveryService(access, viewsheets, email, shares, exportService,
+                                         () -> FORMATS);
       final SRPrincipal wiz = new SRPrincipal(new IdentityID("bob", ORG), new IdentityID[0],
                                               new String[0], ORG, 42L);
 
@@ -390,6 +450,8 @@ class WizDashboardDeliveryServiceTest {
                                         any(ResourceAction.class))).thenReturn(true);
             when(repository.containsEntry(any(AssetEntry.class))).thenReturn(readable);
             when(viewsheets.openViewsheet(any(AssetEntry.class), any(), anyBoolean()))
+               .thenReturn("rt1");
+            when(exportService.openForExport(any(AssetEntry.class), any(), any(), any(), any()))
                .thenReturn("rt1");
             FileFormatPaneModel file = FileFormatPaneModel.builder()
                .expandEnabled(true).hasPrintLayout(false).matchLayout(false)
