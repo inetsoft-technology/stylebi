@@ -22,6 +22,33 @@ import { fileURLToPath } from "url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (name: string): string => readFileSync(join(__dirname, name), "utf-8");
 
+// the rule body opens at the first brace that is not a Sass interpolation (#{)
+function opening(text: string, from: number): number {
+   let i = text.indexOf("{", from);
+
+   while(i > 0 && text[i - 1] === "#") {
+      i = text.indexOf("{", i + 1);
+   }
+
+   return i;
+}
+
+// the index of the brace that closes the one at `open`
+function closing(text: string, open: number): number {
+   let depth = 0;
+
+   for(let i = open; i < text.length; i++) {
+      if(text[i] === "{") {
+         depth++;
+      }
+      else if(text[i] === "}" && --depth === 0) {
+         return i + 1;
+      }
+   }
+
+   return text.length;
+}
+
 /**
  * An organization with the Modern Visualization switch off (body.viz-classic) keeps the main
  * branch's primary orange and thin orange focus ring (Bug #82528). The rules are source-guarded,
@@ -68,11 +95,11 @@ describe("body.viz-classic tokens", () => {
    describe("control sizing (Bug #82528)", () => {
       const override = read("_bootstrap-override.scss").replace(/\r\n/g, "\n");
 
-      // the text of the rule that opens with the selector, up to its closing brace at column 0
+      // the text of the rule that opens with the selector, up to its matching closing brace
       const rule = (selector: string): string => {
          const start = override.indexOf("\n" + selector);
          expect(start, selector).toBeGreaterThan(-1);
-         return override.slice(start, override.indexOf("\n}", start));
+         return override.slice(start, closing(override, opening(override, start)));
       };
 
       it("declares the gate once and exempts a modern-marked assembly", () => {
@@ -82,7 +109,7 @@ describe("body.viz-classic tokens", () => {
 
       it("keeps the 30px floor, padding and radius out of the ungated form-control rule", () => {
          const open = override.indexOf(".form-control, .form-control[readonly], .form-control.input-group-btn-addon,");
-         const ungated = override.slice(open, override.indexOf("\n}", open));
+         const ungated = override.slice(open, closing(override, opening(override, open)));
 
          expect(open).toBeGreaterThan(-1);
          expect(ungated).not.toMatch(/min-height|padding-inline|border-radius|height:/);
@@ -110,12 +137,43 @@ describe("body.viz-classic tokens", () => {
       });
    });
 
+   it("gates the floating-label control height, the input-group select and the modal padding (Bug #82528)", () => {
+      const override = read("_bootstrap-override.scss").replace(/\r\n/g, "\n");
+
+      // main's height stays in the ungated rule; the shell's is the gated one
+      expect(override).toMatch(/\.form-floating \{[\s\S]*?\.form-control:not\(textarea\) \{\s*height: calc\(1\.5em \+ \.75rem \+ 2px\);/);
+      expect(override).toMatch(/\.form-floating \.form-control:not\(textarea\)#\{\$modern-sizing\} \{\s*height: var\(--inet-control-height-md\);/);
+      expect(override).toMatch(/^\.input-group select\.form-control:not\(\[size\]\):not\(\[multiple\]\) \{\s*height: unset;/m);
+      expect(override).toMatch(/^\.input-group select\.form-control:not\(\[size\]\):not\(\[multiple\]\)#\{\$modern-sizing\} \{\s*height: var\(--inet-control-height-md\);/m);
+      expect(override).toMatch(/^\.modal-header#\{\$modern-sizing\} \{\s*padding: var\(--inet-modal-header-padding\);/m);
+      expect(override).toMatch(/^\.modal-body#\{\$modern-sizing\} \{\s*padding: var\(--inet-modal-body-padding\);/m);
+      expect(override).toMatch(/^\.modal-footer#\{\$modern-sizing\} \{\s*padding: var\(--inet-modal-footer-padding\);/m);
+   });
+
+   it("restores main's base palette tokens outside the dark shell and themed pages (Bug #82528)", () => {
+      const start = variables.indexOf(":where(:root:not(.custom-theme):not(.shell-dark)) body.viz-classic {");
+      expect(start).toBeGreaterThan(-1);
+      const palette = variables.slice(start, closing(variables, variables.indexOf("{", start)));
+
+      expect(palette).toMatch(/--inet-text-color:\s*#212529/);
+      expect(palette).toMatch(/--inet-input-bg-color:\s*transparent/);
+      expect(palette).toMatch(/--inet-input-border-color:\s*#e0e0e0/);
+      expect(palette).toMatch(/--inet-default-border-color:\s*#e0e0e0/);
+      expect(palette).toMatch(/--inet-main-panel-bg-color:\s*white/);
+      expect(palette).toMatch(/--inet-dialog-title-font-size:\s*1\.3125rem/);
+      expect(palette).toMatch(/--inet-danger-color-light:\s*#fff3f5/);
+      expect(palette).toMatch(/--inet-danger-color-dark:\s*#85646c/);
+      expect(palette).toMatch(/--inet-secondary-color:\s*#105e5a/);
+   });
+
    it("gives a classic danger button main's hover and leaves a themed page alone", () => {
       const override = read("_bootstrap-override.scss").replace(/\r\n/g, "\n");
       const start = override.indexOf(":where(:root:not(.custom-theme)) body.viz-classic .btn.btn-danger");
 
       expect(start).toBeGreaterThan(-1);
-      expect(override.slice(start, start + 600))
-         .toMatch(/color: var\(--inet-danger-color-dark\);\s+background-color: var\(--inet-danger-color\)/);
+      const rule = override.slice(start, closing(override, opening(override, start)));
+
+      expect(rule).toMatch(/&\.focus, &:focus\s*\{/);
+      expect(rule).toMatch(/color: var\(--inet-danger-color-dark\);\s+background-color: var\(--inet-danger-color\)/);
    });
 });

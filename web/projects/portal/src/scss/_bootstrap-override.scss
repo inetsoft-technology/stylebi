@@ -15,6 +15,16 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+// The shell sizing (the 30px control floor, padding, radius, modal padding). Only the
+// modern shell has it: a classic organization (body.viz-classic, the Modern Visualization switch
+// off) keeps Bootstrap's own control and button sizes of the main branch (Bug #82528). The colours
+// and focus above and below apply to both. A modern-marked assembly (.viz-modern) keeps the sizing
+// in a classic organization, since its markup opts in to it (vs-text-input, vs-spinner, vs-submit).
+// :where() adds no specificity, so every selector keeps the weight it had and the local overrides
+// (.TextInputEntryArea.form-control, .vs-spinner input.form-control) still win. The EM and the
+// login page never get body.viz-classic and are unchanged.
+$modern-sizing: ":where(:not(body.viz-classic *), .viz-modern, .viz-modern *)";
+
 @mixin invalid-feedback-text($position, $marginTop) {
   position: $position;
   width: auto;
@@ -89,8 +99,7 @@ label {
   }
 
   .form-control:not(textarea) {
-    height: var(--inet-control-height-md);
-    min-height: var(--inet-control-height-md);
+    height: calc(1.5em + .75rem + 2px);
   }
 
   textarea.form-control {
@@ -583,7 +592,17 @@ ngb-datepicker {
   }
 }
 
+// The modern shell's floating-label control height; classic keeps main's calc() above (Bug #82528).
+.form-floating .form-control:not(textarea)#{$modern-sizing} {
+  height: var(--inet-control-height-md);
+  min-height: var(--inet-control-height-md);
+}
+
 .input-group select.form-control:not([size]):not([multiple]) {
+  height: unset;
+}
+
+.input-group select.form-control:not([size]):not([multiple])#{$modern-sizing} {
   height: var(--inet-control-height-md);
 }
 
@@ -633,7 +652,7 @@ a:not([href]) {
   box-shadow: var(--inet-shadow-overlay);
 }
 
-.modal-header {
+.modal-header#{$modern-sizing} {
   padding: var(--inet-modal-header-padding);
 
   .modal-title {
@@ -642,13 +661,16 @@ a:not([href]) {
   }
 }
 
-.modal-body {
+.modal-body#{$modern-sizing} {
   padding: var(--inet-modal-body-padding);
 }
 
 .modal-footer {
-  padding: var(--inet-modal-footer-padding);
   background-color: var(--inet-shell-surface-subtle);
+}
+
+.modal-footer#{$modern-sizing} {
+  padding: var(--inet-modal-footer-padding);
 }
 
 .form-control, .form-control[readonly], .form-control.input-group-btn-addon,
@@ -691,15 +713,7 @@ a:not([href]) {
   border-color: var(--inet-input-border-color);
 }
 
-// The shared single-line control sizing (the 30px floor, the shell padding and radius). Only the
-// modern shell has it: a classic organization (body.viz-classic, the Modern Visualization switch
-// off) keeps Bootstrap's own control and button sizes of the main branch (Bug #82528). The colours
-// and focus above and below apply to both. A modern-marked assembly (.viz-modern) keeps the sizing
-// in a classic organization, since its markup opts in to it (vs-text-input, vs-spinner, vs-submit).
-// :where() adds no specificity, so every selector keeps the weight it had and the local overrides
-// (.TextInputEntryArea.form-control, .vs-spinner input.form-control) still win. The EM and the
-// login page never get body.viz-classic and are unchanged.
-$modern-sizing: ":where(:not(body.viz-classic *), .viz-modern, .viz-modern *)";
+// The shared single-line control sizing rules below (see $modern-sizing at the top of the file).
 
 .form-control#{$modern-sizing}, .form-control[readonly]#{$modern-sizing},
 .form-control.input-group-btn-addon#{$modern-sizing},
@@ -1664,15 +1678,12 @@ input[type="number"] {
   }
 }
 
-// Classic (the organization's modern switch off): buttons take the thin primary ring of the main
-// branch (the tokens are set on body.viz-classic in _variables.scss), not the 2px ring and the
-// 2px surface gap of the shell (Bug #82528).
 // Classic keeps main's danger button hover: the dark-red label on the danger fill, not the shell's
 // white label on the darker fill (the two rules above). A custom-themed page keeps its derived fill.
 :where(:root:not(.custom-theme)) body.viz-classic .btn.btn-danger#{$outside-content} {
   &:hover:not(:disabled), &:active:not(:disabled),
   &:not(:disabled):not(.disabled):not(.condition-field-combo-toggle.disabled):active,
-  &.focus, &:focus-visible
+  &.focus, &:focus
   {
     color: var(--inet-danger-color-dark);
     background-color: var(--inet-danger-color);
@@ -1680,6 +1691,9 @@ input[type="number"] {
   }
 }
 
+// Classic (the organization's modern switch off): buttons take the thin primary ring of the main
+// branch (the tokens are set on body.viz-classic in _variables.scss), not the 2px ring and the
+// 2px surface gap of the shell (Bug #82528).
 body.viz-classic {
   .btn-secondary, .btn-default, .btn-primary {
     &:focus-visible {
