@@ -32,6 +32,7 @@ import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.uql.viewsheet.FileFormatInfo;
 import inetsoft.util.Catalog;
+import inetsoft.web.admin.schedule.model.ScheduleTaskModel;
 import inetsoft.web.admin.schedule.model.ServerLocation;
 import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
 import inetsoft.web.wiz.service.WizScheduleConditionsTest.Fixture;
@@ -76,6 +77,7 @@ class WizScheduleDeliveryTest {
    private static final String ORG = "org1";
    private static final IdentityID BOB = new IdentityID("bob", ORG);
    private static final String FOLDER = "ftp://files.corp.example/reports";
+   private static final List<String> PDF_ONLY = List.of("PDF");
 
    private MockedStatic<XSessionService> sessionStatic;
    private MockedStatic<Catalog> catalogStatic;
@@ -289,6 +291,252 @@ class WizScheduleDeliveryTest {
 
       assertTrue(e.getMessage().contains("actions[0].saveToDisk.files[0]"), e.getMessage());
       assertFalse(e.getMessage().contains("s3cret"), e.getMessage());
+   }
+
+   @Test
+   void aPlaceholderIsNotCarriedToAnotherServerAndTheMessageSaysSo() {
+      ViewsheetAction stored = emailAction("Sales/Overview");
+      stored.setFilePath(FileFormatInfo.EXPORT_TYPE_PDF,
+                         new ServerPathInfo("sftp://files.corp.example/out/a.pdf", "bob", "pw"));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> WizScheduleDelivery.files(
+            List.of(new SaveFileSpec("PDF", null, "sftp://other-host.invalid/out/a.pdf", "bob",
+                                     Util.PLACEHOLDER_PASSWORD, null)),
+            0, stored, List.of(), PDF_ONLY, false));
+
+      assertTrue(e.getMessage().contains("actions[0].saveToDisk.files[0].password"),
+                 e.getMessage());
+      assertTrue(e.getMessage().contains("not kept for another server or user"),
+                 e.getMessage());
+      assertFalse(e.getMessage().contains("option"), "the user has the option: " + e.getMessage());
+      assertFalse(e.getMessage().contains("pw\""), e.getMessage());
+   }
+
+   // Save to Disk, a stored file outside every server location
+
+   @Test
+   void aStoredFtpFileOutsideEveryLocationIsReadWithItsLoginAndSentBackUnchanged()
+      throws Exception
+   {
+      Fixture f = new Fixture();
+      f.serverLocations = List.of(location());
+      ViewsheetAction saved = emailAction("Sales/Overview");
+      saved.setFilePath(FileFormatInfo.EXPORT_TYPE_PDF,
+                        new ServerPathInfo("ftp://other.example/archive/a.pdf", "svc", "pw"));
+      f.store(taskWith("t", saved));
+
+      TaskView read = f.service.update("t", describe("kept"), f.wiz, "u/");
+      SaveFileSpec file = read.actions().get(0).saveToDisk().files().get(0);
+      assertNull(file.location());
+      assertEquals("ftp://other.example/archive/a.pdf", file.path());
+      assertEquals("svc", file.username());
+      assertEquals(Util.PLACEHOLDER_PASSWORD, file.password(), "never the password itself");
+      ObjectMapper mapper = new ObjectMapper();
+      List<ActionSpec> sentBack = mapper.readValue(
+         mapper.writeValueAsString(read.actions()), new TypeReference<>() {
+         });
+
+      f.service.update("t", update(sentBack), f.wiz, "u/");
+
+      ViewsheetAction now = (ViewsheetAction) f.held.values().iterator().next().getAction(0);
+      ServerPathInfo info = now.getFilePathInfo(FileFormatInfo.EXPORT_TYPE_PDF);
+      assertEquals("ftp://other.example/archive/a.pdf", info.getPath());
+      assertEquals("svc", info.getUsername());
+      assertEquals("pw", info.getPassword(), "the placeholder kept the stored password");
+   }
+
+   @Test
+   void aStoredFileOutsideEveryLocationIsKeptOnlyAsItIsStored() {
+      ViewsheetAction stored = emailAction("Sales/Overview");
+      stored.setFilePath(FileFormatInfo.EXPORT_TYPE_PDF,
+                         new ServerPathInfo("ftp://other.example/archive/a.pdf", "svc", "pw"));
+      String path = "ftp://other.example/archive/a.pdf";
+
+      // the login a read shows is accepted
+      WizScheduleDelivery.files(
+         List.of(new SaveFileSpec("PDF", null, path, "svc", Util.PLACEHOLDER_PASSWORD, null)),
+         0, stored, List.of(location()), PDF_ONLY, false);
+
+      for(SaveFileSpec changed : List.of(
+         new SaveFileSpec("PDF", null, path, "mallory", Util.PLACEHOLDER_PASSWORD, null),
+         new SaveFileSpec("PDF", null, path, "svc", "another-password", null),
+         new SaveFileSpec("PDF", null, path, "svc", null, "someones-secret-id")))
+      {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> WizScheduleDelivery.files(List.of(changed), 0, stored, List.of(location()),
+                                            PDF_ONLY, false), changed.toString());
+
+         assertTrue(e.getMessage().contains("actions[0].saveToDisk.files[0]."), e.getMessage());
+         assertTrue(e.getMessage().contains("kept only as it is stored"), e.getMessage());
+         assertFalse(e.getMessage().contains("another-password"), e.getMessage());
+      }
+   }
+
+   @Test
+   void aStoredSecretIdOutsideEveryLocationIsSentBackAndNoOtherOneIsAccepted() {
+      ServerPathInfo secret = new ServerPathInfo("sftp://other.example/archive/a.pdf", "svc", "x");
+      secret.setUseCredential(true);
+      secret.setSecretId("stored-id");
+      ViewsheetAction stored = emailAction("Sales/Overview");
+      stored.setFilePath(FileFormatInfo.EXPORT_TYPE_PDF, secret);
+      String path = "sftp://other.example/archive/a.pdf";
+
+      WizScheduleDelivery.files(
+         List.of(new SaveFileSpec("PDF", null, path, null, null, "stored-id")),
+         0, stored, List.of(location()), PDF_ONLY, true);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> WizScheduleDelivery.files(
+            List.of(new SaveFileSpec("PDF", null, path, null, null, "someone-elses-id")),
+            0, stored, List.of(location()), PDF_ONLY, true));
+
+      assertTrue(e.getMessage().contains("actions[0].saveToDisk.files[0].secretId"),
+                 e.getMessage());
+   }
+
+   @Test
+   void aFileWithALoginButNoLocationIsToldALocationIsRequired() {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> WizScheduleDelivery.files(
+            List.of(new SaveFileSpec("PDF", null, "ftp://files.corp.example/a.pdf", "bob", "pw",
+                                     null)),
+            0, null, List.of(location()), PDF_ONLY, false));
+
+      assertTrue(e.getMessage().contains("actions[0].saveToDisk.files[0].location' is required"),
+                 e.getMessage());
+      assertTrue(e.getMessage().contains("\"Reports\""), e.getMessage());
+   }
+
+   // Save to Disk, the location and the path inside it
+
+   @Test
+   void twoLocationsWithTheSameLabelAreRefusedNotGuessed() {
+      ServerLocation other = ServerLocation.builder()
+         .path("ftp://elsewhere.example/other")
+         .label("Reports")
+         .pathInfoModel(ServerPathInfoModel.builder().path("ftp://elsewhere.example/other")
+                           .ftp(true).username("svc2").password(Util.PLACEHOLDER_PASSWORD).build())
+         .build();
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> WizScheduleDelivery.files(
+            List.of(new SaveFileSpec("PDF", "Reports", "a.pdf", null, null, null)),
+            0, null, List.of(location(), other), PDF_ONLY, false));
+
+      assertTrue(e.getMessage().contains("actions[0].saveToDisk.files[0].location"),
+                 e.getMessage());
+      assertTrue(e.getMessage().contains("2 server locations"), e.getMessage());
+   }
+
+   @Test
+   void aPathInsideALocationMayNotLeaveItHoweverTheFileSystemSpellsIt() {
+      for(String bad : List.of("../x.pdf", ".. /x.pdf", "a/.. /b.pdf", "...", "a/../../b.pdf",
+                               "a\\..\\..\\b.pdf", "out.", "dir /a.pdf", "a:b.pdf", "a.pdf:stream",
+                               "/abs/a.pdf", "\\abs\\a.pdf", "C:\\abs\\a.pdf", "C:a.pdf",
+                               "a\u0001b.pdf"))
+      {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> WizScheduleDelivery.files(
+               List.of(new SaveFileSpec("PDF", "Reports", bad, null, null, null)),
+               0, null, List.of(location()), PDF_ONLY, false), bad);
+
+         assertTrue(e.getMessage().contains("actions[0].saveToDisk.files[0].path"),
+                    bad + ": " + e.getMessage());
+      }
+
+      for(String good : List.of("a.pdf", "q1/sales.pdf", "q1\\sales.pdf", "./a.pdf",
+                                "dir.v2/a.pdf", ".hidden/a.pdf"))
+      {
+         WizScheduleDelivery.files(
+            List.of(new SaveFileSpec("PDF", "Reports", good, null, null, null)),
+            0, null, List.of(location()), PDF_ONLY, false);
+      }
+   }
+
+   // Save to Disk, a user without the option
+
+   @Test
+   void aUserWithoutTheOptionIsToldSoBeforeAnyNameOfTheRequestIsChecked() {
+      Fixture f = new Fixture();
+      f.serverLocations = List.of(location());
+      f.saveToDiskOption = false;
+
+      for(SaveFileSpec file : List.of(
+         new SaveFileSpec("PDF", "NoSuchLocation", "a.pdf", null, null, null),
+         new SaveFileSpec("Docx", "Reports", "a.pdf", null, null, null),
+         new SaveFileSpec("PDF", "Reports", "../a.pdf", null, null, null)))
+      {
+         SecurityException e = assertThrows(SecurityException.class,
+            () -> f.service.create(create("t", saving(file)), f.wiz, "u/"), file.toString());
+
+         assertTrue(e.getMessage().contains("actions[0].saveToDisk"), e.getMessage());
+         assertFalse(e.getMessage().contains("Reports"), "no location label: " + e.getMessage());
+         assertFalse(e.getMessage().contains("Excel"), "no format list: " + e.getMessage());
+      }
+   }
+
+   @Test
+   void theReadOfAUserWithoutTheOptionsLeavesOutTheSectionsTheirPageHides() throws Exception {
+      Fixture f = new Fixture();
+      f.serverLocations = List.of(location());
+      ViewsheetAction saved = emailAction("Sales/Overview");
+      saved.setFilePath(FileFormatInfo.EXPORT_TYPE_PDF,
+                        new ServerPathInfo(FOLDER + "/q1/a.pdf", "svc", "pw"));
+      saved.setNotifications("ops@x.com");
+      ScheduleTask task = taskWith("t", saved);
+      f.store(task);
+      // a single read answers only for a task the Schedule page lists for the caller
+      ScheduleTaskModel listed = mock(ScheduleTaskModel.class);
+      when(f.scheduleService.createTaskModel(eq(task), any(), any(), any())).thenReturn(listed);
+      when(f.scheduleService.isPortalVisible(eq(listed), any())).thenReturn(true);
+
+      TaskView both = f.service.get("t", "bob", f.wiz);
+      assertNotNull(both.actions().get(0).saveToDisk());
+      assertNotNull(both.actions().get(0).notification());
+
+      f.saveToDiskOption = false;
+      f.notificationOption = false;
+      TaskView hidden = f.service.get("t", "bob", f.wiz);
+
+      assertNull(hidden.actions().get(0).saveToDisk());
+      assertNull(hidden.actions().get(0).notification());
+      assertNotNull(hidden.actions().get(0).email(), "the email section is theirs");
+      assertEquals(List.of("email", "saveToDisk", "notification"),
+                   hidden.actions().get(0).delivers(), "which kinds the action has is not hidden");
+
+      // an update that leaves the sections out keeps what is stored
+      ObjectMapper mapper = new ObjectMapper();
+      List<ActionSpec> sentBack = mapper.readValue(
+         mapper.writeValueAsString(hidden.actions()), new TypeReference<>() {
+         });
+      f.service.update("t", update(sentBack), f.wiz, "u/");
+
+      ViewsheetAction now = (ViewsheetAction) f.held.values().iterator().next().getAction(0);
+      assertEquals(FOLDER + "/q1/a.pdf", now.getFilePath(FileFormatInfo.EXPORT_TYPE_PDF));
+      assertEquals("ops@x.com", now.getNotifications());
+   }
+
+   // An action that delivers nothing
+
+   @Test
+   void turningOffTheLastDeliveryOfAnExistingActionIsAcceptedAsTheSchedulePageDoes()
+      throws Exception
+   {
+      Fixture f = new Fixture();
+      f.service.create(create("t", new ActionSpec(null, "Sales/Overview", null, null, null, null,
+         new SaveToDiskSpec(List.of(new SaveFileSpec("PDF", null, "/data/a.pdf", null, null,
+                                                     null)), null, null, null, null, null),
+         null, null)), f.wiz, "u/");
+
+      f.service.update("t", update(List.of(new ActionSpec(null, "Sales/Overview", null, null,
+         null, null, new SaveToDiskSpec(List.of(), null, null, null, null, null), null, null))),
+                       f.wiz, "u/");
+
+      ViewsheetAction now = (ViewsheetAction) f.held.values().iterator().next().getAction(0);
+      assertEquals(0, now.getSaveFormats().length);
+      assertTrue(now.getEmails() == null || now.getEmails().isEmpty());
+      assertTrue(now.getNotifications() == null || now.getNotifications().isEmpty());
    }
 
    // Save to Disk, the files and the layout

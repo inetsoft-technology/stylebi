@@ -1166,53 +1166,69 @@ public class WizScheduleService {
       String prefix = WizScheduleActions.field(index, "saveToDisk");
       WizScheduleDelivery.SaveFiles files;
 
-      if(spec.files() != null) {
-         files = WizScheduleDelivery.files(spec.files(), index, stored, locations.get(),
-                                           formatNames, secrets);
-      }
-      else if(stored != null && stored.getSaveFormats().length > 0) {
-         files = WizScheduleDelivery.storedFiles(stored);
-      }
-      else {
-         throw new IllegalArgumentException(
-            "'" + prefix + ".files' is required: the files Save to Disk writes, one for each " +
-            "format.");
-      }
+      try {
+         if(spec.files() != null) {
+            files = WizScheduleDelivery.files(spec.files(), index, stored, locations.get(),
+                                              formatNames, secrets);
+         }
+         else if(stored != null && stored.getSaveFormats().length > 0) {
+            files = WizScheduleDelivery.storedFiles(stored);
+         }
+         else {
+            throw new IllegalArgumentException(
+               "'" + prefix + ".files' is required: the files Save to Disk writes, one for each " +
+               "format.");
+         }
 
-      if(spec.matchLayout() != null) {
-         action.setSaveToServerMatch(spec.matchLayout());
+         if(spec.matchLayout() != null) {
+            action.setSaveToServerMatch(spec.matchLayout());
+         }
+
+         if(spec.expandSelections() != null) {
+            action.setSaveToServerExpandSelections(spec.expandSelections());
+         }
+
+         if(spec.onlyDataComponents() != null) {
+            action.setSaveToServerOnlyDataComponents(spec.onlyDataComponents());
+         }
+
+         if(spec.exportAllTabbedTables() != null) {
+            action.setSaveExportAllTabbedTables(spec.exportAllTabbedTables());
+         }
+
+         // a layout-only entry keeps the stored files and their CSV settings as they are
+         CSVConfig csv = spec.files() == null && spec.csv() == null ? null :
+            WizScheduleDelivery.csv(
+               spec.csv(), files.formats().contains(FileFormatInfo.EXPORT_TYPE_CSV), index,
+               action.getSaveCSVConfig(), lists);
+
+         if(csv != null) {
+            action.setSaveCSVConfig(csv);
+         }
       }
+      catch(IllegalArgumentException e) {
+         // a user who may not use Save to Disk is told so before any name of the request is
+         // checked: the labels of the server locations, the formats and the tables are not theirs
+         // to learn from a refusal
+         if(!features.saveToDisk()) {
+            throw saveToDiskDenied(prefix);
+         }
 
-      if(spec.expandSelections() != null) {
-         action.setSaveToServerExpandSelections(spec.expandSelections());
-      }
-
-      if(spec.onlyDataComponents() != null) {
-         action.setSaveToServerOnlyDataComponents(spec.onlyDataComponents());
-      }
-
-      if(spec.exportAllTabbedTables() != null) {
-         action.setSaveExportAllTabbedTables(spec.exportAllTabbedTables());
-      }
-
-      // a layout-only entry keeps the stored files and their CSV settings as they are
-      CSVConfig csv = spec.files() == null && spec.csv() == null ? null :
-         WizScheduleDelivery.csv(
-            spec.csv(), files.formats().contains(FileFormatInfo.EXPORT_TYPE_CSV), index,
-            action.getSaveCSVConfig(), lists);
-
-      if(csv != null) {
-         action.setSaveCSVConfig(csv);
+         throw e;
       }
 
       if(!features.saveToDisk() && !WizScheduleDelivery.sameSaved(files, action, stored)) {
-         throw new SecurityException(
-            "You do not have permission to save a dashboard to disk from a schedule ('" + prefix +
-            "': the Save to Disk schedule option, or the server's schedule.options.saveToDisk " +
-            "setting, does not allow it).");
+         throw saveToDiskDenied(prefix);
       }
 
       return files;
+   }
+
+   private static SecurityException saveToDiskDenied(String prefix) {
+      return new SecurityException(
+         "You do not have permission to save a dashboard to disk from a schedule ('" + prefix +
+         "': the Save to Disk schedule option, or the server's schedule.options.saveToDisk " +
+         "setting, does not allow it).");
    }
 
    /** Whether a dashboard action does more than send an email: it saves to disk, notifies or alerts. */

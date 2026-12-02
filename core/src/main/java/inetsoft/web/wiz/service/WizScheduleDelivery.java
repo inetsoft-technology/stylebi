@@ -23,6 +23,8 @@ import inetsoft.sree.schedule.ScheduleAlert;
 import inetsoft.sree.schedule.ServerPathInfo;
 import inetsoft.sree.schedule.ViewsheetAction;
 import inetsoft.uql.viewsheet.FileFormatInfo;
+import inetsoft.util.Tool;
+import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.model.ServerLocation;
 import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
 import inetsoft.web.portal.model.CSVConfigModel;
@@ -253,48 +255,33 @@ final class WizScheduleDelivery {
                                                    ServerPathInfo storedInfo, int type,
                                                    List<ServerLocation> locations)
    {
+      boolean noLocation = spec.location() == null || spec.location().isBlank();
+      boolean noPath = spec.path() == null || spec.path().isBlank();
+
+      // a stored file outside every location is kept as it is stored, with its own login, so the
+      // read of a task made before the locations were configured can be sent back
+      if(noLocation && !noPath && storedInfo != null &&
+         Objects.equals(storedInfo.getPath(), spec.path().trim()))
+      {
+         requireStoredLogin(spec, prefix, storedInfo);
+         return ServerPathInfoModel.builder().from(storedInfo).oldFormat(type).build();
+      }
+
+      if(noLocation) {
+         throw new IllegalArgumentException(
+            "'" + prefix + ".location' is required: this server saves files to one of its " +
+            "server locations (" + labels(locations) + "); the location's own login is used, " +
+            "so a login is not given.");
+      }
+
       requireNoLogin(spec, prefix, "the server location's own login is used");
 
-      if(spec.path() == null || spec.path().isBlank()) {
+      if(noPath) {
          throw new IllegalArgumentException(
             "'" + prefix + ".path' is required: the file's path inside the location.");
       }
 
-      if(spec.location() == null || spec.location().isBlank()) {
-         // a stored file outside every location is kept as it is, so a read can be sent back
-         if(storedInfo != null && Objects.equals(storedInfo.getPath(), spec.path().trim())) {
-            return ServerPathInfoModel.builder().from(storedInfo).oldFormat(type).build();
-         }
-
-         throw new IllegalArgumentException(
-            "'" + prefix + ".location' is required: this server saves files to one of its " +
-            "server locations (" + labels(locations) + ").");
-      }
-
-      ServerLocation location = null;
-
-      for(ServerLocation candidate : locations) {
-         if(candidate.label().equals(spec.location().trim())) {
-            location = candidate;
-            break;
-         }
-      }
-
-      if(location == null) {
-         for(ServerLocation candidate : locations) {
-            if(candidate.label().equalsIgnoreCase(spec.location().trim())) {
-               location = candidate;
-               break;
-            }
-         }
-      }
-
-      if(location == null) {
-         throw new IllegalArgumentException(
-            "'" + prefix + ".location' \"" + spec.location() + "\" is not a server location; " +
-            "use one of " + labels(locations) + ".");
-      }
-
+      ServerLocation location = location(spec.location().trim(), locations, prefix + ".location");
       String relative = relative(spec.path(), prefix + ".path");
       String full = location.path() + "/" + relative;
       requireValidPath(full, prefix + ".path");
@@ -352,6 +339,18 @@ final class WizScheduleDelivery {
             "but this file has none to keep; give the password itself.");
       }
 
+      // the save keeps a stored password only for the server and the user it was stored for
+      if(password && Util.PLACEHOLDER_PASSWORD.equals(spec.password()) && storedInfo != null &&
+         !ScheduleService.isSameLogin(path, spec.username(), storedInfo.getPath(),
+                                      storedInfo.getUsername()))
+      {
+         throw new IllegalArgumentException(
+            "'" + prefix + ".password' is the placeholder a read gives for the password stored " +
+            "for " + storedInfo.getPath() + (Tool.isEmptyString(storedInfo.getUsername()) ? "" :
+               " (user " + storedInfo.getUsername() + ")") + ", which is not kept for another " +
+            "server or user; give the password itself.");
+      }
+
       ServerPathInfoModel.Builder model = ServerPathInfoModel.builder()
          .path(path)
          .ftp(ftp)
@@ -381,18 +380,112 @@ final class WizScheduleDelivery {
       }
    }
 
+   /**
+    * A stored file outside every server location is kept only as it is stored: the login a read
+    * shows for it (the user, the placeholder for a stored password, or the secret id) may be sent
+    * back, nothing else; to change it the file is moved into a server location.
+    */
+   private static void requireStoredLogin(SaveFileSpec spec, String prefix,
+                                          ServerPathInfo stored)
+   {
+      String hint = "a file outside every server location is kept only as it is stored; give " +
+         "'location' and a path inside it to change it";
+      boolean user = spec.username() != null && !spec.username().isBlank();
+      boolean secret = spec.secretId() != null && !spec.secretId().isBlank();
+
+      if(user && (stored.isUseCredential() ||
+                  !spec.username().trim().equals(Tool.defaultIfNull(stored.getUsername(), ""))))
+      {
+         throw new IllegalArgumentException(
+            "'" + prefix + ".username' differs from the login stored for this file: " + hint +
+            ".");
+      }
+
+      if(spec.password() != null &&
+         !(Util.PLACEHOLDER_PASSWORD.equals(spec.password()) && !stored.isUseCredential() &&
+            !Tool.isEmptyString(stored.getPassword())))
+      {
+         throw new IllegalArgumentException(
+            "'" + prefix + ".password' differs from the password stored for this file (send back " +
+            "the placeholder a read gives to keep it): " + hint + ".");
+      }
+
+      if(secret && !(stored.isUseCredential() && spec.secretId().trim().equals(stored.getSecretId())))
+      {
+         throw new IllegalArgumentException(
+            "'" + prefix + ".secretId' differs from the secret id stored for this file: " + hint +
+            ".");
+      }
+   }
+
+   /**
+    * The server location a label names, exactly or else in any case; a label two locations share
+    * is refused rather than guessed.
+    */
+   private static ServerLocation location(String label, List<ServerLocation> locations,
+                                          String field)
+   {
+      List<ServerLocation> found = locations.stream()
+         .filter(l -> l.label().equals(label)).toList();
+
+      if(found.isEmpty()) {
+         found = locations.stream().filter(l -> l.label().equalsIgnoreCase(label)).toList();
+      }
+
+      if(found.isEmpty()) {
+         throw new IllegalArgumentException(
+            "'" + field + "' \"" + label + "\" is not a server location; use one of " +
+            labels(locations) + ".");
+      }
+
+      if(found.size() > 1) {
+         throw new IllegalArgumentException(
+            "'" + field + "' \"" + label + "\" names " + found.size() + " server locations; " +
+            "the server's schedule settings must give each location its own label before a file " +
+            "can be saved to one of them.");
+      }
+
+      return found.get(0);
+   }
+
    private static String labels(List<ServerLocation> locations) {
       return String.join(", ", locations.stream().map(l -> "\"" + l.label() + "\"").toList());
    }
 
-   /** The path inside a location: no leading slash or drive, and no way out of the folder. */
+   /**
+    * The path inside a location, written as the Schedule page's own field takes it: relative to
+    * the location's folder, with no way out of it. A leading slash or drive, a ':' (a drive or a
+    * file stream), a part that is a parent reference however the file system spells it ('..',
+    * '...', '.. '), a part that ends in a dot or a space (Windows drops them) and a control
+    * character are refused.
+    */
    private static String relative(String path, String field) {
-      String clean = path.trim().replaceFirst("^(([/\\\\]+)|([a-zA-Z]:[/\\\\]))", "");
+      String clean = path.trim();
 
-      for(String part : clean.split("[/\\\\]")) {
-         if("..".equals(part)) {
+      if(clean.matches("^([/\\\\]|[a-zA-Z]:).*")) {
+         throw new IllegalArgumentException(
+            "'" + field + "' \"" + path + "\" is not inside the server location: give the path " +
+            "relative to the location's folder, without a leading slash or a drive.");
+      }
+
+      if(clean.indexOf(':') >= 0 || clean.chars().anyMatch(c -> c < 0x20)) {
+         throw new IllegalArgumentException(
+            "'" + field + "' \"" + path + "\" contains a character a path inside a location may " +
+            "not have (':' or a control character).");
+      }
+
+      for(String part : clean.split("[/\\\\]", -1)) {
+         String trimmed = part.trim();
+
+         if(trimmed.length() >= 2 && trimmed.chars().allMatch(c -> c == '.')) {
             throw new IllegalArgumentException(
                "'" + field + "' \"" + path + "\" leaves the server location with '..'.");
+         }
+
+         if(!part.isEmpty() && !".".equals(part) && (part.endsWith(".") || part.endsWith(" "))) {
+            throw new IllegalArgumentException(
+               "'" + field + "' \"" + path + "\" has a part that ends in a dot or a space; the " +
+               "file system drops them, so the file would be saved under another name.");
          }
       }
 

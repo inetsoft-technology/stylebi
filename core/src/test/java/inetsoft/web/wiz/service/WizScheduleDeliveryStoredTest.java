@@ -141,19 +141,50 @@ class WizScheduleDeliveryStoredTest {
          "PDF", null, HOST + "/y/b.pdf", "bob", PLACEHOLDER, null));
       assertEquals("BobPwd", same.getFilePathInfo(PDF).getPassword());
 
-      // another user never gets bob's password: the save drops it, and the comparison with what
-      // was asked (a stored password) says so, which is what refuses the request
-      ViewsheetAction other = save(old, new SaveFileSpec(
-         "PDF", null, HOST + "/x/a.pdf", "mallory", PLACEHOLDER, null));
+      // another user never gets bob's password: the real save drops it ...
+      ViewsheetAction other = saveModel(old, ServerPathInfoModel.builder()
+         .path(HOST + "/x/a.pdf").ftp(true).username("mallory").password(PLACEHOLDER)
+         .oldFormat(PDF).build());
       assertTrue(Tool.isEmptyString(other.getFilePathInfo(PDF).getPassword()),
                  other.getFilePathInfo(PDF).getPassword());
 
-      WizScheduleDelivery.SaveFiles asked = WizScheduleDelivery.files(
-         List.of(new SaveFileSpec("PDF", null, HOST + "/x/a.pdf", "mallory", PLACEHOLDER, null)),
-         0, old, List.of(), saveNames(), false);
-      assertNotEquals(
-         WizScheduleDelivery.fileSignatures(Map.of(PDF, asked.infos().get(0))),
-         WizScheduleDelivery.fileSignatures(other.getFilePathsMap()));
+      // ... so the request is refused before the save, and says why (the user has the option;
+      // the stored password is not carried to another login), as the real save would drop it
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> WizScheduleDelivery.files(
+            List.of(new SaveFileSpec("PDF", null, HOST + "/x/a.pdf", "mallory", PLACEHOLDER,
+                                     null)), 0, old, List.of(), saveNames(), false));
+      assertTrue(e.getMessage().contains("not kept for another server or user"), e.getMessage());
+      assertFalse(e.getMessage().contains("BobPwd"), e.getMessage());
+   }
+
+   @Test
+   void aStoredFtpFileOutsideEveryLocationIsReadAndTheRealSaveKeepsItsPasswordWhenSentBack()
+      throws Exception
+   {
+      // a task made before the server had locations (or by an administrator): its file is in
+      // none of them, and the server now has one
+      String path = "ftp://other.example/archive/a.pdf";
+      ViewsheetAction old = new ViewsheetAction();
+      old.setViewsheet(SHEET);
+      old.setFilePath(PDF, new ServerPathInfo(path, "bob", "BobPwd"));
+
+      GeneralActionModel read = (GeneralActionModel) service.getActionModel(
+         old, principal, true);
+      ActionSpec spec = WizScheduleActions.specOf(read, old, "Examples/Census", "global",
+                                                  locations());
+      SaveFileSpec shown = spec.saveToDisk().files().get(0);
+      assertNull(shown.location());
+      assertEquals(path, shown.path());
+      assertEquals("bob", shown.username());
+      assertEquals(PLACEHOLDER, shown.password());
+
+      // the read, sent back as a write, is accepted and the real save keeps the stored password
+      ViewsheetAction again = save(old, shown);
+      ServerPathInfo info = again.getFilePathInfo(PDF);
+      assertEquals(path, info.getPath());
+      assertEquals("bob", info.getUsername());
+      assertEquals("BobPwd", info.getPassword());
    }
 
    @Test
@@ -287,6 +318,23 @@ class WizScheduleDeliveryStoredTest {
          .saveFormats(files.formats().stream().map(String::valueOf).toArray(String[]::new))
          .filePaths(files.infos().stream().map(ServerPathInfo::getPath).toList())
          .serverFilePaths(files.models())
+         .build();
+      return roundTrip((ViewsheetAction) service.getActionFromModel(
+         model, old, principal, "http://host/"));
+   }
+
+   /**
+    * Saves one file model as it stands, with no check of the request in front of it: what the real
+    * {@code getActionFromModel} makes of it, as an action that replaces {@code old}.
+    */
+   private ViewsheetAction saveModel(ViewsheetAction old, ServerPathInfoModel file)
+      throws Exception
+   {
+      GeneralActionModel model = base()
+         .saveToServerEnabled(true)
+         .saveFormats(String.valueOf(PDF))
+         .filePaths(List.of(file.path()))
+         .serverFilePaths(List.of(file))
          .build();
       return roundTrip((ViewsheetAction) service.getActionFromModel(
          model, old, principal, "http://host/"));

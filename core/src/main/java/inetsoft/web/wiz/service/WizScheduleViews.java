@@ -361,13 +361,29 @@ public class WizScheduleViews {
       if(full && action instanceof ViewsheetAction dashboard && path != null &&
          scheduleTaskService.getActionModel(action, real) instanceof GeneralActionModel model)
       {
+         // the Schedule page shows the Save to Disk and the Notification of Task Status sections
+         // only to a user who has the option: for anyone else a read leaves out the server
+         // folder, the FTP host and login, the secret id and the recipients of a task shared
+         // with them (an update that leaves a section out keeps the stored one)
+         ScheduleTaskService.ActionFeatures features;
+
+         try {
+            features = scheduleTaskService.getActionFeatures(real);
+         }
+         catch(inetsoft.sree.security.SecurityException e) {
+            // when the options of this user cannot be read, the two sections are not shown
+            features = new ScheduleTaskService.ActionFeatures(false, false, false, false);
+         }
+
          // a saved file is named by its server location, which needs the locations
-         List<ServerLocation> locations = delivers.contains("saveToDisk") ?
+         List<ServerLocation> locations = delivers.contains("saveToDisk") && features.saveToDisk() ?
             scheduleTaskService.getServerLocations(real) : List.of();
          ActionSpec spec = WizScheduleActions.specOf(model, dashboard, path, scope, locations);
          return new ActionView(type, path, scope, delivers, summary, spec.bookmarks(),
-                               spec.parameters(), spec.email(), spec.saveToDisk(),
-                               spec.notification(), spec.alert());
+                               spec.parameters(), spec.email(),
+                               features.saveToDisk() ? spec.saveToDisk() : null,
+                               features.notificationEmail() ? spec.notification() : null,
+                               spec.alert());
       }
 
       return new ActionView(type, path, scope, delivers, summary);
