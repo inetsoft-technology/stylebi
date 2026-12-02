@@ -1941,6 +1941,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
          Object[] objs = new Object[refs.length];
          MemberObject memberObj = null;
          Object cellData = null;
+         int appended = 0;
 
          for(int idx = 0; idx < refs.length; idx++) {
             int j = Util.findColumn(data, refs[idx], columnIndexMap);
@@ -1949,7 +1950,9 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
                continue;
             }
 
-            if(vstr.length() > 0) {
+            // test the number of appended parts, not vstr's length: an empty first value leaves
+            // vstr empty, which would drop its separator and corrupt the composite value
+            if(appended > 0) {
                vstr.append("::");
                caption.append("::");
                label.append(",");
@@ -1988,6 +1991,7 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
             }
 
             vstr.append(str);
+            appended++;
 
             if(obj instanceof MemberObject) {
                memberObj = (MemberObject) obj;
