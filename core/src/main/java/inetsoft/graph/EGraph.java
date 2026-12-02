@@ -334,6 +334,22 @@ public class EGraph implements Cloneable, Serializable {
    }
 
    /**
+    * Check whether the legends use the modern spacing: 4px paddings, the extra GAP under the title
+    * and above the items, the inset title bounds and border rect, the centred item label band.
+    * False (the default) is the classic layout, which is also what a report chart gets.
+    */
+   public boolean isLegendModernSpacing() {
+      return legendModernSpacing;
+   }
+
+   /**
+    * Set whether the legends use the modern spacing.
+    */
+   public void setLegendModernSpacing(boolean modernSpacing) {
+      this.legendModernSpacing = modernSpacing;
+   }
+
+   /**
     * Set whether legend symbols and colour bands draw opaque instead of at the alpha of their
     * element.
     */
@@ -685,6 +701,7 @@ public class EGraph implements Cloneable, Serializable {
       legendEllipsis = false;
       legendMilestoneShape = false;
       legendOpaque = false;
+      legendModernSpacing = false;
       topInset = 0;
       xTitleSpec = new TitleSpec();
       yTitleSpec = new TitleSpec();
@@ -792,6 +809,7 @@ public class EGraph implements Cloneable, Serializable {
    private boolean legendEllipsis;
    private boolean legendMilestoneShape;
    private boolean legendOpaque;
+   private boolean legendModernSpacing;
    private double topInset;
    private TitleSpec xTitleSpec;
    private TitleSpec yTitleSpec;

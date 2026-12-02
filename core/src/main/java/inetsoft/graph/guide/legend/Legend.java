@@ -131,7 +131,7 @@ public abstract class Legend extends BoundedContainer {
       double minh = GAP;
 
       if(title != null) {
-         minh += title.getMinHeight() + GAP + getBorderWidth();
+         minh += title.getMinHeight() + titleGap() + getBorderWidth();
       }
 
       if(isScalar) {
@@ -143,7 +143,7 @@ public abstract class Legend extends BoundedContainer {
          // if horizontal layout, prefer 1 row so items don't wrap
          // if not necessary
          int mincnt = verticalLayout ? 3 : 1;
-         minh += GAP;
+         minh += titleGap();
 
          for(int i = 0; i < mincnt && i < items.size(); i++) {
             minh += items.get(i).getMinHeight();
@@ -190,7 +190,7 @@ public abstract class Legend extends BoundedContainer {
       double pheight = GAP;
 
       if(title != null) {
-         pheight += title.getPreferredHeight() + GAP;
+         pheight += title.getPreferredHeight() + titleGap();
       }
 
       if(isScalar) {
@@ -200,7 +200,7 @@ public abstract class Legend extends BoundedContainer {
          pheight += bandHeight + 2 * GAP + Math.max(minLabelHeight, maxLabelHeight);
       }
       else {
-         pheight += GAP;
+         pheight += titleGap();
 
          for(LegendItem item : items) {
             pheight += item.getPreferredHeight();
@@ -376,7 +376,7 @@ public abstract class Legend extends BoundedContainer {
 
          contentW = w;
          // bottom inset so the last row's symbol isn't flush with the border when scrolled
-         contentH = getItems().length * itemh + GAP;
+         contentH = getItems().length * itemh + titleGap();
          contentX = x;
          contentY = title != null ?
             y + h - title.getSize().getHeight() - GAP - contentH :
@@ -411,8 +411,9 @@ public abstract class Legend extends BoundedContainer {
       }
 
       Rectangle2D bounds = getBounds();
-      double titlew = bounds.getWidth();
-      double titleh = title.getPreferredHeight() + GAP;
+      double lw = getBorderWidth();
+      double titlew = isModernSpacing() ? bounds.getWidth() : bounds.getWidth() - lw * 2;
+      double titleh = title.getPreferredHeight() + titleGap();
       double titlex = bounds.getX();
       double titley = bounds.getY() + bounds.getHeight() - titleh;
 
@@ -772,6 +773,8 @@ public abstract class Legend extends BoundedContainer {
             item.setEllipsis(true);
          }
 
+         item.setModernSpacing(isModernSpacing());
+
          Color itemColor = getElementColor(values[i]);
 
          if(itemColor != null) {
@@ -1064,7 +1067,8 @@ public abstract class Legend extends BoundedContainer {
          else {
             // support double line. (53529)
             // don't draw border outside of bounds. (56446)
-            Common.drawRect(g, (float) bounds.getX(), (float) bounds.getY(),
+            Common.drawRect(g, (float) (isModernSpacing() ? bounds.getX() : bounds.getX() - lw + 1),
+                            (float) bounds.getY(),
                             (float) bounds.getWidth(), (float) bounds.getHeight(), spec.getBorder());
          }
       }
@@ -1123,7 +1127,7 @@ public abstract class Legend extends BoundedContainer {
 
       Color bgColor = spec.getTitleTextSpec().getBackground();
       // if the title color is not set, use the content legend spec color.
-      bgColor = bgColor == null ? spec.getTextSpec().getBackground() : bgColor;
+      bgColor = bgColor == null && isModernSpacing() ? spec.getTextSpec().getBackground() : bgColor;
 
       paintBg(g2, getTitleBounds(), bgColor, false);
       title.paint(g2, paintBackground);
@@ -1147,7 +1151,12 @@ public abstract class Legend extends BoundedContainer {
          //        with the CSS integer-pixel canvas origin.
          //   Export: coordinates are in the full graph space with sub-pixel precision; the line
          //        must be inset by lw on both sides to sit inside the rendered border.
-         if(!paintBackground) {
+         if(!isModernSpacing()) {
+            // the classic title rule spans the title box
+            lineFrom = x;
+            lineTo = x + w;
+         }
+         else if(!paintBackground) {
             lineFrom = (int) x;
             lineTo = (int) x + (int) w - lw;
          }
@@ -1208,7 +1217,7 @@ public abstract class Legend extends BoundedContainer {
       if(title != null) {
          titlew = title.getWidth(PREFERRED_CHAR_COUNT) +
             getLeftPadding(true) + getRightPadding(true);
-         titleh = title.getPreferredHeight() + GAP;
+         titleh = title.getPreferredHeight() + titleGap();
       }
 
       if(isScalar) {
@@ -1264,7 +1273,7 @@ public abstract class Legend extends BoundedContainer {
          pheight = getPreferredHeight0();
       }
       else {
-         double titleh = (title != null) ? title.getPreferredHeight() + GAP : 0;
+         double titleh = (title != null) ? title.getPreferredHeight() + titleGap() : 0;
          // minus ITEM_LEFT_PADDING, or the preferred height will be false
          double awidth = width - getLeftPadding(false) - getRightPadding(false);
          int colCount = (int) Math.floor(awidth / getItemPreferredWidth(1));
@@ -1274,7 +1283,7 @@ public abstract class Legend extends BoundedContainer {
          double itemh = items.size() == 0 ? 20 :
             items.get(0).getPreferredHeight();
          double itemsh = itemh * Math.min(rowCount, (int) (maxh / itemh));
-         pheight = titleh + itemsh + 2 * GAP + getBorderWidth();
+         pheight = titleh + itemsh + (isModernSpacing() ? 2 * GAP : GAP) + getBorderWidth();
       }
 
       lwidth = width;
@@ -1292,7 +1301,8 @@ public abstract class Legend extends BoundedContainer {
       double itemsh = height;
 
       if(title != null) {
-         itemsh -= title.getPreferredHeight() + 3 * GAP + getBorderWidth();
+         itemsh -= title.getPreferredHeight() + (isModernSpacing() ? 3 * GAP : GAP) +
+            getBorderWidth();
       }
       else {
          itemsh -= GAP / 2 + getBorderWidth() / 2;
@@ -1314,7 +1324,7 @@ public abstract class Legend extends BoundedContainer {
          return padding.left;
       }
       else {
-         return title ? TITLE_LEFT_PADDING : ITEM_LEFT_PADDING;
+         return isModernSpacing() ? MODERN_LEFT_PADDING : title ? TITLE_LEFT_PADDING : ITEM_LEFT_PADDING;
       }
    }
 
@@ -1325,7 +1335,7 @@ public abstract class Legend extends BoundedContainer {
          return padding.right;
       }
       else {
-         return title ? TITLE_RIGHT_PADDING : ITEM_RIGHT_PADDING;
+         return isModernSpacing() ? MODERN_RIGHT_PADDING : title ? TITLE_RIGHT_PADDING : ITEM_RIGHT_PADDING;
       }
    }
 
@@ -1337,6 +1347,20 @@ public abstract class Legend extends BoundedContainer {
    }
 
    /**
+    * Whether this legend uses the modern spacing (the extra GAPs, 4px paddings, inset title and
+    * border rect). Set per graph by GraphGenerator from the viewsheet's VizContext; a graph that
+    * never went through it (report charts, export of a legacy chart) keeps the classic layout.
+    */
+   public boolean isModernSpacing() {
+      return graph != null && graph.isLegendModernSpacing();
+   }
+
+   /** The extra vertical GAP the modern spacing adds below the title and above the items. */
+   private int titleGap() {
+      return isModernSpacing() ? GAP : 0;
+   }
+
+   /**
     * Get the graph this legend is created for.
     */
    protected EGraph getGraph() {
@@ -1345,10 +1369,14 @@ public abstract class Legend extends BoundedContainer {
 
    private static final int GAP = 4;
    private static final int BAND_GAP = 10; // horizontal margin on each side of gradient band
-   private static final int TITLE_LEFT_PADDING = 4;
-   private static final int TITLE_RIGHT_PADDING = 4;
+   // the classic paddings, as before the modern spacing
+   private static final int TITLE_LEFT_PADDING = 2;
+   private static final int TITLE_RIGHT_PADDING = 1;
    private static final int ITEM_LEFT_PADDING = TITLE_LEFT_PADDING;
-   private static final int ITEM_RIGHT_PADDING = 4;
+   private static final int ITEM_RIGHT_PADDING = 0;
+   // the modern spacing, title and items alike
+   private static final int MODERN_LEFT_PADDING = 4;
+   private static final int MODERN_RIGHT_PADDING = 4;
    public static final int TITLE_LINE_GAP = 1;
    private static final int MIN_CHAR_COUNT = 4;
    private static final int PREFERRED_CHAR_COUNT = 30;

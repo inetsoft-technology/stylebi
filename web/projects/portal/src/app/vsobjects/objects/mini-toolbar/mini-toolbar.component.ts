@@ -265,8 +265,16 @@ export class MiniToolbar implements OnChanges, OnDestroy {
       return this.left + this.width - width < 0;
    }
 
+   /**
+    * Whether this strip belongs to a modern assembly. A classic one keeps main's white,
+    * gray-bordered action buttons (bg-white2 bd-gray); the modern pill chrome is in the scss.
+    */
+   get toolbarModern(): boolean {
+      return this.actions?.getModel?.()?.vizModern ?? this.vizModern;
+   }
+
    get miniToolbarHeight(): number {
-      return GuiTool.getMiniToolbarHeight(this.actions?.getModel()?.vizModern ?? this.vizModern);
+      return GuiTool.getMiniToolbarHeight(this.toolbarModern);
    }
 
    /**

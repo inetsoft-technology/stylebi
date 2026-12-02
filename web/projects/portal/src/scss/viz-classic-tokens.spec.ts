@@ -185,4 +185,29 @@ describe("body.viz-classic tokens", () => {
       expect(rule).toMatch(/&\.focus, &:focus\s*\{/);
       expect(rule).toMatch(/color: var\(--inet-danger-color-dark\);\s+background-color: var\(--inet-danger-color\)/);
    });
+
+   // Bug #82971
+   it("gives the classic viewer's top toolbar band main's fill and border", () => {
+      // a derived token resolves where it is declared, so the derived one is redeclared on body
+      expect(block).toMatch(/--inet-vs-toolbar-bg-color:\s*#fcfcfc/);
+      expect(variables).toMatch(
+         /:where\(:root:not\(\.custom-theme\)\) body\.viz-classic \.viewer-toolbar\s*\{\s*border-bottom-color:\s*#e0e0e0/);
+   });
+
+   it("keeps main's solid-triangle select caret inside classic dashboard content only", () => {
+      const override = read("internal/_html-override.scss");
+      const rule = override.slice(override.indexOf(":is(.vs-pane"));
+      const selector = rule.slice(0, rule.indexOf("{"));
+
+      // the scope is the content boundary ($dashboard-content), spelled out in this file
+      const boundary = variables.match(/^\$dashboard-content:\s*"([^"]+)";/m);
+      expect(boundary).not.toBeNull();
+      expect(selector).toContain(`:is(${boundary[1]})`);
+      // modern assemblies, their trigger class and the opt-in shell select keep the epic's chevron
+      expect(selector).toContain(":not(.viz-modern *)");
+      expect(selector).toContain(":not(.vs-combo-box-trigger)");
+      expect(selector).toContain(":not(.native-select-shell)");
+      expect(rule.slice(rule.indexOf("{"), rule.indexOf("}"))).toMatch(
+         /linear-gradient\(45deg, transparent 50%[^;]*linear-gradient\(135deg[^;]*;[^}]*background-size:\s*0\.5em 0\.4em/);
+   });
 });

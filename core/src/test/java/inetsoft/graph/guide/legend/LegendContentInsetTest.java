@@ -90,6 +90,8 @@ class LegendContentInsetTest {
       egraph.addElement(element);
       egraph.setCoordinate(new RectCoord(xScale, yScale));
       egraph.setLegendLayout(GraphConstants.RIGHT);
+      // the bottom inset is part of the modern legend spacing (Bug #82971); a classic legend has none
+      egraph.setLegendModernSpacing(true);
 
       VGraph vgraph = Plotter.getPlotter(egraph).plotAndLayout(data, 0, 0, 600, 260);
       LegendGroup group = vgraph.getLegendGroup();

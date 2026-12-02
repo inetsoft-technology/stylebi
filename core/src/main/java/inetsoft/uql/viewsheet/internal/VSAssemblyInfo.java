@@ -1311,7 +1311,8 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
       // the title border takes the pre-stylesheet colour: a table's stylesheet colour reaches the
       // object border and never the title border. Predates this work - preserved deliberately.
       if(!installsOwnTitleFormat() && titleFormat != null
-         && titleFormat.getDefaultFormat().getBordersValue() != null)
+         && titleFormat.getDefaultFormat().getBordersValue() != null
+         && writesBorderColor(ctx, titleFormat.getDefaultFormat().getBorderColorsValue()))
       {
          titleFormat.getDefaultFormat().setBorderColorsValue(bcolors);
       }
@@ -1332,11 +1333,33 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
       VSCompositeFormat objFormat = getFormat();
 
       if(objFormat != null) {
-         objFormat.getDefaultFormat().setBorderColorsValue(bcolors);
+         if(writesBorderColor(ctx, objFormat.getDefaultFormat().getBorderColorsValue())) {
+            objFormat.getDefaultFormat().setBorderColorsValue(bcolors);
+         }
+
          objFormat.getDefaultFormat().setRoundCornerValue(borderRadius);
       }
 
       seedCardSurface(ctx);
+   }
+
+   /**
+    * Whether the seed writes its border colour over the stored default-tier one. Modern always
+    * does, as do creation and a Revert. A legacy restore writes the legacy colour only over a
+    * value modern wrote (stale modern chrome from a bookmark), so a classic asset keeps the colour
+    * it stored (0x888888 on the Examples selection lists) and a stored null stays null, as on main.
+    * Varies with: the mark (modern), Revert (transition), creation vs restore.
+    */
+   private static boolean writesBorderColor(VizContext ctx, BorderColors current) {
+      return writesBorderColor(ctx, VSObjectChromeDefaults.holdsModernBorder(current));
+   }
+
+   /**
+    * The same rule for a seed that knows which stored values its own modern branch writes.
+    * @param holdsModern whether the stored default-tier colour is one the modern branch wrote.
+    */
+   protected static boolean writesBorderColor(VizContext ctx, boolean holdsModern) {
+      return ctx.modern || ctx.transition || !ctx.restore || holdsModern;
    }
 
    /**

@@ -94,6 +94,19 @@ public abstract class LegendItem extends BoundedContainer {
    }
 
    /**
+    * Set whether the item lays out and paints with the modern spacing (label band between the
+    * paddings, centred symbol). Set by Legend from EGraph.isLegendModernSpacing; false is the
+    * classic layout.
+    */
+   void setModernSpacing(boolean modernSpacing) {
+      this.modernSpacing = modernSpacing;
+   }
+
+   boolean isModernSpacing() {
+      return modernSpacing;
+   }
+
+   /**
     * Set whether a cut label ends in an ellipsis character instead of "..".
     */
    void setEllipsis(boolean ellipsis) {
@@ -221,6 +234,16 @@ public abstract class LegendItem extends BoundedContainer {
     */
    @Override
    public void paint(Graphics2D g) {
+      if(!modernSpacing) {
+         double height = getSize().getHeight();
+
+         // the padding left logic has moved to VLegend
+         paintSymbol(g, getPosition().getX(),
+                     getPosition().getY() + (height - symbolSize) / 2);
+         vlabel.paint(g);
+         return;
+      }
+
       double bandH = getSize().getHeight() - topPadding - bottomPadding;
 
       // the padding left logic has moved to VLegend
@@ -240,20 +263,23 @@ public abstract class LegendItem extends BoundedContainer {
       double width = getSize().getWidth();
       // the label fills the content band [y + bottomPadding, y + height - topPadding]
       // (y-up) so it stays centered on the symbol for any top/bottom padding
-      double bandH = getSize().getHeight() - topPadding - bottomPadding;
+      double bandH = modernSpacing ?
+         getSize().getHeight() - topPadding - bottomPadding : getSize().getHeight();
+      // the classic label starts one padding step above the item origin and is as tall as the item
+      double labelY = modernSpacing ? bottomPadding : bottomPadding - topPadding;
       Point2D pos = getPosition();
 
       // the padding left logic has moved to VLegend
       if(frame instanceof LineFrame) {
          pos = new Point2D.Double(pos.getX() + LINESYMBOL_WIDTH + GAP,
-                                  pos.getY() + bottomPadding);
+                                  pos.getY() + labelY);
 
          vlabel.setSize(new DimensionD(width - LINESYMBOL_WIDTH - GAP, bandH));
          vlabel.setPosition(pos);
       }
       else {
          pos = new Point2D.Double(pos.getX() + symbolSize + GAP,
-                                  pos.getY() + bottomPadding);
+                                  pos.getY() + labelY);
 
          vlabel.setSize(new DimensionD(width - symbolSize - GAP, bandH));
          vlabel.setPosition(pos);
@@ -352,6 +378,7 @@ public abstract class LegendItem extends BoundedContainer {
    private double maxH = 0;
    private Color symbolClr = SYMBOL_COLOR;
    private double alpha = 1;
+   private boolean modernSpacing = false;
    private int topPadding = TOP_PADDING;
    private int bottomPadding = BOTTOM_PADDING;
 }

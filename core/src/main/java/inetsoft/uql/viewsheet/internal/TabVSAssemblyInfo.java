@@ -96,8 +96,14 @@ public class TabVSAssemblyInfo extends ContainerVSAssemblyInfo {
       // matches the base hook's own null-guard (VSAssemblyInfo.seedChromeDefaults): a
       // restored/malformed asset may be missing its OBJECTPATH format.
       if(objFormat != null) {
-         objFormat.getDefaultFormat().setBorderColorsValue(
-            new BorderColors(borderColor, borderColor, borderColor, borderColor));
+         // a legacy restore keeps a stored classic colour (see VSAssemblyInfo.writesBorderColor)
+         if(writesBorderColor(ctx, VSObjectChromeDefaults.holdsModernBorder(
+            objFormat.getDefaultFormat().getBorderColorsValue())))
+         {
+            objFormat.getDefaultFormat().setBorderColorsValue(
+               new BorderColors(borderColor, borderColor, borderColor, borderColor));
+         }
+
          objFormat.getDefaultFormat().setRoundCornerValue(roundCorner);
       }
 
@@ -106,8 +112,14 @@ public class TabVSAssemblyInfo extends ContainerVSAssemblyInfo {
       if(activeFormat != null) {
          Color activeColor = ctx.modern
             ? VSObjectChromeDefaults.activeIndicatorColor(ctx) : LEGACY_ACTIVE_TAB_COLOR;
-         activeFormat.getDefaultFormat().setBorderColorsValue(
-            new BorderColors(activeColor, activeColor, activeColor, activeColor));
+
+         if(writesBorderColor(ctx, VSObjectChromeDefaults.holdsModernActiveIndicator(
+            activeFormat.getDefaultFormat().getBorderColorsValue())))
+         {
+            activeFormat.getDefaultFormat().setBorderColorsValue(
+               new BorderColors(activeColor, activeColor, activeColor, activeColor));
+         }
+
          activeFormat.getDefaultFormat().setRoundCornerValue(roundCorner);
       }
    }

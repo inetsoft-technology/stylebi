@@ -17,6 +17,8 @@
  */
 package inetsoft.uql.viewsheet.internal;
 
+import inetsoft.uql.viewsheet.BorderColors;
+
 import java.awt.Color;
 
 /**
@@ -70,6 +72,12 @@ public final class VSOutputChromeDefaults {
    /** Modern primary-value foreground — the strong warm neutral (equals the chart title color), dark neutral when dark mode is on. */
    public static Color valueForeground(VizContext ctx) {
       return ctx.dark ? VALUE_FG_DARK : VALUE_FG;
+   }
+
+   /** Whether a stored colour is a modern KPI/output border (light or dark). */
+   public static boolean holdsValueBorder(BorderColors colors) {
+      return colors != null && (VALUE_BORDER.equals(colors.topColor) ||
+                                VALUE_BORDER_DARK.equals(colors.topColor));
    }
 
    /** Modern KPI/output border — the shared structural neutral (equals the title/table border), dark neutral when dark mode is on. */

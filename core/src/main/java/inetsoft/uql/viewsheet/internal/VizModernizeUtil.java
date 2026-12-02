@@ -507,7 +507,7 @@ public final class VizModernizeUtil {
     */
    public static void reseedAfterRestore(VSAssemblyInfo info) {
       if(info != null) {
-         info.seedChromeDefaults(VizContext.of(info));
+         info.seedChromeDefaults(VizContext.ofRestore(info));
       }
    }
 

@@ -962,6 +962,20 @@ $classic-on-fill: color(from var(--inet-button-primary-bg-color) srgb-linear cla
   --inet-focus-ring-width: 1px;
   --inet-focus-ring-color: var(--inet-primary-color);
   --inet-focus-ring: 0 0 0 var(--inet-focus-ring-width) var(--inet-focus-ring-color);
+
+  // The viewer's top toolbar band (Bug #82971). --inet-vs-toolbar-bg-color is derived on :root from
+  // --inet-toolbar-bg-color, which the shell palette redefined (#F1EFEA), and a derived token
+  // resolves where it is declared, so it is redeclared here with main's value
+  // ($inet-offwhite1, #fcfcfc on origin/main) rather than redeclaring its source.
+  --inet-vs-toolbar-bg-color: #fcfcfc;
+}
+
+// The band's bottom rule is .bb-gray, which reads --inet-default-border-color. That token is used by
+// hundreds of rules and the shell palette moved it (#D9D5CC); restoring it for the whole classic page
+// would half-restore its derived input/table/list borders, so only the band's rule takes main's
+// $inet-gray-border ($inet-gray1, #e0e0e0 on origin/main).
+:where(:root:not(.custom-theme)) body.viz-classic .viewer-toolbar {
+  border-bottom-color: #e0e0e0;
 }
 
 // The rest of main's runtime palette for a classic organization (Bug #82528): the base colours the
