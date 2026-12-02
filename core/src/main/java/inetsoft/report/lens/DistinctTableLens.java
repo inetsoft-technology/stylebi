@@ -1500,13 +1500,19 @@ public class DistinctTableLens extends AbstractTableLens
       }
 
       /**
-       * Hash a number by its exact long value when it has one, so that consecutive large longs
-       * (above 2^53, where several longs share one double) spread instead of colliding
-       * (bug #82981). Whole values of any type hash as the long, so equal values of different
-       * types still hash alike; the rest hash by double, which is how Tool.equals compares them.
-       * Residual: Tool.equals compares a Long above 2^53 with a Double by the rounded double, so
-       * Long 2^60+1 equals Double 2^60 but not Long 2^60. That is not transitive and no hash can
-       * satisfy it; such a mixed column may keep the Double as a separate row.
+       * Hash a number so that values Tool.equals equates hash alike, while consecutive values
+       * spread (bug #82981). Whole values that fit a long hash as that long, whatever their type.
+       * A BigDecimal/BigInteger that a double cannot hold exactly (a whole value beyond the long
+       * range, or a fraction with more than 15 significant digits) hashes by its exact
+       * stripTrailingZeros value; hashing it by its double would put up to 16384 consecutive
+       * values at 1e20 into one bucket and make the distinct quadratic. The rest hash by double,
+       * which is how Tool.equals compares them.
+       * Residual: Tool.equals compares anything involving a Double/Float by the rounded double,
+       * which is not transitive and no hash can satisfy. Long 2^60+1 equals Double 2^60 but not
+       * Long 2^60, and likewise a BigDecimal/BigInteger with more than 15 significant digits that
+       * is not exactly a double (1e20+1, 12345678901234.56) no longer merges with a Double/Float
+       * of the same rounded value; such a mixed column may keep the Double as a separate row.
+       * Columns of exact types (Long, BigDecimal, BigInteger...) are unaffected.
        */
       private static int hashNumber(Number num) {
          if(num instanceof Long || num instanceof Integer || num instanceof Short ||
@@ -1516,25 +1522,35 @@ public class DistinctTableLens extends AbstractTableLens
             return Long.hashCode(num.longValue());
          }
 
-         if(num instanceof java.math.BigDecimal) {
-            java.math.BigDecimal dec = (java.math.BigDecimal) num;
+         if(num instanceof java.math.BigDecimal || num instanceof java.math.BigInteger) {
+            java.math.BigDecimal dec = num instanceof java.math.BigDecimal ?
+               (java.math.BigDecimal) num : new java.math.BigDecimal((java.math.BigInteger) num);
+            // equal under compareTo means the same stripped form, so 1, 1.00 and 1E+0 hash alike
+            java.math.BigDecimal stripped = dec.signum() == 0 ? java.math.BigDecimal.ZERO :
+               dec.stripTrailingZeros();
+            // number of integer digits, no expansion of a huge exponent
+            long magnitude = (long) stripped.precision() - stripped.scale();
 
-            // integer digits within the long range, then check for an exact whole long
-            if(dec.precision() - dec.scale() <= 19) {
-               java.math.BigDecimal whole = dec.setScale(0, java.math.RoundingMode.DOWN);
+            if(stripped.scale() <= 0 && magnitude <= 19) {
+               java.math.BigInteger big = stripped.toBigIntegerExact();
 
-               if(whole.compareTo(dec) == 0) {
-                  java.math.BigInteger big = whole.toBigInteger();
-
-                  if(big.bitLength() <= 63) {
-                     return Long.hashCode(big.longValue());
-                  }
+               if(big.bitLength() <= 63) {
+                  return Long.hashCode(big.longValue());
                }
             }
-         }
-         else if(num instanceof java.math.BigInteger) {
-            if(((java.math.BigInteger) num).bitLength() <= 63) {
-               return Long.hashCode(num.longValue());
+
+            // beyond the double range (also keeps a huge exponent O(1)), or more digits than a
+            // double holds and not exactly a double: hash by the exact value
+            if(magnitude > 309 || stripped.precision() > 15) {
+               if(magnitude > 309) {
+                  return stripped.hashCode();
+               }
+
+               double dd = stripped.doubleValue();
+
+               if(Double.isInfinite(dd) || new java.math.BigDecimal(dd).compareTo(stripped) != 0) {
+                  return stripped.hashCode();
+               }
             }
          }
 

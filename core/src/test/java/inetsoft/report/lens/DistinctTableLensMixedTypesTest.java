@@ -192,6 +192,84 @@ class DistinctTableLensMixedTypesTest {
       }
    }
 
+   /**
+    * Bug #82981: values beyond the long range merge when they are the same exact double, and the
+    * huge exponent of a BigDecimal is never expanded.
+    */
+   @Test
+   void hashDistinctMergesExactDoublesBeyondTheLongRange() {
+      Object[][] groups = {
+         { new BigDecimal("100000000000000000000"), new BigDecimal("1E+20"),
+           new BigInteger("100000000000000000000"), 1e20d },
+         { new BigDecimal("9223372036854775808"), BigInteger.ONE.shiftLeft(63), 0x1p63 },
+         { new BigDecimal("1E+1000000"), new BigDecimal("10E+999999") },
+         { new BigDecimal("-1E+1000000"), new BigDecimal("-10E+999999") }
+      };
+
+      for(Object[] group : groups) {
+         assertEquals(1, count(oneColumn(group), new int[] { 0 }, false), describe(group));
+         assertEquals(1, count(twoColumns(group), new int[] { 0, 1 }, true),
+                      "stable " + describe(group));
+      }
+
+      assertEquals(2, count(oneColumn(new BigDecimal("1E+1000000"), new BigDecimal("-1E+1000000"),
+                                      new BigDecimal("10E+999999")), new int[] { 0 }, false));
+   }
+
+   /**
+    * Bug #82981: a whole BigDecimal/BigInteger beyond the long range, or a wide fraction, hashed
+    * by its double, so consecutive values (16384 per double at 1e20) shared a few hashes and the
+    * hash set probed long chains. Guard the cause: the hashes must be nearly all distinct.
+    */
+   @Test
+   void tupleHashSpreadsConsecutiveBigNumbers() throws Exception {
+      java.lang.reflect.Method hash =
+         Class.forName("inetsoft.report.lens.DistinctTableLens$Tuple")
+            .getDeclaredMethod("hash", Object.class);
+      hash.setAccessible(true);
+      BigInteger base = new BigInteger("100000000000000000000");
+      BigInteger neg = base.negate();
+      BigInteger gap = new BigInteger("9300000000000000000"); // between 2^63 and 1e19
+      BigDecimal fraction = new BigDecimal("1000000000000000.01"); // 18 digits
+      int n = 20_000;
+
+      java.util.Map<String, java.util.Set<Integer>> hashes = new java.util.LinkedHashMap<>();
+
+      for(String key : new String[] { "BigDecimal 1e20", "BigInteger 1e20", "BigDecimal -1e20",
+                                      "BigInteger -1e20", "BigDecimal 9.3e18", "fraction" })
+      {
+         hashes.put(key, new java.util.HashSet<>());
+      }
+
+      for(int i = 0; i < n; i++) {
+         BigInteger k = BigInteger.valueOf(i);
+         hashes.get("BigDecimal 1e20").add((Integer) hash.invoke(null, new BigDecimal(base.add(k))));
+         hashes.get("BigInteger 1e20").add((Integer) hash.invoke(null, base.add(k)));
+         hashes.get("BigDecimal -1e20").add((Integer) hash.invoke(null, new BigDecimal(neg.subtract(k))));
+         hashes.get("BigInteger -1e20").add((Integer) hash.invoke(null, neg.subtract(k)));
+         hashes.get("BigDecimal 9.3e18").add((Integer) hash.invoke(null, new BigDecimal(gap.add(k))));
+         hashes.get("fraction").add(
+            (Integer) hash.invoke(null, fraction.add(new BigDecimal(i).movePointLeft(2))));
+      }
+
+      for(java.util.Map.Entry<String, java.util.Set<Integer>> e : hashes.entrySet()) {
+         assertTrue(e.getValue().size() >= n * 99 / 100,
+                    "distinct hashes " + e.getValue().size() + " for " + e.getKey());
+      }
+   }
+
+   /** Bug #82981: consecutive whole DECIMAL(30,0) values stay one row each. */
+   @Test
+   void hashDistinctKeepsConsecutiveBigDecimalsApart() {
+      Object[] values = new Object[20_000];
+
+      for(int i = 0; i < values.length; i++) {
+         values[i] = new BigDecimal("100000000000000000000").add(BigDecimal.valueOf(i));
+      }
+
+      assertEquals(values.length, count(oneColumn(values), new int[] { 0 }, false));
+   }
+
    private static final int N = 100_000;
 
 
