@@ -116,6 +116,23 @@ export class VSSlider extends NavigationComponent<VSSliderModel> implements OnCh
    @Input()
    set model(model: VSSliderModel) {
       this._model = model;
+
+      if(!this.model.vizModern) {
+         // Legacy geometry, kept byte-identical to the pre-modern layout: the modern tightening
+         // below (smaller clearances, computed label gap, border-aware height) is gate-scoped.
+         // Known limitation: for height < HANDLE_CLEARANCE + LABEL_BOTTOM_OFFSET (53px),
+         // tick labels overflow below the component boundary in viewer mode (overflow: visible).
+         const LEGACY_LABEL_BOTTOM_OFFSET = 36; // note. coupled to legacy CSS tokens (--slider-gap 16px)
+         const LEGACY_HANDLE_CLEARANCE = 17;    // note. coupled to legacy --slider-handle-height (33px)
+         this.verticalCenter = Math.max(LEGACY_HANDLE_CLEARANCE, Math.min(
+            Math.ceil(this.model.objectFormat.height / 2),
+            this.model.objectFormat.height - LEGACY_LABEL_BOTTOM_OFFSET
+         ));
+         this.effectiveGap = 16; // legacy --slider-gap
+         this.tickSize = GuiTool.measureText("|", this.getFont());
+         return;
+      }
+
       // Center the track vertically, but shift it upward on short components so tick labels fit within the component height.
       // Known limitation: for height < HANDLE_CLEARANCE + LABEL_BOTTOM_OFFSET (36px),
       // tick labels overflow below the component boundary in viewer mode (overflow: visible).

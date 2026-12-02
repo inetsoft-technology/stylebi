@@ -67,6 +67,7 @@ export function makeVSSliderModel(overrides: Partial<VSSliderModel> = {}): VSSli
       value: 50,
       currentLabel: "",
       refresh: true,
+      vizModern: true, // the geometry specs assert the modern layout; legacy has its own group
       objectFormat: {
          ...TestUtils.createMockVSFormatModel(),
          width: 200,
