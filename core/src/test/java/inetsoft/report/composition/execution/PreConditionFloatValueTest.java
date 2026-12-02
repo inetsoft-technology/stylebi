@@ -460,6 +460,21 @@ class PreConditionFloatValueTest {
       assertInstanceOf(Float.class, BOUND.get(0), "bound " + boundText());
    }
 
+   // Bug #83055: a plain column of the JDBC FLOAT (double precision) type declared as float is
+   // not an expression, the Float is still bound as the decimal it was typed as
+   @Test
+   void floatVariableInHavingOnPlainDoublePrecisionColumn() throws Exception {
+      assertEquals(1, havingRows("discount", XCondition.EQUAL_TO, false, XSchema.FLOAT,
+                                 new String[] { "0.2" }, false, cols -> {
+         ColumnRef c = (ColumnRef) cols.getAttribute("discount");
+         c.setDataType(XSchema.FLOAT);
+         ((AttributeRef) c.getDataRef()).setSqlType(Types.FLOAT);
+      }), "sql " + lastSql() + " bound " + boundText());
+      assertTrue(lastSql().contains("having"), "the condition must be merged into the SQL: " +
+                 lastSql());
+      assertBoundDecimals();
+   }
+
    /**
     * Runs "MAX(column) op $(v0) [, $(v1)]" as a post-condition of the whole table (no group
     * column, so the aggregate and its condition are merged into the SQL as a HAVING clause).
@@ -469,12 +484,20 @@ class PreConditionFloatValueTest {
    private int havingRows(String column, int op, boolean equal, String varType,
                           String[] values, boolean multi) throws Exception
    {
+      return havingRows(column, op, equal, varType, values, multi, cols -> {});
+   }
+
+   private int havingRows(String column, int op, boolean equal, String varType,
+                          String[] values, boolean multi,
+                          java.util.function.Consumer<ColumnSelection> prepare) throws Exception
+   {
       clearCaches();
       SENT.clear();
       BOUND.clear();
       Worksheet ws = new Worksheet();
       SQLBoundTableAssembly table = sqlTable(ws, true);
       ColumnSelection cols = table.getColumnSelection(false);
+      prepare.accept(cols);
       AggregateInfo ainfo = new AggregateInfo();
       AggregateRef aggregate = new AggregateRef(cols.getAttribute(column), AggregateFormula.MAX);
       ainfo.addAggregate(aggregate);
