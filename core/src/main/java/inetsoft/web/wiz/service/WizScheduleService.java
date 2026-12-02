@@ -968,6 +968,105 @@ public class WizScheduleService {
    }
 
    /**
+    * The task "Run Now" would start, refusing what "Run Now" refuses (a task the caller cannot
+    * see, no read right on the task's owner, a scheduler that is not started, a disabled task),
+    * with the portal's own text; nothing is started, so a caller can show the user what the run
+    * would do (the task's actions) before asking for the go-ahead.
+    *
+    * @param owner the owner's user name; null for the caller's own task.
+    */
+   public TaskView validateRun(String name, String owner, Principal user) throws Exception {
+      Principal real = WizDashboardAccess.realUser(user);
+      ScheduleTask task = requireRunTarget(name, owner, user, real);
+      portal(() -> scheduleService.checkRunNow(Tool.byteEncode(task.getTaskId()), real));
+      return views.view(task, user, false);
+   }
+
+   /**
+    * Asks the Scheduler to run a task now, as the Schedule page's "Run Now" does. The run is
+    * asynchronous: the answer is the task as it is a moment after the request (its status shows
+    * whether it has started and, later, how it ended), not the outcome.
+    *
+    * @param owner the owner's user name; null for the caller's own task.
+    */
+   public RunResult run(String name, String owner, Principal user) throws Exception {
+      Principal real = WizDashboardAccess.realUser(user);
+      ScheduleTask task = requireRunTarget(name, owner, user, real);
+      String taskId = task.getTaskId();
+      // the portal service resolves the task in the caller's organization, checks the read right on
+      // the task's owner, the scheduler and the task being enabled, and audits the run
+      portal(() -> scheduleService.runScheduledTask(Tool.byteEncode(taskId), real));
+      return new RunResult("run", true, views.view(reread(task), user, false));
+   }
+
+   /**
+    * Asks the Scheduler to cancel the task's current run, as the Schedule page's "Stop Now" does.
+    * A task that is not running is left as it is: the portal does not check, and neither does this.
+    *
+    * @param owner the owner's user name; null for the caller's own task.
+    */
+   public RunResult stop(String name, String owner, Principal user) throws Exception {
+      Principal real = WizDashboardAccess.realUser(user);
+      ScheduleTask task = requireRunTarget(name, owner, user, real);
+      String taskId = task.getTaskId();
+      portal(() -> scheduleService.stopScheduledTask(Tool.byteEncode(taskId), real));
+      return new RunResult("stop", true, views.view(reread(task), user, false));
+   }
+
+   /**
+    * The task the caller may run or stop: the Schedule tab and scheduler access are held and the
+    * task is one the Schedule page lists for the caller (a task of another user that page does
+    * not list is reported as not found, like a missing one).
+    */
+   private ScheduleTask requireRunTarget(String name, String owner, Principal user,
+                                         Principal real)
+   {
+      access.requireScheduleAccess(user);
+      return requireVisibleTask(name, owner, user, real);
+   }
+
+   /** The task as the manager holds it now, or the one given when it is gone. */
+   private ScheduleTask reread(ScheduleTask task) {
+      ScheduleTask current = scheduleManager.getScheduleTask(task.getTaskId());
+      return current == null ? task : current;
+   }
+
+   /**
+    * Calls a portal service method that reports its refusals as plain exceptions: the portal's own
+    * message and security refusals keep their type, anything else is a refusal of the request (400)
+    * that carries the portal's text, not a server fault.
+    */
+   private static void portal(PortalCall call) throws Exception {
+      try {
+         call.run();
+      }
+      catch(RuntimeException | inetsoft.sree.security.SecurityException e) {
+         // the controller answers a security refusal with 403 and cuts the caller's principal out
+         // of the portal's text itself (WizScheduleController.forbiddenMessage), so the text goes
+         // through as it is
+         throw e;
+      }
+      catch(Exception e) {
+         throw new IllegalArgumentException(e.getMessage(), e);
+      }
+   }
+
+   @FunctionalInterface
+   private interface PortalCall {
+      void run() throws Exception;
+   }
+
+   /**
+    * The answer to a run or stop request: the Scheduler was asked, and the task as it is a moment
+    * later.
+    *
+    * @param action    {@code run} or {@code stop}.
+    * @param requested always true: a refused request is an error, never this answer.
+    */
+   public record RunResult(String action, boolean requested, TaskView task) {
+   }
+
+   /**
     * The one check shared by {@link #delete} and {@link #validateDelete}: the task is the
     * caller's own, the Schedule tab would let them remove it, and no other task is set to run
     * after it or to run it.
@@ -2258,11 +2357,11 @@ public class WizScheduleService {
     * or update, and the full actions of the single read) and {@code actions-delivery} (the
     * {@code saveToDisk}, {@code notification} and {@code alert} of an action) and {@code folders}
     * (the {@code folder} of a create or update, the folder routes and the delete of several
-    * tasks).
+    * tasks) and {@code run} (the routes that run a task now and stop its current run).
     */
    static final List<String> FEATURES =
       List.of("list-v2", "options", "conditions", "task-options", "actions", "actions-delivery",
-              "folders");
+              "folders", "run");
 
    public record FormatOptions(List<String> formats, String defaultFormat,
                                List<String> features)
