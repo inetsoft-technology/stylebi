@@ -22,6 +22,7 @@ import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.request.ExportDatabaseTableToCsvRequest;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.composition.execution.AssetDataCache;
 import inetsoft.report.composition.execution.AssetQuerySandbox;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.XNodeMetaTable;
@@ -333,6 +334,11 @@ public class RawDataService {
       int rowCount = lens.getRowCount();
       int colCount = lens.getColCount();
 
+      // Bug #82969: moreRows does not throw when the query fails part-way or is cancelled, it
+      // just stops with the rows read so far. Check before the first byte is written so the
+      // caller can still answer with an error instead of a short file passed off as complete.
+      checkReadCompleted(lens, rowCount, loadRows);
+
       // Bug #79596: the lens cuts every cell over max.cell.size while it is read below, so scan
       // the uncut values first and report before any byte is streamed.
       if(warningsSink != null) {
@@ -363,6 +369,34 @@ public class RawDataService {
          // each cut cell queued a user message on this pooled thread; nothing reads them here
          CoreTool.clearUserMessage();
       }
+   }
+
+   /**
+    * Never let a cut-short read pass as a complete export, the same check
+    * WorksheetPreviewService applies to a preview. A failure that only happens after the rows
+    * this export is meant to write (the row cap) were already loaded leaves a complete file, so it
+    * is not an error.
+    *
+    * @param rowCount the lens' row count after {@code moreRows}; negative while more rows follow
+    *                 (the cap was reached)
+    * @param loadRows the number of rows the export asked the lens to load
+    */
+   private void checkReadCompleted(TableLens lens, int rowCount, int loadRows) {
+      if(!AssetDataCache.isCancelled(lens) || rowCount < 0 || rowCount >= loadRows) {
+         return;
+      }
+
+      Exception loadException = AssetDataCache.getLoadException(lens);
+
+      if(loadException != null) {
+         throw new RuntimeException("the query failed while its rows were being read: " +
+                                    XNodeTableLens.getRootCauseMessage(loadException),
+                                    loadException);
+      }
+
+      throw new RuntimeException(
+         "the read was cancelled before it finished (the query was stopped, e.g. the worksheet " +
+         "was closed or loading was cancelled), so the rows are incomplete. Retry.");
    }
 
    private void writeCsvCell(BufferedWriter writer, String cell) throws IOException {
