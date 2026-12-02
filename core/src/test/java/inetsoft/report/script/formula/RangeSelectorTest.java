@@ -160,4 +160,39 @@ class RangeSelectorTest {
       assertFalse(selector.equalsGroup(1L, 2L));
       assertFalse(selector.equalsGroup(1L, "x"));
    }
+
+   /**
+    * Bug #82972: a fractional Double, Float or BigDecimal kept only a few decimals in its key,
+    * so distinct group values shared it.
+    */
+   @Test
+   void fractionalValuesThatDifferKeepDifferentKeys() {
+      assertNotEquals(key(-143075.8567777793), key(-143075.85677777417));
+      assertNotEquals(key(-143075.85677777417), key(-143075.8567777645));
+      assertNotEquals(key(-38957.283282176555), key(-38957.28328217655));
+      assertNotEquals(key(1.231), key(1.234));
+      assertNotEquals(key(100.004), key(100.001));
+      assertNotEquals(key(0.1234567), key(0.1234599));
+      assertNotEquals(key(1.231f), key(1.234f));
+      assertNotEquals(key(new BigDecimal("1.231")), key(new BigDecimal("1.234")));
+   }
+
+   @Test
+   void fractionalValuesKeyAsTheirShortestDecimalWhateverTheType() {
+      // a Float keys as its own digits, not as the digits of its widened double
+      Object[] values = { 1.1d, 1.1f, new BigDecimal("1.10"), "1.1" };
+
+      for(Object value : values) {
+         assertEquals("1.1", key(value), value.getClass().getSimpleName());
+      }
+
+      assertEquals("-143075.8567777793", key(-143075.8567777793));
+      assertEquals("-38957.28328217655", key(-38957.28328217655));
+      assertEquals("0.0001", key(0.0001));
+      assertEquals("0.0000000001", key(1e-10));
+      assertEquals("0", key(-0.0d));
+      assertEquals("0", key(-0.0f));
+      // a string is not a number, "1.10" stays apart from "1.1"
+      assertEquals("1.10", key("1.10"));
+   }
 }

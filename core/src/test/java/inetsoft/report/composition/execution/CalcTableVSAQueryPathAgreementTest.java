@@ -2934,6 +2934,81 @@ class CalcTableVSAQueryPathAgreementTest {
    }
 
    /**
+    * Bug #82972: the group key of a fractional number kept only a few decimals (1.231 and 1.234
+    * both keyed "1.23"), so each group of a shared key showed the last value (quick path) or the
+    * sum (script path) of all of them. Double, float and decimal group columns on both paths.
+    */
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("closeFractionalGroups")
+   void fractionalGroupsThatAgreeInTheFirstDecimalsGiveTheValuesOfTheirGroupsOnBothPaths(
+      String name, String type, IntFunction<Object> value) throws Exception
+   {
+      assertTypedGroupValues(name, type, value);
+   }
+
+   static Stream<Arguments> closeFractionalGroups() {
+      return Stream.of(
+         Arguments.of("double 1.231 to 1.236", XSchema.DOUBLE,
+                      (IntFunction<Object>) i -> 1.231 + i / 1000.0),
+         Arguments.of("float 1.231 to 1.236", XSchema.FLOAT,
+                      (IntFunction<Object>) i -> 1.231f + i / 1000f),
+         Arguments.of("decimal 1.231 to 1.236", XSchema.DECIMAL,
+                      (IntFunction<Object>) i -> new BigDecimal("1.231").add(BigDecimal.valueOf(i, 3))),
+         Arguments.of("double of the report", XSchema.DOUBLE,
+                      (IntFunction<Object>) i -> BUG_82972_REGIONS[i]));
+   }
+
+   /** Bug #82972: the reporter's regions; three and two of them agree to the 10th decimal. */
+   private static final double[] BUG_82972_REGIONS = {
+      -143294.14980999986, -143075.8567777793, -143075.85677777417, -143075.8567777645,
+      -38957.283282176555, -38957.28328217655 };
+   private static final double[] BUG_82972_TOTALS = { 1, 10, 20, 30, 4, 5 };
+
+   @Test
+   void theRegionsOfTheReportGiveTheirOwnSumsInRowsAndColumnsOnBothPaths() throws Exception {
+      Object[][] data = new Object[7][];
+      data[0] = new Object[] { "Region", "Total" };
+
+      for(int i = 0; i < 6; i++) {
+         // reversed, so that the rows are not already in the order of the groups
+         data[6 - i] = new Object[] { BUG_82972_REGIONS[i], BUG_82972_TOTALS[i] };
+      }
+
+      String[] types = { XSchema.DOUBLE, XSchema.DOUBLE };
+      List<List<Object>> expected = new ArrayList<>();
+      expected.add(row(null, null));
+
+      for(int i = 0; i < 6; i++) {
+         expected.add(row(BUG_82972_REGIONS[i], BUG_82972_TOTALS[i]));
+      }
+
+      assertBothPaths(new Scenario("bug 82972 rows", types, data, 2, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+      }), expected);
+
+      Scenario columns = new Scenario("bug 82972 columns", types, data, 7, false, l -> {
+         TableCellBinding g = group("Region");
+         g.setExpansion(TableCellBinding.EXPAND_H);
+         l.setCellBinding(0, 1, g);
+         l.setCellBinding(1, 1, summaryOfColumns("Total", "Sum"));
+      });
+
+      for(boolean script : new boolean[] { false, true }) {
+         List<List<Object>> table = run(columns, script);
+         List<Object> sums = new ArrayList<>();
+
+         for(int i = 0; i < 6; i++) {
+            assertEquals(BUG_82972_REGIONS[i], table.get(0).get(i + 1), "region, column " + (i + 1));
+            sums.add(((Number) table.get(1).get(i + 1)).doubleValue());
+         }
+
+         assertEquals(Arrays.stream(BUG_82972_TOTALS).boxed().toList(), sums,
+                      script ? "script path" : "quick path");
+      }
+   }
+
+   /**
     * Bug #82781: on the script path the Others cell of a Top N with Others compares each row's
     * Long group value with the top values in inArray. A Long that a double cannot hold failed the
     * conversion (the row stayed in Others), and a Long a double can hold matched a different top
