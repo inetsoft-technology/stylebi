@@ -33,6 +33,8 @@ package inetsoft.sree.security;
  * [XML: missing-required-tags]   XML omits any one of clientInfo/secureID/age/accessed/properties   -> parseXML() throws IOException naming the missing element
  * [IsWizPrincipal: true]         SRPrincipal with wiz="true" property                                -> isWizPrincipal() true
  * [IsWizPrincipal: false]        SRPrincipal with no/other wiz property, or a non-SRPrincipal         -> isWizPrincipal() false
+ * [WithoutWizBypass: wiz]        wiz-tagged principal                                                -> untagged copy, same identity/roles/groups/org, still counts as logged in; original untouched
+ * [WithoutWizBypass: other]      principal that is not wiz-tagged                                    -> the same instance, unchanged
  *
  */
 
@@ -108,6 +110,44 @@ class SRPrincipalTest {
          assertFalse(SRPrincipal.isWizPrincipal(wrongValue));
          assertFalse(SRPrincipal.isWizPrincipal(null));
          assertFalse(SRPrincipal.isWizPrincipal(() -> "not-an-sr-principal"));
+      }
+   }
+
+   // [WithoutWizBypass: wiz] the copy answers permission checks as the real user: same identity,
+   // roles, groups and org, no wiz tag, and still authenticated (its JWT was verified upstream)
+   @Test
+   void withoutWizBypass_wizPrincipal_returnsUntaggedCopyThatStaysAuthenticated() {
+      try(MockedStatic<XSessionService> sessionService = mockSessionService()) {
+         SRPrincipal wiz = newPrincipal();
+         wiz.setProperty("wiz", "true");
+
+         java.security.Principal real = SRPrincipal.withoutWizBypass(wiz);
+
+         assertNotSame(wiz, real);
+         assertFalse(SRPrincipal.isWizPrincipal(real));
+         SRPrincipal copy = (SRPrincipal) real;
+         assertEquals(wiz.getName(), copy.getName());
+         assertArrayEquals(wiz.getRoles(), copy.getRoles());
+         assertArrayEquals(wiz.getGroups(), copy.getGroups());
+         assertEquals(wiz.getOrgId(), copy.getOrgId());
+         assertEquals("ocean", copy.getProperty("theme"));
+         assertTrue(copy.isIgnoreLogin());
+         // the request's own principal keeps its bypass for everything else it does
+         assertTrue(SRPrincipal.isWizPrincipal(wiz));
+         assertFalse(wiz.isIgnoreLogin());
+      }
+   }
+
+   // [WithoutWizBypass: other] a principal without the wiz tag needs no copy
+   @Test
+   void withoutWizBypass_nonWizPrincipal_returnsSameInstance() {
+      try(MockedStatic<XSessionService> sessionService = mockSessionService()) {
+         SRPrincipal plain = newPrincipal();
+         java.security.Principal other = () -> "not-an-sr-principal";
+
+         assertSame(plain, SRPrincipal.withoutWizBypass(plain));
+         assertSame(other, SRPrincipal.withoutWizBypass(other));
+         assertNull(SRPrincipal.withoutWizBypass(null));
       }
    }
 
