@@ -45,16 +45,21 @@
 .chart-area__axis-surface {
   background: color-mix(in srgb, var(--inet-primary-soft-color) 40%, transparent);
   border: 1px dashed var(--inet-primary-color);
-  border-radius: var(--inet-radius-sm, 4px);
-  overflow: hidden;
 
-  .label {
-    display: block;
-    padding: 0 var(--inet-space-2, 4px);
-    font-size: 0.9em;
-    white-space: nowrap;
+  // the rounded corners and the shrunk, ellipsized "Drop X field" label belong to the modern drop
+  // zones only; the static areas (the wizard, and the switch off) keep the classic X and Y label
+  &:not(.chart-area__axis-surface--static) {
+    border-radius: var(--inet-radius-sm, 4px);
     overflow: hidden;
-    text-overflow: ellipsis;
+
+    .label {
+      display: block;
+      padding: 0 var(--inet-space-2, 4px);
+      font-size: 0.9em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 
   &.bd-selected {
