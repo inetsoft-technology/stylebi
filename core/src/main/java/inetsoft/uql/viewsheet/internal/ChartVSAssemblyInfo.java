@@ -768,6 +768,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          val = pair.getFieldValue().getValue();
       }
 
+      // bug #83007: a decimal value is not parsed by getObject() and stays a string, which a
+      // database such as PostgreSQL does not compare with a numeric column
+      val = toDecimal(dtype, val);
+
       Object val2 = null;
 
       // val could be 'Others'
@@ -780,7 +784,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       if(pair.getFieldValue2() != null) {
-         val2 = pair.getFieldValue2().getObject(dtype);
+         val2 = toDecimal(dtype, pair.getFieldValue2().getObject(dtype));
       }
 
       boolean convertType = true;
@@ -846,6 +850,22 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       return new ConditionItem(ref, cond, level);
+   }
+
+   /**
+    * Convert a numeric string of a decimal column to a number. Other values are returned as is.
+    */
+   private static Object toDecimal(String dtype, Object val) {
+      if(XSchema.DECIMAL.equals(dtype) && val instanceof String) {
+         try {
+            return new java.math.BigDecimal(((String) val).trim());
+         }
+         catch(NumberFormatException ignore) {
+            // not a number (e.g. Others), keep the string
+         }
+      }
+
+      return val;
    }
 
    /**
