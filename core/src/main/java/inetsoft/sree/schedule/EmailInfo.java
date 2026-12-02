@@ -41,6 +41,19 @@ class EmailInfo implements Cloneable, Serializable, HttpXMLSerializable {
    }
 
    /**
+    * Copies the settings; every field is a text or a flag, so the copy shares nothing.
+    */
+   @Override
+   public Object clone() {
+      try {
+         return super.clone();
+      }
+      catch(CloneNotSupportedException e) {
+         throw new IllegalStateException(e);
+      }
+   }
+
+   /**
     * Set the emails to send the report.
     * @param emails comma separated email list.
     */

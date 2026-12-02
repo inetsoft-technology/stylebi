@@ -448,7 +448,7 @@ public class WizScheduleService {
                      List.of(requireActionModel(action, real)))
          .options(options.model())
          .build();
-      String dashboard = actionList ? builtActions.firstPath() : entry.getPath();
+      List<String> dashboard = actionList ? builtActions.paths() : List.of(entry.getPath());
       ScheduleTask candidate = WizScheduleTaskOptions.guarded(options, dashboard, () -> refused(
          () -> scheduleTaskService.createTask(
             model, null, linkUri, real, ScheduleTaskScope.OWN, false)));
@@ -616,8 +616,8 @@ public class WizScheduleService {
          .actions(actions)
          .options(applied.model())
          .build();
-      String dashboardPath = actionList ? builtActions.firstPath() :
-         entry == null ? null : entry.getPath();
+      List<String> dashboardPath = actionList ? builtActions.paths() :
+         entry == null ? List.of() : List.of(entry.getPath());
       ScheduleTask candidate = WizScheduleTaskOptions.guarded(applied, dashboardPath, () -> refused(
          () -> scheduleTaskService.validateTask(
             model, linkUri, real, false, ScheduleTaskScope.OWN)));
@@ -887,9 +887,12 @@ public class WizScheduleService {
    /**
     * The actions of a request as the Schedule tab's editor models: for each entry a dashboard
     * action built from the portal's defaults for a new action (or, when the stored task has a
-    * dashboard action at the same position for the same dashboard, from that action, so what the
-    * entry leaves out stays), with the entry's fields applied and checked by the portal's rules.
-    * The list replaces the task's whole list.
+    * dashboard action for the same dashboard, from that action, so what the entry leaves out
+    * stays), with the entry's fields applied and checked by the portal's rules. The list
+    * replaces the task's whole list. An entry is paired with the stored action of its dashboard,
+    * not with the stored action at its position, so a reordered list keeps what each action
+    * also does (saves to disk, notifies, alerts); a stored action of that kind with no entry is
+    * refused rather than dropped.
     */
    private BuiltActions buildActions(List<ActionSpec> specs, ScheduleTask stored, Principal user,
                                      IdentityID caller, Principal real)
@@ -900,47 +903,100 @@ public class WizScheduleService {
             "'actions' needs at least one dashboard action; delete the task to remove them all.");
       }
 
-      if(stored != null) {
-         for(int i = 0; i < stored.getActionCount(); i++) {
-            if(!(stored.getAction(i) instanceof ViewsheetAction)) {
-               throw new IllegalArgumentException(
-                  "The task also has a " + stored.getAction(i).getClass().getSimpleName() +
-                  ", which 'actions' cannot write and would drop; change this task through " +
-                  "its editor model.");
-            }
+      int storedCount = stored == null ? 0 : stored.getActionCount();
+
+      for(int i = 0; i < storedCount; i++) {
+         if(!(stored.getAction(i) instanceof ViewsheetAction)) {
+            throw new IllegalArgumentException(
+               "The task also has a " + stored.getAction(i).getClass().getSimpleName() +
+               ", which 'actions' cannot write and would drop; change this task through " +
+               "its editor model.");
          }
       }
 
-      List<ScheduleActionModel> models = new ArrayList<>();
-      List<ViewsheetAction> asked = new ArrayList<>();
-      String first = null;
+      // the dashboard of each entry: its own path, or the stored action at its position
+      List<AssetEntry> entries = new ArrayList<>();
 
       for(int i = 0; i < specs.size(); i++) {
          ActionSpec spec = specs.get(i);
          WizScheduleActions.requireDashboard(spec, i);
-         ViewsheetAction storedAction = stored != null && i < stored.getActionCount() ?
-            (ViewsheetAction) stored.getAction(i) : null;
-         AssetEntry entry;
 
          if(spec.path() != null && !spec.path().isBlank()) {
-            entry = access.requireReadableDashboard(spec.path(), spec.scope(), user);
+            entries.add(access.requireReadableDashboard(spec.path(), spec.scope(), user));
          }
-         else if(storedAction != null) {
-            AssetEntry current = AssetEntry.createAssetEntry(storedAction.getViewsheet());
-            entry = access.requireReadableDashboard(current.getPath(), scopeName(current), user);
+         else if(i < storedCount) {
+            AssetEntry current = AssetEntry.createAssetEntry(
+               ((ViewsheetAction) stored.getAction(i)).getViewsheet());
+            entries.add(access.requireReadableDashboard(current.getPath(), scopeName(current),
+                                                        user));
          }
          else {
             throw new IllegalArgumentException(
                "'" + WizScheduleActions.field(i, "path") + "' is required: name the dashboard " +
                "the action sends.");
          }
+      }
 
-         if(first == null) {
-            first = entry.getPath();
+      // pair each entry with the stored action of its dashboard; with several stored actions
+      // for one dashboard the one at the entry's position, else the first one not taken
+      int[] pair = new int[specs.size()];
+      boolean[] ambiguous = new boolean[specs.size()];
+      boolean[] taken = new boolean[storedCount];
+
+      for(int i = 0; i < specs.size(); i++) {
+         pair[i] = -1;
+         List<Integer> same = new ArrayList<>();
+
+         for(int j = 0; j < storedCount; j++) {
+            if(Objects.equals(((ViewsheetAction) stored.getAction(j)).getViewsheet(),
+                              entries.get(i).toIdentifier()))
+            {
+               same.add(j);
+            }
          }
 
-         boolean same = storedAction != null &&
-            Objects.equals(storedAction.getViewsheet(), entry.toIdentifier());
+         ambiguous[i] = same.size() > 1;
+
+         if(same.contains(i) && !taken[i]) {
+            pair[i] = i;
+         }
+         else {
+            for(int j : same) {
+               if(!taken[j]) {
+                  pair[i] = j;
+                  break;
+               }
+            }
+         }
+
+         if(pair[i] >= 0) {
+            taken[pair[i]] = true;
+         }
+      }
+
+      for(int j = 0; j < storedCount; j++) {
+         ViewsheetAction dropped = (ViewsheetAction) stored.getAction(j);
+
+         if(!taken[j] && deliversElsewhere(dropped)) {
+            throw new IllegalArgumentException(
+               "'actions' has no entry for the stored action " + (j + 1) + " (" +
+               AssetEntry.createAssetEntry(dropped.getViewsheet()).getPath() + "), which also " +
+               "saves to disk, notifies or alerts and would lose that; keep an entry for that " +
+               "dashboard, or change this task through its editor model.");
+         }
+      }
+
+      List<ScheduleActionModel> models = new ArrayList<>();
+      List<ViewsheetAction> asked = new ArrayList<>();
+      List<String> paths = new ArrayList<>();
+
+      for(int i = 0; i < specs.size(); i++) {
+         ActionSpec spec = specs.get(i);
+         AssetEntry entry = entries.get(i);
+         paths.add(entry.getPath());
+         ViewsheetAction storedAction = pair[i] >= 0 ? (ViewsheetAction) stored.getAction(pair[i]) :
+            null;
+         boolean same = storedAction != null;
          ViewsheetAction action;
 
          if(same) {
@@ -958,7 +1014,7 @@ public class WizScheduleService {
                            WizScheduleActions.field(i, "bookmarks"));
          }
 
-         String password = applyEmail(action, spec.email(), same, i);
+         String password = applyEmail(action, spec.email(), same, ambiguous[i], i);
 
          if(!same && (action.getEmails() == null || action.getEmails().isBlank())) {
             throw new IllegalArgumentException(
@@ -989,21 +1045,30 @@ public class WizScheduleService {
          }
 
          if(same) {
-            model.originalIndex(i);
+            model.originalIndex(pair[i]);
          }
 
          models.add(model.build());
          asked.add(action);
       }
 
-      return new BuiltActions(models, asked, first);
+      return new BuiltActions(models, asked, paths);
+   }
+
+   /** Whether a dashboard action does more than send an email: it saves to disk, notifies or alerts. */
+   private static boolean deliversElsewhere(ViewsheetAction action) {
+      return action.getSaveFormats() != null && action.getSaveFormats().length > 0 ||
+         action.getNotifications() != null && !action.getNotifications().isBlank() ||
+         action.getAlerts() != null && action.getAlerts().length > 0;
    }
 
    /**
     * Applies the email of an entry to the action and returns the zip password to put in the
     * model, null to keep the model's (the stored one is a placeholder the save resolves).
     */
-   private String applyEmail(ViewsheetAction action, EmailSpec email, boolean same, int index) {
+   private String applyEmail(ViewsheetAction action, EmailSpec email, boolean same,
+                             boolean ambiguous, int index)
+   {
       if(email == null) {
          return null;
       }
@@ -1073,12 +1138,12 @@ public class WizScheduleService {
          action.setCompressFile(email.bundledAsZip());
       }
 
-      return applyZipSecret(action, email, same, prefix);
+      return applyZipSecret(action, email, same, ambiguous, prefix);
    }
 
    /** The zip password or secret id of an entry, refused when the attachment is not zipped. */
    private static String applyZipSecret(ViewsheetAction action, EmailSpec email, boolean same,
-                                        String prefix)
+                                        boolean ambiguous, String prefix)
    {
       boolean secret = email.secretId() != null && !email.secretId().isBlank();
       boolean password = email.password() != null;
@@ -1107,6 +1172,14 @@ public class WizScheduleService {
       }
 
       if(Util.PLACEHOLDER_PASSWORD.equals(email.password())) {
+         if(ambiguous) {
+            throw new IllegalArgumentException(
+               "'" + prefix + ".password' is the placeholder a read gives for a stored " +
+               "password, but the task has several actions for this dashboard and the " +
+               "placeholder cannot tell which stored password it stands for; give the " +
+               "password itself.");
+         }
+
          if(!same || action.isUseCredential() || action.getPassword() == null ||
             action.getPassword().isEmpty())
          {
@@ -1126,7 +1199,7 @@ public class WizScheduleService {
 
    /** The editor models of the actions a request built, with the actions as asked. */
    private record BuiltActions(List<ScheduleActionModel> models, List<ViewsheetAction> asked,
-                               String firstPath)
+                               List<String> paths)
    {
    }
 

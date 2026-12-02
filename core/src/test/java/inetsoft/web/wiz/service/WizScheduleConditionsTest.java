@@ -1237,19 +1237,50 @@ class WizScheduleConditionsTest {
          return action;
       }
 
-      /** What the save does without the email delivery option: the email comes back empty. */
-      private void dropEmail(ScheduleAction action) {
-         if(!emailDeliveryOption && action instanceof ViewsheetAction dashboard) {
-            dashboard.setEmails(null);
-            dashboard.setCCAddresses(null);
-            dashboard.setBCCAddresses(null);
-            dashboard.setSubject(null);
-            dashboard.setMessage(null);
-            dashboard.setFileFormat(null);
-            dashboard.setCompressFile(false);
-            dashboard.setPassword(null);
-            dashboard.setMatchLayout(false);
+      /**
+       * What the save's sanitizer does without the email delivery option: an action that replaces
+       * a stored action of the same dashboard with an email gets that email back whatever the
+       * request set, any other action gets no email at all.
+       */
+      private void sanitizeEmail(ScheduleAction action, ScheduleAction stored) {
+         if(emailDeliveryOption || !(action instanceof ViewsheetAction dashboard)) {
+            return;
          }
+
+         if(stored instanceof ViewsheetAction old &&
+            java.util.Objects.equals(old.getViewsheet(), dashboard.getViewsheet()) &&
+            old.getEmails() != null && !old.getEmails().isEmpty())
+         {
+            dashboard.setEmails(old.getEmails());
+            dashboard.setCCAddresses(old.getCCAddresses());
+            dashboard.setBCCAddresses(old.getBCCAddresses());
+            dashboard.setFrom(old.getFrom());
+            dashboard.setSubject(old.getSubject());
+            dashboard.setMessage(old.getMessage());
+            dashboard.setFileFormat(old.getFileFormat());
+            dashboard.setDeliverLink(old.isDeliverLink());
+            dashboard.setMatchLayout(old.isMatchLayout());
+            dashboard.setExpandSelections(old.isExpandSelections());
+            dashboard.setOnlyDataComponents(old.isOnlyDataComponents());
+            dashboard.setExportAllTabbedTables(old.isExportAllTabbedTables());
+            dashboard.setEmailCSVConfig(old.getEmailCSVConfig());
+            dashboard.setAttachmentName(old.getAttachmentName());
+            dashboard.setCompressFile(old.isCompressFile());
+            dashboard.setUseCredential(old.isUseCredential());
+            dashboard.setSecretId(old.getSecretId());
+            dashboard.setPassword(old.getPassword());
+            return;
+         }
+
+         dashboard.setEmails(null);
+         dashboard.setCCAddresses(null);
+         dashboard.setBCCAddresses(null);
+         dashboard.setSubject(null);
+         dashboard.setMessage(null);
+         dashboard.setFileFormat(null);
+         dashboard.setCompressFile(false);
+         dashboard.setPassword(null);
+         dashboard.setMatchLayout(false);
       }
 
       private ScheduleTaskEditorModel editorModel(ScheduleTask task) {
@@ -1301,7 +1332,9 @@ class WizScheduleConditionsTest {
          model.conditions().forEach(m -> task.addCondition((ScheduleCondition) itemOf.get(m)));
          model.actions().forEach(m -> {
             ScheduleAction action = actionFrom(m, existing);
-            dropEmail(action);
+            Integer at = m.originalIndex();
+            sanitizeEmail(action, at == null || at >= existing.getActionCount() ? null :
+                             existing.getAction(at));
             task.addAction(action);
          });
          applyOptions(model.options(), task);

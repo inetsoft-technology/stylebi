@@ -469,9 +469,29 @@ final class WizScheduleActions {
                "('" + field(i, "email") + "'; the email delivery schedule option).");
          }
 
+         // everything the save's sanitizer restores from the stored action for a user without the
+         // email delivery option, and what the save itself rewrites
+         requireSame(i, "email.to", WizScheduleService.split(want.getEmails()),
+                     WizScheduleService.split(got.getEmails()));
          requireSame(i, "email.cc", want.getCCAddresses(), got.getCCAddresses());
          requireSame(i, "email.bcc", want.getBCCAddresses(), got.getBCCAddresses());
+         requireSame(i, "email.subject", want.getSubject(), got.getSubject());
+         requireSame(i, "email.message", want.getMessage(), got.getMessage());
+
+         // an empty attachment name is derived from the dashboard by the save
+         if(want.getAttachmentName() != null && !want.getAttachmentName().isBlank()) {
+            requireSame(i, "email.attachmentName", want.getAttachmentName(),
+                        got.getAttachmentName());
+         }
+
          requireSame(i, "email.format", want.getFileFormat(), got.getFileFormat());
+
+         // the save keeps the CSV settings of an email only for the CSV format
+         if("CSV".equalsIgnoreCase(want.getFileFormat())) {
+            requireSame(i, "email.csv", csvSignature(want.getEmailCSVConfig()),
+                        csvSignature(got.getEmailCSVConfig()));
+         }
+
          requireSame(i, "email.bundledAsZip", want.isCompressFile(), got.isCompressFile());
          requireSame(i, "email.deliverLink", want.isDeliverLink(), got.isDeliverLink());
          requireSame(i, "email.matchLayout", want.isMatchLayout(), got.isMatchLayout());
@@ -484,6 +504,14 @@ final class WizScheduleActions {
          requireSame(i, "email.password", hasPassword(want), hasPassword(got));
          requireSame(i, "email.secretId", secret(want), secret(got));
       }
+   }
+
+   /** The CSV settings as text; no settings are the defaults, as the save makes them. */
+   private static String csvSignature(CSVConfig config) {
+      CSVConfig c = config == null ? new CSVConfig() : config;
+      String quote = c.getQuote() == null ? "" : c.getQuote();
+      return "delimiter " + c.getDelimiter() + ", quote " + quote + ", keepHeader " +
+         c.isKeepHeader() + ", tabDelimited " + c.isTabDelimited();
    }
 
    private static boolean hasPassword(ViewsheetAction action) {
@@ -499,7 +527,9 @@ final class WizScheduleActions {
       if(!Objects.equals(blank(want), blank(got))) {
          throw new IllegalArgumentException(
             "'" + field(index, name) + "' would not be kept as given (" + shown(want) +
-            "): the Schedule page saves " + shown(got) + " for you.");
+            "): the Schedule page saves " + shown(got) + " for you" +
+            (name.startsWith("email.") ? " (a user without the email delivery schedule option " +
+               "cannot change an email's fields)." : "."));
       }
    }
 

@@ -25,6 +25,8 @@ import inetsoft.sree.schedule.ScheduleAction;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.TimeCondition;
 import inetsoft.sree.schedule.ViewsheetAction;
+import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
+import org.mockito.ArgumentCaptor;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
@@ -449,6 +451,189 @@ class WizScheduleActionsTest {
          new ParameterSpec("p", "string", null, "b", null)), 0));
       assertThrows(IllegalArgumentException.class, () -> WizScheduleActions.parameters(List.of(
          new ParameterSpec("p", "string", null, List.of("a"), null)), 0));
+   }
+
+   /** An email action as an admin made it: the user of these tests lacks the email delivery option. */
+   private static ViewsheetAction emailAction(String dashboard) {
+      ViewsheetAction action = new ViewsheetAction();
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        dashboard, null, ORG);
+      action.setViewsheet(entry.toIdentifier());
+      action.setEmails("a@x.com");
+      action.setSubject("Old subject");
+      action.setMessage("Old message");
+      action.setFileFormat("CSV");
+      action.setAttachmentName("old-name");
+      action.setEmailCSVConfig(new inetsoft.report.io.csv.CSVConfig(",", "\"", true, false));
+      return action;
+   }
+
+   private static ScheduleTask taskWith(String name, ViewsheetAction... actions) {
+      ScheduleTask task = stored(name);
+      task.removeAction(0);
+
+      for(ViewsheetAction action : actions) {
+         task.addAction(action);
+      }
+
+      return task;
+   }
+
+   @Test
+   void aUserWithoutTheEmailDeliveryOptionCannotChangeAnyFieldOfAnExistingEmail() throws Exception {
+      Fixture f = new Fixture();
+      f.emailDeliveryOption = false;
+      f.store(taskWith("t", emailAction("Sales/Overview")));
+
+      for(Object[] change : new Object[][] {
+         { "to", new EmailSpec(List.of("b@x.com"), null, null, null, null, null, null, null, null,
+                               null, null, null, null, null, null, null) },
+         { "subject", new EmailSpec(null, null, null, "New subject", null, null, null, null, null,
+                                    null, null, null, null, null, null, null) },
+         { "message", new EmailSpec(null, null, null, null, "New message", null, null, null, null,
+                                    null, null, null, null, null, null, null) },
+         { "attachmentName", new EmailSpec(null, null, null, null, null, null, "new-name", null,
+                                           null, null, null, null, null, null, null, null) },
+         { "csv", new EmailSpec(null, null, null, null, null, null, null, null, null, null, null,
+                                null, null, null, null, new CsvSpec(";", null, null, null)) },
+      })
+      {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> f.service.validateUpdate("t", update(List.of(
+               action("Sales/Overview", (EmailSpec) change[1]))), f.wiz, "u/"),
+            "a changed " + change[0] + " is stored as the old value, so it has to be refused");
+
+         assertTrue(e.getMessage().contains("actions[0].email." + change[0]), e.getMessage());
+         assertTrue(e.getMessage().contains("email delivery schedule option"), e.getMessage());
+      }
+
+      verify(f.manager, never()).setScheduleTask(any(), any(), any(), any());
+   }
+
+   @Test
+   void aUserWithoutTheEmailDeliveryOptionMayResendWhatTheEmailAlreadyHas() throws Exception {
+      Fixture f = new Fixture();
+      f.emailDeliveryOption = false;
+      f.store(taskWith("t", emailAction("Sales/Overview")));
+      EmailSpec same = new EmailSpec(List.of("a@x.com"), null, null, "Old subject", "Old message",
+                                     "CSV", "old-name", false, null, null, false, true, false,
+                                     false, false, new CsvSpec(",", "\"", true, false));
+
+      TaskView view = f.service.validateUpdate("t", update(List.of(
+         action("Sales/Overview", same))), f.wiz, "u/");
+
+      assertEquals(List.of("a@x.com"), view.actions().get(0).email().to());
+      assertEquals("Old subject", view.actions().get(0).email().subject());
+   }
+
+   @Test
+   void aReorderedListIsPairedByDashboardSoNothingAnActionAlsoDoesIsLost() throws Exception {
+      Fixture f = new Fixture();
+      ViewsheetAction first = emailAction("Sales/Overview");
+      first.setNotifications("ops@x.com");
+      ViewsheetAction second = emailAction("Sales/Detail");
+      f.store(taskWith("t", first, second));
+
+      f.service.validateUpdate("t", update(List.of(
+         action("Sales/Detail", null), action("Sales/Overview", null))), f.wiz, "u/");
+
+      ArgumentCaptor<ScheduleTaskEditorModel> sent = ArgumentCaptor.forClass(
+         ScheduleTaskEditorModel.class);
+      verify(f.tasks).validateTask(sent.capture(), any(), any(), anyBoolean(), any());
+      assertEquals(List.of(1, 0), sent.getValue().actions().stream()
+         .map(a -> a.originalIndex()).toList());
+   }
+
+   @Test
+   void aStoredActionThatAlsoNotifiesIsNeverDroppedSilently() throws Exception {
+      Fixture f = new Fixture();
+      ViewsheetAction notifying = emailAction("Sales/Overview");
+      notifying.setNotifications("ops@x.com");
+      f.store(taskWith("t", notifying, emailAction("Sales/Detail")));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateUpdate("t", update(List.of(
+            action("Sales/Detail", null))), f.wiz, "u/"));
+
+      assertTrue(e.getMessage().contains("no entry for the stored action 1 (Sales/Overview)"),
+                 e.getMessage());
+      assertTrue(e.getMessage().contains("saves to disk, notifies or alerts"), e.getMessage());
+
+      // a stored action that only sends an email may be left out: the list replaces all
+      f.store(taskWith("u", emailAction("Sales/Overview"), emailAction("Sales/Detail")));
+      f.service.validateUpdate("u", update(List.of(action("Sales/Detail", null))), f.wiz, "u/");
+   }
+
+   @Test
+   void twoActionsForOneDashboardNeverSwapTheirZipPasswords() throws Exception {
+      Fixture f = new Fixture();
+      ViewsheetAction one = emailAction("Sales/Overview");
+      one.setCompressFile(true);
+      one.setPassword("p1");
+      ViewsheetAction two = emailAction("Sales/Overview");
+      two.setCompressFile(true);
+      two.setPassword("p2");
+      f.store(taskWith("t", one, two));
+      EmailSpec placeholder = new EmailSpec(null, null, null, null, null, null, null, true,
+                                            Util.PLACEHOLDER_PASSWORD, null, null, null, null,
+                                            null, null, null);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> f.service.validateUpdate("t", update(List.of(
+            action("Sales/Overview", placeholder), action("Sales/Overview", placeholder))),
+            f.wiz, "u/"));
+
+      assertTrue(e.getMessage().contains("actions[0].email.password"), e.getMessage());
+      assertTrue(e.getMessage().contains("several actions for this dashboard"), e.getMessage());
+
+      // the password itself is fine
+      EmailSpec given = new EmailSpec(null, null, null, null, null, null, null, true, "p9",
+                                      null, null, null, null, null, null, null);
+      f.service.validateUpdate("t", update(List.of(
+         action("Sales/Overview", given), action("Sales/Overview", given))), f.wiz, "u/");
+   }
+
+   @Test
+   void theExecuteAsRefusalNamesTheDashboardTheSaveRefused() throws Exception {
+      Fixture f = new Fixture();
+      doThrow(new inetsoft.sree.security.SecurityException(
+         "Unauthorized access to viewsheet \"1^128^__NULL__^Sales/Detail^org1\" by x, it isn't " +
+            "readable by the user or the task's run principal")).when(f.manager)
+         .checkScheduleTaskSave(anyString(), any(ScheduleTask.class), any());
+      TaskRequest request = new TaskRequest("t", null, null, null, null, "daily", "08:30", null,
+         null, null, null, null, null, null, null, null, null, null, null, null, null,
+         new inetsoft.web.wiz.service.WizScheduleService.OptionsSpec(
+            java.util.Map.of("executeAs", java.util.Map.of("type", "user", "name", "alice"))),
+         List.of(action("Sales/Overview", email(List.of("a@x.com"), "PDF")),
+                 action("Sales/Detail", email(List.of("b@x.com"), "PDF"))));
+
+      SecurityException e = assertThrows(SecurityException.class,
+         () -> f.service.validateCreate(request, f.wiz, "u/"));
+
+      assertTrue(e.getMessage().contains("may not read the dashboard \"Sales/Detail\""),
+                 e.getMessage());
+      assertFalse(e.getMessage().contains("Sales/Overview"), e.getMessage());
+   }
+
+   @Test
+   void aZipPasswordStaysWhenAnUpdateOnlySetsBundledAsZipFalseAsOnTheSchedulePage()
+      throws Exception
+   {
+      Fixture f = new Fixture();
+      ViewsheetAction zipped = emailAction("Sales/Overview");
+      zipped.setCompressFile(true);
+      zipped.setPassword("p1");
+      f.store(taskWith("t", zipped));
+      EmailSpec unzip = new EmailSpec(null, null, null, null, null, null, null, false, null,
+                                      null, null, null, null, null, null, null);
+
+      f.service.update("t", update(List.of(action("Sales/Overview", unzip))), f.wiz, "u/");
+
+      ViewsheetAction now = (ViewsheetAction) f.held.values().iterator().next().getAction(0);
+      assertFalse(now.isCompressFile());
+      // the page only disables the password field when the zip box is cleared; the stored
+      // password is kept, and an empty password clears it
+      assertEquals("p1", now.getPassword());
    }
 
    private static ActionSpec action(String path, EmailSpec email) {

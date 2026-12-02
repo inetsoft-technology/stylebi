@@ -305,6 +305,17 @@ final class WizScheduleTaskOptions {
    static <T> T guarded(Applied applied, String dashboard, WizScheduleService.SaveCall<T> call)
       throws Exception
    {
+      return guarded(applied, dashboard == null ? List.of() : List.of(dashboard), call);
+   }
+
+   /**
+    * @param dashboards the dashboards of the task; the refusal names the one the save's text
+    *                   refers to, or says it is one of them when it cannot tell.
+    */
+   static <T> T guarded(Applied applied, List<String> dashboards,
+                        WizScheduleService.SaveCall<T> call)
+      throws Exception
+   {
       try {
          return call.call();
       }
@@ -317,9 +328,8 @@ final class WizScheduleTaskOptions {
             throw new SecurityException(
                "'options.executeAs' \"" + applied.executeAsName() + "\" cannot be used: the task " +
                "would run as that " + (applied.executeAsType() == Identity.GROUP ? "group" : "user") +
-               ", which may not read " + (dashboard == null ? "the task's dashboard" :
-               "the dashboard \"" + dashboard + "\"") + ". Name a user or group that can read it, " +
-               "or leave 'executeAs' out.", e);
+               ", which may not read " + dashboardNamed(dashboards, e.getMessage()) +
+               ". Name a user or group that can read it, or leave 'executeAs' out.", e);
          }
 
          if(applied.executeAsGiven() && e.getMessage() != null &&
@@ -338,6 +348,37 @@ final class WizScheduleTaskOptions {
    }
 
    /**
+    * The dashboard a refusal is about: the only one, else the longest of the task's dashboards
+    * whose path the save's text contains, else a statement that it is one of them.
+    */
+   private static String dashboardNamed(List<String> dashboards, String message) {
+      List<String> distinct = dashboards == null ? List.of() : dashboards.stream()
+         .filter(Objects::nonNull).distinct().toList();
+
+      if(distinct.isEmpty()) {
+         return "the task's dashboard";
+      }
+
+      if(distinct.size() == 1) {
+         return "the dashboard \"" + distinct.get(0) + "\"";
+      }
+
+      String named = null;
+
+      for(String path : distinct) {
+         if(message != null && message.contains(path) &&
+            (named == null || path.length() > named.length()))
+         {
+            named = path;
+         }
+      }
+
+      return named != null ? "the dashboard \"" + named + "\"" :
+         "one of the task's dashboards (" + String.join(", ", distinct.stream()
+            .map(d -> "\"" + d + "\"").toList()) + ")";
+   }
+
+   /**
     * The save's refusal of a task whose run principal (or its saver) cannot read a dashboard
     * ({@code ScheduleManager.checkActionSheetRead}).
     */
@@ -352,6 +393,14 @@ final class WizScheduleTaskOptions {
     */
    static void requireStorable(Applied applied, ScheduleManager manager, ScheduleTask candidate,
                                Principal real, String dashboard)
+      throws Exception
+   {
+      requireStorable(applied, manager, candidate, real,
+                      dashboard == null ? List.<String>of() : List.of(dashboard));
+   }
+
+   static void requireStorable(Applied applied, ScheduleManager manager, ScheduleTask candidate,
+                               Principal real, List<String> dashboard)
       throws Exception
    {
       if(!applied.executeAsGiven() || applied.executeAsClear() || candidate == null) {
