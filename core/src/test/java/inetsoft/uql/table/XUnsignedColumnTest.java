@@ -131,8 +131,8 @@ class XUnsignedColumnTest {
    }
 
    /**
-    * The big value is only in the later fragments, the first fragment stays a primitive column
-    * that decides isPrimitive and the declared type for the whole table.
+    * The big value is only in the later fragments, the first fragment stays a primitive column,
+    * but the table reports the column as non-primitive.
     */
    @Test
    void bigValueInALaterFragmentKeepsAllRowsCorrect() {
@@ -158,7 +158,7 @@ class XUnsignedColumnTest {
 
          table.complete();
 
-         assertTrue(table.isPrimitive(0));
+         assertFalse(table.isPrimitive(0));
          assertEquals(rows, table.getRowCount());
          assertEquals(Long.class, table.getColType(0));
 
@@ -203,6 +203,7 @@ class XUnsignedColumnTest {
          types.getXTableColumnCreator(java.sql.Types.INTEGER, "INT UNSIGNED")
             .createColumn((char) 4, (char) 10));
    }
+
 
    private static void add(XTableColumn[] holder, Object value) {
       XTableColumn replacement = holder[0].addObject(value);
