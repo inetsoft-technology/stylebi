@@ -850,7 +850,8 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
                               values[i] = null;
                            }
 
-                           values[i] = SelectionSet.normalize(values[i]);
+                           values[i] = SelectionSet.normalize(
+                              toMeasureKey(values[i], dimRefs.get(i).getDataType()));
                         }
 
                         SelectionSet.Tuple setval = new SelectionSet.Tuple(values, dimRefs.size());
@@ -864,7 +865,7 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
                         if(!seenKeys.add(setval)) {
                            // NoneFormula keeps the last value, so a second row of the same key
                            // (the query grouped finer than the selection item) is not combined
-                           LOG.warn("Calc field measure query of {} returned more than one" +
+                           LOG.debug("Calc field measure query of {} returned more than one" +
                                     " row for a selection item", vname);
                         }
 
@@ -904,6 +905,25 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
       vsDimensionRef.setDateLevel(XSchema.TIME.equals(ref.getDataType()) ?
                                      DateRangeRef.SECOND_INTERVAL : DateRangeRef.NONE);
       return vsDimensionRef;
+   }
+
+   /**
+    * The group value of a TIME dimension grouped to the second is a time of the day. Databases
+    * without a time-only second function (e.g. SQL Server, Sybase) return the group as a
+    * datetime (1900-01-01 hh:mm:ss), which would not match the java.sql.Time item key, so
+    * it is converted back to the time of the day.
+    */
+   static Object toMeasureKey(Object value, String dataType) {
+      if(XSchema.TIME.equals(dataType) && value instanceof Date &&
+         !(value instanceof java.sql.Time))
+      {
+         Calendar cal = Calendar.getInstance();
+         cal.setTime((Date) value);
+         return new java.sql.Time(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE),
+                                  cal.get(Calendar.SECOND));
+      }
+
+      return value;
    }
 
    private static final Color SOFT_RED = new Color(0xFF4040);

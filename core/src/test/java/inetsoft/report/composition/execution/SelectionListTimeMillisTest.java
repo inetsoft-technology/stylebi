@@ -191,6 +191,21 @@ class SelectionListTimeMillisTest {
    }
 
    @Test
+   void datetimeGroupOfTimeDimensionKeysAsTheTimeItem() {
+      // SQL Server / Sybase return the second group of a TIME column as 1900-01-01 hh:mm:ss
+      java.sql.Timestamp group = java.sql.Timestamp.valueOf("1900-01-01 13:45:30.0");
+      Object key = SelectionSet.normalize(
+         AbstractSelectionVSAQuery.toMeasureKey(group, XSchema.TIME));
+      assertEquals(SelectionSet.normalize(ms("13:45:30", 250)), key);
+
+      // other types and values are untouched
+      assertSame(group, AbstractSelectionVSAQuery.toMeasureKey(group, XSchema.TIME_INSTANT));
+      Time t = ms("13:45:30", 0);
+      assertSame(t, AbstractSelectionVSAQuery.toMeasureKey(t, XSchema.TIME));
+      assertNull(AbstractSelectionVSAQuery.toMeasureKey(null, XSchema.TIME));
+   }
+
+   @Test
    void conditionKeepsNullAndOtherTypesExact() {
       ColumnRef ref = ref();
       List<Object> objs = new ArrayList<>();
