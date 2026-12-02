@@ -168,6 +168,23 @@ public class ColumnMapFilterTest {
       Assertions.assertEquals("#,##0", meta.getXFormatInfo().getFormatSpec());
    }
 
+   /**
+    * A date part header mapped to a base column with a different header must not inherit
+    * the format of that base column, even when the base has no meta for the header (bug
+    * #82904).
+    */
+   @Test
+   public void datePartHeaderMappedToDifferentBaseHeaderGetsNoBaseFormat() {
+      TableLens base = formatLens(new Object[][] { { "t", "x" }, { 1.0, 2.0 } },
+         Map.of("t", "yyyy-MM-dd HH"));
+      ColumnMapFilter filter = new ColumnMapFilter(base, new int[] { 0, 1 });
+      filter.setObject(0, 0, "Hour(ntime_calc)");
+
+      XMetaInfo meta = filter.getDescriptor().getXMetaInfo(new TableDataPath(
+         -1, TableDataPath.DETAIL, "Double", new String[] { "Hour(ntime_calc)" }));
+      Assertions.assertNull(meta);
+   }
+
    private static TableLens formatLens(Object[][] rows, Map<String, String> formats) {
       return new DefaultTableLens(rows) {
          @Override
