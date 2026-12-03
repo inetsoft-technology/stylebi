@@ -20,6 +20,8 @@ package inetsoft.uql.viewsheet.internal;
 import inetsoft.util.Tool;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Collection;
 import java.util.Objects;
 
@@ -43,7 +45,11 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
          obj = Double.valueOf(obj.toString());
       }
 
-      obj = Tool.normalize(obj);
+      // a whole number above 2^53 that a double cannot hold keeps its last digits, so the items
+      // 2^53 and 2^53+1 of a NUMBER(19) column stay different (83027). Tool.normalize is shared
+      // with scripts and stays a double.
+      Object exact = normalizeLargeIntegral(obj);
+      obj = exact != null ? exact : Tool.normalize(obj);
 
       // a selection item of a time column stands for one second (the item value is formatted
       // as HH:mm:ss), so the milliseconds of the data must not make a value different (82586)
@@ -79,6 +85,47 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    }
 
    /**
+    * Get the exact key of a Long/BigInteger/BigDecimal whole number that a double cannot hold.
+    * @return a stripped BigDecimal for such a value, or null if the value normalizes as before.
+    */
+   private static Object normalizeLargeIntegral(Object obj) {
+      BigDecimal big;
+
+      if(obj instanceof Long) {
+         big = BigDecimal.valueOf((Long) obj);
+      }
+      else if(obj instanceof BigInteger) {
+         big = new BigDecimal((BigInteger) obj);
+      }
+      else if(obj instanceof BigDecimal) {
+         big = (BigDecimal) obj;
+      }
+      else {
+         return null;
+      }
+
+      // fewer than 16 integer digits is always exact as a double
+      if(big.precision() - big.scale() < 16) {
+         return null;
+      }
+
+      BigDecimal stripped = big.stripTrailingZeros();
+
+      if(stripped.scale() > 0) {
+         return null;
+      }
+
+      double dval = big.doubleValue();
+
+      // an exactly representable value (or one beyond the double range) keeps the double form
+      if(Double.isInfinite(dval) || new BigDecimal(dval).compareTo(big) == 0) {
+         return null;
+      }
+
+      return stripped;
+   }
+
+   /**
     * Constructor.
     */
    public SelectionSet() {
@@ -110,8 +157,10 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
 
       Class cls = obj == null ? null : obj.getClass();
 
+      // only a large whole number is still a BigDecimal after normalize, converting it to the
+      // double of the set would match its neighbour above 2^53 (83027)
       if(dtype != null && cls != null && !cls.equals(dtype) &&
-         !dtype.equals(Tuple.class) && !cls.equals(Tuple.class))
+         !dtype.equals(Tuple.class) && !cls.equals(Tuple.class) && !cls.equals(BigDecimal.class))
       {
          obj = Tool.getData(dtype, obj);
       }
