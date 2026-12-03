@@ -1098,10 +1098,14 @@ public class WorksheetTableService {
 
    /**
     * Reassigns the worksheet's primary table after its previous primary was deleted.
-    * Only acts when exactly one remaining table has no other remaining table depending
-    * on it (an unambiguous leaf) — mirrors the "don't guess" convention used when a
-    * batch's intended primary fails to build (see {@code addOneTable}): zero or multiple
-    * candidates leave the worksheet without a primary rather than silently picking one.
+    * A table with no other remaining table depending on it is a leaf. A single visible leaf
+    * becomes the primary. With several visible leaves (one terminal table per wiz generation)
+    * the leaf carrying the highest {@code _<n>} generation suffix wins, but only when exactly
+    * one leaf has that generation: a failed generation's tables are deleted, so the highest
+    * surviving generation is the last committed one and its terminal is the previous primary.
+    * Any other case (no suffixes, a tie, a hidden sole leaf) keeps the "don't guess"
+    * convention used when a batch's intended primary fails to build (see {@code addOneTable}):
+    * the worksheet is left without a primary.
     */
    // Package-private (not private) so WorksheetTableServiceDeleteTablesTest can exercise it
    // directly, mirroring the shouldProbe/applyWindowColumns test convention in this package.
@@ -1120,10 +1124,39 @@ public class WorksheetTableService {
 
       // a primary is never hidden: if the sole leaf is hidden from viewsheets, leave the
       // worksheet without a primary rather than creating a hidden one
-      if(leaves.size() == 1 &&
-         ((TableAssembly) worksheet.getAssembly(leaves.get(0))).isVisibleTable())
-      {
-         worksheet.setPrimaryAssembly(leaves.get(0));
+      if(leaves.size() == 1) {
+         if(((TableAssembly) worksheet.getAssembly(leaves.get(0))).isVisibleTable()) {
+            worksheet.setPrimaryAssembly(leaves.get(0));
+         }
+
+         return;
+      }
+
+      int top = -1;
+      String topLeaf = null;
+      boolean tie = false;
+
+      for(String leaf : leaves) {
+         Integer generation = MetadataApiService.parseGeneration(leaf);
+
+         if(generation == null ||
+            !((TableAssembly) worksheet.getAssembly(leaf)).isVisibleTable())
+         {
+            continue;
+         }
+
+         if(generation > top) {
+            top = generation;
+            topLeaf = leaf;
+            tie = false;
+         }
+         else if(generation == top) {
+            tie = true;
+         }
+      }
+
+      if(topLeaf != null && !tie) {
+         worksheet.setPrimaryAssembly(topLeaf);
       }
    }
 
