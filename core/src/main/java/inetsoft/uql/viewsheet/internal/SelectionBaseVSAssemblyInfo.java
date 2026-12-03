@@ -444,7 +444,7 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
     * container, left-aligned, and without a format.css title padding of its own.
     */
    public boolean isTitleOverRows() {
-      if(getVizMark() == null || getTitlePadding() != null || isInSelectionContainer()) {
+      if(!VizContext.isModern(this) || getTitlePadding() != null || isInSelectionContainer()) {
          return false;
       }
 

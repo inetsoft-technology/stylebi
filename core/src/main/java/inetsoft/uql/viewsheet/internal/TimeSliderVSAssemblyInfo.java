@@ -845,7 +845,7 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
       Insets padding = getPadding();
 
       // an unmarked slider's stored format.css padding was never drawn
-      if(isAdhocFilter() || padding == null || getVizMark() == null && !isUserPadding()) {
+      if(isAdhocFilter() || padding == null || !VizContext.isModern(this) && !isUserPadding()) {
          return new Insets(0, 0, 0, 0);
       }
 
