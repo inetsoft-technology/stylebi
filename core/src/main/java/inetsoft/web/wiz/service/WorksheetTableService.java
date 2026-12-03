@@ -2657,6 +2657,10 @@ public class WorksheetTableService {
       ColumnSelection cs = table.getColumnSelection(true);
       ColumnSelection privateCs = table.getColumnSelection(false);
 
+      // Resolve every group/aggregate/secondary field BEFORE mutating the private selection, so a
+      // refused request leaves the table (and any column ref shared with its base) untouched.
+      requireAggregateFieldsResolve(cs, groups, aggregates);
+
       if(groups != null) {
          for(WorksheetTable.GroupByFieldInfo grp : groups) {
             DataRef ref = cs.getAttribute(grp.getFieldName());
@@ -2846,6 +2850,76 @@ public class WorksheetTableService {
          table.setAggregate(true);
          table.setColumnSelection(privateCs, false);
       }
+   }
+
+   /** Maximum number of available column names listed in an unresolved-field message. */
+   private static final int MAX_LISTED_COLUMNS = 30;
+
+   /**
+    * Fails when a group-by field, aggregate field or two-column secondary field of the request does
+    * not resolve in the table's column selection. Silently skipping it would build a table with no
+    * GROUP BY or no measure and report success. The message is a single line (a multi-line message
+    * is truncated downstream) and names the offending field as the caller spelled it.
+    */
+   private static void requireAggregateFieldsResolve(
+      ColumnSelection cs, List<WorksheetTable.GroupByFieldInfo> groups,
+      List<WorksheetTable.AggregateFieldInfo> aggregates)
+   {
+      if(groups != null) {
+         for(int i = 0; i < groups.size(); i++) {
+            String name = groups.get(i).getFieldName();
+
+            if(Tool.isEmptyString(name) || !(cs.getAttribute(name) instanceof ColumnRef)) {
+               throw unresolvedAggregateField("aggregateInfo.groups[" + i + "].fieldName", name, cs);
+            }
+         }
+      }
+
+      if(aggregates != null) {
+         for(int i = 0; i < aggregates.size(); i++) {
+            WorksheetTable.AggregateFieldInfo agg = aggregates.get(i);
+            String name = agg.getFieldName();
+
+            if(Tool.isEmptyString(name) || cs.getAttribute(name) == null) {
+               throw unresolvedAggregateField(
+                  "aggregateInfo.aggregates[" + i + "].fieldName", name, cs);
+            }
+
+            AggregateFormula formula = AggregateFormula.getFormula(agg.getFormula());
+            String secondary = agg.getSecondaryField();
+
+            if(formula != null && formula.isTwoColumns() && !Tool.isEmptyString(secondary) &&
+               cs.getAttribute(secondary) == null)
+            {
+               throw unresolvedAggregateField(
+                  "aggregateInfo.aggregates[" + i + "].secondaryField", secondary, cs);
+            }
+         }
+      }
+   }
+
+   private static IllegalArgumentException unresolvedAggregateField(
+      String where, String name, ColumnSelection cs)
+   {
+      StringBuilder available = new StringBuilder();
+      int count = cs.getAttributeCount();
+
+      for(int i = 0; i < count && i < MAX_LISTED_COLUMNS; i++) {
+         if(i > 0) {
+            available.append(", ");
+         }
+
+         available.append(cs.getAttribute(i).getName());
+      }
+
+      if(count > MAX_LISTED_COLUMNS) {
+         available.append(", ... (").append(count - MAX_LISTED_COLUMNS).append(" more)");
+      }
+
+      String shown = Tool.isEmptyString(name) ? "(empty)" : "'" + name + "'";
+      String message = where + " " + shown + " is not a column of this table, so the GROUP BY " +
+         "or measure would be dropped. Available columns: " + available;
+      return new IllegalArgumentException(message.replaceAll("[\r\n]+", " "));
    }
 
    // ─── Condition list ───────────────────────────────────────────────────────
