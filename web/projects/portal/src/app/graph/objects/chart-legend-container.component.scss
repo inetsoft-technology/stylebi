@@ -16,7 +16,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 .legend-container__outline-rectangle {
-  border: 1px solid gray; // left as not themeable
+  // two-tone on authoring surfaces; the viewer keeps gray
+  border: 1px solid var(--inet-composer-resize-stroke, gray);
+  box-shadow: 0 0 0 1px var(--inet-composer-resize-halo);
   display: block;
   width: 0;
   height: 0;

@@ -121,21 +121,29 @@ How it works (Feature #80673):
   `:root.shell-dark` or `:where(.shell-dark)`, and component styles read dark-only roles (below). The
   login page (which loads `global.css` but no component styles) and the workspace chooser (which
   loads neither) are server pages, so `login.css` and `layout.css` carry their own dark rules, scoped
-  the same way. The dark rules apply only under the class. Four both-shell changes shipped with this
+  the same way. The dark rules apply only under the class. Five both-shell changes shipped with this
   work and are not gated by it: the New Data Source cards (#8277), the hover consistency pass (one
   hover language, see shell-design-spec.md), the composer's selection indicators (PR8: handles,
   the selection and layout outlines and the authoring marquee use one content-independent two-tone
   design, a #123C44 stroke with a white halo, the same in both shells; custom-theme pages keep their
   earlier look, apart from two layout-pane differences: a transparent outline where there was none,
-  and 8px corner handles where the AI assistant's stray CSS had shrunk and moved them), and the
+  and 8px corner handles where the AI assistant's stray CSS had shrunk and moved them), the
   composer's drop feedback (PR9: the same two-tone pair; a drop target on the canvas gets a solid
   stroke with a 4px halo, a faint white wash and no resize handles, so drop differs from selection by
   form; the selection container's insertion bars carry a terminal dot; the line-end snap ring, the
   freehand table's cell grid, the chart drop region and the binding editor's field drop border are
   two-tone too; the binding editor's chart drop region also applies when that editor is opened from
   the viewer's Edit mode, since it is the same component, while the wizard preview's stays green;
-  custom-theme pages keep their earlier drop look, with no exception); everything else in a light
-  shell is unchanged.
+  custom-theme pages keep their earlier drop look, with no exception), and the composer's resize and
+  move feedback (PR10: the same pair; the resize value labels of the chart, the tables, the
+  selection list and tree, the check box and radio button and the titles are a #123C44 fill with
+  white text and a 1px white ring, and the resize lines and preview frames (the legend move outline,
+  the selection list's cell, measure-bar and column-width frames) are a #123C44 stroke with a 1px
+  white halo (drawn inside the border on the measure bar, which fills its clipping cell), on the
+  composer canvas and in the binding editor, including the binding editor opened from the viewer;
+  the viewer and the wizard preview keep their grey, and custom-theme pages keep their earlier look,
+  with no exception, assuming no theme has its own `.bd-primary` rule, which the selection list's
+  cell-resize border now overrides); everything else in a light shell is unchanged.
 - **Resolved on the server** by `ShellDarkMode.isDark()`, called from `HomePageController`: a custom
   theme is never dark; then the user's `UserEnv` `shellAppearance` (`light` / `dark`; honored, but no
   UI writes it yet); then `portal.shellDark`, org scoped with the site value as fallback, default
