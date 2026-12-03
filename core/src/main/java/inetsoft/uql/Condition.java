@@ -2150,6 +2150,15 @@ public class Condition extends AbstractCondition {
          for(int k = 0; k < nlist2.getLength(); k++) {
             items[k] = Tool.getValue(nlist2.item(k), false, true, true);
 
+            // bug #82378: a number above 2^53 must not be rounded when it is read back
+            if(items[k] instanceof String && ctype && isExactNumberOp()) {
+               Object exact = parseExactNumber((String) items[k]);
+
+               if(exact != null) {
+                  items[k] = exact;
+               }
+            }
+
             // a date saved before #77605 may have a Buddhist or Japanese year
             if(items[k] instanceof String && XSchema.isDateType(getType())) {
                items[k] = Tool.toGregorianPersistentDate((String) items[k]);
@@ -2173,7 +2182,38 @@ public class Condition extends AbstractCondition {
          val = Tool.toGregorianPersistentDate(val);
       }
 
+      Object exact = isExactNumberOp() ? parseExactNumber(val == null ? "" : val) : null;
+
+      if(exact != null) {
+         return exact;
+      }
+
       return getObject(getType(), (val == null ? "" : val));
+   }
+
+   private boolean isExactNumberOp() {
+      return op != STARTING_WITH && op != CONTAINS && op != LIKE && op != DATE_IN;
+   }
+
+   /**
+    * Parse a saved value of a double, decimal or long condition without rounding it to a double
+    * (bug #82378).
+    * @return the parsed number, or null if the type is another one or the text is not a number.
+    */
+   private Object parseExactNumber(String val) {
+      String type = getType();
+      boolean isLong = XSchema.LONG.equals(type);
+
+      if(!isLong && !XSchema.DOUBLE.equals(type) && !XSchema.DECIMAL.equals(type)) {
+         return null;
+      }
+
+      try {
+         return isLong ? (Object) Long.valueOf(val.trim()) : parseDoubleValue(val.trim());
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
    }
 
    /**
