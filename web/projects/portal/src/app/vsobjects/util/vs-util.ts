@@ -325,6 +325,8 @@ export namespace VSUtil {
       newModel.titles = oldModel.titles;
       newModel.stringDictionary = oldModel.stringDictionary;
       newModel.regionMetaDictionary = oldModel.regionMetaDictionary;
+      newModel.tipVersion = oldModel.tipVersion;
+      newModel.lazyTips = oldModel.lazyTips;
       newModel.axes = oldModel.axes;
       newModel.legends = oldModel.legends;
       newModel.facets = oldModel.facets;

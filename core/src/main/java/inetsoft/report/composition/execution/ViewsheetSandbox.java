@@ -6733,6 +6733,28 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Get the cached graph pair of a chart, without creating or initializing one. Unlike
+    * {@link #getVGraphPair}, this never starts to build a graph and never replaces or cancels the
+    * cached pair, so it is cheap and safe for a request (tooltip) that only makes sense for the
+    * pair the chart areas were created from.
+    *
+    * @param name the chart name.
+    *
+    * @return the cached pair, or <tt>null</tt> if there is none (it is not created yet, or
+    * has been cleared or garbage collected).
+    */
+   public VGraphPair peekVGraphPair(String name) {
+      int index = name.lastIndexOf('.');
+
+      if(index >= 0) {
+         ViewsheetSandbox box = getSandbox(name.substring(0, index));
+         return disposed || box == null ? null : box.peekVGraphPair(name.substring(index + 1));
+      }
+
+      return disposed ? null : pairs.get(name);
+   }
+
+   /**
     * Clear a cached graph if chart descriptor changed.
     */
    public void clearGraphIfChanged(String name, ChartDescriptor cdesc) {

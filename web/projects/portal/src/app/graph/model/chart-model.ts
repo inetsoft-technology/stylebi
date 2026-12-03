@@ -41,6 +41,11 @@ export interface ChartModel {
    titles: Title[];
    stringDictionary: string[];
    regionMetaDictionary: RegionMeta[];
+   // identifies the graph the regions were created from, sent with the tooltip request of a
+   // region that has a tipKey
+   tipVersion?: number;
+   // true if the regions carry a tipKey instead of a tooltip in the string dictionary
+   lazyTips?: boolean;
    genTime: number;
    axisHidden: boolean;
    titleHidden: boolean;

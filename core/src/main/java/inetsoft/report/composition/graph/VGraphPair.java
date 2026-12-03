@@ -67,9 +67,11 @@ import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.lang.ref.SoftReference;
 import java.util.List;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * VGraphPair, contains two visual graphs, one for real size and
@@ -84,6 +86,56 @@ public class VGraphPair {
     */
    public VGraphPair() throws Exception {
       super();
+   }
+
+   /**
+    * Get the number that identifies this pair in this JVM. The tooltips that are left out of
+    * the chart areas of a large chart are requested from the pair the areas were created from,
+    * and the version tells if the pair has been replaced since.
+    */
+   public long getVersion() {
+      return version;
+   }
+
+   /**
+    * Create an area that produces the tooltips of the visual objects of this pair on demand,
+    * for the tip keys in the chart areas that were created from this pair.
+    */
+   public PlotArea createTooltipArea(ChartInfo cinfo, String chartName) {
+      return PlotArea.createTooltipArea(vgraph, getExpandedVGraph(), egraph, cinfo, chartName);
+   }
+
+   /**
+    * Get the tooltip text of the visual object with the specified tip key.
+    *
+    * @param cinfo    the chart info the chart areas were created with.
+    * @param chartName the name of the chart.
+    * @param tipKey   the tip key of the region.
+    * @param tipSub   the index of the value label of the visual object, or -1 for the visual
+    *                 object itself.
+    *
+    * @return the tooltip text, or null if there is no such visual object.
+    */
+   public String getLazyToolTip(ChartInfo cinfo, String chartName, int tipKey, int tipSub) {
+      if(!isCompleted() || cancelled || failure != null || vgraph == null) {
+         return null;
+      }
+
+      PlotArea area = createTooltipArea(cinfo, chartName);
+      PlotArea.TipIndex index;
+
+      // the index is the same for all tooltips and expensive for a large chart. it is kept
+      // with this pair, so it goes away when the pair is replaced.
+      synchronized(tipLock) {
+         index = tipIndex == null ? null : tipIndex.get();
+
+         if(index == null) {
+            index = area.createTipIndex();
+            tipIndex = new SoftReference<>(index);
+         }
+      }
+
+      return area.getLazyToolTip(index, tipKey, tipSub);
    }
 
    /**
@@ -2872,6 +2924,12 @@ public class VGraphPair {
    // and is marked completed, so getVGraphPair() needs this flag to know not to reuse it as-is.
    private boolean dataCut = false;
    private final AtomicBoolean completed = new AtomicBoolean(false);
+   // identifies this pair, see getVersion()
+   private final long version = VERSIONS.incrementAndGet();
+   private final Object tipLock = new Object();
+   // see getTipIndex()
+   private SoftReference<PlotArea.TipIndex> tipIndex;
+   private static final AtomicLong VERSIONS = new AtomicLong();
    // set before completed, so a thread that sees completed also sees the failure
    private volatile Throwable failure;
    private boolean cscript = false;
