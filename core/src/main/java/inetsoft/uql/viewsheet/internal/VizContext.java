@@ -23,9 +23,10 @@ import inetsoft.uql.viewsheet.Viewsheet;
  * The resolved modern-visualization state a value resolver should answer against. Immutable, and
  * built in one of four ways so that the SreeEnv reads live here rather than in every resolver.
  *
- * of(VSAssemblyInfo) and of(VizMark) are now the primary factories: render-time reads resolve their
- * context from the assembly's own provenance mark, not from the org gate. ofGate() remains only for
- * the sites that have no assembly in scope to resolve a mark from.
+ * of(VSAssemblyInfo) and of(VizMark) are the render-time factories: the assembly's own provenance
+ * mark, gated by the org switch (the switch has the highest priority). ofMark(...) is the mark alone,
+ * for writers of persisted values. ofGate() remains only for the sites that have no assembly in
+ * scope to resolve a mark from.
  *
  * Never null: callers must pass one of the factories' results, never a null reference.
  */
@@ -57,13 +58,13 @@ public final class VizContext {
    }
 
    /**
-    * The context a state or bookmark restore seeds under: what of(info) gives, additionally flagged
+    * The context a state or bookmark restore seeds under: what ofMark(info) gives, additionally flagged
     * as a restore. A restored legacy asset carries what its author saved, so a seed that writes a
     * legacy default on creation must leave a stored value alone here (see
     * VSObjectChromeDefaults.holdsModernBorder).
     */
    public static VizContext ofRestore(VSAssemblyInfo info) {
-      VizContext ctx = of(info);
+      VizContext ctx = ofMark(info);
       return new VizContext(ctx.modern, ctx.dark, ctx.density, false, true);
    }
 
@@ -102,26 +103,55 @@ public final class VizContext {
    }
 
    /**
-    * The context an assembly's own provenance implies. Null, or an unmarked assembly, reads legacy.
+    * The context an assembly renders under: its own provenance mark, gated by the org switch. The
+    * switch has the highest priority - a marked assembly in a gate-off org reads legacy, so charts,
+    * tables, presenters and the model's vizModern flag all render classic. Nothing is rewritten: the
+    * mark stays persisted, and with the switch back on the assembly is modern again. Null, or an
+    * unmarked assembly, reads legacy.
+    *
+    * Use ofMark(VSAssemblyInfo) instead where a value is written into the assembly (seeds, Modernize,
+    * Revert, restore, stored-height arithmetic), so the stored values follow the mark whatever the
+    * switch says at that moment.
     */
    public static VizContext of(VSAssemblyInfo info) {
+      VizMark mark = info == null ? null : info.getVizMark();
+      return mark != null && !VSDensityDefaults.isModern() ?
+         new VizContext(false, false, densityOf(info)) : ofMark(info);
+   }
+
+   /**
+    * Whether an assembly renders modern: of(info).modern without building the context (no density
+    * walk), for hot paths such as a getter that stamps on every read.
+    */
+   public static boolean isModern(VSAssemblyInfo info) {
+      return info != null && info.getVizMark() != null && VSDensityDefaults.isModern();
+   }
+
+   /**
+    * The context an assembly's own provenance implies, whatever the org switch says. For the writers
+    * of persisted values; a render reads of(VSAssemblyInfo).
+    */
+   public static VizContext ofMark(VSAssemblyInfo info) {
       VizMark mark = info == null ? null : info.getVizMark();
       boolean modern = mark != null;
       return new VizContext(modern, modern && mark == VizMark.MODERN_DARK, densityOf(info));
    }
 
    /**
-    * The context a mark implies. The org gate does not appear: it is a creation-time switch that
-    * decides what a new assembly is stamped with, and the mark decides how a stamped one renders.
-    * Closing the gate therefore reverts nothing that resolves through here - the per-dashboard
-    * Revert action is the only route back. Density still comes from the org: the mark decides
-    * whether an assembly honours density, not which density is in force.
-    *
-    * The viz-shell / viz-shell-dark shell body classes still follow the gate, so a marked assembly
-    * in a gate-off org sits in an unthemed shell. Chart tooltips and inline SVG follow the mark;
-    * AbstractChartInfo.getTooltipStyle reads the gate only for a chart info no assembly owns.
+    * The context a mark renders under: the mark, gated by the org switch exactly as
+    * of(VSAssemblyInfo) is. Density still comes from the org: the mark decides whether an assembly
+    * honours density, not which density is in force.
     */
    public static VizContext of(VizMark mark) {
+      return mark != null && !VSDensityDefaults.isModern() ?
+         new VizContext(false, false, VSDensityDefaults.mode()) : ofMark(mark);
+   }
+
+   /**
+    * The context a mark implies, whatever the org switch says. For the writers of persisted values
+    * and for enumerating the modern palettes.
+    */
+   public static VizContext ofMark(VizMark mark) {
       boolean modern = mark != null;
       return new VizContext(modern, modern && mark == VizMark.MODERN_DARK, VSDensityDefaults.mode());
    }

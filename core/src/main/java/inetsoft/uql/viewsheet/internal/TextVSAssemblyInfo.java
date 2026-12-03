@@ -64,7 +64,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
    @Override
    public void initDefaultFormat() {
       setDefaultFormat(true);
-      VizContext ctx = VizContext.of(this);
+      VizContext ctx = VizContext.ofMark(this);
 
       // a new marked text starts at its tier's control height
       if(ctx.modern && takesDensitySize()) {
@@ -97,7 +97,7 @@ public class TextVSAssemblyInfo extends ClickableOutputVSAssemblyInfo
       setCSSDefaults();
       // this type is on bypassesBaseChrome, so the base never seeded it and never called the hook
       // for it; invoke it here so a fresh text assembly carries its own gate-dependent values
-      seedChromeDefaults(VizContext.of(this));
+      seedChromeDefaults(VizContext.ofMark(this));
    }
 
    @Override

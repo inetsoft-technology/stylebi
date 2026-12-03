@@ -83,11 +83,17 @@ class VizContextReadFlipTest {
    }
 
    @Test
-   void closingTheGateRevertsNothing() {
+   void closingTheGateRendersClassicButRevertsNothing() {
+      // spec changed by the 2026-12-03 decision on #83075: the org switch has the highest priority,
+      // so a marked table reads classic while it is off. The mark itself is untouched.
       TableVSAssemblyInfo marked = markedTable();
       SreeEnv.setProperty("viewsheet.modernVisualization", "false");
-      assertTrue(VizContext.of(marked).modern,
-                 "closing the gate reverts nothing; Revert is the only route back");
+      assertFalse(VizContext.of(marked).modern,
+                  "a gate-off org renders a marked assembly classic");
+      assertNotNull(marked.getVizMark(), "the mark stays persisted");
+      assertTrue(VizContext.ofMark(marked).modern, "writers still resolve the mark");
+      gateOn();
+      assertTrue(VizContext.of(marked).modern, "switch back on, modern again");
    }
 
    @Test

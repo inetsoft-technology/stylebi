@@ -351,7 +351,7 @@ public class SelectionListPropertyDialogService {
       else if(paddingFollowsDefault) {
          // clear the opinion and let the default decide, the same shape Revert uses
          selectionListAssemblyInfo.setUserPadding(false);
-         selectionListAssemblyInfo.resetPadding(VizContext.of(selectionListAssemblyInfo));
+         selectionListAssemblyInfo.resetPadding(VizContext.ofMark(selectionListAssemblyInfo));
       }
       else {
          selectionListAssemblyInfo.setUserPadding(true);

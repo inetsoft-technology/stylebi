@@ -1057,7 +1057,7 @@ public class ComposerVSTableService {
       }
 
       final int[] heights = new int[headerRowCount];
-      final int tier = VSDensityDefaults.headerRowHeight(VizContext.of(info), info);
+      final int tier = VSDensityDefaults.headerRowHeight(VizContext.ofMark(info), info);
 
       for(int i = 0; i < headerRowCount; i++) {
          final int current = lens == null ? -1 : lens.getRowHeight(i);

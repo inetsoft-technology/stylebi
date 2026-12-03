@@ -931,9 +931,9 @@ public class VSWizardBindingHandler {
       }
 
       if(info.getVSChartInfo() != null) {
-         (new ChangeChartProcessor()).fixSizeFrame(info.getVSChartInfo(), VizContext.of(info));
+         (new ChangeChartProcessor()).fixSizeFrame(info.getVSChartInfo(), VizContext.ofMark(info));
          ChartCreationDefaults.afterWizard(
-            info.getVSChartInfo(), VizContext.of(info),
+            info.getVSChartInfo(), VizContext.ofMark(info),
             new ChartSourceOrder(rvs.getViewsheetSandbox().orElse(null), source));
       }
 

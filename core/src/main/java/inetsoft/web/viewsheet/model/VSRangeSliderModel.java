@@ -152,7 +152,7 @@ public class VSRangeSliderModel extends VSObjectModel<TimeSliderVSAssembly> {
       this.maxRangeBarWidth -= padding.left + padding.right;
 
       // a marked slider in a selection container gives up the list's two pixels
-      if(container instanceof CurrentSelectionVSAssembly && assemblyInfo.getVizMark() != null &&
+      if(container instanceof CurrentSelectionVSAssembly && VizContext.isModern(assemblyInfo) &&
          !adhocFilter)
       {
          this.maxRangeBarWidth -= 2;

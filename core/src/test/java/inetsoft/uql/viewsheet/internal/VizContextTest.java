@@ -97,12 +97,42 @@ class VizContextTest {
    }
 
    @Test
-   void ofAMarkIsModernEvenWhenTheGateIsOff() {
-      // the gate is a creation-time switch only: it decides what a new assembly is stamped with,
-      // never how a stamped one renders
+   void ofAMarkIsLegacyWhenTheGateIsOff() {
+      // the org switch has the highest priority: a mark renders classic while it is off (#83075)
       SreeEnv.setProperty("viewsheet.modernVisualization", "false");
-      assertTrue(VizContext.of(VizMark.MODERN_LIGHT).modern,
-                 "a mark alone makes it modern - the gate && term is gone");
+      assertFalse(VizContext.of(VizMark.MODERN_LIGHT).modern);
+      assertFalse(VizContext.of(VizMark.MODERN_DARK).dark, "dark never stands without modern");
+   }
+
+   @Test
+   void ofMarkIgnoresTheGate() {
+      // the writers of persisted values resolve the mark alone, so the stored values never depend
+      // on the switch's state at that moment
+      SreeEnv.setProperty("viewsheet.modernVisualization", "false");
+      assertTrue(VizContext.ofMark(VizMark.MODERN_LIGHT).modern);
+      assertTrue(VizContext.ofMark(VizMark.MODERN_DARK).dark);
+      assertFalse(VizContext.ofMark((VizMark) null).modern);
+   }
+
+   @Test
+   void ofAnAssemblyIsLegacyWhenTheGateIsOffButItsMarkStays() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      TextVSAssemblyInfo marked = new TextVSAssemblyInfo();
+      marked.setVizMark(VizMark.MODERN_DARK);
+      assertTrue(VizContext.of(marked).modern);
+      assertTrue(VizContext.isModern(marked));
+
+      SreeEnv.setProperty("viewsheet.modernVisualization", "false");
+      assertFalse(VizContext.of(marked).modern);
+      assertFalse(VizContext.of(marked).dark);
+      assertFalse(VizContext.isModern(marked));
+      assertSame(VizMark.MODERN_DARK, marked.getVizMark(), "the mark is never cleared");
+      assertTrue(VizContext.ofMark(marked).modern, "the mark-only reader still sees it");
+      assertTrue(VizContext.ofMark(marked).dark);
+      assertTrue(VizContext.ofRestore(marked).modern, "a restore seeds under the mark");
+
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      assertTrue(VizContext.of(marked).modern, "switch back on, modern again");
    }
 
    @Test

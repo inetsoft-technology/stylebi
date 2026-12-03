@@ -355,7 +355,7 @@ public class CrosstabPropertyDialogService {
          // clear the opinion and let the default decide, the same shape Revert uses. Storing the
          // legacy inset here would pin the tier now that the value is seeded rather than resolved
          assemblyInfo.setUserPadding(false);
-         assemblyInfo.resetPadding(VizContext.of(assemblyInfo));
+         assemblyInfo.resetPadding(VizContext.ofMark(assemblyInfo));
       }
       else {
          assemblyInfo.setUserPadding(true);
@@ -380,7 +380,7 @@ public class CrosstabPropertyDialogService {
       else if(cellPaddingFollowsDefault) {
          // clear the opinion and re-seed from the tier in force: the seed stood still while the
          // author value held. Writing the density value into the USER tier would pin this tier
-         assemblyInfo.resetCellPadding(VizContext.of(assemblyInfo));
+         assemblyInfo.resetCellPadding(VizContext.ofMark(assemblyInfo));
       }
       else {
          assemblyInfo.setCellPadding(editedCellPadding, CompositeValue.Type.USER);

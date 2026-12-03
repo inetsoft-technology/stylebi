@@ -116,7 +116,7 @@ public class ChangeChartAestheticService {
          // fix bug1352448598261, chart type is not valid when in flex side,
          // so GraphUtil.as.fixVisualFrame may cause invalid result, here
          // fix it again
-         new ChangeChartDataProcessor(ninfo.getVSChartInfo(), false, VizContext.of(ninfo))
+         new ChangeChartDataProcessor(ninfo.getVSChartInfo(), false, VizContext.ofMark(ninfo))
             .process();
 
          ChangeChartProcessor pro = new ChangeChartProcessor();

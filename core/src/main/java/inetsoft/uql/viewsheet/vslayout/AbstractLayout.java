@@ -473,14 +473,14 @@ public abstract class AbstractLayout implements AssetObject {
             // If selection is drop down type and hide, get it's list height.
             int height = -1;
 
-            if(aInfo instanceof SelectionBaseVSAssemblyInfo sinfo && sinfo.getVizMark() != null) {
+            if(aInfo instanceof SelectionBaseVSAssemblyInfo sinfo && VizContext.isModern(sinfo)) {
                // a marked list takes the box it opens to
                childSize.height = sinfo.getContainedListHeight();
             }
             else if(aInfo instanceof SelectionBaseVSAssemblyInfo) {
                height = ((SelectionBaseVSAssemblyInfo) aInfo).getListHeight();
             }
-            else if(aInfo instanceof TimeSliderVSAssemblyInfo tinfo && tinfo.getVizMark() != null &&
+            else if(aInfo instanceof TimeSliderVSAssemblyInfo tinfo && VizContext.isModern(tinfo) &&
                !tinfo.isCollapsedInContainer(childSize.height))
             {
                // a marked slider takes its body

@@ -123,7 +123,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       getFormatInfo().setFormat(TITLEPATH, tFormat);
       // super seeded the title composite this method just replaced; re-run against the real one.
       // The hook is a set of unconditional writes, so running it twice changes nothing else
-      seedChromeDefaults(VizContext.of(this));
+      seedChromeDefaults(VizContext.ofMark(this));
       requestLegendCount();
    }
 
@@ -300,7 +300,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       padding = (Insets) padding.clone();
 
-      if(getVizMark() != null && !isTitleVisible()) {
+      if(VizContext.isModern(this) && !isTitleVisible()) {
          padding.top += TOP_LABEL_OVERHANG;
       }
 
@@ -603,7 +603,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     */
    public void reseedAxisLines() {
       if(getVizMark() != null) {
-         seedAxisLines(VizContext.of(this), ResolvedChartType.of(getVSChartInfo()));
+         seedAxisLines(VizContext.ofMark(this), ResolvedChartType.of(getVSChartInfo()));
       }
    }
 
@@ -1614,9 +1614,9 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     */
    public VSChartInfo getVSChartInfo() {
       // stamped on read, so every route that replaces cinfo, and every Modernize or Revert,
-      // still resolves the AUTO tooltip style from this chart's own mark
+      // still resolves the AUTO tooltip style from this chart's own mark, under the org switch
       if(cinfo != null) {
-         cinfo.setOwnerModern(getVizMark() != null);
+         cinfo.setOwnerModern(VizContext.isModern(this));
       }
 
       return cinfo;
@@ -3015,7 +3015,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       if(getChartStyle() != value && !cinfo.isMultiStyles()) {
          this.cinfo = (VSChartInfo) new ChangeChartTypeProcessor(
             getChartStyle(), value, false, false, null, getVSChartInfo(),
-       true, getChartDescriptor(), VizContext.of(this)).process();
+       true, getChartDescriptor(), VizContext.ofMark(this)).process();
       }
 
       if(!cinfo.isMultiStyles()) {
@@ -3026,7 +3026,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          ChartRef[] yrefs = cinfo.getRTYFields();
          ChangeChartProcessor processor = new ChangeChartTypeProcessor(
             getChartStyle(), value, true, true, null, getVSChartInfo(),
-            true, getChartDescriptor(), VizContext.of(this));
+            true, getChartDescriptor(), VizContext.ofMark(this));
 
          for(ChartRef[] refs : new ChartRef[][] {yrefs, xrefs}) {
             for(ChartRef ref : refs) {
@@ -3420,7 +3420,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       LegendsDescriptor legends = desc == null ? null : desc.getLegendsDescriptor();
       int layout = legends == null ? 0 : legends.getLayout();
-      VizContext ctx = VizContext.of(this);
+      VizContext ctx = VizContext.ofMark(this);
 
       setLegendCrowded(crowded);
       clearLegendCountPending();
@@ -3724,7 +3724,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     */
    public void reseedLegendPlacement() {
       if(getVizMark() != null) {
-         seedLegendPlacement(VizContext.of(this), ResolvedChartType.of(getVSChartInfo()));
+         seedLegendPlacement(VizContext.ofMark(this), ResolvedChartType.of(getVSChartInfo()));
       }
    }
 
@@ -3773,7 +3773,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     */
    public void reseedLegendTitles() {
       if(getVizMark() != null) {
-         seedLegendTitles(VizContext.of(this));
+         seedLegendTitles(VizContext.ofMark(this));
       }
    }
 
@@ -3792,14 +3792,14 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       drillCountGuard = false;
 
       if(getVizMark() != null && seededType != null && !seededType.equals(now)) {
-         seedTypeDefaults(VizContext.of(this), now);
+         seedTypeDefaults(VizContext.ofMark(this), now);
          requestLegendCount();
       }
       else if(getVizMark() != null && seededLegendKey != null && !seededLegendKey.equals(key)) {
-         seedLegendPlacement(VizContext.of(this), now);
-         seedLegendTitles(VizContext.of(this));
-         seedValuesVisible(VizContext.of(this), now);
-         seedSizeLegend(VizContext.of(this), now);
+         seedLegendPlacement(VizContext.ofMark(this), now);
+         seedLegendTitles(VizContext.ofMark(this));
+         seedValuesVisible(VizContext.ofMark(this), now);
+         seedSizeLegend(VizContext.ofMark(this), now);
          requestLegendCount();
       }
 
@@ -3841,10 +3841,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       ResolvedChartType now = ResolvedChartType.of(cinfo);
 
       if(getVizMark() != null) {
-         seedTypeDefaults(VizContext.of(this), now);
+         seedTypeDefaults(VizContext.ofMark(this), now);
       }
       else if(sharedWithMarked) {
-         seedChromeDefaults(VizContext.of(this));
+         seedChromeDefaults(VizContext.ofMark(this));
       }
 
       seededType = now;

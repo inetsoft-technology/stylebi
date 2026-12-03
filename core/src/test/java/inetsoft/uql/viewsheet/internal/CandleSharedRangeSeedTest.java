@@ -213,6 +213,8 @@ class CandleSharedRangeSeedTest {
       AxisDescriptor axis = info.getVSChartInfo().getAxisDescriptor();
       String before = xml(axis);
 
+      // the switch is on while Modernize runs (#83075: a gate-off org renders a marked chart classic)
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       modernize(info);
       assertFalse(axis.isSharedRange(), "premise: Modernize split the range");
       revert(info);
