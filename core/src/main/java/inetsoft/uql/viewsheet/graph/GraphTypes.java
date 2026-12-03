@@ -962,6 +962,6 @@ public class GraphTypes {
    /**
     * Server property of the tooltip count above which chart tooltips are built on demand.
     */
-   public static final String TOOLTIP_LAZY_THRESHOLD = "graph.tooltip.lazy.threshold";
+   static final String TOOLTIP_LAZY_THRESHOLD = "graph.tooltip.lazy.threshold";
    private static final Logger LOG = LoggerFactory.getLogger(GraphTypes.class);
 }
