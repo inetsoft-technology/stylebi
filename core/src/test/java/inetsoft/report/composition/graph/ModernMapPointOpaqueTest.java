@@ -255,12 +255,13 @@ class ModernMapPointOpaqueTest {
       }
    }
 
-   // criterion 9, row 4: a marked chart takes the new look whatever the organization switch
+   // criterion 9, row 4: since #83075 the organization switch beats a dashboard's mark at render,
+   // so a marked map with the switch off draws classic (0.8, same colour as an unmarked one)
    @Test
-   void aMarkedMapWithTheSwitchOffIsOpaque() {
+   void aMarkedMapWithTheSwitchOffRendersClassic() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "false");
       Built b = new Spec().state().build();
-      assertNull(alpha(b.point()));
+      assertEquals(0.8, alpha(b.point()), 1e-9);
       Spec classic = new Spec().state();
       classic.mark = null;
       assertEquals(brightness(classic.build().point()), brightness(b.point()), 1e-9);
