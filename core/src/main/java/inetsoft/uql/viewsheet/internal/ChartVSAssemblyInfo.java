@@ -342,7 +342,6 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          }
 
          if(conds.getSize() > 0) {
-            expandBlankConditions(conds);
             list.add(conds);
          }
       }
@@ -600,44 +599,9 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       // convert or to in if possible
       convertOr2In(conds, (arr.length - 1) * 2);
-      expandBlankConditions(conds);
       // validate condition items
       conds.validate(false);
       return conds.isEmpty() ? null : conds;
-   }
-
-   /**
-    * A blank value of a string field is '' or null, but "is null" matches only null (82547).
-    * Replace each "is null" item of a string field with "(is null or = '')", grouped by a
-    * junction above every other level of the list.
-    */
-   private static void expandBlankConditions(ConditionList conds) {
-      int level = 0;
-
-      for(int i = 1; i < conds.getSize(); i += 2) {
-         level = Math.max(level, conds.getItem(i).getLevel());
-      }
-
-      level++;
-
-      for(int i = 0; i < conds.getSize(); i += 2) {
-         ConditionItem citem = conds.getConditionItem(i);
-         ConditionList blank = citem == null || citem.getCondition() == null ? null :
-            VSUtil.createBlankCondition(citem.getAttribute(), citem.getCondition());
-
-         if(blank == null || blank.getSize() < 2) {
-            continue;
-         }
-
-         for(int j = 0; j < blank.getSize(); j++) {
-            blank.getItem(j).setLevel(level);
-         }
-
-         conds.setItem(i, blank.getItem(0));
-         conds.insert(i + 1, blank.getItem(1));
-         conds.insert(i + 2, blank.getItem(2));
-         i += 2;
-      }
    }
 
    /**
