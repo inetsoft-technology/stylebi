@@ -190,9 +190,20 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
    }
 
    public XFormatInfo createXFormatInfo(int layoutR, int layoutC) {
+      return createXFormatInfo(layoutR, layoutC, null);
+   }
+
+   /**
+    * Create the default date format of a date group cell.
+    *
+    * @param column the source column of the cell, or null to read it from the cell binding
+    *               of the element. A caller that holds the cell's own binding passes it,
+    *               because the element's layout may carry the cell as Func(column).
+    */
+   public XFormatInfo createXFormatInfo(int layoutR, int layoutC, String column) {
       RuntimeCalcTableDataDescriptor desc =
          (RuntimeCalcTableDataDescriptor) getDescriptor();
-      return desc.createXFormatInfo(layoutR, layoutC);
+      return desc.createXFormatInfo(layoutR, layoutC, column);
    }
 
    /**
@@ -956,6 +967,10 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
       }
 
       public XFormatInfo createXFormatInfo(int layoutR, int layoutC) {
+         return createXFormatInfo(layoutR, layoutC, null);
+      }
+
+      public XFormatInfo createXFormatInfo(int layoutR, int layoutC, String column) {
          FormulaTable table = calc.getElement();
          TableLayout layout = table.getTableLayout();
          CellBinding bind = layout.getCellBinding(layoutR, layoutC);
@@ -969,6 +984,7 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
 
          int level = bind.getType() == CellBinding.BIND_COLUMN ?
             ((TableCellBinding) bind).getDateOption() : getFormulaDateOption(bind.getValue());
+         String bindColumn = column != null ? column : bind.getValue();
          TableLens lens = getParentTable();
          int col = bind.getType() == CellBinding.BIND_FORMULA ? -1 :
             getCellCol(layoutR, layoutC, lens);
@@ -982,7 +998,7 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
                String source = sinfo == null ? null : sinfo.getSource();
 
                if(!StringUtils.isEmpty(source)) {
-                  CalculateRef calculateRef = vs.getCalcField(source, bind.getValue());
+                  CalculateRef calculateRef = vs.getCalcField(source, bindColumn);
                   String dtype = calculateRef == null ? null : calculateRef.getDataType();
                   cls2 = dtype == null ? null : Tool.getDataClass(dtype);
                }
@@ -992,8 +1008,8 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
          if(col == -1 && cls2 == null && table instanceof CalcTableVSAssembly) {
             ColumnSelection cols = VSUtil.getBaseColumns((CalcTableVSAssembly) table, true);
 
-            if(cols.getAttribute(bind.getValue()) != null) {
-               DataRef ref = cols.getAttribute(bind.getValue());
+            if(cols.getAttribute(bindColumn) != null) {
+               DataRef ref = cols.getAttribute(bindColumn);
                String dtype = ref.getDataType();
                cls2 = dtype == null ? null : Tool.getDataClass(dtype);
             }
