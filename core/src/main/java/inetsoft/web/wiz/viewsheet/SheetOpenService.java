@@ -529,8 +529,9 @@ public class SheetOpenService {
                    "renamed data source) that was not applied because it has unsaved edits or " +
                    "is in use elsewhere. It may still refer to the old name; " +
                    (isViewsheet ? "save or close it, then open it again."
-                                : "do not save it. Close or discard it, then open it again; " +
-                                  "unsaved edits in it are lost."));
+                                : "do not save it. Ask the user to close this worksheet's tab in the " +
+                                  "Composer (or give you a new pairing code), then open it " +
+                                  "again; unsaved edits in it are lost."));
       }
       catch(Exception e) {
          LOG.warn("Unable to apply the pending rename to the open sheet {}", id, e);

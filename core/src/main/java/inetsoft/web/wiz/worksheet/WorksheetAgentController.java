@@ -2995,9 +2995,9 @@ public class WorksheetAgentController {
             "Cannot save worksheet '" + oldEntry.getPath() + "': something it depends on (for " +
             "example a moved or renamed data source) was renamed after it was opened, so this " +
             "open copy still refers to the old name and saving it would break the stored " +
-            "worksheet. Do not save. Close or discard this open worksheet and open it again " +
-            "from storage; edits made in this session since the rename are lost and must be " +
-            "redone.");
+            "worksheet. Do not save. Ask the user to close this worksheet's tab in the " +
+            "Composer (or give you a new pairing code), then open it again from storage; " +
+            "unsaved edits in it are lost and must be redone.");
       }
 
       boolean wasTemporary = oldEntry.getScope() == AssetRepository.TEMPORARY_SCOPE;

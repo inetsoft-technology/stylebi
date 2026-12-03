@@ -710,6 +710,9 @@ class SheetOpenServiceSavedSheetTest {
       // advise it.
       assertTrue(opened.warnings().get(0).contains("do not save"), opened.warnings().toString());
       assertFalse(opened.warnings().get(0).contains("save or close"), opened.warnings().toString());
+      assertTrue(opened.warnings().get(0).contains("close this worksheet's tab"),
+                 opened.warnings().toString());
+      assertTrue(opened.warnings().get(0).contains("pairing code"), opened.warnings().toString());
    }
 
    @Test

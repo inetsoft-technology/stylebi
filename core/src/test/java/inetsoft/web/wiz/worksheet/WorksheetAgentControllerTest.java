@@ -14710,6 +14710,8 @@ class WorksheetAgentControllerTest {
                ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest(null, null),
                          agent));
             assertTrue(ex.getMessage().contains("Do not save"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("close this worksheet's tab"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("pairing code"), ex.getMessage());
             assertTrue(ex.getMessage().contains("open it again"), ex.getMessage());
          }
 
