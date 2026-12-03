@@ -400,6 +400,14 @@ public class MapGenerator extends MergedGraphGenerator {
          fixColorFrame(elems[i]);
       }
 
+      // a plain point of a modern map draws opaque, judged on the final frame (at initElement
+      // the frame is still the map's GeoColorFrame); a contour point is invisible
+      if(!GraphTypes.isContour(getChartType())) {
+         for(int i = 0; i < cnt; i++) {
+            opaqueIfPlainPoint(elems[i]);
+         }
+      }
+
       // 3.create coord
       LinearScale xscale = getScale(xmeasures);
       LinearScale yscale = getScale(ymeasures);
@@ -1163,6 +1171,14 @@ public class MapGenerator extends MergedGraphGenerator {
    @Override
    protected void fixGraphProperties() {
       super.fixGraphProperties();
+
+      // the key of a modern map point is solid, as a point chart's; a web map keeps its legend so
+      // it matches its 0.7 polygons, a contour map keeps its own
+      if(desc.getLegendsDescriptor() != null) {
+         graph.setLegendOpaque(graph.isLegendOpaque() ||
+            vizContext.modern && !GraphTypes.isContour(info.getChartType()) &&
+            GraphUtil.containsMapPoint(info) && !isWebMap());
+      }
 
       // show labels
       PlotDescriptor plotdesc = desc.getPlotDescriptor();

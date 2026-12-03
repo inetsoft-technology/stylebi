@@ -47,10 +47,12 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * A point on a map keeps today's alpha and colour under the modern mark. The colour frame
- * the element has when the modern point rules run is the map's GeoColorFrame, which is neither
- * a static nor a categorical frame, so the opaque-point rule does not match it, and
- * MapGenerator.fixColorFrame replaces the frame afterwards without any darkening.
+ * A plain point (no Color or Size field) on a modern map draws opaque like a plain point chart's;
+ * a point with a Color or Size field, and a classic map's point, keep the engine's 0.8. The
+ * opaque-point rule does not match at initElement, where the element's frame is still the map's
+ * GeoColorFrame (also for a point-only map), so MapGenerator applies it after fixColorFrame on
+ * the final frame. fixColorFrame replaces the frame without any darkening, so the colour equals
+ * the classic one. Bug #83169, supersedes the "maps unchanged" of #83033.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class },
@@ -66,18 +68,24 @@ class ModernMapPointTest {
    }
 
    @Test
-   void aMapPointKeepsItsAlphaAndColourWhateverItsBinding() {
+   void aPlainMapPointIsOpaqueAndAFieldPointKeepsItsAlpha() {
       for(boolean colored : new boolean[] { false, true }) {
          for(boolean sized : new boolean[] { false, true }) {
             PointElement modern = point(VizMark.MODERN_LIGHT, colored, sized);
             PointElement classic = point(null, colored, sized);
             String binding = "colored " + colored + " sized " + sized;
 
-            assertEquals(0.8, ((Number) modern.getHint(GraphElement.HINT_ALPHA)).doubleValue(),
+            // criterion 1: a plain modern point has no alpha hint (draws 1.0), else 0.8
+            if(colored || sized) {
+               assertEquals(0.8, ((Number) modern.getHint(GraphElement.HINT_ALPHA)).doubleValue(),
+                            1e-9, binding);
+            }
+            else {
+               assertNull(modern.getHint(GraphElement.HINT_ALPHA), binding);
+            }
+
+            assertEquals(0.8, ((Number) classic.getHint(GraphElement.HINT_ALPHA)).doubleValue(),
                          1e-9, binding);
-            assertEquals(((Number) classic.getHint(GraphElement.HINT_ALPHA)).doubleValue(),
-                         ((Number) modern.getHint(GraphElement.HINT_ALPHA)).doubleValue(), 1e-9,
-                         binding);
             assertEquals(((ColorFrame) classic.getColorFrame()).getBrightness(),
                          ((ColorFrame) modern.getColorFrame()).getBrightness(), 1e-9, binding);
          }

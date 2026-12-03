@@ -299,6 +299,9 @@ frontend, so no Angular suite is expected to move.
   darkens its line and point marks (bug 83033: the mark equals the Color tile), so brushed and
   unbrushed marks both draw the exact frame colour; they do not read lighter than the same chart
   unbrushed. A classic chart keeps the 0.75 darkening on both.
+  A plain point on a marked map follows the same rule since bug 83169 (this supersedes the "maps
+  unchanged" of #83033): the opaque hook runs after `MapGenerator.fixColorFrame` on the final frame, so
+  a plain brushed or unbrushed map point is opaque, and one with a Color or Size field keeps 0.8.
 - A multi-aesthetic brushing target — the dimmed all-data layer companions from the per-measure
   colours, not from the chart-level frame. Be specific about this one: **Multiple Styles on, two
   measures each with its own colour binding, on a bar chart.** Multi-series by dimension does not
