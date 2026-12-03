@@ -145,4 +145,13 @@ class WizScheduleEditorOptionsTest {
       ScheduleConditionModel asked = time(TimeCondition.AT, 7, 0);
       assertDoesNotThrow(() -> check(List.of(asked), List.of(), List.of(), List.of(), ALL, true));
    }
+
+   @Test
+   void turningOffARestoredSectionIsRefused() {
+      ScheduleActionModel asked = action().deliverEmailsEnabled(false).build();
+      ScheduleActionModel built = action().deliverEmailsEnabled(true).to("a@example.com").build();
+      SecurityException e = assertThrows(SecurityException.class, () ->
+         check(List.of(), List.of(asked), List.of(), List.of(built), NONE, true));
+      assertTrue(e.getMessage().contains("actions[0].email"), e.getMessage());
+   }
 }

@@ -854,9 +854,17 @@ public class WizScheduleService {
                                    Principal real)
       throws Exception
    {
+      ScheduleTaskService.ActionFeatures features = scheduleTaskService.getActionFeatures(real);
+      boolean startTime = scheduleTaskService.isStartTimeEnabled(real);
+
+      if(startTime && features.notificationEmail() && features.saveToDisk() &&
+         features.emailDelivery())
+      {
+         return;
+      }
+
       WizScheduleEditorOptions.requireKept(
-         asked, scheduleTaskService.getEditorModel(built, real),
-         scheduleTaskService.getActionFeatures(real), scheduleTaskService.isStartTimeEnabled(real));
+         asked, scheduleTaskService.getEditorModel(built, real), features, startTime);
    }
 
    /**

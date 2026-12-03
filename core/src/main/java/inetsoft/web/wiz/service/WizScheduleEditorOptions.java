@@ -53,6 +53,12 @@ final class WizScheduleEditorOptions {
                            List<ScheduleActionModel> builtActions,
                            ActionFeatures features, boolean startTime)
    {
+      if(startTime && features.notificationEmail() && features.saveToDisk() &&
+         features.emailDelivery())
+      {
+         return;
+      }
+
       if(!startTime) {
          requireTimesKept(askedConditions, builtConditions);
       }
@@ -119,8 +125,11 @@ final class WizScheduleEditorOptions {
    private static void requireActionKept(int i, GeneralActionModel want, GeneralActionModel got,
                                          ActionFeatures features)
    {
-      if(!features.emailDelivery() && on(want.deliverEmailsEnabled(), want.to())) {
+      if(!features.emailDelivery() &&
+         (on(want.deliverEmailsEnabled(), want.to()) || on(got.deliverEmailsEnabled(), got.to())))
+      {
          requireSame(i, "email", "Email Delivery",
+                     on(want.deliverEmailsEnabled(), want.to()) ==
                      on(got.deliverEmailsEnabled(), got.to()));
          requireSame(i, "email.to", "Email Delivery",
                      split(want.to()).equals(split(got.to())));
@@ -137,9 +146,11 @@ final class WizScheduleEditorOptions {
       }
 
       if(!features.notificationEmail() &&
-         on(want.notificationEnabled(), want.notifications()))
+         (on(want.notificationEnabled(), want.notifications()) ||
+          on(got.notificationEnabled(), got.notifications())))
       {
          requireSame(i, "notification", "Notification Email",
+                     on(want.notificationEnabled(), want.notifications()) ==
                      on(got.notificationEnabled(), got.notifications()) &&
                      split(want.notifications()).equals(split(got.notifications())) &&
                      Boolean.TRUE.equals(want.notifyIfFailed()) ==
@@ -148,7 +159,8 @@ final class WizScheduleEditorOptions {
       }
 
       if(!features.saveToDisk() &&
-         (Boolean.TRUE.equals(want.saveToServerEnabled()) || !paths(want).isEmpty()))
+         (Boolean.TRUE.equals(want.saveToServerEnabled()) || !paths(want).isEmpty() ||
+          Boolean.TRUE.equals(got.saveToServerEnabled()) || !paths(got).isEmpty()))
       {
          requireSame(i, "saveToDisk", "Save to Disk",
                      paths(want).equals(paths(got)) &&
