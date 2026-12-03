@@ -23,7 +23,12 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -46,6 +51,74 @@ class DelayedMergeMapTest {
 
       assertTrue(tableSize(merged) <= 4,
                  "merged map should be sized for its actual entry count, not fastutil's default of 16");
+   }
+
+   /**
+    * Bug #82417: the groups of a merged calc cell context are a DelayedMergeMap, and one runtime
+    * calc table lens is read by several threads. The first read that builds the merged map must
+    * not let the other readers see it before it holds every entry.
+    */
+   @Test
+   void readersNeverSeeAPartlyFilledMergedMap() throws Exception {
+      int entries = 2000;
+      Map<String, String> source1 = new Object2ObjectOpenHashMap<>();
+      Map<String, String> source2 = new Object2ObjectOpenHashMap<>();
+
+      for(int i = 0; i < entries; i++) {
+         source1.put("a" + i, "a" + i);
+         source2.put("b" + i, "b" + i);
+      }
+
+      AtomicReference<String> wrong = new AtomicReference<>();
+
+      for(int round = 0; round < 300 && wrong.get() == null; round++) {
+         DelayedMergeMap<String, String> merged = new DelayedMergeMap<>(source1, source2);
+         CyclicBarrier start = new CyclicBarrier(4);
+         AtomicBoolean built = new AtomicBoolean();
+         Thread[] readers = new Thread[3];
+         int r0 = round;
+
+         for(int t = 0; t < readers.length; t++) {
+            int id = t;
+            readers[t] = new Thread(() -> {
+               try {
+                  start.await();
+
+                  for(int i = id; !built.get() && wrong.get() == null; i += 7) {
+                     int k = i % entries;
+                     String a = merged.get("a" + k);
+                     String b = merged.get("b" + k);
+
+                     if(!("a" + k).equals(a) || !("b" + k).equals(b)) {
+                        wrong.compareAndSet(null, "round " + r0 + " key " + k + " read " + a +
+                           " and " + b + " while the merged map was built");
+                     }
+                  }
+               }
+               catch(Throwable e) {
+                  wrong.compareAndSet(null, "round " + r0 + " reader failed: " + e);
+               }
+            });
+            readers[t].setDaemon(true);
+            readers[t].start();
+         }
+
+         try {
+            start.await();
+            merged.size(); // builds the merged map
+         }
+         finally {
+            // the readers stop even if the build throws
+            built.set(true);
+         }
+
+         for(Thread reader : readers) {
+            reader.join(30_000);
+            assertFalse(reader.isAlive(), "a reader did not stop");
+         }
+      }
+
+      assertNull(wrong.get(), "a group read while the merged map was built");
    }
 
    /**

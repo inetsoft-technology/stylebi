@@ -3357,16 +3357,30 @@ class CalcTableVSAQueryPathAgreementTest {
       RuntimeCalcTableLens calc = openRuntimeLens(false);
 
       Map<?, ?> first = calc.getKeyValuePairs(5, 1, null);
-      assertSame(first, calc.getKeyValuePairs(5, 1, null), "the same cell");
+      Object cached = keyValueCache(calc);
+      // every call returns a copy of its own (Bug #82417), so the hit is checked by its content
+      // and by the cache entry: a miss always stores a new one, a hit keeps it (63654)
+      assertEquals(first, calc.getKeyValuePairs(5, 1, null), "the same cell");
+      assertSame(cached, keyValueCache(calc), "the same cell is not computed again");
       assertEquals("x", calc.getKeyValuePairs(4, 1, null).get("g2"), "another cell");
+      assertNotSame(cached, keyValueCache(calc), "another cell is computed");
       assertEquals("y", calc.getKeyValuePairs(5, 1, null).get("g2"), "back to the first cell");
+   }
+
+   /** The one-entry cache of {@link RuntimeCalcTableLens#getKeyValuePairs}, it has no accessor. */
+   private static Object keyValueCache(RuntimeCalcTableLens calc) throws Exception {
+      java.lang.reflect.Field field = RuntimeCalcTableLens.class.getDeclaredField("kvCache");
+      field.setAccessible(true);
+      Object cached = field.get(calc);
+      assertNotNull(cached, "the cache entry of the last call");
+      return cached;
    }
 
    /**
     * Two threads read the key-value pairs of one cell and two read another: every thread must see
-    * the groups of its own cell. The one-entry cache keeps its key and its map in two fields.
+    * the groups of its own cell (Bug #82417: the one-entry cache kept its key and its map in two
+    * fields, so a thread could pair the key of one cell with the map of another).
     */
-   @Disabled("Bug #82417: the one-entry cache of getKeyValuePairs is not thread-safe")
    @Test
    void keyValuePairsOfTwoCellsReadFromSeveralThreadsKeepTheirOwnGroups() throws Exception {
       RuntimeCalcTableLens calc = openRuntimeLens(false);
