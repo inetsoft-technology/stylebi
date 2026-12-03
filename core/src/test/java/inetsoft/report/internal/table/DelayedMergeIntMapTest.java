@@ -26,6 +26,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -111,15 +112,22 @@ class DelayedMergeIntMapTest {
                   wrong.compareAndSet(null, "round " + r0 + " reader failed: " + e);
                }
             });
+            readers[t].setDaemon(true);
             readers[t].start();
          }
 
-         start.await();
-         merged.size(); // builds the merged map
-         built.set(true);
+         try {
+            start.await();
+            merged.size(); // builds the merged map
+         }
+         finally {
+            // the readers stop even if the build throws
+            built.set(true);
+         }
 
          for(Thread reader : readers) {
-            reader.join();
+            reader.join(30_000);
+            assertFalse(reader.isAlive(), "a reader did not stop");
          }
       }
 
