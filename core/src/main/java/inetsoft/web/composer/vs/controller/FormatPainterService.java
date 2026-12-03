@@ -1786,7 +1786,7 @@ public class FormatPainterService {
          }
 
          format = getAxisLabelTextFormat(name, region, index, columnName, chartInfo, box.get(),
-                                         area, true, VizContext.of(info));
+                                         area, true, VizContext.ofMark(info));
          format.getCSSFormat().addCSSAttribute("axis", "x");
       }
       else if(box.isPresent() && region.equals(ChartFormatConstants.TOP_X_AXIS)) {
@@ -1795,7 +1795,7 @@ public class FormatPainterService {
          }
 
          format = getAxisLabelTextFormat(name, region, index, columnName, chartInfo, box.get(),
-                                         area, true, VizContext.of(info));
+                                         area, true, VizContext.ofMark(info));
          format.getCSSFormat().addCSSAttribute("axis", "x2");
       }
       else if(box.isPresent() && region.equals(ChartFormatConstants.LEFT_Y_AXIS)) {
@@ -1804,13 +1804,13 @@ public class FormatPainterService {
          }
 
          format = getAxisLabelTextFormat(name, region, index, columnName, chartInfo, box.get(),
-                                         area, false, VizContext.of(info));
+                                         area, false, VizContext.ofMark(info));
          String axisIndex = ChartRegionHandler.getXfieldsIndex(chartInfo, columnName, true);
          format.getCSSFormat().addCSSAttribute("axis", axisIndex);
       }
       else if(box.isPresent() && region.equals(ChartFormatConstants.RIGHT_Y_AXIS)) {
          format = getAxisLabelTextFormat(name, region, index, columnName, chartInfo, box.get(),
-                                         area, false, VizContext.of(info));
+                                         area, false, VizContext.ofMark(info));
          format.getCSSFormat().addCSSAttribute("axis", "y2");
       }
       else if(box.isPresent() && region.equals(ChartFormatConstants.LEGEND_CONTENT)) {

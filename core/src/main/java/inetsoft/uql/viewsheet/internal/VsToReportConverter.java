@@ -1196,7 +1196,7 @@ public class VsToReportConverter {
          new TableElementDef(report, new CellInsetTableLens(lens, info));
       tableelem.setKeepRowHeightOnPrint(info.isKeepRowHeightOnPrint());
       // a padded row splits into pieces too short for its text; move it whole
-      tableelem.setKeepRowsWhole(info.getVizMark() != null || hasPaddedRows(info, lens));
+      tableelem.setKeepRowsWhole(VizContext.isModern(info) || hasPaddedRows(info, lens));
       // use Manual Column Widths to keep the column width.
       tableelem.setEmbedWidth(true);
       VSAssemblyLayout layout = getVSAssemblyLayout(assembly, playout);

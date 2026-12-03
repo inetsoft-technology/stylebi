@@ -171,7 +171,7 @@ public class SwapXYBindingService {
       VSChartInfo cinfo = info.getVSChartInfo();
       fixFields(cinfo);
       ChartDescriptor desc = info.getChartDescriptor();
-      new SwapXYBindingProcessor(cinfo, desc, VizContext.of(info)).process();
+      new SwapXYBindingProcessor(cinfo, desc, VizContext.ofMark(info)).process();
    }
 
    private void fixFields(VSChartInfo cinfo) {

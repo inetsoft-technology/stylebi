@@ -159,7 +159,7 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
     * the author sizes it, then its rows inside its card inset. Unmarked: the legacy defh rows.
     */
    public int getContainedListHeight() {
-      if(getVizMark() == null) {
+      if(!VizContext.isModern(this)) {
          return getListHeight() * AssetUtil.defh + getTitleHeight();
       }
 
@@ -176,7 +176,7 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
     * unmarked keeps the legacy defh rows exactly.
     */
    public int getFittingListHeight(int height) {
-      if(getVizMark() == null) {
+      if(!VizContext.isModern(this)) {
          return (height - getTitleHeight()) / AssetUtil.defh;
       }
 

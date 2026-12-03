@@ -527,7 +527,7 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
     * density change, or Revert) no longer equals the lane; unmarked falls back to the height test.
     */
    public boolean isCollapsedInContainer(int storedHeight) {
-      return isHidden() || getVizMark() == null && storedHeight == getTitleHeight();
+      return isHidden() || !VizContext.isModern(this) && storedHeight == getTitleHeight();
    }
 
    /**
@@ -866,7 +866,7 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
     * Get the height of the slider body, track and labels plus the padding when marked.
     */
    public int getSliderBodyHeight() {
-      if(getVizMark() == null) {
+      if(!VizContext.isModern(this)) {
          return getListHeight() * AssetUtil.defh;
       }
 
@@ -879,7 +879,7 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
     * Whether the labels sit a fixed gap from the track.
     */
    public boolean takesLabelSpacing() {
-      return getVizMark() != null && !isAdhocFilter();
+      return VizContext.isModern(this) && !isAdhocFilter();
    }
 
    /**

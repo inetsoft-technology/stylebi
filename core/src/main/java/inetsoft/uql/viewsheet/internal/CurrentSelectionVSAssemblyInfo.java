@@ -302,7 +302,7 @@ public class CurrentSelectionVSAssemblyInfo extends ContainerVSAssemblyInfo
     * viewer draws from its top; an unmarked container keeps the lane its exports always left.
     */
    public boolean isTitleLaneDropped() {
-      return !isTitleVisible() && getVizMark() != null;
+      return !isTitleVisible() && VizContext.isModern(this);
    }
 
    /**

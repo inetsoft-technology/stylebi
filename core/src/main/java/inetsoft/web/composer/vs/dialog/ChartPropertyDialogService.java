@@ -118,7 +118,7 @@ public class ChartPropertyDialogService {
       if(chartLinePaneModel == null && chartDescriptor != null) {
          ChartLinePaneModel linePaneModel =
             new ChartLinePaneModel(vsChartInfo, chartDescriptor.getPlotDescriptor(),
-                                   VizContext.of(chartAssemblyInfo));
+                                   VizContext.ofMark(chartAssemblyInfo));
 
          if(DateComparisonUtil.appliedDateComparison(chartAssemblyInfo)) {
             linePaneModel.setProjectForwardEnabled(vsChartInfo.canProjectForward(true));
@@ -257,7 +257,7 @@ public class ChartPropertyDialogService {
       GraphTarget newTarget = new GraphTarget();
       // seed only the template: an existing target's band fill is its author's, never reseeded
       this.chartPropertyService.seedCompanionBandFill(
-         vsChartInfo, newTarget, VizContext.of(chartAssemblyInfo), targetRt);
+         vsChartInfo, newTarget, VizContext.ofMark(chartAssemblyInfo), targetRt);
       linesModel.setNewTargetInfo(this.chartPropertyService.getTargetInfo(vsChartInfo, newTarget,
                                                                          targetRt));
       linesModel.setAvailableFields(this.chartPropertyService.getMeasures(vsChartInfo,
@@ -505,7 +505,7 @@ public class ChartPropertyDialogService {
          DateComparisonUtil.appliedDateComparison(assemblyInfo) || hasDynamic(vsChartInfo);
       this.chartPropertyService.updateAllTargets(
          chartDescriptor, advancePane.getChartTargetLinesPaneModel().getChartTargets(), vsChartInfo,
-         VizContext.of(assemblyInfo), targetRt);
+         VizContext.ofMark(assemblyInfo), targetRt);
       this.chartPropertyService.removeDeletedTargets(chartDescriptor,
                                                      advancePane.getChartTargetLinesPaneModel().getDeletedIndexList());
 
@@ -531,7 +531,7 @@ public class ChartPropertyDialogService {
       if(viewsheet.getOriginalID() != null) {
          VSChartInfo cinfo = assemblyInfo.getVSChartInfo();
          cinfo.setChartDescriptor(((ChartDescriptor) chartDescriptor.clone()));
-         GraphUtil.fixVisualFrames(cinfo, VizContext.of(assemblyInfo));
+         GraphUtil.fixVisualFrames(cinfo, VizContext.ofMark(assemblyInfo));
          final BindingModel model = vsBindingService.createModel(chartAssembly);
          commandDispatcher.sendCommand(new SetVSBindingModelCommand(model));
       }

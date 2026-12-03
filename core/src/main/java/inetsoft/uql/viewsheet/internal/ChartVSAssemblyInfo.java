@@ -292,7 +292,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       padding = (Insets) padding.clone();
 
-      if(getVizMark() != null && !isTitleVisible()) {
+      if(VizContext.isModern(this) && !isTitleVisible()) {
          padding.top += TOP_LABEL_OVERHANG;
       }
 

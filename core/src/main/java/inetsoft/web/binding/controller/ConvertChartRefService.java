@@ -211,7 +211,7 @@ public class ConvertChartRefService {
             vsChartInfo.clearRuntime();
 
             vsChartInfo = (VSChartInfo)
-               new ChangeChartDataProcessor(vsChartInfo, VizContext.of(ninfo)).process();
+               new ChangeChartDataProcessor(vsChartInfo, VizContext.ofMark(ninfo)).process();
             ninfo.setVSChartInfo(vsChartInfo);
             hint |= chartHandler.createCommands(oinfo, ninfo);
             boolean dchanged = (hint & VSAssembly.INPUT_DATA_CHANGED) ==

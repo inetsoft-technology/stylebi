@@ -192,7 +192,7 @@ public class VSSelectionContainerService {
             if(((TimeSliderVSAssemblyInfo) targetAssemblyInfo).isCollapsedInContainer(sliderSize.height)) {
                TimeSliderVSAssemblyInfo targetSliderInfo =
                   (TimeSliderVSAssemblyInfo) targetAssemblyInfo;
-               totalHeight += targetSliderInfo.getVizMark() != null ?
+               totalHeight += VizContext.isModern(targetSliderInfo) ?
                   targetSliderInfo.getSliderBodyHeight() :
                   targetSliderInfo.getListHeight() * AssetUtil.defh;
             }
@@ -233,7 +233,7 @@ public class VSSelectionContainerService {
 
             if(timeSliderInfo.isCollapsedInContainer(size.height)) {
                // a marked slider stores its body, the lane is added on top
-               size.height = timeSliderInfo.getVizMark() != null ?
+               size.height = VizContext.isModern(timeSliderInfo) ?
                   timeSliderInfo.getSliderBodyHeight() :
                   timeSliderInfo.getListHeight() * AssetUtil.defh +
                   timeSliderInfo.getTitleHeight();
