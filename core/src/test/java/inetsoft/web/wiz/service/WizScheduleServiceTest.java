@@ -38,7 +38,9 @@ import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskScope;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.admin.schedule.model.GeneralActionModel;
 import inetsoft.web.admin.schedule.model.ScheduleActionModel;
+import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
 import inetsoft.web.admin.schedule.model.ScheduleConditionModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskDialogModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
@@ -599,6 +601,93 @@ class WizScheduleServiceTest {
       assertEquals("bob~;~org1:mine", sent.getValue().oldTaskName());
       assertNull(sent.getValue().orgId());
       verify(f.manager, never()).setScheduleTask(anyString(), any(), any(), any());
+   }
+
+   /**
+    * Bug #83140: a user without Save to Disk who asks for it is refused, before anything is
+    * stored; the dry run refuses too, and a task sent back as the editor read it passes.
+    */
+   private ScheduleTaskEditorModel saveToDiskModel(Fixture f, boolean saveToDisk) {
+      GeneralActionModel.Builder action = GeneralActionModel.builder().label("a")
+         .actionType("ViewsheetAction").saveToServerEnabled(saveToDisk);
+
+      if(saveToDisk) {
+         action.addServerFilePaths(ServerPathInfoModel.builder().path("/tmp/x").build());
+      }
+
+      GeneralActionModel built = action.build();
+      ViewsheetAction sheet = new ViewsheetAction();
+      sheet.setViewsheet(new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "Sales/Overview", null, ORG).toIdentifier());
+      f.itemOf.put(built, sheet);
+      return ScheduleTaskEditorModel.builder()
+         .taskName("mine")
+         .oldTaskName("")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .addConditions(f.conditionModelOf(TimeCondition.at(8, 0, 0)))
+         .addActions(built)
+         .build();
+   }
+
+   private void withoutSaveToDisk(Fixture f, ScheduleTaskEditorModel dropped) throws Exception {
+      when(f.tasks.getActionFeatures(any())).thenReturn(
+         new ScheduleTaskService.ActionFeatures(true, false, true, true));
+      when(f.tasks.getEditorModel(any(ScheduleTask.class), any())).thenReturn(dropped);
+   }
+
+   @Test
+   void anEditorCreateWithAnOptionTheUserLacksIsRefusedAndNothingIsStored() throws Exception {
+      Fixture f = new Fixture(BOB);
+      withoutSaveToDisk(f, saveToDiskModel(f, false));
+
+      SecurityException e = assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel(null, null, saveToDiskModel(f, true), true, f.wiz, "u/"));
+
+      assertTrue(e.getMessage().contains("actions[0].saveToDisk"), e.getMessage());
+      verify(f.tasks, never()).createTask(any(), any(), any(), any(), any(), eq(true));
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(), any());
+   }
+
+   @Test
+   void anEditorUpdateWithAnOptionTheUserLacksIsRefusedAndTheTaskIsUnchanged() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      f.store(mine);
+      String before = mine.toString();
+      withoutSaveToDisk(f, saveToDiskModel(f, false));
+
+      assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel("mine", null, saveToDiskModel(f, true), true, f.wiz, "u/"));
+
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(), any());
+      assertSame(mine, f.stored.get(mine.getTaskId()));
+      assertEquals(before, mine.toString());
+   }
+
+   @Test
+   void anEditorDryRunWithAnOptionTheUserLacksIsRefused() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+      withoutSaveToDisk(f, saveToDiskModel(f, false));
+
+      assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel(null, null, saveToDiskModel(f, true), false, f.wiz, "u/"));
+      assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel("mine", null, saveToDiskModel(f, true), false, f.wiz, "u/"));
+   }
+
+   @Test
+   void anEditorSaveSentBackAsReadPassesForAUserWithoutTheOption() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTaskEditorModel unchanged = saveToDiskModel(f, true);
+      withoutSaveToDisk(f, unchanged);
+
+      f.service.saveEditorModel(null, null, unchanged, true, f.wiz, "u/");
+
+      verify(f.tasks).createTask(eq(unchanged), any(), eq("u/"), any(),
+                                 eq(ScheduleTaskScope.OWN), eq(true));
    }
 
    /** Redmine #82615: a task created from an editor model goes into a folder the user reads. */
@@ -1813,6 +1902,9 @@ class WizScheduleServiceTest {
          when(tasks.getEditorModel(any(ScheduleTask.class), any())).thenAnswer(
             inv -> editorModel(inv.getArgument(0)));
          when(tasks.canDeleteTask(any(), any())).thenReturn(true);
+         when(tasks.getActionFeatures(any())).thenReturn(
+            new ScheduleTaskService.ActionFeatures(true, true, true, true));
+         when(tasks.isStartTimeEnabled(any())).thenReturn(true);
          when(tasks.validateTask(any(), any(), any(), anyBoolean(), any())).thenAnswer(inv -> {
             ScheduleTaskEditorModel model = inv.getArgument(0);
             return candidate(model, stored.get(model.oldTaskName()), inv.getArgument(2));
