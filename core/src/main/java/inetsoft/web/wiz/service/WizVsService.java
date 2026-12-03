@@ -1330,7 +1330,9 @@ public class WizVsService {
     * for a crosstab it is a measure/aggregate header and the cell is a summary cell of that measure
     * (a normal summary cell is preferred over a grand-total cell). Returns {@code null} when no match.
     */
-   private int[] findHighlightCell(VSTableLens lens, String field, boolean crosstab) {
+   // Package-private: HighlightTypeCarry locates the same target cell when it carries a highlight across a
+   // changeType switch.
+   static int[] findHighlightCell(VSTableLens lens, String field, boolean crosstab) {
       // The first data row. Callers (applyTableHighlight) guarantee at least one data row exists, so a
       // header-row fallback is deliberately NOT used: a header row yields a HEADER-typed TableDataPath
       // that never matches a real data cell, silently breaking the highlight.
@@ -1414,7 +1416,7 @@ public class WizVsService {
     * column order. To target a specific aggregate in that case, pass the full aggregate name
     * (e.g. {@code "Avg(Sales)"}), which takes the exact-match path above.
     */
-   private boolean measureMatches(String measureHeader, String field) {
+   static boolean measureMatches(String measureHeader, String field) {
       if(measureHeader == null) {
          return false;
       }
@@ -1434,7 +1436,8 @@ public class WizVsService {
     * e.g. "Sum(Sales)"). These are the headers the crosstab evaluates a highlight condition against, so
     * the field's data type is resolved correctly for value coercion.
     */
-   private ColumnSelection buildCrosstabConditionColumns(VSTableLens lens, TableDataPath cellPath) {
+   // Package-private: also used by HighlightTypeCarry.
+   static ColumnSelection buildCrosstabConditionColumns(VSTableLens lens, TableDataPath cellPath) {
       ColumnSelection cols = new ColumnSelection();
       Field[] fields = TableHighlightAttr.getAvailableFields(lens, cellPath);
 
@@ -1632,7 +1635,8 @@ public class WizVsService {
     * condition is matched against (GraphConditionGroup.findColumn). Both runtime and design fields are
     * included so the lookup works whether or not the chart has been (re)executed yet.
     */
-   private ColumnSelection buildChartHighlightColumns(VSChartInfo chartInfo) {
+   // Package-private: also used by HighlightTypeCarry.
+   static ColumnSelection buildChartHighlightColumns(VSChartInfo chartInfo) {
       ColumnSelection cols = new ColumnSelection();
       List<VSDataRef> refs = new ArrayList<>();
 
