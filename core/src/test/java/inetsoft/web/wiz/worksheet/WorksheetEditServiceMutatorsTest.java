@@ -1620,6 +1620,59 @@ class WorksheetEditServiceMutatorsTest {
    }
 
    @Test
+   void editDateRangeColumnKeepsGroupWhoseWrapperSharesTheRenamedRange() throws Exception {
+      // Guard: the group's own ColumnRef wrapper is a different object from the selection's
+      // but wraps the same DateRangeRef (passes without the repoint too; it pins the shape).
+      assertGroupFollowsRelevel(false);
+   }
+
+   @Test
+   void editDateRangeColumnKeepsGroupWhoseWrapperHoldsItsOwnRangeCopy() throws Exception {
+      // The group holds a deep copy of the range ref, so nothing but the edit itself can
+      // carry the rename to it.
+      assertGroupFollowsRelevel(true);
+   }
+
+   private void assertGroupFollowsRelevel(boolean deepCopy) throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "orderDate", "total");
+      ws.addAssembly(t);
+      ColumnRef dateCol = (ColumnRef) t.getColumnSelection(false).getAttribute("orderDate");
+      dateCol.setDataType(XSchema.DATE);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      WorksheetEditService svc = service(rws(ws), "Worksheet/ws1", agent, "TOK");
+
+      svc.apply("TOK", agent, ed -> ed.addDateRangeColumn("T", "orderDate", "QUARTER_OF_YEAR"));
+      svc.apply("TOK", agent, ed ->
+         ed.setGroupAggregate("T",
+            List.of(new WorksheetMutationSupport.GroupSpec("QuarterOfYear(orderDate)")),
+            List.of(new WorksheetMutationSupport.AggregateSpec("total", "SUM", null))));
+
+      // Force the state a refreshed table is in: the group's wrapper is not the
+      // selection's column object.
+      GroupRef group = t.getAggregateInfo().getGroup(0);
+      ColumnRef selected =
+         (ColumnRef) t.getColumnSelection(false).getAttribute("QuarterOfYear(orderDate)");
+      DateRangeRef range = (DateRangeRef) selected.getDataRef();
+      ColumnRef ownWrapper = new ColumnRef(deepCopy ? (DataRef) range.clone() : range);
+      assertEquals("QuarterOfYear(orderDate)", ownWrapper.getName()); // caches the old name
+      group.setDataRef(ownWrapper);
+      assertEquals("QuarterOfYear(orderDate)", group.getName()); // caches the group's name
+      assertEquals("QuarterOfYear(orderDate)".hashCode(), group.hashCode());
+
+      svc.apply("TOK", agent, ed ->
+         ed.editDateRangeColumn("T", "QuarterOfYear(orderDate)", "MONTH_OF_YEAR"));
+
+      AggregateInfo ai = t.getAggregateInfo();
+      assertEquals(1, ai.getGroupCount(), "the edited table must stay grouped");
+      assertEquals("MonthOfYear(orderDate)", ai.getGroup(0).getName(),
+                   "the group must follow the renamed range column");
+      assertNotNull(t.getColumnSelection(true).getAttribute("MonthOfYear(orderDate)"),
+                    "the renamed range column must stay in the output");
+      assertNull(t.getColumnSelection(true).getAttribute("QuarterOfYear(orderDate)"));
+   }
+
+   @Test
    void editDateRangeColumnFailsLoudOnNonRangeColumn() throws Exception {
       Worksheet ws = new Worksheet();
       EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "orderDate", "total");

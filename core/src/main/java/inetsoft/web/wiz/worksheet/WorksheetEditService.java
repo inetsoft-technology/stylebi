@@ -2814,6 +2814,15 @@ public class WorksheetEditService {
             cr.setDataRef(dateRef);
          }
 
+         // The edited table's own group/aggregate/sort/condition references to this column
+         // must follow the rename BEFORE the selection is re-applied below:
+         // setColumnSelection regenerates the public selection from the table's AggregateInfo
+         // by name, so a group still holding the old name drops the renamed column from the
+         // output (and the table comes out ungrouped).
+         if(ref instanceof ColumnRef renamedRef && !newName.equals(currentName)) {
+            repointOwnReferences(t, renamedRef, dateRef, currentName, originalColumnRef);
+         }
+
          t.setColumnSelection(cs, false);
 
          // Cascade the rename into any downstream mirror's own column selection and
@@ -2825,6 +2834,63 @@ public class WorksheetEditService {
          if(originalColumnRef != null && !newName.equals(currentName) && ref instanceof ColumnRef newColumnRef) {
             RenameColumnController.renameTableColumn(ws, t, originalColumnRef, newColumnRef);
          }
+      }
+
+      /**
+       * Re-points the edited table's own AggregateInfo (groups, aggregate inputs and secondary
+       * columns), SortInfo and condition lists at the renamed range column. A reference
+       * written against the pre-rename column keeps its own cached name, so it is matched by
+       * the shared {@code dateRef}, by the selection's column itself, or by the old name, and
+       * re-pointed with {@code setDataRef}, which keeps the reference's own settings (order,
+       * time series, named group) and resets its cached name.
+       */
+      private void repointOwnReferences(TableAssembly t, ColumnRef renamed, DateRangeRef dateRef,
+                                        String oldName, ColumnRef originalColumnRef)
+      {
+         AggregateInfo ainfo = t.getAggregateInfo();
+
+         if(ainfo != null) {
+            for(GroupRef group : ainfo.getGroups()) {
+               if(refersToRange(group.getDataRef(), renamed, dateRef, oldName)) {
+                  group.setDataRef(renamed);
+               }
+            }
+
+            for(AggregateRef aggregate : ainfo.getAggregates()) {
+               if(refersToRange(aggregate.getDataRef(), renamed, dateRef, oldName)) {
+                  aggregate.setDataRef(renamed);
+               }
+
+               if(refersToRange(aggregate.getSecondaryColumn(), renamed, dateRef, oldName)) {
+                  aggregate.setSecondaryColumn(renamed);
+               }
+            }
+         }
+
+         SortInfo sinfo = t.getSortInfo();
+
+         if(sinfo != null) {
+            for(SortRef sort : sinfo.getSorts()) {
+               if(refersToRange(sort.getDataRef(), renamed, dateRef, oldName)) {
+                  sort.setDataRef(renamed);
+               }
+            }
+         }
+
+         if(originalColumnRef != null) {
+            RenameColumnController.renameOwnConditionLists(t, originalColumnRef, renamed);
+         }
+      }
+
+      private static boolean refersToRange(DataRef candidate, ColumnRef renamed,
+                                           DateRangeRef dateRef, String oldName)
+      {
+         if(!(candidate instanceof ColumnRef column)) {
+            return false;
+         }
+
+         return column == renamed || column.getDataRef() == dateRef ||
+            oldName.equals(column.getName());
       }
 
       /**
