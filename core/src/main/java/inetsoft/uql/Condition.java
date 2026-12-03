@@ -986,8 +986,10 @@ public class Condition extends AbstractCondition {
          }
       }
       else if(op == NULL) {
+         // '' is a value, not null, the same as in a database query (82547). A condition
+         // that stands for a blank cell is built as "is null or = ''" for a string column,
+         // see VSUtil.createBlankCondition.
          result = value == null ||
-            (!emptyStringIsValue && value instanceof String && ((String) value).length() == 0) ||
             (value instanceof String && value.equals("null") && !isStrictMatchNull());
       }
 
@@ -2576,7 +2578,8 @@ public class Condition extends AbstractCondition {
    /**
     * Check if an empty string is a regular value for a NULL condition, so that only a real
     * null matches it (Bug #82974). It is a runtime-only marker (not written to XML, not
-    * part of equals), copied by clone().
+    * part of equals), copied by clone(). Since Bug #82547 every NULL condition matches only
+    * a real null in memory, so the marker no longer changes evaluate().
     */
    public boolean isEmptyStringValue() {
       return emptyStringIsValue;

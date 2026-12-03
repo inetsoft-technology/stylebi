@@ -20,6 +20,7 @@ package inetsoft.report.composition.execution;
 import inetsoft.mv.MVManager;
 import inetsoft.report.TableLens;
 import inetsoft.report.XSessionManager;
+import inetsoft.report.internal.binding.ExpertNamedGroupInfo;
 import inetsoft.sree.internal.cluster.Cluster;
 import inetsoft.storage.BlobStorageManager;
 import inetsoft.test.*;
@@ -35,6 +36,7 @@ import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.RangeCondition;
 import inetsoft.uql.viewsheet.internal.SelectionListVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.SelectionTreeVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
@@ -74,6 +76,13 @@ import static org.mockito.Mockito.when;
  * set as the pre-runtime condition of a table, as ViewsheetSandbox does, then run through the
  * real AssetQuerySandbox: on a SQL-bound Derby table (pushed into the SQL) and on an embedded
  * table with the same rows (evaluated in memory). Both must give the same rows.
+ *
+ * <p>Bug #82547: a user "is null" / "is not null" in memory treated '' as null, while pushed into
+ * the SQL it does not. A blank cell or member that the product turns into a condition (a manual
+ * named group member, table show details) stands for '' and null, so it is built as
+ * "is null or = ''". The '' and the null point of a chart (Bug #83089) and the '' and the null
+ * bound of a composite range slider (Bug #82974) are separate values, so each selects its own
+ * rows.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
@@ -311,13 +320,30 @@ class SelectionNullBlankConditionTest {
       assertRows(List.of(6, 7), brush(new VSFieldValue("v", "", true)), "chart, '' bar");
    }
 
-   /** The NULL bar is pushed as IS NULL: the NULL rows only. */
+   /**
+    * The NULL bar selects the NULL rows only, pushed (IS NULL) and in memory ("is null" matches
+    * only null, bug #82547), so the '' rows stay with the '' bar.
+    */
    @Test
-   void chartBrushOfTheNullBarSelectsTheNullRowsPushed() throws Exception {
-      ConditionList conds = brush(new VSFieldValue("v", null, true));
-      assertEquals(List.of(12, 13), pushedIds(conds.clone()), "chart, NULL bar, pushed");
-      // in memory a NULL condition also matches '' (Condition.evaluate); not changed
-      assertEquals(List.of(6, 7, 12, 13), memoryIds(conds.clone()), "chart, NULL bar, memory");
+   void chartBrushOfTheNullBarSelectsTheNullRows() throws Exception {
+      assertRows(List.of(12, 13), brush(new VSFieldValue("v", null, true)), "chart, NULL bar");
+   }
+
+   /** The same for a none-range (logical) brush, and for both bars brushed together. */
+   @Test
+   void chartBrushOfBlankAndNullBarsWithoutRange() throws Exception {
+      assertRows(List.of(6, 7), brush(VSSelection.NONE_RANGE, new VSFieldValue("v", "", true)),
+                 "chart none range, '' bar");
+      assertRows(List.of(12, 13),
+                 brush(VSSelection.NONE_RANGE, new VSFieldValue("v", null, true)),
+                 "chart none range, NULL bar");
+      assertRows(List.of(6, 7, 12, 13),
+                 brush(new VSFieldValue("v", "", true), new VSFieldValue("v", null, true)),
+                 "chart, '' + NULL bars");
+      assertRows(List.of(6, 7, 12, 13),
+                 brush(VSSelection.NONE_RANGE, new VSFieldValue("v", "", true),
+                       new VSFieldValue("v", null, true)),
+                 "chart none range, '' + NULL bars");
    }
 
    @Test
@@ -334,6 +360,10 @@ class SelectionNullBlankConditionTest {
 
    /** One point per value, on the string dimension v, as the chart brush builds the selection. */
    private static ConditionList brush(VSFieldValue... values) {
+      return brush(VSSelection.PHYSICAL_RANGE, values);
+   }
+
+   private static ConditionList brush(int range, VSFieldValue... values) {
       ColumnSelection columns = new ColumnSelection();
       columns.addAttribute((ColumnRef) ref("v", XSchema.STRING));
       VSChartDimensionRef dim = new VSChartDimensionRef();
@@ -346,7 +376,7 @@ class SelectionNullBlankConditionTest {
       ChartVSAssemblyInfo ainfo = new ChartVSAssemblyInfo();
       ainfo.setVSChartInfo(info);
       VSSelection selection = new VSSelection();
-      selection.setRange(VSSelection.PHYSICAL_RANGE);
+      selection.setRange(range);
 
       for(VSFieldValue value : values) {
          VSPoint point = new VSPoint();
@@ -355,6 +385,100 @@ class SelectionNullBlankConditionTest {
       }
 
       return ainfo.getConditionList(selection, columns);
+   }
+
+   // ---- user "is null" and generated blank conditions (Bug #82547) ----
+
+   @Test
+   void userIsNullMatchesOnlyNull() throws Exception {
+      assertRows(List.of(12, 13), userNull(false), "v is null");
+   }
+
+   @Test
+   void userIsNotNullKeepsEmpty() throws Exception {
+      assertRows(List.of(1, 6, 7, 10), userNull(true), "v is not null");
+   }
+
+   /** The blank member of a manual named group still holds the '' and the null rows. */
+   @Test
+   void manualNamedGroupBlankMemberMatchesEmptyAndNull() throws Exception {
+      ConditionList conds =
+         ExpertNamedGroupInfo.createManualCondition(ref("v", XSchema.STRING), "", 0);
+      assertEquals(3, conds.getSize(), conds.toString());
+      assertRows(List.of(6, 7, 12, 13), conds, "manual group, blank member");
+
+      conds = ExpertNamedGroupInfo.createManualCondition(ref("i", XSchema.INTEGER), "", 0);
+      assertEquals(1, conds.getSize(), conds.toString());
+      assertCondition(conds, 0, XCondition.NULL);
+   }
+
+   /** Not blank (Others when the blank is shown) keeps the rows not null and not ''. */
+   @Test
+   void notBlankConditionExcludesEmptyAndNull() throws Exception {
+      Condition cond = new Condition(XSchema.STRING);
+      cond.setConvertingType(false);
+      cond.setOperation(XCondition.NULL);
+      cond.setNegated(true);
+      ConditionList conds = VSUtil.createBlankCondition(ref("v", XSchema.STRING), cond);
+      assertEquals(JunctionOperator.AND, conds.getJunction(1));
+      assertRows(List.of(1, 10), conds, "v not blank");
+   }
+
+   /** A blank cell condition appended to an AND chain stays a group. */
+   @Test
+   void blankConditionInAnAndChain() throws Exception {
+      Condition grp = new Condition(XSchema.STRING);
+      grp.setOperation(XCondition.EQUAL_TO);
+      grp.addValue("A");
+      Condition blank = new Condition(XSchema.STRING);
+      blank.setConvertingType(false);
+      blank.setOperation(XCondition.NULL);
+
+      ConditionList conds = new ConditionList();
+      VSUtil.appendCondition(conds, VSUtil.createBlankCondition(ref("v", XSchema.STRING), blank), 0);
+      conds.append(new JunctionOperator(JunctionOperator.AND, 0));
+      conds.append(new ConditionItem(ref("grp", XSchema.STRING), grp, 0));
+      assertRows(List.of(6, 12), conds, "(v blank) and grp = A");
+   }
+
+   /**
+    * A composite range slider bound of '' is a value and a null bound is only null (Bug #82974),
+    * so each selects only its own rows, pushed and in memory.
+    */
+   @Test
+   void rangeSliderBlankAndNullBoundsSelectTheirOwnRows() throws Exception {
+      DataRef v = ref("v", XSchema.STRING);
+
+      assertRows(List.of(6, 7), slider("", "", true, v).createConditionList(), "slider ['', '']");
+      assertRows(List.of(12, 13), slider(null, null, true, v).createConditionList(),
+                 "slider [null, null]");
+      assertRows(List.of(6, 7, 12, 13), slider(null, "", true, v).createConditionList(),
+                 "slider [null, '']");
+      assertRows(List.of(1), slider("", "abc", false, v).createConditionList(),
+                 "slider ('', 'abc']");
+      assertRows(List.of(1, 6, 7), slider(null, "abc", false, v).createConditionList(),
+                 "slider (null, 'abc']");
+   }
+
+   private static RangeCondition slider(Object min, Object max, boolean lowerInclusive,
+                                        DataRef ref)
+      throws Exception
+   {
+      Constructor<RangeCondition> ctor = RangeCondition.class.getDeclaredConstructor(
+         Object[].class, Object[].class, DataRef[].class, boolean.class, boolean.class,
+         boolean.class, String.class);
+      ctor.setAccessible(true);
+      return ctor.newInstance(new Object[] { min }, new Object[] { max }, new DataRef[] { ref },
+                              lowerInclusive, true, true, "s1");
+   }
+
+   private static ConditionList userNull(boolean negated) {
+      AssetCondition cond = new AssetCondition(XSchema.STRING);
+      cond.setOperation(XCondition.NULL);
+      cond.setNegated(negated);
+      ConditionList conds = new ConditionList();
+      conds.append(new ConditionItem(ref("v", XSchema.STRING), cond, 0));
+      return conds;
    }
 
    // ---- condition shapes ----

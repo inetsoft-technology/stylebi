@@ -78,6 +78,7 @@ public class ConditionListHandler {
       this.partition = partition;
       Queue queue = new Queue();
       conditions.validate();
+      oracleBlankPartners = findOracleBlankPartners(conditions);
 
       for(int i = 0, varcnt = 1; i < conditions.getSize(); i++) {
          HierarchyItem item = (HierarchyItem) conditions.getItem(i);
@@ -108,6 +109,7 @@ public class ConditionListHandler {
       this.sql = sql;
       // @by davyc, the original logic for enhance between is wrong
       conditions = ConditionUtil.expandBetween(conditions, vars);
+      oracleBlankPartners = findOracleBlankPartners(conditions);
       Queue queue = new Queue();
 
       for(int i = 0, varcnt = 1; i < conditions.getSize(); i++) {
@@ -214,8 +216,97 @@ public class ConditionListHandler {
          field = dataRefToExpression(dref);
       }
 
-      XFilterNode condnode = createCondNode(cond, field, vars);
+      XFilterNode condnode = oracleBlankPartners.contains(item) ?
+         createNoRowNode(field, cond.isNegated()) : createCondNode(cond, field, vars);
       return new XFilterNodeItem(condnode, item.getLevel());
+   }
+
+   /**
+    * Bug #82547: Oracle stores '' as NULL, so "col = ''" is unknown for every row, and so is
+    * its negation. In memory a row of an Oracle column never holds '', so "= ''" is false for
+    * every row and its negation true. A blank cell or member is the pair
+    * "col is null or col = ''", negated "col is not null and not (col = '')" (e.g. the Others
+    * of a crosstab that shows the blank, the Others of a named group with a blank member).
+    * Pushed as is, the
+    * negated pair keeps no row on Oracle. So on Oracle the "= ''" of such a pair is pushed as
+    * a condition that is false for every row (see createNoRowNode), which gives the same rows
+    * as in memory, i.e. the pair's "is null" alone. A "= ''" that is not paired with an
+    * "is null" of the same column is left as is.
+    * @return the "= ''" items of the blank pairs in the list, empty if not on Oracle.
+    */
+   private Set<ConditionItem> findOracleBlankPartners(ConditionList conds) {
+      if(sql == null || !(sql.getDataSource() instanceof JDBCDataSource) ||
+         ((JDBCDataSource) sql.getDataSource()).getDatabaseType() != JDBCDataSource.JDBC_ORACLE)
+      {
+         return Collections.emptySet();
+      }
+
+      Set<ConditionItem> partners = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      for(int i = 0; i < conds.getSize(); i++) {
+         if(conds.getItem(i) instanceof ConditionItem item && isEmptyStringItem(item) &&
+            (isBlankPair(conds, i, i - 2) || isBlankPair(conds, i, i + 2)))
+         {
+            partners.add(item);
+         }
+      }
+
+      return partners;
+   }
+
+   /**
+    * Check if a string condition is "= ''".
+    */
+   private static boolean isEmptyStringItem(ConditionItem item) {
+      Condition cond = item.getCondition();
+
+      String type = cond == null ? null : cond.getType();
+
+      if(cond == null || cond.getOperation() != XCondition.EQUAL_TO ||
+         cond.getValueCount() != 1 || !(inetsoft.uql.schema.XSchema.STRING.equals(type) ||
+         inetsoft.uql.schema.XSchema.CHAR.equals(type)))
+      {
+         return false;
+      }
+
+      Object val = cond.getValues().get(0);
+      return "".equals(val) || XConstants.CONDITION_EMPTY_STRING.equals(val);
+   }
+
+   /**
+    * Check if the "= ''" item and the item next to it are a blank pair: "is null" of the same
+    * column with the same negation, joined by or (and if negated).
+    */
+   private static boolean isBlankPair(ConditionList conds, int empty, int other) {
+      if(other < 0 || other >= conds.getSize() ||
+         !(conds.getItem(other) instanceof ConditionItem item) ||
+         !(conds.getItem((empty + other) / 2) instanceof JunctionOperator junction))
+      {
+         return false;
+      }
+
+      ConditionItem emptyItem = (ConditionItem) conds.getItem(empty);
+      Condition cond = item.getCondition();
+      boolean negated = emptyItem.getCondition().isNegated();
+
+      return cond != null && cond.getOperation() == XCondition.NULL &&
+         cond.isNegated() == negated &&
+         Objects.equals(item.getAttribute(), emptyItem.getAttribute()) &&
+         junction.getJunction() == (negated ? JunctionOperator.AND : JunctionOperator.OR);
+   }
+
+   /**
+    * Create "(field is null and field is not null)", which is false for every row (null too),
+    * so that its negation is true for every row.
+    */
+   private static XFilterNode createNoRowNode(XExpression field, boolean negated) {
+      XUnaryCondition notNull = new XUnaryCondition(field, "IS NULL");
+      notNull.setIsNot(true);
+      XSet set = new XSet(XSet.AND);
+      set.addChild(new XUnaryCondition(field, "IS NULL"));
+      set.addChild(notNull);
+      set.setIsNot(negated);
+      return set;
    }
 
    /**
@@ -1299,6 +1390,8 @@ public class ConditionListHandler {
    protected transient int varcnt = 1;
    protected transient String prefix;
    private UniformSQL sql; // the query the handler is creating
+   // the "= ''" items of the blank pairs pushed to Oracle (82547)
+   private Set<ConditionItem> oracleBlankPartners = Collections.emptySet();
    private XLogicalModel lmodel; // the model if query is from datamodel binding
    private XPartition partition;
    private boolean replaceVariables = true;
