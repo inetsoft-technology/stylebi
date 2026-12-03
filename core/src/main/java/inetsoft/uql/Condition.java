@@ -2150,6 +2150,15 @@ public class Condition extends AbstractCondition {
          for(int k = 0; k < nlist2.getLength(); k++) {
             items[k] = Tool.getValue(nlist2.item(k), false, true, true);
 
+            // bug #82378: a number above 2^53 must not be rounded when it is read back
+            if(items[k] instanceof String && ctype && isExactNumberOp()) {
+               Object exact = parseExactNumber((String) items[k]);
+
+               if(exact != null) {
+                  items[k] = exact;
+               }
+            }
+
             // a date saved before #77605 may have a Buddhist or Japanese year
             if(items[k] instanceof String && XSchema.isDateType(getType())) {
                items[k] = Tool.toGregorianPersistentDate((String) items[k]);
@@ -2173,7 +2182,45 @@ public class Condition extends AbstractCondition {
          val = Tool.toGregorianPersistentDate(val);
       }
 
+      Object exact = isExactNumberOp() ? parseExactNumber(val == null ? "" : val) : null;
+
+      if(exact != null) {
+         return exact;
+      }
+
       return getObject(getType(), (val == null ? "" : val));
+   }
+
+   private boolean isExactNumberOp() {
+      return op != STARTING_WITH && op != CONTAINS && op != LIKE && op != DATE_IN;
+   }
+
+   /**
+    * Parse a saved value of a double, decimal or long condition without rounding it to a double
+    * (bug #82378). A decimal keeps its text unless it is a whole number a double cannot hold,
+    * which becomes an exact BigDecimal, so a small or fractional decimal reads back as before.
+    * @return the parsed number, or null to keep the old handling.
+    */
+   private Object parseExactNumber(String val) {
+      String type = getType();
+      boolean isLong = XSchema.LONG.equals(type);
+
+      if(!isLong && !XSchema.DOUBLE.equals(type) && !XSchema.DECIMAL.equals(type)) {
+         return null;
+      }
+
+      try {
+         if(isLong) {
+            return Long.valueOf(val.trim());
+         }
+
+         Object num = parseDoubleValue(val.trim());
+
+         return XSchema.DECIMAL.equals(type) && !(num instanceof BigDecimal) ? null : num;
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
    }
 
    /**
@@ -2306,12 +2353,28 @@ public class Condition extends AbstractCondition {
          return strictMatchNull == cond2.strictMatchNull;
       }
 
-      return values.equals(cond2.values);
+      return comparableValues().equals(cond2.comparableValues());
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(super.hashCode(), op == NULL ? null : values, strictMatchNull);
+      return Objects.hash(super.hashCode(), op == NULL ? null : comparableValues(),
+                          strictMatchNull);
+   }
+
+   // bug #82378: a big decimal is a BigDecimal after a reopen and a String before, same text
+   private List<Object> comparableValues() {
+      if(!XSchema.DECIMAL.equals(getType())) {
+         return values;
+      }
+
+      List<Object> list = new ArrayList<>(values.size());
+
+      for(Object val : values) {
+         list.add(val instanceof BigDecimal ? ((BigDecimal) val).toPlainString() : val);
+      }
+
+      return list;
    }
 
    /**
