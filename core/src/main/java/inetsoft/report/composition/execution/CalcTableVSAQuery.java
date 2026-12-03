@@ -305,7 +305,7 @@ public class CalcTableVSAQuery extends DataVSAQuery {
                               }
                            }
                            else if(binding.getDateOption() > 0) {
-                              XFormatInfo finfo = rlens.createXFormatInfo(r0, c0);
+                              XFormatInfo finfo = rlens.createXFormatInfo(r0, c0, header);
                               finfo = finfo == null ? new XFormatInfo() : finfo;
                               minfo.setXFormatInfo(finfo);
                            }
