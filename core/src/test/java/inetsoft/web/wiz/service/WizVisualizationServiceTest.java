@@ -905,6 +905,80 @@ class WizVisualizationServiceTest {
          eq(principal), eq(true));
    }
 
+   private static final String MANAGED_WS_PATH =
+      GenerateWsService.WORKSHEET_COMPONENTS_FOLDER_PATH + "/sub/ws1";
+
+   @Test
+   void deleteRemovesManagedBaseWorksheetAndVisualization() throws Exception {
+      AssetEntry ws = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, MANAGED_WS_PATH, null);
+      AssetRepository repo = mock(AssetRepository.class);
+      AssetEntry vsEntry = stubVisualizationWithBase(repo, ws);
+      Principal principal = mock(Principal.class);
+
+      createService(mock(ViewsheetService.class), repo)
+         .deleteVisualizations(List.of(vsEntry.toIdentifier()), principal);
+
+      verify(repo).removeSheet(argThat(e -> vsEntry.getPath().equals(e.getPath())),
+                               eq(principal), eq(true));
+      verify(repo).removeSheet(argThat(e -> MANAGED_WS_PATH.equals(e.getPath())),
+                               eq(principal), eq(true));
+   }
+
+   @Test
+   void deleteKeepsNonManagedBaseWorksheets() throws Exception {
+      String[] paths = {
+         "ws-session/abc",
+         GenerateWsService.WORKSHEET_ROOT_FOLDER_PATH + "/chat-ws",
+         GenerateWsService.WORKSHEET_COMPONENTS_FOLDER_PATH + "x/ws"
+      };
+
+      for(String path : paths) {
+         AssetEntry ws = new AssetEntry(
+            AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, path, null);
+         AssetRepository repo = mock(AssetRepository.class);
+         AssetEntry vsEntry = stubVisualizationWithBase(repo, ws);
+         Principal principal = mock(Principal.class);
+
+         createService(mock(ViewsheetService.class), repo)
+            .deleteVisualizations(List.of(vsEntry.toIdentifier()), principal);
+
+         verify(repo, times(1)).removeSheet(any(AssetEntry.class), eq(principal), eq(true));
+         verify(repo).removeSheet(argThat(e -> vsEntry.getPath().equals(e.getPath())),
+                                  eq(principal), eq(true));
+      }
+   }
+
+   @Test
+   void deleteKeepsNullOrNonWorksheetBase() throws Exception {
+      AssetEntry viewsheetBase = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, MANAGED_WS_PATH, null);
+
+      for(AssetEntry base : new AssetEntry[] { null, viewsheetBase }) {
+         AssetRepository repo = mock(AssetRepository.class);
+         AssetEntry vsEntry = stubVisualizationWithBase(repo, base);
+         Principal principal = mock(Principal.class);
+
+         createService(mock(ViewsheetService.class), repo)
+            .deleteVisualizations(List.of(vsEntry.toIdentifier()), principal);
+
+         verify(repo, times(1)).removeSheet(any(AssetEntry.class), eq(principal), eq(true));
+      }
+   }
+
+   private static AssetEntry stubVisualizationWithBase(AssetRepository repo, AssetEntry base)
+      throws Exception
+   {
+      AssetEntry vsEntry = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+         WizVisualizationService.VISUALIZATION_COMPONENTS_FOLDER_PATH + "/vs1", null);
+      Viewsheet vs = new Viewsheet();
+      vs.setBaseEntry(base);
+      when(repo.getSheet(any(AssetEntry.class), any(Principal.class), anyBoolean(),
+                         eq(AssetContent.NO_DATA))).thenReturn(vs);
+      return vsEntry;
+   }
+
    private static WizVisualizationService createService(ViewsheetService viewsheetService,
                                                           AssetRepository assetRepository)
       throws Exception
