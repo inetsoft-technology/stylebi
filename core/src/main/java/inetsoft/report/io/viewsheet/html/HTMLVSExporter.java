@@ -41,6 +41,7 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.text.Format;
+import java.util.concurrent.CancellationException;
 
 /**
  * Viewsheet exporter that creates HTML elements.
@@ -588,9 +589,12 @@ public class HTMLVSExporter extends AbstractVSExporter {
       try {
          ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chartAsm.getInfo();
          Rectangle2D bounds = helper.getBounds(info);
-         final BufferedImage chartImage = getChartImage(chartAsm, vgraph);
-         helper.writeImage(chartImage, writer, info.getAbsoluteName(), bounds,
-            info.getHyperlinkRef(), info.getFormat(), true, null, info.getZIndex());
+         writeChartImage(chartAsm, vgraph, chartImage -> helper.writeImage(
+            chartImage, writer, info.getAbsoluteName(), bounds, info.getHyperlinkRef(),
+            info.getFormat(), true, null, info.getZIndex()));
+      }
+      catch(CancellationException e) {
+         throw e;
       }
       catch(Exception e) {
          LOG.error("Failed to write chart: " + chartAsm.getAbsoluteName(), e);

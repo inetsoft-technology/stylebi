@@ -74,6 +74,7 @@ import java.awt.image.BufferedImage;
 import java.io.*;
 import java.util.List;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -2032,13 +2033,12 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
     * Write chart asset.
     */
    private void writeChartAsset(ChartVSAssembly chartAsm, VGraph vgraph) {
-      final BufferedImage chartImage = getChartImage(chartAsm, vgraph);
       final ClientAnchor anchor = getAnchorPosition(chartAsm.getVSAssemblyInfo());
 
       try {
-         writePicture(chartImage, anchor);
+         writeChartImage(chartAsm, vgraph, chartImage -> writePicture(chartImage, anchor));
       }
-      catch(SheetMaxRowsException e) {
+      catch(SheetMaxRowsException | CancellationException e) {
          throw e;
       }
       catch(Exception e) {
