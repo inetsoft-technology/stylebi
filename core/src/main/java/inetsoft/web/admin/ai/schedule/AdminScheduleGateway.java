@@ -69,6 +69,9 @@ import inetsoft.web.security.auth.UnauthorizedAccessException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.security.Principal;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -131,7 +134,7 @@ public class AdminScheduleGateway {
                                ScheduleTaskService scheduleTaskService,
                                SecurityEngine securityEngine,
                                ScheduleTaskFolderService taskFolderService,
-                               EMScheduleTaskActionService actionService)
+                               EMScheduleTaskActionServiceProxy actionService)
    {
       this.actionService = actionService;
       this.taskFolderService = taskFolderService;
@@ -1108,7 +1111,15 @@ public class AdminScheduleGateway {
    public List<String> dashboardTableNames(String assetId, Principal user) {
       try {
          List<String> names = readDashboardTableNames(assetId, user);
-         return names == null ? null : new ArrayList<>(names);
+
+         // an empty list cannot be told apart from a lookup that found no runtime sheet, so it
+         // is treated as "not checked" too; a sheet with no exportable table has no use for a
+         // table selection anyway
+         if(names == null || names.isEmpty()) {
+            return null;
+         }
+
+         return new ArrayList<>(names);
       }
       catch(Exception e) {
          LOG.warn("Could not read the tables of viewsheet {}; its CSV table selection is not " +
@@ -2145,7 +2156,7 @@ public class AdminScheduleGateway {
    private final SecurityEngine securityEngine;
    private final ScheduleTaskIdentityChecker identityChecker;
    private final ScheduleTaskFolderService taskFolderService;
-   private final EMScheduleTaskActionService actionService;
-   private static final org.slf4j.Logger LOG =
-      org.slf4j.LoggerFactory.getLogger(AdminScheduleGateway.class);
+   private final EMScheduleTaskActionServiceProxy actionService;
+   private static final Logger LOG =
+      LoggerFactory.getLogger(AdminScheduleGateway.class);
 }

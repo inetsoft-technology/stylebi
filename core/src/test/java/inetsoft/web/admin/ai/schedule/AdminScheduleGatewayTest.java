@@ -36,7 +36,7 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.util.MessageException;
-import inetsoft.web.admin.schedule.EMScheduleTaskActionService;
+import inetsoft.web.admin.schedule.EMScheduleTaskActionServiceProxy;
 import inetsoft.web.admin.schedule.ScheduleConditionService;
 import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
@@ -1558,7 +1558,7 @@ class AdminScheduleGatewayTest {
    // Bug #83173: dashboardTableNames reads the tables through the EM action service as the caller
    @Test
    void dashboardTableNames_readsTheTablesAsTheCallerThroughTheActionService() throws Exception {
-      EMScheduleTaskActionService actions = mock(EMScheduleTaskActionService.class);
+      EMScheduleTaskActionServiceProxy actions = mock(EMScheduleTaskActionServiceProxy.class);
       when(actions.getViewsheetTableDataAssemblies(SHEET, user)).thenReturn(List.of("TableView1"));
       AdminScheduleGateway withActions = new AdminScheduleGateway(
          repository, scheduleManager, scheduleService, scheduleConditionService,
@@ -1570,7 +1570,7 @@ class AdminScheduleGatewayTest {
 
    @Test
    void dashboardTableNames_failsOpenWithNullWhenTheSheetCannotBeRead() throws Exception {
-      EMScheduleTaskActionService actions = mock(EMScheduleTaskActionService.class);
+      EMScheduleTaskActionServiceProxy actions = mock(EMScheduleTaskActionServiceProxy.class);
       when(actions.getViewsheetTableDataAssemblies(SHEET, user))
          .thenThrow(new IllegalStateException("no read permission"));
       AdminScheduleGateway withActions = new AdminScheduleGateway(
@@ -1579,6 +1579,17 @@ class AdminScheduleGatewayTest {
 
       assertNull(withActions.dashboardTableNames(SHEET, user));
       assertNull(gateway.dashboardTableNames(SHEET, user), "no action service means not checked");
+   }
+
+   @Test
+   void dashboardTableNames_treatsAnEmptyListAsNotChecked() throws Exception {
+      EMScheduleTaskActionServiceProxy actions = mock(EMScheduleTaskActionServiceProxy.class);
+      when(actions.getViewsheetTableDataAssemblies(SHEET, user)).thenReturn(List.of());
+      AdminScheduleGateway withActions = new AdminScheduleGateway(
+         repository, scheduleManager, scheduleService, scheduleConditionService,
+         scheduleTaskService, securityEngine, null, actions);
+
+      assertNull(withActions.dashboardTableNames(SHEET, user));
    }
 
    @Test
