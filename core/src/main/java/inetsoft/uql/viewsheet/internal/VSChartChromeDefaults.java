@@ -84,6 +84,14 @@ public final class VSChartChromeDefaults {
       return legendFramed(ctx, layout) ? StyleConstants.THIN_LINE : StyleConstants.NONE;
    }
 
+   /**
+    * Whether a legend shows its title by default: always on a classic chart, and on a modern one
+    * unless it sits at the top or bottom.
+    */
+   public static boolean legendTitleVisible(VizContext ctx, int layout) {
+      return !ctx.modern || layout != LegendsDescriptor.TOP && layout != LegendsDescriptor.BOTTOM;
+   }
+
    /** The legend fill for the context and legend layout; null draws none. */
    public static Color legendFill(VizContext ctx, int layout) {
       return legendFramed(ctx, layout) ? legendBackground(ctx) : null;

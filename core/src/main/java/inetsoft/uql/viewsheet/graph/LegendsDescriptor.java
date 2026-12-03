@@ -115,6 +115,18 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
    }
 
    /**
+    * Whether a deliberate restyle (creation, Modernize, a mark switch or Reset all) gave this
+    * chart the modern date-comparison legend; a marked chart without it keeps the classic box.
+    */
+   public boolean isSeededComparisonLegend() {
+      return seededComparisonLegend;
+   }
+
+   public void setSeededComparisonLegend(boolean seededComparisonLegend) {
+      this.seededComparisonLegend = seededComparisonLegend;
+   }
+
+   /**
     * Get the color used by the legends border.
     */
    public Color getBorderColor() {
@@ -545,6 +557,7 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
          && Tool.equals(borderColor, desc.borderColor)
          && Tool.equals(border, desc.border)
          && roundCorners == desc.roundCorners
+         && seededComparisonLegend == desc.seededComparisonLegend
          && option == desc.option
          && Tool.equals(preferredSize, desc.preferredSize)
          && userLayout == desc.userLayout
@@ -573,6 +586,7 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
       writer.print(" borderColor=\"" + borderColor + "\"");
       writer.print(" border=\"" + border + "\"");
       writer.print(" roundCorners=\"" + roundCorners + "\"");
+      writer.print(" seededComparisonLegend=\"" + seededComparisonLegend + "\"");
       writer.print(" option=\"" + option + "\"");
 
       if(preferredSize != null) {
@@ -645,6 +659,10 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
 
       if((val = Tool.getAttribute(tag, "roundCorners")) != null) {
          roundCorners = "true".equals(val);
+      }
+
+      if((val = Tool.getAttribute(tag, "seededComparisonLegend")) != null) {
+         seededComparisonLegend = "true".equals(val);
       }
 
       if((val = Tool.getAttribute(tag, "option")) != null) {
@@ -769,6 +787,7 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
    private CompositeValue<Integer> border = new CompositeValue<>(Integer.class,
                                                                  StyleConstants.THIN_LINE);
    private boolean roundCorners = false;
+   private boolean seededComparisonLegend = false;
    private LegendDescriptor colorDesc;
    private LegendDescriptor shapeDesc;
    private LegendDescriptor sizeDesc;

@@ -509,6 +509,12 @@ public class ChartVSAssembly extends DataVSAssembly
    protected void parseStateContent(Element elem, boolean runtime)
       throws Exception
    {
+      // a restore never changes how the comparison legend was seeded
+      ChartDescriptor designDesc = getChartInfo() == null ? null : getChartDescriptor();
+      boolean seededComparisonLegend = designDesc != null &&
+         designDesc.getLegendsDescriptor() != null &&
+         designDesc.getLegendsDescriptor().isSeededComparisonLegend();
+
       super.parseStateContent(elem, runtime);
       parseDrillState(elem);
 
@@ -599,6 +605,10 @@ public class ChartVSAssembly extends DataVSAssembly
          ChartDescriptor descriptor = new ChartDescriptor();
          descriptor.parseXML(descNode);
          setChartDescriptor(descriptor);
+
+         if(descriptor.getLegendsDescriptor() != null) {
+            descriptor.getLegendsDescriptor().setSeededComparisonLegend(seededComparisonLegend);
+         }
       }
 
       Element fmtNode = Tool.getChildNodeByTagName(elem, "state_format");

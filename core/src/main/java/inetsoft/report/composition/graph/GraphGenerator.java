@@ -1899,6 +1899,8 @@ public abstract class GraphGenerator {
          format = colorDesc.getContentTextFormat();
          legend.setTextSpec(GraphUtil.getTextSpec(format, cfmt, null));
          setLegendProperties(color, colorDesc);
+         // a modern title row paints its own fill once
+         legend.setTitleFillOnce(vizContext.modern);
          boolean donutTotal = isDonutTotal(info, color);
          legend.setVisible(!isSparkline() && !donutTotal &&
                            (maxMode ? colorDesc.isMaxModeVisible() : colorDesc.isVisible()));
@@ -1926,6 +1928,7 @@ public abstract class GraphGenerator {
                // is actually applied to the rendered legend.
                gspec.setSymbolSize(legend.getSymbolSize());
                gspec.setSymbolRoundCorners(legend.isSymbolRoundCorners());
+               gspec.setTitleFillOnce(legend.isTitleFillOnce());
             }
          }
 
@@ -1981,6 +1984,7 @@ public abstract class GraphGenerator {
          LegendSpec legend = shpframe.getLegendSpec();
          legend.setTextSpec(GraphUtil.getTextSpec(format, ffmt, null));
          setLegendProperties(shpframe, shapeDesc);
+         legend.setTitleFillOnce(vizContext.modern);
          legend.setVisible(!isSparkline() &&
                               (maxMode ? shapeDesc.isMaxModeVisible() : shapeDesc.isVisible()));
          legend.setGap(VSChartChromeDefaults.resolveLegendGap(
@@ -2014,6 +2018,7 @@ public abstract class GraphGenerator {
          format = sizeDesc.getContentTextFormat();
          legend.setTextSpec(GraphUtil.getTextSpec(format, sfmt, null));
          setLegendProperties(size, sizeDesc);
+         legend.setTitleFillOnce(vizContext.modern);
          // if not size binding but no edge size binding.
          boolean nodeSize = info instanceof RelationChartInfo &&
             ((RelationChartInfo) info).getRTNodeSizeField() != null && size.getField() != null &&

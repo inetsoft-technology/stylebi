@@ -50,6 +50,8 @@ export class ChartLegendContainer implements OnInit, OnChanges {
    @Input() mouseoverLegendRegion: ChartAreaName;
    @Input() resizeEnable: boolean;
    @Input() moveEnable: boolean;
+   // the chart's own modern mark; a modern legend paints its fills once, as bands
+   @Input() vizModern: boolean;
    @Output() onLegendMove = new EventEmitter<InteractInfo>();
    @Output() onLegendResizeStart = new EventEmitter<LegendResizeInfo>();
    @Output() detectChanges = new EventEmitter();
@@ -68,6 +70,10 @@ export class ChartLegendContainer implements OnInit, OnChanges {
    private chartRect: ClientRect;
    private scaleContainer: Element;
    background: string = null;
+   // bottom of the title object; 0 without one, so the content band fills the box
+   titleBandHeight: number = 0;
+   titleBandBackground: string = null;
+   contentBandBackground: string = null;
 
    constructor(private contextProvider: ContextProvider) {
    }
@@ -86,7 +92,21 @@ export class ChartLegendContainer implements OnInit, OnChanges {
             const legends = this.legend.legendObjects;
             this.background = legends.length > 0 ? legends[legends.length - 1].background : null;
          }
+
+         this.updateBands();
       }
+   }
+
+   // the export's rows: the title row takes its own fill, else the content's
+   private updateBands(): void {
+      const legends = this.legend?.legendObjects ?? [];
+      const title = legends.find(obj => obj?.areaName === "legend_title");
+      const content = legends.find(obj => obj?.areaName === "legend_content");
+      const bounds = title?.layoutBounds;
+
+      this.contentBandBackground = content?.background || null;
+      this.titleBandBackground = title ? title.background || this.contentBandBackground : null;
+      this.titleBandHeight = bounds ? bounds.y + bounds.height : 0;
    }
 
    /**

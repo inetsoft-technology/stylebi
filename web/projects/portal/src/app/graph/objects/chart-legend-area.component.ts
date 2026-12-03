@@ -73,6 +73,11 @@ export class ChartLegendArea extends ChartObjectAreaBase<Legend> {
       return this.canvasX;
    }
 
+   // a modern chart's legend container paints the fills, once
+   get areaBackground(): string {
+      return (<any> this.model)?.vizModern ? null : this.chartObject?.background;
+   }
+
    onDown(event: MouseEvent): void {
       this.isMouseDown = true;
       this.eventYdown = this.selectionTop = event.clientY;

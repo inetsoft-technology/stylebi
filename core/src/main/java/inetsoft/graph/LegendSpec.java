@@ -213,6 +213,17 @@ public class LegendSpec implements Cloneable, Serializable {
    }
 
    /**
+    * Whether the title row's own fill is painted once, by the row, and not again by the label.
+    */
+   public boolean isTitleFillOnce() {
+      return titleFillOnce;
+   }
+
+   public void setTitleFillOnce(boolean titleFillOnce) {
+      this.titleFillOnce = titleFillOnce;
+   }
+
+   /**
     * Get the symbol fill used when the element supplies no colour, or null for the item default.
     */
    public Color getSymbolFallbackColor() {
@@ -419,7 +430,7 @@ public class LegendSpec implements Cloneable, Serializable {
       return visible == that.visible && border == that.border &&
          titleVisible == that.titleVisible && partial == that.partial && topY == that.topY &&
          gap == that.gap && symbolSize == that.symbolSize && roundCorners == that.roundCorners &&
-         symbolRoundCorners == that.symbolRoundCorners &&
+         symbolRoundCorners == that.symbolRoundCorners && titleFillOnce == that.titleFillOnce &&
          Objects.equals(symbolFallbackColor, that.symbolFallbackColor) &&
          Objects.equals(symbolBorderColor, that.symbolBorderColor) &&
          Objects.equals(borderColor, that.borderColor) &&
@@ -435,7 +446,7 @@ public class LegendSpec implements Cloneable, Serializable {
       return Objects.hash(visible, border, borderColor, bg, title, titleVisible, titleSpec,
                           textFrame, textSpec, partial, position, epos, preferredSize, topY, gap,
                           padding, hiddenItems, symbolSize, roundCorners, symbolRoundCorners,
-                          symbolFallbackColor, symbolBorderColor);
+                          symbolFallbackColor, symbolBorderColor, titleFillOnce);
    }
 
    private int border = GraphConstants.THIN_LINE;
@@ -457,6 +468,7 @@ public class LegendSpec implements Cloneable, Serializable {
    private int symbolSize = LegendItem.DEFAULT_SYMBOL_SIZE;
    private boolean roundCorners = false;
    private boolean symbolRoundCorners = false;
+   private boolean titleFillOnce = false;
    private Color symbolFallbackColor;
    private Color symbolBorderColor;
 

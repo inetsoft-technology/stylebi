@@ -32,9 +32,25 @@
     [style.left.px]="legend.bounds.x"
     [style.width.px]="legend.bounds.width"
     [style.height.px]="legend.bounds.height"
-    [style.background]="background"
+    [style.background]="vizModern ? null : background"
     [style.border]="legend.border"
     [style.border-radius]="legend.roundCorners ? '10px' : null">
+    @if (vizModern) {
+      @if (titleBandHeight > 0) {
+        <div
+          class="chart-legend-wrapper__band chart-legend-wrapper__band--title"
+          [style.top.px]="0"
+          [style.height.px]="titleBandHeight"
+          [style.background]="titleBandBackground">
+        </div>
+      }
+      <div
+        class="chart-legend-wrapper__band chart-legend-wrapper__band--content"
+        [style.top.px]="titleBandHeight"
+        [style.bottom.px]="0"
+        [style.background]="contentBandBackground">
+      </div>
+    }
     <ng-content></ng-content>
     @if (isMoving && !isResizing) {
       <div

@@ -350,6 +350,15 @@ public final class ChartFormatDefaults {
                                parentParams, ctx);
          }
 
+         LegendsDescriptor savedLegends = desc == null ? null : desc.getLegendsDescriptor();
+         // the title follows the saved position, as seedLegendTitles does
+         int savedLayout = savedLegends == null ?
+            LegendsDescriptor.RIGHT : savedLegends.getLayout();
+         // a marked chart takes the modern comparison legend only once a restyle flagged it;
+         // a classic one gets its classic values back after a Revert
+         boolean seedComparison = !ctx.modern ||
+            savedLegends != null && savedLegends.isSeededComparisonLegend();
+
          Arrays.stream(chartInfo.getRuntimeDateComparisonRefs())
             .filter(ref -> ref instanceof ChartAggregateRef)
                .forEach(ref -> {
@@ -361,8 +370,22 @@ public final class ChartFormatDefaults {
 
                   for(AestheticRef aref : arefs) {
                      if(aref != null) {
-                        CompositeTextFormat fmt = aref.getLegendDescriptor().getContentTextFormat();
+                        LegendDescriptor legend = aref.getLegendDescriptor();
+                        CompositeTextFormat fmt = legend.getContentTextFormat();
                         initDefaultFormat(fmt, ctx);
+
+                        // DEFAULT tier only; the font is left as the copy was born
+                        if(seedComparison) {
+                           fmt.getDefaultFormat().setBackground(
+                              VSChartChromeDefaults.legendFill(ctx, legendLayout));
+                           fmt.getDefaultFormat().setAlpha(50);
+
+                           if(!legend.isUserTitleVisible()) {
+                              legend.setTitleVisible(
+                                 VSChartChromeDefaults.legendTitleVisible(ctx, savedLayout));
+                           }
+                        }
+
                         copyDefaultFormat(fmt.getDefaultFormat(), objFmt);
                      }
                   }
