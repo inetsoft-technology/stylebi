@@ -36,8 +36,9 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Bug #82547. "is null" matches only null, so the brush / show details condition of a blank
- * point of a string dimension is "is null or = ''": the blank point stands for both.
+ * Bug #82547 with bug #83089. "is null" matches only null, and a chart shows the '' value and the
+ * null value of a string dimension as two points, so the brush / show details condition of each
+ * point selects only its own rows in memory: the '' point is "= ''", the null point "is null".
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -47,24 +48,46 @@ import static org.junit.jupiter.api.Assertions.*;
 class ChartVSAssemblyInfoBlankConditionTest {
    @ParameterizedTest
    @ValueSource(ints = { VSSelection.NONE_RANGE, VSSelection.PHYSICAL_RANGE })
-   void blankPointMatchesEmptyAndNull(int range) {
+   void emptyPointMatchesOnlyEmpty(int range) {
       ConditionList conds = brush(XSchema.STRING, range, "");
 
       assertTrue(matches(conds, ""), conds.toString());
-      assertTrue(matches(conds, null), conds.toString());
+      assertFalse(matches(conds, null), conds.toString());
       assertFalse(matches(conds, "abc"), conds.toString());
       assertFalse(matches(conds, "null"), conds.toString());
    }
 
    @ParameterizedTest
    @ValueSource(ints = { VSSelection.NONE_RANGE, VSSelection.PHYSICAL_RANGE })
-   void blankAndValuePoints(int range) {
+   void nullPointMatchesOnlyNull(int range) {
+      ConditionList conds = brush(XSchema.STRING, range, (String) null);
+
+      assertEquals(1, conds.getSize(), conds.toString());
+      assertEquals(XCondition.NULL, conds.getXCondition(0).getOperation());
+      assertTrue(matches(conds, null), conds.toString());
+      assertFalse(matches(conds, ""), conds.toString());
+      assertFalse(matches(conds, "null"), conds.toString());
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = { VSSelection.NONE_RANGE, VSSelection.PHYSICAL_RANGE })
+   void emptyAndValuePoints(int range) {
       ConditionList conds = brush(XSchema.STRING, range, "", "abc");
 
       assertTrue(matches(conds, ""), conds.toString());
-      assertTrue(matches(conds, null), conds.toString());
+      assertFalse(matches(conds, null), conds.toString());
       assertTrue(matches(conds, "abc"), conds.toString());
       assertFalse(matches(conds, "abd"), conds.toString());
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = { VSSelection.NONE_RANGE, VSSelection.PHYSICAL_RANGE })
+   void nullAndValuePoints(int range) {
+      ConditionList conds = brush(XSchema.STRING, range, null, "abc");
+
+      assertFalse(matches(conds, ""), conds.toString());
+      assertTrue(matches(conds, null), conds.toString());
+      assertTrue(matches(conds, "abc"), conds.toString());
    }
 
    @Test
@@ -103,7 +126,8 @@ class ChartVSAssemblyInfoBlankConditionTest {
 
       for(String value : values) {
          VSPoint point = new VSPoint();
-         point.addValue(new VSFieldValue("V", value));
+         // as VSDataSet builds the value of a point from the cell
+         point.addValue(new VSFieldValue("V", value, true));
          selection.addPoint(point);
       }
 

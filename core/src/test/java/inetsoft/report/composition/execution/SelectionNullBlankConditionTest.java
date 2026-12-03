@@ -318,13 +318,30 @@ class SelectionNullBlankConditionTest {
       assertRows(List.of(6, 7), brush(new VSFieldValue("v", "", true)), "chart, '' bar");
    }
 
-   /** The NULL bar is pushed as IS NULL: the NULL rows only. */
+   /**
+    * The NULL bar selects the NULL rows only, pushed (IS NULL) and in memory ("is null" matches
+    * only null, bug #82547), so the '' rows stay with the '' bar.
+    */
    @Test
-   void chartBrushOfTheNullBarSelectsTheNullRowsPushed() throws Exception {
-      ConditionList conds = brush(new VSFieldValue("v", null, true));
-      assertEquals(List.of(12, 13), pushedIds(conds.clone()), "chart, NULL bar, pushed");
-      // in memory a NULL condition also matches '' (Condition.evaluate); not changed
-      assertEquals(List.of(6, 7, 12, 13), memoryIds(conds.clone()), "chart, NULL bar, memory");
+   void chartBrushOfTheNullBarSelectsTheNullRows() throws Exception {
+      assertRows(List.of(12, 13), brush(new VSFieldValue("v", null, true)), "chart, NULL bar");
+   }
+
+   /** The same for a none-range (logical) brush, and for both bars brushed together. */
+   @Test
+   void chartBrushOfBlankAndNullBarsWithoutRange() throws Exception {
+      assertRows(List.of(6, 7), brush(VSSelection.NONE_RANGE, new VSFieldValue("v", "", true)),
+                 "chart none range, '' bar");
+      assertRows(List.of(12, 13),
+                 brush(VSSelection.NONE_RANGE, new VSFieldValue("v", null, true)),
+                 "chart none range, NULL bar");
+      assertRows(List.of(6, 7, 12, 13),
+                 brush(new VSFieldValue("v", "", true), new VSFieldValue("v", null, true)),
+                 "chart, '' + NULL bars");
+      assertRows(List.of(6, 7, 12, 13),
+                 brush(VSSelection.NONE_RANGE, new VSFieldValue("v", "", true),
+                       new VSFieldValue("v", null, true)),
+                 "chart none range, '' + NULL bars");
    }
 
    @Test
@@ -341,6 +358,10 @@ class SelectionNullBlankConditionTest {
 
    /** One point per value, on the string dimension v, as the chart brush builds the selection. */
    private static ConditionList brush(VSFieldValue... values) {
+      return brush(VSSelection.PHYSICAL_RANGE, values);
+   }
+
+   private static ConditionList brush(int range, VSFieldValue... values) {
       ColumnSelection columns = new ColumnSelection();
       columns.addAttribute((ColumnRef) ref("v", XSchema.STRING));
       VSChartDimensionRef dim = new VSChartDimensionRef();
@@ -353,7 +374,7 @@ class SelectionNullBlankConditionTest {
       ChartVSAssemblyInfo ainfo = new ChartVSAssemblyInfo();
       ainfo.setVSChartInfo(info);
       VSSelection selection = new VSSelection();
-      selection.setRange(VSSelection.PHYSICAL_RANGE);
+      selection.setRange(range);
 
       for(VSFieldValue value : values) {
          VSPoint point = new VSPoint();
