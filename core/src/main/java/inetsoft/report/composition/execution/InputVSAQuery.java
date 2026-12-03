@@ -315,57 +315,124 @@ public class InputVSAQuery extends VSAQuery {
     * @return the original index of the row at each position of the sorted rows.
     */
    static int[] sortOrder(Object[] keys, int sortType, boolean sortByValue) {
-      final int stype = sortType;
-      List<Integer> nonSortIdx = new ArrayList<>();
-      List<Integer> sortIdx = new ArrayList<>();
+      final int n = keys.length;
+      // original indexes of the rows to sort, and of the empty rows
+      int[] sortIdx = new int[n];
+      int[] nonSortIdx = new int[n];
+      int sortCount = 0;
+      int nonSortCount = 0;
 
-      for(int i = 0; i < keys.length; i++) {
+      for(int i = 0; i < n; i++) {
          if(keys[i] == null || "".equals(("" + keys[i]).trim())) {
-            nonSortIdx.add(i);
+            nonSortIdx[nonSortCount++] = i;
          }
          else {
-            sortIdx.add(i);
+            sortIdx[sortCount++] = i;
          }
       }
 
-      Object[] sortKeys = new Object[sortIdx.size()];
+      boolean sortable = sortType == XConstants.SORT_ASC || sortType == XConstants.SORT_DESC;
+      final boolean desc = sortType != XConstants.SORT_ASC;
 
-      for(int i = 0; i < sortKeys.length; i++) {
-         sortKeys[i] = keys[sortIdx.get(i)];
+      if(sortable && sortCount > 1) {
+         if(!sortByValue && isNumber(keys, sortIdx, sortCount)) {
+            // parse each key once, then stable-sort the indexes on primitives
+            double[] nums = new double[n];
+
+            for(int i = 0; i < sortCount; i++) {
+               int idx = sortIdx[i];
+               nums[idx] = Double.parseDouble("" + keys[idx]);
+            }
+
+            mergeSort(sortIdx, new int[sortCount], 0, sortCount, nums, desc);
+         }
+         else {
+            Integer[] boxed = new Integer[sortCount];
+
+            for(int i = 0; i < sortCount; i++) {
+               boxed[i] = sortIdx[i];
+            }
+
+            // Arrays.sort on objects is stable, same as List.sort
+            Arrays.sort(boxed, (i1, i2) -> {
+               int v = Tool.compare(keys[i1], keys[i2]);
+               return desc ? -v : v;
+            });
+
+            for(int i = 0; i < sortCount; i++) {
+               sortIdx[i] = boxed[i];
+            }
+         }
       }
 
-      final boolean isNumber = !sortByValue && isNumber(sortKeys);
+      int[] result = new int[n];
 
-      sortIdx.sort((i1, i2) -> {
-         Object o1 = keys[i1];
-         Object o2 = keys[i2];
-         int v = 0;
-
-         if(isNumber) {
-            o1 = Double.valueOf((String) o1);
-            o2 = Double.valueOf((String) o2);
-         }
-
-         if(stype == XConstants.SORT_ASC || stype == XConstants.SORT_DESC) {
-            v = Tool.compare(o1, o2);
-            v = stype == XConstants.SORT_ASC ? v : -v;
-         }
-
-         return v;
-      });
-
-      List<Integer> result = new ArrayList<>(keys.length);
-
-      if(stype == XConstants.SORT_ASC) {
-         result.addAll(sortIdx);
-         result.addAll(nonSortIdx);
+      if(sortType == XConstants.SORT_ASC) {
+         System.arraycopy(sortIdx, 0, result, 0, sortCount);
+         System.arraycopy(nonSortIdx, 0, result, sortCount, nonSortCount);
       }
       else {
-         result.addAll(nonSortIdx);
-         result.addAll(sortIdx);
+         System.arraycopy(nonSortIdx, 0, result, 0, nonSortCount);
+         System.arraycopy(sortIdx, 0, result, nonSortCount, sortCount);
       }
 
-      return result.stream().mapToInt(Integer::intValue).toArray();
+      return result;
+   }
+
+   /**
+    * Stable merge sort of the index range [from, to) by the numbers they point to. Equal
+    * numbers (by Double.compare) keep their original relative order in both directions.
+    */
+   private static void mergeSort(int[] idx, int[] tmp, int from, int to, double[] nums,
+                                 boolean desc)
+   {
+      int len = to - from;
+
+      if(len < 2) {
+         return;
+      }
+
+      if(len <= 7) {
+         for(int i = from + 1; i < to; i++) {
+            int cur = idx[i];
+            int j = i - 1;
+
+            while(j >= from && compareNum(nums[idx[j]], nums[cur], desc) > 0) {
+               idx[j + 1] = idx[j];
+               j--;
+            }
+
+            idx[j + 1] = cur;
+         }
+
+         return;
+      }
+
+      int mid = (from + to) >>> 1;
+      mergeSort(idx, tmp, from, mid, nums, desc);
+      mergeSort(idx, tmp, mid, to, nums, desc);
+
+      if(compareNum(nums[idx[mid - 1]], nums[idx[mid]], desc) <= 0) {
+         return;
+      }
+
+      System.arraycopy(idx, from, tmp, from, len);
+      int l = from;
+      int r = mid;
+
+      for(int k = from; k < to; k++) {
+         if(l < mid && (r >= to || compareNum(nums[tmp[l]], nums[tmp[r]], desc) <= 0)) {
+            idx[k] = tmp[l++];
+         }
+         else {
+            idx[k] = tmp[r++];
+         }
+      }
+   }
+
+   private static int compareNum(double d1, double d2, boolean desc) {
+      int v = Double.compare(d1, d2);
+      return desc ? -v : v;
    }
 
    /**
@@ -387,28 +454,56 @@ public class InputVSAQuery extends VSAQuery {
    }
 
    /**
-    * Check if the array contains numbers only.
+    * Check if the keys at the specified positions are all numbers.
     */
-   private static boolean isNumber(Object[] objs) {
-      for(int i = 0; i < objs.length; i++) {
-         if(objs[i] == null) {
-            return false;
-         }
-
-         String str = "" + objs[i];
-
-         if(str.indexOf("-") == 0) {
-            str = str.substring(1);
-         }
-
-         if(!(str.matches("^([0-9]\\d*)$") ||
-            str.matches("^([0-9]\\d*)\\.(\\d+)$")))
-         {
+   private static boolean isNumber(Object[] keys, int[] idx, int count) {
+      for(int i = 0; i < count; i++) {
+         if(keys[idx[i]] == null || !isNumber("" + keys[idx[i]])) {
             return false;
          }
       }
 
       return true;
+   }
+
+   /**
+    * Check if a string is a number: an optional leading '-', then ASCII digits, then
+    * optionally '.' and ASCII digits. Same as a whole-string match of the regular
+    * expressions [0-9]\d* and [0-9]\d*\.\d+ (no trimming, no exponent, no '+').
+    */
+   private static boolean isNumber(String str) {
+      int len = str.length();
+      int i = len > 0 && str.charAt(0) == '-' ? 1 : 0;
+      int start = i;
+
+      while(i < len && isAsciiDigit(str.charAt(i))) {
+         i++;
+      }
+
+      if(i == start) {
+         return false;
+      }
+
+      if(i == len) {
+         return true;
+      }
+
+      if(str.charAt(i) != '.') {
+         return false;
+      }
+
+      i++;
+      start = i;
+
+      while(i < len && isAsciiDigit(str.charAt(i))) {
+         i++;
+      }
+
+      return i > start && i == len;
+   }
+
+   private static boolean isAsciiDigit(char c) {
+      return c >= '0' && c <= '9';
    }
 
    /**
@@ -451,9 +546,21 @@ public class InputVSAQuery extends VSAQuery {
       Format[] dfmts = data.getDefaultFormats();
       Format dfmt = dfmts != null && dfmts.length > 0 ? dfmts[0] : null;
 
+      // the format does not change between the values unless it has dynamic (script or
+      // variable) values, so look it up once instead of once per value
+      boolean dynamic = isDynamic(fmt.getUserDefinedFormat());
+      Format sharedFmt = null;
+
+      if(!dynamic) {
+         sharedFmt = TableFormat.getFormat(fmt.getFormat(), fmt.getFormatExtent(), locale);
+         sharedFmt = sharedFmt == null ? dfmt : sharedFmt;
+      }
+
       for(int i = 0; i < vals.length; i++) {
          Object obj = vals[i];
-         SelectionValue sval = refreshFormat(obj, fmt, dfmt, scriptable, rflag);
+         SelectionValue sval = dynamic ?
+            refreshFormat(obj, fmt, dfmt, scriptable, rflag) :
+            createValue(obj, fmt, sharedFmt, rflag);
          labels[i] = sval.getLabel();
          fmts[i] = sval.getFormat();
       }
@@ -488,7 +595,6 @@ public class InputVSAQuery extends VSAQuery {
                                         VSAScriptable scriptable, boolean rflag)
       throws Exception
    {
-      SelectionValue svalue = new SelectionValue();
       boolean dynamic = isDynamic(vfmt.getUserDefinedFormat());
       vfmt = dynamic ? vfmt.clone() : vfmt;
 
@@ -508,10 +614,24 @@ public class InputVSAQuery extends VSAQuery {
          }
       }
 
-      svalue.setFormat(vfmt);
       Format fmt = TableFormat.getFormat(vfmt.getFormat(),
                                          vfmt.getFormatExtent(), locale);
       fmt = fmt == null ? dfmt : fmt;
+      return createValue(obj, vfmt, fmt, rflag);
+   }
+
+   /**
+    * Create the selection value of a cell.
+    * @param obj the specified cell object.
+    * @param vfmt the cell format.
+    * @param fmt the resolved format of the cell format, or the default format.
+    * @param rflag <tt>true</tt> if binding, <tt>false</tt> otherwise.
+    */
+   private SelectionValue createValue(Object obj, VSCompositeFormat vfmt, Format fmt,
+                                      boolean rflag)
+   {
+      SelectionValue svalue = new SelectionValue();
+      svalue.setFormat(vfmt);
 
       if(rflag) {
          String label = null;
