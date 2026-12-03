@@ -521,11 +521,17 @@ public class SheetOpenService {
             return null;
          }
 
+         // Bug #83025: saving heals a viewsheet (the agent save applies the rename and reloads),
+         // but a worksheet save would write the stale old name over the migrated stored copy and
+         // is refused while the rename is pending, so a worksheet must be closed instead.
          notes.add("The open " + (isViewsheet ? "viewsheet" : "worksheet") + " '" + name +
                    "' has a pending rename of something it depends on (for example a moved or " +
                    "renamed data source) that was not applied because it has unsaved edits or " +
-                   "is in use elsewhere. It may still refer to the old name; save or close it, " +
-                   "then open it again.");
+                   "is in use elsewhere. It may still refer to the old name; " +
+                   (isViewsheet ? "save or close it, then open it again."
+                                : "do not save it. Ask the user to close this worksheet's tab in the " +
+                                  "Composer (or give you a new pairing code), then open it " +
+                                  "again; unsaved edits in it are lost."));
       }
       catch(Exception e) {
          LOG.warn("Unable to apply the pending rename to the open sheet {}", id, e);
