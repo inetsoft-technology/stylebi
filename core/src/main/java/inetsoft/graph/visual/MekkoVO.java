@@ -30,7 +30,9 @@ import inetsoft.graph.internal.GDefaults;
 import inetsoft.util.graphics.SVGSupport;
 
 import java.awt.*;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Line2D;
+import java.awt.geom.NoninvertibleTransformException;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
 import java.util.Map;
@@ -104,11 +106,21 @@ public class MekkoVO extends ElementVO {
          color = applyAlpha(color);
          g2.setColor(color);
 
+         float strokeWidth = line != null && line.getStroke() instanceof BasicStroke
+            ? ((BasicStroke) line.getStroke()).getLineWidth() : 1f;
+         VGraph vg = coord != null ? coord.getVGraph() : null;
+         // the fill and the border line of a cell at the plot boundary, snapped to whole device
+         // pixels so the border is one crisp line on the outer edge with no fill outside it
+         Rectangle2D[] snapped = snapBoundary(g2, shape.getBounds2D(),
+                                              vg == null ? null : vg.getPlotBounds(), strokeWidth);
+         Shape fillShape = snapped == null ? shape
+            : shape.getBounds2D().createIntersection(snapped[0]);
+
          if(texture != null) {
-            texture.paint(g2, shape);
+            texture.paint(g2, fillShape);
          }
          else {
-            g2.fill(shape);
+            g2.fill(fillShape);
          }
 
          if(isThinSegment()) {
@@ -132,16 +144,20 @@ public class MekkoVO extends ElementVO {
             g2.setStroke(line.getStroke());
          }
 
-         // At edges shared with an adjacent cell the neighbour's fill covers the outer half
+         if(snapped != null) {
+            g2.draw(snapped[1]);
+            g2.dispose();
+            return;
+         }
+
+         // Not a plain 1px border on a unit translate/flip (a scaled export, a thicker line):
+         // at edges shared with an adjacent cell the neighbour's fill covers the outer half
          // of the stroke, giving a clean single-width seam. At plot-boundary edges nothing
          // covers that bleed, so inset by halfStroke only where the shape touches the plot
          // boundary so the full stroke stays inside the clip area.
-         float strokeWidth = line != null && line.getStroke() instanceof BasicStroke
-            ? ((BasicStroke) line.getStroke()).getLineWidth() : 1f;
          double hs = strokeWidth / 2.0;
          Rectangle2D sb = shape.getBounds2D();
          double bx = sb.getX(), by = sb.getY(), bw = sb.getWidth(), bh = sb.getHeight();
-         VGraph vg = coord != null ? coord.getVGraph() : null;
 
          if(vg != null) {
             Rectangle2D pb = vg.getPlotBounds();
@@ -170,6 +186,76 @@ public class MekkoVO extends ElementVO {
             svg.endAnnotationGroup(g);
          }
       }
+   }
+
+   /**
+    * Snap the fill and the border line of a cell that touches the plot boundary to whole device
+    * pixels. The outermost line is one full pixel wide on the boundary and the fill stops at its
+    * outer edge, so nothing of the cell shows outside the border. Edges shared with a neighbour
+    * keep the cell's own edge, where the neighbour's fill covers the outer half of the stroke.
+    * The device transform already includes the half pixel tile translate of the SVG tiles, which
+    * a graph space inset cannot account for.
+    *
+    * @return the fill box and the border line rectangle in the cell's coordinates, or null when
+    *         the cell is not at the boundary or the transform/stroke is not a plain 1px one.
+    */
+   private static Rectangle2D[] snapBoundary(Graphics2D g2, Rectangle2D cell, Rectangle2D plot,
+                                             float strokeWidth)
+   {
+      if(plot == null || Math.abs(strokeWidth - 1) > 1e-6) {
+         return null;
+      }
+
+      AffineTransform t = g2.getTransform();
+
+      if(t.getShearX() != 0 || t.getShearY() != 0 ||
+         Math.abs(Math.abs(t.getScaleX()) - 1) > 1e-6 ||
+         Math.abs(Math.abs(t.getScaleY()) - 1) > 1e-6)
+      {
+         return null;
+      }
+
+      AffineTransform inv;
+
+      try {
+         inv = t.createInverse();
+      }
+      catch(NoninvertibleTransformException ex) {
+         return null;
+      }
+
+      Rectangle2D dev = t.createTransformedShape(cell).getBounds2D();
+      Rectangle2D pdev = t.createTransformedShape(plot).getBounds2D();
+      double eps = 2.0;
+      double tol = 1e-6;
+      double l = dev.getMinX(), r = dev.getMaxX(), top = dev.getMinY(), bot = dev.getMaxY();
+      boolean onLeft = Math.abs(l - pdev.getMinX()) < eps;
+      boolean onRight = Math.abs(r - pdev.getMaxX()) < eps;
+      boolean onTop = Math.abs(top - pdev.getMinY()) < eps;
+      boolean onBottom = Math.abs(bot - pdev.getMaxY()) < eps;
+
+      if(!onLeft && !onRight && !onTop && !onBottom) {
+         return null;
+      }
+
+      // the first and last whole pixel inside the plot
+      double fl = onLeft ? Math.ceil(pdev.getMinX() - tol) : l;
+      double fr = onRight ? Math.floor(pdev.getMaxX() + tol) : r;
+      double ft = onTop ? Math.ceil(pdev.getMinY() - tol) : top;
+      double fb = onBottom ? Math.floor(pdev.getMaxY() + tol) : bot;
+
+      if(fr <= fl || fb <= ft) {
+         return null;
+      }
+
+      // the border line is centred half a pixel inside the fill box on the boundary edges
+      Rectangle2D fillDev = new Rectangle2D.Double(fl, ft, fr - fl, fb - ft);
+      double ll = fl + (onLeft ? 0.5 : 0), lr = fr - (onRight ? 0.5 : 0);
+      double lt = ft + (onTop ? 0.5 : 0), lb = fb - (onBottom ? 0.5 : 0);
+      Rectangle2D lineDev = new Rectangle2D.Double(ll, lt, lr - ll, lb - lt);
+
+      return new Rectangle2D[] { inv.createTransformedShape(fillDev).getBounds2D(),
+                                 inv.createTransformedShape(lineDev).getBounds2D() };
    }
 
    // check if the segment is under 2px (and over 0) along the value axis and draws as a line
