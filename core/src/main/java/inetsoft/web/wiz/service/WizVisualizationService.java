@@ -218,10 +218,7 @@ public class WizVisualizationService {
          // visualization was ever rebound to an outside worksheet (e.g. manually in Composer),
          // that asset belongs to someone else — leave it alone and mint a fresh managed one.
          if(existingWsEntry != null && existingWsEntry.isWorksheet()) {
-            if(existingWsEntry.getPath() != null &&
-               existingWsEntry.getPath().startsWith(
-                  GenerateWsService.WORKSHEET_COMPONENTS_FOLDER_PATH + "/"))
-            {
+            if(isManagedVisualizationWorksheet(existingWsEntry)) {
                updateTargetWsEntry = existingWsEntry;
             }
             else {
@@ -1119,7 +1116,7 @@ public class WizVisualizationService {
 
             assetRepository.removeSheet(entry, principal, true);
 
-            if(wsEntry != null && wsEntry.isWorksheet()) {
+            if(isManagedVisualizationWorksheet(wsEntry)) {
                try {
                   assetRepository.removeSheet(wsEntry, principal, true);
                }
@@ -1128,8 +1125,17 @@ public class WizVisualizationService {
                            wsEntry.getPath(), e);
                }
             }
+            else if(wsEntry != null) {
+               LOG.debug("Keeping base entry '{}' of deleted visualization '{}': not a managed " +
+                         "worksheet copy", wsEntry.getPath(), entry.getPath());
+            }
          }
       }
+   }
+
+   private static boolean isManagedVisualizationWorksheet(AssetEntry wsEntry) {
+      return wsEntry != null && wsEntry.isWorksheet() && wsEntry.getPath() != null &&
+         wsEntry.getPath().startsWith(GenerateWsService.WORKSHEET_COMPONENTS_FOLDER_PATH + "/");
    }
 
    private void ensureFolder(AssetEntry folder, Principal principal) throws Exception {
