@@ -2418,7 +2418,11 @@ public class Condition extends AbstractCondition {
       Double dval = Double.valueOf(str);
 
       // bug #82941: 2^53 + 1 parses to the double 2^53, so 2^53 itself must be checked too
-      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0) {
+      // bug #82976: text with '.', 'e' or 'E' is a double rendering (e.g. an in-memory Sum of a
+      // BIGINT), so keep the double instead of an exact value that no double can equal
+      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0 &&
+         isPlainInteger(str))
+      {
          try {
             BigDecimal bd = new BigDecimal(str.trim());
 
@@ -2432,6 +2436,23 @@ public class Condition extends AbstractCondition {
       }
 
       return dval;
+   }
+
+   private static boolean isPlainInteger(String str) {
+      String s = str.trim();
+      int start = !s.isEmpty() && (s.charAt(0) == '-' || s.charAt(0) == '+') ? 1 : 0;
+
+      if(s.length() == start) {
+         return false;
+      }
+
+      for(int i = start; i < s.length(); i++) {
+         if(s.charAt(i) < '0' || s.charAt(i) > '9') {
+            return false;
+         }
+      }
+
+      return true;
    }
 
    /**
