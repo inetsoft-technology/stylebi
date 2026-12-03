@@ -54,6 +54,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.*;
 import java.util.function.Consumer;
@@ -174,8 +175,11 @@ class CalcTableVSAQueryDatabasePathTest {
          try {
             stmt.executeUpdate("drop table " + name);
          }
-         catch(Exception ignore) {
-            // first run
+         catch(SQLException e) {
+            // 42Y55: the table does not exist yet (first run); anything else is a real failure
+            if(!"42Y55".equals(e.getSQLState())) {
+               throw e;
+            }
          }
 
          stmt.executeUpdate("create table " + name + " (" + ddl + ")");
@@ -512,13 +516,6 @@ class CalcTableVSAQueryDatabasePathTest {
             l.setCellBinding(1, 1, summary("vi", f));
          }, expected, 1e-9);
       }
-
-      Consumer<TableLayout> sumOfGs = l -> {
-         l.setCellBinding(0, 0, new TableCellBinding(CellBinding.BIND_TEXT, "g"));
-         l.setCellBinding(0, 1, new TableCellBinding(CellBinding.BIND_TEXT, "v"));
-         l.setCellBinding(1, 0, group("gs"));
-         l.setCellBinding(1, 1, summary("vi", "Sum"));
-      };
 
       assertEquals(List.of(), findings);
    }

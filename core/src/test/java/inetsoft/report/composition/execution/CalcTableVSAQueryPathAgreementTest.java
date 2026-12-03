@@ -1727,6 +1727,8 @@ class CalcTableVSAQueryPathAgreementTest {
     * the script path (East 129, total 231). #82408 decided that totals cover the shown groups, and
     * its fix applies to the outermost Top N only; whether an inner Top N should follow is the
     * question of #82564. East has three inner groups (A 70, B 37, C 22), Top 2 hides C.
+    * The 9 pinned cells are the accepted difference: update or remove this test when #82564 is
+    * reopened or the totals of an inner Top N are changed.
     */
    @Test
    void totalsAfterATopNOnAnInnerGroupDifferBetweenThePaths() throws Exception {
