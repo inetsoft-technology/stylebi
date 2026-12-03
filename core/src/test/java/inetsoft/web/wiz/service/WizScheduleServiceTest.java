@@ -1447,6 +1447,70 @@ class WizScheduleServiceTest {
       verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
    }
 
+   /** Redmine #83201: a flat path change moves a default attachment name to the new dashboard. */
+   @Test
+   void aFlatPathChangeMovesTheDefaultAttachmentNameToTheNewDashboard() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask t = task("mine", BOB);
+      ((ViewsheetAction) t.getAction(0)).setAttachmentName("Sales_Overview");
+      f.store(t);
+      when(f.assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
+
+      f.service.update("mine", pathOnly("Examples/Order List"), f.wiz, "u/");
+
+      assertEquals("Examples_Order_List", pathUpdatedAction(f).getAttachmentName());
+   }
+
+   @Test
+   void aFlatPathChangeFillsABlankAttachmentName() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask t = task("mine", BOB);
+      ((ViewsheetAction) t.getAction(0)).setAttachmentName("");
+      f.store(t);
+      when(f.assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
+
+      f.service.update("mine", pathOnly("Examples/OrderList"), f.wiz, "u/");
+
+      assertEquals("Examples_OrderList", pathUpdatedAction(f).getAttachmentName());
+   }
+
+   @Test
+   void aFlatPathChangeKeepsAnExplicitAttachmentName() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask t = task("mine", BOB);
+      ((ViewsheetAction) t.getAction(0)).setAttachmentName("Monthly");
+      f.store(t);
+      when(f.assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
+
+      f.service.update("mine", pathOnly("Examples/OrderList"), f.wiz, "u/");
+
+      assertEquals("Monthly", pathUpdatedAction(f).getAttachmentName());
+   }
+
+   @Test
+   void aFlatUpdateOfTheSameDashboardLeavesTheAttachmentNameAlone() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask t = task("mine", BOB);
+      ((ViewsheetAction) t.getAction(0)).setAttachmentName("");
+      f.store(t);
+      when(f.assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
+
+      f.service.update("mine", pathOnly("Sales/Overview"), f.wiz, "u/");
+
+      assertEquals("", pathUpdatedAction(f).getAttachmentName());
+   }
+
+   private static TaskRequest pathOnly(String path) {
+      return new TaskRequest(null, path, null, null, null, null, null, null, null, null, null,
+                             null, null, null, null, null, null, null, null, null);
+   }
+
+   private static ViewsheetAction pathUpdatedAction(Fixture f) throws Exception {
+      ArgumentCaptor<ScheduleTask> saved = ArgumentCaptor.forClass(ScheduleTask.class);
+      verify(f.manager).setScheduleTask(eq("bob~;~org1:mine"), saved.capture(), any(), any());
+      return (ViewsheetAction) saved.getValue().getAction(0);
+   }
+
    private static TaskRequest inFolder(TaskRequest r, String folder) {
       return new TaskRequest(r.name(), r.path(), r.scope(), r.description(), r.enabled(),
                              r.frequency(), r.time(), r.runAt(), r.weekdays(), r.dayOfMonth(),

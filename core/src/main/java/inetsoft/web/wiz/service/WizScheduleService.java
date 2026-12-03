@@ -1781,7 +1781,12 @@ public class WizScheduleService {
                            IdentityID caller, Principal user, boolean create)
       throws Exception
    {
+      String oldId = action.getViewsheet();
       action.setViewsheet(entry.toIdentifier());
+
+      if(!create && oldId != null && !oldId.equals(entry.toIdentifier())) {
+         followDashboardAttachmentName(action, AssetEntry.createAssetEntry(oldId), entry);
+      }
 
       if(create || action.getViewsheetRequest() == null) {
          action.setViewsheetRequest(new RepletRequest());
@@ -1858,6 +1863,21 @@ public class WizScheduleService {
       action.setCompressFile(false);
       action.setAttachmentName(attachmentName(entry));
       action.setFrom(environment.sender(caller));
+   }
+
+   /**
+    * Redmine #83201: when an update retargets the action to another dashboard, a default (or
+    * blank) attachment name follows the new dashboard, as it does on the actions route; a name
+    * the caller set explicitly is kept.
+    */
+   private static void followDashboardAttachmentName(ViewsheetAction action, AssetEntry oldEntry,
+                                                     AssetEntry newEntry)
+   {
+      String name = action.getAttachmentName();
+
+      if(name == null || name.isBlank() || name.equals(attachmentName(oldEntry))) {
+         action.setAttachmentName(attachmentName(newEntry));
+      }
    }
 
    /**
