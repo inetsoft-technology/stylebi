@@ -5392,10 +5392,8 @@ public abstract class GraphGenerator {
 
       // a plain point (no size field, no colour field, no author alpha) draws opaque so the dot
       // equals the Color tile; bubbles, field-coloured points and an author alpha keep theirs
-      if(elem instanceof PointElement && GraphTypes.isPoint(chartType) &&
-         desc.getPlotDescriptor().getAlpha() < 0 && isPlainPoint(elem))
-      {
-         elem.setHint(GraphElement.HINT_ALPHA, null);
+      if(GraphTypes.isPoint(chartType)) {
+         opaqueIfPlainPoint(elem);
       }
 
       if(elem instanceof IntervalElement interval) {
@@ -5462,9 +5460,21 @@ public abstract class GraphGenerator {
    }
 
    /**
+    * Clear the engine default alpha of a plain point of a modern chart so it draws opaque. An
+    * author alpha (plot alpha &gt;= 0) is left alone. Run it once the final colour frame is set.
+    */
+   protected void opaqueIfPlainPoint(GraphElement elem) {
+      if(vizContext.modern && elem instanceof PointElement &&
+         desc.getPlotDescriptor().getAlpha() < 0 && isPlainPoint(elem))
+      {
+         elem.setHint(GraphElement.HINT_ALPHA, null);
+      }
+   }
+
+   /**
     * Check if a point has neither a size field nor a colour field.
     */
-   private boolean isPlainPoint(GraphElement elem) {
+   protected boolean isPlainPoint(GraphElement elem) {
       SizeFrame size = elem.getSizeFrame();
 
       if(size != null && size.getField() != null) {
