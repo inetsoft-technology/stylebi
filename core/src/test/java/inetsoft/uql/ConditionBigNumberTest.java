@@ -72,6 +72,30 @@ class ConditionBigNumberTest {
       assertTrue(equalTo("9007199254740993").evaluate(new BigDecimal("9007199254740993")));
    }
 
+   /**
+    * Bug #82976: an in-memory Sum of a BIGINT is a Double whose item text is its exponent
+    * rendering; it must stay a Double so it equals the aggregate, not a neighbouring BigDecimal.
+    */
+   @Test
+   void exponentTextStaysDoubleAndMatchesAggregate() {
+      Object parsed = Condition.parseDoubleValue("5.404319552844595E16");
+
+      assertTrue(parsed instanceof Double);
+      assertEquals(5.404319552844595E16, parsed);
+      assertTrue(equalTo("5.404319552844595E16").evaluate(Double.valueOf(5.404319552844595E16)));
+      assertTrue(equalTo("5.4043195528445952E16").evaluate(Double.valueOf(5.404319552844595E16)));
+   }
+
+   @Test
+   void plainDigitsBeyond2Pow53StayExact() {
+      Object parsed = Condition.parseDoubleValue("54043195528445957");
+
+      assertEquals(new BigDecimal("54043195528445957"), parsed);
+      assertTrue(equalTo("54043195528445957").evaluate(54043195528445957L));
+      assertTrue(equalTo("54043195528445957").evaluate(new BigDecimal("54043195528445957")));
+      assertFalse(equalTo("54043195528445957").evaluate(new BigDecimal("54043195528445958")));
+   }
+
    private static Condition equalTo(String value) {
       Condition cond = new Condition(XSchema.DOUBLE);
       cond.setOperation(XCondition.EQUAL_TO);
