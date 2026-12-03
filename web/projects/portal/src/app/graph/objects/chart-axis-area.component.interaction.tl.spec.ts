@@ -372,6 +372,32 @@ describe("ChartAxisArea — onLeave", () => {
       expect(comp.drillVisible).toBe(true);
    });
 
+   // Bug #83157 criterion 11: the pointer lands on the hit span or the outset of a drill pill
+   it("should NOT hide the drill icon when the mouse moved inside a drill pill that is not a floating-icon", () => {
+      const { comp } = createComponent();
+      withAxisArea(comp);
+      (comp as any).drillVisible = true;
+      const pill = document.createElement("div");
+      pill.className = "axis-drill-pill";
+      const hit = document.createElement("span");
+      hit.className = "axis-drill-pill__hit";
+      pill.appendChild(hit);
+
+      comp.onLeave({ relatedTarget: hit } as any);
+
+      expect(comp.drillVisible).toBe(true);
+   });
+
+   it("should hide the drill icon when the mouse moved onto an element outside any drill pill", () => {
+      const { comp } = createComponent();
+      withAxisArea(comp);
+      (comp as any).drillVisible = true;
+
+      comp.onLeave({ relatedTarget: document.createElement("div") } as any);
+
+      expect(comp.drillVisible).toBe(false);
+   });
+
    it("should NOT hide the drill icon when the mouse is still within the axis title area (Bug #55606 guard)", () => {
       const { comp } = createComponent();
       withAxisArea(comp);

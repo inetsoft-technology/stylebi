@@ -421,7 +421,37 @@ describe("ChartAxisArea — showSortIcon", () => {
 // ---------------------------------------------------------------------------
 
 describe("ChartAxisArea — minWidth", () => {
-   it("should floor to 20 when the sort icon is shown and the layout width is narrower", () => {
+   // Bug #83157 criterion 10: a modern axis reserves 24px for the sort pill's click target
+   it("should floor to 24 on a modern axis when the sort icon is shown and the layout width is 10", () => {
+      const { comp } = createComponent({
+         model: modernModel(),
+         axis: makeAxis({ layoutBounds: { x: 0, y: 0, width: 10, height: 10 } as any })
+      });
+      comp.onTitle = true;
+      (comp.chartObject as any).sortFieldIsCalc = false;
+      expect(comp.minWidth).toBe(24);
+   });
+
+   it("should return 50 for a layout width of 50 on a modern axis", () => {
+      const { comp } = createComponent({
+         model: modernModel(),
+         axis: makeAxis({ layoutBounds: { x: 0, y: 0, width: 50, height: 10 } as any })
+      });
+      comp.onTitle = true;
+      (comp.chartObject as any).sortFieldIsCalc = false;
+      expect(comp.minWidth).toBe(50);
+   });
+
+   it("should return the raw width 10 on a modern axis when the sort icon is hidden", () => {
+      const { comp } = createComponent({
+         model: modernModel(),
+         axis: makeAxis({ layoutBounds: { x: 0, y: 0, width: 10, height: 10 } as any })
+      });
+      comp.hideSortIcon = true;
+      expect(comp.minWidth).toBe(10);
+   });
+
+   it("should floor to 20 on a classic axis when the sort icon is shown and the layout width is narrower", () => {
       const { comp } = createComponent({
          axis: makeAxis({ layoutBounds: { x: 0, y: 0, width: 10, height: 10 } as any })
       });

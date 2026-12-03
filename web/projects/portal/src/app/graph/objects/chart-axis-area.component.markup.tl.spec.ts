@@ -89,6 +89,25 @@ describe("ChartAxisArea - sort icon and drill markup (Bug #82935)", () => {
       expect(c.querySelector(".minus-box-outline-icon")).toBeNull();
    });
 
+   // Bug #83157 criterion D2.6c: the larger click target is one span in each modern drill button
+   it("should put one hit span in each modern drill button", async () => {
+      const modern = await renderAxis(true, { sortOp: "" });
+      const buttons = Array.from(modern.querySelectorAll(".axis-drill-pill__btn"));
+      expect(buttons.length).toBe(4);
+
+      for(const btn of buttons) {
+         expect(btn.querySelectorAll(".axis-drill-pill__hit").length).toBe(1);
+         expect(btn.querySelector(".axis-drill-pill__hit")!.getAttribute("aria-hidden")).toBe("true");
+      }
+
+      expect(modern.querySelectorAll(".axis-drill-pill__hit").length).toBe(4);
+   });
+
+   it("should put no hit span on a classic chart", async () => {
+      const classic = await renderAxis(false);
+      expect(classic.querySelector(".axis-drill-pill__hit")).toBeNull();
+   });
+
    it("should hide the sort icon with sortOp none on a modern chart only", async () => {
       const modern = await renderAxis(true);
       expect(modern.querySelector(".axis__sort-icon")).toBeNull();

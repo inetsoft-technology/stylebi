@@ -18,7 +18,24 @@
 /* the border of the drill pill and the sort icon: stronger than a hairline so they stand out from the
    labels and grid lines they sit over */
 :host {
-  --axis-icon-border: color-mix(in srgb, currentColor 55%, transparent);
+  --axis-ink: var(--inet-text-color, currentColor);
+  --axis-icon-border: color-mix(in srgb, var(--axis-ink) 55%, transparent);
+  --axis-face: var(--inet-shell-surface-default);
+  --axis-hover-bg: var(--inet-viz-hover-bg-modern);
+}
+
+/* a chart marked dark gets dark pills (both pills share these variables) */
+:host-context(.viz-dark) {
+  --axis-ink: var(--inet-viz-text-dark);
+  --axis-face: var(--inet-viz-surface-dark);
+  --axis-hover-bg: var(--inet-viz-hairline-dark);
+}
+
+/* one ink and one face for both pills */
+.axis-drill-pill,
+.axis__sort-icon--surface {
+  color: var(--axis-ink);
+  background: var(--axis-face);
 }
 
 .chart-axis-area {
@@ -60,8 +77,9 @@
 }
 
 /* Modern chart only (see ChartAxisArea.vizModern): the drill buttons of one field as one small pill, minus then plus along an x axis and plus above
-   minus down a y axis. It is faint until the pointer is on it. The plus and minus are drawn, as the
-   sort icon's triangles are, so they match it. */
+   minus down a y axis. It is faint until the pointer is on it. The plus and minus are drawn as 2px
+   borders on whole-pixel geometry, as the sort icon's chevrons are, so they match it. The pill is not
+   clipped: the buttons carry the rounded ends and their hit spans reach outside it. */
 .axis-drill-pill {
   display: flex;
   flex-direction: row-reverse;
@@ -69,11 +87,9 @@
   box-sizing: border-box;
   width: 40px;
   height: 18px;
-  background: var(--inet-shell-surface-default);
   border: 1px solid var(--axis-icon-border);
   border-radius: 9px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
-  overflow: hidden;
   opacity: 0.9;
   transition: opacity 120ms;
 
@@ -95,7 +111,6 @@
 
 .axis-drill-pill .axis-drill-pill__btn {
   position: relative;
-  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;
@@ -106,26 +121,35 @@
   &::after {
     content: "";
     position: absolute;
-    left: 50%;
-    top: 50%;
-    background: currentColor;
-    transform: translate(-50%, -50%);
+    box-sizing: content-box;
+    width: 0;
+    height: 0;
   }
 
   /* the horizontal bar of the minus and of the plus */
   &::before {
-    width: 9px;
-    height: 1.5px;
+    left: 3px;
+    top: 8px;
+    width: 10px;
+    border-top: 2px solid currentColor;
   }
 
   /* the vertical bar of the plus */
   &--plus::after {
-    width: 1.5px;
-    height: 9px;
+    left: 7px;
+    top: 4px;
+    height: 10px;
+    border-left: 2px solid currentColor;
+  }
+
+  /* the inner box of the pill is 16 by 38: 18 for the plus and 20 for the minus (19 and its divider) */
+  &--plus {
+    flex: 0 0 18px;
   }
 
   /* the divider between the two, drawn on the minus: its right edge on an x axis, its top on a y axis */
   &--minus {
+    flex: 0 0 20px;
     border-right: 1px solid var(--axis-icon-border);
   }
 }
@@ -133,6 +157,75 @@
 .axis-drill-pill--vertical .axis-drill-pill__btn--minus {
   border-right: 0;
   border-top: 1px solid var(--axis-icon-border);
+}
+
+/* the rounded ends the pill's clip used to give */
+.axis-drill-pill--vertical .axis-drill-pill__btn--plus {
+  border-radius: 8px 8px 0 0;
+}
+
+.axis-drill-pill--vertical .axis-drill-pill__btn--minus {
+  border-radius: 0 0 8px 8px;
+}
+
+.axis-drill-pill:not(.axis-drill-pill--vertical) .axis-drill-pill__btn--minus {
+  border-radius: 8px 0 0 8px;
+}
+
+.axis-drill-pill:not(.axis-drill-pill--vertical) .axis-drill-pill__btn--plus {
+  border-radius: 0 8px 8px 0;
+}
+
+/* x axis: the pill is 40 by 18, inner 38 by 16, minus on the left (content 19px) and plus on the right (18px) */
+.axis-drill-pill:not(.axis-drill-pill--vertical) .axis-drill-pill__btn {
+  &--plus::before {
+    left: 4px;
+    top: 7px;
+  }
+
+  &--plus::after {
+    left: 8px;
+    top: 3px;
+  }
+
+  &--minus::before {
+    left: 5px;
+    top: 7px;
+  }
+}
+
+/* A larger click target than the visible button. The span inherits pointer-events: none from a
+   switched-off direction, so that direction stays dead, its enlarged area included. */
+.axis-drill-pill__hit {
+  position: absolute;
+}
+
+.axis-drill-pill--vertical .axis-drill-pill__btn--plus .axis-drill-pill__hit {
+  top: -6px;
+  left: -4px;
+  right: -4px;
+  bottom: 0;
+}
+
+.axis-drill-pill--vertical .axis-drill-pill__btn--minus .axis-drill-pill__hit {
+  top: -1px;
+  left: -4px;
+  right: -4px;
+  bottom: -4px;
+}
+
+.axis-drill-pill:not(.axis-drill-pill--vertical) .axis-drill-pill__btn--plus .axis-drill-pill__hit {
+  top: -4px;
+  bottom: -4px;
+  left: 0;
+  right: -6px;
+}
+
+.axis-drill-pill:not(.axis-drill-pill--vertical) .axis-drill-pill__btn--minus .axis-drill-pill__hit {
+  top: -4px;
+  bottom: -4px;
+  left: -4px;
+  right: -1px;
 }
 
 /* A direction the field cannot drill stays in place, so the pill keeps its size. */
@@ -157,7 +250,6 @@
   box-sizing: border-box;
   width: 18px;
   height: 40px;
-  background: var(--inet-shell-surface-default);
   border: 1px solid var(--axis-icon-border);
   border-radius: 9px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
@@ -175,58 +267,140 @@
   transform: translateY(-50%);
 }
 
-/* The sort icon is two small chevrons, up over down, in place of the icon font's glyph. An unsorted
-   axis shows both; a sorted one shows the active chevron in full and the other faded, in the sorted
-   color. They are stroked like the drill pill's plus and minus. */
-.axis__sort-icon--surface .floating-icon {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-around;
-  width: 100%;
-  height: 100%;
-  /* the divider between the two chevrons, as in the drill pill */
-  background: linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--axis-icon-border) calc(50% - 0.5px),
-    var(--axis-icon-border) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+/* The sort icon is two small chevrons, up over down, in place of the icon font's glyph, and the divider
+   between them. An unsorted axis shows both; a sorted one shows the active chevron in full and the other
+   faded, in the sorted color. They are stroked like the drill pill's plus and minus: 2px borders. */
+.axis__sort-icon--surface {
+  /* the divider: a 1px border */
+  &::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 18px;
+    border-top: 1px solid var(--axis-icon-border);
+  }
 
-  &::before,
+  /* the larger click target; a click on it resolves to the .axis__sort-icon element */
   &::after {
     content: "";
+    position: absolute;
+    top: -1px;
+    bottom: -1px;
+    left: -1px;
+    right: -7px;
+  }
+
+  .floating-icon {
     display: block;
-    box-sizing: border-box;
-    width: 6px;
-    height: 6px;
-  }
+    position: relative;
+    width: 100%;
+    height: 100%;
+    /* beats the icon font's color; the sorted override below still wins */
+    color: inherit;
+    background: none;
 
-  /* up chevron; the box is rotated about its centre, so pull it down to sit on the pair's centre */
-  &::before {
-    border-left: 1.5px solid currentColor;
-    border-top: 1.5px solid currentColor;
-    transform: translateY(1px) rotate(45deg);
-  }
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      box-sizing: border-box;
+      width: 6px;
+      height: 6px;
+      transform: rotate(45deg);
+    }
 
-  /* down chevron */
-  &::after {
-    border-right: 1.5px solid currentColor;
-    border-bottom: 1.5px solid currentColor;
-    transform: translateY(-1px) rotate(45deg);
-  }
+    /* y axis: up chevron and down chevron on x 9 of the pill, 8.7px either side of the divider */
+    &::before {
+      left: 5px;
+      top: 8px;
+      border-left: 2px solid currentColor;
+      border-top: 2px solid currentColor;
+    }
 
-  &.sort-ascending-icon,
-  &.sort-descending-icon {
-    color: var(--inet-viz-sorted-color, currentColor);
-  }
+    &::after {
+      left: 5px;
+      top: 23px;
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+    }
 
-  &.sort-ascending-icon::after,
-  &.sort-descending-icon::before {
-    opacity: 0.25;
+    &.sort-ascending-icon,
+    &.sort-descending-icon {
+      color: var(--inet-viz-sorted-color, currentColor);
+    }
+
+    &.sort-ascending-icon::after,
+    &.sort-descending-icon::before {
+      opacity: 0.25;
+    }
   }
 }
 
-.axis__sort-icon.axis__sort-icon--horizontal .floating-icon {
-  flex-direction: row;
-  background: linear-gradient(to right, transparent calc(50% - 0.5px), var(--axis-icon-border) calc(50% - 0.5px),
-    var(--axis-icon-border) calc(50% + 0.5px), transparent calc(50% + 0.5px));
+/* x axis: the pill is 40 by 18; the up chevron sits left and the down chevron right of the divider, both
+   on y 9. These rules must stay after the vertical ones (same specificity). */
+.axis__sort-icon--horizontal::before {
+  left: 18px;
+  right: auto;
+  top: 0;
+  bottom: 0;
+  border-top: 0;
+  border-left: 1px solid var(--axis-icon-border);
+}
+
+.axis__sort-icon--horizontal::after {
+  top: -5px;
+  bottom: -3px;
+  left: -1px;
+  right: -1px;
+}
+
+.axis__sort-icon--horizontal .floating-icon::before {
+  left: 6px;
+  top: 6px;
+}
+
+.axis__sort-icon--horizontal .floating-icon::after {
+  left: 25px;
+  top: 4px;
+}
+
+/* hover feedback, only on a device that can hover (a tap must not leave a sticky tint). The drill halves
+   tint separately; the sort pill is one control with one action, so it tints as a whole. */
+@media (hover: hover) {
+  .axis-drill-pill .axis-drill-pill__btn:hover:not(.axis-drill-pill__off) {
+    background: var(--axis-hover-bg);
+  }
+
+  .axis__sort-icon--surface:hover {
+    background: var(--axis-hover-bg);
+  }
+}
+
+/* Windows High Contrast: the glyphs and dividers are borders and keep a forced color; only the tint,
+   a background, needs one */
+@media (forced-colors: active) and (hover: hover) {
+  .axis-drill-pill .axis-drill-pill__btn:hover:not(.axis-drill-pill__off) {
+    background: Highlight;
+
+    &::before,
+    &::after {
+      border-color: HighlightText;
+    }
+  }
+
+  .axis__sort-icon--surface:hover {
+    background: Highlight;
+
+    &::before {
+      border-color: HighlightText;
+    }
+
+    .floating-icon::before,
+    .floating-icon::after {
+      border-color: HighlightText;
+    }
+  }
 }
 
 .chart-axis-area-scroll-container {

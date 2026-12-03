@@ -603,6 +603,11 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
             return;
          }
 
+         // nor when moving onto the enlarged click area (or outset) of a drill pill
+         if((<Element> event.relatedTarget)?.closest?.(".axis-drill-pill")) {
+            return;
+         }
+
          if(this.dataTip && !this.dataTipOnClick) {
             const cls = "current-datatip-" + this.dataTip.replace(/ /g, "_");
             const tipElement: HTMLElement = document.getElementsByClassName(cls)[0] as HTMLElement;
@@ -787,7 +792,8 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
 
    get minWidth(): number {
       if(this.showSortIcon) {
-         return Math.max(this.chartObject.layoutBounds.width, 20);
+         // a modern chart's sort pill and drill hit areas are 24 wide; classic keeps 20
+         return Math.max(this.chartObject.layoutBounds.width, this.vizModern ? 24 : 20);
       }
 
       return this.chartObject.layoutBounds.width;

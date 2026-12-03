@@ -119,6 +119,7 @@
                 [class.axis-drill-pill__off]="!op.includes('+')"
                 [style.visibility]="drillVisible ? 'visible' : 'hidden'"
                 aria-hidden="true">
+                <span class="axis-drill-pill__hit" aria-hidden="true"></span>
               </i>
               <i title="_#(Drill Up)"
                 (click)="drillUp(i)"
@@ -126,6 +127,7 @@
                 [class.axis-drill-pill__off]="!op.includes('-')"
                 [style.visibility]="drillVisible ? 'visible' : 'hidden'"
                 aria-hidden="true">
+                <span class="axis-drill-pill__hit" aria-hidden="true"></span>
               </i>
             </div>
           }
