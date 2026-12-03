@@ -267,9 +267,9 @@ class WizAutoBindingServiceChangeTypeFieldFormulaTest {
     * applied via /viewsheet/highlight disappeared after switching chart type through the GUI's
     * "change chart style" action (candidate-type buttons), because changeType()'s fast path never
     * ran SyncInfoHandler#syncConfigs (that only fires on the /viewsheet/autoBinding path — see
-    * WizVsService's syncSource block). Only the chart/chart dispatch is exercised here — the actual
-    * ref-matching and HighlightGroup copy is SyncChartHandler#syncHighlight's own concern, covered by
-    * its own tests.
+    * WizVsService's syncSource block). Only the chart/chart dispatch to SyncChartHandler is exercised
+    * here — its ref-matching is covered by its own tests. Switches to or from a table or crosstab go
+    * through HighlightTypeCarry instead (HighlightTypeCarryTest), never through SyncChartHandler.
     */
    @Tag("core")
    static class SyncHighlightOnTypeChangeTest {
@@ -293,7 +293,7 @@ class WizAutoBindingServiceChangeTypeFieldFormulaTest {
       }
 
       @Test
-      void sourceNotAChartIsANoOp() {
+      void tableSourceDoesNotUseTheChartToChartSync() {
          TableVSAssembly fromTable = mock(TableVSAssembly.class);
          ChartVSAssembly toChart = mock(ChartVSAssembly.class);
 
@@ -303,7 +303,7 @@ class WizAutoBindingServiceChangeTypeFieldFormulaTest {
       }
 
       @Test
-      void targetNotAChartIsANoOp() {
+      void tableTargetIsLeftToCarryHighlightToTable() {
          ChartVSAssembly fromChart = mock(ChartVSAssembly.class);
          TableVSAssembly toTable = mock(TableVSAssembly.class);
 
@@ -330,7 +330,7 @@ class WizAutoBindingServiceChangeTypeFieldFormulaTest {
    @Tag("core")
    static class HasHighlightToCarryTest {
       @Test
-      void nonChartSourceIsFalse() {
+      void tableWithNoHighlightIsFalse() {
          TableVSAssembly table = mock(TableVSAssembly.class);
 
          assertFalse(WizAutoBindingService.hasHighlightToCarry(table));
