@@ -32,6 +32,7 @@ import inetsoft.uql.util.QueryManager;
 import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.CalcTableVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.SelectionListVSAssemblyInfo;
 import inetsoft.util.Tool;
 import inetsoft.util.XMLSerializable;
 import org.junit.jupiter.api.*;
@@ -68,6 +69,7 @@ import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.LongFunction;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -99,6 +101,12 @@ class CalcTableVSAQueryPathAgreementTest {
       @Bean
       public MVManager mvManager() {
          return mock(MVManager.class, withSettings().stubOnly());
+      }
+
+      // a selection applied to the viewsheet refreshes its runtime conditions through the registry
+      @Bean
+      public DataSourceRegistry dataSourceRegistry() {
+         return mock(DataSourceRegistry.class, withSettings().stubOnly());
       }
 
       @Bean
@@ -141,6 +149,12 @@ class CalcTableVSAQueryPathAgreementTest {
          n -> n.startsWith(CalcTableVSAQuery.TEMP_ASSEMBLY_PREFIX));
       assertEquals(!sc.fallsBack, quickRan, sc.name + ": quick path ran: " + boundTables);
 
+      if(sc.tempCrosstabs > 0) {
+         long temps = boundTables.stream().filter(
+            n -> n.startsWith(CalcTableVSAQuery.TEMP_ASSEMBLY_PREFIX)).count();
+         assertEquals(sc.tempCrosstabs, temps, sc.name + ": temp crosstabs: " + boundTables);
+      }
+
       List<List<Object>> script = run(sc, true);
       assertTrue(boundTables.stream().noneMatch(
                     n -> n.startsWith(CalcTableVSAQuery.TEMP_ASSEMBLY_PREFIX)),
@@ -163,6 +177,17 @@ class CalcTableVSAQueryPathAgreementTest {
 
       assertTrue(diffs.isEmpty(), sc.name + ": quick path vs script path\n  quick : " + quick +
                                   "\n  script: " + script + "\n  " + String.join("\n  ", diffs));
+   }
+
+   /**
+    * Group values that differ only after the 12th digit are separate groups (the daily_pnl of
+    * datatest VSScriptEffect/Crosstab1). Today the quick path gives every one of them the value of
+    * the last one, the script path gives every one the sum of all of them (Bug #82972).
+    */
+   @Test
+   @Disabled("Bug #82972: near-equal double group values share one cell value")
+   void nearEqualDoubleGroupsKeepTheirOwnValueWithColumns() throws Exception {
+      quickPathAndScriptPathGiveTheSameCells(nearEqualDoubleGroups("T3b Cat in the columns", true));
    }
 
    // ---- Bug #82990: a Freehand table shows a null group and an empty-string group as one blank
@@ -1670,7 +1695,6 @@ class CalcTableVSAQueryPathAgreementTest {
     * Bug #82915: a group whose value is * gets a wrong sum on the quick path (rows of the other
     * groups are added in); the script path is right.
     */
-   @Disabled("Bug #82915: a group value of * gets a wrong sum on the quick path")
    @Test
    void aGroupValueOfAnAsteriskGivesItsOwnSumInEveryLayout() throws Exception {
       List<String> mismatches = new ArrayList<>();
@@ -1687,7 +1711,6 @@ class CalcTableVSAQueryPathAgreementTest {
     * group layout (both paths), and names with @ give no data in Top N with Others on the script
     * path.
     */
-   @Disabled("Bug #82916: column names with ?, ; or @ in the named group and Top N with Others layouts")
    @Test
    void columnNamesWithQuestionMarkSemicolonAndAtGiveDataInTheNamedAndOthersLayouts()
       throws Exception
@@ -1699,15 +1722,14 @@ class CalcTableVSAQueryPathAgreementTest {
    }
 
    /**
-    * #82564 family: a Top N (no Others) on an INNER group. The outer-level summary and the grand
+    * #82564 (rejected, accepted difference): a Top N (no Others) on an INNER group. The outer-level summary and the grand
     * total add up the shown inner groups on the quick path (East 107, total 209) and all rows on
     * the script path (East 129, total 231). #82408 decided that totals cover the shown groups, and
     * its fix applies to the outermost Top N only; whether an inner Top N should follow is the
     * question of #82564. East has three inner groups (A 70, B 37, C 22), Top 2 hides C.
     */
-   @Disabled("Bug #82564: totals after a Top N on an inner group differ between the paths")
    @Test
-   void totalsAfterATopNOnAnInnerGroupAgreeOnBothPaths() throws Exception {
+   void totalsAfterATopNOnAnInnerGroupDifferBetweenThePaths() throws Exception {
       Object[][] data = nested(
          new Object[] { "East", "C", 22, 75.0 }, new Object[] { "North", "B", 28, 61.0 },
          new Object[] { "East", "A", 40, 15.0 }, new Object[] { "West", "C", null, 44.0 },
@@ -1727,14 +1749,25 @@ class CalcTableVSAQueryPathAgreementTest {
          all.setRowGroup(null);
          l.setCellBinding(1, 3, all);
       });
-      assertEquals(List.of(), diff(run(sc, false), run(sc, true), 4, true));
+      // Bug #82564 was rejected: totals after an inner Top N differ between the paths and the
+      // difference is accepted. Pinned as the current behavior: this turns red when it changes.
+      assertEquals(List.of("[1,2] quick=107.0:Double script=129.0:Double",
+                           "[1,3] quick=209.0:Double script=231.0:Double",
+                           "[2,2] quick=107.0:Double script=129.0:Double",
+                           "[2,3] quick=209.0:Double script=231.0:Double",
+                           "[3,3] quick=209.0:Double script=231.0:Double",
+                           "[4,3] quick=209.0:Double script=231.0:Double",
+                           "[5,3] quick=209.0:Double script=231.0:Double",
+                           "[6,3] quick=209.0:Double script=231.0:Double",
+                           "[7,3] quick=209.0:Double script=231.0:Double"),
+                   diff(run(sc, false), run(sc, true), 4, true));
    }
 
    // ---- random layouts: the same layout on the quick path and on the script path must give the
    // same cells. The two paths are two implementations of the same grouping, Top N, Others and
    // sorting; a seeded random sweep of small layouts and data finds the combinations that a hand
    // written scenario does not name. Left out on purpose: a Top N on an inner group (its totals
-   // differ, #82564, see the disabled test above), and ranking by a formula whose values tie (counts,
+   // differ, #82564, see the pinned test above), and ranking by a formula whose values tie (counts,
    // variances of single rows): a tie has no defined order.
 
    private static final int FUZZ_SEEDS = 500;
@@ -3762,6 +3795,453 @@ class CalcTableVSAQueryPathAgreementTest {
          Arguments.of("long near the minimum", (IntFunction<Object>) i -> Long.MIN_VALUE + i));
    }
 
+   // ---- group values that are distinct but almost equal (Bug #82972 was found this way: values
+   // that differ after the 12th digit). Each group must keep its own rows on both paths.
+
+   @Test
+   @Disabled("Bug #82972: almost equal numeric group values are merged on both paths")
+   void almostEqualNumericGroupValuesKeepTheirOwnRows() throws Exception {
+      // double: relative difference about 3.5e-14; float: one ulp; decimal: the 15th digit
+      assertTypedGroupValues("near-equal double", XSchema.DOUBLE,
+                             i -> -143075.8567777793 + i * 5e-9);
+      assertTypedGroupValues("near-equal float", XSchema.FLOAT, i -> {
+         float f = 1.5f;
+
+         for(int k = 0; k < i; k++) {
+            f = Math.nextUp(f);
+         }
+
+         return f;
+      });
+      assertTypedGroupValues("near-equal decimal", XSchema.DECIMAL,
+                             i -> new BigDecimal("1.25").add(new BigDecimal("0.000000000000001")
+                                                                .multiply(BigDecimal.valueOf(i))));
+   }
+
+   @Test
+   void timestampGroupValuesOneMillisecondApartKeepTheirOwnRows() throws Exception {
+      assertTypedGroupValues("timestamps 1 ms apart", XSchema.TIME_INSTANT,
+                             i -> new Timestamp(Timestamp.valueOf("2025-01-10 08:00:00").getTime()
+                                                + i));
+   }
+
+   // ---- string group values that look alike (the family of Bug #82972, for strings): trailing and
+   // leading blanks, accents (composed and decomposed), blank only, digits as text, a long
+   // value, an emoji. Each value is its own group with a sum that tells the groups apart (powers
+   // of two), on both paths; the key is the exact string (no trim, unlike groupKey).
+
+   private static final String[] LOOK_ALIKE = {
+      "a", "a ", " a", "\u00e1", "a\u0301", " ", "10", "9", "x".repeat(300),
+      "\uD83D\uDE00", "a\t", "a\u00a0" };
+
+   private Map<String, Double> sumsByExactValue(boolean script, List<String> problems)
+      throws Exception
+   {
+      Object[][] data = new Object[LOOK_ALIKE.length + 1][];
+      data[0] = header();
+
+      for(int i = 0; i < LOOK_ALIKE.length; i++) {
+         data[i + 1] = row(LOOK_ALIKE[i], 1, (double) (1L << i));
+      }
+
+      Scenario sc = new Scenario("look-alike strings", data, 2, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+      });
+      List<List<Object>> rows = run(sc, script);
+      Map<String, Double> sums = new LinkedHashMap<>();
+
+      for(int r = 1; r < rows.size(); r++) {
+         String key = String.valueOf(rows.get(r).get(0));
+         Object v = rows.get(r).get(1);
+
+         if(sums.put(key, v instanceof Number ? ((Number) v).doubleValue() : Double.NaN) != null) {
+            problems.add((script ? "script" : "quick") + ": the group [" + key + "] is listed twice");
+         }
+      }
+
+      return sums;
+   }
+
+   @Test
+   void lookAlikeStringGroupValuesKeepTheirOwnSumsOnBothPaths() throws Exception {
+      List<String> problems = new ArrayList<>();
+
+      for(boolean script : new boolean[] { false, true }) {
+         String path = script ? "script" : "quick";
+         Map<String, Double> sums = sumsByExactValue(script, problems);
+
+         for(int i = 0; i < LOOK_ALIKE.length; i++) {
+            Double sum = sums.get(LOOK_ALIKE[i]);
+
+            if(sum == null || sum != (double) (1L << i)) {
+               problems.add(path + ": value #" + i + " is " + sum + ", expected " + (1L << i));
+            }
+         }
+
+         if(sums.size() != LOOK_ALIKE.length) {
+            problems.add(path + ": " + sums.size() + " groups, expected " + LOOK_ALIKE.length);
+         }
+      }
+
+      assertEquals(List.of(), problems);
+   }
+
+   /**
+    * Bug #83010 (Dev feedback needed): "a" and "A" are one group on the quick path (the setting
+    * string.compare.casesensitive is false by default, the crosstab follows it) and two groups on
+    * the script path. Pinned as the current behavior; this fails when the two paths agree, then
+    * remove it.
+    */
+   @Test
+   void caseVariantsAreOneGroupOnTheQuickPathAndTwoOnTheScriptPathUntilDecided() throws Exception {
+      Scenario sc = new Scenario("case variants", sales(row("a", 1, 1.0), row("A", 1, 2.0),
+                                                        row("b", 1, 4.0)), 2, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+      });
+      assertEquals(List.of(3.0, 4.0), sortedSums(run(sc, false)), "quick path");
+      assertEquals(List.of(1.0, 2.0, 4.0), sortedSums(run(sc, true)), "script path");
+   }
+
+   private static List<Double> sortedSums(List<List<Object>> rows) {
+      List<Double> sums = new ArrayList<>();
+
+      for(int r = 1; r < rows.size(); r++) {
+         sums.add(((Number) rows.get(r).get(1)).doubleValue());
+      }
+
+      Collections.sort(sums);
+      return sums;
+   }
+
+   // ---- random date groups with an oracle. The sweep of date levels above compares the two paths
+   // with each other, and a date interval above 1 only has the script path, so a wrong bucket is
+   // not seen. Here the dates are random, the total of row i is 2^i, so the sum of an output row
+   // names the input rows it holds; the partition of the rows into groups is compared with the one
+   // computed in Java from the level and the interval (the labels are not compared: their format
+   // belongs to the level). A null date is a group of its own.
+
+   private static final int RANDOM_DATE_SEEDS = 40;
+   private static final int[] DATE_ORACLE_LEVELS = {
+      XConstants.YEAR_DATE_GROUP, XConstants.QUARTER_DATE_GROUP, XConstants.MONTH_DATE_GROUP,
+      XConstants.DAY_DATE_GROUP, XConstants.QUARTER_OF_YEAR_DATE_GROUP,
+      XConstants.MONTH_OF_YEAR_DATE_GROUP, XConstants.DAY_OF_MONTH_DATE_GROUP,
+      XConstants.DAY_OF_WEEK_DATE_GROUP };
+   private static final int[] TIME_ORACLE_LEVELS = {
+      XConstants.HOUR_DATE_GROUP, XConstants.MINUTE_DATE_GROUP,
+      XConstants.HOUR_OF_DAY_DATE_GROUP, XConstants.MINUTE_OF_HOUR_DATE_GROUP };
+
+   /** The group of a date for a level and an interval, as text; the same text, the same group. */
+   private static String dateBucket(java.util.Date when, int level, int interval) {
+      if(when == null) {
+         return "null";
+      }
+
+      LocalDateTime t = when instanceof Timestamp ? ((Timestamp) when).toLocalDateTime() :
+         ((Date) when).toLocalDate().atStartOfDay();
+
+      switch(level) {
+      case XConstants.YEAR_DATE_GROUP:
+         return "y" + Math.floorDiv(t.getYear(), interval) * interval;
+      case XConstants.QUARTER_DATE_GROUP:
+         return "q" + t.getYear() + "-" + ((t.getMonthValue() - 1) / 3);
+      case XConstants.MONTH_DATE_GROUP:
+         return "m" + t.getYear() + "-" + Math.floorDiv(t.getMonthValue() - 1, interval) * interval;
+      case XConstants.DAY_DATE_GROUP:
+         return "d" + t.toLocalDate();
+      case XConstants.QUARTER_OF_YEAR_DATE_GROUP:
+         return "qoy" + ((t.getMonthValue() - 1) / 3);
+      case XConstants.MONTH_OF_YEAR_DATE_GROUP:
+         return "moy" + t.getMonthValue();
+      case XConstants.DAY_OF_MONTH_DATE_GROUP:
+         return "dom" + t.getDayOfMonth();
+      case XConstants.DAY_OF_WEEK_DATE_GROUP:
+         return "dow" + t.getDayOfWeek();
+      case XConstants.HOUR_DATE_GROUP:
+         return "h" + t.toLocalDate() + "T" + t.getHour();
+      case XConstants.MINUTE_DATE_GROUP:
+         return "mi" + t.toLocalDate() + "T" + t.getHour() + ":" + t.getMinute();
+      case XConstants.HOUR_OF_DAY_DATE_GROUP:
+         return "hod" + t.getHour();
+      case XConstants.MINUTE_OF_HOUR_DATE_GROUP:
+         return "moh" + t.getMinute();
+      default:
+         throw new IllegalArgumentException("level " + level);
+      }
+   }
+
+   private static String randomDateOracleProblem(Scenario sc, java.util.Date[] dates, int level,
+                                                 int interval, boolean script,
+                                                 List<List<Object>> table)
+   {
+      Map<String, Long> expected = new TreeMap<>();
+
+      for(int i = 0; i < dates.length; i++) {
+         expected.merge(dateBucket(dates[i], level, interval), 1L << i, Long::sum);
+      }
+
+      List<Long> want = new ArrayList<>(expected.values());
+      List<Long> got = new ArrayList<>();
+
+      for(int r = 1; r < table.size(); r++) {
+         Object sum = table.get(r).get(1);
+         got.add(sum instanceof Number ? ((Number) sum).longValue() : -1L);
+      }
+
+      Collections.sort(want);
+      Collections.sort(got);
+      return want.equals(got) ? null : sc.name + (script ? " script" : " quick") +
+         ": the rows are grouped " + got + ", expected " + want + " (" + expected + ")";
+   }
+
+   @Test
+   void randomDateGroupsPartitionTheRowsAsTheLevelAndIntervalSay() throws Exception {
+      List<String> problems = new ArrayList<>();
+
+      for(boolean timestamps : new boolean[] { false, true }) {
+         for(long seed = 1; seed <= RANDOM_DATE_SEEDS; seed++) {
+            Random r = new Random(seed * 104729 + (timestamps ? 1 : 0));
+            int rows = 5 + r.nextInt(18);
+            java.util.Date[] dates = new java.util.Date[rows];
+            Object[][] data = new Object[rows + 1][];
+            data[0] = new Object[] { "When", "Total" };
+
+            for(int i = 0; i < rows; i++) {
+               if(r.nextInt(10) == 0) {
+                  dates[i] = null;
+               }
+               else if(timestamps) {
+                  dates[i] = new Timestamp(1_577_836_800_000L + (long) (r.nextDouble() * 1.5e11));
+               }
+               else {
+                  dates[i] = Date.valueOf(LocalDate.of(2018 + r.nextInt(8), 1 + r.nextInt(12),
+                                                       1 + r.nextInt(28)));
+               }
+
+               data[i + 1] = new Object[] { dates[i], (double) (1L << i) };
+            }
+
+            int[] pool = !timestamps ? DATE_ORACLE_LEVELS : IntStream.concat(
+               Arrays.stream(DATE_ORACLE_LEVELS), Arrays.stream(TIME_ORACLE_LEVELS)).toArray();
+            final int level = pool[r.nextInt(pool.length)];
+            boolean intervalLevel = level == XConstants.YEAR_DATE_GROUP ||
+               level == XConstants.MONTH_DATE_GROUP;
+            final int interval = intervalLevel && r.nextBoolean() ? 2 + r.nextInt(4) : 1;
+            Scenario sc = new Scenario("date seed " + seed + (timestamps ? " timestamp" : " date") +
+                                       " level " + level + " interval " + interval + " rows " + rows,
+                                       new String[] { timestamps ? XSchema.TIME_INSTANT : XSchema.DATE,
+                                                      XSchema.DOUBLE },
+                                       data, 2, false, l -> {
+               l.setCellBinding(1, 0, dateGroup(level, interval));
+               l.setCellBinding(1, 1, summary("Total", "Sum"));
+            });
+
+            if(interval > 1) {
+               sc.fallsBack();
+            }
+
+            for(boolean script : new boolean[] { false, true }) {
+               if(interval > 1 && script) {
+                  continue;   // a date interval above 1 only has the script path
+               }
+
+               try {
+                  String p = randomDateOracleProblem(sc, dates, level, interval, script,
+                                                     run(sc, script));
+
+                  if(p != null) {
+                     problems.add(p);
+                  }
+               }
+               catch(Throwable e) {
+                  problems.add(sc.name + (script ? " script" : " quick") + " :: exception " +
+                               causes(e));
+               }
+            }
+         }
+      }
+
+      assertEquals(List.of(), problems);
+   }
+
+   // ---- random group values with an oracle. The quick path and the script path can be wrong in the
+   // same way (Bug #82584 merged Long groups above 2^31 on both), so the sweep above that compares
+   // them with each other misses it. Here every group column type gets seeded random distinct
+   // values and every group is compared with the value computed by hand from the data, on both
+   // paths. The values are chosen to be unambiguous: different as exact values, as doubles
+   // (relative gap above 1e-9, the family of #82972) and, for text, with no case or blank
+   // difference (#83010); the ambiguous pairs have their own tests.
+
+   private static final int RANDOM_TYPED_SEEDS = 6;
+
+   /**
+    * Group values below this magnitude are left out of the random sweep: values that differ by
+    * less than about 1e-13 in absolute terms are merged into one group, however different they are
+    * in relative terms (Bug #82972, found by the random sweep with -4.1e-14 and -1.5e-21).
+    */
+   private static final double TINY_GROUP_VALUE = 1e-6;
+
+   private static IntFunction<Object> randomGroupValues(String type, long seed) {
+      Random r = new Random(seed * 7919 + type.hashCode());
+      Object[] values = new Object[GROUP_ROWS.length];
+      Set<String> seen = new HashSet<>();
+      List<Double> doubles = new ArrayList<>();
+
+      for(int i = 0; i < values.length; i++) {
+         Object v;
+         String key;
+         int tries = 0;
+
+         do {
+            v = randomGroupValue(type, r);
+            key = String.valueOf(v).toLowerCase();
+            tries++;
+         }
+         while((!seen.add(key) || tooClose(v, doubles)) && tries < 200);
+
+         if(v instanceof Number) {
+            doubles.add(((Number) v).doubleValue());
+         }
+
+         values[i] = v;
+      }
+
+      return i -> values[i];
+   }
+
+   /** True when the number is within a relative 1e-9 of one already chosen. */
+   private static boolean tooClose(Object v, List<Double> chosen) {
+      if(!(v instanceof Number)) {
+         return false;
+      }
+
+      double d = ((Number) v).doubleValue();
+
+      for(double c : chosen) {
+         if(Math.abs(d - c) <= 1e-9 * Math.max(Math.abs(d), Math.abs(c))) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static Object randomGroupValue(String type, Random r) {
+      switch(type) {
+      case XSchema.INTEGER:
+         return switch(r.nextInt(4)) {
+            case 0 -> r.nextInt();
+            case 1 -> Integer.MAX_VALUE - r.nextInt(1000);
+            case 2 -> Integer.MIN_VALUE + r.nextInt(1000);
+            default -> r.nextInt(2000) - 1000;
+         };
+      case XSchema.SHORT:
+         return (short) (r.nextInt(65536) - 32768);
+      case XSchema.BYTE:
+         return (byte) (r.nextInt(256) - 128);
+      case XSchema.LONG:
+         return switch(r.nextInt(5)) {
+            case 0 -> r.nextLong();
+            case 1 -> (1L << 53) + r.nextInt(100000) - 50000;
+            case 2 -> Integer.MAX_VALUE + (long) r.nextInt(100000);
+            case 3 -> Long.MAX_VALUE - r.nextInt(100000);
+            default -> Long.MIN_VALUE + r.nextInt(100000);
+         };
+      case XSchema.DOUBLE: {
+         double d;
+
+         do {
+            d = (r.nextBoolean() ? 1 : -1) * r.nextDouble() * Math.pow(10, r.nextInt(40) - 20);
+         }
+         while(Math.abs(d) < TINY_GROUP_VALUE);   // see tinyDoubleGroupValuesKeepTheirOwnRows
+
+         return d;
+      }
+      case XSchema.FLOAT: {
+         float f;
+
+         do {
+            f = (r.nextBoolean() ? 1 : -1) * r.nextFloat() * (float) Math.pow(10, r.nextInt(20) - 10);
+         }
+         while(Math.abs(f) < TINY_GROUP_VALUE);
+
+         return f;
+      }
+      case XSchema.DECIMAL: {
+         BigDecimal b;
+
+         do {
+            b = new BigDecimal(r.nextInt(1_000_000_000)).movePointLeft(r.nextInt(11))
+               .multiply(BigDecimal.valueOf(r.nextBoolean() ? 1 : -1));
+         }
+         while(b.abs().doubleValue() < TINY_GROUP_VALUE);
+
+         return b;
+      }
+      case XSchema.DATE:
+         return Date.valueOf(LocalDate.ofEpochDay(r.nextInt(47000)));
+      case XSchema.TIME:
+         return Time.valueOf(String.format("%02d:%02d:%02d", r.nextInt(24), r.nextInt(60),
+                                           r.nextInt(60)));
+      case XSchema.TIME_INSTANT:
+         return new Timestamp(631152000000L + (long) (r.nextDouble() * 2.5e12));
+      case XSchema.CHARACTER:
+         return "abcdefghijkmnopqrstuvwxyz0123456789!#$%&*+-./<=>@^_~".charAt(r.nextInt(52));
+      default:
+         String alphabet = "abcdefghijklmnopqrstuvwxyz0123456789,;:'\"()[]{}*?@#$%&^_-+=./|~!" + (char) 0xe9 + (char) 0x4e2d + (char) 92;
+         int len = 1 + r.nextInt(12);
+         StringBuilder sb = new StringBuilder();
+
+         for(int k = 0; k < len; k++) {
+            sb.append(alphabet.charAt(r.nextInt(alphabet.length())));
+         }
+
+         return sb.toString();
+      }
+   }
+
+   /**
+    * Bug #82972 with an absolute trigger: seed 8 of the random sweep. -4.139497677507954E-14 and
+    * -1.5486494504513725E-21 are one group (the quick path shows the value of the last row of the
+    * cluster, the script path the sum of both), although they differ by a factor of 10^7; 8.78E-13
+    * stays apart. So the comparison has an absolute tolerance of about 1e-13, not only a relative
+    * one.
+    */
+   @Test
+   @Disabled("Bug #82972: tiny double group values (below about 1e-13 apart) are merged")
+   void tinyDoubleGroupValuesKeepTheirOwnRows() throws Exception {
+      double[] v = { -4.6621357831675637E8, 2.0671390739830097E14, 8.781486273971337E-13,
+                     -0.009079864222432718, -1.5486494504513725E-21, -4.139497677507954E-14 };
+      assertTypedGroupValues("tiny doubles", XSchema.DOUBLE, i -> v[i], "plain", "valdesc");
+   }
+
+   @Test
+   void randomGroupValuesOfEveryTypeGiveTheirOwnValuesOnBothPaths() throws Exception {
+      List<String> problems = new ArrayList<>();
+      String[] types = { XSchema.STRING, XSchema.INTEGER, XSchema.SHORT, XSchema.BYTE, XSchema.LONG,
+                         XSchema.DOUBLE, XSchema.FLOAT, XSchema.DECIMAL, XSchema.DATE, XSchema.TIME,
+                         XSchema.TIME_INSTANT, XSchema.CHARACTER };
+
+      for(String type : types) {
+         for(long seed = 1; seed <= RANDOM_TYPED_SEEDS; seed++) {
+            IntFunction<Object> values = randomGroupValues(type, seed);
+            String label = type + " seed " + seed + " " +
+               IntStream.range(0, GROUP_ROWS.length).mapToObj(i -> String.valueOf(values.apply(i)))
+                  .collect(Collectors.toList());
+
+            try {
+               assertTypedGroupValues(label, type, values, "plain", "top2others", "valdesc");
+            }
+            catch(AssertionError e) {
+               problems.add(label + " :: " + e.getMessage());
+            }
+         }
+      }
+
+      assertEquals(List.of(), problems);
+   }
+
    private void assertTypedGroupValues(String name, String type, IntFunction<Object> value)
       throws Exception
    {
@@ -4330,7 +4810,13 @@ class CalcTableVSAQueryPathAgreementTest {
       }
 
       vs.addAssembly(calc);
+      SelectionListVSAssembly selection = sc.selectColumn == null ? null :
+         selectionList(vs, sc.selectColumn);
       openSandbox(vs, true);
+
+      if(selection != null) {
+         applySelection(selection, sc.selectValues);
+      }
 
       TableLens lens = new CalcTableVSAQuery(box, "Calc1", false).getTableLens();
       assertNotNull(lens, sc.name);
@@ -4489,6 +4975,179 @@ class CalcTableVSAQueryPathAgreementTest {
       b.setRowGroup(TableCellBinding.DEFAULT_GROUP);
       b.setColGroup(GROUP_CELL);
       return b;
+   }
+
+   /**
+    * Region in the rows and two sibling groups in the header row (Cat, Qty), each with its own
+    * summary: the layout is split into one crosstab per group and merged back by row index, so
+    * the rows of every part must be the same rows in the same order. Both header groups hang on
+    * the table root (without it they nest and the layout is not split).
+    */
+   private static Scenario parallelColumnGroups(String name, Consumer<TableCellBinding> region) {
+      return parallelColumnGroups(name, region,
+                                  nested(nrow("East", "x", 1, 10.0), nrow("East", "y", 2, 20.0),
+                                         nrow("North", "z", 1, 1.0), nrow("West", "x", 1, 5.0),
+                                         nrow("West", "y", 3, 6.0), nrow("West", "z", 3, 7.0),
+                                         nrow("South", "x", 9, 2.0)));
+   }
+
+   private static Scenario parallelColumnGroups(String name, Consumer<TableCellBinding> region,
+                                                Object[][] data)
+   {
+      return new Scenario(name, nestedTypes(), data, 5, false, l -> {
+         TableCellBinding g = group("Region");
+
+         if(region != null) {
+            region.accept(g);
+         }
+
+         l.setCellBinding(1, 0, g);
+         TableCellBinding cat = TableCellBinding.getGroupBinding("Cat");
+         cat.setCellName("g2");
+         cat.setExpansion(TableCellBinding.EXPAND_H);
+         cat.setColGroup(inetsoft.report.lens.CalcTableLens.ROOT_GROUP);
+         l.setCellBinding(0, 1, cat);
+         TableCellBinding s1 = summary("Total", "Sum");
+         s1.setColGroup("g2");
+         l.setCellBinding(1, 1, s1);
+         TableCellBinding qty = TableCellBinding.getGroupBinding("Qty");
+         qty.setCellName("g3");
+         qty.setExpansion(TableCellBinding.EXPAND_H);
+         qty.setColGroup(inetsoft.report.lens.CalcTableLens.ROOT_GROUP);
+         l.setCellBinding(0, 2, qty);
+         TableCellBinding s2 = summary("Qty", "Sum");
+         s2.setColGroup("g3");
+         l.setCellBinding(1, 2, s2);
+      }).tempCrosstabs(2);
+   }
+
+   /** North has no Cat, West has no Qty, South has no total, Mid exists in the Cat part only. */
+   private static Object[][] sparseParallelData() {
+      return nested(nrow("East", "x", 1, 10.0), nrow("East", "y", 2, 20.0),
+                    nrow("North", null, 4, 1.0), nrow("North", null, 5, 2.0),
+                    nrow("West", "x", null, 5.0), nrow("West", "z", null, 7.0),
+                    nrow("South", "x", 9, null), nrow("South", "y", 8, null),
+                    nrow("Mid", "z", null, null));
+   }
+
+   /**
+    * A double column as the group, with three values that differ only after the 12th digit (the
+    * daily_pnl of VSScriptEffect/Crosstab1 in datatest): each value is its own group and keeps its
+    * own sum.
+    */
+   private static Scenario nearEqualDoubleGroups(String name, boolean columns) {
+      String[] types = { XSchema.DOUBLE, XSchema.STRING, XSchema.INTEGER, XSchema.DOUBLE };
+      Object[][] data = nested(
+         new Object[] { -143075.8567777793, "x", 1, 10.0 },
+         new Object[] { -143075.85677777417, "y", 1, 20.0 },
+         new Object[] { -143075.8567777645, "z", 1, 30.0 },
+         new Object[] { -38957.283282176555, "y", 1, 4.0 },
+         new Object[] { -38957.28328217655, "z", 1, 5.0 },
+         new Object[] { -143294.14980999986, "x", 1, 1.0 });
+      return new Scenario(name, types, data, columns ? 4 : 2, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+
+         if(columns) {
+            TableCellBinding cat = TableCellBinding.getGroupBinding("Cat");
+            cat.setCellName("g2");
+            cat.setExpansion(TableCellBinding.EXPAND_H);
+            l.setCellBinding(0, 1, cat);
+            TableCellBinding s = summary("Total", "Sum");
+            s.setColGroup("g2");
+            l.setCellBinding(1, 1, s);
+         }
+         else {
+            l.setCellBinding(1, 1, summary("Total", "Sum"));
+         }
+      }).expect((rows, path) -> {
+         double sum = 0;
+
+         for(int i = 1; i < rows.size(); i++) {
+            for(int c = 1; c < rows.get(i).size(); c++) {
+               Object o = rows.get(i).get(c);
+               sum += o instanceof Number ? ((Number) o).doubleValue() : 0;
+            }
+         }
+
+         // 10 + 20 + 30 + 4 + 5 + 1: no value may be lost or counted twice
+         assertEquals(70.0, sum, 1e-9, path + ": " + rows);
+         assertEquals(7, rows.size(), path + ": one row per distinct value: " + rows);
+      });
+   }
+
+   private static Object[][] plainSales() {
+      return sales(row("East", 1, 10.0), row("West", 2, 20.0), row("East", 3, 30.0),
+                   row("North", 4, 5.0), row("West", 5, 15.0));
+   }
+
+   /** Region, When (a date), Total. */
+   private static Object[][] datedSales() {
+      return new Object[][] {
+         { "Region", "When", "Total" },
+         { "East", java.sql.Date.valueOf("2021-01-15"), 10.0 },
+         { "West", java.sql.Date.valueOf("2021-02-20"), 20.0 },
+         { "East", java.sql.Date.valueOf("2021-03-25"), 30.0 },
+         { "North", java.sql.Date.valueOf("2021-04-30"), 5.0 },
+         { "West", java.sql.Date.valueOf("2021-05-05"), 15.0 } };
+   }
+
+   /**
+    * A group of Region with Sum(Total) of the group, and a selection list on {@code column} of the
+    * table with {@code values} selected. The sums of the groups that are left are checked by
+    * {@code check} on both paths (the map is group -> sum).
+    */
+   private static Scenario selectionScenario(String name, Object[][] data, String column,
+                                             String[] values, int cols,
+                                             Consumer<Map<String, Double>> check)
+   {
+      String[] types = data == null || data[1][1] instanceof java.sql.Date ?
+         new String[] { XSchema.STRING, XSchema.DATE, XSchema.DOUBLE } : types();
+      Scenario sc = new Scenario(name, types, data, cols, false, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         l.setCellBinding(1, 1, summary("Total", "Sum"));
+      });
+      sc.selection(column, values);
+      return sc.expect((rows, path) -> {
+         Map<String, Double> sums = new LinkedHashMap<>();
+
+         for(int r = 1; r < rows.size(); r++) {
+            sums.put(String.valueOf(rows.get(r).get(0)), ((Number) rows.get(r).get(1)).doubleValue());
+         }
+
+         check.accept(sums);
+      });
+   }
+
+   /** A selection list on {@code column} of the table D. */
+   private static SelectionListVSAssembly selectionList(Viewsheet vs, String column) {
+      SelectionListVSAssembly selection = new SelectionListVSAssembly(vs, "Sel1");
+      SelectionListVSAssemblyInfo info = (SelectionListVSAssemblyInfo) selection.getInfo();
+      info.setTableName("D");
+      info.setDataRef(new ColumnRef(new AttributeRef(null, column)));
+      vs.addAssembly(selection);
+      return selection;
+   }
+
+   /** Selects the values, as VSSelectionService.applySelection does. */
+   private void applySelection(SelectionListVSAssembly selection, String[] values) throws Exception {
+      box.lockWrite();
+
+      try {
+         SelectionList list = new SelectionList();
+         SelectionValue[] selected = new SelectionValue[values.length];
+
+         for(int i = 0; i < values.length; i++) {
+            selected[i] = new SelectionValue(values[i], values[i]);
+            selected[i].setState(SelectionValue.STATE_SELECTED);
+         }
+
+         list.setSelectionValues(selected);
+         int hint = selection.setStateSelectionList(list);
+         box.processChange(selection.getAbsoluteName(), hint, new ChangedAssemblyList());
+      }
+      finally {
+         box.unlockWrite();
+      }
    }
 
    private static TopNInfo topN(int n, boolean others) {
@@ -5396,6 +6055,34 @@ class CalcTableVSAQueryPathAgreementTest {
             s.setRowGroup("g2");
             l.setCellBinding(1, 3, s);
          }).fallsBack(),
+         parallelColumnGroups("P2d two parallel column groups, rows in data order", null),
+         parallelColumnGroups("P2e two parallel column groups, top 2 rows",
+                              g -> g.setTopN(topN(2, false))),
+         parallelColumnGroups("P2f two parallel column groups, rows sorted by value",
+                              g -> g.getOrderInfo(true).setOrder(XConstants.SORT_VALUE_DESC)),
+         parallelColumnGroups("P2g two parallel column groups, top 2 with Others",
+                              g -> g.setTopN(topN(2, true))),
+         parallelColumnGroups("P2h two parallel column groups, sparse: a region without a Cat " +
+                              "or without a Qty, a null total", null, sparseParallelData()),
+         parallelColumnGroups("P2i the same sparse data, top 2 rows",
+                              g -> g.setTopN(topN(2, false)), sparseParallelData()),
+         parallelColumnGroups("P2j the same sparse data, rows sorted by value",
+                              g -> g.getOrderInfo(true).setOrder(XConstants.SORT_VALUE_DESC),
+                              sparseParallelData()),
+         // ---- a selection list on the source table of the Freehand table (the viewer applies it as a
+         // condition on the table): the same rows on both paths
+         selectionScenario("SEL1 select two of three groups of the group column", plainSales(), "Region",
+                           new String[] { "East", "North" }, 2, (m) -> {
+            assertEquals(Map.of("East", 40.0, "North", 5.0), m);
+         }),
+         selectionScenario("SEL2 select on another column (Qty is an integer)", plainSales(), "Qty",
+                           new String[] { "1", "3", "4" }, 2, (m) -> {
+            assertEquals(Map.of("East", 40.0, "North", 5.0), m);
+         }),
+         selectionScenario("SEL3 select a date value, the group column is a string", datedSales(),
+                           "When", new String[] { "2021-01-15", "2021-02-20" }, 2, (m) -> {
+            assertEquals(Map.of("East", 10.0, "West", 20.0), m);
+         }),
          new Scenario("P10 horizontal expansion", nestedTypes(), nestedData, 4, false, l -> {
             TableCellBinding g = group("Region");
             g.setExpansion(TableCellBinding.EXPAND_H);
@@ -6214,6 +6901,19 @@ class CalcTableVSAQueryPathAgreementTest {
          return this;
       }
 
+      /** A selection list on this column of the table, with these values selected. */
+      Scenario selection(String column, String... values) {
+         this.selectColumn = column;
+         this.selectValues = values;
+         return this;
+      }
+
+      /** The layout is split into this many temp crosstabs on the quick path. */
+      Scenario tempCrosstabs(int n) {
+         this.tempCrosstabs = n;
+         return this;
+      }
+
       /** The layout is not run as temp crosstabs, so both runs use the script path. */
       Scenario fallsBack() {
          this.fallsBack = true;
@@ -6232,6 +6932,9 @@ class CalcTableVSAQueryPathAgreementTest {
 
       final String name;
       boolean fallsBack;
+      String selectColumn;
+      String[] selectValues;
+      int tempCrosstabs;
       boolean nullIsEmpty;
       String knownDifference;
       List<String> knownDiffs;

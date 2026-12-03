@@ -22,6 +22,7 @@ import inetsoft.report.TableCellBinding;
 import inetsoft.report.TableLayout;
 import inetsoft.report.TableLens;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.script.viewsheet.CalcTableVSAScriptable;
@@ -33,6 +34,7 @@ import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.CalcTableVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.CrosstabTree;
@@ -59,6 +61,9 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import inetsoft.uql.XConstants;
+import inetsoft.report.TableDataPath;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.CalculateRef;
 import inetsoft.report.CellBinding;
 import java.security.Principal;
 import java.util.ArrayList;
@@ -642,6 +647,58 @@ class ComposerVSTableConvertTest {
                                 aggregate("wind", "Sum", null, "0"));
    }
 
+   // ---- Top N with ties (Bug #81717 on the 13.8 line: a crosstab whose Top N has tied groups shows
+   // all of them, the converted freehand table dropped the tied groups). The random sweep leaves
+   // ties out on purpose (a tie has no defined order), so nothing checked this. Here the ranking
+   // aggregate ties on purpose: Count, DistinctCount, Max and Min of the wind speed per year, per
+   // type, per day and per storm name. The converted table must have the data of the crosstab,
+   // with every tied group.
+
+   @Test
+   void convertKeepsTheTiedGroupsOfATopN() throws Exception {
+      List<String> problems = new ArrayList<>();
+      String[] dims = { "year", "day", "type", "name" };
+      String[] formulas = { "Count", "DistinctCount", "Max", "Min" };
+      int tied = 0;
+
+      for(String dim : dims) {
+         for(String formula : formulas) {
+            for(int n : new int[] { 2, 3, 5 }) {
+               for(boolean others : new boolean[] { false, true }) {
+                  String rank = formula + "(wind)";
+                  String config = "rows " + dim + " top" + n + (others ? "+others" : "") + " by " + rank;
+
+                  try {
+                     assertConvertKeepsTheData(config,
+                        new DataRef[] { ranked(dim, n, rank, others, 0, null) },
+                        new DataRef[0], false, aggregate("wind", formula, null, "0"));
+                     // the groups of the Top N that all have the same value: a tie. This crosstab
+                     // cuts a tie at n rows (it does not show every tied group, unlike the 13.8
+                     // line), the converted table must have the same n groups
+                     String[] lines = cells(box().getData(CROSSTAB)).split("\n");
+                     Set<String> values = new HashSet<>();
+
+                     for(int k = 1; k <= n && k < lines.length; k++) {
+                        values.add(lines[k].substring(lines[k].lastIndexOf('|') + 1));
+                     }
+
+                     if(values.size() == 1) {
+                        tied++;
+                     }
+                  }
+                  catch(AssertionError e) {
+                     String m = String.valueOf(e.getMessage());
+                     problems.add(config + " :: " + m.substring(0, Math.min(400, m.length())));
+                  }
+               }
+            }
+         }
+      }
+
+      assertEquals(List.of(), problems);
+      assertTrue(tied > 0, "no ranking had a tie, so nothing was checked");
+   }
+
    // ---- random crosstabs: a seeded random sweep of crosstab settings on the Hurricane table. Each
    // crosstab is converted and the freehand table must have the data the crosstab had.
 
@@ -694,13 +751,6 @@ class ComposerVSTableConvertTest {
       boolean innermost = target == rowNames.size() - 1;
       boolean others = ranked && innermost && r.nextBoolean();
 
-      // the Others row of Median, Distinct Count, Standard Deviation and Variance is wrong in the
-      // crosstab itself (see the disabled test)
-      if(others && aggs.stream().anyMatch(
-            a -> !List.of("Sum", "Count", "Average", "Max", "Min").contains(a.getFormulaValue())))
-      {
-         others = false;
-      }
       int n = 2 + r.nextInt(3);
       boolean byValue = ranked && r.nextBoolean();
 
@@ -805,7 +855,7 @@ class ComposerVSTableConvertTest {
             catch(NumberFormatException ignore) {
             }
 
-            boolean span = y[j].equals("null") && !x[j].equals("null") &&
+            boolean span = (y[j].equals("null") || y[j].isEmpty()) && !x[j].equals("null") &&
                ((j > 0 && x[j - 1].equals(x[j])) || (prev != null && prev[j].equals(x[j])));
 
             if(!span) {
@@ -883,8 +933,6 @@ class ComposerVSTableConvertTest {
     * 11391.6, Distinct Count 11584 on 9680 rows), the converted table has the real values (25.5,
     * 526). Bug #82921: a bug of the crosstab, not of the conversion.
     */
-   @Disabled("Crosstab Top N with Others: the Others row of Median, Distinct Count, Standard " +
-             "Deviation and Variance is not a value of the Others rows (Bug #82921)")
    @Test
    void theOthersRowOfNonAdditiveFormulasIsTheValueOfTheOthersRows() throws Exception {
       List<String> problems = new ArrayList<>();
@@ -972,6 +1020,145 @@ class ComposerVSTableConvertTest {
                                 aggregate("wind", "Count", null, "0"));
    }
 
+   // ---- G20: calc fields in the crosstab, as the group (string, number), as the aggregate, as the
+   // second column of a two-column formula, with a Top N. The calc fields read Hurricane columns:
+   // CF_S = type + '-x' (String), CF_N = year % 2 (Double), CF_W = wind * 2 (Double), CF_D = day
+   // (Double, the weight or the second column), CF_Y = 'Y' + year (String, many values).
+
+   private void addCalcFields(Viewsheet vs) {
+      String table = ((TableVSAssembly) vs.getAssembly(TABLE)).getSourceInfo().getSource();
+      vs.addCalcField(table, detailCalc("CF_S", "field['type'] + '-x'", XSchema.STRING));
+      vs.addCalcField(table, detailCalc("CF_N", "field['year'] % 2", XSchema.DOUBLE));
+      vs.addCalcField(table, detailCalc("CF_W", "field['wind'] * 2", XSchema.DOUBLE));
+      vs.addCalcField(table, detailCalc("CF_D", "field['day']", XSchema.DOUBLE));
+      vs.addCalcField(table, detailCalc("CF_Y", "'Y' + field['year']", XSchema.STRING));
+   }
+
+   private static CalculateRef detailCalc(String name, String expression, String type) {
+      CalculateRef calc = new CalculateRef(true);
+      ExpressionRef ref = new ExpressionRef(null, name);
+      ref.setExpression(expression);
+      ref.setDataType(type);
+      calc.setDataRef(ref);
+      calc.setName(name);
+      calc.setDataType(type);
+      return calc;
+   }
+
+   @Test
+   void calcFieldGroupsKeepTheDataWhenConverted() throws Exception {
+      addCalcFields(box().getViewsheet());
+      VSAggregateRef sum = aggregate("wind", "Sum", null, "0");
+      assertConvertKeepsTheData("rows CF_S (String calc field)", dimensions(new String[] { "CF_S" }),
+                                new DataRef[0], true, sum);
+      assertConvertKeepsTheData("rows CF_N (Double calc field)", dimensions(new String[] { "CF_N" }),
+                                new DataRef[0], true, sum, aggregate("wind", "Count", null, "0"));
+      assertConvertKeepsTheData("rows type, columns CF_N", dimensions(new String[] { "type" }),
+                                dimensions(new String[] { "CF_N" }), true, sum);
+      assertConvertKeepsTheData("rows CF_N then CF_Y, two aggregates",
+                                dimensions(new String[] { "CF_N", "CF_Y" }), new DataRef[0], true,
+                                aggregate("CF_W", "Sum", null, "0"), aggregate("wind", "Average", null, "0"));
+   }
+
+   @Test
+   void aCalcFieldAsTheAggregatedColumnKeepsTheDataWhenConverted() throws Exception {
+      addCalcFields(box().getViewsheet());
+
+      for(String formula : new String[] { "Sum", "Average", "Max", "Min", "Count" }) {
+         assertConvertKeepsTheData("Sum/Average/Max/Min/Count of CF_W " + formula,
+                                   dimensions(new String[] { "type" }), new DataRef[0], true,
+                                   aggregate("CF_W", formula, null, "0"));
+      }
+   }
+
+   // Bug #82231 hid a calc field that is only the second column of a two-column formula
+   @Test
+   void aCalcFieldAsTheSecondColumnOfATwoColumnFormulaKeepsTheDataWhenConverted() throws Exception {
+      addCalcFields(box().getViewsheet());
+
+      for(String formula : new String[] { "WeightedAverage", "First", "Last", "Correlation",
+                                          "Covariance" })
+      {
+         assertConvertKeepsTheData("two-column " + formula + "(wind, CF_D)",
+                                   dimensions(new String[] { "type" }), new DataRef[0], true,
+                                   aggregate("wind", formula, "CF_D", "0"));
+      }
+   }
+
+   @Test
+   void aTwoColumnFormulaOfTwoCalcFieldsKeepsTheDataWhenConverted() throws Exception {
+      addCalcFields(box().getViewsheet());
+      assertConvertKeepsTheData("WeightedAverage(CF_W, CF_D)", dimensions(new String[] { "CF_S" }),
+                                new DataRef[0], true, aggregate("CF_W", "WeightedAverage", "CF_D", "0"));
+   }
+
+   @Test
+   void aCalcFieldRowGroupWithTopNAndOthersKeepsTheDataWhenConverted() throws Exception {
+      addCalcFields(box().getViewsheet());
+
+      // CF_Y has one value per year, so a Top 3 leaves the other years for Others
+      for(String rank : new String[] { "Sum(wind)", "Average(CF_W)" }) {
+         assertConvertKeepsTheData("Top 3 of CF_Y with Others ranked by " + rank,
+                                   new DataRef[] { ranked("CF_Y", 3, rank, true, 0, null) },
+                                   new DataRef[0], true, aggregate("wind", "Sum", null, "0"),
+                                   aggregate("CF_W", "Average", null, "0"));
+      }
+
+      assertConvertKeepsTheData("CF_Y sorted by Sum(wind) descending with Top 4",
+                                new DataRef[] { ranked("CF_Y", 4, "Sum(wind)", false,
+                                                       XConstants.SORT_VALUE_DESC, "Sum(wind)") },
+                                new DataRef[0], false, aggregate("wind", "Sum", null, "0"));
+   }
+
+   // ---- the formatted text (the viewer shows it, not the raw value): checkConvert of datatest compares
+   // raw values, so a lost format only shows in a whole page picture. A format of the crosstab is
+   // set on the data path of a cell, as the binding editor saves it.
+
+   private CrosstabVSAssembly crosstabWithFormat(int row, int col, String format, String spec,
+                                                 String[] rows, String column, String formula)
+      throws Exception
+   {
+      Viewsheet vs = box().getViewsheet();
+      CrosstabVSAssembly x = crosstab(vs, rows, new String[0], column, formula);
+      VSTableLens lens = box().getVSTableLens(CROSSTAB, false);
+      lens.moreRows(Integer.MAX_VALUE);
+      TableDataPath path = lens.getTableDataPath(row, col);
+      VSCompositeFormat fmt = new VSCompositeFormat();
+      fmt.getUserDefinedFormat().setFormatValue(format);
+      fmt.getUserDefinedFormat().setFormatExtentValue(spec);
+      x.getFormatInfo().setFormat(path, fmt);
+      box().resetDataMap(CROSSTAB);
+      return x;
+   }
+
+   @Test
+   void convertedTableKeepsTheNumberFormatOfTheAggregate() throws Exception {
+      crosstabWithFormat(1, 1, XConstants.DECIMAL_FORMAT, "#,##0.00", new String[] { "type" },
+                         "wind", "Sum");
+      String before = formattedText(CROSSTAB);
+      assertTrue(before.contains(".00"), "the format is not applied on the crosstab:\n" + before);
+
+      convert(CROSSTAB);
+
+      String after = formattedText(CROSSTAB);
+      assertTrue(sameModuloSpans(before, after),
+                 "-- crosstab text\n" + before + "-- freehand text\n" + after);
+   }
+
+   @Test
+   void convertedTableKeepsTheRenamedHeader() throws Exception {
+      crosstabWithFormat(0, 0, XConstants.MESSAGE_FORMAT, "Kind", new String[] { "type" }, "wind",
+                         "Sum");
+      String before = formattedText(CROSSTAB);
+      assertTrue(before.startsWith("Kind"), "the rename is not applied on the crosstab:\n" + before);
+
+      convert(CROSSTAB);
+
+      String after = formattedText(CROSSTAB);
+      assertTrue(sameModuloSpans(before, after),
+                 "-- crosstab text\n" + before + "-- freehand text\n" + after);
+   }
+
    private void assertConvertKeepsTheData(String config, DataRef[] rows, DataRef[] cols,
                                           boolean totals, VSAggregateRef... aggregates)
       throws Exception
@@ -1010,6 +1197,22 @@ class ComposerVSTableConvertTest {
       String after = cells(box().getData(CROSSTAB));
       assertTrue(sameModuloSpans(before, after),
                  config + "\n-- crosstab\n" + before + "-- freehand table\n" + after);
+   }
+
+   /** The text of the cells as the viewer shows it (formats applied), one line per row. */
+   private String formattedText(String name) throws Exception {
+      VSTableLens lens = box().getVSTableLens(name, false);
+      assertNotNull(lens, "no table lens");
+      lens.moreRows(Integer.MAX_VALUE);
+      StringBuilder sb = new StringBuilder();
+
+      for(int r = 0; r < lens.getRowCount(); r++) {
+         for(int c = 0; c < lens.getColCount(); c++) {
+            sb.append(lens.getText(r, c)).append(c < lens.getColCount() - 1 ? "|" : "\n");
+         }
+      }
+
+      return sb.toString();
    }
 
    /** A dimension with Top N (and Others) by an aggregate, optionally sorted by another value. */
