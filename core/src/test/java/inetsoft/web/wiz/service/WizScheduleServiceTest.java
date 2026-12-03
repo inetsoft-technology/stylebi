@@ -1601,6 +1601,35 @@ class WizScheduleServiceTest {
    }
 
    @Test
+   void aValidateUpdateLeavesTheStoredTasksEmailSettingsAsTheyWere() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      ViewsheetAction before = (ViewsheetAction) mine.getAction(0);
+      before.setSubject("stored subject");
+      before.setMessage("stored message");
+      f.store(mine);
+
+      TaskRequest change = new TaskRequest(null, null, null, null, null, null, null, null, null,
+                                           null, null, null, null, List.of("leak@x.com"),
+                                           List.of("cc@x.com"), List.of("bcc@x.com"),
+                                           "dry run subject", "dry run message", "pdf", null);
+      TaskView view = f.service.validateUpdate("mine", change, f.wiz, "u/");
+
+      // the dry run reports the change it would make ...
+      assertEquals("dry run subject", view.subject());
+      assertEquals(List.of("leak@x.com"), view.to());
+
+      // ... and the task the manager hands out, which the scheduler runs, is untouched
+      ViewsheetAction after = (ViewsheetAction) f.manager.getScheduleTask(mine.getTaskId()).getAction(0);
+      assertEquals("a@x.com", after.getEmails());
+      assertEquals("stored subject", after.getSubject());
+      assertEquals("stored message", after.getMessage());
+      assertEquals("Excel", after.getFileFormat());
+      assertNull(after.getCCAddresses());
+      assertNull(after.getBCCAddresses());
+   }
+
+   @Test
    void aValidateUpdateRefusesWhatUpdateRefusesWithTheSameMessage() throws Exception {
       Fixture f = new Fixture(BOB);
       f.store(task("mine", BOB));
