@@ -20,6 +20,7 @@ package inetsoft.web.wiz.controller;
 import inetsoft.util.MessageException;
 import inetsoft.web.security.auth.ResourceExistsException;
 import inetsoft.web.wiz.WizControllerErrorHandler;
+import inetsoft.web.wiz.service.WizScheduleFolders;
 import inetsoft.web.wiz.service.WizScheduleOptionsService;
 import inetsoft.web.wiz.service.WizScheduleService;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,8 +34,10 @@ import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
@@ -51,10 +54,162 @@ class WizScheduleControllerRefusalTest {
    @BeforeEach
    void setUp() {
       service = mock(WizScheduleService.class);
+      folders = mock(WizScheduleFolders.class);
       mvc = standaloneSetup(new WizScheduleController(service,
-                                                      mock(WizScheduleOptionsService.class)))
+                                                      mock(WizScheduleOptionsService.class),
+                                                      folders))
          .setControllerAdvice(new WizControllerErrorHandler())
          .build();
+   }
+
+   @Test
+   void aFolderOperationAnswersWhatItDid() throws Exception {
+      when(folders.apply(any(), any())).thenReturn(new WizScheduleFolders.FolderResult(
+         "create", true, "Finance", null, null, java.util.List.of("Finance"),
+         java.util.List.of()));
+
+      mvc.perform(post("/api/wiz/v1/schedule/folders").accept(MediaType.APPLICATION_JSON)
+                     .contentType(MediaType.APPLICATION_JSON)
+                     .content("{\"operation\":\"create\",\"path\":\"Finance\"}"))
+         .andExpect(status().isOk())
+         .andExpect(jsonPath("$.operation").value("create"))
+         .andExpect(jsonPath("$.done").value(true))
+         .andExpect(jsonPath("$.folders[0]").value("Finance"))
+         .andExpect(jsonPath("$.newPath").doesNotExist());
+   }
+
+   @Test
+   void aRefusedFolderOperationIsABadRequestNamingTheField() throws Exception {
+      when(folders.validate(any(), any())).thenThrow(new IllegalArgumentException(
+         "'path': a task folder \"Finance\" already exists."));
+
+      mvc.perform(post("/api/wiz/v1/schedule/folders/validate").accept(MediaType.APPLICATION_JSON)
+                     .contentType(MediaType.APPLICATION_JSON)
+                     .content("{\"operation\":\"create\",\"path\":\"Finance\"}"))
+         .andExpect(status().isBadRequest())
+         .andExpect(jsonPath("$.error").value("'path': a task folder \"Finance\" already exists."));
+   }
+
+   @Test
+   void aFolderRightRefusalIsForbiddenWithItsReason() throws Exception {
+      when(folders.apply(any(), any())).thenThrow(new inetsoft.sree.security.SecurityException(
+         "'folders[0]': you may not delete the task folder \"Finance\" (it needs the Delete " +
+         "right)."));
+
+      mvc.perform(post("/api/wiz/v1/schedule/folders").accept(MediaType.APPLICATION_JSON)
+                     .contentType(MediaType.APPLICATION_JSON)
+                     .content("{\"operation\":\"delete\",\"folders\":[\"Finance\"]}"))
+         .andExpect(status().isForbidden())
+         .andExpect(jsonPath("$.error", containsString("'folders[0]'")))
+         .andExpect(jsonPath("$.error", containsString("Delete right")));
+   }
+
+   @Test
+   void aRunAnswersThatTheSchedulerWasAskedAndPassesTheOwner() throws Exception {
+      when(service.run(org.mockito.ArgumentMatchers.eq("Daily"),
+                       org.mockito.ArgumentMatchers.eq("alice"), any()))
+         .thenReturn(new WizScheduleService.RunResult("run", true, null));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/run").param("owner", "alice")
+                     .accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isOk())
+         .andExpect(jsonPath("$.action").value("run"))
+         .andExpect(jsonPath("$.requested").value(true));
+   }
+
+   @Test
+   void aStopAnswersThatTheSchedulerWasAsked() throws Exception {
+      when(service.stop(org.mockito.ArgumentMatchers.eq("Daily"),
+                        org.mockito.ArgumentMatchers.isNull(), any()))
+         .thenReturn(new WizScheduleService.RunResult("stop", true, null));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/stop")
+                     .accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isOk())
+         .andExpect(jsonPath("$.action").value("stop"))
+         .andExpect(jsonPath("$.requested").value(true));
+   }
+
+   // the scheduler not being started, a disabled task: the portal's own message, a client error
+   @Test
+   void aRunThePortalRefusesIsABadRequestWithThePortalText() throws Exception {
+      when(service.run(anyString(), any(), any())).thenThrow(
+         new MessageException("The scheduler has not been started."));
+      when(service.validateRun(anyString(), any(), any())).thenThrow(
+         new MessageException("The scheduler has not been started."));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/run").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isBadRequest())
+         .andExpect(jsonPath("$.error").value("The scheduler has not been started."));
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/run/validate")
+                     .accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isBadRequest())
+         .andExpect(jsonPath("$.error").value("The scheduler has not been started."));
+   }
+
+   @Test
+   void aStopThePortalRefusesIsABadRequestNotAServerFault() throws Exception {
+      when(service.stop(anyString(), any(), any())).thenThrow(
+         new IllegalArgumentException("Task Daily is disabled."));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/stop").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isBadRequest())
+         .andExpect(jsonPath("$.error").value("Task Daily is disabled."));
+   }
+
+   @Test
+   void aRunWithoutTheRightIsForbiddenWithItsReason() throws Exception {
+      when(service.run(anyString(), any(), any())).thenThrow(
+         new inetsoft.sree.security.SecurityException(
+            "You do not have permission to use the Schedule tab."));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/Daily/run").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isForbidden())
+         .andExpect(jsonPath("$.error", containsString("Schedule tab")));
+   }
+
+   // a key a folder request does not have is refused, not ignored: with the application's own
+   // mapper (WebConfig builds a plain ObjectMapper, which fails on an unknown property)
+   @Test
+   void anUnknownKeyOfAFolderRequestIsRefused() throws Exception {
+      MockMvc strict = standaloneSetup(new WizScheduleController(
+         service, mock(WizScheduleOptionsService.class), folders))
+         .setControllerAdvice(new WizControllerErrorHandler())
+         .setMessageConverters(new org.springframework.http.converter.json
+                                  .MappingJackson2HttpMessageConverter(
+                                     new com.fasterxml.jackson.databind.ObjectMapper()))
+         .build();
+
+      strict.perform(post("/api/wiz/v1/schedule/folders").accept(MediaType.APPLICATION_JSON)
+                     .contentType(MediaType.APPLICATION_JSON)
+                     .content("{\"operation\":\"create\",\"path\":\"A\",\"pth\":\"B\"}"))
+         .andExpect(status().is4xxClientError());
+
+      verifyNoInteractions(folders);
+   }
+
+   @Test
+   void severalTasksAreDeletedTogether() throws Exception {
+      when(service.deleteTasks(any(), any())).thenReturn(java.util.List.of("a", "b"));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/delete").accept(MediaType.APPLICATION_JSON)
+                     .contentType(MediaType.APPLICATION_JSON)
+                     .content("{\"names\":[\"a\",\"b\"]}"))
+         .andExpect(status().isOk())
+         .andExpect(jsonPath("$.deleted").value(true))
+         .andExpect(jsonPath("$.names[1]").value("b"));
+   }
+
+   @Test
+   void aRefusedBulkDeleteNamesTheTask() throws Exception {
+      when(service.validateDeleteTasks(any(), any())).thenThrow(new IllegalArgumentException(
+         "Cannot remove the task \"a\": the task \"b\" waits on it."));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/delete/validate")
+                     .accept(MediaType.APPLICATION_JSON).contentType(MediaType.APPLICATION_JSON)
+                     .content("{\"names\":[\"a\"]}"))
+         .andExpect(status().isBadRequest())
+         .andExpect(jsonPath("$.error", containsString("\"b\" waits on it")));
    }
 
    @Test
@@ -147,6 +302,13 @@ class WizScheduleControllerRefusalTest {
               ", the owner doesn't exist and has the name of a site admin",
            "Unauthorized creation of a task owned by \"admin\", the owner doesn't exist and " +
               "has the name of a site admin." },
+         // Bug #83051, the refusal names the run principal that cannot read the dashboard
+         { "Unauthorized access to viewsheet \"1^128^__NULL__^Examples/Census^host-org\" by " +
+              PRINCIPAL + ", it isn't readable by the user or the task's run principal " +
+              "qa-perm-user1~;~host-org",
+           "Unauthorized access to viewsheet \"1^128^__NULL__^Examples/Census^host-org\", " +
+              "it isn't readable by the user or the task's run principal " +
+              "qa-perm-user1~;~host-org." },
          { "Unauthorized access to resource \"/Reports\" by user " + PRINCIPAL,
            "Unauthorized access to resource \"/Reports\"." },
          { "Unauthorized access to resource(s) \"/a, /b\" by user alice.",
@@ -172,5 +334,6 @@ class WizScheduleControllerRefusalTest {
    private static final String PRINCIPAL =
       "Principal[alice~;~orga,10.1.2.3]Roles:[Everyone,] Groups:[devs,] Organization:orga";
    private WizScheduleService service;
+   private WizScheduleFolders folders;
    private MockMvc mvc;
 }

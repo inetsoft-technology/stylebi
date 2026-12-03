@@ -21,7 +21,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.sree.schedule.CompletionCondition;
 import inetsoft.sree.schedule.ScheduleAction;
 import inetsoft.sree.schedule.ScheduleCondition;
+import inetsoft.report.io.csv.CSVConfig;
+import inetsoft.sree.RepletRequest;
+import inetsoft.sree.schedule.ScheduleAlert;
+import inetsoft.sree.schedule.ServerPathInfo;
+import inetsoft.web.admin.schedule.model.GeneralActionModel;
 import inetsoft.web.admin.schedule.model.ScheduleActionModel;
+import inetsoft.web.admin.schedule.model.ServerLocation;
+import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
+import inetsoft.web.portal.model.CSVConfigModel;
+import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
 import inetsoft.web.admin.schedule.model.ScheduleConditionModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskDialogModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
@@ -955,11 +964,39 @@ class WizScheduleConditionsTest {
                return "bob@x.com";
             }
 
+            @Override
+            public WizScheduleOptionsService.DashboardLists dashboardLists(
+               AssetEntry entry, Principal user) throws Exception
+            {
+               dashboardReads++;
+
+               if(dashboardUnreadable) {
+                  throw new IllegalStateException("cannot be opened");
+               }
+
+               return dashboardNames;
+            }
          });
       final SRPrincipal wiz;
       final List<ScheduleTask> prepared = new ArrayList<>();
       boolean startTimeOption = true;
       boolean timeRangeOption = true;
+      /** Whether the user holds the email delivery option: without it the save drops the email. */
+      boolean emailDeliveryOption = true;
+      /** Whether the user holds the Save to Disk option, and the server's property allows it. */
+      boolean saveToDiskOption = true;
+      /** The same for the Notification of Task Status option. */
+      boolean notificationOption = true;
+      /** The server locations the Save to Disk action offers (none: any path is allowed). */
+      List<ServerLocation> serverLocations = List.of();
+      /** What the dashboard lists for an alert and a CSV export, and how often it was read. */
+      WizScheduleOptionsService.DashboardLists dashboardNames =
+         new WizScheduleOptionsService.DashboardLists(
+            List.of(new WizScheduleOptionsService.HighlightView("Chart1", "High"),
+                    new WizScheduleOptionsService.HighlightView("Text1", "Low")),
+            List.of("Table1", "Table2"));
+      int dashboardReads;
+      boolean dashboardUnreadable;
       /** Whether the Options tab offers the Execute As picker, and to whom. */
       boolean executeAsOffered = true;
       /** An Execute As the save refuses, as the save's own permission check does. */
@@ -978,6 +1015,12 @@ class WizScheduleConditionsTest {
                                         any(ResourceAction.class))).thenReturn(true);
             when(assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
             when(tasks.getVSMailFormatNames()).thenReturn(List.of("Excel", "PDF", "CSV"));
+            when(tasks.getVSSaveFormatNames()).thenReturn(
+               List.of("Excel", "PowerPoint", "PDF", "HTML", "PNG", "CSV"));
+            when(tasks.getServerLocations(any())).thenAnswer(inv -> serverLocations);
+            when(tasks.getActionFeatures(any())).thenAnswer(
+               inv -> new ScheduleTaskService.ActionFeatures(
+                  notificationOption, saveToDiskOption, emailDeliveryOption, true));
             when(manager.getScheduleTasks(any(Principal.class))).thenReturn(new Vector<>());
             when(manager.getScheduleTask(anyString())).thenAnswer(
                inv -> held.get((String) inv.getArgument(0)));
@@ -1105,10 +1148,337 @@ class WizScheduleConditionsTest {
          return model;
       }
 
+      /**
+       * The Schedule tab's model of an action: a real model for a dashboard action, with the
+       * fields the actions of a request set, and a stand-in for any other kind.
+       */
       private ScheduleActionModel actionModel(Object action) {
-         ScheduleActionModel model = mock(ScheduleActionModel.class);
+         ScheduleActionModel model;
+
+         if(action instanceof ViewsheetAction dashboard) {
+            List<VSBookmarkInfoModel> bookmarks = new ArrayList<>();
+            String[] names = dashboard.getBookmarks();
+
+            for(int i = 0; names != null && i < names.length; i++) {
+               bookmarks.add(VSBookmarkInfoModel.builder()
+                                .name(names[i])
+                                .type(dashboard.getBookmarkTypes()[i])
+                                .owner(dashboard.getBookmarkUsers()[i])
+                                .build());
+            }
+
+            boolean email = dashboard.getEmails() != null && !dashboard.getEmails().isEmpty();
+            model = GeneralActionModel.builder()
+               .actionType("ViewsheetAction")
+               .actionClass("GeneralActionModel")
+               .label("Dashboard")
+               .sheet(dashboard.getViewsheet())
+               .bookmarks(bookmarks)
+               .deliverEmailsEnabled(email)
+               .to(dashboard.getEmails())
+               .ccAddress(dashboard.getCCAddresses())
+               .bccAddress(dashboard.getBCCAddresses())
+               .subject(dashboard.getSubject())
+               .message(dashboard.getMessage())
+               .format(dashboard.getFileFormat())
+               .bundledAsZip(dashboard.isCompressFile())
+               .useCredential(dashboard.isUseCredential())
+               .secretId(dashboard.isUseCredential() ? dashboard.getSecretId() : null)
+               .password(!dashboard.isUseCredential() && dashboard.getPassword() != null &&
+                            !dashboard.getPassword().isEmpty() ?
+                            inetsoft.report.internal.Util.PLACEHOLDER_PASSWORD : null)
+               .attachmentName(dashboard.getAttachmentName())
+               .deliverLink(dashboard.isDeliverLink())
+               .emailMatchLayout(dashboard.isMatchLayout())
+               .emailExpandSelections(dashboard.isExpandSelections())
+               .emailOnlyDataComponents(dashboard.isOnlyDataComponents())
+               .exportAllTabbedTables(dashboard.isExportAllTabbedTables())
+               .csvExportModel(CSVConfigModel.builder().from(dashboard.getEmailCSVConfig())
+                                  .build())
+               .parameters(new ScheduleConditionService().getParameterModelList(
+                  dashboard.getViewsheetRequest()))
+               .notificationEnabled(dashboard.getNotifications() != null &&
+                                       !dashboard.getNotifications().isEmpty())
+               .notifications(dashboard.getNotifications())
+               .notifyIfFailed(dashboard.isNotifyError())
+               .link(dashboard.isLink())
+               .saveToServerEnabled(dashboard.getSaveFormats().length > 0)
+               .saveMatchLayout(dashboard.isSaveToServerMatch())
+               .saveExpandSelections(dashboard.isSaveToServerExpandSelections())
+               .saveOnlyDataComponents(dashboard.isSaveToServerOnlyDataComponents())
+               .saveExportAllTabbedTables(dashboard.isSaveExportAllTabbedTables())
+               .csvSaveModel(CSVConfigModel.builder().from(dashboard.getSaveCSVConfig()).build())
+               .highlightsSelected(dashboard.getAlerts() != null && dashboard.getAlerts().length > 0)
+               .highlightAssemblies(alertField(dashboard, true))
+               .highlightNames(alertField(dashboard, false))
+               .saveFormats(Arrays.stream(dashboard.getSaveFormats()).mapToObj(String::valueOf)
+                               .toArray(String[]::new))
+               .filePaths(Arrays.stream(dashboard.getSaveFormats())
+                             .mapToObj(dashboard::getFilePath).toList())
+               .serverFilePaths(Arrays.stream(dashboard.getSaveFormats()).mapToObj(format ->
+                  ServerPathInfoModel.builder().from(dashboard.getFilePathInfo(format))
+                     .oldFormat(format).build()).toList())
+               .build();
+         }
+         else {
+            model = mock(ScheduleActionModel.class);
+         }
+
          itemOf.put(model, action);
          return model;
+      }
+
+      /** The password the portal's save finds for a path inside a server location, or null. */
+      private String locationPassword(ServerPathInfoModel path) {
+         for(ServerLocation location : serverLocations) {
+            ServerPathInfoModel info = location.pathInfoModel();
+
+            if(info != null && path.path() != null && path.path().startsWith(location.path() + "/") &&
+               java.util.Objects.equals(info.username(), path.username()))
+            {
+               return LOCATION_PASSWORD;
+            }
+         }
+
+         return null;
+      }
+
+      /** The stored password of every server location of the fixture. */
+      static final String LOCATION_PASSWORD = "location-secret";
+
+      private static List<String> alertField(ViewsheetAction dashboard, boolean assembly) {
+         List<String> values = new ArrayList<>();
+
+         if(dashboard.getAlerts() != null) {
+            for(ScheduleAlert alert : dashboard.getAlerts()) {
+               values.add(assembly ? alert.getElementId() : alert.getHighlightName());
+            }
+         }
+
+         return values;
+      }
+
+      /**
+       * What the save's {@code getActionFromModel} makes of an action model: the action the model
+       * stands for when it came from {@link #actionModel}, else (a model the request built) the
+       * action its fields describe; a placeholder password stands for the stored one.
+       */
+      private ScheduleAction actionFrom(ScheduleActionModel model, ScheduleTask existing) {
+         Object known = itemOf.get(model);
+
+         if(known != null) {
+            return (ScheduleAction) known;
+         }
+
+         GeneralActionModel general = (GeneralActionModel) model;
+         ViewsheetAction action = new ViewsheetAction();
+         action.setViewsheet(general.sheet());
+         List<VSBookmarkInfoModel> bookmarks = general.bookmarks();
+
+         if(bookmarks != null && !bookmarks.isEmpty()) {
+            action.setBookmarks(bookmarks.stream().map(VSBookmarkInfoModel::name)
+                                   .toArray(String[]::new));
+            action.setBookmarkTypes(bookmarks.stream().mapToInt(VSBookmarkInfoModel::type)
+                                       .toArray());
+            action.setBookmarkUsers(bookmarks.stream().map(VSBookmarkInfoModel::owner)
+                                       .toArray(IdentityID[]::new));
+         }
+
+         if(Boolean.TRUE.equals(general.deliverEmailsEnabled())) {
+            action.setEmails(general.to());
+            action.setCCAddresses(general.ccAddress());
+            action.setBCCAddresses(general.bccAddress());
+            action.setSubject(general.subject());
+            action.setMessage(general.message());
+            action.setFileFormat(general.format());
+            action.setCompressFile(Boolean.TRUE.equals(general.bundledAsZip()));
+            action.setAttachmentName(general.attachmentName());
+            action.setDeliverLink(Boolean.TRUE.equals(general.deliverLink()));
+            action.setFrom(general.fromEmail());
+            action.setUseCredential(Boolean.TRUE.equals(general.useCredential()));
+            action.setSecretId(general.secretId());
+            String password = general.password();
+
+            if(inetsoft.report.internal.Util.PLACEHOLDER_PASSWORD.equals(password)) {
+               Integer index = general.originalIndex();
+               password = index != null && existing != null &&
+                  index < existing.getActionCount() &&
+                  existing.getAction(index) instanceof ViewsheetAction old ? old.getPassword() :
+                  null;
+            }
+
+            action.setPassword(password);
+
+            if(general.csvExportModel() != null) {
+               action.setEmailCSVConfig(new CSVConfig(general.csvExportModel()));
+            }
+         }
+
+         if(Boolean.TRUE.equals(general.notificationEnabled())) {
+            action.setNotifications(general.notifications());
+            action.setNotifyError(Boolean.TRUE.equals(general.notifyIfFailed()));
+            action.setLink(Boolean.TRUE.equals(general.link()));
+         }
+
+         if(Boolean.TRUE.equals(general.saveToServerEnabled())) {
+            Integer index = general.originalIndex();
+            ViewsheetAction old = index != null && existing != null &&
+               index < existing.getActionCount() &&
+               existing.getAction(index) instanceof ViewsheetAction o ? o : null;
+
+            for(int i = 0; i < general.saveFormats().length; i++) {
+               int format = Integer.parseInt(general.saveFormats()[i]);
+               ServerPathInfoModel path = general.serverFilePaths().get(i);
+               String password = path.password();
+
+               if(inetsoft.report.internal.Util.PLACEHOLDER_PASSWORD.equals(password)) {
+                  // a path in a server location logs in with the location's stored password
+                  password = locationPassword(path);
+
+                  if(password == null) {
+                     ServerPathInfo was = old == null ? null :
+                        old.getFilePathInfo(path.oldFormat());
+                     password = was != null && java.util.Objects.equals(was.getUsername(),
+                                                                        path.username()) ?
+                        was.getPassword() : null;
+                  }
+               }
+
+               action.setFilePath(format, path.ftp() ? (path.useCredential() ?
+                  new ServerPathInfo(path) : new ServerPathInfo(path.path(), path.username(),
+                                                                password)) :
+                  new ServerPathInfo(path.path(), null, null));
+            }
+         }
+
+         if(general.csvSaveModel() != null) {
+            action.setSaveCSVConfig(new CSVConfig(general.csvSaveModel()));
+         }
+
+         action.setSaveToServerMatch(!Boolean.FALSE.equals(general.saveMatchLayout()));
+         action.setSaveToServerExpandSelections(Boolean.TRUE.equals(general.saveExpandSelections()));
+         action.setSaveToServerOnlyDataComponents(
+            Boolean.TRUE.equals(general.saveOnlyDataComponents()));
+         action.setSaveExportAllTabbedTables(
+            Boolean.TRUE.equals(general.saveExportAllTabbedTables()));
+
+         if(Boolean.TRUE.equals(general.highlightsSelected()) &&
+            general.highlightAssemblies() != null)
+         {
+            ScheduleAlert[] alerts = new ScheduleAlert[general.highlightAssemblies().size()];
+
+            for(int i = 0; i < alerts.length; i++) {
+               alerts[i] = new ScheduleAlert();
+               alerts[i].setElementId(general.highlightAssemblies().get(i));
+               alerts[i].setHighlightName(general.highlightNames().get(i));
+            }
+
+            action.setAlerts(alerts);
+         }
+
+         action.setMatchLayout(!Boolean.FALSE.equals(general.emailMatchLayout()));
+         action.setExpandSelections(Boolean.TRUE.equals(general.emailExpandSelections()));
+         action.setOnlyDataComponents(Boolean.TRUE.equals(general.emailOnlyDataComponents()));
+         action.setExportAllTabbedTables(Boolean.TRUE.equals(general.exportAllTabbedTables()));
+         RepletRequest request = new RepletRequest();
+         general.parameters().forEach(p -> new ScheduleConditionService().setParameter(p, request));
+         action.setViewsheetRequest(request);
+         return action;
+      }
+
+      /**
+       * What the save's sanitizer does without the email delivery option: an action that replaces
+       * a stored action of the same dashboard with an email gets that email back whatever the
+       * request set, any other action gets no email at all.
+       */
+      private void sanitizeEmail(ScheduleAction action, ScheduleAction stored) {
+         if(emailDeliveryOption || !(action instanceof ViewsheetAction dashboard)) {
+            return;
+         }
+
+         if(stored instanceof ViewsheetAction old &&
+            java.util.Objects.equals(old.getViewsheet(), dashboard.getViewsheet()) &&
+            old.getEmails() != null && !old.getEmails().isEmpty())
+         {
+            dashboard.setEmails(old.getEmails());
+            dashboard.setCCAddresses(old.getCCAddresses());
+            dashboard.setBCCAddresses(old.getBCCAddresses());
+            dashboard.setFrom(old.getFrom());
+            dashboard.setSubject(old.getSubject());
+            dashboard.setMessage(old.getMessage());
+            dashboard.setFileFormat(old.getFileFormat());
+            dashboard.setDeliverLink(old.isDeliverLink());
+            dashboard.setMatchLayout(old.isMatchLayout());
+            dashboard.setExpandSelections(old.isExpandSelections());
+            dashboard.setOnlyDataComponents(old.isOnlyDataComponents());
+            dashboard.setExportAllTabbedTables(old.isExportAllTabbedTables());
+            dashboard.setEmailCSVConfig(old.getEmailCSVConfig());
+            dashboard.setAttachmentName(old.getAttachmentName());
+            dashboard.setCompressFile(old.isCompressFile());
+            dashboard.setUseCredential(old.isUseCredential());
+            dashboard.setSecretId(old.getSecretId());
+            dashboard.setPassword(old.getPassword());
+            return;
+         }
+
+         dashboard.setEmails(null);
+         dashboard.setCCAddresses(null);
+         dashboard.setBCCAddresses(null);
+         dashboard.setSubject(null);
+         dashboard.setMessage(null);
+         dashboard.setFileFormat(null);
+         dashboard.setCompressFile(false);
+         dashboard.setPassword(null);
+         dashboard.setMatchLayout(false);
+      }
+
+      /**
+       * What the save's sanitizer does without the Save to Disk and the Notification of Task
+       * Status options: an action that replaces a stored action of the same dashboard gets the
+       * stored files, layout and CSV settings (or the stored notification) back, any other action
+       * gets none.
+       */
+      private void sanitizeDelivery(ScheduleAction action, ScheduleAction stored) {
+         if(!(action instanceof ViewsheetAction dashboard)) {
+            return;
+         }
+
+         ViewsheetAction old = stored instanceof ViewsheetAction o &&
+            java.util.Objects.equals(o.getViewsheet(), dashboard.getViewsheet()) ? o : null;
+
+         if(!saveToDiskOption) {
+            for(int format : dashboard.getSaveFormats()) {
+               dashboard.setFilePath(format, (ServerPathInfo) null);
+            }
+
+            dashboard.setSaveCSVConfig(null);
+            dashboard.setSaveToServerMatch(false);
+            dashboard.setSaveToServerExpandSelections(false);
+            dashboard.setSaveToServerOnlyDataComponents(false);
+            dashboard.setSaveExportAllTabbedTables(false);
+
+            if(old != null && old.getSaveFormats().length > 0) {
+               old.getFilePathsMap().forEach(dashboard::setFilePath);
+               dashboard.setSaveCSVConfig(old.getSaveCSVConfig());
+               dashboard.setSaveToServerMatch(old.isSaveToServerMatch());
+               dashboard.setSaveToServerExpandSelections(old.isSaveToServerExpandSelections());
+               dashboard.setSaveToServerOnlyDataComponents(old.isSaveToServerOnlyDataComponents());
+               dashboard.setSaveExportAllTabbedTables(old.isSaveExportAllTabbedTables());
+            }
+         }
+
+         if(!notificationOption) {
+            if(old != null && old.getNotifications() != null && !old.getNotifications().isEmpty()) {
+               dashboard.setNotifications(old.getNotifications());
+               dashboard.setNotifyError(old.isNotifyError());
+               dashboard.setLink(old.isLink());
+            }
+            else {
+               dashboard.setNotifications(null);
+               dashboard.setNotifyError(false);
+               dashboard.setLink(false);
+            }
+         }
       }
 
       private ScheduleTaskEditorModel editorModel(ScheduleTask task) {
@@ -1158,7 +1528,15 @@ class WizScheduleConditionsTest {
          }
 
          model.conditions().forEach(m -> task.addCondition((ScheduleCondition) itemOf.get(m)));
-         model.actions().forEach(m -> task.addAction((ScheduleAction) itemOf.get(m)));
+         model.actions().forEach(m -> {
+            ScheduleAction action = actionFrom(m, existing);
+            Integer at = m.originalIndex();
+            ScheduleAction was = at == null || at >= existing.getActionCount() ? null :
+               existing.getAction(at);
+            sanitizeEmail(action, was);
+            sanitizeDelivery(action, was);
+            task.addAction(action);
+         });
          applyOptions(model.options(), task);
          tasks.sanitizeConditions(task, existing, principal);
 

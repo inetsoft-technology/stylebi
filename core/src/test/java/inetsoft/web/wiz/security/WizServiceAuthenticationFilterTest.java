@@ -25,11 +25,14 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import inetsoft.sree.RepletRepository;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.sree.web.SessionLicenseServiceProvider;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.util.PasswordEncryption;
+import inetsoft.util.ThreadContext;
 import inetsoft.web.wiz.controller.WizTokenRevokeController;
+import inetsoft.web.security.RequestPrincipalFilter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,9 +50,11 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.Principal;
 import java.security.interfaces.RSAPublicKey;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -173,6 +178,25 @@ class WizServiceAuthenticationFilterTest {
    @Test
    void doFilter_noAuthorizationHeader_fallsThroughForOtherFiltersToHandle() throws Exception {
       MockHttpServletRequest request = wizPathRequest();
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      filter.doFilter(request, response, chain);
+
+      verify(chain).doFilter(request, response);
+      assertEquals(200, response.getStatus());
+   }
+
+   @Test
+   void doFilter_cookieOnlyNoBearer_staleSession_stillPassesThisFilter() throws Exception {
+      // The active-user check for such a session belongs to InvalidateSessionFilter (which no
+      // longer exempts a wiz_auth cookie); this filter must not start rejecting cookie-only,
+      // Bearer-less requests.
+      MockHttpServletRequest request = new MockHttpServletRequest("GET", "/vs-events/x");
+      request.setServletPath("/vs-events/x");
+      request.setCookies(new jakarta.servlet.http.Cookie("wiz_auth", "x"));
+      SRPrincipal principal = activePrincipal();
+      request.getSession(true).setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      when(mockEngine.isActiveUser(principal)).thenReturn(false);
       MockHttpServletResponse response = new MockHttpServletResponse();
 
       filter.doFilter(request, response, chain);
@@ -574,6 +598,192 @@ class WizServiceAuthenticationFilterTest {
       SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.RS256), b.build());
       jwt.sign(new RSASSASigner(kp.getPrivate()));
       return jwt.serialize();
+   }
+
+   // ── Bug #83019: a wiz bearer must not change a browser session's permissions ──
+
+   private static SRPrincipal wizTagged(String user) {
+      SRPrincipal principal = mock(SRPrincipal.class, withSettings().lenient());
+      when(principal.getRoles()).thenReturn(new IdentityID[0]);
+      when(principal.getName()).thenReturn(user + IdentityID.KEY_DELIMITER + "default");
+      when(principal.getProperty("wiz")).thenReturn("true");
+      return principal;
+   }
+
+   /** Runs the filter for a bearer token and returns the request the chain received. */
+   private ServletRequest runBearer(MockHttpServletRequest request, String user) throws Exception {
+      request.addHeader("Authorization",
+                        "Bearer " + signed(keyPair, "wiz-service", user, 3600L));
+      XSessionService sessionService = mock(XSessionService.class);
+      lenient().when(sessionService.createSessionID(anyString(), any())).thenReturn("test-session-id");
+      FilterChain localChain = mock(FilterChain.class);
+
+      try(MockedStatic<XSessionService> xss = mockStatic(XSessionService.class)) {
+         xss.when(XSessionService::getService).thenReturn(sessionService);
+         filter.doFilter(request, new MockHttpServletResponse(), localChain);
+      }
+
+      ArgumentCaptor<ServletRequest> passed = ArgumentCaptor.forClass(ServletRequest.class);
+      verify(localChain).doFilter(passed.capture(), any());
+      return passed.getValue();
+   }
+
+   private static MockHttpServletRequest portalRequest(MockHttpSession session) {
+      MockHttpServletRequest request = new MockHttpServletRequest("GET", "/portal/dashboard");
+      request.setServletPath("/portal/dashboard");
+      request.setSession(session);
+      return request;
+   }
+
+   @Test
+   void doFilter_bearerWithNonWizSession_keepsSessionPrincipal_cookieOnlyRequestStaysNonWiz()
+      throws Exception
+   {
+      SRPrincipal browser = activePrincipal();
+      MockHttpSession session = new MockHttpSession();
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, browser);
+      MockHttpServletRequest request = wizPathRequest();
+      request.setSession(session);
+
+      ServletRequest passed = runBearer(request, "alice");
+
+      assertSame(browser, session.getAttribute(RepletRepository.PRINCIPAL_COOKIE));
+      Principal verified = SUtil.getPrincipal((HttpServletRequest) passed);
+      assertTrue(SRPrincipal.isWizPrincipal(verified),
+                 "the bearer request itself is served as the verified wiz principal");
+
+      Principal later = SUtil.getPrincipal(portalRequest(session));
+      assertSame(browser, later);
+      assertFalse(SRPrincipal.isWizPrincipal(later));
+   }
+
+   @Test
+   void doFilter_sessionOfUserA_bearerOfUserB_doesNotSwapTheSession() throws Exception {
+      SRPrincipal userA = activePrincipal();
+      MockHttpSession session = new MockHttpSession();
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, userA);
+      MockHttpServletRequest request = wizPathRequest();
+      request.setSession(session);
+
+      ServletRequest passed = runBearer(request, "bob");
+
+      assertSame(userA, session.getAttribute(RepletRepository.PRINCIPAL_COOKIE));
+      assertTrue(SUtil.getPrincipal((HttpServletRequest) passed).getName().startsWith("bob"));
+   }
+
+   @Test
+   void doFilter_wizOnlySession_servesBearerRequestOnNonWizPathWithWizPrincipal() throws Exception {
+      MockHttpServletRequest first = wizPathRequest();
+      runBearer(first, "alice");
+      MockHttpSession session = (MockHttpSession) first.getSession(false);
+      assertTrue(SRPrincipal.isWizPrincipal(
+         (Principal) session.getAttribute(RepletRepository.PRINCIPAL_COOKIE)),
+         "a new session still receives the wiz principal for the session-lifecycle code");
+
+      MockHttpServletRequest second = new MockHttpServletRequest("GET", "/vs-events/x");
+      second.setServletPath("/vs-events/x");
+      second.setSession(session);
+      second.setCookies(new jakarta.servlet.http.Cookie("wiz_auth", "gateway-sent"));
+      ServletRequest passed = runBearer(second, "alice");
+
+      assertTrue(SRPrincipal.isWizPrincipal(SUtil.getPrincipal((HttpServletRequest) passed)));
+   }
+
+   @Test
+   void getPrincipal_wizTaggedSessionPrincipal_usedOnlyOnWizApiPaths() {
+      MockHttpSession session = new MockHttpSession();
+      SRPrincipal wiz = wizTagged("alice");
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, wiz);
+
+      assertNull(SUtil.getPrincipal(portalRequest(session)),
+                 "a cookie-only portal request must not inherit the wiz bypass");
+      MockHttpServletRequest em = portalRequest(session);
+      em.addHeader(RepletRepository.EM_CLIENT, "true");
+      assertNull(SUtil.getPrincipal(em));
+
+      MockHttpServletRequest wizPath = wizPathRequest();
+      wizPath.setSession(session);
+      assertSame(wiz, SUtil.getPrincipal(wizPath));
+   }
+
+   @Test
+   void getPrincipal_emClonedWizTaggedPrincipal_notReturnedOnNonWizPath() {
+      MockHttpSession session = new MockHttpSession();
+      session.setAttribute(RepletRepository.EM_PRINCIPAL_COOKIE, wizTagged("alice"));
+      MockHttpServletRequest em = portalRequest(session);
+      em.addHeader(RepletRepository.EM_CLIENT, "true");
+
+      assertNull(SUtil.getPrincipal(em));
+   }
+
+   @Test
+   void httpServiceRequestGetPrincipal_sessionFallbackIgnoresWizTaggedSessionPrincipal() {
+      MockHttpSession session = new MockHttpSession();
+      SRPrincipal wiz = wizTagged("alice");
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, wiz);
+
+      Principal onPortal =
+         new inetsoft.sree.web.HttpServiceRequest(portalRequest(session)).getPrincipal();
+
+      assertNull(onPortal, "the session fallback must not hand the wiz principal to a portal path");
+      assertSame(wiz, session.getAttribute(RepletRepository.PRINCIPAL_COOKIE));
+
+      MockHttpServletRequest wizPath = wizPathRequest();
+      wizPath.setSession(session);
+      assertSame(wiz, new inetsoft.sree.web.HttpServiceRequest(wizPath).getPrincipal());
+   }
+
+   @Test
+   void doFilter_revokedTokenDoesNotInvalidateNonWizBrowserSession()throws Exception {
+      String token = signed(keyPair, "wiz-service", "alice", 3600L);
+      MockHttpSession session = new MockHttpSession();
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, activePrincipal());
+      MockHttpServletRequest first = wizPathRequest();
+      first.setSession(session);
+      first.addHeader("Authorization", "Bearer " + token);
+      XSessionService sessionService = mock(XSessionService.class);
+      when(sessionService.createSessionID(anyString(), any())).thenReturn("test-session-id");
+
+      try(MockedStatic<XSessionService> xss = mockStatic(XSessionService.class)) {
+         xss.when(XSessionService::getService).thenReturn(sessionService);
+         filter.doFilter(first, new MockHttpServletResponse(), chain);
+      }
+
+      WizTokenDenylist.revoke(WizTokenDenylist.hash(token),
+                              System.currentTimeMillis() + 3600_000L);
+      MockHttpServletRequest cookieOnly = wizPathRequest();
+      cookieOnly.setSession(session);
+      filter.doFilter(cookieOnly, new MockHttpServletResponse(), chain);
+
+      assertFalse(session.isInvalid(),
+                  "revoking a wiz token must not end the browser's own StyleBI session");
+   }
+
+   @Test
+   void requestPrincipalFilter_prefersTheVerifiedRequestPrincipalOverTheSessionPrincipal()
+      throws Exception
+   {
+      SRPrincipal browser = activePrincipal();
+      SRPrincipal verified = wizTagged("alice");
+      MockHttpSession session = new MockHttpSession();
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, browser);
+      MockHttpServletRequest request = new MockHttpServletRequest("GET", "/vs-events/x");
+      request.setServletPath("/vs-events/x");
+      request.setSession(session);
+      request.setAttribute(SUtil.VERIFIED_WIZ_PRINCIPAL_ATTR, verified);
+
+      AtomicReference<Principal> seen = new AtomicReference<>();
+      AtomicReference<Principal> context = new AtomicReference<>();
+      FilterChain capture = (req, res) -> {
+         seen.set(((HttpServletRequest) req).getUserPrincipal());
+         context.set(ThreadContext.getContextPrincipal());
+      };
+
+      new RequestPrincipalFilter(licenseProvider, authService)
+         .doFilter(request, new MockHttpServletResponse(), capture);
+
+      assertSame(verified, seen.get());
+      assertSame(verified, context.get());
    }
 
    // ── helpers ────────────────────────────────────────────────────────────────

@@ -160,16 +160,9 @@ public class VSExportService {
       }
 
       if(entry != null) {
-         runtimeId = openViewsheet(entry, req.principal, req.parameters, req.sessionId, req.userAgent);
+         runtimeId = openForExport(entry, req.principal, req.parameters, req.sessionId,
+                                   req.userAgent);
          rvs = viewsheetService.getViewsheet(runtimeId, req.principal);
-         // disable mv on demand for exporting
-         rvs.getViewsheet().getViewsheetInfo().setMVOnDemand(false);
-
-         CommandDispatcher.withDummyDispatcher(req.principal, d -> {
-            ChangedAssemblyList clist = this.coreLifecycleService.createList(false, d, rvs, null);
-            coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), null, d, false, true, true, clist);
-            return null;
-         });
       }
       else {
          runtimeId = req.path;
@@ -177,8 +170,6 @@ public class VSExportService {
          rvs = viewsheetService.getViewsheet(runtimeId, req.principal);
       }
 
-      // Tables need to be reset as they may contain old format.
-      // The tables will be reloaded after the css is updated in AbstractVSExporter.
       Viewsheet vs = rvs.getViewsheet();
 
       if("CSV".equals(req.type) && vs != null && !hasCsvExportableTable(vs)) {
@@ -186,12 +177,7 @@ public class VSExportService {
             "common.repletAction.exportFailed.cvs"));
       }
 
-      for(Assembly assembly : vs.getAssemblies()) {
-         if(assembly instanceof TableDataVSAssembly) {
-            rvs.getViewsheetSandbox().ifPresent(
-               b -> b.resetDataMap(assembly.getAbsoluteName()));
-         }
-      }
+      resetTableDataMaps(rvs);
 
       boolean embedded = "embed".equalsIgnoreCase(SreeEnv.getProperty("pdf.output.attachment")) &&
          !matchesAssetIdFormat;
@@ -211,6 +197,52 @@ public class VSExportService {
             rvs != null && "true".equals(rvs.getProperty("_CLOSE_AFTER_EXPORT_")))
          {
             viewsheetService.closeViewsheet(runtimeId, req.principal);
+         }
+      }
+   }
+
+   /**
+    * Opens the viewsheet the way an export needs it: through the Viewer open lifecycle, with MV
+    * on demand off, and refreshed so every assembly holds its data. The runtime is closed again
+    * if the refresh fails.
+    *
+    * @return the runtime id; the caller closes it.
+    */
+   public String openForExport(AssetEntry entry, Principal principal,
+                               Map<String, String[]> paramMap, String sessionId,
+                               String userAgent)
+      throws Exception
+   {
+      String runtimeId = openViewsheet(entry, principal, paramMap, sessionId, userAgent);
+
+      try {
+         RuntimeViewsheet rvs = viewsheetService.getViewsheet(runtimeId, principal);
+         // disable mv on demand for exporting
+         rvs.getViewsheet().getViewsheetInfo().setMVOnDemand(false);
+
+         CommandDispatcher.withDummyDispatcher(principal, d -> {
+            ChangedAssemblyList clist = this.coreLifecycleService.createList(false, d, rvs, null);
+            coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), null, d, false, true, true, clist);
+            return null;
+         });
+      }
+      catch(Exception | Error ex) {
+         viewsheetService.closeViewsheet(runtimeId, principal);
+         throw ex;
+      }
+
+      return runtimeId;
+   }
+
+   /**
+    * Tables need to be reset as they may contain old format. The tables will be reloaded after
+    * the css is updated in AbstractVSExporter.
+    */
+   public void resetTableDataMaps(RuntimeViewsheet rvs) {
+      for(Assembly assembly : rvs.getViewsheet().getAssemblies()) {
+         if(assembly instanceof TableDataVSAssembly) {
+            rvs.getViewsheetSandbox().ifPresent(
+               b -> b.resetDataMap(assembly.getAbsoluteName()));
          }
       }
    }
