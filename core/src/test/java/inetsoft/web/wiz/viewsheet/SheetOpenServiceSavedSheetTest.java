@@ -706,6 +706,10 @@ class SheetOpenServiceSavedSheetTest {
       assertEquals("tok-ws-tab", opened.session().sessionToken());
       assertEquals(1, opened.warnings().size());
       assertTrue(opened.warnings().get(0).contains("pending rename"), opened.warnings().toString());
+      // Bug #83025: saving a worksheet with a pending rename is refused, so the note must not
+      // advise it.
+      assertTrue(opened.warnings().get(0).contains("do not save"), opened.warnings().toString());
+      assertFalse(opened.warnings().get(0).contains("save or close"), opened.warnings().toString());
    }
 
    @Test
@@ -778,6 +782,8 @@ class SheetOpenServiceSavedSheetTest {
       verify(viewsheetService, never()).clearRenameDep(anyString());
       assertEquals(1, opened.warnings().size());
       assertTrue(opened.warnings().get(0).contains("pending rename"), opened.warnings().toString());
+      // Bug #83025: for a viewsheet the agent save heals, so "save" stays the advice.
+      assertTrue(opened.warnings().get(0).contains("save or close"), opened.warnings().toString());
    }
 
    @Test

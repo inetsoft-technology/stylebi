@@ -14683,6 +14683,52 @@ class WorksheetAgentControllerTest {
       }
    }
 
+   /**
+    * Bug #83025: while the runtime has a rename of a dependency parked (a moved data source), a
+    * save -- in place or as a copy -- is refused with an actionable message and writes nothing;
+    * the refusal repeats on a second attempt; without a pending rename the save works.
+    */
+   @Test
+   void saveIsRefusedWhileARenameIsPending83025() throws Exception {
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      AssetEntry entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+         AssetEntry.Type.WORKSHEET, "Orders WS", null);
+      WorksheetService ws = mock(WorksheetService.class);
+      when(ws.getRuntimeSheets(any())).thenReturn(new RuntimeSheet[0]);
+      WorksheetAgentController ctrl = mvSaveController(agent, entry, ws);
+      when(ws.needRenameDep("rt-ws-81366")).thenReturn(true);
+
+      try(MockedStatic<inetsoft.uql.asset.sync.DependencyTransformer> depStatic =
+             mockStatic(inetsoft.uql.asset.sync.DependencyTransformer.class))
+      {
+         depStatic.when(() -> inetsoft.uql.asset.sync.DependencyTransformer.createRenameInfo(
+            any(RuntimeWorksheet.class)))
+            .thenReturn(new inetsoft.uql.asset.sync.RenameDependencyInfo());
+
+         for(int i = 0; i < 2; i++) {
+            PairingException ex = assertThrows(PairingException.class, () ->
+               ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest(null, null),
+                         agent));
+            assertTrue(ex.getMessage().contains("Do not save"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("open it again"), ex.getMessage());
+         }
+
+         assertThrows(PairingException.class, () ->
+            ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest("Orders WS Copy", null),
+                      agent));
+         assertThrows(PairingException.class, () ->
+            ctrl.save("TOK-81366", new WorksheetAgentController.SaveRequest(null, null, true),
+                      agent));
+         verify(ws, never()).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+
+         when(ws.needRenameDep("rt-ws-81366")).thenReturn(false);
+         Map<String, Object> result = ctrl.save("TOK-81366",
+            new WorksheetAgentController.SaveRequest(null, null, true), agent);
+         assertEquals(Boolean.TRUE, result.get("ok"));
+         verify(ws).setWorksheet(any(), any(), any(), anyBoolean(), anyBoolean());
+      }
+   }
+
    /** Bug #81366 scope: a Save-As is never MV-gated and never asks MVManager. */
    @Test
    void saveAsDoesNotConsultMvManager81366() throws Exception {

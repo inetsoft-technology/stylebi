@@ -2985,6 +2985,21 @@ public class WorksheetAgentController {
          }
       }
 
+      // Bug #83025: a data source (or other dependency) was moved/renamed while this runtime was
+      // open. The server already rewrote the STORED worksheet and only parked the rename on the
+      // runtime, which still names the old path. Writing it (in place or as a copy) would put the
+      // stale path over the migrated copy, and renameDep() cannot fix that here: the runtime has
+      // no in-place reload, so it would stay stale and a second save would corrupt storage again.
+      if(worksheetService.needRenameDep(runtimeId)) {
+         throw new PairingException(
+            "Cannot save worksheet '" + oldEntry.getPath() + "': something it depends on (for " +
+            "example a moved or renamed data source) was renamed after it was opened, so this " +
+            "open copy still refers to the old name and saving it would break the stored " +
+            "worksheet. Do not save. Close or discard this open worksheet and open it again " +
+            "from storage; edits made in this session since the rename are lost and must be " +
+            "redone.");
+      }
+
       boolean wasTemporary = oldEntry.getScope() == AssetRepository.TEMPORARY_SCOPE;
 
       // A Save-As (a name given for a worksheet that already had a saved entry, as opposed to a
