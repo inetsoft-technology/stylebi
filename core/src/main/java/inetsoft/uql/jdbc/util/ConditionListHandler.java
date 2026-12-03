@@ -225,8 +225,9 @@ public class ConditionListHandler {
     * Bug #82547: Oracle stores '' as NULL, so "col = ''" is unknown for every row, and so is
     * its negation. In memory a row of an Oracle column never holds '', so "= ''" is false for
     * every row and its negation true. A blank cell or member is the pair
-    * "col is null or col = ''", negated "col is not null and not (col = '')" (e.g. show
-    * details of a grand total, a range slider bound above the blank). Pushed as is, the
+    * "col is null or col = ''", negated "col is not null and not (col = '')" (e.g. the Others
+    * of a crosstab that shows the blank, the Others of a named group with a blank member).
+    * Pushed as is, the
     * negated pair keeps no row on Oracle. So on Oracle the "= ''" of such a pair is pushed as
     * a condition that is false for every row (see createNoRowNode), which gives the same rows
     * as in memory, i.e. the pair's "is null" alone. A "= ''" that is not paired with an

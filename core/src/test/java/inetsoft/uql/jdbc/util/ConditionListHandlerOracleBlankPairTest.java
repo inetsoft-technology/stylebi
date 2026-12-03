@@ -226,22 +226,25 @@ class ConditionListHandlerOracleBlankPairTest {
       assertEquals(ORACLE_NOT_BLANK, r.text);
    }
 
-   /** A composite range slider bound just above the blank: (blank, 'abc']. */
+   /**
+    * A composite range slider bound just above the null: (null, 'abc']. Its null bound is only
+    * null (Bug #82974), so it makes no blank pair and Oracle gets no rewrite.
+    */
    @Test
-   void rangeSliderAboveTheBlank() throws Exception {
+   void rangeSliderAboveTheNullMakesNoBlankPair() throws Exception {
       Class<?> rangeClass = Class.forName("inetsoft.uql.viewsheet.internal.RangeCondition");
       Constructor<?> ctor = rangeClass.getDeclaredConstructor(
          Object[].class, Object[].class, DataRef[].class, boolean.class, boolean.class,
          boolean.class, String.class);
       ctor.setAccessible(true);
-      Object range = ctor.newInstance(new Object[] { "" }, new Object[] { "abc" },
+      Object range = ctor.newInstance(new Object[] { null }, new Object[] { "abc" },
                                       new DataRef[] { ref("v") }, false, true, true, "s1");
       ConditionList list = (ConditionList) rangeClass.getMethod("createConditionList")
          .invoke(range);
 
       Result r = generate(oracle(), list);
-      assertTrue(r.text.contains(ORACLE_NOT_BLANK), r.text);
-      assertFalse(r.text.matches(".*not \\(?t\\.v = \\?.*"), r.text);
+      assertFalse(r.text.contains("IS NULL and t.v is not null"), r.text);
+      assertEquals(List.of("abc"), r.binds, r.text);
    }
 
    /** A user "= ''" or "<> ''" that is not paired with "is null" is unchanged on Oracle. */

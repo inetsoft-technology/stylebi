@@ -79,8 +79,10 @@ import static org.mockito.Mockito.when;
  *
  * <p>Bug #82547: a user "is null" / "is not null" in memory treated '' as null, while pushed into
  * the SQL it does not. A blank cell or member that the product turns into a condition (a manual
- * named group member, show details, brush, a composite range slider bound) stands for '' and
- * null, so it is built as "is null or = ''".
+ * named group member, table show details) stands for '' and null, so it is built as
+ * "is null or = ''". The '' and the null point of a chart (Bug #83089) and the '' and the null
+ * bound of a composite range slider (Bug #82974) are separate values, so each selects its own
+ * rows.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
@@ -439,24 +441,35 @@ class SelectionNullBlankConditionTest {
       assertRows(List.of(6, 12), conds, "(v blank) and grp = A");
    }
 
-   /** The null bound of a composite range slider stands for '' and null. */
+   /**
+    * A composite range slider bound of '' is a value and a null bound is only null (Bug #82974),
+    * so each selects only its own rows, pushed and in memory.
+    */
    @Test
-   void rangeSliderNullBoundKeepsEmpty() throws Exception {
+   void rangeSliderBlankAndNullBoundsSelectTheirOwnRows() throws Exception {
+      DataRef v = ref("v", XSchema.STRING);
+
+      assertRows(List.of(6, 7), slider("", "", true, v).createConditionList(), "slider ['', '']");
+      assertRows(List.of(12, 13), slider(null, null, true, v).createConditionList(),
+                 "slider [null, null]");
+      assertRows(List.of(6, 7, 12, 13), slider(null, "", true, v).createConditionList(),
+                 "slider [null, '']");
+      assertRows(List.of(1), slider("", "abc", false, v).createConditionList(),
+                 "slider ('', 'abc']");
+      assertRows(List.of(1, 6, 7), slider(null, "abc", false, v).createConditionList(),
+                 "slider (null, 'abc']");
+   }
+
+   private static RangeCondition slider(Object min, Object max, boolean lowerInclusive,
+                                        DataRef ref)
+      throws Exception
+   {
       Constructor<RangeCondition> ctor = RangeCondition.class.getDeclaredConstructor(
          Object[].class, Object[].class, DataRef[].class, boolean.class, boolean.class,
          boolean.class, String.class);
       ctor.setAccessible(true);
-      DataRef v = ref("v", XSchema.STRING);
-
-      // ('' or null) only
-      RangeCondition range = ctor.newInstance(new Object[] { "" }, new Object[] { "" },
-                                              new DataRef[] { v }, true, true, true, "s1");
-      assertRows(List.of(6, 7, 12, 13), range.createConditionList().clone(), "slider [blank]");
-
-      // above the null bound, up to 'abc'
-      range = ctor.newInstance(new Object[] { "" }, new Object[] { "abc" },
-                               new DataRef[] { v }, false, true, true, "s2");
-      assertRows(List.of(1), range.createConditionList().clone(), "slider (blank, abc]");
+      return ctor.newInstance(new Object[] { min }, new Object[] { max }, new DataRef[] { ref },
+                              lowerInclusive, true, true, "s1");
    }
 
    private static ConditionList userNull(boolean negated) {
