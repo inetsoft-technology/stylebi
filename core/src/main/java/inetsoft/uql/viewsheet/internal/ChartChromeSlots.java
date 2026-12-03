@@ -506,7 +506,7 @@ final class ChartChromeSlots {
             slots.add(ChromeSlot.plain(key + ":ramp", (info, fresh) -> {
                VisualFrame current = loc.on(info);
                LinearColorFrame ramp =
-                  VSChartPaletteDefaults.defaultLinearFrame(VizContext.of(fresh));
+                  VSChartPaletteDefaults.defaultLinearFrame(VizContext.ofMark(fresh));
 
                if(current instanceof LinearColorFrame && current.getClass() != ramp.getClass()) {
                   replace.accept((ChartVSAssemblyInfo) info, ramp);

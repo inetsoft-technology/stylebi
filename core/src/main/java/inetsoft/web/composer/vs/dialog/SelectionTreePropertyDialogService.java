@@ -388,7 +388,7 @@ public class SelectionTreePropertyDialogService {
       else if(paddingFollowsDefault) {
          // clear the opinion and let the default decide, the same shape Revert uses
          streeInfo.setUserPadding(false);
-         streeInfo.resetPadding(VizContext.of(streeInfo));
+         streeInfo.resetPadding(VizContext.ofMark(streeInfo));
       }
       else {
          streeInfo.setUserPadding(true);

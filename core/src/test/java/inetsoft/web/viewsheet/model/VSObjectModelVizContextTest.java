@@ -106,12 +106,14 @@ class VSObjectModelVizContextTest {
       vs.addAssembly(assembly);
       VSAssemblyInfo info = assembly.getVSAssemblyInfo();
 
-      // gate off: the mark still resolves, since the gate no longer decides how anything renders
+      // gate off: the org switch has the highest priority (#83075), so the model's vizModern and
+      // vizDark read classic while the mark stays on the assembly
       SreeEnv.setProperty("viewsheet.modernVisualization", "false");
       info.setVizMark(VizMark.MODERN_DARK);
       VizContext gateOff = VizContext.of(info);
-      assertTrue(gateOff.modern, "the mark decides, not the gate");
-      assertTrue(gateOff.dark, "and dark tracks MODERN_DARK whatever the gate says");
+      assertFalse(gateOff.modern, "the switch beats the mark");
+      assertFalse(gateOff.dark, "dark never stands without modern");
+      assertEquals(VizMark.MODERN_DARK, info.getVizMark(), "the mark is not cleared");
 
       // gate on: the mark now resolves, and dark tracks MODERN_DARK specifically
       SreeEnv.setProperty("viewsheet.modernVisualization", "true");

@@ -411,7 +411,7 @@ public class ChartPropertyDialogService {
          // resetPadding touches only the inset - seedChromeDefaults would also re-run the card
          // background, the title lane and the colour palette, which this checkbox never asked for
          assemblyInfo.setUserPadding(false);
-         assemblyInfo.resetPadding(VizContext.of(assemblyInfo));
+         assemblyInfo.resetPadding(VizContext.ofMark(assemblyInfo));
       }
       else {
          assemblyInfo.setUserPadding(true);

@@ -772,7 +772,7 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
 
       // super seeded the title composite this method then overwrote; re-run against the values
       // that should stand. The hook is a set of unconditional writes, so a second run is free
-      seedChromeDefaults(VizContext.of(this));
+      seedChromeDefaults(VizContext.ofMark(this));
    }
 
    @Override

@@ -165,7 +165,7 @@ public class CompanionBrushColorFrame extends ColorFrame {
       if(ctx == null) {
          // resolved once per frame rather than per mark. not in the constructor: it reads
          // SreeEnv, and a frame may be built before the configuration context is up.
-         context = ctx = VizContext.of(dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT);
+         context = ctx = VizContext.ofMark(dark ? VizMark.MODERN_DARK : VizMark.MODERN_LIGHT);
       }
 
       VizContext context0 = ctx;

@@ -435,7 +435,7 @@ public class CalcTablePropertyDialogService {
          // clear the opinion and let the default decide, the same shape Revert uses. Storing the
          // legacy inset here would pin the tier now that the value is seeded rather than resolved
          calcTableAssemblyInfo.setUserPadding(false);
-         calcTableAssemblyInfo.resetPadding(VizContext.of(calcTableAssemblyInfo));
+         calcTableAssemblyInfo.resetPadding(VizContext.ofMark(calcTableAssemblyInfo));
       }
       else {
          calcTableAssemblyInfo.setUserPadding(true);
@@ -460,7 +460,7 @@ public class CalcTablePropertyDialogService {
       else if(cellPaddingFollowsDefault) {
          // clear the opinion and re-seed from the tier in force: the seed stood still while the
          // author value held. Writing the density value into the USER tier would pin this tier
-         calcTableAssemblyInfo.resetCellPadding(VizContext.of(calcTableAssemblyInfo));
+         calcTableAssemblyInfo.resetCellPadding(VizContext.ofMark(calcTableAssemblyInfo));
       }
       else {
          calcTableAssemblyInfo.setCellPadding(editedCellPadding, CompositeValue.Type.USER);

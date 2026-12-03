@@ -263,7 +263,7 @@ public class TableViewPropertyDialogService {
          // clear the opinion and let the default decide, the same shape Revert uses. Storing the
          // legacy inset here would pin the tier now that the value is seeded rather than resolved
          tableAssemblyInfo.setUserPadding(false);
-         tableAssemblyInfo.resetPadding(VizContext.of(tableAssemblyInfo));
+         tableAssemblyInfo.resetPadding(VizContext.ofMark(tableAssemblyInfo));
       }
       else {
          tableAssemblyInfo.setUserPadding(true);
@@ -288,7 +288,7 @@ public class TableViewPropertyDialogService {
       else if(cellPaddingFollowsDefault) {
          // clear the opinion and re-seed from the tier in force: the seed stood still while the
          // author value held. Writing the density value into the USER tier would pin this tier
-         tableAssemblyInfo.resetCellPadding(VizContext.of(tableAssemblyInfo));
+         tableAssemblyInfo.resetCellPadding(VizContext.ofMark(tableAssemblyInfo));
       }
       else {
          tableAssemblyInfo.setCellPadding(editedCellPadding, CompositeValue.Type.USER);

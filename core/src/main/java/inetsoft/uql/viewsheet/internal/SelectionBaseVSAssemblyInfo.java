@@ -1043,7 +1043,7 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
 
       // super seeded the title composite this method just replaced; re-run against the real one.
       // The hook is a set of unconditional writes, so running it twice changes nothing else
-      seedChromeDefaults(VizContext.of(this));
+      seedChromeDefaults(VizContext.ofMark(this));
    }
 
    @Override
