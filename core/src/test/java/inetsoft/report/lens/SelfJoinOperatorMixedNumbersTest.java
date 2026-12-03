@@ -55,6 +55,7 @@ class SelfJoinOperatorMixedNumbersTest {
       TYPES.put("Integer", Integer::valueOf);
       TYPES.put("Long", Long::valueOf);
       TYPES.put("Double", Double::valueOf);
+      TYPES.put("Float", Float::valueOf);
       TYPES.put("BigDecimal", BigDecimal::new);
    }
 
@@ -82,24 +83,14 @@ class SelfJoinOperatorMixedNumbersTest {
    }
 
    /**
-    * Behaviors that are bugs: the tests state the expected result and are disabled until the
-    * bug is fixed.
+    * Bug #82263: {@code DataComparer.NumberComparer} compared both values with
+    * {@code longValue()} as soon as one of them was a Long, so 75 >= 75.5 and -2 <= -2.5
+    * were true.
     */
-   @Nested
-   @Tag("known-bug")
-   @DisplayName("Known bugs")
-   class KnownBugs {
-      /**
-       * Bug #82263: {@code DataComparer.NumberComparer} compares both values with
-       * {@code longValue()} as soon as one of them is a Long, so 75 >= 75.5 and -2 <= -2.5
-       * are true.
-       */
-      @Test
-      @Disabled("Bug #82263: in-memory non-equal join compares Long with a decimal as long")
-      void longComparedWithAFractionByValue() {
-         for(String rt : new String[] { "Double", "BigDecimal" }) {
-            assertAllOperators("Long", WHOLE, rt, FRACTION);
-         }
+   @Test
+   void longComparedWithAFractionByValue() {
+      for(String rt : new String[] { "Double", "Float", "BigDecimal" }) {
+         assertAllOperators("Long", WHOLE, rt, FRACTION);
       }
    }
 
