@@ -5450,6 +5450,19 @@ public class WizVsService {
       // Resolve the assembly's candidate condition fields so condition values can be coerced
       // to each field's data type (see buildConditionItem).
       ColumnSelection columns = VSUtil.getBaseColumns(dataAssembly, true);
+
+      // A leaf naming a column the assembly does not have becomes an inert condition: the engine
+      // ignores it, every row stays, and the call reports the filter as applied. Refuse it here.
+      List<VisualizationConditionModel.ConditionNode> baseNodes =
+         checkBaseConditionFields(conditionModel.getBaseConditions(), columns, warnings);
+
+      if(baseNodes != conditionModel.getBaseConditions()) {
+         VisualizationConditionModel checked = new VisualizationConditionModel();
+         checked.setBaseConditions(baseNodes);
+         checked.setAggregateConditions(conditionModel.getAggregateConditions());
+         conditionModel = checked;
+      }
+
       ConditionList conditions = buildConditionList(conditionModel, columns, warnings);
 
       if(!canApplyConditions(conditions, conditionModel.getBaseConditions(), "base", warnings)) {
@@ -5459,6 +5472,92 @@ public class WizVsService {
       // An empty ConditionList is normalized to null by setPreConditionList0, which is what clears the
       // filter and flags INPUT_DATA_CHANGED so the chart re-executes.
       dataAssembly.setPreConditionList(conditions);
+   }
+
+   /**
+    * Checks each base (non-aggregate) leaf's field against the assembly's candidate condition
+    * columns. A name {@code columns.getAttribute(name, false)} finds (including the entity-qualified
+    * form) is kept. Otherwise a unique case-insensitive match is rewritten to the real column name
+    * and reported as a warning; anything else is refused naming the field and listing the columns.
+    * Skipped when no column list is available. Aggregate leaves are not checked.
+    *
+    * @return {@code nodes} itself when nothing was rewritten, else a rewritten copy
+    */
+   static List<VisualizationConditionModel.ConditionNode> checkBaseConditionFields(
+      List<VisualizationConditionModel.ConditionNode> nodes, ColumnSelection columns,
+      List<ApplyWarning> warnings)
+   {
+      if(nodes == null || columns == null || columns.isEmpty()) {
+         return nodes;
+      }
+
+      boolean changed = false;
+      List<VisualizationConditionModel.ConditionNode> result = new ArrayList<>();
+
+      for(VisualizationConditionModel.ConditionNode node : nodes) {
+         VisualizationConditionModel.ConditionNode out = node;
+
+         if(node instanceof VisualizationConditionModel.ConditionLeaf leaf) {
+            VisualizationConditionModel.ConditionSpec spec = leaf.getCondition();
+
+            if(spec != null && !Tool.isEmptyString(spec.getField()) &&
+               Tool.isEmptyString(spec.getAggregateFormula()))
+            {
+               String real = resolveBaseConditionField(spec.getField(), columns);
+
+               if(!real.equals(spec.getField())) {
+                  addWarning(warnings, "filter:" + spec.getField(),
+                     "Filter field '" + spec.getField() + "' matched column '" + real +
+                     "' and was applied to it.");
+                  out = new VisualizationConditionModel.ConditionLeaf(
+                     leaf.getJunction(), spec.withField(real));
+               }
+            }
+         }
+         else if(node instanceof VisualizationConditionModel.ConditionGroup group) {
+            List<VisualizationConditionModel.ConditionNode> items =
+               checkBaseConditionFields(group.getItems(), columns, warnings);
+
+            if(items != group.getItems()) {
+               out = new VisualizationConditionModel.ConditionGroup(group.getJunction(), items);
+            }
+         }
+
+         changed |= out != node;
+         result.add(out);
+      }
+
+      return changed ? result : nodes;
+   }
+
+   private static String resolveBaseConditionField(String field, ColumnSelection columns) {
+      if(columns.getAttribute(field, false) != null) {
+         return field;
+      }
+
+      List<String> names = new ArrayList<>();
+      List<String> matches = new ArrayList<>();
+
+      for(int i = 0; i < columns.getAttributeCount(); i++) {
+         String name = columns.getAttribute(i).getName();
+         names.add(name);
+
+         if(name != null && name.equalsIgnoreCase(field)) {
+            matches.add(name);
+         }
+      }
+
+      if(matches.size() == 1) {
+         return matches.get(0);
+      }
+
+      String reason = matches.size() > 1 ?
+         "matches several columns ignoring case (" + String.join(", ", matches) + ")" :
+         "is not a column of this visualization's data";
+
+      throw new IllegalArgumentException(
+         "Filter field '" + field + "' " + reason + ". Available columns: " +
+         String.join(", ", names));
    }
 
    /**
