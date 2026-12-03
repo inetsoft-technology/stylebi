@@ -279,8 +279,64 @@ public class FormulaFunctionsTest {
          // the kept rows are re-sorted in the sort direction when sort2 is not given
          // (#81071), so sort=desc,maxrows=2 returns 4,3
          Arguments.of(four, "sort=desc,maxrows=2", new Object[] { 4, 3 }),
-         Arguments.of(four, "sort=desc,sort2=desc,maxrows=2", new Object[] { 4, 3 })
+         Arguments.of(four, "sort=desc,sort2=desc,maxrows=2", new Object[] { 4, 3 }),
+         // Bug #82990: a null and an empty string are two values by default (#82397); with
+         // mergeblank they are one value, the empty string. One of them alone is kept as is
+         Arguments.of(new Object[] { "b", null, "", "a" }, "sort=asc",
+                      new Object[] { null, "", "a", "b" }),
+         Arguments.of(new Object[] { "b", null, "", "a", null }, "sort=asc,mergeblank=true",
+                      new Object[] { "", "a", "b" }),
+         Arguments.of(new Object[] { "", "b", null }, "sort=false,mergeblank=true",
+                      new Object[] { "", "b" }),
+         Arguments.of(new Object[] { "b", null, "a" }, "sort=asc,mergeblank=true",
+                      new Object[] { null, "a", "b" }),
+         Arguments.of(new Object[] { "b", "", "a" }, "sort=asc,mergeblank=true",
+                      new Object[] { "", "a", "b" }),
+         Arguments.of(new Object[] { "b", null, "", "a" }, "sort=asc,mergeblank=false",
+                      new Object[] { null, "", "a", "b" })
       );
+   }
+
+   /** Region/Total = null 1.5, "" 1.0, a 2.0, b 2.2. */
+   private static DefaultTableLens blankRegions() {
+      return new DefaultTableLens(new Object[][] {
+         { "Region", "Total" }, { null, 1.5 }, { "", 1.0 }, { "a", 2.0 }, { "b", 2.2 } });
+   }
+
+   // Bug #82990: the top 2 of a list that merges a null and an empty string rank the merged
+   // group by the rows of both (2.5), not by the empty string rows alone (1.0)
+   @Test
+   void toListTopNRanksAMergedBlankGroupByTheRowsOfBoth() {
+      String opts = "sort=desc,field=Region,sorton=sum(Total),maxrows=2";
+
+      assertArrayEquals(new Object[] { "", "b" },
+                        (Object[]) FormulaFunctions.toList(blankRegions(), opts +
+                                                           ",mergeblank=true"));
+      // without the option the two groups are ranked apart, as before
+      assertArrayEquals(new Object[] { "b", "a" },
+                        (Object[]) FormulaFunctions.toList(blankRegions(), opts));
+   }
+
+   // Bug #82990: only a null and an empty string are added as equal; an empty string is not
+   // false or 0 (JavaScript's "" == false would be)
+   @Test
+   void isBlankPairOnlyMatchesANullAndAnEmptyString() {
+      assertTrue(FormulaFunctions.isBlankPair(null, ""));
+      assertTrue(FormulaFunctions.isBlankPair("", null));
+      assertTrue(FormulaFunctions.isBlankPair(null, null));
+      assertFalse(FormulaFunctions.isBlankPair("", false));
+      assertFalse(FormulaFunctions.isBlankPair(null, 0));
+      assertFalse(FormulaFunctions.isBlankPair("a", "a"));
+   }
+
+   @Test
+   void inArrayBlankMergedTakesANullAndAnEmptyStringAsOneValue() {
+      assertTrue(FormulaFunctions.inArrayBlankMerged(new Object[] { "", "a" }, null));
+      assertTrue(FormulaFunctions.inArrayBlankMerged(new Object[] { null, "a" }, ""));
+      assertTrue(FormulaFunctions.inArrayBlankMerged(new Object[] { "", "a" }, "a"));
+      assertFalse(FormulaFunctions.inArrayBlankMerged(new Object[] { true, false }, null));
+      assertFalse(FormulaFunctions.inArrayBlankMerged(new Object[] { 0, 1 }, ""));
+      assertFalse(FormulaFunctions.inArrayBlankMerged(new Object[] { "a" }, null));
    }
 
    @ParameterizedTest

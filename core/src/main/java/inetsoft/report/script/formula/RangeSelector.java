@@ -252,8 +252,17 @@ public abstract class RangeSelector {
 
    static class SelectorKey {
       SelectorKey(XTable table, Set<String> groupKeys) {
+         this(table, groupKeys, Collections.emptySet());
+      }
+
+      /**
+       * @param blankMerged the groups that key a null as an empty string (Bug #82990).
+       */
+      SelectorKey(XTable table, Set<String> groupKeys, Set<String> blankMerged) {
          this.tableId = System.identityHashCode(table);
          this.groupKeys = new HashSet<>(groupKeys);
+         this.blankMerged = blankMerged.isEmpty() ? Collections.emptySet()
+            : new HashSet<>(blankMerged);
       }
 
       @Override
@@ -263,16 +272,18 @@ public abstract class RangeSelector {
          }
 
          SelectorKey other = (SelectorKey) obj;
-         return tableId == other.tableId && groupKeys.equals(other.groupKeys);
+         return tableId == other.tableId && groupKeys.equals(other.groupKeys) &&
+            blankMerged.equals(other.blankMerged);
       }
 
       @Override
       public int hashCode() {
-         return Objects.hash(tableId, groupKeys);
+         return Objects.hash(tableId, groupKeys, blankMerged);
       }
 
       private final int tableId;
       private final Set<String> groupKeys;
+      private final Set<String> blankMerged;
    }
 
    // 2^53, the largest whole number up to which every whole number is a distinct double
