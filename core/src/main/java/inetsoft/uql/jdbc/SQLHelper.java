@@ -742,6 +742,22 @@ public class SQLHelper implements KeywordProvider {
     * supported by this database.
     */
    public final String getFunction(String func, String column) {
+      return getFunction(func, column, null);
+   }
+
+   /**
+    * Get the function for use in sql.
+    * @param func function is one of date function constants defined in this
+    * class.
+    * @param column the column expression, substituted for <tt>{0}</tt>.
+    * @param extra an additional argument substituted for <tt>{1}</tt>, e.g. the week start day
+    * of the week_part function. It is a string so that it is not number formatted. It may be
+    * <tt>null</tt> for the functions that do not use it.
+    * @return function call string.
+    * @throws UnsupportedOperationException if the date function is not
+    * supported by this database.
+    */
+   public final String getFunction(String func, String column, String extra) {
       String name = getSQLHelperType() + ":" + func;
       String cmd = dfuncs.get(name);
 
@@ -751,7 +767,7 @@ public class SQLHelper implements KeywordProvider {
 
       MessageFormat fmt = new MessageFormat(cmd);
 
-      return fmt.format(new Object[] { column });
+      return fmt.format(new Object[] { column, extra });
    }
 
    public boolean supportFunction(String func) {
