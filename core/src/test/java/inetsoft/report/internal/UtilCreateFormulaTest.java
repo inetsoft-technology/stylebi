@@ -248,6 +248,22 @@ class UtilCreateFormulaTest {
       return list;
    }
 
+   // Bug #83054: the Pair* sub-aggregates of Covariance/Correlation live in inetsoft.mv.formula;
+   // they used to resolve to a missing class and silently fall back to SumFormula
+   @Test
+   @DisplayName("Pair sub-aggregate formulas resolve to inetsoft.mv.formula")
+   void pairFormulas_resolveToMvFormula() {
+      assertEquals(inetsoft.mv.formula.PairCountFormula.class,
+                   Util.createFormula(null, "PairCountFormula(1)").getClass());
+      assertEquals(inetsoft.mv.formula.PairSumFormula.class,
+                   Util.createFormula(null, "PairSumFormula(1)").getClass());
+      assertEquals(inetsoft.mv.formula.PairSumSQFormula.class,
+                   Util.createFormula(null, "PairSumSQFormula(1)").getClass());
+      assertEquals(inetsoft.mv.formula.SumWTFormula.class,
+                   Util.createFormula(null, "SumWTFormula(1)").getClass());
+      assertEquals(SumFormula.class, Util.createFormula(null, "Sum").getClass());
+   }
+
    /** The spec AssetQuery.getFormula1 builds: column 3 as the second column, N = 2. */
    private static String spec(AggregateFormula aform) {
       String spec = aform.getFormulaName();
