@@ -17,11 +17,14 @@
  */
 package inetsoft.web.admin.presentation;
 
+import inetsoft.report.composition.execution.AssetDataCache;
 import inetsoft.sree.SreeEnv;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.web.admin.presentation.model.PresentationTimeSettingsModel;
 import inetsoft.web.viewsheet.Audited;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -45,7 +48,7 @@ public class PresentationTimeSettingsService {
       SreeEnv.setProperty("week.start", model.weekStart(), !globalSettings);
       SreeEnv.setProperty("schedule.time.12hours", model.scheduleTime12Hours()+"", !globalSettings);
       SreeEnv.save();
-      Tool.clearWeekStartCache();
+      clearWeekStartDependentCaches();
    }
 
    @Audited(
@@ -57,6 +60,26 @@ public class PresentationTimeSettingsService {
       SreeEnv.resetProperty("week.start", !globalSettings);
       SreeEnv.resetProperty("schedule.time.12hours", !globalSettings);
       SreeEnv.save();
-      Tool.clearWeekStartCache();
+      clearWeekStartDependentCaches();
    }
+
+   /**
+    * Discard what depends on the week start: the parsed week start, and the cached worksheet
+    * data. The week of year group is pushed to SQL with the week start as a literal (the
+    * week_part function of sqlhelper.xml), and the data cache key does not include the week
+    * start, so data cached under the old week start would otherwise be served until it expires.
+    */
+   private void clearWeekStartDependentCaches() {
+      Tool.clearWeekStartCache();
+
+      try {
+         AssetDataCache.getCache().clearCache();
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to clear the worksheet data cache after the week start changed", e);
+      }
+   }
+
+   private static final Logger LOG =
+      LoggerFactory.getLogger(PresentationTimeSettingsService.class);
 }
