@@ -1011,6 +1011,21 @@ class WizScheduleServiceTest {
       }
    }
 
+   /** Bug #83038: the nth weekday has no day number, so its text never says "day 0". */
+   @Test
+   void theTextOfAnNthWeekdayConditionNamesTheWeekday() {
+      TimeCondition second = TimeCondition.atWeekOfMonth(2, 3, 6, 30, 0);
+      assertEquals("monthly on the 2nd Tuesday at 06:30", WizScheduleService.describe(second));
+
+      TimeCondition quarterly = TimeCondition.atWeekOfMonth(5, 1, 6, 30, 0);
+      quarterly.setMonthsOfYear(new int[] { 0, 3, 6, 9 });
+      assertEquals("monthly on the 5th Sunday of January, April, July, October at 06:30",
+                   WizScheduleService.describe(quarterly));
+
+      assertEquals("monthly on day 15 at 06:30",
+                   WizScheduleService.describe(TimeCondition.atDayOfMonth(15, 6, 30, 0)));
+   }
+
    @Test
    void aScheduleThisToolDoesNotBuildIsNotChangedFieldByField() throws Exception {
       TimeCondition nthWeekday = TimeCondition.atWeekOfMonth(2, 3, 8, 30, 0);

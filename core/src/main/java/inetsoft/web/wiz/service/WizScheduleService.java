@@ -2320,9 +2320,33 @@ public class WizScheduleService {
          (time.isWeekdayOnly() ? "weekday" : "day") + " at " + at;
       case TimeCondition.EVERY_WEEK -> "weekly on days " + java.util.Arrays.toString(
          time.getDaysOfWeek()) + " at " + at;
-      case TimeCondition.EVERY_MONTH -> "monthly on " + dayOfMonthText(time.getDayOfMonth()) + " at " + at;
+      case TimeCondition.EVERY_MONTH -> "monthly on " + (time.getWeekOfMonth() > 0 ?
+         nthWeekdayText(time) : dayOfMonthText(time.getDayOfMonth())) + " at " + at;
       default -> "time condition type " + time.getType() + " at " + at;
       };
+   }
+
+   /** The nth weekday of a monthly condition, with its months when it is not every month. */
+   private static String nthWeekdayText(TimeCondition time) {
+      String[] ordinals = { "1st", "2nd", "3rd", "4th", "5th" };
+      int week = time.getWeekOfMonth();
+      // the condition counts the week days from 1 (Sunday), java.time from 1 (Monday)
+      String weekday = java.time.DayOfWeek.of((time.getDayOfWeek() + 5) % 7 + 1)
+         .getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH);
+      StringBuilder text = new StringBuilder("the ").append(
+         week <= ordinals.length ? ordinals[week - 1] : week + "th").append(' ').append(weekday);
+      int[] months = time.getMonthsOfYear();
+
+      if(months != null && months.length > 0 && months.length < 12) {
+         text.append(" of ");
+
+         for(int i = 0; i < months.length; i++) {
+            text.append(i > 0 ? ", " : "").append(java.time.Month.of(months[i] + 1)
+               .getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH));
+         }
+      }
+
+      return text.toString();
    }
 
    private static String dayOfMonthText(int day) {
