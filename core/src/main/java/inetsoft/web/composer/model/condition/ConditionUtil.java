@@ -459,7 +459,7 @@ public class ConditionUtil {
                         valueModel.setValue(AbstractCondition.getValueString(value));
                      }
                      else {
-                        valueModel.setValue(value);
+                        valueModel.setValue(toDialogValue(value));
                      }
 
                      valueModel.setType(ConditionValueModel.VALUE);
@@ -786,6 +786,43 @@ public class ConditionUtil {
    }
 
    /**
+    * Bug #82378: a whole number above 2^53 becomes a JSON number that the browser parses as a
+    * double, so the dialog would show and store its neighbour. Send it as its decimal text, which
+    * the number input shows as is and which comes back through the exact string parse of
+    * fromModelToConditionList. The items of a one of list are converted the same way.
+    */
+   static Object toDialogValue(Object value) {
+      if(value instanceof Object[]) {
+         Object[] items = ((Object[]) value).clone();
+
+         for(int i = 0; i < items.length; i++) {
+            items[i] = toDialogValue(items[i]);
+         }
+
+         return items;
+      }
+
+      if(value instanceof Long || value instanceof java.math.BigInteger ||
+         value instanceof java.math.BigDecimal)
+      {
+         try {
+            java.math.BigDecimal bd = new java.math.BigDecimal(value.toString());
+
+            if(bd.stripTrailingZeros().scale() <= 0 &&
+               bd.abs().compareTo(new java.math.BigDecimal("9007199254740991")) > 0)
+            {
+               return bd.toBigInteger().toString();
+            }
+         }
+         catch(NumberFormatException ignore) {
+            // keep the value
+         }
+      }
+
+      return value;
+   }
+
+   /**
     * Get the values of a condition in one normalized form, so a stored item (whose text
     * operator value is kept as text, e.g. "1" or "{ts '2001-01-01 00:00:00'}") and the item
     * the dialog rebuilt from its model (whose value is already converted to the column type,
@@ -822,7 +859,15 @@ public class ConditionUtil {
          !Condition.isNonNumericPatternValue(op, type, value))
       {
          try {
-            value = XSchema.isDateType(type) ?
+            Object exact = null;
+
+            // Bug #82378: Tool.getData rounds a whole number above 2^53, so two such
+            // numbers that differ must not look like the same item
+            if(XSchema.DOUBLE.equals(type) || XSchema.DECIMAL.equals(type)) {
+               exact = Condition.parseDoubleValue(((String) value).trim());
+            }
+
+            value = exact != null ? exact : XSchema.isDateType(type) ?
                AbstractCondition.getObject(type, (String) value) :
                Tool.getData(type, value);
          }
