@@ -259,6 +259,69 @@ class NamedRangeRefGroupsTest {
                    bySql(ref, TEXT, "O'Brien", "O'Neil", "Smith"));
    }
 
+   // ---- bug #83089: the ELSE branch must be text, as the THEN branches are ----
+
+   /** The SQL expression of a group N57 on a column of the type, for the database type. */
+   private static String sqlFor(String dbType, String baseType) {
+      NamedRangeRef ref = groups(baseType, "N57", Arrays.asList("5", "7"));
+      ref.setDBType(dbType);
+      return ref.getExpression();
+   }
+
+   @Test
+   void postgresqlAndH2CastTheNumericBranchToText() {
+      for(String dbType : new String[] { "postgresql", "h2" }) {
+         for(String type : new String[] { XSchema.INTEGER, XSchema.LONG, XSchema.SHORT,
+                                          XSchema.BYTE, XSchema.FLOAT, XSchema.DOUBLE,
+                                          XSchema.DECIMAL, XSchema.BOOLEAN })
+         {
+            String sql = sqlFor(dbType, type);
+            assertTrue(sql.contains("ELSE CAST(field['x'] AS VARCHAR) END)"),
+                       dbType + " " + type + ": " + sql);
+            assertTrue(sql.contains("THEN 'N57'"), dbType + " " + type + ": " + sql);
+         }
+      }
+   }
+
+   @Test
+   void postgresqlAndH2KeepTheTextBranchOfOtherTypes() {
+      for(String dbType : new String[] { "postgresql", "h2" }) {
+         for(String type : new String[] { XSchema.STRING, XSchema.CHAR }) {
+            String sql = sqlFor(dbType, type);
+            assertTrue(sql.contains("ELSE field['x'] END)"), dbType + " " + type + ": " + sql);
+            assertFalse(sql.contains("CAST("), dbType + " " + type + ": " + sql);
+         }
+
+         // a date column has no ELSE value
+         String sql = sqlFor(dbType, XSchema.DATE);
+         assertFalse(sql.contains("CAST("), dbType + ": " + sql);
+      }
+   }
+
+   @Test
+   void otherDialectsKeepTheirNumericExpression() {
+      assertTrue(sqlFor("oracle", XSchema.INTEGER).contains("ELSE CONCAT(field['x'], '') END)"));
+      assertTrue(sqlFor("mysql", XSchema.INTEGER).contains("ELSE CONCAT(field['x'], '') END)"));
+      assertTrue(sqlFor("sql server", XSchema.INTEGER)
+                    .contains("ELSE RTRIM(CONVERT(CHAR, field['x'])) END)"));
+      assertTrue(sqlFor("sybase", XSchema.INTEGER)
+                    .contains("ELSE RTRIM(CONVERT(CHAR, field['x'])) END)"));
+      assertTrue(sqlFor("db2", XSchema.INTEGER).contains("ELSE RTRIM(CHAR(field['x'])) END)"));
+      assertTrue(sqlFor("derby", XSchema.INTEGER).contains("ELSE RTRIM(CHAR(field['x'])) END)"));
+
+      // decimal and boolean columns are not converted on these dialects (unchanged)
+      for(String dbType : new String[] { "oracle", "mysql", "sql server", "db2", "derby", "" }) {
+         for(String type : new String[] { XSchema.DECIMAL, XSchema.BOOLEAN }) {
+            String sql = sqlFor(dbType, type);
+            assertTrue(sql.contains("ELSE field['x'] END)"), dbType + " " + type + ": " + sql);
+         }
+      }
+
+      // a dialect without a verified conversion keeps the bare column (known follow-up)
+      assertTrue(sqlFor("vertica", XSchema.INTEGER).contains("ELSE field['x'] END)"));
+      assertTrue(sqlFor("", XSchema.INTEGER).contains("ELSE field['x'] END)"));
+   }
+
    // ---- what the expressions are without groups, and where the groups are mergeable ----
 
    @Test

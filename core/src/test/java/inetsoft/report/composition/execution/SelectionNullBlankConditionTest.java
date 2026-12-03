@@ -33,6 +33,8 @@ import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.SelectionListVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.SelectionTreeVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
@@ -299,6 +301,60 @@ class SelectionNullBlankConditionTest {
    void idModeTreeBlank() throws Exception {
       SelectionTreeVSAssembly tree = idTree(node(0, null));
       assertRows(List.of(6, 7, 12, 13), tree.getConditionList(), "ID tree, blank");
+   }
+
+   // ---- chart brush (bug #83089) ----
+
+   /** Brushing the '' bar selects the '' rows only, not the NULL rows. */
+   @Test
+   void chartBrushOfTheBlankBarSelectsTheEmptyRows() throws Exception {
+      assertRows(List.of(6, 7), brush(new VSFieldValue("v", "", true)), "chart, '' bar");
+   }
+
+   /** The NULL bar is pushed as IS NULL: the NULL rows only. */
+   @Test
+   void chartBrushOfTheNullBarSelectsTheNullRowsPushed() throws Exception {
+      ConditionList conds = brush(new VSFieldValue("v", null, true));
+      assertEquals(List.of(12, 13), pushedIds(conds.clone()), "chart, NULL bar, pushed");
+      // in memory a NULL condition also matches '' (Condition.evaluate); not changed
+      assertEquals(List.of(6, 7, 12, 13), memoryIds(conds.clone()), "chart, NULL bar, memory");
+   }
+
+   @Test
+   void chartBrushOfTextBarAndBlankBar() throws Exception {
+      assertRows(List.of(1, 6, 7),
+                 brush(new VSFieldValue("v", "abc", true), new VSFieldValue("v", "", true)),
+                 "chart, 'abc' + '' bars");
+   }
+
+   @Test
+   void chartBrushOfTextNullBar() throws Exception {
+      assertRows(List.of(10), brush(new VSFieldValue("v", "null", true)), "chart, text 'null' bar");
+   }
+
+   /** One point per value, on the string dimension v, as the chart brush builds the selection. */
+   private static ConditionList brush(VSFieldValue... values) {
+      ColumnSelection columns = new ColumnSelection();
+      columns.addAttribute((ColumnRef) ref("v", XSchema.STRING));
+      VSChartDimensionRef dim = new VSChartDimensionRef();
+      dim.setGroupColumnValue("v");
+      dim.setDataType(XSchema.STRING);
+      VSChartInfo info = new DefaultVSChartInfo();
+      info.setChartType(GraphTypes.CHART_BAR);
+      info.addXField(dim);
+      info.update(new Viewsheet(), columns, false, null, null, null);
+      ChartVSAssemblyInfo ainfo = new ChartVSAssemblyInfo();
+      ainfo.setVSChartInfo(info);
+      VSSelection selection = new VSSelection();
+      selection.setRange(VSSelection.PHYSICAL_RANGE);
+
+      for(VSFieldValue value : values) {
+         VSPoint point = new VSPoint();
+         point.addValue(value);
+         selection.addPoint(point);
+      }
+
+      return ainfo.getConditionList(selection, columns);
    }
 
    // ---- condition shapes ----

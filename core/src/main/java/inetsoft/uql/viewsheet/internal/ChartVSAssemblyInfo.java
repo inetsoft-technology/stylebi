@@ -808,8 +808,13 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       int operation = val2 != null ? XCondition.BETWEEN : XCondition.EQUAL_TO;
       boolean isfloat = val instanceof Number &&
          ((Number) val).doubleValue() != ((Number) val).longValue();
+      // bug #83089: the blank bar of a string dimension is the '' value, which is not the NULL
+      // value (a separate bar). Select it by '' so that it does not select the NULL rows when
+      // the condition is pushed to the database (IS NULL does not match '').
+      boolean emptyString = "".equals(val) && XSchema.STRING.equals(dtype) &&
+         (ref.getRefType() & DataRef.CUBE_DIMENSION) != DataRef.CUBE_DIMENSION;
 
-      if(StringUtils.isEmpty(val)) {
+      if(val == null || StringUtils.isEmpty(val) && !emptyString) {
          operation = XCondition.NULL;
       }
       else if(isfloat) {
@@ -842,7 +847,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       cond.setOperation(operation);
-      cond.setConvertingType(convertType);
+      // '' must not be converted to null
+      cond.setConvertingType(convertType && !emptyString);
 
       if(GraphTypes.isBoxplot(cinfo.getChartType()) && pair.getFieldValue2() == null &&
          operation == XCondition.BETWEEN)
