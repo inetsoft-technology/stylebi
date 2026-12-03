@@ -57,13 +57,21 @@ import static org.mockito.Mockito.when;
    initializers = inetsoft.test.ConfigurationContextInitializer.class)
 @inetsoft.test.SreeHome
 class UpstreamColumnLoss79595Test {
+   private Principal oldThreadPrincipal;
+
    @BeforeEach
    void prep() {
+      oldThreadPrincipal = inetsoft.util.ThreadContext.getPrincipal();
       inetsoft.report.composition.execution.AssetDataCache.getCache().clearCache();
       inetsoft.util.ThreadContext.setPrincipal(inetsoft.sree.internal.SUtil.getPrincipal(
          new inetsoft.sree.security.IdentityID(inetsoft.uql.XPrincipal.SYSTEM,
             inetsoft.sree.security.OrganizationManager.getInstance().getCurrentOrgID()),
          null, false));
+   }
+
+   @AfterEach
+   void restoreThreadPrincipal() {
+      inetsoft.util.ThreadContext.setPrincipal(oldThreadPrincipal);
    }
 
    private final Principal agent = TestPrincipals.user("alice", "host-org");
