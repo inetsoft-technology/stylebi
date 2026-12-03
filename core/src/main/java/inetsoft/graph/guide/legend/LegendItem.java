@@ -166,6 +166,13 @@ public abstract class LegendItem extends BoundedContainer {
    }
 
    /**
+    * Get the preferred width of the symbol and the label, without the padding after the label.
+    */
+   double getContentWidth() {
+      return preferW - LEFT_PADDING - RIGHT_PADDING;
+   }
+
+   /**
     * Get maximum width of the item.
     * @return item maximum width.
     */
