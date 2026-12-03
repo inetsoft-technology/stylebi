@@ -65,4 +65,40 @@ class WizMessageTextTest {
 
       assertEquals("R&amp;D &lt;b&gt;bold&lt;/b&gt; 5 &lt; 6", body);
    }
+
+   @Test
+   void toPlainReversesExactlyWhatToHtmlWrites() {
+      String[] texts = { "a", "5 < 6 & R&D", "<a href=\"x\">it's</a>", "&lt;", "&amp;lt;",
+                         "a\nb\n\nc", "<br>", "lone <", "&#39;&quot;" };
+
+      for(String text : texts) {
+         assertEquals(text, WizMessageText.toPlain(WizMessageText.toHtml(text)), text);
+      }
+   }
+
+   @Test
+   void toPlainDecodesOnceAndLeavesOtherMarkupAlone() {
+      assertEquals("", WizMessageText.toPlain(null));
+      assertEquals("&lt;", WizMessageText.toPlain("&amp;lt;"));
+      assertEquals("<p>x</p>", WizMessageText.toPlain("<p>x</p>"));
+      assertEquals("&nbsp;&copy;", WizMessageText.toPlain("&nbsp;&copy;"));
+      assertEquals("a\nb", WizMessageText.toPlain("a<br>b"));
+   }
+
+   @Test
+   void ofStoredDecodesOnlyAnHtmlMessage() {
+      assertEquals("a < b", WizMessageText.ofStored("a &lt; b", true));
+      assertEquals("a &lt; b", WizMessageText.ofStored("a &lt; b", false));
+      assertEquals("", WizMessageText.ofStored(null, false));
+   }
+
+   @Test
+   void theTextPartOfTheMessageStaysThePlainText() {
+      // the mailer derives the text/plain alternative from the HTML body (Mailer.getPlainText is
+      // private); a Jsoup text() read stands in for it
+      String raw = "R&D <b>bold</b> 5 < 6 \"q\" it's";
+      String text = Jsoup.parse(WizMessageText.toHtml(raw)).body().text();
+
+      assertEquals(raw, text);
+   }
 }

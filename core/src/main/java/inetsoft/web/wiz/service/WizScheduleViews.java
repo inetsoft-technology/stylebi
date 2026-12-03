@@ -156,7 +156,8 @@ public class WizScheduleViews {
                           first == null ? List.of() :
                              WizScheduleService.split(first.getBCCAddresses()),
                           first == null ? null : first.getSubject(),
-                          first == null ? null : first.getMessage(),
+                          first == null ? null :
+                             WizMessageText.ofStored(first.getMessage(), first.isMessageHtml()),
                           first == null ? null : first.getFileFormat(), bookmarks);
    }
 

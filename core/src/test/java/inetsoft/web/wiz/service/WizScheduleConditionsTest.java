@@ -1179,6 +1179,7 @@ class WizScheduleConditionsTest {
                .ccAddress(dashboard.getCCAddresses())
                .bccAddress(dashboard.getBCCAddresses())
                .subject(dashboard.getSubject())
+               .htmlMessage(dashboard.isMessageHtml())
                .message(dashboard.getMessage())
                .format(dashboard.getFileFormat())
                .bundledAsZip(dashboard.isCompressFile())
@@ -1290,6 +1291,7 @@ class WizScheduleConditionsTest {
             action.setBCCAddresses(general.bccAddress());
             action.setSubject(general.subject());
             action.setMessage(general.message());
+            action.setMessageHtml(Boolean.TRUE.equals(general.htmlMessage()));
             action.setFileFormat(general.format());
             action.setCompressFile(Boolean.TRUE.equals(general.bundledAsZip()));
             action.setAttachmentName(general.attachmentName());
