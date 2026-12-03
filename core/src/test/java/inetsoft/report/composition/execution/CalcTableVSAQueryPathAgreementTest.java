@@ -3322,10 +3322,23 @@ class CalcTableVSAQueryPathAgreementTest {
       RuntimeCalcTableLens calc = openRuntimeLens(false);
 
       Map<?, ?> first = calc.getKeyValuePairs(5, 1, null);
+      Object cached = keyValueCache(calc);
       // every call returns a copy of its own (Bug #82417), so the hit is checked by its content
+      // and by the cache entry: a miss always stores a new one, a hit keeps it (63654)
       assertEquals(first, calc.getKeyValuePairs(5, 1, null), "the same cell");
+      assertSame(cached, keyValueCache(calc), "the same cell is not computed again");
       assertEquals("x", calc.getKeyValuePairs(4, 1, null).get("g2"), "another cell");
+      assertNotSame(cached, keyValueCache(calc), "another cell is computed");
       assertEquals("y", calc.getKeyValuePairs(5, 1, null).get("g2"), "back to the first cell");
+   }
+
+   /** The one-entry cache of {@link RuntimeCalcTableLens#getKeyValuePairs}, it has no accessor. */
+   private static Object keyValueCache(RuntimeCalcTableLens calc) throws Exception {
+      java.lang.reflect.Field field = RuntimeCalcTableLens.class.getDeclaredField("kvCache");
+      field.setAccessible(true);
+      Object cached = field.get(calc);
+      assertNotNull(cached, "the cache entry of the last call");
+      return cached;
    }
 
    /**
