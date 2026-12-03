@@ -235,6 +235,7 @@ class WorksheetCubeTableBuilderTest {
 
       assertTrue(ex.getMessage().startsWith("levels[0].dimension:") &&
                     ex.getMessage().contains("parent-child"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("MDX"), ex.getMessage());
       assertEquals(List.of("Country"), attributes(WorksheetCubeTableBuilder.build(
          worksheet(), null, cube, DS, levels(bare("Store", "Country")), List.of(), null,
          new Checks())));

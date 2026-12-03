@@ -136,13 +136,9 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          // Hard-401'ing unconditionally here turns that into a permanent, silent hang for
          // anything routed through this filter (bug #76489) even when a perfectly good
          // session already exists. Falling through to let that session handle the request
-         // is only safe if its own principal is still a genuinely active user: this filter
-         // is InvalidateSessionFilter's ONLY gate for any isWizRequest()==true request --
-         // that filter skips its own stale/deactivated-user check entirely whenever
-         // isWizRequest() is true, trusting this filter to be authoritative (see
-         // AbstractSecurityFilter#isWizRequest's own doc comment). So the equivalent check
-         // must run HERE before falling through, or an already-deactivated user's stale
-         // session could ride through unauthenticated-but-unrejected.
+         // is only safe if its own principal is still a genuinely active user, so that check
+         // runs here before falling through (InvalidateSessionFilter also checks every
+         // non-wiz session principal; a wiz_auth cookie or /api/wiz path no longer exempts it).
          if(hasValidActiveSession(httpRequest)) {
             chain.doFilter(request, response);
             return;
@@ -162,10 +158,24 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          return;
       }
 
-      // Store principal in session for compatibility with SUtil.getPrincipal()
-      HttpSession session = httpRequest.getSession(true);
-      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
-      session.setAttribute(TOKEN_HASH_ATTR, httpRequest.getAttribute(VERIFIED_TOKEN_HASH_ATTR));
+      // The verified principal belongs to this request; SUtil.getPrincipal prefers it over the
+      // session's (bug #83019).
+      httpRequest.setAttribute(SUtil.VERIFIED_WIZ_PRINCIPAL_ATTR, principal);
+
+      // Keep it in a session for the session-lifecycle code that reads PRINCIPAL_COOKIE, but only
+      // in a session that is new or already wiz-owned. A session already holding a non-wiz
+      // principal is a browser's own login: overwriting it would hand the permission bypass to
+      // its later interactive requests, swap its user, and tie its life to this token's
+      // revocation (bug #83019).
+      HttpSession session = httpRequest.getSession(false);
+      Object existing = session == null ? null :
+         session.getAttribute(RepletRepository.PRINCIPAL_COOKIE);
+
+      if(existing == null || SRPrincipal.isWizPrincipal((Principal) existing)) {
+         session = httpRequest.getSession(true);
+         session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+         session.setAttribute(TOKEN_HASH_ATTR, httpRequest.getAttribute(VERIFIED_TOKEN_HASH_ATTR));
+      }
 
       // Set up the authenticated request and run the rest of the chain. Exceptions from downstream
       // controllers propagate normally (Spring maps them to their real status, e.g. 500/400).
@@ -207,14 +217,11 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
    }
 
    /**
-    * Mirrors {@link inetsoft.web.security.InvalidateSessionFilter}'s own active-user check --
-    * that filter skips it entirely for any {@code isWizRequest()} request, trusting this filter
-    * to be the sole gate (see this class's own doc comment and
-    * {@code AbstractSecurityFilter#isWizRequest}'s). When the JWT itself is invalid or expired,
-    * falling through to let an already-established StyleBI session handle the request is only
-    * safe if that session's own principal is still genuinely active -- otherwise a request from
-    * an already-deactivated or logged-out user could slip through with neither this filter's own
-    * JWT check nor InvalidateSessionFilter's (skipped) check ever having verified it.
+    * Mirrors {@link inetsoft.web.security.InvalidateSessionFilter}'s own active-user check.
+    * When the JWT itself is invalid or expired, falling through to let an already-established
+    * StyleBI session handle the request is only safe if that session's own principal is still
+    * genuinely active -- otherwise a request from an already-deactivated or logged-out user
+    * could slip through with no check having verified it.
     *
     * @return {@code true} if an existing session already carries a principal that is either a
     *         genuinely active user, or security is disabled entirely (mirroring

@@ -1152,15 +1152,6 @@ public class ScheduleService {
             !abstractAction.getEmails().isEmpty();
          String fromEmail = deliverEnable ? abstractAction.getFrom() : null;
 
-         // The editor always works on HTML, so the model says so. The action itself is the cached
-         // task's instance and must not be changed by a read, so the converted message is only
-         // part of the model.
-         String message = abstractAction.getMessage();
-
-         if(!abstractAction.isMessageHtml() && message != null) {
-            message = message.replaceAll( "/\r?\n/", "<br/>");
-         }
-
          actionModel
             .label(getTaskActionLabel(action, catalog, principal))
             .notificationEnabled(abstractAction.getNotifications() != null
@@ -1183,8 +1174,8 @@ public class ScheduleService {
                                                           abstractAction.getPassword().isEmpty() ? "" :
                                                           Util.PLACEHOLDER_PASSWORD : null)
             .attachmentName(abstractAction.getAttachmentName())
-            .htmlMessage(true)
-            .message(message)
+            .htmlMessage(abstractAction.isMessageHtml())
+            .message(abstractAction.getMessage())
             .actionClass("GeneralActionModel");
       }
 
@@ -2110,53 +2101,98 @@ public class ScheduleService {
       return scheduleClient.isReady();
    }
 
-   public void runScheduledTask(String taskName, Principal principal)
+   /**
+    * Refuses what {@link #runScheduledTask} refuses before it asks the scheduler to do anything
+    * (a task that does not resolve in the caller's organization, no read right on the task's
+    * owner, a scheduler that is not started, a disabled task), with the same exception and text,
+    * and does not ask the scheduler to do anything or write an audit record. Lets a caller show
+    * what "Run Now" would do before it is done. The refusals are the ones of
+    * {@link #resolveRunOrStopTask} and {@link #runRefusal}, which {@link #runScheduledTask} uses
+    * too.
+    */
+   public void checkRunNow(String taskName, Principal principal) throws Exception {
+      Catalog catalog = Catalog.getCatalog(principal);
+      ScheduleTask task = resolveRunOrStopTask(Tool.byteDecode(taskName), principal, catalog);
+      RunRefusal refusal = runRefusal(task, catalog);
+
+      if(refusal != null) {
+         throw new MessageException(refusal.message(), LogLevel.INFO, refusal.dumpException());
+      }
+   }
+
+   /**
+    * Resolves the task a Run Now or a Stop Now is for: it must resolve in the caller's
+    * organization, otherwise the raw name would be passed to the global quartz scheduler and could
+    * run or stop another organization's task, and the caller must be allowed to read its owner's
+    * tasks.
+    */
+   private ScheduleTask resolveRunOrStopTask(String taskName, Principal principal,
+                                             Catalog catalog)
       throws Exception
    {
       String currentOrgID = OrganizationManager.getInstance().getCurrentOrgID(principal);
-      taskName = Tool.byteDecode(taskName);
-      Catalog catalog = Catalog.getCatalog(principal);
-      String errorMsg = null;
-      boolean dumpException = true;
       ScheduleTask task = scheduleManager.getScheduleTask(taskName, currentOrgID);
 
-      // the task must resolve in the caller's organization, otherwise the raw name would be
-      // passed to the global quartz scheduler and could run another organization's task
       if(task == null) {
          throw new MessageException(catalog.getString(
             "em.scheduler.taskNotFound", SUtil.getTaskNameWithoutOrg(taskName)));
       }
 
+      if(!ScheduleManager.hasTaskPermission(task.getOwner(), principal, ResourceAction.READ)) {
+         throw new SecurityException(String.format(
+            "Unauthorized access to resource \"%s\" by %s", task.getTaskId(), principal));
+      }
+
+      return task;
+   }
+
+   /**
+    * Why a resolved task cannot be started now, or null when it can: the scheduler is not started
+    * or the task is disabled.
+    */
+   private RunRefusal runRefusal(ScheduleTask task, Catalog catalog) {
+      if(!scheduleClient.isReady()) {
+         return new RunRefusal(catalog.getString("em.scheduler.notStarted"), false);
+      }
+
+      if(!task.isEnabled()) {
+         return new RunRefusal(
+            catalog.getString("em.scheduler.startDisabledTask",
+                              SUtil.getTaskNameWithoutOrg(task.getTaskId())),
+            true);
+      }
+
+      return null;
+   }
+
+   private record RunRefusal(String message, boolean dumpException) {
+   }
+
+   public void runScheduledTask(String taskName, Principal principal)
+      throws Exception
+   {
+      taskName = Tool.byteDecode(taskName);
+      Catalog catalog = Catalog.getCatalog(principal);
+      ScheduleTask task = resolveRunOrStopTask(taskName, principal, catalog);
+
       // use the resolved task id from here on, the raw name may have been matched by the legacy
       // fallback in getScheduleTask() and name a different quartz job (another org's task)
       String taskId = task.getTaskId();
+      RunRefusal refusal = runRefusal(task, catalog);
+      String errorMsg = refusal == null ? null : refusal.message();
+      boolean dumpException = refusal == null || refusal.dumpException();
 
-      if(!ScheduleManager.hasTaskPermission(task.getOwner(), principal, ResourceAction.READ)) {
-         throw new SecurityException(String.format(
-            "Unauthorized access to resource \"%s\" by %s", taskId, principal));
-      }
-
-      if(!scheduleClient.isReady()) {
-         errorMsg = catalog.getString("em.scheduler.notStarted");
-         dumpException = false;
-      }
-      else {
+      if(refusal == null) {
          String taskNameWithoutOrg = SUtil.getTaskNameWithoutOrg(taskId);
          String taskNameForLog = SUtil.getTaskNameForLogging(taskId);
          MDC.put("SCHEDULE_TASK", taskNameForLog);
 
-         if(!task.isEnabled()) {
-            errorMsg = catalog.getString("em.scheduler.startDisabledTask", taskNameWithoutOrg);
+         try {
+            scheduleClient.runNow(taskId);
          }
-         else {
-            try {
-               scheduleClient.runNow(taskId);
-            }
-            catch(Throwable ex) {
-               LOG.debug("Failed to run task {}: {}", taskNameForLog, ex.getMessage(), ex);
-               errorMsg =
-                  catalog.getString("em.scheduler.startFailed", taskNameWithoutOrg);
-            }
+         catch(Throwable ex) {
+            LOG.debug("Failed to run task {}: {}", taskNameForLog, ex.getMessage(), ex);
+            errorMsg = catalog.getString("em.scheduler.startFailed", taskNameWithoutOrg);
          }
 
          MDC.remove("SCHEDULE_TASK");
@@ -2210,27 +2246,14 @@ public class ScheduleService {
    public void stopScheduledTask(String taskName, Principal principal)
       throws Exception
    {
-      String currentOrgID = OrganizationManager.getInstance().getCurrentOrgID(principal);
       taskName = Tool.byteDecode(taskName);
       Catalog catalog = Catalog.getCatalog(principal);
       String errorMsg = null;
-      ScheduleTask task = scheduleManager.getScheduleTask(taskName, currentOrgID);
-
-      // the task must resolve in the caller's organization, otherwise the raw name would be
-      // passed to the global quartz scheduler and could stop another organization's task
-      if(task == null) {
-         throw new MessageException(catalog.getString(
-            "em.scheduler.taskNotFound", SUtil.getTaskNameWithoutOrg(taskName)));
-      }
+      ScheduleTask task = resolveRunOrStopTask(taskName, principal, catalog);
 
       // use the resolved task id from here on, the raw name may have been matched by the legacy
       // fallback in getScheduleTask() and name a different quartz job (another org's task)
       String taskId = task.getTaskId();
-
-      if(!ScheduleManager.hasTaskPermission(task.getOwner(), principal, ResourceAction.READ)) {
-         throw new SecurityException(String.format(
-            "Unauthorized access to resource \"%s\" by %s", taskId, principal));
-      }
 
       if(!scheduleClient.isReady()) {
          errorMsg = catalog.getString("em.scheduler.notStarted");

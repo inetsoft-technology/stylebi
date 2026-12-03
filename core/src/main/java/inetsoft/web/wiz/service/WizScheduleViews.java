@@ -34,6 +34,9 @@ import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
 import inetsoft.web.wiz.service.WizScheduleConditions.ChainRef;
+import inetsoft.web.admin.schedule.model.GeneralActionModel;
+import inetsoft.web.admin.schedule.model.ServerLocation;
+import inetsoft.web.wiz.service.WizScheduleService.ActionSpec;
 import inetsoft.web.wiz.service.WizScheduleService.ActionView;
 import inetsoft.web.wiz.service.WizScheduleService.ConditionView;
 import inetsoft.web.wiz.service.WizScheduleService.ExecuteAsView;
@@ -108,10 +111,11 @@ public class WizScheduleViews {
 
       List<ActionView> actions = new ArrayList<>();
       ViewsheetAction first = null;
+      Principal real = WizDashboardAccess.realUser(user);
 
       for(int i = 0; i < task.getActionCount(); i++) {
          ScheduleAction action = task.getAction(i);
-         actions.add(actionView(action));
+         actions.add(actionView(action, full, real));
 
          if(first == null && action instanceof ViewsheetAction dashboard) {
             first = dashboard;
@@ -138,7 +142,6 @@ public class WizScheduleViews {
       }
 
       ScheduleTaskMetaData meta = ScheduleManager.getTaskMetaData(task.getTaskId());
-      Principal real = WizDashboardAccess.realUser(user);
       boolean editable = ownerIsYou || scheduleTaskService.canDeleteTask(task, real) ||
          access.hasTaskWrite(real, task.getTaskId());
 
@@ -315,7 +318,11 @@ public class WizScheduleViews {
       };
    }
 
-   private ActionView actionView(ScheduleAction action) {
+   /**
+    * @param full {@code true} adds, for a dashboard action, the fields a write of the action
+    *             takes (the bookmarks, the creation parameters and the email).
+    */
+   private ActionView actionView(ScheduleAction action, boolean full, Principal real) {
       List<String> delivers = new ArrayList<>();
       String path = null;
       String scope = null;
@@ -349,7 +356,37 @@ public class WizScheduleViews {
 
       String type = action instanceof ViewsheetAction ? "dashboard" :
          action == null ? "other" : action.getClass().getSimpleName();
-      return new ActionView(type, path, scope, delivers, action == null ? "" : action.toString());
+      String summary = action == null ? "" : action.toString();
+
+      if(full && action instanceof ViewsheetAction dashboard && path != null &&
+         scheduleTaskService.getActionModel(action, real) instanceof GeneralActionModel model)
+      {
+         // the Schedule page shows the Save to Disk and the Notification of Task Status sections
+         // only to a user who has the option: for anyone else a read leaves out the server
+         // folder, the FTP host and login, the secret id and the recipients of a task shared
+         // with them (an update that leaves a section out keeps the stored one)
+         ScheduleTaskService.ActionFeatures features;
+
+         try {
+            features = scheduleTaskService.getActionFeatures(real);
+         }
+         catch(inetsoft.sree.security.SecurityException e) {
+            // when the options of this user cannot be read, the two sections are not shown
+            features = new ScheduleTaskService.ActionFeatures(false, false, false, false);
+         }
+
+         // a saved file is named by its server location, which needs the locations
+         List<ServerLocation> locations = delivers.contains("saveToDisk") && features.saveToDisk() ?
+            scheduleTaskService.getServerLocations(real) : List.of();
+         ActionSpec spec = WizScheduleActions.specOf(model, dashboard, path, scope, locations);
+         return new ActionView(type, path, scope, delivers, summary, spec.bookmarks(),
+                               spec.parameters(), spec.email(),
+                               features.saveToDisk() ? spec.saveToDisk() : null,
+                               features.notificationEmail() ? spec.notification() : null,
+                               spec.alert());
+      }
+
+      return new ActionView(type, path, scope, delivers, summary);
    }
 
    private static boolean notEmpty(String text) {

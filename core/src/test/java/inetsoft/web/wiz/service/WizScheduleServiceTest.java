@@ -53,6 +53,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 
 import org.mockito.MockedStatic;
 
@@ -1316,6 +1317,240 @@ class WizScheduleServiceTest {
       assertThrows(IllegalArgumentException.class,
                    () -> f.service.validateDelete("theirs", f.wiz));
       verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
+   }
+
+   private static TaskRequest inFolder(TaskRequest r, String folder) {
+      return new TaskRequest(r.name(), r.path(), r.scope(), r.description(), r.enabled(),
+                             r.frequency(), r.time(), r.runAt(), r.weekdays(), r.dayOfMonth(),
+                             r.interval(), r.weekdayOnly(), r.timeZone(), r.to(), r.cc(), r.bcc(),
+                             r.subject(), r.message(), r.format(), r.bookmarks(), r.conditions(),
+                             r.options(), r.actions(), folder);
+   }
+
+   /** An update that only names the folder. */
+   private static TaskRequest toFolder(String folder) {
+      return new TaskRequest(null, null, null, null, null, null, null, null, null, null, null,
+                             null, null, null, null, null, null, null, null, null, null, null,
+                             null, folder);
+   }
+
+   /** The folder service as the portal's rules would answer for a folder that exists. */
+   private static void folderExists(Fixture f, String path) throws Exception {
+      when(f.folders.checkFolderExists(path)).thenReturn(true);
+      when(f.folders.checkFolderPermission(eq(path), any(), any(ResourceAction.class)))
+         .thenReturn(true);
+   }
+
+   @Test
+   void deleteOfSeveralTasksRemovesAllOfThemOnceEachIsChecked() throws Exception {
+      Fixture f = new Fixture(BOB);
+      listed(f, task("A", BOB), task("B", BOB), task("C", BOB));
+
+      List<String> deleted = f.service.deleteTasks(List.of("A", "B"), f.wiz);
+
+      assertEquals(List.of("A", "B"), deleted);
+      verify(f.manager).removeScheduleTask("bob~;~org1:A", f.wiz, true);
+      verify(f.manager).removeScheduleTask("bob~;~org1:B", f.wiz, true);
+      verify(f.manager, never()).removeScheduleTask(eq("bob~;~org1:C"), any(), anyBoolean());
+   }
+
+   @Test
+   void deleteOfSeveralTasksRefusesTheWholeBatchWhenOneIsWaitedOn() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      ScheduleTask b = task("B", BOB);
+      listed(f, a, b, chainedAfter("C", BOB, b.getTaskId()));
+
+      IllegalArgumentException e = assertThrows(
+         IllegalArgumentException.class, () -> f.service.deleteTasks(List.of("A", "B"), f.wiz));
+
+      // the refusal names the task that is waited on and the one that waits, and A, which would
+      // have been fine alone, is not removed either
+      assertEquals("Could not remove task B! Task C depends on it.", e.getMessage());
+      verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
+      assertThrows(IllegalArgumentException.class,
+                   () -> f.service.validateDeleteTasks(List.of("A", "B"), f.wiz));
+   }
+
+   @Test
+   void aTaskThatWaitsOnAnotherOfTheBatchDoesNotStopItAndIsRemovedFirst() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      ScheduleTask b = chainedAfter("B", BOB, a.getTaskId());
+      listed(f, a, b);
+
+      f.service.deleteTasks(List.of("A", "B"), f.wiz);
+
+      org.mockito.InOrder order = inOrder(f.manager);
+      order.verify(f.manager).removeScheduleTask("bob~;~org1:B", f.wiz, true);
+      order.verify(f.manager).removeScheduleTask("bob~;~org1:A", f.wiz, true);
+   }
+
+   @Test
+   void deleteOfSeveralTasksRefusesAnotherUsersTaskADuplicateAndAnEmptyList() throws Exception {
+      Fixture f = new Fixture(BOB);
+      listed(f, task("A", BOB));
+      f.store(task("theirs", ALICE));
+
+      IllegalArgumentException other = assertThrows(IllegalArgumentException.class,
+         () -> f.service.deleteTasks(List.of("A", "theirs"), f.wiz));
+      IllegalArgumentException twice = assertThrows(IllegalArgumentException.class,
+         () -> f.service.deleteTasks(List.of("A", " A "), f.wiz));
+
+      assertTrue(other.getMessage().contains("theirs"), other.getMessage());
+      assertTrue(twice.getMessage().contains("'names[1]'"), twice.getMessage());
+      assertThrows(IllegalArgumentException.class, () -> f.service.deleteTasks(List.of(), f.wiz));
+      assertThrows(IllegalArgumentException.class, () -> f.service.deleteTasks(null, f.wiz));
+      assertThrows(IllegalArgumentException.class,
+                   () -> f.service.deleteTasks(java.util.Arrays.asList("A", null), f.wiz));
+      verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
+   }
+
+   @Test
+   void validateDeleteOfSeveralTasksListsThemAndRemovesNothing() throws Exception {
+      Fixture f = new Fixture(BOB);
+      listed(f, task("A", BOB), task("B", BOB));
+
+      List<TaskView> views = f.service.validateDeleteTasks(List.of("A", "B"), f.wiz);
+
+      assertEquals(List.of("A", "B"), views.stream().map(TaskView::name).toList());
+      verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
+   }
+
+   @Test
+   void aNewTaskIsStoredInTheFolderTheRequestNames() throws Exception {
+      Fixture f = new Fixture(BOB);
+      folderExists(f, "Finance/Reports");
+
+      f.service.create(inFolder(daily("t"), "/Finance/Reports/"), f.wiz, "u/");
+
+      ArgumentCaptor<AssetEntry> parent = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(f.manager).setScheduleTask(eq("bob~;~org1:t"), any(), parent.capture(), any());
+      assertEquals("Finance/Reports", parent.getValue().getPath());
+      assertEquals(AssetEntry.Type.SCHEDULE_TASK_FOLDER, parent.getValue().getType());
+   }
+
+   @Test
+   void aNewTaskInTheRootFolderHasNoParentEntry() throws Exception {
+      Fixture f = new Fixture(BOB);
+      when(f.engine.checkPermission(any(), eq(ResourceType.SCHEDULE_TASK_FOLDER), eq("/"),
+                                    any(ResourceAction.class))).thenReturn(true);
+
+      f.service.create(inFolder(daily("t"), "/"), f.wiz, "u/");
+
+      verify(f.manager).setScheduleTask(eq("bob~;~org1:t"), any(), isNull(), any());
+   }
+
+   @Test
+   void aFolderThatDoesNotExistOrCannotBeReadRefusesTheCreateNamingFolder() throws Exception {
+      Fixture f = new Fixture(BOB);
+      when(f.folders.checkFolderExists("Secret")).thenReturn(true);
+      when(f.engine.checkPermission(any(), eq(ResourceType.SCHEDULE_TASK_FOLDER),
+                                    eq("Secret"), eq(ResourceAction.READ))).thenReturn(false);
+
+      for(String folder : new String[] { "Nope", "Secret", "a/../b", "a//b", "." }) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> f.service.create(inFolder(daily("t"), folder), f.wiz, "u/"));
+         assertTrue(e.getMessage().startsWith("'folder'"), e.getMessage());
+      }
+
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(AssetEntry.class), any());
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), isNull(), any());
+   }
+
+   @Test
+   void aValidateCreateShowsTheFolderAndStoresNothing() throws Exception {
+      Fixture f = new Fixture(BOB);
+      folderExists(f, "Finance");
+
+      TaskView view = f.service.validateCreate(inFolder(daily("t"), "Finance"), f.wiz, "u/");
+
+      assertEquals("Finance", view.folder());
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(AssetEntry.class), any());
+   }
+
+   @Test
+   void anUpdateWithAFolderMovesTheTaskAfterItIsSaved() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      f.store(mine);
+      folderExists(f, "Finance");
+      when(f.folders.getMovableTask(any())).thenReturn(mine);
+
+      f.service.update("mine", toFolder("Finance"), f.wiz, "u/");
+
+      InOrder order = inOrder(f.tasks, f.folders);
+      order.verify(f.tasks).saveTask(any(), any(), any(), anyBoolean(), any());
+      ArgumentCaptor<AssetEntry> target = ArgumentCaptor.forClass(AssetEntry.class);
+      order.verify(f.folders).moveScheduleItems(
+         argThat(models -> models != null && models.length == 1), eq(new String[0]),
+         target.capture(), argThat(p -> !SRPrincipal.isWizPrincipal(p)));
+      assertEquals("Finance", target.getValue().getPath());
+      verify(f.folders).checkMoveTaskPermission(any(), argThat(p -> !SRPrincipal.isWizPrincipal(p)),
+                                                eq(f.scheduleService));
+   }
+
+   @Test
+   void aValidateUpdateWithAFolderChecksTheMoveShowsItAndMovesNothing() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      f.store(mine);
+      folderExists(f, "Finance");
+      when(f.folders.getMovableTask(any())).thenReturn(mine);
+
+      TaskView view = f.service.validateUpdate("mine", toFolder("Finance"), f.wiz, "u/");
+
+      assertEquals("Finance", view.folder());
+      verify(f.folders).checkMoveTaskPermission(any(), any(), any());
+      verify(f.folders, never()).moveScheduleItems(any(), any(), any(), any());
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+   }
+
+   @Test
+   void anUpdateWithAFolderIsRefusedBeforeAnythingIsSavedWhenTheMoveIsRefused() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      f.store(mine);
+      folderExists(f, "Finance");
+      // the portal would skip a task it cannot move; here it is refused
+      when(f.folders.getMovableTask(any())).thenReturn(null);
+
+      IllegalArgumentException notMovable = assertThrows(IllegalArgumentException.class,
+         () -> f.service.update("mine", toFolder("Finance"), f.wiz, "u/"));
+      assertTrue(notMovable.getMessage().startsWith("'folder'"), notMovable.getMessage());
+
+      when(f.folders.getMovableTask(any())).thenReturn(mine);
+      org.mockito.Mockito.doThrow(new inetsoft.util.MessageException("no write authority"))
+         .when(f.folders).checkMoveTaskPermission(any(), any(), any());
+      inetsoft.util.MessageException denied = assertThrows(inetsoft.util.MessageException.class,
+         () -> f.service.update("mine", toFolder("Finance"), f.wiz, "u/"));
+      assertEquals("'folder': no write authority", denied.getMessage());
+
+      when(f.folders.checkFolderPermission(eq("Finance"), any(), eq(ResourceAction.WRITE)))
+         .thenReturn(false);
+      SecurityException noWrite = assertThrows(SecurityException.class,
+         () -> f.service.update("mine", toFolder("Finance"), f.wiz, "u/"));
+      assertTrue(noWrite.getMessage().contains("Write right"), noWrite.getMessage());
+
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+      verify(f.folders, never()).moveScheduleItems(any(), any(), any(), any());
+   }
+
+   @Test
+   void anUpdateWithTheFolderTheTaskIsAlreadyInMovesNothing() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+      when(f.engine.checkPermission(any(), eq(ResourceType.SCHEDULE_TASK_FOLDER), eq("/"),
+                                    any(ResourceAction.class))).thenReturn(true);
+
+      f.service.update("mine", toFolder("/"), f.wiz, "u/");
+
+      verify(f.folders, never()).moveScheduleItems(any(), any(), any(), any());
+   }
+
+   @Test
+   void theServerReportsTheFoldersFeature() {
+      assertTrue(WizScheduleService.FEATURES.contains("folders"));
    }
 
    @Test

@@ -42,8 +42,8 @@ import static org.mockito.Mockito.*;
 /**
  * Bug #82325: building the portal Edit dialog's model of an action is a read. The action it is
  * given is the cached task's instance, so the read must not turn on its HTML message flag or
- * rewrite its message, which every later reader of that task (export, the admin plugin's read and
- * update) would otherwise see and an update that keeps the action would store.
+ * rewrite its message. Bug #83035: the model reports the flag and the message as stored, so a
+ * model sent back unchanged stores what the task already had.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class },
@@ -60,35 +60,36 @@ class ScheduleActionModelReadTest {
       when(principal.getName()).thenReturn("oa~;~org1");
    }
 
+   // Bug #83035: the model reports the stored flag, so sending the model back stores what was read
    @Test
-   void theModelIsHtmlButTheActionKeepsItsFlagAndMessage() {
+   void aPlainActionIsReadAsPlainAndStaysUnchanged() {
       ViewsheetAction action = action("plain message", false);
 
       GeneralActionModel model = (GeneralActionModel) scheduleService.getActionModel(
          action, principal, true);
 
-      assertTrue(model.htmlMessage());
+      assertFalse(model.htmlMessage());
       assertEquals("plain message", model.message());
       assertFalse(action.isMessageHtml());
       assertEquals("plain message", action.getMessage());
    }
 
-   // the existing rewrite is kept as it is, now only in the model
+   // a message that only looks like the old rewrite pattern is reported as stored
    @Test
-   void theRewrittenMessageIsOnlyInTheModel() {
+   void theMessageIsReportedAsStored() {
       ViewsheetAction action = action("a/\n/b", false);
 
       GeneralActionModel model = (GeneralActionModel) scheduleService.getActionModel(
          action, principal, true);
 
-      assertEquals("a<br/>b", model.message());
-      assertTrue(model.htmlMessage());
+      assertEquals("a/\n/b", model.message());
+      assertFalse(model.htmlMessage());
       assertEquals("a/\n/b", action.getMessage());
       assertFalse(action.isMessageHtml());
    }
 
    @Test
-   void anHtmlActionIsReadAsItIs() {
+   void anHtmlActionIsReadAsHtml() {
       ViewsheetAction action = action("a/\n/b", true);
 
       GeneralActionModel model = (GeneralActionModel) scheduleService.getActionModel(
@@ -107,8 +108,36 @@ class ScheduleActionModelReadTest {
          action, principal, true);
 
       assertNull(model.message());
-      assertTrue(model.htmlMessage());
+      assertFalse(model.htmlMessage());
       assertFalse(action.isMessageHtml());
+   }
+
+   // an action that never had its flag set is read as plain, as the stored default is false
+   @Test
+   void anActionWithoutAFlagIsReadAsPlain() {
+      ViewsheetAction action = new ViewsheetAction();
+      action.setViewsheet("1^128^__NULL__^Examples/Census^org1");
+      action.setEmails("a@example.com");
+
+      GeneralActionModel model = (GeneralActionModel) scheduleService.getActionModel(
+         action, principal, true);
+
+      assertFalse(model.htmlMessage());
+   }
+
+   // reading an action and applying the model back to it leaves the flag as it was
+   @Test
+   void theFlagSurvivesReadingAndApplyingTheModel() {
+      for(boolean html : new boolean[] { false, true }) {
+         ViewsheetAction action = action("m", html);
+         GeneralActionModel model = (GeneralActionModel) scheduleService.getActionModel(
+            action, principal, true);
+         ViewsheetAction target = new ViewsheetAction();
+
+         target.setMessageHtml(model.htmlMessage() != null && model.htmlMessage());
+
+         assertEquals(html, target.isMessageHtml());
+      }
    }
 
    // the model is the same one the editor has always been given
@@ -144,7 +173,7 @@ class ScheduleActionModelReadTest {
       TaskActionPaneModel model = service.getTaskActions("t1", user, false);
 
       GeneralActionModel shown = (GeneralActionModel) model.actions().get(0);
-      assertTrue(shown.htmlMessage());
+      assertFalse(shown.htmlMessage());
       assertFalse(((ViewsheetAction) task.getAction(0)).isMessageHtml());
       assertEquals("plain message", ((ViewsheetAction) task.getAction(0)).getMessage());
    }

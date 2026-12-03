@@ -17,6 +17,8 @@
  */
 package inetsoft.web.wiz.service;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.sree.schedule.TimeRange;
 import inetsoft.sree.security.IdentityID;
@@ -173,9 +175,39 @@ class WizScheduleOptionsServiceTest {
       Map<String, Object> options = service.getOptions(
          null, null, List.of("permissions"), wiz);
 
-      assertEquals(new Permissions(false, true, false, true, false, true, true),
+      assertEquals(new Permissions(false, true, false, true, false, true, true, false),
                    section(options, "permissions"));
       assertEquals(List.of("permissions"), List.copyOf(options.keySet()));
+   }
+
+   @Test
+   void canWriteRootIsTheWriteRightOnTheRootTheFolderToolChecksNotTheRightToCreateATask()
+      throws Exception
+   {
+      // a user without Write on the root: tasks can still be created there (the Schedule page
+      // needs no folder right for that), a folder cannot be added and nothing can be moved in
+      when(folders.checkFolderPermission(eq("/"), any(), eq(ResourceAction.WRITE)))
+         .thenReturn(false);
+
+      Permissions without = section(
+         service.getOptions(null, null, List.of("permissions"), wiz), "permissions");
+
+      assertTrue(without.canCreateInRoot());
+      assertFalse(without.canWriteRoot());
+
+      when(folders.checkFolderPermission(eq("/"), any(), eq(ResourceAction.WRITE)))
+         .thenReturn(true);
+
+      Permissions with = section(
+         service.getOptions(null, null, List.of("permissions"), wiz), "permissions");
+
+      assertTrue(with.canWriteRoot());
+
+      // the right is read on the real user, not on the wiz principal
+      ArgumentCaptor<Principal> principal = ArgumentCaptor.forClass(Principal.class);
+      verify(folders, atLeastOnce()).checkFolderPermission(
+         eq("/"), principal.capture(), eq(ResourceAction.WRITE));
+      assertFalse(SRPrincipal.isWizPrincipal(principal.getValue()));
    }
 
    @Test
@@ -198,8 +230,8 @@ class WizScheduleOptionsServiceTest {
 
       Map<String, Object> options = service.getOptions(null, null, List.of("timeRanges"), wiz);
 
-      assertEquals(List.of(new TimeRangeView("Overnight", "Overnight", "00:00", "06:00"),
-                           new TimeRangeView("Morning", "Morning", "06:00", "12:00")),
+      assertEquals(List.of(new TimeRangeView("Overnight", "Overnight", "00:00", "06:00", false),
+                           new TimeRangeView("Morning", "Morning", "06:00", "12:00", true)),
                    section(options, "timeRanges"));
    }
 
@@ -426,8 +458,8 @@ class WizScheduleOptionsServiceTest {
       Map<String, Object> options = service.getOptions("Sales/Overview", null, List.of(
          "bookmarks", "parameters", "highlights", "tableAssemblies"), wiz);
 
-      assertEquals(List.of(new BookmarkView("Home", "bob", "all", "Home"),
-                           new BookmarkView("Q4", "alice", "private", "Q4(alice)")),
+      assertEquals(List.of(new BookmarkView("Home", "bob", "all", "Home", ORG),
+                           new BookmarkView("Q4", "alice", "private", "Q4(alice)", ORG)),
                    section(options, "bookmarks"));
       assertEquals(List.of("region"), section(options, "parameters"));
       assertEquals(List.of(new HighlightView("Chart1", "High")), section(options, "highlights"));
@@ -489,6 +521,36 @@ class WizScheduleOptionsServiceTest {
    }
 
    @Test
+   void aBookmarkOfTheGlobalOrganizationReportsANullOwnerOrganization() throws Exception {
+      AssetEntry entry = dashboard();
+      when(viewsheets.openViewsheet(any(AssetEntry.class), any(), anyBoolean()))
+         .thenReturn(RUNTIME);
+      when(actions.getBookmarks(eq(entry.toIdentifier()), eq(false), any())).thenReturn(List.of(
+         VSBookmarkInfoModel.builder().name("Shared").owner(new IdentityID("root", null))
+            .type(VSBookmarkInfo.GROUPSHARE).label("Shared(root)").build()));
+
+      Map<String, Object> options = service.getOptions(
+         "Sales/Overview", null, List.of("bookmarks"), wiz);
+
+      assertEquals(List.of(new BookmarkView("Shared", "root", "group", "Shared(root)", null)),
+                   section(options, "bookmarks"));
+   }
+
+   @Test
+   void theOwnerOrganizationIsWrittenEvenWhenNullSoItIsNotMistakenForAMissingField()
+      throws Exception
+   {
+      ObjectMapper mapper = new ObjectMapper().setSerializationInclusion(JsonInclude.Include.NON_NULL);
+
+      String json = mapper.writeValueAsString(
+         new BookmarkView("Shared", "root", "group", "Shared(root)", null));
+
+      assertTrue(json.contains("\"ownerOrgId\":null"), json);
+      assertTrue(mapper.writeValueAsString(new TimeRangeView("A", "A", "00:00", "01:00", true))
+                    .contains("\"defaultRange\":true"));
+   }
+
+   @Test
    void aDashboardThatCannotBeOpenedLosesOnlyTheSectionsThatNeedIt() throws Exception {
       AssetEntry entry = dashboard();
       when(viewsheets.openViewsheet(any(AssetEntry.class), any(), anyBoolean()))
@@ -501,7 +563,7 @@ class WizScheduleOptionsServiceTest {
          "permissions", "bookmarks", "parameters", "highlights", "tableAssemblies"), wiz);
 
       assertTrue(section(options, "permissions") instanceof Permissions);
-      assertEquals(List.of(new BookmarkView("Home", "bob", "all", "Home")),
+      assertEquals(List.of(new BookmarkView("Home", "bob", "all", "Home", ORG)),
                    section(options, "bookmarks"));
 
       for(String name : List.of("parameters", "highlights", "tableAssemblies")) {
