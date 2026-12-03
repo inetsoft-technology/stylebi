@@ -1880,10 +1880,6 @@ class CalcTableVSAQueryPathAgreementTest {
       String formula = percent ? "Sum<" + FUZZ_PERCENT_CODES[r.nextInt(FUZZ_PERCENT_CODES.length)] + ">" :
          FUZZ_FORMULAS[r.nextInt(FUZZ_FORMULAS.length)];
 
-      if(formula.equals("Count") || formula.equals("DistinctCount")) {
-         formula = "Sum";   // an empty intersection: blank on the quick path, 0 on the script path
-      }
-
       final String fm = formula;
       String measure = r.nextBoolean() ? "Qty" : "Total";
       int topN = r.nextInt(4) == 0 ? 1 + r.nextInt(2) : 0;
@@ -1950,15 +1946,11 @@ class CalcTableVSAQueryPathAgreementTest {
    }
 
    /**
-    * The #82226 family: Count and Distinct Count of a row/column pair without data. In a layout
-    * with a horizontal group the quick path leaves the cell blank (as the crosstab does without a
-    * ranking) and the script path shows 0, so one formula cell added to the table changes the
-    * numbers. Which one is expected is the question of #82226 (a crosstab with a Top N shows 0,
-    * the same crosstab without it blank). Rows East, North, West; columns x, y, z: East has no z,
-    * North has only z.
+    * Bug #82226: Count and Distinct Count of a row/column pair without data are blank on both
+    * paths, like every other formula. The script path showed 0, so one formula cell added to the
+    * table changed the numbers. Rows East, North, West; columns x, y, z: East has no z, North has
+    * only z.
     */
-   @Disabled("#82226 family: Count and Distinct Count of an empty row/column pair are blank on the " +
-             "quick path and 0 on the script path")
    @ParameterizedTest
    @ValueSource(strings = { "Count", "DistinctCount" })
    void countOfAnEmptyRowColumnPairIsTheSameOnBothPaths(String formula) throws Exception {
@@ -1973,7 +1965,13 @@ class CalcTableVSAQueryPathAgreementTest {
          cell.setColGroup("g2");
          l.setCellBinding(1, 1, cell);
       });
-      assertEquals(List.of(), diff(run(sc, false), run(sc, true), 4, true));
+      List<List<Object>> quick = run(sc, false);
+      List<List<Object>> script = run(sc, true);
+      assertEquals(List.of(), diff(quick, script, 4, true));
+
+      for(int[] cell : new int[][] { { 1, 3 }, { 2, 1 }, { 2, 2 } }) {
+         assertNull(script.get(cell[0]).get(cell[1]), "script path: " + script);
+      }
    }
 
    /** Group values with special characters, in every layout (the manual order but for ';'). */
@@ -4678,27 +4676,86 @@ class CalcTableVSAQueryPathAgreementTest {
    }
 
    /**
-    * Documents what Bug #82479 does NOT change: the Count of an empty intersection is 0 on the
-    * script path (CountFormula has no empty state), so Count<4> shows 0% there and blank on the
-    * quick path. A plain Count has the same difference; it is reported separately.
+    * Bug #82226: the percentage of a Count or Distinct Count of an empty intersection is blank on
+    * both paths, like Sum&lt;n&gt; (Bug #82479). It was 0% on the script path, where the Count of no
+    * rows was 0.
     */
-   @Test
-   void countPercentOfAnEmptyIntersectionIsStillZeroOnTheScriptPath() throws Exception {
-      Scenario sc = emptyIntersectionPercentScenario("percent Count<4>", "Count<4>",
+   @ParameterizedTest
+   @ValueSource(strings = { "Count<4>", "DistinctCount<4>", "Count<8>", "DistinctCount<8>" })
+   void countPercentOfAnEmptyIntersectionIsBlankOnBothPaths(String formula) throws Exception {
+      Scenario sc = emptyIntersectionPercentScenario("percent " + formula, formula,
                                                      emptyIntersectionData());
       List<List<Object>> quick = run(sc, false);
       List<List<Object>> script = run(sc, true);
 
       for(int[] cell : new int[][] { { 1, 3 }, { 2, 1 }, { 2, 2 } }) {
          assertNull(quick.get(cell[0]).get(cell[1]), "quick path: " + quick);
-         assertNotNull(script.get(cell[0]).get(cell[1]), "script path: " + script);
-         assertEquals(0.0, ((Number) script.get(cell[0]).get(cell[1])).doubleValue(), 1e-9,
-                      "script path: " + script);
+         assertNull(script.get(cell[0]).get(cell[1]), "script path: " + script);
       }
 
-      // the cells with data agree
-      assertEquals(((Number) quick.get(1).get(1)).doubleValue(),
-                   ((Number) script.get(1).get(1)).doubleValue(), 1e-9);
+      assertEquals(List.of(), diff(quick, script, 4, false), "quick path against script path");
+   }
+
+   /**
+    * Bug #82226 positive control: a row/column pair that has rows whose Total is null is not
+    * empty, so its Count and Distinct Count (and their percentages) stay 0 on both paths; only a
+    * pair with no rows is blank. North/x and North/y have rows with a null Total, East/z has none.
+    */
+   @ParameterizedTest
+   @ValueSource(strings = { "Count", "DistinctCount", "Count<4>", "DistinctCount<8>" })
+   void countOfAPairWhoseRowsHaveANullMeasureStaysZeroOnBothPaths(String formula)
+      throws Exception
+   {
+      Object[][] data = nested(nrow("East", "x", 1, 10.0), nrow("East", "y", 2, 20.0),
+                               nrow("East", "x", 3, 30.0), nrow("West", "x", 4, 5.0),
+                               nrow("West", "z", 5, 15.0), nrow("West", "y", 6, 25.0),
+                               nrow("North", "z", 7, 1.0), nrow("North", "x", 8, null),
+                               nrow("North", "y", 9, null), nrow("North", "y", 10, null));
+      Scenario sc = emptyIntersectionPercentScenario("null measure " + formula, formula, data);
+      List<List<Object>> quick = run(sc, false);
+      List<List<Object>> script = run(sc, true);
+
+      for(List<List<Object>> rows : List.of(quick, script)) {
+         String path = formula + (rows == quick ? " quick: " : " script: ") + rows;
+         assertNull(rows.get(1).get(3), "East/z, " + path);
+         assertTrue(same(0.0, rows.get(2).get(1)), "North/x, " + path);
+         assertTrue(same(0.0, rows.get(2).get(2)), "North/y, " + path);
+      }
+
+      assertEquals(List.of(), diff(quick, script, 4, false), "quick path against script path");
+   }
+
+   /**
+    * Bug #82226: with "fill blank with zero" on, the Count and Distinct Count of an empty
+    * row/column pair (and their percentages) are 0 on both paths.
+    */
+   @ParameterizedTest
+   @ValueSource(strings = { "Count", "DistinctCount", "Count<4>", "DistinctCount<8>" })
+   void countOfAnEmptyPairIsZeroOnBothPathsWithFillBlankWithZero(String formula)
+      throws Exception
+   {
+      Scenario sc = new Scenario("fill blank count " + formula, nestedTypes(), percentNested(), 4,
+                                 true, l -> {
+         l.setCellBinding(1, 0, group("Region"));
+         TableCellBinding cat = TableCellBinding.getGroupBinding("Cat");
+         cat.setCellName("g2");
+         cat.setExpansion(TableCellBinding.EXPAND_H);
+         l.setCellBinding(0, 1, cat);
+         TableCellBinding cell = summary("Total", formula);
+         cell.setRowGroup(GROUP_CELL);
+         cell.setColGroup("g2");
+         l.setCellBinding(1, 1, cell);
+      });
+      List<List<Object>> quick = run(sc, false);
+      List<List<Object>> script = run(sc, true);
+      assertEquals(List.of(), diff(quick, script, sc.cols, false), "quick path against script path");
+
+      // rows East, North, West, columns x, y, z: East/z, North/x and North/y have no data
+      for(List<List<Object>> rows : List.of(quick, script)) {
+         assertTrue(same(0.0, rows.get(1).get(3)), "East/z: " + rows);
+         assertTrue(same(0.0, rows.get(2).get(1)), "North/x: " + rows);
+         assertTrue(same(0.0, rows.get(2).get(2)), "North/y: " + rows);
+      }
    }
 
    static Stream<Scenario> scenarios() {

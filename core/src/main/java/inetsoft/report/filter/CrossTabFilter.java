@@ -2308,6 +2308,7 @@ public class CrossTabFilter extends AbstractTableLens
       Set<Tuple> rset_ = new OrderedSet<>(); // row header set
       Set<Tuple> cset_ = new OrderedSet<>(); // col header set
       Map<PairN, Object> map = new HashMap<>(); // pair -> object or sum
+      emptyCells = new HashSet<>();
       valueMap = new Object2ObjectOpenHashMap<>();
       boolean needTotal = condition != null ||
                           shouldRowTopN() || shouldRowSortByVal() ||
@@ -4167,6 +4168,7 @@ public class CrossTabFilter extends AbstractTableLens
                !(rowTuple.equals(new Tuple()) || colTuple.equals(new Tuple())))
             {
                map.put(pair, getMergedFormula(j, rowTuple, colTuple));
+               setEmptyCell(pair, isMergedEmpty(j, rowTuple, colTuple));
             }
             else if(formula == null) {
                try {
@@ -4177,6 +4179,9 @@ public class CrossTabFilter extends AbstractTableLens
                }
 
                map.put(pair, formula);
+               // no row falls in this pair, so a Count must read blank like the same cell
+               // without a Top N (Bug #82226)
+               emptyCells.add(pair);
             }
          }
       }
@@ -4217,6 +4222,7 @@ public class CrossTabFilter extends AbstractTableLens
                }
 
                addValues(formula, ks, j);
+               setEmptyCell(pair, ks.isEmpty());
             }
          }
       }
@@ -4253,6 +4259,7 @@ public class CrossTabFilter extends AbstractTableLens
                }
 
                addValues(formula, ks, j);
+               setEmptyCell(pair, ks.isEmpty());
             }
          }
       }
@@ -4304,8 +4311,31 @@ public class CrossTabFilter extends AbstractTableLens
             }
 
             addValues(tformula, ks, j);
+            setEmptyCell(tpair, ks.isEmpty());
          }
       }
+   }
+
+   private void setEmptyCell(PairN pair, boolean empty) {
+      if(empty) {
+         emptyCells.add(pair);
+      }
+      else {
+         emptyCells.remove(pair);
+      }
+   }
+
+   /**
+    * Check if none of the cells merged into an Others cell has a row.
+    */
+   private boolean isMergedEmpty(int k, Tuple rtuple, Tuple ctuple) {
+      for(PairN cellPair : getMergedPairs(k, rtuple, ctuple)) {
+         if(getRowNumbers(cellPair).length > 0) {
+            return false;
+         }
+      }
+
+      return true;
    }
 
    /**
@@ -4426,52 +4456,42 @@ public class CrossTabFilter extends AbstractTableLens
          }
 
          obj = ((Formula) obj).getResult();
+
+         // a cell without rows is blank, as it is without a Top N (Bug #82226). A cell
+         // whose rows hold only nulls is not in emptyCells and keeps its Count of 0.
+         if(obj instanceof Number && ((Number) obj).doubleValue() == 0 &&
+            emptyCells.contains(new PairN(rtuple, ctuple, k)))
+         {
+            return null;
+         }
       }
 
       if(obj != null) {
          return obj;
       }
 
-      List<Tuple> rtuples = null;
-      List<Tuple> ctuples = null;
-
-      if(rtuple instanceof MergedTuple) {
-         MergedTuple ttuple = (MergedTuple) rtuple;
-         rtuples = ttuple.tuples;
-      }
-
-      if(ctuple instanceof MergedTuple) {
-         MergedTuple ttuple = (MergedTuple) ctuple;
-         ctuples = ttuple.tuples;
-      }
-
       // process merged tuple
-      List<Object> list = new ArrayList<>();
-
-      if(rtuples != null && ctuples != null) {
-         for(Tuple rtuple2 : rtuples) {
-            for(Tuple ctuple2 : ctuples) {
-               list.add(map.get(new PairN(rtuple2, ctuple2, k)));
-            }
-         }
-      }
-      else if(rtuples != null) {
-         for(Tuple tuple : rtuples) {
-            list.add(map.get(new PairN(tuple, ctuple, k)));
-         }
-      }
-      else if(ctuples != null) {
-         for(Tuple tuple : ctuples) {
-            list.add(map.get(new PairN(rtuple, tuple, k)));
-         }
-      }
-
       Formula formula = getMergedFormula(k);
+      int skipped = 0;
+      int added = 0;
 
-      for(Object o : list) {
+      for(PairN cellPair : getMergedPairs(k, rtuple, ctuple)) {
+         Object o = map.get(cellPair);
+
          if(o instanceof Formula) {
+            if(emptyCells.contains(cellPair)) {
+               skipped++;
+               continue;
+            }
+
             formula.addValue(((Formula) o).getResult());
+            added++;
          }
+      }
+
+      // every merged cell is empty
+      if(skipped > 0 && added == 0) {
+         return null;
       }
 
       return formula.getResult();
@@ -4515,6 +4535,32 @@ public class CrossTabFilter extends AbstractTableLens
     * Get the merged cell formula.
     */
    private Formula getMergedFormula(int k, Tuple rtuple, Tuple ctuple) {
+      Formula formula = null;
+
+      try {
+         formula = (Formula) sum[k].clone();
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to reset merged grand total formula", e);
+      }
+
+      List<Integer> allRows = new ArrayList<>();
+
+      for(PairN cellPair : getMergedPairs(k, rtuple, ctuple)) {
+         for(int row : getRowNumbers(cellPair)) {
+            allRows.add(row);
+         }
+      }
+
+      addValues(formula, allRows, k);
+
+      return formula;
+   }
+
+   /**
+    * Get the pairs of the cells that are merged into a merged (Others) cell.
+    */
+   private List<PairN> getMergedPairs(int k, Tuple rtuple, Tuple ctuple) {
       List<Tuple> rtuples = null;
       List<Tuple> ctuples = null;
 
@@ -4549,26 +4595,7 @@ public class CrossTabFilter extends AbstractTableLens
          }
       }
 
-      Formula formula = null;
-
-      try {
-         formula = (Formula) sum[k].clone();
-      }
-      catch(Exception e) {
-         LOG.warn("Failed to reset merged grand total formula", e);
-      }
-
-      List<Integer> allRows = new ArrayList<>();
-
-      for(PairN cellPair : list) {
-         for(int row : getRowNumbers(cellPair)) {
-            allRows.add(row);
-         }
-      }
-
-      addValues(formula, allRows, k);
-
-      return formula;
+      return list;
    }
 
    /**
@@ -7463,6 +7490,9 @@ public class CrossTabFilter extends AbstractTableLens
 
    // pair -> value : {row tuple, col tuple, aggr index} -> value
    private Map<Pair, Object> valueMap = new Object2ObjectOpenHashMap<>();
+   // cells (row x column x measure) with no base row, filled with an empty formula by
+   // resetGrandTotal; a Count of them reads blank (Bug #82226)
+   private Set<PairN> emptyCells = new HashSet<>();
    private boolean forCalc = false;
 
    private transient TableDataDescriptor cdescriptor = null;
