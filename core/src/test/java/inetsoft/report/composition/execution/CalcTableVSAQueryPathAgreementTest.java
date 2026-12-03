@@ -3322,16 +3322,17 @@ class CalcTableVSAQueryPathAgreementTest {
       RuntimeCalcTableLens calc = openRuntimeLens(false);
 
       Map<?, ?> first = calc.getKeyValuePairs(5, 1, null);
-      assertSame(first, calc.getKeyValuePairs(5, 1, null), "the same cell");
+      // every call returns a copy of its own (Bug #82417), so the hit is checked by its content
+      assertEquals(first, calc.getKeyValuePairs(5, 1, null), "the same cell");
       assertEquals("x", calc.getKeyValuePairs(4, 1, null).get("g2"), "another cell");
       assertEquals("y", calc.getKeyValuePairs(5, 1, null).get("g2"), "back to the first cell");
    }
 
    /**
     * Two threads read the key-value pairs of one cell and two read another: every thread must see
-    * the groups of its own cell. The one-entry cache keeps its key and its map in two fields.
+    * the groups of its own cell (Bug #82417: the one-entry cache kept its key and its map in two
+    * fields, so a thread could pair the key of one cell with the map of another).
     */
-   @Disabled("Bug #82417: the one-entry cache of getKeyValuePairs is not thread-safe")
    @Test
    void keyValuePairsOfTwoCellsReadFromSeveralThreadsKeepTheirOwnGroups() throws Exception {
       RuntimeCalcTableLens calc = openRuntimeLens(false);
