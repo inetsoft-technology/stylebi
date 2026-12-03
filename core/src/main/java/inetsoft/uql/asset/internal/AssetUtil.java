@@ -3057,10 +3057,15 @@ public class AssetUtil {
    }
 
    private static String getNextColumnName(Object[] headers, String prefix) {
-      Collection existing = Arrays.stream(headers).collect(toSet());
+      // columns are matched ignoring case downstream, so a kept header that differs from the
+      // generated name only by case ("measure" vs "Measure") counts as taken
+      Set<String> existing = Arrays.stream(headers)
+         .filter(Objects::nonNull)
+         .map(h -> h.toString().toLowerCase())
+         .collect(toSet());
       String name = prefix;
 
-      for(int i = 1; existing.contains(name); name = prefix + "_" + i++) {
+      for(int i = 1; existing.contains(name.toLowerCase()); name = prefix + "_" + i++) {
          // empty
       }
 
