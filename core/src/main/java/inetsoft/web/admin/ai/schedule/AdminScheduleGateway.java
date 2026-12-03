@@ -113,7 +113,6 @@ public class AdminScheduleGateway {
            scheduleTaskService, securityEngine, null);
    }
 
-   @Autowired
    public AdminScheduleGateway(AnalyticRepository repository, ScheduleManager scheduleManager,
                                ScheduleService scheduleService,
                                ScheduleConditionService scheduleConditionService,
@@ -121,6 +120,20 @@ public class AdminScheduleGateway {
                                SecurityEngine securityEngine,
                                ScheduleTaskFolderService taskFolderService)
    {
+      this(repository, scheduleManager, scheduleService, scheduleConditionService,
+           scheduleTaskService, securityEngine, taskFolderService, null);
+   }
+
+   @Autowired
+   public AdminScheduleGateway(AnalyticRepository repository, ScheduleManager scheduleManager,
+                               ScheduleService scheduleService,
+                               ScheduleConditionService scheduleConditionService,
+                               ScheduleTaskService scheduleTaskService,
+                               SecurityEngine securityEngine,
+                               ScheduleTaskFolderService taskFolderService,
+                               EMScheduleTaskActionService actionService)
+   {
+      this.actionService = actionService;
       this.taskFolderService = taskFolderService;
       this.repository = repository;
       this.scheduleManager = scheduleManager;
@@ -1080,6 +1093,36 @@ public class AdminScheduleGateway {
       catch(Exception e) {
          return true;
       }
+   }
+
+   /**
+    * Lists the tables a viewsheet offers for a CSV export selection, the same names (and the same
+    * code path) the Enterprise Manager and Portal schedule pages offer. The sheet is opened and
+    * closed as the caller. Fails open: when the sheet cannot be read this returns {@code null}
+    * (logged), meaning "not checked", never an empty list, so an unreadable sheet cannot refuse
+    * anything. Bug #83173.
+    *
+    * @param assetId the viewsheet's asset identifier.
+    * @param user    the acting principal.
+    */
+   public List<String> dashboardTableNames(String assetId, Principal user) {
+      try {
+         List<String> names = readDashboardTableNames(assetId, user);
+         return names == null ? null : new ArrayList<>(names);
+      }
+      catch(Exception e) {
+         LOG.warn("Could not read the tables of viewsheet {}; its CSV table selection is not " +
+                  "checked: {}", assetId, e.toString());
+         return null;
+      }
+   }
+
+   List<String> readDashboardTableNames(String assetId, Principal user) throws Exception {
+      if(actionService == null) {
+         return null;
+      }
+
+      return actionService.getViewsheetTableDataAssemblies(assetId, user);
    }
 
    private static AssetEntry asViewsheetEntry(AssetEntry entry) {
@@ -2102,4 +2145,7 @@ public class AdminScheduleGateway {
    private final SecurityEngine securityEngine;
    private final ScheduleTaskIdentityChecker identityChecker;
    private final ScheduleTaskFolderService taskFolderService;
+   private final EMScheduleTaskActionService actionService;
+   private static final org.slf4j.Logger LOG =
+      org.slf4j.LoggerFactory.getLogger(AdminScheduleGateway.class);
 }

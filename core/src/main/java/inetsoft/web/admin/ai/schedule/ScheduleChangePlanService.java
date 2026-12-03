@@ -185,6 +185,7 @@ public class ScheduleChangePlanService {
       requireNoPermissionResets(label, spec.getConditions(), user);
       requireSupportedActions(label + ".spec", spec.getActions());
       requireExistingViewsheets(label + ".spec", spec.getActions());
+      requireKnownCsvTables(label + ".spec", spec.getActions(), user);
       requireValidEmailZipPasswords(label, change.getEmailZipPasswords(), spec.getActions());
 
       String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
@@ -351,6 +352,7 @@ public class ScheduleChangePlanService {
       if(patch.getActions() != null) {
          requireSupportedActions(label + ".patch", patch.getActions());
          requireExistingViewsheets(label + ".patch", patch.getActions());
+         requireKnownCsvTables(label + ".patch", patch.getActions(), user);
       }
 
       if(patch.getEmailZipPasswords() != null && !patch.getEmailZipPasswords().isEmpty() &&
@@ -861,6 +863,69 @@ public class ScheduleChangePlanService {
             throw new IllegalArgumentException(
                label + ".actions[" + i + "].viewsheet: \"" + viewsheet + "\" does not " +
                "identify an existing viewsheet (no asset at that path in that organization)");
+         }
+      }
+   }
+
+   /**
+    * Refuses a CSV table selection (email or save-to-disk) that names a table the viewsheet does
+    * not offer: the scheduler exports only the selected tables, so an unknown name silently
+    * produces an empty (or partial) delivery. The offered set is the one the Enterprise Manager
+    * and Portal schedule pages offer. Empty or absent selections mean "all tables" and are not
+    * checked. Fails open, on purpose and logged by the gateway: when the sheet's tables cannot be
+    * read nothing is refused. A stale name resent in an update is refused as well; the message
+    * lists the offered tables so the caller can drop it. Bug #83173.
+    */
+   private void requireKnownCsvTables(String label, List<ScheduleAction> actions,
+                                      Principal user)
+   {
+      if(actions == null) {
+         return;
+      }
+
+      Map<String, List<String>> offeredBySheet = new HashMap<>();
+
+      for(int i = 0; i < actions.size(); i++) {
+         if(!(actions.get(i) instanceof ViewsheetAction)) {
+            continue;
+         }
+
+         ViewsheetAction action = (ViewsheetAction) actions.get(i);
+         requireKnownCsvTables(label + ".actions[" + i + "].emailCSVConfig",
+                               action.getViewsheet(), action.getEmailCSVConfig(),
+                               offeredBySheet, user);
+         requireKnownCsvTables(label + ".actions[" + i + "].saveToServerCsvConfig",
+                               action.getViewsheet(), action.getSaveToServerCsvConfig(),
+                               offeredBySheet, user);
+      }
+   }
+
+   private void requireKnownCsvTables(String field, String viewsheet, CSVConfig config,
+                                      Map<String, List<String>> offeredBySheet, Principal user)
+   {
+      if(config == null || config.getSelectedAssemblies() == null ||
+         config.getSelectedAssemblies().isEmpty() || viewsheet == null || viewsheet.isBlank())
+      {
+         return;
+      }
+
+      if(!offeredBySheet.containsKey(viewsheet)) {
+         offeredBySheet.put(viewsheet, scheduleGateway.dashboardTableNames(viewsheet, user));
+      }
+
+      List<String> offered = offeredBySheet.get(viewsheet);
+
+      if(offered == null) {
+         return;
+      }
+
+      List<String> selected = config.getSelectedAssemblies();
+
+      for(int j = 0; j < selected.size(); j++) {
+         if(!offered.contains(selected.get(j))) {
+            throw new IllegalArgumentException(
+               field + ".selectedAssemblies[" + j + "]: \"" + selected.get(j) +
+               "\" is not a table of this viewsheet; offered tables: " + offered);
          }
       }
    }
