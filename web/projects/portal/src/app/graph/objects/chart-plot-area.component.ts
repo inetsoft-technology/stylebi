@@ -208,7 +208,8 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
          .filter(region => !!region)
          .sort((a, b) => a.index - b.index)
          .map(region => ({ tipIndex: region.tipIdx, region: region }))
-         .find(ti => ti.tipIndex >= 0);
+         // a region of a large chart has no tooltip yet, but a key to request it
+         .find(ti => ti.tipIndex >= 0 || ti.region.tipKey != null);
       this.showTooltip.emit(tipInfo);
    }
 

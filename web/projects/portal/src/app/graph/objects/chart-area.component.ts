@@ -30,7 +30,7 @@ import {
    ViewChild,
    ViewChildren
 } from "@angular/core";
-import { Subject, Subscription } from "rxjs";
+import { Observable, Subject, Subscription } from "rxjs";
 import { AssetEntry } from "../../../../../shared/data/asset-entry";
 import { Tool } from "../../../../../shared/util/tool";
 import { ChartBindingModel } from "../../binding/data/chart/chart-binding-model";
@@ -126,6 +126,12 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    @Input() pan: boolean = false;
    @Input() dateComparisonDefined: boolean = false;
    @Input() emptyPlotLinkTooltip: string = null;
+   /**
+    * Loads the tooltip of a region that has a tipKey instead of a tooltip in the string
+    * dictionary (a chart with too many points). Emits the tooltip text, or null if there is
+    * none. Without it, such a region has no tooltip.
+    */
+   @Input() tooltipLoader: (region: ChartRegion) => Observable<string> = null;
    @ViewChild("axisResize") axisResize_: ElementRef;
    onTitle: boolean = false;
 
@@ -314,6 +320,13 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    eventYdown: number;
 
    // Tooltip Handling
+   // key of the point whose tooltip is requested or shown, see showLazyTooltip
+   private lazyTipKey: string = null;
+   private lazyTipTimer: any = null;
+   private lazyTipSubscription: Subscription = null;
+   // wait before requesting the tooltip, so moving the pointer over many points does not
+   // request one for each
+   static readonly LAZY_TIP_DELAY = 120;
    tooltipString: string = null;
    tooltipTop: number = 0;
    tooltipLeft: number = 0;
@@ -418,6 +431,8 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
          clearTimeout(this.pagingControlTimeout);
          this.pagingControlTimeout = null;
       }
+
+      this.cancelLazyTooltip();
    }
 
    public resetScrollPosition(oplot: Plot, nplot: Plot) {
@@ -654,6 +669,12 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    }
 
    showTooltip(tipInfo: TooltipInfo, fromPlot: boolean = false): void {
+      if(tipInfo?.region?.tipKey != null) {
+         this.showLazyTooltip(tipInfo);
+         return;
+      }
+
+      this.cancelLazyTooltip();
       const tipIndex = tipInfo ? tipInfo.tipIndex : -1;
       let tooltipString = Tool.unescapeHTML(this.model.stringDictionary[tipIndex]);
 
@@ -670,6 +691,74 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       if(tooltipString != this.tooltipString) {
          this.tooltipString = tooltipString;
          this.detectChanges();
+      }
+   }
+
+   /**
+    * Show the tooltip of a point that is not in the string dictionary: it is requested from the
+    * server after the pointer rests on the point for a moment. The tooltip of the point the
+    * pointer was on before is removed at once, and the reply for it is ignored.
+    */
+   private showLazyTooltip(tipInfo: TooltipInfo): void {
+      const region = tipInfo.region;
+      const key = region.tipKey + "_" + (region.tipSub ?? -1) + "_" + this.model.tipVersion;
+
+      // still the same point
+      if(key == this.lazyTipKey) {
+         return;
+      }
+
+      this.cancelLazyTooltip();
+      this.lazyTipKey = key;
+
+      if(this.tooltipString != null) {
+         this.tooltipString = null;
+         this.detectChanges();
+      }
+
+      if(!this.tooltipLoader) {
+         return;
+      }
+
+      this.lazyTipTimer = setTimeout(() => {
+         this.lazyTipTimer = null;
+
+         this.lazyTipSubscription = this.tooltipLoader(region).subscribe(
+            (tip) => {
+               // the pointer is on another point now
+               if(this.lazyTipKey != key || !tip) {
+                  return;
+               }
+
+               let tooltipString = Tool.unescapeHTML(tip);
+
+               if(!this.mobileDevice && tooltipString && region.hyperlinks &&
+                  region.hyperlinks.length == 1)
+               {
+                  tooltipString += "_#(js:composer.graph.ctrlSelect)";
+               }
+
+               if(tooltipString != this.tooltipString) {
+                  this.tooltipString = tooltipString;
+                  this.detectChanges();
+               }
+            },
+            () => this.lazyTipSubscription = null,
+            () => this.lazyTipSubscription = null);
+      }, ChartArea.LAZY_TIP_DELAY);
+   }
+
+   private cancelLazyTooltip(): void {
+      this.lazyTipKey = null;
+
+      if(this.lazyTipTimer != null) {
+         clearTimeout(this.lazyTipTimer);
+         this.lazyTipTimer = null;
+      }
+
+      if(this.lazyTipSubscription) {
+         this.lazyTipSubscription.unsubscribe();
+         this.lazyTipSubscription = null;
       }
    }
 
@@ -886,6 +975,7 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    onScrollArea(event: any): void {
       this.scrollLeft = event.target.scrollLeft;
       this.scrollTop = event.target.scrollTop;
+      this.cancelLazyTooltip();
       this.tooltipString = null;
       this.onScroll.emit(new Point(this.scrollLeft, this.scrollTop));
    }

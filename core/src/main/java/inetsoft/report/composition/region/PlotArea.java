@@ -79,7 +79,28 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
                    IndexedSet<String> palette, ChartInfo chartInfo, boolean lightWeight,
                    String chartName)
    {
+      this(vgraph, evgraph, egraph, layoutbounds, trans, palette, chartInfo, lightWeight,
+           chartName, false, false);
+   }
+
+   /**
+    * @param allowLazyTooltip true if the tooltips of the points may be left out of the areas
+    *                         when there are more than graph.tooltip.lazy.threshold of them and
+    *                         requested on demand later (see {@link #getLazyToolTip}). Only the
+    *                         chart areas of a viewsheet chart opt in, the other users of the
+    *                         areas (export, image map, ...) need the tooltips with the areas.
+    * @param tooltipOnly      true to create an instance that only answers
+    *                         {@link #getLazyToolTip}; no area is created.
+    */
+   PlotArea(VGraph vgraph, VGraph evgraph, EGraph egraph,
+            Rectangle2D layoutbounds, AffineTransform trans,
+            IndexedSet<String> palette, ChartInfo chartInfo, boolean lightWeight,
+            String chartName, boolean allowLazyTooltip, boolean tooltipOnly)
+   {
       super(evgraph, trans, palette);
+
+      this.allowLazyTooltip = allowLazyTooltip;
+      this.tooltipOnly = tooltipOnly;
 
       setLightWeight(lightWeight);
       this.egraph = egraph;
@@ -92,7 +113,7 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
       boolean facet = evgraph.getCoordinate() instanceof FacetCoord;
 
       // scrolling not supported in adhoc
-      if(scrollable && chartInfo instanceof VSChartInfo) {
+      if(!tooltipOnly && scrollable && chartInfo instanceof VSChartInfo) {
          DefaultAxis[] lefts = evgraph.getAxesAt(Coordinate.LEFT_AXIS);
          DefaultAxis[] tops = evgraph.getAxesAt(Coordinate.TOP_AXIS);
          GraphBounds gbounds = new GraphBounds((VGraph) vobj, (VGraph) vobj, chartInfo);
@@ -150,10 +171,36 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
       shapesContainer = new Object2ObjectOpenHashMap<>();
       tooltipsContainer = new Object2ObjectOpenHashMap<>();
 
-      // initialized the area, which is not called in super constructor,
-      // this time the linkURI has not been initialized
-      init();
-      container = new SplitContainer(getRegions()[0].getBounds());
+      if(tooltipOnly) {
+         container = null;
+      }
+      else {
+         // initialized the area, which is not called in super constructor,
+         // this time the linkURI has not been initialized
+         init();
+         container = new SplitContainer(getRegions()[0].getBounds());
+      }
+   }
+
+   /**
+    * Create an area that only produces the tooltips of the points on demand, for a plot whose
+    * chart areas were created without them (see {@link #isLazyTooltips()}). No child area is
+    * created, so this is cheap. The graphs must be the ones of the pair the areas were
+    * created from.
+    */
+   public static PlotArea createTooltipArea(VGraph vgraph, VGraph evgraph, EGraph egraph,
+                                            ChartInfo chartInfo, String chartName)
+   {
+      return new PlotArea(vgraph, evgraph, egraph, null, GTool.getFlipYTransform(evgraph),
+                          new IndexedSet<>(), chartInfo, false, chartName, false, true);
+   }
+
+   /**
+    * Check if the areas of this plot were created without the tooltips of the points. The
+    * regions that need a tooltip carry a tip key then.
+    */
+   public boolean isLazyTooltips() {
+      return lazyTips;
    }
 
    /**
@@ -224,28 +271,21 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
       VGraph graph = (VGraph) vobj;
       List<DefaultArea> visuals = new ArrayList<>();
       Region region0 = getRegion();
-      List<VisualObject> topvos = new ArrayList<>();
+      List<VOList> lists = collectVOLists(graph);
 
-      for(int i = 0; i < graph.getVisualCount(); i++) {
-         Visualizable v = graph.getVisual(i);
+      // the tooltips are left out (and requested on demand) only if there are too many of them
+      // in the whole plot, not in one facet
+      lazyTips = isLazyTooltip(lists);
+      tipBase = 0;
 
-         if(v instanceof VisualObject) {
-            if(v instanceof GraphVO) {
-               VGraph vgraph = ((GraphVO) v).getVGraph();
-               List<VisualObject> subvos = new ArrayList<>(GTool.getVOs(vgraph));
-               processGraphVO(subvos, vgraph, graph, visuals, region0);
-            }
-            else {
-               topvos.add(((VisualObject) v));
-            }
+      // the sub-graphs first, then the visual objects of the graph itself
+      for(VOList list : lists) {
+         if(list.graph == null && graph.isCancelled()) {
+            return new DefaultArea[0];
          }
-      }
 
-      if(graph.isCancelled()) {
-         return new DefaultArea[0];
+         processGraphVO(list.vos, list.graph, graph, visuals, region0);
       }
-
-      processGraphVO(topvos, null, graph, visuals, region0);
 
       // use evgraph
       addRadarAxesArea(visuals, graph.getCoordinate());
@@ -271,6 +311,10 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
                                List<DefaultArea> visuals, Region region0)
    {
       List<VisualObject> vos = generateSubShape(ovos);
+      // the tip key of a visual object is its position in the flattened lists of all
+      // sub-graphs, in processing order
+      final int tipBase = this.tipBase;
+      this.tipBase += vos.size();
       Coordinate coord = egraph.getCoordinate();
       int subcnt = 1; // number of sub-graphs
 
@@ -285,9 +329,7 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
       Map pointValueMap = null; // maps point values to pointVO indexes in the vos list
       Map textValueMap = null; // maps text value indexes to textVO indexes in the vos list
 
-      if(chartInfo != null && chartInfo.isCombinedToolTip() && chartInfo.getToolTip() == null &&
-         !chartInfo.isMultiStyles())
-      {
+      if(!lazyTips && isCombinedTooltip()) {
          pointValueMap = getRowValuePointMap(vos);
          textValueMap  = getRowValueTextMap(vos);
       }
@@ -309,7 +351,8 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             ElementVO elemVO = (ElementVO) v;
 
             VOText[] texts = elemVO.getVOTexts();
-            addTextArea(visuals, texts, elemVO, graph, vos, textValueMap);
+            addTextArea(visuals, texts, elemVO, graph, vos, textValueMap,
+                        lazyTips ? tipBase + i : -1);
 
             // convert the line/area to points or 3d pie to sub section yet
             if(v instanceof LineVO || GraphUtil.supportSubSection(v)) {
@@ -317,15 +360,9 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             }
 
             Hyperlink.Ref ref = getHyperlink(elemVO, -1, graph, false, null);
-            ChartToolTip tooltip;
-
-            if(pointValueMap == null) {
-               tooltip = getToolTip(elemVO, -1, graph, false, null);
-               moveTotalToBottom(tooltip);
-            }
-            else {
-               tooltip = getMultiLineToolTip(vos, elemVO,  graph, pointValueMap);
-            }
+            // the tooltip is created on demand when the point is hovered (getLazyToolTip)
+            ChartToolTip tooltip = lazyTips
+               ? new ChartToolTip() : getPlotToolTip(vos, elemVO, graph, pointValueMap);
 
             int lineIdx = (elemVO instanceof ShapeElementVO && includeLines)
                ? ((ShapeElementVO) elemVO).getLineIndex() : -1;
@@ -387,6 +424,11 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             }
 
             varea.setToolTip(tooltip);
+
+            if(lazyTips) {
+               varea.setTipKey(tipBase + i);
+            }
+
             visuals.add(varea);
 
             Shape[] shapes = elemVO.getShapes();
@@ -399,7 +441,10 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
                   int r = elemVO.getRowIndex();
                   int c = elemVO.getColIndex();
                   addShape(r, c, nshape);
-                  tooltipsContainer.put(new Point(r, c), varea.getToolTipString());
+
+                  if(!lazyTips) {
+                     tooltipsContainer.put(new Point(r, c), varea.getToolTipString());
+                  }
 
                   if(shapes[j] instanceof Donut) {
                      if(varea.getHyperlink() != null) {
@@ -421,6 +466,228 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             visuals.add(new LabelArea((LabelFormVO) v, trans, palette));
          }
       }
+   }
+
+   /**
+    * Get the visual object lists of the plot: the one of every sub-graph (facet) in order, then
+    * the one of the graph itself, which is always the last.
+    */
+   private List<VOList> collectVOLists(VGraph graph) {
+      List<VOList> lists = new ArrayList<>();
+      List<VisualObject> topvos = new ArrayList<>();
+
+      for(int i = 0; i < graph.getVisualCount(); i++) {
+         Visualizable v = graph.getVisual(i);
+
+         if(v instanceof VisualObject) {
+            if(v instanceof GraphVO) {
+               VGraph vgraph = ((GraphVO) v).getVGraph();
+               lists.add(new VOList(vgraph, new ArrayList<>(GTool.getVOs(vgraph))));
+            }
+            else {
+               topvos.add(((VisualObject) v));
+            }
+         }
+      }
+
+      lists.add(new VOList(null, topvos));
+      return lists;
+   }
+
+   private boolean isCombinedTooltip() {
+      return chartInfo != null && chartInfo.isCombinedToolTip() && chartInfo.getToolTip() == null &&
+         !chartInfo.isMultiStyles();
+   }
+
+   /**
+    * Check if the tooltips should be requested on demand instead of being created with the
+    * areas. This is only for plots that would have a tooltip (see getToolTip) and have more
+    * visual objects than graph.tooltip.lazy.threshold in total.
+    */
+   private boolean isLazyTooltip(List<VOList> lists) {
+      if(!allowLazyTooltip || tooltipOnly || chartInfo == null || isLightWeight() ||
+         !chartInfo.isTooltipVisible() || GraphTypes.isContour(chartInfo.getChartType()) ||
+         chartInfo instanceof RadarChartInfo)
+      {
+         return false;
+      }
+
+      int threshold = GraphTypes.getTooltipLazyThreshold();
+
+      if(threshold < 0) {
+         return false;
+      }
+
+      long count = 0;
+
+      for(VOList list : lists) {
+         // count without generateSubShape, which has side effects (the line set)
+         count += countTooltipVOs(list.vos);
+
+         if(count > threshold) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Get the number of visual objects in the list that get an area with a tooltip, after the
+    * lines and 3D pies are converted to points (see generateSubShape).
+    */
+   private int countTooltipVOs(List<VisualObject> vos) {
+      int count = 0;
+
+      for(VisualObject v : vos) {
+         if(!isEditable(v)) {
+            continue;
+         }
+
+         if(v instanceof LineVO) {
+            count += ((LineVO) v).getShapes().length;
+         }
+         else if(GraphUtil.supportSubSection(v)) {
+            Pie3DVO vo = (Pie3DVO) v;
+            count += Math.min(vo.getShapes().length, vo.getRowIndexes().length);
+         }
+         else if(v instanceof ElementVO) {
+            count++;
+         }
+      }
+
+      return count;
+   }
+
+   /**
+    * Get the tooltip of a visual object.
+    */
+   private ChartToolTip getPlotToolTip(List<VisualObject> vos, ElementVO elemVO, VGraph graph,
+                                       Map pointValueMap)
+   {
+      ChartToolTip tooltip;
+
+      if(pointValueMap == null) {
+         tooltip = getToolTip(elemVO, -1, graph, false, null);
+         moveTotalToBottom(tooltip);
+      }
+      else {
+         tooltip = getMultiLineToolTip(vos, elemVO, graph, pointValueMap);
+      }
+
+      return tooltip;
+   }
+
+   /**
+    * Create the index of the visual objects that the tip keys of the regions of this plot refer
+    * to (see {@link #getLazyToolTip}). It is the same, in the same order, as the visual objects
+    * the areas were created from. The index is expensive for a large chart, so it is kept with
+    * the graph.
+    */
+   public TipIndex createTipIndex() {
+      List<VOList> lists = new ArrayList<>();
+      boolean combined = isCombinedTooltip();
+      int base = 0;
+
+      for(VOList list : collectVOLists((VGraph) vobj)) {
+         VOList nlist = new VOList(list.graph, generateSubShape(list.vos));
+         nlist.base = base;
+         base += nlist.vos.size();
+
+         if(combined) {
+            nlist.pointValueMap = getRowValuePointMap(nlist.vos);
+            nlist.textValueMap = getRowValueTextMap(nlist.vos);
+         }
+
+         lists.add(nlist);
+      }
+
+      return new TipIndex(lists);
+   }
+
+   /**
+    * Get the tooltip text of a visual object, the same as would have been created with the
+    * area if the tooltips were not left out.
+    *
+    * @param index  the index of the plot.
+    * @param tipKey the tip key of the region.
+    * @param tipSub the index of the value label of the visual object, or -1 for the visual
+    *               object itself.
+    *
+    * @return the tooltip text, or null if there is nothing for the key.
+    */
+   @SuppressWarnings("unchecked")
+   public String getLazyToolTip(TipIndex index, int tipKey, int tipSub) {
+      VOList list = index.find(tipKey);
+
+      if(list == null || !(list.vos.get(tipKey - list.base) instanceof ElementVO)) {
+         return null;
+      }
+
+      ElementVO evo = (ElementVO) list.vos.get(tipKey - list.base);
+      ChartToolTip tooltip;
+
+      if(tipSub < 0) {
+         tooltip = getPlotToolTip(list.vos, evo, list.graph, list.pointValueMap);
+      }
+      else {
+         VOText[] texts = evo.getVOTexts();
+         int n = 0;
+         tooltip = null;
+
+         for(int i = 0; texts != null && i < texts.length && tooltip == null; i++) {
+            if(texts[i] == null || texts[i].getZIndex() < 0) {
+               continue;
+            }
+
+            for(VOText text : texts[i].getSubTexts()) {
+               if(n++ == tipSub) {
+                  tooltip = getTextToolTip(evo, text, i, list.graph, list.vos, list.textValueMap);
+                  break;
+               }
+            }
+         }
+
+         if(tooltip == null) {
+            return null;
+         }
+      }
+
+      return tooltip.getTooltip(palette).replaceAll(ChartToolTip.ENTER, "\r\n");
+   }
+
+   /**
+    * The visual objects of a plot that the tip keys refer to.
+    */
+   public static final class TipIndex {
+      private TipIndex(List<VOList> lists) {
+         this.lists = lists;
+      }
+
+      private VOList find(int key) {
+         for(VOList list : lists) {
+            if(key >= list.base && key < list.base + list.vos.size()) {
+               return list;
+            }
+         }
+
+         return null;
+      }
+
+      private final List<VOList> lists;
+   }
+
+   private static final class VOList {
+      VOList(VGraph graph, List<VisualObject> vos) {
+         this.graph = graph;
+         this.vos = vos;
+      }
+
+      final VGraph graph; // the sub-graph, or null for the graph itself
+      final List<VisualObject> vos;
+      int base; // key of the first visual object
+      Map pointValueMap; // for combined tooltips
+      Map textValueMap;
    }
 
    /**
@@ -2718,26 +2985,16 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
     */
    private void setTextAreaInfo(TextArea tarea, ElementVO v, VOText vtext,
                                 int col, VGraph subgraph, List<VisualObject> vos,
-                                Map<String, int[]> textValueMap)
+                                Map<String, int[]> textValueMap, int tipKey, int tipSub)
    {
       if(tarea == null) {
          return;
       }
 
       HRef ref = getHyperlink(v, col, subgraph, true, vtext);
-      ChartToolTip tooltip;
-
-      if(textValueMap == null) {
-         tooltip = getToolTip(v, col, subgraph, true, vtext);
-         moveTotalToBottom(tooltip);
-      }
-      else {
-         String[] dims = vtext.getGraphElement().getDims();
-         int ridx = v.getRowIndexes()[col];
-         String value = getRowValueString(dims, ridx);
-
-         tooltip = getMultiLineTextToolTip(vos, v,  subgraph, textValueMap.get(value), col, vtext);
-      }
+      // tipKey >= 0: the tooltip is created on demand when the label is hovered
+      ChartToolTip tooltip = tipKey >= 0
+         ? new ChartToolTip() : getTextToolTip(v, vtext, col, subgraph, vos, textValueMap);
 
       int[] arr = v.getRowIndexes();
 
@@ -2774,12 +3031,43 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
 
       tarea.setToolTip(tooltip);
 
+      if(tipKey >= 0) {
+         tarea.setTipKey(tipKey);
+         tarea.setTipSub(tipSub);
+      }
+
       if(tarea.getRowIndexes().length > 0 && tarea.getRegion() != null) {
          addShape(tarea.getRowIndexes()[0], tarea.getColIndex(), tarea.getRegion().getBounds());
-         tooltipsContainer.put(
-            new Point(tarea.getRowIndexes()[0], tarea.getColIndex()),
-            tarea.getToolTipString());
+
+         if(tipKey < 0) {
+            tooltipsContainer.put(
+               new Point(tarea.getRowIndexes()[0], tarea.getColIndex()),
+               tarea.getToolTipString());
+         }
       }
+   }
+
+   /**
+    * Get the tooltip of a value label.
+    */
+   private ChartToolTip getTextToolTip(ElementVO v, VOText vtext, int col, VGraph subgraph,
+                                       List<VisualObject> vos, Map<String, int[]> textValueMap)
+   {
+      ChartToolTip tooltip;
+
+      if(textValueMap == null) {
+         tooltip = getToolTip(v, col, subgraph, true, vtext);
+         moveTotalToBottom(tooltip);
+      }
+      else {
+         String[] dims = vtext.getGraphElement().getDims();
+         int ridx = v.getRowIndexes()[col];
+         String value = getRowValueString(dims, ridx);
+
+         tooltip = getMultiLineTextToolTip(vos, v,  subgraph, textValueMap.get(value), col, vtext);
+      }
+
+      return tooltip;
    }
 
    /**
@@ -2787,11 +3075,13 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
     */
    private void addTextArea(List<DefaultArea> visuals, VOText[] texts, ElementVO elemVO,
                             VGraph subgraph, List<VisualObject> vos,
-                            Map<String, int[]> textValueMap)
+                            Map<String, int[]> textValueMap, int tipKey)
    {
       if(texts == null) {
          return;
       }
+
+      int tipSub = 0; // position of the text, see getLazyToolTip
 
       for(int i = 0; i < texts.length; i++) {
          if(texts[i] == null || texts[i].getZIndex() < 0) {
@@ -2802,7 +3092,7 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
          // split it into their respective region so the format can be edited properly.
          for(VOText text : texts[i].getSubTexts()) {
             TextArea area = new TextArea(text, trans, palette);
-            setTextAreaInfo(area, elemVO, text, i, subgraph, vos, textValueMap);
+            setTextAreaInfo(area, elemVO, text, i, subgraph, vos, textValueMap, tipKey, tipSub++);
             visuals.add(area);
 
             GraphElement elem = text.getGraphElement();
@@ -3612,6 +3902,12 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
    private final VGraph vgraph;
    private final GraphFormats fmts;
    private final SplitContainer container;
+   private final boolean allowLazyTooltip;
+   private final boolean tooltipOnly;
+   // true if the tooltips are not created with the areas
+   private boolean lazyTips = false;
+   // the tip key of the first visual object of the list being processed
+   private int tipBase = 0;
    private final Map<Point, Set<Shape>> shapesContainer;
    private final Map<Point, String> tooltipsContainer;
    private final LineSet lines = new LineSet();

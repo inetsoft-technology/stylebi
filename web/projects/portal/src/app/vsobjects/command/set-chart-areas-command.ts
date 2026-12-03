@@ -45,4 +45,6 @@ export interface SetChartAreasCommand {
    stringDictionary?: string[];
    changedByScript?: boolean;
    completed?: boolean;
+   tipVersion?: number;
+   lazyTips?: boolean;
 }

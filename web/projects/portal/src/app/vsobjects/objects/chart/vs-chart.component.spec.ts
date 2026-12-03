@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { HttpClientTestingModule } from "@angular/common/http/testing";
+import { HttpClientTestingModule, HttpTestingController } from "@angular/common/http/testing";
 import { Component, EventEmitter, NO_ERRORS_SCHEMA, Optional } from "@angular/core";
 import { waitForAsync, TestBed } from "@angular/core/testing";
 import { FormsModule } from "@angular/forms";
@@ -339,6 +339,237 @@ describe("VSChart Tests", () => {
             // Jasmine bug, can't use DebugElement directly in expect
             expect(iconElement == null).toBe(true);
             expect(action.action).not.toHaveBeenCalled();
+      });
+   });
+
+   // Bug #82566: the tooltip of a point of a chart with too many points is not in the chart
+   // areas, it is requested from the server when the point is hovered.
+   describe("tooltip of a point of a large chart", () => {
+      const lazyRegion: any = { tipIdx: -1, tipKey: 12, rowIdx: 3, hyperlinks: null };
+
+      function createChart(tipVersion: number = 7): any {
+         const fixture = TestBed.createComponent(VSChart);
+         const chart: any = fixture.componentInstance;
+         const model: VSChartModel = TestUtils.createMockVSChartModel("Chart1");
+         model.sheetMaxMode = true;
+         model.tipVersion = tipVersion;
+         model.lazyTips = true;
+         chart.model = model;
+         chart.viewsheetClient.runtimeId = "rid";
+         chart.chartArea = { axisLoaded: vi.fn(), resetScrollPosition: vi.fn() };
+         // the chart is not rendered here
+         vi.spyOn(chart.changeDetectorRef, "detectChanges").mockImplementation(() => {});
+         return chart;
+      }
+
+      function noRequest(): void {
+         TestBed.inject(HttpTestingController).expectNone((r) => r.url == "../vschart/tooltip");
+      }
+
+      function request(): any {
+         const http = TestBed.inject(HttpTestingController);
+         return http.expectOne((r) => r.url == "../vschart/tooltip");
+      }
+
+      it("should request the tooltip of the key for the version of the chart areas", () => {
+         const chart = createChart(7);
+         let tip: string = undefined;
+         chart.loadTooltip({ ...lazyRegion, tipSub: 2 }).subscribe((t: string) => tip = t);
+
+         const req = request();
+         expect(req.request.method).toBe("GET");
+         expect(req.request.params.get("chartName")).toBe("Chart1");
+         expect(req.request.params.get("version")).toBe("7");
+         expect(req.request.params.get("tipKey")).toBe("12");
+         expect(req.request.params.get("tipSub")).toBe("2");
+         req.flush({ tip: "amount: 1", stale: false });
+
+         expect(tip).toBe("amount: 1");
+         noRequest();
+      });
+
+      it("should send -1 as the label index of a point", () => {
+         const chart = createChart();
+         chart.loadTooltip(lazyRegion).subscribe();
+
+         const req = request();
+         expect(req.request.params.get("tipSub")).toBe("-1");
+         req.flush({ tip: "x" });
+      });
+
+      it("should emit null when there is no tooltip, or no key or version", () => {
+         const chart = createChart();
+         const tips: string[] = [];
+         chart.loadTooltip(lazyRegion).subscribe((t: string) => tips.push(t));
+         request().flush({ tip: null, stale: false });
+         chart.loadTooltip({ ...lazyRegion, tipKey: undefined }).subscribe((t: string) => tips.push(t));
+         chart.model.tipVersion = undefined;
+         chart.loadTooltip(lazyRegion).subscribe((t: string) => tips.push(t));
+
+         expect(tips).toEqual([null, null, null]);
+         noRequest();
+      });
+
+      it("should emit null and not show an error when the request fails", () => {
+         const chart = createChart();
+         let tip: string = undefined;
+         let failed = false;
+         chart.loadTooltip(lazyRegion).subscribe((t: string) => tip = t, () => failed = true);
+
+         request().flush("error", { status: 500, statusText: "Server Error" });
+
+         expect(failed).toBe(false);
+         expect(tip).toBeNull();
+      });
+
+      it("should request the chart areas again once when the graph was replaced", () => {
+         const chart = createChart(7);
+         const send = chart.viewsheetClient.sendEvent;
+         send.mockClear();
+         const tips: string[] = [];
+
+         chart.loadTooltip(lazyRegion).subscribe((t: string) => tips.push(t));
+         request().flush({ stale: true });
+         expect(tips).toEqual([null]);
+         expect(send).toHaveBeenCalledTimes(1);
+         expect(send.mock.calls[0][0]).toBe("/events/vschart/areas");
+
+         // the areas are on their way: another stale reply does not ask again
+         chart.loadTooltip(lazyRegion).subscribe();
+         request().flush({ stale: true });
+         expect(send).toHaveBeenCalledTimes(1);
+      });
+
+      it("should ask again after the new chart areas arrived and the graph was replaced again", () => {
+         const chart = createChart(7);
+         const send = chart.viewsheetClient.sendEvent;
+         send.mockClear();
+
+         chart.loadTooltip(lazyRegion).subscribe();
+         request().flush({ stale: true });
+         expect(send).toHaveBeenCalledTimes(1);
+
+         chart.processSetChartAreasCommand({
+            axes: [], titles: [], legends: [], facets: [], plot: null, completed: false,
+            tipVersion: 8, lazyTips: true
+         });
+         expect(chart.model.tipVersion).toBe(8);
+
+         chart.loadTooltip(lazyRegion).subscribe();
+         request().flush({ stale: true });
+         expect(send).toHaveBeenCalledTimes(2);
+      });
+
+      it("should not ask for chart areas for a reply that is for an older version", () => {
+         const chart = createChart(7);
+         const send = chart.viewsheetClient.sendEvent;
+         send.mockClear();
+
+         chart.loadTooltip(lazyRegion).subscribe();
+         // the chart areas of the next version arrive before the reply
+         chart.model.tipVersion = 8;
+         request().flush({ stale: true });
+
+         expect(send).not.toHaveBeenCalled();
+      });
+
+      it("should stop asking after the number of retries when the graph keeps being replaced", () => {
+         const chart = createChart(7);
+         const send = chart.viewsheetClient.sendEvent;
+         send.mockClear();
+
+         for(let i = 0; i < 10; i++) {
+            chart.loadTooltip(lazyRegion).subscribe();
+            request().flush({ stale: true });
+            // new chart areas arrive, but a tooltip request is stale again
+            chart.tipRefreshPending = false;
+         }
+
+         expect(send.mock.calls.length).toBeLessThanOrEqual(5);
+         expect(send.mock.calls.length).toBeGreaterThan(0);
+      });
+
+      it("should drop the version of the previous chart areas when the new ones have none", () => {
+         const chart = createChart(7);
+
+         chart.processSetChartAreasCommand({
+            axes: [], titles: [], legends: [], facets: [], plot: null, completed: false
+         });
+
+         expect(chart.model.tipVersion).toBeUndefined();
+         expect(chart.model.lazyTips).toBeUndefined();
+      });
+
+      describe("annotation dialog", () => {
+         function select(chart: any, regions: any[]): void {
+            chart.model.chartSelection = {
+               chartObject: { areaName: "plot_area" }, regions: regions
+            };
+         }
+
+         it("should prefill the dialog with the tooltip text requested for the selected point", () => {
+            const chart = createChart();
+            const dialog: any = { initialContent: "" };
+            richTextService.showAnnotationDialog.mockReturnValue(observableOf(dialog));
+            select(chart, [lazyRegion]);
+
+            chart.showAnnotationDialog({} as MouseEvent);
+            request().flush({ tip: "amount: 1\r\nprice: 2" });
+
+            expect(dialog.initialContent).toBe("<p>amount: 1</p><p>price: 2</p>");
+         });
+
+         it("should leave the dialog empty, without an error, when there is no tooltip", () => {
+            const chart = createChart();
+            const dialog: any = { initialContent: "" };
+            richTextService.showAnnotationDialog.mockReturnValue(observableOf(dialog));
+            select(chart, [lazyRegion]);
+
+            expect(() => chart.showAnnotationDialog({} as MouseEvent)).not.toThrow();
+            request().flush({ tip: null });
+
+            expect(dialog.initialContent).toBe("");
+         });
+
+         it("should not fail for a selected point that has neither a dictionary tooltip nor a key", () => {
+            const chart = createChart();
+            const dialog: any = { initialContent: "" };
+            richTextService.showAnnotationDialog.mockReturnValue(observableOf(dialog));
+            select(chart, [{ tipIdx: -1, rowIdx: 1 }]);
+
+            expect(() => chart.showAnnotationDialog({} as MouseEvent)).not.toThrow();
+
+            expect(dialog.initialContent).toBe("");
+            noRequest();
+         });
+
+         it("should still use the string dictionary for a point that has a tooltip there", () => {
+            const chart = createChart();
+            chart.model.stringDictionary = ["", "amount:&nbsp;5"];
+            const dialog: any = { initialContent: "" };
+            richTextService.showAnnotationDialog.mockReturnValue(observableOf(dialog));
+            select(chart, [{ tipIdx: 1, rowIdx: 1 }]);
+
+            chart.showAnnotationDialog({} as MouseEvent);
+
+            expect(dialog.initialContent).toBe("<p>amount:&nbsp;5</p>");
+            noRequest();
+         });
+
+         it("should not change the order of the selected regions", () => {
+            const chart = createChart();
+            const dialog: any = { initialContent: "" };
+            richTextService.showAnnotationDialog.mockReturnValue(observableOf(dialog));
+            chart.model.stringDictionary = ["", "a", "b"];
+            const regions = [{ tipIdx: 1, rowIdx: 1 }, { tipIdx: 2, rowIdx: 2 }];
+            select(chart, regions);
+
+            chart.showAnnotationDialog({} as MouseEvent);
+
+            expect(regions.map(r => r.tipIdx)).toEqual([1, 2]);
+            // the last selected region with a tooltip
+            expect(dialog.initialContent).toBe("<p>b</p>");
+         });
       });
    });
 });

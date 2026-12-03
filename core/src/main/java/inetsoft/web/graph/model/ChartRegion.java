@@ -57,6 +57,16 @@ public interface ChartRegion {
    // The index in the string dictionary that has the tooltip for this region
    int tipIdx();
 
+   // Set instead of tipIdx (-1) if the tooltip was left out of the chart areas because there
+   // are too many points: the key to request the tooltip from the server, see
+   // PlotArea.getLazyToolTip
+   @Nullable
+   Integer tipKey();
+
+   // For a value label, the index of the label within the point of tipKey
+   @Nullable
+   Integer tipSub();
+
    // For interactive areas, the row number in the underlying table data
    int rowIdx();
 
