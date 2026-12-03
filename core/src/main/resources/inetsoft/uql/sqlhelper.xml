@@ -316,6 +316,9 @@
    <sqlfunc type="sql server" function="hour" command="convert(datetime,ltrim(str(datepart(year,{0})))+''-''+ltrim(str(datepart(month,{0})))+''-''+ltrim(str(datepart(day,{0})))+'' ''+ltrim(str(datepart(hour,{0})))+'':00:00'', 120)"/>
    <sqlfunc type="sql server" function="minute" command="convert(datetime,ltrim(str(datepart(year,{0})))+''-''+ltrim(str(datepart(month,{0})))+''-''+ltrim(str(datepart(day,{0})))+'' ''+ltrim(str(datepart(hour,{0})))+'':''+ltrim(str(datepart(minute,{0})))+'':00'', 120)"/>
    <sqlfunc type="sql server" function="second" command="convert(datetime,ltrim(str(datepart(year,{0})))+''-''+ltrim(str(datepart(month,{0})))+''-''+ltrim(str(datepart(day,{0})))+'' ''+ltrim(str(datepart(hour,{0})))+'':''+ltrim(str(datepart(minute,{0})))+'':''+ltrim(str(datepart(second,{0}))), 120)"/>
+   <sqlfunc type="sql server" function="time_hour" command="case when {0} is null then null else cast(convert(varchar(2),{0},108)+'':00:00'' as time(0)) end"/>
+   <sqlfunc type="sql server" function="time_minute" command="case when {0} is null then null else cast(convert(varchar(5),{0},108)+'':00'' as time(0)) end"/>
+   <sqlfunc type="sql server" function="time_second" command="case when {0} is null then null else cast(convert(varchar(8),{0},108) as time(0)) end"/>
 
    <sqlfunc type="sql server" function="quarter_part" command="datepart(quarter,{0})"/>
    <sqlfunc type="sql server" function="month_part" command="datepart(month,{0})"/>

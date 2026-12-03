@@ -1057,7 +1057,7 @@ public final class DateRangeRef extends ExpressionRef implements AssetObject,
       String func = "";
       boolean supportTime = XSchema.TIME.equals(otype) &&
          ("db2".equals(type) || "mysql".equals(type) ||
-         "postgresql".equals(type)) ? true : false;
+         "postgresql".equals(type) || "sql server".equals(type)) ? true : false;
       boolean isDB2Time = XSchema.TIME.equals(otype) && "db2".equals(type);
 
       switch(option) {
