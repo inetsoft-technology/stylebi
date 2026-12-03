@@ -46,6 +46,7 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
+import java.util.concurrent.CancellationException;
 
 /**
  * The class is exporting to powerpoint slide.
@@ -977,9 +978,11 @@ public class PPTVSExporter extends AbstractVSExporter {
             return;
          }
 
-         final BufferedImage chartImage = getChartImage(chartAsm, vgraph);
          Rectangle2D bounds = coordinator.getBounds(info);
-         writePicture(chartImage, bounds);
+         writeChartImage(chartAsm, vgraph, chartImage -> writePicture(chartImage, bounds));
+      }
+      catch(CancellationException ex) {
+         throw ex;
       }
       catch(Exception ex) {
          LOG.error("Failed to write chart image: " +

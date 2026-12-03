@@ -107,12 +107,20 @@ public class PNGUtil implements PNGConstants {
     * Applies the most efficient filter to the specified
     * scanline. The filter is determined using the heuristic
     * described in section 9.6 of the PNG specification.
+    * The returned array is reused by the next call (Bug #81607), so it must be
+    * consumed before the next scan line is filtered.
     */
    public byte[] applyFilter(byte[] scanLine, byte[] priorLine,
                              int bitDepth) {
       int bytesPer = alpha ? 4 : 3;
       int bpp = bitDepth / 8 * bytesPer;
-      byte[] buff1 = new byte[scanLine.length + 1];
+
+      if(filterBuff1 == null || filterBuff1.length != scanLine.length + 1) {
+         filterBuff1 = new byte[scanLine.length + 1];
+         filterBuff2 = null;
+      }
+
+      byte[] buff1 = filterBuff1;
 
       applyNullFilter(scanLine, buff1);
 
@@ -120,7 +128,13 @@ public class PNGUtil implements PNGConstants {
          return buff1;
       }
 
-      byte[] buff2 = new byte[scanLine.length + 1];
+      if(filterBuff2 == null) {
+         filterBuff2 = new byte[scanLine.length + 1];
+      }
+
+      byte[] buff2 = filterBuff2;
+      // applySubFilter adds the first byte to its sum, which is 0 in a new buffer
+      buff2[0] = 0;
       int sum1 = sumFilter(buff1);
       int sum2 = applySubFilter(scanLine, buff2, bpp);
 
@@ -290,5 +304,7 @@ public class PNGUtil implements PNGConstants {
    private CRC32 crc = new CRC32();
    private boolean alpha = false;
    private boolean imageFiltered = false;
+   private byte[] filterBuff1;
+   private byte[] filterBuff2;
 }
 
