@@ -849,13 +849,37 @@ class WizScheduleServiceTest {
                                               null, null, null, null, null, null, null, "s2",
                                               null, null, null);
       f.service.update("mine", noMessage, f.wiz, "u/");
-      assertEquals("keep", ((ViewsheetAction) stored.getAction(0)).getMessage());
+      assertEquals("keep", ((ViewsheetAction) f.stored.get(stored.getTaskId()).getAction(0))
+         .getMessage());
 
       TaskRequest withMessage = new TaskRequest(null, null, null, null, null, null, null, null,
                                                 null, null, null, null, null, null, null, null,
                                                 null, "<i>x</i>", null, null);
       f.service.update("mine", withMessage, f.wiz, "u/");
-      assertEquals("&lt;i&gt;x&lt;/i&gt;", ((ViewsheetAction) stored.getAction(0)).getMessage());
+      assertEquals("&lt;i&gt;x&lt;/i&gt;",
+                   ((ViewsheetAction) f.stored.get(stored.getTaskId()).getAction(0)).getMessage());
+   }
+
+   @Test
+   void theFlatMessageRoundTripsThroughListAndUpdateUnchanged() throws Exception {
+      Fixture f = new Fixture(BOB);
+      String raw = "<b>bold</b> & 5 < 6 \"q\" it's <";
+      TaskRequest r = new TaskRequest("t", "Sales/Overview", null, null, null, "daily", "08:30",
+                                      null, null, null, null, null, null, List.of("a@x.com"), null,
+                                      null, "subj", raw, null, null);
+      TaskView listed = f.service.create(r, f.wiz, "u/");
+      String stored = storedAction(f).getMessage();
+      assertEquals("&lt;b&gt;bold&lt;/b&gt; &amp; 5 &lt; 6 &quot;q&quot; it&#39;s &lt;", stored);
+      assertEquals(raw, listed.message());
+
+      TaskRequest same = new TaskRequest(null, null, null, null, null, null, null, null, null,
+                                         null, null, null, null, null, null, null, null,
+                                         listed.message(), null, null);
+      when(f.assets.containsEntry(any(AssetEntry.class))).thenReturn(true);
+      f.service.update("t", same, f.wiz, "u/");
+
+      assertEquals(stored, ((ViewsheetAction) f.stored.get(f.stored.keySet().iterator().next())
+         .getAction(0)).getMessage());
    }
 
    @Test

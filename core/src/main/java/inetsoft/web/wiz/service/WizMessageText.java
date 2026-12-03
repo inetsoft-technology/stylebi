@@ -77,4 +77,60 @@ public final class WizMessageText {
 
       return html.toString();
    }
+
+   /**
+    * The inverse of {@link #toHtml}, for showing a stored action message back to a plain-text
+    * caller: reverses exactly the entities {@code toHtml} writes ({@code &amp; &lt; &gt; &quot;
+    * &#39;}) and turns {@code <br>} into a line feed, in one left-to-right pass so a decoded
+    * character is never decoded again. Any other markup (a message the portal editor wrote as
+    * rich text) is left as it is. A null message is empty.
+    */
+   public static String toPlain(String html) {
+      if(html == null || html.isEmpty()) {
+         return "";
+      }
+
+      StringBuilder text = new StringBuilder(html.length());
+      int i = 0;
+
+      while(i < html.length()) {
+         if(html.startsWith("<br>", i)) {
+            text.append('\n');
+            i += 4;
+         }
+         else if(html.startsWith("&amp;", i)) {
+            text.append('&');
+            i += 5;
+         }
+         else if(html.startsWith("&lt;", i)) {
+            text.append('<');
+            i += 4;
+         }
+         else if(html.startsWith("&gt;", i)) {
+            text.append('>');
+            i += 4;
+         }
+         else if(html.startsWith("&quot;", i)) {
+            text.append('"');
+            i += 6;
+         }
+         else if(html.startsWith("&#39;", i)) {
+            text.append('\'');
+            i += 5;
+         }
+         else {
+            text.append(html.charAt(i++));
+         }
+      }
+
+      return text.toString();
+   }
+
+   /**
+    * The message of a stored action as the plugin's plain-text field shows it: decoded when the
+    * action sends it as HTML, as stored otherwise.
+    */
+   public static String ofStored(String stored, boolean html) {
+      return html ? toPlain(stored) : (stored == null ? "" : stored);
+   }
 }

@@ -656,6 +656,87 @@ class WizScheduleActionsTest {
       assertEquals("p1", now.getPassword());
    }
 
+   private static final String RAW = "<b>bold</b> & 5 < 6 \"q\" it's <script>x</script>\nnext";
+   private static final String RAW_HTML = "&lt;b&gt;bold&lt;/b&gt; &amp; 5 &lt; 6 &quot;q&quot; " +
+      "it&#39;s &lt;script&gt;x&lt;/script&gt;<br>next";
+
+   private static EmailSpec withMessage(String message) {
+      return new EmailSpec(List.of("a@x.com"), null, null, null, message, "PDF", null, null, null,
+                           null, null, null, null, null, null, null);
+   }
+
+   @Test
+   void anActionsEmailMessageIsEscapedForTheHtmlBodyAndReadBackAsPlainText() throws Exception {
+      Fixture f = new Fixture();
+
+      TaskView view = f.service.create(
+         create("t", action("Sales/Overview", withMessage(RAW))), f.wiz, "u/");
+
+      ViewsheetAction one = (ViewsheetAction) f.stored().getAction(0);
+      assertTrue(one.isMessageHtml());
+      assertEquals(RAW_HTML, one.getMessage());
+      assertEquals(RAW, view.actions().get(0).email().message());
+   }
+
+   @Test
+   void listThenUpdateWithTheSameMessageKeepsTheStoredHtmlByteForByte() throws Exception {
+      Fixture f = new Fixture();
+      TaskView read = f.service.create(
+         create("t", action("Sales/Overview", withMessage(RAW))), f.wiz, "u/");
+      ScheduleTask task = f.held.values().iterator().next();
+      String before = ((ViewsheetAction) task.getAction(0)).getMessage();
+
+      assertEquals(RAW, read.actions().get(0).email().message());
+      assertEquals(RAW, read.message());
+
+      f.service.update("t", update(List.of(action(
+         "Sales/Overview", withMessage(read.actions().get(0).email().message())))), f.wiz, "u/");
+
+      assertEquals(before, ((ViewsheetAction) f.held.values().iterator().next().getAction(0))
+         .getMessage());
+      assertEquals(RAW_HTML, before);
+   }
+
+   @Test
+   void aMessageTheUpdateChangesIsEscapedAndSendsAsHtml() throws Exception {
+      Fixture f = new Fixture();
+      ViewsheetAction plain = emailAction("Sales/Overview");
+      assertFalse(plain.isMessageHtml());
+      f.store(taskWith("t", plain));
+
+      f.service.update("t", update(List.of(action("Sales/Overview", withMessage("<i>x</i>")))),
+                       f.wiz, "u/");
+
+      ViewsheetAction now = (ViewsheetAction) f.held.values().iterator().next().getAction(0);
+      assertEquals("&lt;i&gt;x&lt;/i&gt;", now.getMessage());
+      assertTrue(now.isMessageHtml());
+   }
+
+   @Test
+   void aPortalRichTextMessageReadsWithItsTagsAndSurvivesAnUpdateWithTheSameText()
+      throws Exception
+   {
+      Fixture f = new Fixture();
+      ViewsheetAction rich = emailAction("Sales/Overview");
+      rich.setMessageHtml(true);
+      rich.setMessage("<p>Q&amp;A <b>now</b></p>");
+      f.store(taskWith("t", rich));
+
+      EmailSpec subjectOnly = new EmailSpec(null, null, null, "S2", null, null, null, null, null,
+                                            null, null, null, null, null, null, null);
+      TaskView read = f.service.update("t", update(List.of(action("Sales/Overview", subjectOnly))),
+                                       f.wiz, "u/");
+      String shown = read.actions().get(0).email().message();
+      assertEquals("<p>Q&A <b>now</b></p>", shown);
+
+      f.service.update("t", update(List.of(action("Sales/Overview", withMessage(shown)))),
+                       f.wiz, "u/");
+
+      assertEquals("<p>Q&amp;A <b>now</b></p>",
+                   ((ViewsheetAction) f.held.values().iterator().next().getAction(0))
+                      .getMessage());
+   }
+
    private static ActionSpec action(String path, EmailSpec email) {
       return new ActionSpec(null, path, null, null, null, email);
    }

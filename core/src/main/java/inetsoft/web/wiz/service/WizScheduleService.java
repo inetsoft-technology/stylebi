@@ -1574,7 +1574,7 @@ public class WizScheduleService {
       }
 
       if(email.message() != null) {
-         action.setMessage(email.message());
+         writeMessage(action, email.message());
       }
 
       if(email.format() != null && !email.format().isBlank()) {
@@ -1772,9 +1772,7 @@ public class WizScheduleService {
       }
 
       if(create || request.message() != null) {
-         // the plugin's message is plain text and the action stores it as HTML (messageHtml is
-         // on), so escape it exactly as the email path does (Redmine #83048, sibling of #82498)
-         action.setMessage(WizMessageText.toHtml(request.message()));
+         writeMessage(action, request.message());
       }
 
       if(create || (request.format() != null && !request.format().isBlank())) {
@@ -1788,6 +1786,23 @@ public class WizScheduleService {
       if(create) {
          applyScheduleTabDefaults(action, entry, caller);
       }
+   }
+
+   /**
+    * Stores the plugin's plain-text message in the action, which sends it as HTML, so it is
+    * escaped exactly as the email path does (Redmine #83048, sibling of #82498). A message equal
+    * to what a read shows for the stored one is left alone, so a list then update with the same
+    * text keeps the stored message byte for byte, a portal rich-text message included.
+    */
+   private static void writeMessage(ViewsheetAction action, String message) {
+      if(message != null && action.getMessage() != null &&
+         message.equals(WizMessageText.ofStored(action.getMessage(), action.isMessageHtml())))
+      {
+         return;
+      }
+
+      action.setMessage(WizMessageText.toHtml(message));
+      action.setMessageHtml(true);
    }
 
    /**
