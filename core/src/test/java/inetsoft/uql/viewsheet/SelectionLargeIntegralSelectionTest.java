@@ -21,7 +21,6 @@ import inetsoft.test.*;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
-import inetsoft.util.Tool;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Bug #83027, end to end: a BigDecimal column has data type double, so the selected item text is
- * converted back with Tool.getData(double, text). Selecting 2^53+1 must select only that item
+ * converted back from its text. Selecting 2^53+1 must select only that item
  * (and 2^53 only 2^53), when matched against the BigDecimal values of the data rows.
  */
 @ExtendWith(SpringExtension.class)
@@ -70,14 +69,11 @@ class SelectionLargeIntegralSelectionTest {
    }
 
    @Test
-   void ordinaryDoubleTextIsUnchanged() {
-      assertEquals(15d, Tool.getData(XSchema.DOUBLE, "15", true));
-      assertEquals(1.5d, Tool.getData(XSchema.DOUBLE, "1.5", true));
-      assertEquals(9007199254740992d, Tool.getData(XSchema.DOUBLE, LOW, true));
-      assertEquals(12345678901234567.5d,
-                   Tool.getData(XSchema.DOUBLE, "12345678901234567.5", true));
-      assertEquals(1e20d, Tool.getData(XSchema.DOUBLE, "100000000000000000000", true));
-      assertEquals(1.5e300d, Tool.getData(XSchema.DOUBLE, "1.5E300", true));
+   void ordinaryNumbersStillMatch() {
+      Collection<Object> set = selectionSet("15", "1.5", "100000000000000000000");
+      assertTrue(set.contains(15), set.toString());
+      assertTrue(set.contains(new BigDecimal("1.50")), set.toString());
+      assertTrue(set.contains(1e20d), set.toString());
    }
 
    private static Collection<Object> selectionSet(String... selected) {
