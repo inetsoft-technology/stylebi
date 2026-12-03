@@ -22,6 +22,7 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.*;
+import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.web.composer.model.*;
 import inetsoft.web.portal.controller.database.DataSourceService;
 import inetsoft.web.wiz.WizUtil;
@@ -80,6 +81,8 @@ public class DatasourceMetaApiController {
             Map<String, String> entry = new LinkedHashMap<>();
             entry.put("name", name);
             entry.put("type", ds != null ? ds.getType() : "unknown");
+            // a data source that can not be loaded has no id to give
+            entry.put("id", ds != null ? ensureDataSourceId(name) : null);
             result.add(entry);
          }
          catch(Exception e) {
@@ -88,6 +91,16 @@ public class DatasourceMetaApiController {
       }
 
       return result;
+   }
+
+   private static String ensureDataSourceId(String name) {
+      try {
+         return DataSourceRegistry.getRegistry().ensureDataSourceId(name);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to get the id of data source {}: {}", name, e.getMessage());
+         return null;
+      }
    }
 
    @PostMapping("/datasource/table/meta")

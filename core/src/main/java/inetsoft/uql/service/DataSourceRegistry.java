@@ -161,6 +161,9 @@ public class DataSourceRegistry implements MessageListener {
             continue;
          }
 
+         // the id of the system the document came from does not identify anything here; the
+         // id of the data source already stored at the path, or a new one, is set when it is saved
+         source.setId(null);
          String[] parents = source.getFullName().split("/");
          String parent = "";
 
@@ -206,6 +209,10 @@ public class DataSourceRegistry implements MessageListener {
             AdditionalConnectionDataSource<?> additional =
                (AdditionalConnectionDataSource<?>) parseXDataSource2(item, true);
             String parentName = Tool.getAttribute(item, "parent");
+
+            if(additional != null) {
+               additional.setId(null);
+            }
 
             if(Objects.equals(parentName, source.getFullName())) {
                ((AdditionalConnectionDataSource<?>) source).addDatasource(additional);
@@ -1142,6 +1149,12 @@ public class DataSourceRegistry implements MessageListener {
          String dxname = dx.getFullName();
          boolean existing = containDatasource(dxname);
 
+         // a data source keeps its id for its whole life: a form built object that has none
+         // takes the stored one, so that an edit does not give the data source a new identity
+         if(dx.getId() == null) {
+            dx.setId(resolveDataSourceId(dxname, existing));
+         }
+
          if(existing) {
             boolean write = checkPermission(ResourceType.DATA_SOURCE, dxname, ResourceAction.WRITE);
             boolean delete = checkPermission(ResourceType.DATA_SOURCE, dxname, ResourceAction.DELETE);
@@ -1336,12 +1349,151 @@ public class DataSourceRegistry implements MessageListener {
       // while the data source is still there
       AssetEntry[] domains =
          getDataSourceEntries(dxname, dxname + "/", AssetEntry.Type.DOMAIN, true);
+      // the data source is removed and parsed again, it keeps the id it has at this path
+      String retainedId = readStoredDataSourceId(dxname);
       removeObject(new AssetEntry(AssetRepository.QUERY_SCOPE,
                                   AssetEntry.Type.DATA_SOURCE, dxname, null));
       removeObjects(domains);
       parseDomain(elem);
-      parseXDataSource(elem, isImport);
+      RETAINED_ID.set(retainedId);
+
+      try {
+         parseXDataSource(elem, isImport);
+      }
+      finally {
+         RETAINED_ID.remove();
+      }
+
       parseDataModel(dxname, elem);
+   }
+
+   /**
+    * Gets the id of a data source, assigning one to a data source stored by an older version.
+    * The id is only written to the stored object: the index entry, the last modified time of the
+    * data source and the modified event are left as they are, as the data source did not change.
+    * The stored object is read again under the cluster lock, so nodes that backfill at the same
+    * time agree on one id.
+    *
+    * @param fullName the full name of the data source.
+    *
+    * @return the id, or null if the data source can not be loaded (e.g. its connector is not
+    *         installed), is an additional connection, or the id could not be stored.
+    */
+   public String ensureDataSourceId(String fullName) {
+      if(fullName == null) {
+         return null;
+      }
+
+      AssetEntry entry = new AssetEntry(
+         AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE, fullName, null);
+
+      try {
+         XDataSourceWrapper wrapper = (XDataSourceWrapper) getObject(entry, true, false);
+         XDataSource source = wrapper == null ? null : wrapper.getSource();
+
+         if(source == null) {
+            return null;
+         }
+
+         if(source.getId() != null) {
+            return source.getId();
+         }
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to read the id of data source {}", fullName, e);
+         return null;
+      }
+
+      return backfillDataSourceId(entry);
+   }
+
+   private synchronized String backfillDataSourceId(AssetEntry entry) {
+      String fullName = entry.getPath();
+
+      // an additional connection is stored under its parent and has no identity of its own
+      for(int idx = fullName.indexOf('/'); idx > 0; idx = fullName.indexOf('/', idx + 1)) {
+         if(containObject(new AssetEntry(AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE,
+                                         fullName.substring(0, idx), null)))
+         {
+            return null;
+         }
+      }
+
+      try {
+         String id;
+         Lock lock = lockRoot();
+
+         try {
+            // not the cache, another node may have assigned the id since it was loaded
+            XDataSource stored = readStoredDataSource(entry);
+
+            if(stored == null) {
+               return null;
+            }
+
+            id = stored.getId();
+
+            if(id == null) {
+               id = UUID.randomUUID().toString();
+               stored.setId(id);
+               indexedStorage.putXMLSerializable(
+                  entry.toIdentifier(), new XDataSourceWrapper(stored));
+               LOG.info("Assigned id {} to data source {}", id, fullName);
+            }
+         }
+         finally {
+            unlockRoot(lock);
+            indexedStorage.close();
+         }
+
+         cachemap.remove(entry);
+         clearCache2();
+         sendClearDataSourceCacheEvent();
+         return id;
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to assign an id to data source {}", fullName, e);
+         cachemap.remove(entry);
+         clearCache2();
+         return null;
+      }
+   }
+
+   /**
+    * Reads a data source from the storage, not the cache.
+    */
+   private XDataSource readStoredDataSource(AssetEntry entry) {
+      try {
+         XMLSerializable obj = indexedStorage.getXMLSerializable(entry.toIdentifier(), null);
+         return obj instanceof XDataSourceWrapper wrapper ? wrapper.getSource() : null;
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to read data source {}", entry.getPath(), e);
+         return null;
+      }
+      finally {
+         indexedStorage.close();
+      }
+   }
+
+   private String readStoredDataSourceId(String fullName) {
+      XDataSource stored = readStoredDataSource(new AssetEntry(
+         AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE, fullName, null));
+      return stored == null ? null : stored.getId();
+   }
+
+   /**
+    * Gets the id for a data source that is saved without one: the id stored at its path, the id
+    * the data source had before it was replaced by an import, or a new id.
+    */
+   private String resolveDataSourceId(String fullName, boolean existing) {
+      String id = existing ? readStoredDataSourceId(fullName) : null;
+
+      if(id == null) {
+         id = RETAINED_ID.get();
+      }
+
+      return id != null ? id : UUID.randomUUID().toString();
    }
 
    private synchronized void parseDataModel(String dxname, Element elem) throws Exception {
@@ -4622,6 +4774,7 @@ public class DataSourceRegistry implements MessageListener {
 
    private static final IndexedStorage.Filter datasourceFilter =
       DataSourceRegistry::matchesDataSourceFilter;
+   private static final ThreadLocal<String> RETAINED_ID = new ThreadLocal<>();
    public static final ThreadLocal<Boolean> IGNORE_GLOBAL_SHARE = ThreadLocal.withInitial(() -> false);
 
 }
