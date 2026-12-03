@@ -1813,6 +1813,9 @@ class WizScheduleServiceTest {
          when(tasks.getEditorModel(any(ScheduleTask.class), any())).thenAnswer(
             inv -> editorModel(inv.getArgument(0)));
          when(tasks.canDeleteTask(any(), any())).thenReturn(true);
+         when(tasks.getActionFeatures(any())).thenReturn(
+            new ScheduleTaskService.ActionFeatures(true, true, true, true));
+         when(tasks.isStartTimeEnabled(any())).thenReturn(true);
          when(tasks.validateTask(any(), any(), any(), anyBoolean(), any())).thenAnswer(inv -> {
             ScheduleTaskEditorModel model = inv.getArgument(0);
             return candidate(model, stored.get(model.oldTaskName()), inv.getArgument(2));

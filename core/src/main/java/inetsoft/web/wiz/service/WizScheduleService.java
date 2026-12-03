@@ -813,8 +813,14 @@ public class WizScheduleService {
          }
 
          AssetEntry folderEntry = parent;
-         task = refused(() -> scheduleTaskService.createTask(model, folderEntry, linkUri, real,
-                                                          ScheduleTaskScope.OWN, store));
+         // Bug #83140: the save's sanitizer drops the parts a user without the matching schedule
+         // option may not set, so the task is built without storing, compared with the request,
+         // and only then stored
+         ScheduleTask built = refused(() -> scheduleTaskService.createTask(
+            model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, false));
+         requireOptionsKept(model, built, real);
+         task = !store ? built : refused(() -> scheduleTaskService.createTask(
+            model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, true));
       }
       else {
          ScheduleTask stored = requireOwnTask(name, user);
@@ -823,18 +829,34 @@ public class WizScheduleService {
             .orgId(null)
             .build();
 
+         ScheduleTask built = refused(() -> scheduleTaskService.validateTask(
+            bound, linkUri, real, false, ScheduleTaskScope.OWN));
+         requireOptionsKept(model, built, real);
+
          if(store) {
             ScheduleTaskDialogModel saved = refused(() -> scheduleTaskService.saveTask(
                bound, linkUri, real, false, ScheduleTaskScope.OWN));
             task = scheduleManager.getScheduleTask(saved.name());
          }
          else {
-            task = refused(() -> scheduleTaskService.validateTask(bound, linkUri, real, false,
-                                                                 ScheduleTaskScope.OWN));
+            task = built;
          }
       }
 
       return views.view(task, user, false);
+   }
+
+   /**
+    * Refuses a request that uses a schedule option the user lacks, naming the field, instead of
+    * letting the save's sanitizer drop it (Bug #83140).
+    */
+   private void requireOptionsKept(ScheduleTaskEditorModel asked, ScheduleTask built,
+                                   Principal real)
+      throws Exception
+   {
+      WizScheduleEditorOptions.requireKept(
+         asked, scheduleTaskService.getEditorModel(built, real),
+         scheduleTaskService.getActionFeatures(real), scheduleTaskService.isStartTimeEnabled(real));
    }
 
    /**
