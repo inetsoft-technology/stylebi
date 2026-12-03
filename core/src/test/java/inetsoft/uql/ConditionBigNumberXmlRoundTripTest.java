@@ -39,8 +39,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Bug #82378: a saved condition value above 2^53 was rounded to a double when the xml was read
- * back (scalar of type double, decimal in a one-of list as plain strings of any type), so the
- * reopened condition matched the neighbouring row.
+ * back (a scalar of type double or decimal, and the items of a one-of list of any numeric type),
+ * so the reopened condition matched the neighbouring row. Small and fractional decimals must
+ * read back exactly as before.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -98,6 +99,69 @@ class ConditionBigNumberXmlRoundTripTest {
       assertTrue(matches(loaded, type, bb));
       assertFalse(matches(loaded, type, ba.subtract(BigDecimal.ONE)));
       assertFalse(matches(loaded, type, bb.add(BigDecimal.ONE)));
+   }
+
+   @ParameterizedTest
+   @CsvSource({
+      "0.1", "1.10", "100000000", "123456789.123456789", "9007199254740995.5",
+      "0.12345678901234567890", "-2.50"
+   })
+   void smallAndFractionalDecimalKeepsItsText(String text) throws Exception {
+      Condition cond = new Condition(XSchema.DECIMAL);
+      cond.setOperation(XCondition.EQUAL_TO);
+      cond.addValue(text);
+
+      Condition loaded = roundTrip(cond);
+
+      assertEquals(text, loaded.getValues().get(0));
+      assertEquals(cond, loaded);
+      assertEquals(cond.hashCode(), loaded.hashCode());
+   }
+
+   @ParameterizedTest
+   @CsvSource({
+      "double,9007199254740995", "decimal,9007199254740995", "long,9007199254740995",
+      "double,5", "decimal,5", "long,5", "double,1.5", "decimal,1.5"
+   })
+   void scalarEqualsAndHashCodeSurviveXml(String type, String text) throws Exception {
+      Condition cond = new Condition(type);
+      cond.setOperation(XCondition.EQUAL_TO);
+      cond.addValue(XSchema.LONG.equals(type) ? (Object) Long.valueOf(text) : text);
+
+      Condition loaded = roundTrip(cond);
+
+      assertEquals(cond, loaded);
+      assertEquals(loaded, cond);
+      assertEquals(cond.hashCode(), loaded.hashCode());
+   }
+
+   @ParameterizedTest
+   @CsvSource({ "double", "decimal", "long" })
+   void betweenPairIsExact(String type) throws Exception {
+      Condition cond = new Condition(type);
+      cond.setOperation(XCondition.BETWEEN);
+      cond.addValue(item(type, "9007199254740993"));
+      cond.addValue(item(type, "9007199254740999"));
+
+      Condition loaded = roundTrip(cond);
+
+      assertTrue(matches(loaded, type, new BigDecimal("9007199254740993")));
+      assertTrue(matches(loaded, type, new BigDecimal("9007199254740996")));
+      assertTrue(matches(loaded, type, new BigDecimal("9007199254740999")));
+      assertFalse(matches(loaded, type, new BigDecimal("9007199254740992")));
+      assertFalse(matches(loaded, type, new BigDecimal("9007199254741000")));
+      assertEquals(cond, loaded);
+   }
+
+   @Test
+   void smallDecimalOneOfKeepsItsText() throws Exception {
+      Condition cond = new Condition(XSchema.DECIMAL);
+      cond.setOperation(XCondition.ONE_OF);
+      cond.addValue(new Object[] { "0.1", "1.10", "100000000" });
+
+      Object[] items = (Object[]) roundTrip(cond).getValues().get(0);
+
+      assertArrayEquals(new Object[] { "0.1", "1.10", "100000000" }, items);
    }
 
    @Test

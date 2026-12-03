@@ -2197,8 +2197,9 @@ public class Condition extends AbstractCondition {
 
    /**
     * Parse a saved value of a double, decimal or long condition without rounding it to a double
-    * (bug #82378).
-    * @return the parsed number, or null if the type is another one or the text is not a number.
+    * (bug #82378). A decimal keeps its text unless it is a whole number a double cannot hold,
+    * which becomes an exact BigDecimal, so a small or fractional decimal reads back as before.
+    * @return the parsed number, or null to keep the old handling.
     */
    private Object parseExactNumber(String val) {
       String type = getType();
@@ -2209,7 +2210,13 @@ public class Condition extends AbstractCondition {
       }
 
       try {
-         return isLong ? (Object) Long.valueOf(val.trim()) : parseDoubleValue(val.trim());
+         if(isLong) {
+            return Long.valueOf(val.trim());
+         }
+
+         Object num = parseDoubleValue(val.trim());
+
+         return XSchema.DECIMAL.equals(type) && !(num instanceof BigDecimal) ? null : num;
       }
       catch(NumberFormatException ex) {
          return null;
@@ -2346,12 +2353,28 @@ public class Condition extends AbstractCondition {
          return strictMatchNull == cond2.strictMatchNull;
       }
 
-      return values.equals(cond2.values);
+      return comparableValues().equals(cond2.comparableValues());
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(super.hashCode(), op == NULL ? null : values, strictMatchNull);
+      return Objects.hash(super.hashCode(), op == NULL ? null : comparableValues(),
+                          strictMatchNull);
+   }
+
+   // bug #82378: a big decimal is a BigDecimal after a reopen and a String before, same text
+   private List<Object> comparableValues() {
+      if(!XSchema.DECIMAL.equals(getType())) {
+         return values;
+      }
+
+      List<Object> list = new ArrayList<>(values.size());
+
+      for(Object val : values) {
+         list.add(val instanceof BigDecimal ? ((BigDecimal) val).toPlainString() : val);
+      }
+
+      return list;
    }
 
    /**
