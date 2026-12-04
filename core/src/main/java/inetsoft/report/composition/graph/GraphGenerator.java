@@ -4274,7 +4274,10 @@ public abstract class GraphGenerator {
          // box/whisker (both share the same grouping dims in BoxDataSet). (75643)
          outlier.setHint(PointElement.HINT_BOXPLOT_OUTLIER, "true");
 
-         elements.add(new SchemaElement(new BoxPainter()));
+         SchemaElement box = new SchemaElement(new BoxPainter());
+         // a marked box plot dodges its boxes in legend order
+         box.setSeriesInLegendOrder(vizContext.modern);
+         elements.add(box);
          elements.add(outlier);
       }
       else if(GraphTypes.isWaterfall(chartType)) {
