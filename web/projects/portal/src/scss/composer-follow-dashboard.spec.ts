@@ -202,15 +202,23 @@ const OBJECT_RULES: [selectorFragment: string, property: string, value: string][
    [LINE_SETTING, "--inet-icon-color", "var(--inet-viz-text-dark)"],
 ];
 
-// the page break and the intro card sit on the pane itself, so their rules need the pane class alone; the intro's
-// first class is doubled so the rules outrank the card's own component rules (a tie goes to the component's style
-// element, which is added later)
-const INTRO = ".intro.intro";
+// the page break and the intro card sit on the pane itself, so their rules need the pane class alone
+const INTRO = ".intro";
 const PAGE_LINE = "vs-page-break .line";
 const PAGE_TEXT = "vs-page-break .text";
 const INTRO_CARD = `${INTRO} .intro-content`;
 const INTRO_TEXT = `${INTRO} .intro-content--muted`;
 const INTRO_ICONS = `${INTRO} .intro-content i`;
+// the properties that compete with a partial property on the same element: shorthands and longhands together, and
+// the icon colour with the colour it draws in
+const FAMILIES: Record<string, string[]> = {
+   "background": ["background", "background-color"],
+   "background-color": ["background", "background-color"],
+   "border-color": ["border", "border-color"],
+   "color": ["color"],
+   "--inet-icon-color": ["--inet-icon-color", "color"],
+};
+
 const SURFACE_RULES: [selectorFragment: string, property: string, value: string][] = [
    [PAGE_LINE, "background-color", "var(--inet-viz-text-subtle-dark)"],
    [PAGE_TEXT, "color", "var(--inet-viz-text-dark)"],
@@ -613,7 +621,9 @@ describe("composer follows the dashboard", () => {
    });
 
    // every partial selector the elements list beats the component rules it competes with; returns the selectors proved
-   const prove = (elements: typeof ELEMENTS): Set<string> => {
+   // perProperty: a component rule competes only if it sets a property in the same family as the partial's property
+   // (the surface elements); a selector no component rule sets any such property for is listed in `unopposed`
+   const prove = (elements: typeof ELEMENTS, perProperty = false, unopposed: string[] = []): Set<string> => {
       const partial = rules(compile(PARTIAL));
       const ownRule = (r: Rule) => r.selectors.some(s => s.startsWith(CANVAS) || s.startsWith(BINDING_EDITOR));
       const covered = new Set<string>();
@@ -626,6 +636,30 @@ describe("composer follows the dashboard", () => {
             for(const selector of rule.selectors.filter(s => expected.includes(s))) {
                covered.add(selector);
                let competitors: string[];
+
+               if(perProperty) {
+                  const component = rules(encapsulated(file));
+
+                  for(const property of propertiesOf(rule.body)) {
+                     const family = FAMILIES[property];
+                     expect(family, `${selector}: ${property} has a competing family`).toBeDefined();
+                     const same = component.filter(r => propertiesOf(r.body).some(p => family.includes(p)))
+                        .flatMap(r => r.selectors).filter(s => classes.some(c => hasClass(subject(s), c)));
+
+                     if(same.length === 0) {
+                        unopposed.push(`${selector} ${property}`);
+                        continue;
+                     }
+
+                     const top = highest(same.map(specificity));
+                     const own = specificity(selector);
+                     expect(greater(own, top),
+                        `${selector} ${property} (${own.join(",")}) beats ${same.find(s => specificity(s).join() === top.join())} (${top.join(",")})`)
+                        .toBe(true);
+                  }
+
+                  continue;
+               }
 
                if(file === GLOBAL) {
                   // the button: every global rule that sets the same property on a .form-control, the partial's
@@ -659,7 +693,7 @@ describe("composer follows the dashboard", () => {
 
    it("objectRulesOutrankTheComponents", () => {
       const partial = rules(compile(PARTIAL));
-      const covered = new Set([...prove(ELEMENTS), ...prove(SURFACE_ELEMENTS)]);
+      const covered = new Set([...prove(ELEMENTS), ...prove(SURFACE_ELEMENTS, true)]);
 
       // no partial selector escapes the proof
       for(const selector of partial.flatMap(r => r.selectors)) {
@@ -668,11 +702,18 @@ describe("composer follows the dashboard", () => {
    });
 
    it("surfaceRulesOutrankTheComponents", () => {
-      const proved = prove(SURFACE_ELEMENTS);
+      const unopposed: string[] = [];
+      const proved = prove(SURFACE_ELEMENTS, true, unopposed);
 
       for(const [fragment] of SURFACE_RULES) {
          expect(proved.has(lineRule(fragment)), `${fragment}: proved against today's rules`).toBe(true);
       }
+
+      // no component rule sets these properties today: nothing to outrank, listed so a new competitor shows up here
+      expect(unopposed.map(s => s.replace(`${CANVAS} `, "")).sort(), "properties no component rule sets").toEqual([
+         "vs-page-break .text color",
+         `${INTRO_ICONS} --inet-icon-color`,
+      ].sort());
    });
 
    // a guard: the component rules keep today's values; passes before and after

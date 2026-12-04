@@ -146,16 +146,15 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
 
 // The intro card mirrors the light case: the surface with a hairline border, and the text colour for its text
 // and its two icons (through the icon colour property, as the badges' glyphs do). The card keeps its .8 opacity.
-// The first class is doubled so these rules outrank the card's component rules, which tie with them otherwise.
-#{$canvas} .intro.intro .intro-content {
+#{$canvas} .intro .intro-content {
   background: var(--inet-viz-surface-dark);
   border-color: var(--inet-viz-hairline-dark);
 }
 
-#{$canvas} .intro.intro .intro-content--muted {
+#{$canvas} .intro .intro-content--muted {
   color: var(--inet-viz-text-dark);
 }
 
-#{$canvas} .intro.intro .intro-content i {
+#{$canvas} .intro .intro-content i {
   --inet-icon-color: var(--inet-viz-text-dark);
 }
