@@ -480,7 +480,7 @@ public class LegendGroup extends BoundedContainer {
     * Get the gap limited by the space left in the available size after the legend
     * content min size, so a large gap can't take over the whole legend area.
     */
-   private int getEffectiveGap() {
+   public int getEffectiveGap() {
       int gap = getLegendGap();
 
       // the classic layout takes the full gap whatever room is left

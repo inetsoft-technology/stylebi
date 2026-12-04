@@ -705,10 +705,15 @@ public class VGraph extends BoundedContainer {
             }
 
             vlegendsw = legendW;
-            legendPercent = Math.min(legendPercent, legendMaxRatio > 0 ? legendMaxRatio : 0.5);
-            vlegendsh = legendPercent * legendH;
 
-            if(legendMaxRatio <= 0) {
+            // a strict cap measures the legend alone, its gap to the plot is added outside it
+            if(legendMaxRatio > 0) {
+               vlegendsh = Math.min(legendPercent * legendH,
+                                    legendMaxRatio * legendH + vlegends.getEffectiveGap());
+            }
+            else {
+               legendPercent = Math.min(legendPercent, 0.5);
+               vlegendsh = legendPercent * legendH;
                vlegendsh = Math.max(vlegendsh, vlegends.getMinHeight());
             }
          }
@@ -721,10 +726,15 @@ public class VGraph extends BoundedContainer {
             }
 
             vlegendsh = legendH;
-            legendPercent = Math.min(legendPercent, legendMaxRatio > 0 ? legendMaxRatio : 0.5);
-            vlegendsw = legendPercent * legendW;
 
-            if(legendMaxRatio <= 0) {
+            // a strict cap measures the legend alone, its gap to the plot is added outside it
+            if(legendMaxRatio > 0) {
+               vlegendsw = Math.min(legendPercent * legendW,
+                                    legendMaxRatio * legendW + vlegends.getEffectiveGap());
+            }
+            else {
+               legendPercent = Math.min(legendPercent, 0.5);
+               vlegendsw = legendPercent * legendW;
                vlegendsw = Math.max(vlegendsw, vlegends.getMinWidth());
             }
          }
