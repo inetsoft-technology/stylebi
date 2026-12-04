@@ -116,7 +116,7 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
 
 // The script and condition glyphs mirror the light case: the text colour on the badge's fill. The icon font
 // draws in var(--inet-icon-color), as the move handles' glyph does (_composer-overlay.scss). The binding
-// editor's rule includes the lock.
+// editor's rule includes the lock: the editor shows no shapes, so its lock needs no exception.
 #{$canvas} .viz-modern :is(.script-icon-position, .condition-icon-position)#{$skip-inner} {
   --inet-icon-color: var(--inet-viz-text-dark);
 }

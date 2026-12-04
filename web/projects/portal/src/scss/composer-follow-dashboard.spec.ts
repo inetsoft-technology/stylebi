@@ -393,7 +393,7 @@ const ELEMENTS: [element: string, selectors: string[], file: string, classes: st
    ["the zones", [canvasObject(ZONE), editorObject(ZONE)], CHART, ["chart-area__axis-surface"]],
    ["the badges", [canvasObject(BADGES), editorObject(BADGES), editorObject(GLYPHS)], EDITABLE,
     ["script-icon-position", "condition-icon-position"]],
-   ["the lock", [CANVAS_LOCK, editorObject(".lock-icon")], EDITABLE, ["lock-icon"]],
+   ["the lock", [CANVAS_LOCK, editorObject(".lock-icon"), editorObject(GLYPHS)], EDITABLE, ["lock-icon"]],
    ["the line's badges", [LINE_GLYPH, LINE_LOCK, LINE_SETTING].map(lineRule), EDITABLE,
     ["lock-icon", "script-icon-position"]],
 ];

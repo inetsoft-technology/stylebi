@@ -147,10 +147,10 @@ How it works (Feature #80673):
   dashboard's background rather than the shell; on a dark background each overlay mirrors its
   light-dashboard look in the dark surface family. The items drawn over an object (the Edit button,
   the empty chart's card, button and drop zones, and the script, condition and lock badges, except a
-  shape's lock) follow it on modern objects only; the line's icons, the snap grid, the page break's label and the
-  intro card follow it on any dashboard, classic ones included. The binding editor follows the
-  object's own mark instead. The viewer, the wizard preview and custom-theme pages keep today's
-  look); everything else in a light shell is unchanged.
+  shape's lock) follow it on modern objects only; the line's icons, the snap grid, the page break's
+  label and the intro card follow it on any dashboard, classic ones included. The binding editor
+  follows the object's own mark instead. The viewer, the wizard preview and custom-theme pages keep
+  today's look); everything else in a light shell is unchanged.
 - **Resolved on the server** by `ShellDarkMode.isDark()`, called from `HomePageController`: a custom
   theme is never dark; then the user's `UserEnv` `shellAppearance` (`light` / `dark`; honored, but no
   UI writes it yet); then `portal.shellDark`, org scoped with the site value as fallback, default
