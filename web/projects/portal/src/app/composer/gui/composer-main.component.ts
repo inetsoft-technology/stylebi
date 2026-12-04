@@ -1785,7 +1785,6 @@ export class ComposerMainComponent implements OnInit, OnDestroy, AfterViewInit {
       }
    }
 
-   /** Opens a blank viewsheet to anchor an AI agent connection started with no sheet focused. */
    openNewViewsheet(baseEntry: AssetEntry, gettingStarted?: boolean, isWiz?: boolean): void {
       if(baseEntry && baseEntry.folder && baseEntry.type === AssetType.FOLDER) {
          baseEntry = null;

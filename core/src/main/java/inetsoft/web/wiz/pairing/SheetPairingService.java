@@ -260,9 +260,12 @@ public class SheetPairingService {
          }
       }
 
+      // The sentinel names the page: its tab id survives a reconnect, so a later code from the
+      // same tab is recognisably the same Composer; the socket id stands in when none was sent.
+      String page = isBlank(tabId) ? socketSessionId : tabId.trim();
       String code = newCode();
       grants.put(code, new PairingGrant(
-         code, COMPOSER_RUNTIME_PREFIX + socketSessionId, ownerIdentity, socketSessionId,
+         code, COMPOSER_RUNTIME_PREFIX + page, ownerIdentity, socketSessionId,
          socketUserName, clock.getAsLong(), TTL_MILLIS, SheetType.COMPOSER, null, null,
          new PairingGrant.ComposerScope(isBlank(tabId) ? null : tabId.trim(), focusedId,
                                         focusedType, browser)));

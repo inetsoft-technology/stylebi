@@ -140,6 +140,16 @@ class SheetOpenServiceComposer82242Test {
    }
 
    @Test
+   void refusesToOpenIntoAPageWhoseConnectionIsDown() {
+      when(sheetSessions.isComposerDisconnected(TOKEN)).thenReturn(true);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+         service.openSavedSheet(TOKEN, agent, SheetType.VIEWSHEET, "Sales/Dashboard", null, false));
+      assertTrue(e.getMessage().contains("connection to the server dropped"), e.getMessage());
+      verifyNoInteractions(viewsheetService);
+   }
+
+   @Test
    void aComposerPairingThatEndedWithItsTabSaysSo() {
       when(sheetSessions.resolveActing(eq("tok-gone"), eq(OWNER))).thenReturn(null);
       when(sheetSessions.endedReason("tok-gone")).thenReturn(SheetSessionService.COMPOSER_CLOSED);

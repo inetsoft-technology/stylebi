@@ -300,8 +300,23 @@ public class SheetSessionService {
                                               s.connectionMode(), s.socketSessionId(),
                                               s.socketUserName(), s.editorContext(),
                                               s.followFocusEnabled());
-      sessions.put(token, refreshed);
-      return refreshed;
+
+      // Compare-and-set, not put: a concurrent rebind (rebindComposer/rebindSocket) or end of
+      // this session must not be undone by a refresh based on the value read above (Bug #82242).
+      // When the entry changed meanwhile, the current one is answered, re-checked like above.
+      if(sessions.replace(token, s, refreshed)) {
+         return refreshed;
+      }
+
+      JoinSession current = sessions.get(token);
+
+      if(current == null || current.isExpired(clock.getAsLong()) ||
+         !current.ownerIdentity().equals(agentIdentity) || isComposer(current) && !allowComposer)
+      {
+         return null;
+      }
+
+      return current;
    }
 
    /**

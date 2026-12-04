@@ -743,14 +743,21 @@ public class SheetJoinService {
          return false;
       }
 
-      if(sessions.rebindSocket(runtimeId, browserKey, socketSessionId, socketUserName).isEmpty()) {
-         return false;
-      }
+      boolean paired =
+         !sessions.rebindSocket(runtimeId, browserKey, socketSessionId, socketUserName).isEmpty();
 
+      // The runtime is re-stamped with the page's new socket even when no agent is attached yet
+      // (Bug #82242): it is the browser's own runtime and its own live socket, and a Composer
+      // pairing finds the tabs of its page by that socket (SheetOpenService.listOpenSheets). A
+      // runtime left on the old id would be missing from the list after any reconnect.
       runtimeSheet.setSocketSessionId(socketSessionId);
 
       if(socketUserName != null) {
          runtimeSheet.setSocketUserName(socketUserName);
+      }
+
+      if(!paired) {
+         return false;
       }
 
       LOG.info("Pairing socket session re-stamped after reconnect (runtimeId={}, sessionId={})",
@@ -778,6 +785,16 @@ public class SheetJoinService {
          sessions.rebindComposer(browserKey, tabId, socketSessionId, socketUserName);
 
       if(rebound.isEmpty()) {
+         // Nothing to re-point: the page's pairing ended while it was away (or it had none).
+         // Its toolbar may still show "connected" from before the drop, and the "not connected"
+         // notice went to the dead socket, so say it again on the new one (Bug #82242).
+         try {
+            broadcast.sendComposerAgentActive(socketSessionId, false, null);
+         }
+         catch(Exception ex) {
+            LOG.warn("Composer rebind found no pairing, and notifying the toolbar failed", ex);
+         }
+
          return false;
       }
 

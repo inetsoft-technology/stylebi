@@ -110,7 +110,9 @@ class ComposerPairing82242Test {
       PairingGrant grant = pairing.peek(code);
 
       assertEquals(SheetType.COMPOSER, grant.sheetType());
-      assertEquals(SheetPairingService.COMPOSER_RUNTIME_PREFIX + SOCK, grant.runtimeId());
+      // named by the page's tab id, which survives a reconnect (a new code from the same tab
+      // names the same Composer)
+      assertEquals(SheetPairingService.COMPOSER_RUNTIME_PREFIX + "tab-A", grant.runtimeId());
       assertNull(grant.editorContext());
       assertEquals("tab-A", grant.composer().tabId());
       assertNull(grant.composer().focusedRuntimeId());
@@ -318,6 +320,32 @@ class ComposerPairing82242Test {
       assertNull(sessions.resolveActing(token, ALICE_KEY));
       assertEquals(SheetSessionService.COMPOSER_CLOSED, sessions.endedReason(token));
       verify(broadcast).sendComposerAgentActive(SOCK, false, null);
+   }
+
+   @Test
+   void aPageThatComesBackAfterItsPairingEndedIsToldItIsNotConnected() throws PairingException {
+      String token = joinComposer().sessionToken();
+      sessions.socketClosed(SOCK);
+      now.addAndGet(SheetSessionService.COMPOSER_GRACE_MILLIS);
+      sessions.evictClosedComposers();
+      clearInvocations(broadcast);
+
+      assertFalse(join.rebindComposer("tab-A", alice, "sock-2", "alice-dest"));
+
+      // the earlier "not connected" went to the dead socket; the new one hears it too
+      verify(broadcast).sendComposerAgentActive("sock-2", false, null);
+      assertNull(sessions.resolveActing(token, ALICE_KEY));
+   }
+
+   @Test
+   void aRefreshNeverUndoesARebind() throws PairingException {
+      String token = joinComposer().sessionToken();
+      join.rebindComposer("tab-A", alice, "sock-2", "alice-dest");
+
+      JoinSession refreshed = sessions.resolveActing(token, ALICE_KEY);
+
+      assertEquals("sock-2", refreshed.socketSessionId());
+      assertEquals("sock-2", sessions.peekComposer(token, ALICE_KEY).socketSessionId());
    }
 
    @Test

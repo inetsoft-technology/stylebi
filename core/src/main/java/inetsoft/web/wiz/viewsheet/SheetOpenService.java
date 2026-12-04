@@ -324,6 +324,7 @@ public class SheetOpenService {
       // A viewer session never opens another sheet -- without this, open_viewsheet from a
       // viewer-paired session minted an editable design runtime (spike item 6), a mode escape.
       ViewerModePolicy.requireNotViewer(actingSession, runtimeAccess);
+      requireComposerConnected(actingSession);
 
       // Same laundering hazard createViewsheet/createWorksheet guard against: a pane-scoped
       // session is a write handle for ONE script location and must not mint a whole-sheet one.
@@ -793,6 +794,7 @@ public class SheetOpenService {
 
       // A viewer session never creates a sheet (see openSavedSheet).
       ViewerModePolicy.requireNotViewer(actingSession, runtimeAccess);
+      requireComposerConnected(actingSession);
 
       // Same class of bug openBaseWorksheet guards against (see its own guard and comment
       // above): a pane-scoped session is a write handle for ONE script location, and minting a
@@ -943,6 +945,7 @@ public class SheetOpenService {
 
       // A viewer session never creates a sheet (see openSavedSheet).
       ViewerModePolicy.requireNotViewer(actingSession, runtimeAccess);
+      requireComposerConnected(actingSession);
 
       // Same class of bug openBaseWorksheet/createViewsheet guard against: a pane-scoped session
       // is a write handle for ONE script location, and minting a new whole-sheet
@@ -1183,7 +1186,18 @@ public class SheetOpenService {
             "connect_sheet with the code.");
       }
 
-      return sheetSessions.resolveActing(token, agentKey(user));
+      JoinSession acting = sheetSessions.resolveActing(token, agentKey(user));
+      requireComposerStillOpen(acting, token);
+
+      if(acting == null) {
+         throw new IllegalArgumentException(
+            "No connected Composer session: " + token + ". " + toolName + " needs a Composer " +
+            "pairing; ask the user to click the link icon in the Composer toolbar and run " +
+            "connect_sheet with the code.");
+      }
+
+      requireComposerConnected(acting);
+      return acting;
    }
 
    /**
@@ -1243,6 +1257,22 @@ public class SheetOpenService {
       Principal browser = SheetSessionService.isComposer(actingSession)
          ? sheetSessions.composerBrowser(actingSession.sessionToken()) : null;
       return browser == null ? user : browser;
+   }
+
+   /**
+    * Refuses to act through a Composer session whose page connection is gone and may still come
+    * back (its reconnect grace): an open or create would be pushed to a socket nobody listens on,
+    * reported as a success while no tab shows it (Bug #82242).
+    */
+   private void requireComposerConnected(JoinSession acting) {
+      if(SheetSessionService.isComposer(acting) &&
+         sheetSessions.isComposerDisconnected(acting.sessionToken()))
+      {
+         throw new IllegalArgumentException(
+            "The Composer tab's connection to the server dropped and has not come back yet. " +
+            "Wait a few seconds and retry; if it still fails, the tab was reloaded or closed and " +
+            "the user needs to click the link icon for a new code.");
+      }
    }
 
    /**
