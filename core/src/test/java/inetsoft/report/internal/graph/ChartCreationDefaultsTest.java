@@ -260,6 +260,66 @@ class ChartCreationDefaultsTest {
    }
 
    @Test
+   void aGanttListsItsTasksInSourceOrder() {
+      VSChartDimensionRef project = dim("Project");
+      VSChartDimensionRef task = dim("Task");
+
+      ChartCreationDefaults.applyGanttOrder(gantt(project, task), modern());
+
+      assertEquals(XConstants.SORT_NONE, task.getOrder());
+      assertEquals(XConstants.SORT_ASC, project.getOrder(), "an outer field keeps its sort");
+   }
+
+   @Test
+   void aGanttKeepsAnAuthorSortADateAndANamedGroup() {
+      VSChartDimensionRef desc = dim("Task");
+      desc.setOrder(XConstants.SORT_DESC);
+      ChartCreationDefaults.applyGanttOrder(gantt(desc), modern());
+      assertEquals(XConstants.SORT_DESC, desc.getOrder());
+
+      VSChartDimensionRef specific = dim("Task");
+      specific.setOrder(XConstants.SORT_SPECIFIC);
+      specific.setManualOrderList(new ArrayList<>(Arrays.asList("b", "a")));
+      ChartCreationDefaults.applyGanttOrder(gantt(specific), modern());
+      assertEquals(XConstants.SORT_SPECIFIC, specific.getOrder());
+      assertEquals(Arrays.asList("b", "a"), specific.getManualOrderList());
+
+      VSChartDimensionRef byValue = dim("Task");
+      byValue.setOrder(XConstants.SORT_VALUE_ASC);
+      byValue.setSortByColValue("Start");
+      ChartCreationDefaults.applyGanttOrder(gantt(byValue), modern());
+      assertEquals(XConstants.SORT_VALUE_ASC, byValue.getOrder());
+      assertEquals("Start", byValue.getSortByColValue());
+
+      VSChartDimensionRef date = dim("Week");
+      date.setDataType(XSchema.DATE);
+      ChartCreationDefaults.applyGanttOrder(gantt(date), modern());
+      assertEquals(XConstants.SORT_ASC, date.getOrder());
+
+      VSChartDimensionRef group = dim("Task");
+      SNamedGroupInfo named = new SNamedGroupInfo();
+      named.setGroupValue("g", new ArrayList<>(Arrays.asList("a", "b")));
+      group.setNamedGroupInfo(named);
+      ChartCreationDefaults.applyGanttOrder(gantt(group), modern());
+      assertEquals(XConstants.SORT_ASC, group.getOrder());
+   }
+
+   @Test
+   void aClassicGanttAndAnotherTypeKeepTheTaskSort() {
+      VSChartDimensionRef legacy = dim("Task");
+      ChartCreationDefaults.applyGanttOrder(gantt(legacy), VizContext.LEGACY);
+      assertEquals(XConstants.SORT_ASC, legacy.getOrder());
+
+      VSChartDimensionRef category = dim("Task");
+      VSChartInfo bar = new DefaultVSChartInfo();
+      bar.setChartType(GraphTypes.CHART_BAR);
+      bar.addYField(category);
+      bar.addXField(sum("Sales"));
+      ChartCreationDefaults.applyGanttOrder(bar, modern());
+      assertEquals(XConstants.SORT_ASC, category.getOrder());
+   }
+
+   @Test
    void aTreemapColoursByItsTopLevel() {
       for(int type : new int[] { GraphTypes.CHART_TREEMAP, GraphTypes.CHART_SUNBURST,
                                  GraphTypes.CHART_ICICLE, GraphTypes.CHART_CIRCLE_PACKING })
@@ -431,6 +491,61 @@ class ChartCreationDefaultsTest {
    }
 
    @Test
+   void enteringAGanttListsTheTasksInSourceOrder() {
+      VSChartDimensionRef project = dim("Project");
+      VSChartDimensionRef task = dim("Task");
+      ChartCreationDefaults.afterTypeChange(gantt(project, task), GraphTypes.CHART_BAR,
+                                            GraphTypes.CHART_GANTT, modern(), SO_NONE);
+      assertEquals(XConstants.SORT_NONE, task.getOrder());
+      assertEquals(XConstants.SORT_ASC, project.getOrder());
+
+      VSChartDimensionRef again = dim("Task");
+      ChartCreationDefaults.afterTypeChange(gantt(again), GraphTypes.CHART_GANTT,
+                                            GraphTypes.CHART_GANTT, modern(), SO_NONE);
+      assertEquals(XConstants.SORT_ASC, again.getOrder());
+   }
+
+   @Test
+   void aTaskDropOnAGanttListsTheTasksInSourceOrder() {
+      for(int region : new int[] { ChartConstants.DROP_REGION_Y, ChartConstants.DROP_REGION_Y2 }) {
+         VSChartDimensionRef project = dim("Project");
+         VSChartDimensionRef task = dim("Task");
+
+         ChartCreationDefaults.afterDrop(gantt(project, task), region, Arrays.asList(task),
+                                         modern(), SO_NONE);
+
+         assertEquals(XConstants.SORT_NONE, task.getOrder(), "region " + region);
+         assertEquals(XConstants.SORT_ASC, project.getOrder(), "region " + region);
+      }
+   }
+
+   // the task is left as it was when the dropped field lands before it
+   @Test
+   void anOuterDropOnAGanttLeavesEveryYSort() {
+      VSChartDimensionRef project = dim("Project");
+      VSChartDimensionRef task = dim("Task");
+
+      ChartCreationDefaults.afterDrop(gantt(project, task), ChartConstants.DROP_REGION_Y,
+                                      Arrays.asList(project), modern(), SO_NONE);
+
+      assertEquals(XConstants.SORT_ASC, project.getOrder());
+      assertEquals(XConstants.SORT_ASC, task.getOrder());
+   }
+
+   @Test
+   void aGanttDropOffTheTaskShelfLeavesTheTask() {
+      VSChartDimensionRef task = dim("Task");
+      GanttVSChartInfo info = gantt(task);
+
+      ChartCreationDefaults.afterDrop(info, ChartConstants.DROP_REGION_COLOR,
+                                      Arrays.asList(dim("Task")), modern(), SO_NONE);
+      ChartCreationDefaults.afterDrop(info, ChartConstants.DROP_REGION_START,
+                                      Arrays.asList(info.getStartField()), modern(), SO_NONE);
+
+      assertEquals(XConstants.SORT_ASC, task.getOrder());
+   }
+
+   @Test
    void aSliceDroppedOnColorSortsButOneDroppedOnTextDoesNot() {
       VSChartDimensionRef onColor = dim("Segment");
       ChartCreationDefaults.afterDrop(pie(onColor, true), ChartConstants.DROP_REGION_COLOR,
@@ -589,6 +704,23 @@ class ChartCreationDefaultsTest {
       VSChartDimensionRef item = dim("Item");
       ChartCreationDefaults.afterWizard(waterfall(item, false), modern(), reader("a", "b"));
       assertEquals(Arrays.asList("a", "b"), item.getManualOrderList());
+
+      VSChartDimensionRef task = dim("Task");
+      ChartCreationDefaults.afterWizard(gantt(task), modern(), SO_NONE);
+      assertEquals(XConstants.SORT_NONE, task.getOrder());
+   }
+
+   @Test
+   void theResetCopyListsAGanttsTasksInSourceOrder() {
+      VSChartDimensionRef project = dim("Project");
+      VSChartDimensionRef task = dim("Task");
+      VSChartInfo info = gantt(project, task);
+
+      ChartCreationDefaults.forResetCopy(info, modern(), SO_NONE);
+
+      assertEquals(GraphTypes.CHART_GANTT, info.getChartType());
+      assertEquals(XConstants.SORT_NONE, task.getOrder());
+      assertEquals(XConstants.SORT_ASC, project.getOrder());
    }
 
    @Test
@@ -667,14 +799,18 @@ class ChartCreationDefaultsTest {
       area.addXField(dim("Region"));
       area.addYField(sum("Sales"));
 
-      ChartInfo[] charts = { pie, wf, tree, mekko, candle, area };
-      DataRef[] landed = { segment, item, division, product, null, null };
+      VSChartDimensionRef task = dim("Task");
+      VSChartInfo gantt = gantt(dim("Project"), task);
+
+      ChartInfo[] charts = { pie, wf, tree, mekko, candle, area, gantt };
+      DataRef[] landed = { segment, item, division, product, null, null, task };
       int[] types = { GraphTypes.CHART_PIE, GraphTypes.CHART_WATERFALL,
                       GraphTypes.CHART_TREEMAP, GraphTypes.CHART_MEKKO,
-                      GraphTypes.CHART_CANDLE, GraphTypes.CHART_AREA };
+                      GraphTypes.CHART_CANDLE, GraphTypes.CHART_AREA, GraphTypes.CHART_GANTT };
       int[] regions = { ChartConstants.DROP_REGION_COLOR, ChartConstants.DROP_REGION_X,
                         ChartConstants.DROP_REGION_GROUP, ChartConstants.DROP_REGION_GROUP,
-                        ChartConstants.DROP_REGION_COLOR, ChartConstants.DROP_REGION_X };
+                        ChartConstants.DROP_REGION_COLOR, ChartConstants.DROP_REGION_X,
+                        ChartConstants.DROP_REGION_Y };
 
       for(int i = 0; i < charts.length; i++) {
          String before = xml(charts[i]);
@@ -827,6 +963,26 @@ class ChartCreationDefaultsTest {
       }
 
       return info;
+   }
+
+   // the dimensions on Y, the last one the task, and Start and End with no aggregate
+   private static GanttVSChartInfo gantt(VSChartDimensionRef... ys) {
+      GanttVSChartInfo info = new GanttVSChartInfo();
+      info.setChartType(GraphTypes.CHART_GANTT);
+
+      for(VSChartDimensionRef y : ys) {
+         info.addYField(y);
+      }
+
+      info.setStartField(detail("Start"));
+      info.setEndField(detail("End"));
+      return info;
+   }
+
+   private static VSChartAggregateRef detail(String name) {
+      VSChartAggregateRef ref = sum(name);
+      ref.setFormula(AggregateFormula.NONE);
+      return ref;
    }
 
    private static VSChartInfo waterfall(VSChartDimensionRef item, boolean inverted) {

@@ -190,6 +190,50 @@ class VSChartBindingHandlerCreationDefaultsTest {
    }
 
    @Test
+   void aTaskOnAMarkedGanttListsTheTasksInSourceOrder() throws Exception {
+      ChartVSAssembly chart = chart(gantt(), true);
+
+      drop(chart, column("Task", XSchema.STRING), shelf("3", 0));
+
+      VSChartInfo info = chart.getVSChartInfo();
+      assertEquals(1, info.getYFieldCount());
+      assertEquals("Task", info.getYField(0).getName());
+      assertEquals(XConstants.SORT_NONE, order(info.getYField(0)));
+   }
+
+   // a field placed after the task becomes the task, and the old one keeps its sort
+   @Test
+   void aNewInnermostFieldOnAMarkedGanttBecomesTheTask() throws Exception {
+      VSChartInfo gantt = gantt();
+      VSChartDimensionRef project = dim("Project");
+      project.setOrder(XConstants.SORT_DESC);
+      gantt.addYField(project);
+      ChartVSAssembly chart = chart(gantt, true);
+
+      drop(chart, column("Task", XSchema.STRING), shelf("3", 1));
+
+      VSChartInfo info = chart.getVSChartInfo();
+      assertEquals("Task", info.getYField(1).getName());
+      assertEquals(XConstants.SORT_NONE, order(info.getYField(1)));
+      assertEquals(XConstants.SORT_DESC, order(info.getYField(0)));
+   }
+
+   @Test
+   void aFieldBeforeTheTaskOnAMarkedGanttLeavesEveryYSort() throws Exception {
+      VSChartInfo gantt = gantt();
+      gantt.addYField(dim("Task"));
+      ChartVSAssembly chart = chart(gantt, true);
+
+      drop(chart, column("Project", XSchema.STRING), shelf("3", 0));
+
+      VSChartInfo info = chart.getVSChartInfo();
+      assertEquals("Project", info.getYField(0).getName());
+      assertEquals(XConstants.SORT_ASC, order(info.getYField(0)));
+      assertEquals("Task", info.getYField(1).getName());
+      assertEquals(XConstants.SORT_ASC, order(info.getYField(1)));
+   }
+
+   @Test
    void classicDropsApplyNoDefault() throws Exception {
       ChartVSAssembly pie = chart(pie(), false);
       drop(pie, column("Segment", XSchema.STRING), aesthetic("6"));
@@ -206,6 +250,11 @@ class VSChartBindingHandlerCreationDefaultsTest {
       drop(mekko, column("Product", XSchema.STRING), shelf("14", 0));
       assertEquals("Product", mekko.getVSChartInfo().getGroupField(0).getName());
       assertNull(mekko.getVSChartInfo().getColorField());
+
+      ChartVSAssembly gantt = chart(gantt(), false);
+      drop(gantt, column("Task", XSchema.STRING), shelf("3", 0));
+      assertEquals("Task", gantt.getVSChartInfo().getYField(0).getName());
+      assertEquals(XConstants.SORT_ASC, order(gantt.getVSChartInfo().getYField(0)));
    }
 
    // a drop type that is not a number places nothing and applies no rule
@@ -369,6 +418,17 @@ class VSChartBindingHandlerCreationDefaultsTest {
       info.addXField(dim("Region"));
       info.addYField(sum("Sales"));
       return info;
+   }
+
+   private static VSChartInfo gantt() {
+      VSChartInfo info = new GanttVSChartInfo();
+      info.setChartType(GraphTypes.CHART_GANTT);
+      return info;
+   }
+
+   private static int order(DataRef ref) {
+      assertInstanceOf(VSDimensionRef.class, ref);
+      return ((VSDimensionRef) ref).getOrder();
    }
 
    private static VSChartInfo candle(VSChartDimensionRef... xs) {
