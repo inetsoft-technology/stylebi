@@ -43,7 +43,9 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
 }
 
 // The Edit button and the empty chart's button mirror the light case: a field in the surface colour, with
-// the text colour, over the scrim or the card.
+// the text colour, over the scrim or the card. global.css also extends these to
+// `button.condition-field-combo-toggle.disabled` (the `_themeable.scss` @extend); no such button exists in
+// the overlays.
 #{$canvas} .viz-modern :is(.editor-overlay, .empty-chart__action) button.form-control#{$skip-inner} {
   background-color: var(--inet-viz-surface-dark);
   color: var(--inet-viz-text-dark);
@@ -95,7 +97,7 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
   background: var(--inet-viz-surface-dark);
 }
 
-// The lock badge mirrors the other badges: the surface at .8 opacity.
+// The lock badge mirrors the other badges: the surface at .8 opacity (owner r4 Q16).
 #{$canvas} .viz-modern .lock-icon#{$skip-inner} {
   background: var(--inet-viz-surface-dark);
   opacity: 0.8;
@@ -121,7 +123,7 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
   --inet-icon-color: var(--inet-viz-text-dark);
 }
 
-// The line's lock badge mirrors the other badges: the surface at .8 opacity.
+// The line's lock badge mirrors the other badges: the surface at .8 opacity (owner r4 Q16).
 #{$canvas} .line-icons-position .lock-icon {
   background: var(--inet-viz-surface-dark);
   opacity: 0.8;
@@ -133,9 +135,9 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
   --inet-icon-color: var(--inet-viz-text-dark);
 }
 
-// The page break mirrors the light case. Its line already matches light's quiet line; the text is the fix: the
-// text was 1.37:1 on a dark dashboard and is 10.05:1 in the text colour (1.4.3 asks 4.5:1 for text, which it
-// meets).
+// The page break mirrors the light case. Its line takes the subtle text colour, so it matches light's quiet
+// line (a match, not a fix); the text is the fix: the text was 1.37:1 on a dark dashboard and is 10.05:1 in the
+// text colour (1.4.3 asks 4.5:1 for text, which it meets).
 #{$canvas} vs-page-break .line {
   background-color: var(--inet-viz-text-subtle-dark);
 }

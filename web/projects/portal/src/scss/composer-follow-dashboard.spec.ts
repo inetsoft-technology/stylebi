@@ -389,14 +389,32 @@ const ELEMENTS: [element: string, selectors: string[], file: string, classes: st
 const SURFACE_ELEMENTS: [element: string, selectors: string[], file: string, classes: string[]][] = [
    ["the page break's line", [lineRule(PAGE_LINE)], PAGE_BREAK, ["line"]],
    ["the page break's text", [lineRule(PAGE_TEXT)], PAGE_BREAK, ["text"]],
-   ["the intro card", [lineRule(INTRO_CARD)], PANE_SCSS, ["intro-content"]],
-   ["the intro text", [lineRule(INTRO_TEXT)], PANE_SCSS, ["intro-content--muted"]],
+   // the card and the muted text sit on one element, so a rule for either class competes with both
+   ["the intro card", [lineRule(INTRO_CARD)], PANE_SCSS, ["intro-content", "intro-content--muted"]],
+   ["the intro text", [lineRule(INTRO_TEXT)], PANE_SCSS, ["intro-content", "intro-content--muted"]],
    ["the intro icons", [lineRule(INTRO_ICONS)], PANE_SCSS, ["<i>"]],
 ];
 
 // a member that sets the form control itself: it ends in .form-control, plus any pseudo-classes or attributes
 const FORM_CONTROL = /\.form-control(?:\[[^\]]*\]|:[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*$/;
-const BUTTON_PROPERTIES = ["background-color", "background", "color", "border-color"];
+const BUTTON_PROPERTIES = ["background-color", "background", "color", "border-color", "border"];
+
+// the declarations of `properties` in a rule body that carry !important
+const importantIn = (body: string, properties: string[]): string[] => body.split(";")
+   .filter(d => d.includes(":") && properties.includes(d.slice(0, d.indexOf(":")).trim()) && /!\s*important/.test(d))
+   .map(d => d.trim());
+
+// F4: a direct `color` on an element whose glyph takes --inet-icon-color beats the inherited custom property
+// whatever the partial's specificity. Returns the component rules and the global rules (other than the ineticons
+// base rule: the .ineticons list with color: var(--inet-icon-color)) whose subject carries one of the classes and set color.
+const colorCompetitors = (componentCss: string, globalCss: string, classes: string[], own: (r: Rule) => boolean): string[] => {
+   const carries = (r: Rule) => r.selectors.filter(s => classes.some(c => hasClass(subject(s), c)));
+   const sets = (r: Rule) => propertiesOf(r.body).includes("color");
+   const fromComponent = rules(componentCss).filter(sets).flatMap(r => carries(r).map(s => `component ${s}`));
+   const fromGlobal = rules(globalCss).filter(r => !own(r) && sets(r) && !(r.selectors.includes(".ineticons") && declares(r.body, "color", "var(--inet-icon-color)")))
+      .flatMap(r => carries(r).map(s => `global ${s}`));
+   return [...fromComponent, ...fromGlobal];
+};
 
 // every .html file under dir
 function htmlFiles(dir: string): string[] {
@@ -611,6 +629,30 @@ describe("composer follows the dashboard", () => {
       }
    });
 
+   // the guard for the glyph colour bites: a direct color on the badges, the lock or the line's badges is found,
+   // in the component stylesheet and in global.css, and the ineticons base rule is the only one let through
+   it("directColorGuardBites", () => {
+      const none = () => false;
+      const base = ".ineticons, .lock-icon::before { color: var(--inet-icon-color); }";
+      const classes = ["lock-icon", "script-icon-position"];
+
+      expect(colorCompetitors(".other { top: 0; }", base, classes, none), "today's shape passes").toEqual([]);
+      expect(colorCompetitors("[_ngcontent-c1] .lock-icon { color: red; }", base, classes, none))
+         .toEqual(["component [_ngcontent-c1] .lock-icon"]);
+      expect(colorCompetitors(".other { top: 0; }", `${base} .script-icon-position { color: red; }`, classes, none))
+         .toEqual(["global .script-icon-position"]);
+      expect(colorCompetitors(".other { top: 0; }", ".lock-icon { color: var(--inet-icon-color); }", classes, none),
+         "only the ineticons base rule is let through").toEqual(["global .lock-icon"]);
+      expect(colorCompetitors(".other { top: 0; }", ".lock-icon { color: red; }", classes, () => true),
+         "the partial's own rules are skipped").toEqual([]);
+   });
+
+   it("importantGuardBites", () => {
+      expect(importantIn("background: red !important; color: blue", ["background"])).toEqual(["background: red !important"]);
+      expect(importantIn("background: red; color: blue ! important", ["background"])).toEqual([]);
+      expect(importantIn("background: red; color: blue ! important", ["color"])).toEqual(["color: blue ! important"]);
+   });
+
    it("specificityHelperCounts", () => {
       expect(specificity(".a[_ngcontent-c1]")).toEqual([0, 2, 0]);
       expect(specificity(":root:where(:not(.x)) :is(.a, .b .c)")).toEqual([0, 3, 0]);
@@ -636,6 +678,9 @@ describe("composer follows the dashboard", () => {
             for(const selector of rule.selectors.filter(s => expected.includes(s))) {
                covered.add(selector);
                let competitors: string[];
+               // the competing rules, to check that none of the declarations counted is !important
+               let counted: Rule[];
+               let countedProperties: string[];
 
                if(perProperty) {
                   const component = rules(encapsulated(file));
@@ -643,8 +688,13 @@ describe("composer follows the dashboard", () => {
                   for(const property of propertiesOf(rule.body)) {
                      const family = FAMILIES[property];
                      expect(family, `${selector}: ${property} has a competing family`).toBeDefined();
-                     const same = component.filter(r => propertiesOf(r.body).some(p => family.includes(p)))
-                        .flatMap(r => r.selectors).filter(s => classes.some(c => hasClass(subject(s), c)));
+                     const sameRules = component.filter(r => propertiesOf(r.body).some(p => family.includes(p))
+                        && r.selectors.some(s => classes.some(c => hasClass(subject(s), c))));
+                     const same = sameRules.flatMap(r => r.selectors).filter(s => classes.some(c => hasClass(subject(s), c)));
+
+                     for(const r of sameRules) {
+                        expect(importantIn(r.body, family), `${selector} ${property}: no !important competitor`).toEqual([]);
+                     }
 
                      if(same.length === 0) {
                         unopposed.push(`${selector} ${property}`);
@@ -666,16 +716,37 @@ describe("composer follows the dashboard", () => {
                   // own rules excluded; the focus border is exempt from the border rule
                   const properties = propertiesOf(rule.body).filter(p => BUTTON_PROPERTIES.includes(p));
                   const families = properties.flatMap(p => p === "background-color" || p === "background"
-                     ? ["background-color", "background"] : [p]);
-                  competitors = rules(compile(GLOBAL))
-                     .filter(r => !ownRule(r) && propertiesOf(r.body).some(p => families.includes(p)))
-                     .flatMap(r => r.selectors.filter(s => FORM_CONTROL.test(s)))
-                     .filter(s => !(selector.includes(":not(:focus)") && s.includes(":focus")));
+                     ? ["background-color", "background"]
+                     : p === "border-color" || p === "border" ? ["border-color", "border"] : [p]);
+                  const member = (s: string) => FORM_CONTROL.test(s)
+                     && !(selector.includes(":not(:focus)") && s.includes(":focus"));
+                  counted = rules(compile(GLOBAL))
+                     .filter(r => !ownRule(r) && propertiesOf(r.body).some(p => families.includes(p))
+                        && r.selectors.some(member));
+                  competitors = counted.flatMap(r => r.selectors.filter(member));
+                  countedProperties = families;
                }
                else {
                   // every rule for the element's class in the component stylesheet, as Angular scopes it
-                  competitors = rules(encapsulated(file)).flatMap(r => r.selectors)
-                     .filter(s => classes.some(c => hasClass(subject(s), c)));
+                  const component = rules(encapsulated(file));
+                  const carries = (s: string) => classes.some(c => hasClass(subject(s), c));
+                  competitors = component.flatMap(r => r.selectors).filter(carries);
+                  counted = component.filter(r => r.selectors.some(carries));
+                  countedProperties = propertiesOf(rule.body).flatMap(p => FAMILIES[p] ?? [p]);
+
+                  // a partial rule that sets the glyph colour through --inet-icon-color: no direct colour on the
+                  // element beats it
+                  if(propertiesOf(rule.body).includes("--inet-icon-color")) {
+                     expect(colorCompetitors(encapsulated(file), compile(GLOBAL), classes, ownRule),
+                        `${selector}: no direct color competes with --inet-icon-color`).toEqual([]);
+                  }
+               }
+
+               if(counted) {
+                  for(const r of counted) {
+                     expect(importantIn(r.body, countedProperties),
+                        `${selector}: no !important competitor in ${r.selectors.join(", ")}`).toEqual([]);
+                  }
                }
 
                expect(competitors.length, `${element}: today's rules are found`).toBeGreaterThan(0);
@@ -691,9 +762,20 @@ describe("composer follows the dashboard", () => {
       return covered;
    };
 
+   // the surface proof runs once, for both tests
+   let surfaceProof: { proved: Set<string>; unopposed: string[] } | undefined;
+   const proveSurface = () => {
+      if(!surfaceProof) {
+         const unopposed: string[] = [];
+         surfaceProof = { proved: prove(SURFACE_ELEMENTS, true, unopposed), unopposed };
+      }
+
+      return surfaceProof;
+   };
+
    it("objectRulesOutrankTheComponents", () => {
       const partial = rules(compile(PARTIAL));
-      const covered = new Set([...prove(ELEMENTS), ...prove(SURFACE_ELEMENTS, true)]);
+      const covered = new Set([...prove(ELEMENTS), ...proveSurface().proved]);
 
       // no partial selector escapes the proof
       for(const selector of partial.flatMap(r => r.selectors)) {
@@ -702,8 +784,7 @@ describe("composer follows the dashboard", () => {
    });
 
    it("surfaceRulesOutrankTheComponents", () => {
-      const unopposed: string[] = [];
-      const proved = prove(SURFACE_ELEMENTS, true, unopposed);
+      const { proved, unopposed } = proveSurface();
 
       for(const [fragment] of SURFACE_RULES) {
          expect(proved.has(lineRule(fragment)), `${fragment}: proved against today's rules`).toBe(true);
