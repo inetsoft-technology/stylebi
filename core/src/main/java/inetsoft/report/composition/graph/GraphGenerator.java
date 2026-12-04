@@ -948,6 +948,7 @@ public abstract class GraphGenerator {
       topDownApplied = false;
       createEGraph0();
       fixGraphProperties();
+      dropSeriesFillOverFills();
 
       if(topDownApplied) {
          for(int i = 0; i < graph.getElementCount(); i++) {
@@ -963,6 +964,28 @@ public abstract class GraphGenerator {
       }
 
       return graph;
+   }
+
+   // a marked line or line radar draws a translucent fill under each series
+   private static void setSeriesFill(LineElement line) {
+      line.setSeriesFillAlpha(SERIES_FILL_ALPHA);
+      line.setSeriesFillMax(LegendEntryCount.CROWDED_ABOVE);
+   }
+
+   // a line sharing its plot with bars or areas would cover them
+   private void dropSeriesFillOverFills() {
+      boolean fills = false;
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         GraphElement elem = graph.getElement(i);
+         fills = fills || elem instanceof IntervalElement || elem instanceof AreaElement;
+      }
+
+      for(int i = 0; fills && i < graph.getElementCount(); i++) {
+         if(graph.getElement(i) instanceof LineElement line) {
+            line.setSeriesFillAlpha(0);
+         }
+      }
    }
 
    protected PolarCoord createPolarCoord(int type, Scale xscale) {
@@ -1483,6 +1506,7 @@ public abstract class GraphGenerator {
    }
 
    private static final double BOX_TINT_ALPHA = 0.15;
+   private static final double SERIES_FILL_ALPHA = 0.06;
 
    private void initRelationElement(PlotDescriptor plotdesc, RelationElement elem) {
       // set source format
@@ -4177,6 +4201,11 @@ public abstract class GraphGenerator {
                                   ? GraphConstants.DASH_LINE : 0);
          line.setStackGroup(true);
 
+         // the brushing layer of all data stays unfilled
+         if(vizContext.modern && !all) {
+            setSeriesFill(line);
+         }
+
          if(path != null && info.supportsPathField()) {
             line.setSortFields(path.getFullName());
          }
@@ -4319,6 +4348,10 @@ public abstract class GraphGenerator {
             elem.setClosed(true);
             elem.setFillLineStyle(desc.getPlotDescriptor().isFillGapWithDash()
                                      ? GraphConstants.DASH_LINE : 0);
+
+            if(vizContext.modern && !all) {
+               setSeriesFill(elem);
+            }
 
             if(desc.getPlotDescriptor().isPointLine()) {
                PointElement point = new PointElement();

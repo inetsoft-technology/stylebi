@@ -22,6 +22,9 @@ import inetsoft.graph.guide.axis.Axis;
 import inetsoft.graph.guide.axis.GridLine;
 import inetsoft.graph.visual.*;
 
+import java.util.Collections;
+import java.util.Set;
+
 public class GraphPaintContextImpl implements GraphPaintContext {
    public GraphPaintContextImpl(boolean paintLegends,
                                 boolean paintTitles,
@@ -39,12 +42,25 @@ public class GraphPaintContextImpl implements GraphPaintContext {
                                 boolean paintBackground,
                                 boolean classicPaint)
    {
+      this(paintLegends, paintTitles, paintAxes, paintVOVisuals, paintBackground, classicPaint,
+           Collections.emptySet());
+   }
+
+   private GraphPaintContextImpl(boolean paintLegends,
+                                 boolean paintTitles,
+                                 boolean paintAxes,
+                                 boolean paintVOVisuals,
+                                 boolean paintBackground,
+                                 boolean classicPaint,
+                                 Set<Axis> joinAxes)
+   {
       this.classicPaint = classicPaint;
       this.paintLegends = paintLegends;
       this.paintTitles = paintTitles;
       this.paintAxes = paintAxes;
       this.paintVOVisuals = paintVOVisuals;
       this.paintBackground = paintBackground;
+      this.joinAxes = joinAxes;
    }
 
    /**
@@ -96,6 +112,11 @@ public class GraphPaintContextImpl implements GraphPaintContext {
     */
    @Override
    public boolean paintVisual(Visualizable visual) {
+      // an axis where stacked panels meet is part of the plot
+      if(visual instanceof Axis && joinAxes.contains(visual)) {
+         return true;
+      }
+
       if(classicPaint) {
          return paintClassicVisual(visual);
       }
@@ -158,9 +179,18 @@ public class GraphPaintContextImpl implements GraphPaintContext {
          return this;
       }
 
+      /**
+       * Axes painted even with the axes off, such as where stacked panels meet.
+       */
+      public Builder paintJoinAxes(Set<Axis> joinAxes) {
+         this.joinAxes = joinAxes;
+         return this;
+      }
+
       public GraphPaintContextImpl build() {
          return new GraphPaintContextImpl(paintLegends, paintTitles, paintAxes,
-                                          paintVOVisuals, paintBackground, classicPaint);
+                                          paintVOVisuals, paintBackground, classicPaint,
+                                          joinAxes);
       }
 
       private boolean paintLegends = true;
@@ -169,6 +199,7 @@ public class GraphPaintContextImpl implements GraphPaintContext {
       private boolean paintVOVisuals = true;
       private boolean paintBackground = true;
       private boolean classicPaint = false;
+      private Set<Axis> joinAxes = Collections.emptySet();
    }
 
    private final boolean paintLegends;
@@ -177,4 +208,5 @@ public class GraphPaintContextImpl implements GraphPaintContext {
    private final boolean paintVOVisuals;
    private final boolean paintBackground;
    private final boolean classicPaint;
+   private final Set<Axis> joinAxes;
 }
