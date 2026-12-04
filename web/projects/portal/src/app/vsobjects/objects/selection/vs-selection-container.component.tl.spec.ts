@@ -41,10 +41,10 @@
 
 import { provideHttpClient } from "@angular/common/http";
 import { Component, EventEmitter, Input, NO_ERRORS_SCHEMA, Output } from "@angular/core";
+import { By } from "@angular/platform-browser";
 import { render, waitFor } from "@testing-library/angular";
 import { http, HttpResponse as MswHttpResponse } from "msw";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { By } from "@angular/platform-browser";
 import { Subject, Subscription } from "rxjs";
 
 import { server } from "@test-mocks/server";
