@@ -598,6 +598,8 @@ public abstract class Legend extends BoundedContainer {
 
             LegendItem item = items.get(idx);
 
+            // no room from an earlier row layout
+            item.setMargins(0, 0);
             item.setBounds(itemx, itemy, itemw - 1, itemh);
             item.layout();
             itemx += itemw;
@@ -609,7 +611,9 @@ public abstract class Legend extends BoundedContainer {
    }
 
    /**
-    * Lay out rows of entries at their own widths, the item gap after each.
+    * Lay out rows of entries at their own widths, the item gap from each label to the next
+    * symbol. An entry's bounds keep its padding after the label and some room before the symbol,
+    * out of the gap, so its outline and hit area clear both.
     * @param y the bottom of the first row.
     * @param roww the width of a row.
     */
@@ -624,6 +628,8 @@ public abstract class Legend extends BoundedContainer {
 
       LegendItem[][] arr = new LegendItem[rows.size()][cols];
       double itemy = y;
+      double minx = getBounds().getX() + getBorderWidth();
+      double maxx = getBounds().getMaxX() - getBorderWidth();
 
       for(int i = 0; i < rows.size(); i++) {
          double itemx = x;
@@ -632,8 +638,14 @@ public abstract class Legend extends BoundedContainer {
             LegendItem item = rows.get(i).get(j);
             // a lone entry wider than the row is cut to it
             double itemw = Math.max(0, Math.min(item.getContentWidth(), roww));
+            double after = Math.min(item.getEndPadding(), gap);
+            double before = Math.min(SYMBOL_LEAD, gap - after);
+            // a row's ends keep their room inside the legend, not counted in the row's fit
+            before = Math.max(0, Math.min(before, itemx - minx));
+            after = Math.max(0, Math.min(after, maxx - itemx - itemw));
 
-            item.setBounds(itemx, itemy, itemw, itemh);
+            item.setMargins(before, after);
+            item.setBounds(itemx - before, itemy, before + itemw + after, itemh);
             item.layout();
             arr[i][j] = item;
             itemx += itemw + gap;
@@ -1519,6 +1531,8 @@ public abstract class Legend extends BoundedContainer {
    // the modern spacing, title and items alike
    private static final int MODERN_LEFT_PADDING = 4;
    private static final int MODERN_RIGHT_PADDING = 4;
+   // room before a row entry's symbol, so its outline clears it
+   private static final int SYMBOL_LEAD = 2;
    public static final int TITLE_LINE_GAP = 1;
    private static final int MIN_CHAR_COUNT = 4;
    private static final int PREFERRED_CHAR_COUNT = 30;

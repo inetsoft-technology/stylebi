@@ -52,9 +52,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
 /**
- * A top or bottom legend with an item gap sets its entries at their own width, the gap after each
- * label, and wraps a row when the next entry does not fit. Side legends and legends without the gap
- * keep their equal columns. Every expected width comes from the font as measured here.
+ * A top or bottom legend with an item gap sets its entries at their own width, the gap from each
+ * label to the next swatch, and wraps a row when the next entry does not fit. An entry's bounds keep
+ * room before its swatch and its padding after its label, out of the gap, so its selection outline
+ * and hit area clear both. Side legends and legends without the gap keep their equal columns. Every
+ * expected width comes from the font as measured here.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -67,6 +69,14 @@ class LegendRowSpacingTest {
    private static final String[] BAR_5 =
       { "Small business", "Public sector", "Mid-market", "Enterprise", "Consumer" };
    private static final String[] DENSITIES = { "dense", "compact", "comfortable" };
+   // an entry's own padding after its label
+   private static final double END_PADDING = 5;
+   // the room an entry keeps before its swatch
+   private static final double LEAD = 2;
+   // the modern legend's padding on each side
+   private static final double LEGEND_PADDING = 4;
+   // the swatch and the item's gap before its label
+   private static final double SWATCH_TO_LABEL = LegendItem.DEFAULT_SYMBOL_SIZE + 5;
 
    @Test
    void theGapIsTheDensitysLegendGapToken() {
@@ -86,7 +96,7 @@ class LegendRowSpacingTest {
             List<LegendItem> row = rows.get(0);
 
             for(int i = 0; i + 1 < row.size(); i++) {
-               assertEquals(gap, row.get(i + 1).getBounds().getX() - labelEnd(row.get(i)), 0.01,
+               assertEquals(gap, row.get(i + 1).getSymbolX() - labelEnd(row.get(i)), 0.01,
                             density + ": gap after " + label(row.get(i)).getText());
             }
          }
@@ -94,14 +104,67 @@ class LegendRowSpacingTest {
    }
 
    @Test
-   void eachEntryTakesItsOwnWidthAndKeepsItsWholeLabel() {
-      Legend legend = legend(chart(GraphConstants.TOP, token("compact"), 400, LINE_5));
+   void eachEntryKeepsItsPaddingAfterItsLabel() {
+      for(String density : DENSITIES) {
+         Legend legend = legend(chart(GraphConstants.TOP, token(density), 400, LINE_5));
+         List<LegendItem> row = rows(legend).get(0);
+         double right = legend.getBounds().getMaxX();
 
-      for(LegendItem item : rows(legend).get(0)) {
-         VLabel label = label(item);
-         assertEquals(item.getBounds().getMaxX(), labelEnd(item), 0.01,
-                      "the entry ends where its label ends");
-         assertFalse(label.isTruncated(), label.getText() + " is cut");
+         for(int i = 0; i < row.size(); i++) {
+            LegendItem item = row.get(i);
+            VLabel label = label(item);
+            // the row's last entry keeps what the legend's padding holds
+            double end = i + 1 < row.size() ? labelEnd(item) + END_PADDING :
+               Math.min(labelEnd(item) + END_PADDING, right);
+
+            assertEquals(end, item.getBounds().getMaxX(), 0.01,
+                         density + ": " + label.getText() + " ends past its label");
+            assertTrue(item.getBounds().getMaxX() >= labelEnd(item) + LEGEND_PADDING - 0.5,
+                       density + ": " + label.getText() + " clears its label");
+            assertFalse(label.isTruncated(), label.getText() + " is cut");
+         }
+      }
+   }
+
+   @Test
+   void eachEntryStartsJustBeforeItsSwatch() {
+      for(String density : DENSITIES) {
+         Legend legend = legend(chart(GraphConstants.TOP, token(density), 400, LINE_5));
+         List<LegendItem> row = rows(legend).get(0);
+
+         assertEquals(legend.getBounds().getX() + LEGEND_PADDING, row.get(0).getSymbolX(), 0.01,
+                      density + ": the first swatch stays on the legend's padding");
+
+         for(LegendItem item : row) {
+            assertEquals(item.getSymbolX() - LEAD, item.getBounds().getX(), 0.01,
+                         density + ": " + item.getLabel() + " starts before its swatch");
+            assertEquals(item.getSymbolX() + SWATCH_TO_LABEL, label(item).getBounds().getX(),
+                         0.01, density + ": " + item.getLabel() + "'s label follows the swatch");
+         }
+      }
+   }
+
+   @Test
+   void theEntriesNeitherOverlapNorLeaveTheLegend() {
+      for(String density : DENSITIES) {
+         for(String[] labels : List.of(LINE_5, BAR_5)) {
+            Legend legend = legend(chart(GraphConstants.TOP, token(density), 400, labels));
+            Rectangle2D bounds = legend.getBounds();
+
+            for(List<LegendItem> row : rows(legend)) {
+               for(int i = 0; i < row.size(); i++) {
+                  Rectangle2D box = row.get(i).getBounds();
+                  assertTrue(box.getX() >= bounds.getX() - 1e-6 &&
+                                box.getMaxX() <= bounds.getMaxX() + 1e-6,
+                             density + ": " + row.get(i).getLabel() + " stays in the legend");
+
+                  if(i + 1 < row.size()) {
+                     assertTrue(box.getMaxX() <= row.get(i + 1).getBounds().getX() + 1e-6,
+                                density + ": " + row.get(i).getLabel() + " overlaps the next");
+                  }
+               }
+            }
+         }
       }
    }
 
@@ -127,8 +190,8 @@ class LegendRowSpacingTest {
       List<List<LegendItem>> rows = rows(legend);
       Rectangle2D bounds = legend.getBounds();
       // the legend's own 4px paddings
-      double left = bounds.getX() + 4;
-      double right = bounds.getMaxX() - 4;
+      double left = bounds.getX() + LEGEND_PADDING;
+      double right = bounds.getMaxX() - LEGEND_PADDING;
 
       assertTrue(need(legend, gap) > vgraph.getLegendGroup().getBounds().getWidth(),
                  "premise: the measured row does not fit");
@@ -136,23 +199,68 @@ class LegendRowSpacingTest {
 
       for(int r = 0; r < rows.size(); r++) {
          List<LegendItem> row = rows.get(r);
-         assertEquals(left, row.get(0).getBounds().getX(), 0.01, "row " + r + " starts at the left");
-         assertTrue(row.get(row.size() - 1).getBounds().getMaxX() <= right + 0.5,
-                    "row " + r + " fits");
+         assertEquals(left, row.get(0).getSymbolX(), 0.01, "row " + r + " starts at the left");
+         assertTrue(labelEnd(row.get(row.size() - 1)) <= right + 0.5, "row " + r + " fits");
 
          for(int i = 0; i + 1 < row.size(); i++) {
-            assertEquals(gap, row.get(i + 1).getBounds().getX() - labelEnd(row.get(i)), 0.01);
+            assertEquals(gap, row.get(i + 1).getSymbolX() - labelEnd(row.get(i)), 0.01);
          }
 
+         // the swatch and label decide the fit, the paddings around them don't
          if(r + 1 < rows.size()) {
             LegendItem next = rows.get(r + 1).get(0);
-            double end = row.get(row.size() - 1).getBounds().getMaxX();
-            assertTrue(end + gap + next.getBounds().getWidth() > right + 0.5,
+            double end = labelEnd(row.get(row.size() - 1));
+            assertTrue(end + gap + labelEnd(next) - next.getSymbolX() > right + 0.5,
                        next.getLabel() + " would not have fit on row " + r);
          }
       }
 
       assertEquals(rows.size(), legend.getItems().length, "the item rows follow the layout");
+   }
+
+   @Test
+   void theLastEntrysPaddingDoesNotWidenTheRow() {
+      int gap = token("compact");
+      double need = need(legend(chart(GraphConstants.TOP, gap, 400, LINE_5)), gap);
+      // the chart's own margins around the legend group
+      double margins = 400 - chart(GraphConstants.TOP, gap, 400, LINE_5)
+         .getLegendGroup().getBounds().getWidth();
+      // room for the swatches, labels and gaps, 2px short of the last entry's padding
+      int width = (int) Math.ceil(need + LEGEND_PADDING * 2 + margins + 2);
+      VGraph vgraph = chart(GraphConstants.TOP, gap, width, LINE_5);
+      Legend legend = legend(vgraph);
+      double spare = vgraph.getLegendGroup().getBounds().getWidth() - LEGEND_PADDING * 2 - need;
+
+      assertTrue(spare >= 0 && spare < END_PADDING, "premise: under 5px to spare, " + spare);
+      assertEquals(1, rows(legend).size(), "the row still fits");
+      assertEquals(need + LEGEND_PADDING * 2, legend.getBounds().getWidth(), 0.5,
+                   "the legend is as wide as the content");
+
+      List<LegendItem> row = rows(legend).get(0);
+      LegendItem last = row.get(row.size() - 1);
+      assertEquals(legend.getBounds().getMaxX(), last.getBounds().getMaxX(), 0.01,
+                   "the last padding stops at the legend's edge");
+   }
+
+   @Test
+   void aLegendBackOnColumnsDropsTheRoomAroundItsEntries() {
+      VGraph vgraph = chart(GraphConstants.TOP, token("compact"), 400, BAR_5);
+      Legend legend = legend(vgraph);
+      assertTrue(rows(legend).size() > 1, "premise: laid out in rows");
+      Rectangle2D bounds = legend.getBounds();
+      double itemh = rows(legend).get(0).get(0).getBounds().getHeight();
+
+      // room for one row: the entries go back to the columns
+      legend.setBounds(bounds.getX(), bounds.getY(), bounds.getWidth(), itemh + 4);
+      legend.layout();
+
+      for(List<LegendItem> row : rows(legend)) {
+         for(LegendItem item : row) {
+            assertEquals(item.getBounds().getX(), item.getSymbolX(), 0.01, item.getLabel());
+            assertEquals(item.getSymbolX() + SWATCH_TO_LABEL, label(item).getBounds().getX(), 0.01,
+                         item.getLabel());
+         }
+      }
    }
 
    @Test
@@ -200,7 +308,9 @@ class LegendRowSpacingTest {
       List<LegendItem> row = rows(legend(chart(GraphConstants.BOTTOM, gap, 400, LINE_3))).get(0);
 
       for(int i = 0; i + 1 < row.size(); i++) {
-         assertEquals(gap, row.get(i + 1).getBounds().getX() - labelEnd(row.get(i)), 0.01);
+         assertEquals(gap, row.get(i + 1).getSymbolX() - labelEnd(row.get(i)), 0.01);
+         assertEquals(labelEnd(row.get(i)) + END_PADDING, row.get(i).getBounds().getMaxX(), 0.01);
+         assertEquals(row.get(i + 1).getSymbolX() - LEAD, row.get(i + 1).getBounds().getX(), 0.01);
       }
    }
 
@@ -212,11 +322,13 @@ class LegendRowSpacingTest {
       VGraph vgraph = Plotter.getPlotter(graph).plotAndLayout(data(LINE_3), 0, 0, 400, 240);
       Legend legend = legend(vgraph);
       List<LegendItem> row = rows(legend).get(0);
+      LegendItem last = row.get(row.size() - 1);
 
       assertEquals(vgraph.getPlotBounds().getX(), legend.getBounds().getX(), 0.5);
-      assertEquals(need(legend, gap) + 8, legend.getBounds().getWidth(), 0.5);
-      assertEquals(legend.getBounds().getMaxX() - 4, row.get(row.size() - 1).getBounds().getMaxX(),
-                   0.5);
+      assertEquals(need(legend, gap) + LEGEND_PADDING * 2, legend.getBounds().getWidth(), 0.5);
+      assertEquals(legend.getBounds().getMaxX() - LEGEND_PADDING, labelEnd(last), 0.5);
+      // the last entry's padding runs into the legend's and stops at its edge
+      assertEquals(legend.getBounds().getMaxX(), last.getBounds().getMaxX(), 0.01);
    }
 
    @Test
@@ -224,10 +336,14 @@ class LegendRowSpacingTest {
       String[] labels = { "A series name far too long to fit on a narrow chart at all", "B" };
       VGraph vgraph = chart(GraphConstants.TOP, token("compact"), 160, labels);
       Legend legend = legend(vgraph);
+      Rectangle2D bounds = legend.getBounds();
 
       for(List<LegendItem> row : rows(legend)) {
          for(LegendItem item : row) {
-            assertTrue(item.getBounds().getMaxX() <= legend.getBounds().getMaxX() - 4 + 0.5,
+            assertTrue(label(item).getBounds().getMaxX() <=
+                          bounds.getMaxX() - LEGEND_PADDING + 0.5,
+                       item.getLabel() + "'s label stays in the row");
+            assertTrue(item.getBounds().getMaxX() <= bounds.getMaxX() + 1e-6,
                        item.getLabel() + " stays in the legend");
          }
       }
@@ -278,12 +394,14 @@ class LegendRowSpacingTest {
       for(LegendItem item : rows(legend).get(0)) {
          Rectangle2D box = item.getBounds();
          int row = image.getHeight() - 1 - (int) box.getCenterY();
-         int x0 = (int) Math.ceil(box.getX());
+         double swatch = box.getX() + LEAD;
          Color symbol = ((ColorFrame) legend.getVisualFrame()).getColor(item.getValue());
 
-         assertTrue(near(new Color(image.getRGB(x0 + 2, row)), symbol),
-                    item.getLabel() + ": the swatch starts at the entry");
-         assertFalse(near(new Color(image.getRGB(x0 - 2, row)), symbol),
+         assertTrue(near(new Color(image.getRGB((int) Math.ceil(swatch) + 1, row)), symbol),
+                    item.getLabel() + ": the swatch starts after the entry's lead");
+         assertFalse(near(new Color(image.getRGB((int) Math.floor(swatch) - 1, row)), symbol),
+                     item.getLabel() + ": nothing of the swatch in the lead");
+         assertFalse(near(new Color(image.getRGB((int) Math.floor(swatch) - 3, row)), symbol),
                      item.getLabel() + ": nothing of the swatch before the entry");
       }
    }
@@ -291,14 +409,17 @@ class LegendRowSpacingTest {
    @Test
    void aSideLegendKeepsItsColumns() {
       for(int layout : new int[] { GraphConstants.RIGHT, GraphConstants.LEFT }) {
-         assertSameLayout(chart(layout, 0, 400, BAR_5), chart(layout, token("compact"), 400, BAR_5));
+         VGraph side = chart(layout, token("compact"), 400, BAR_5);
+         assertSameLayout(chart(layout, 0, 400, BAR_5), side);
+         assertNoRoomAroundTheEntries(legend(side));
       }
    }
 
    @Test
    void anInPlaceLegendKeepsItsColumns() {
-      assertSameLayout(chart(GraphConstants.IN_PLACE, 0, 400, LINE_5),
-                       chart(GraphConstants.IN_PLACE, token("compact"), 400, LINE_5));
+      VGraph inPlace = chart(GraphConstants.IN_PLACE, token("compact"), 400, LINE_5);
+      assertSameLayout(chart(GraphConstants.IN_PLACE, 0, 400, LINE_5), inPlace);
+      assertNoRoomAroundTheEntries(legend(inPlace));
    }
 
    @Test
@@ -320,6 +441,8 @@ class LegendRowSpacingTest {
                          0.01, "a fixed pitch");
          }
       }
+
+      assertNoRoomAroundTheEntries(legend);
    }
 
    // the gap the generator sets for a modern chart at the density
@@ -329,22 +452,31 @@ class LegendRowSpacingTest {
       ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart1");
       vs.addAssembly(chart);
       chart.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
-      return VSChartChromeDefaults.legendItemGap(VizContext.ofMark(chart.getVSAssemblyInfo()));
+      return VSChartChromeDefaults.legendItemGap(VizContext.of(chart.getVSAssemblyInfo()));
    }
 
-   // the width a single row of every entry needs, from the measured labels
+   // the width a single row of every swatch, label and gap needs, from the measured labels
    private static double need(Legend legend, int gap) {
       double need = 0;
       List<LegendItem> items = new ArrayList<>();
       rows(legend).forEach(items::addAll);
 
       for(LegendItem item : items) {
-         VLabel label = label(item);
-         need += label.getBounds().getX() - item.getBounds().getX() +
-            GTool.stringWidth(new String[] { label.getText() }, label.getFont());
+         need += labelEnd(item) - item.getSymbolX();
       }
 
       return need + gap * (items.size() - 1);
+   }
+
+   // a column entry's swatch and label start where its bounds do
+   private static void assertNoRoomAroundTheEntries(Legend legend) {
+      for(List<LegendItem> row : rows(legend)) {
+         for(LegendItem item : row) {
+            assertEquals(item.getBounds().getX(), item.getSymbolX(), 0.01, item.getLabel());
+            assertEquals(item.getSymbolX() + SWATCH_TO_LABEL, label(item).getBounds().getX(), 0.01,
+                         item.getLabel());
+         }
+      }
    }
 
    private static double labelEnd(LegendItem item) {

@@ -83,8 +83,27 @@ class GeneratedLegendItemGapTest {
       List<LegendItem> row = items(generate(VizMark.MODERN_LIGHT, "compact", GraphConstants.TOP));
 
       for(int i = 0; i + 1 < row.size(); i++) {
-         assertEquals(16, row.get(i + 1).getBounds().getX() - labelEnd(row.get(i)), 0.01,
+         assertEquals(16, row.get(i + 1).getSymbolX() - labelEnd(row.get(i)), 0.01,
                       "after " + row.get(i).getLabel());
+      }
+   }
+
+   @Test
+   void aModernTopRowEntryKeepsItsPaddingInsideItsBounds() {
+      for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK }) {
+         List<LegendItem> row = items(generate(mark, "compact", GraphConstants.TOP));
+
+         for(int i = 0; i < row.size(); i++) {
+            LegendItem item = row.get(i);
+            assertEquals(item.getSymbolX() - 2, item.getBounds().getX(), 0.01,
+                         mark + ": room before " + item.getLabel() + "'s swatch");
+
+            // the last entry's padding stops at the legend's edge
+            if(i + 1 < row.size()) {
+               assertEquals(labelEnd(item) + 5, item.getBounds().getMaxX(), 0.01,
+                            mark + ": padding after " + item.getLabel());
+            }
+         }
       }
    }
 
@@ -95,6 +114,14 @@ class GeneratedLegendItemGapTest {
 
       for(LegendItem item : items) {
          assertEquals(width, item.getBounds().getWidth(), 0.01, item.getLabel());
+         assertEquals(item.getBounds().getX(), item.getSymbolX(), 0.01, item.getLabel());
+      }
+   }
+
+   @Test
+   void aClassicTopLegendKeepsItsEntriesAtTheirSwatch() {
+      for(LegendItem item : items(generate(null, "compact", GraphConstants.TOP))) {
+         assertEquals(item.getBounds().getX(), item.getSymbolX(), 0.01, item.getLabel());
       }
    }
 
