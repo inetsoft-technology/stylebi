@@ -1996,6 +1996,34 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Check if a column is an expression built only on REAL columns (at least one, each of a
+    * known sql type REAL). DB2 types such an expression (e.g. real_col * 1) as a double that
+    * holds the widened REAL values, so a Float condition value is then bound as the widened
+    * double, see XExpression.isFloatAsReal() (Bug #83055).
+    */
+   private boolean isAllRealExpression(DataRef column) {
+      DataRef base = column == null ? null : getBaseAttribute(column);
+
+      if(base == null || !base.isExpression()) {
+         return false;
+      }
+
+      List<AttributeRef> attrs = getContainedAttributes(column);
+
+      if(attrs == null || attrs.isEmpty()) {
+         return false;
+      }
+
+      for(AttributeRef attr : attrs) {
+         if(attr == null || !attr.isSqlTypeSet() || attr.getSqlType() != java.sql.Types.REAL) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /**
     * Get the contained attributes from an attribute.
     * @param attr the specified attribute.
     * @return the contained attributes.
@@ -4902,12 +4930,14 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             // leave the sqlType unset, the condition value is already typed by dataType;
             // only let a Float value be bound as a decimal per the columns it is built on
             field.setFloatAsDecimal(isFloatAsDecimal(column));
+            field.setFloatAsReal(isAllRealExpression(column));
          }
          // A mirror table (e.g. the runtime mirror a viewsheet selection is set on) refers to
          // an expression column of its source table as a plain attribute of that table, so
          // the check above does not see the expression. Treat it the same (Bug #83026).
          else if(getMirroredExpression(column) != null) {
             field.setFloatAsDecimal(isFloatAsDecimal(getMirroredExpression(column)));
+            field.setFloatAsReal(isAllRealExpression(getMirroredExpression(column)));
          }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());

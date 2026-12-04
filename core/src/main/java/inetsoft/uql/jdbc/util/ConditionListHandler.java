@@ -587,7 +587,7 @@ public class ConditionListHandler {
                value.append(',');
             }
 
-            Object item = toDecimalValue(field, cond.getComparisonValue(j));
+            Object item = toBindValue(field, cond.getComparisonValue(j));
 
             // a multi-value variable of Time values arrives as an array that VarSQL expands to
             // "?, ?", which the SQL Server driver binds as datetimes. Cast every element (bug
@@ -615,8 +615,8 @@ public class ConditionListHandler {
          break;
       case XCondition.BETWEEN:
          condnode = new XTrinaryCondition(field,
-                                          getExpression(cond, toDecimalValue(field, cond.getComparisonValue(0)), vars),
-                                          getExpression(cond, toDecimalValue(field, cond.getComparisonValue(1)), vars),
+                                          getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
+                                          getExpression(cond, toBindValue(field, cond.getComparisonValue(1)), vars),
                                           "BETWEEN");
          break;
       case XCondition.STARTING_WITH:
@@ -654,12 +654,12 @@ public class ConditionListHandler {
          break;
       case XCondition.LESS_THAN:
          condnode = new XBinaryCondition(field,
-                                         getExpression(cond, toDecimalValue(field, cond.getComparisonValue(0)), vars),
+                                         getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
                                          cond.isEqual() ? "<=" : "<");
          break;
       case XCondition.GREATER_THAN:
          condnode = new XBinaryCondition(field,
-                                         getExpression(cond, toDecimalValue(field, cond.getComparisonValue(0)), vars),
+                                         getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
                                          cond.isEqual() ? ">=" : ">");
          break;
       default: // EQUAL_TO
@@ -676,7 +676,7 @@ public class ConditionListHandler {
             break;
          }
 
-         condValue = toDecimalValue(field, fixConditionValue(field, condValue, cond.getType()));
+         condValue = toBindValue(field, fixConditionValue(field, condValue, cond.getType()));
          condnode = new XBinaryCondition(field, getExpression(cond, condValue, vars, true), "=");
          break;
       }
@@ -917,6 +917,50 @@ public class ConditionListHandler {
       }
 
       return helper.getLikeEscapeClause(esc);
+   }
+
+   /**
+    * Bug #83055: DB2 types an expression built only on REAL columns (e.g. real_col * 1) as a
+    * double that holds the widened REAL values, so a Float value compared with it must be bound
+    * as the widened double (0.1f -> 0.10000000149011612), not as the decimal 0.1. Other
+    * databases and fields are handled by {@link #toDecimalValue(XExpression, Object)}.
+    */
+   private Object toBindValue(XExpression field, Object condValue) {
+      if(field != null && !field.isSqlTypeSet() && field.isFloatAsReal() && isDb2()) {
+         return widenFloats(condValue);
+      }
+
+      return toDecimalValue(field, condValue);
+   }
+
+   private boolean isDb2() {
+      return sql != null && sql.getDataSource() != null &&
+         sql.getDataSource().getDatabaseType() == JDBCDataSource.JDBC_DB2;
+   }
+
+   private static Object widenFloats(Object condValue) {
+      if(condValue instanceof Float f) {
+         return (double) f;
+      }
+
+      if(condValue instanceof Object[] arr) {
+         Object[] widened = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            if(arr[i] instanceof Float f) {
+               if(widened == null) {
+                  // a new Object[], a Float[] can't hold a Double
+                  widened = Arrays.copyOf(arr, arr.length, Object[].class);
+               }
+
+               widened[i] = (double) f;
+            }
+         }
+
+         return widened == null ? condValue : widened;
+      }
+
+      return condValue;
    }
 
    /**
