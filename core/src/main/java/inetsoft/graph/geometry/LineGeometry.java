@@ -22,10 +22,11 @@ import inetsoft.graph.aesthetic.VisualModel;
 import inetsoft.graph.coord.Coordinate;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.element.GraphElement;
+import inetsoft.graph.element.LineElement;
 import inetsoft.graph.visual.LineVO;
 import inetsoft.graph.visual.VisualObject;
 
-import java.util.Vector;
+import java.util.*;
 
 /**
  * An line geomtry captures the information about a range in a coordinate
@@ -219,6 +220,60 @@ public class LineGeometry extends ElementGeometry {
    }
 
    /**
+    * Draw a translucent fill under this line.
+    * @param key the series of the line, to count the series of a graph.
+    * @param base the logical value the fill goes down to. A closed line fills its polygon.
+    */
+   public void setSeriesFill(String key, double base) {
+      this.seriesKey = key;
+      this.fillBase = base;
+   }
+
+   /**
+    * Check if a translucent fill is drawn under this line.
+    */
+   public boolean isSeriesFill() {
+      return seriesKey != null;
+   }
+
+   /**
+    * Get the logical value the series fill goes down to.
+    */
+   public double getFillBase() {
+      return fillBase;
+   }
+
+   /**
+    * Remove the series fill from every line of a graph that draws more series than the line's
+    * element allows.
+    */
+   public static void limitSeriesFill(GGraph graph) {
+      List<LineGeometry> lines = new ArrayList<>();
+      collectSeriesFill(graph, lines);
+      long count = lines.stream().map(line -> line.seriesKey).distinct().count();
+
+      for(LineGeometry line : lines) {
+         if(count > ((LineElement) line.getElement()).getSeriesFillMax()) {
+            line.seriesKey = null;
+         }
+      }
+   }
+
+   // lines with a series fill, in the graph and its facets
+   private static void collectSeriesFill(GGraph graph, List<LineGeometry> lines) {
+      for(int i = 0; i < graph.getGeometryCount(); i++) {
+         Geometry gobj = graph.getGeometry(i);
+
+         if(gobj instanceof LineGeometry line && line.isSeriesFill()) {
+            lines.add(line);
+         }
+         else if(gobj instanceof GraphGeometry sub && sub.getGGraph() != null) {
+            collectSeriesFill(sub.getGGraph(), lines);
+         }
+      }
+   }
+
+   /**
     * Compare to another object.
     */
    @Override
@@ -307,4 +362,6 @@ public class LineGeometry extends ElementGeometry {
    private int[] tidxs; // tuple indexes
    private boolean isClosed;
    private short cidx; // root col
+   private String seriesKey; // series of a line with a series fill
+   private double fillBase = Double.NaN;
 }

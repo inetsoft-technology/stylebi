@@ -35,6 +35,7 @@ import inetsoft.uql.VariableTable;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizMark;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,6 +45,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import java.awt.*;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -65,7 +67,7 @@ class GanttBarPerSegmentTest {
          { "Gamma", jan(5), jan(25), jan(20) },
          { "Alpha", jan(2), jan(10), jan(6) },
       };
-      Marks marks = plot(rows, true);
+      Marks marks = plot(rows, true, true);
 
       assertEquals(1, marks.bars("Gamma"), "one bar for Gamma's repeated segment");
       assertEquals(3, marks.points("Gamma"), "every Gamma milestone row keeps its point");
@@ -80,9 +82,24 @@ class GanttBarPerSegmentTest {
          { "Gamma", jan(18), jan(28), jan(20) },
          { "Gamma", jan(18), jan(28), jan(25) },
       };
-      Marks marks = plot(rows, true);
+      Marks marks = plot(rows, true, true);
 
       assertEquals(2, marks.bars("Gamma"), "one bar per distinct Start/End pair");
+      assertEquals(3, marks.points("Gamma"));
+   }
+
+   @Test
+   void testClassicKeepsEveryRowAsItsOwnBar() {
+      // classic draws every row, as before: rows of one task and span that differ in a color
+      // field stack as separate bars there
+      Object[][] rows = {
+         { "Gamma", jan(5), jan(25), jan(8) },
+         { "Gamma", jan(5), jan(25), jan(12) },
+         { "Gamma", jan(5), jan(25), jan(20) },
+      };
+      Marks marks = plot(rows, true, false);
+
+      assertEquals(3, marks.bars("Gamma"), "classic: one bar per row");
       assertEquals(3, marks.points("Gamma"));
    }
 
@@ -93,7 +110,7 @@ class GanttBarPerSegmentTest {
          { "Gamma", jan(5), jan(25) },
          { "Gamma", jan(5), jan(25) },
       };
-      Marks marks = plot(rows, false);
+      Marks marks = plot(rows, false, true);
 
       assertEquals(3, marks.bars("Gamma"), "no milestone bound: unchanged, one bar per row");
       assertEquals(0, marks.points("Gamma"));
@@ -124,6 +141,39 @@ class GanttBarPerSegmentTest {
          { "Gamma", jan(5), jan(25) },
       });
       assertTrue(selector.accept(other, 0, null));
+   }
+
+   @Test
+   void theSelectorCollapsesRowsThatDifferOnlyInTheMilestone() {
+      DataSet data = new DefaultDataSet(new Object[][] {
+         { "Task", "S", "E", "Kind", "M", "MName" },
+         { "Gamma", jan(5), jan(25), "Plan", jan(8), "Kickoff" },
+         { "Gamma", jan(5), jan(25), "Plan", jan(12), "Review" },
+         { "Gamma", jan(5), jan(25), "Actual", jan(9), "Kickoff" },
+         { "Gamma", jan(5), jan(25), "Actual", jan(13), "Review" },
+      });
+      // the milestone's date and name belong to the milestone; Kind colors the bars
+      GanttSegmentSelector selector =
+         new GanttSegmentSelector(() -> Set.of("M", "MName"), "S", "E", "M");
+
+      assertTrue(selector.accept(data, 0, null), "the plan bar");
+      assertFalse(selector.accept(data, 1, null), "the plan's second milestone row");
+      assertTrue(selector.accept(data, 2, null), "the actual bar is a separate bar");
+      assertFalse(selector.accept(data, 3, null), "the actual's second milestone row");
+   }
+
+   @Test
+   void theSelectorKeepsIdenticalLookingRowsThatDifferInAnotherColumn() {
+      DataSet data = new DefaultDataSet(new Object[][] {
+         { "Task", "S", "E", "Owner", "M" },
+         { "Gamma", jan(5), jan(25), "Ann", jan(8) },
+         { "Gamma", jan(5), jan(25), "Bob", jan(8) },
+      });
+      GanttSegmentSelector selector =
+         new GanttSegmentSelector(() -> Set.of("M"), "S", "E", "M");
+
+      assertTrue(selector.accept(data, 0, null));
+      assertTrue(selector.accept(data, 1, null), "another owner's span is its own bar");
    }
 
    private record Marks(DataSet data, VGraph vgraph) {
@@ -168,7 +218,7 @@ class GanttBarPerSegmentTest {
       }
    }
 
-   private static Marks plot(Object[][] body, boolean milestone) {
+   private static Marks plot(Object[][] body, boolean milestone, boolean modern) {
       VSChartDimensionRef task = dim("Task");
       VSChartAggregateRef start = agg("Start", "Min");
       VSChartAggregateRef end = agg("End", "Max");
@@ -198,6 +248,10 @@ class GanttBarPerSegmentTest {
       ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
       info.setVSChartInfo(gantt);
       info.setChartDescriptor(new ChartDescriptor());
+
+      if(modern) {
+         info.setVizMark(VizMark.MODERN_LIGHT);
+      }
       Dimension size = new Dimension(400, 240);
       GraphGenerator gen = GraphGenerator.getGenerator(info, null, new DefaultDataSet(rows),
                                                        new VariableTable(), null,
