@@ -173,6 +173,14 @@ public class TimeScale extends Scale {
          min0 = max0 = new Date().getTime();
          nodata = true;
       }
+      // values outside the data the range must still cover (e.g. a Gantt's target dates). an
+      // explicit min/max set on the scale still wins, as it does for the data
+      else if(extraValues != null) {
+         for(long extra : extraValues) {
+            min0 = Math.min(min0, extra);
+            max0 = Math.max(max0, extra);
+         }
+      }
 
       // calculate interval
       Collections.sort(dates, new Comparator() {
@@ -272,6 +280,27 @@ public class TimeScale extends Scale {
       this.nodata = scale.nodata;
       this.interval = scale.interval;
       this.ticks = scale.ticks;
+      this.extraValues = scale.extraValues;
+   }
+
+   /**
+    * Set the dates, in milliseconds, that the scale range must cover besides the dataset values,
+    * so the axis (line, ticks and labels) reaches a guide drawn at one of them. Empty by default.
+    * Unlike {@link #setMin(Date)} and {@link #setMax(Date)} this is not an explicit bound: the
+    * end pad is kept, and an explicit min/max still wins. Ignored when the dataset has no dates.
+    * @hidden
+    */
+   public void setExtraValues(long... extraValues) {
+      this.extraValues = extraValues == null ? new long[0] : extraValues.clone();
+      ticks = null;
+   }
+
+   /**
+    * Get the dates, in milliseconds, that the scale range covers besides the dataset values.
+    * @hidden
+    */
+   public long[] getExtraValues() {
+      return extraValues == null ? new long[0] : extraValues.clone();
    }
 
    /**
@@ -1002,6 +1031,7 @@ public class TimeScale extends Scale {
    private Long umax = null; // explicitly set max
    private long cmin = 0; // calculated min
    private long cmax = 0; // calculated max
+   private long[] extraValues = new long[0]; // dates the range covers besides the data
    private int type = DAY;
    private Integer type0 = null; // explicitly set type
    private boolean nullValue = false;
