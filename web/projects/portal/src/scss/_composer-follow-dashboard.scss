@@ -32,14 +32,15 @@ $canvas: ":root:where(:not(.custom-theme)) .vs-pane.composer-surface--dark";
 $editor: ":root:where(:not(.custom-theme)) .binding-editor .object-view .viz-dark";
 $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
 
-// The Edit scrim mirrors the light case: the light scrim is white at .6 over the object, the dark one is the
-// dark surface at .6.
+// The Edit scrim is transparent: the object's own surface shows through (a white scrim over a light card
+// barely shows, and a dark one would grey an author's white fill and dim an unbound table's title); only the
+// button changes.
 #{$canvas} .viz-modern .editor-overlay#{$skip-inner} {
-  background: rgba(37, 36, 40, 0.6);
+  background: transparent;
 }
 
 #{$editor} .editor-overlay {
-  background: rgba(37, 36, 40, 0.6);
+  background: transparent;
 }
 
 // The Edit button and the empty chart's button mirror the light case: a field in the surface colour, with
@@ -97,10 +98,15 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
   background: var(--inet-viz-surface-dark);
 }
 
-// The lock badge mirrors the other badges: the surface at .8 opacity (owner r4 Q16).
-#{$canvas} .viz-modern .lock-icon#{$skip-inner} {
+// The lock badge mirrors the other badges: the surface at .8 opacity (owner r4 Q16), with the text colour for
+// its glyph. A shape (rectangle, oval) keeps today's lock: the lock sits on the shape's own fill, white by
+// default, which the signal can't see; images keep the badge. The lock is a direct child of the modern
+// object-editor, which carries the object's type; the child combinator keeps an outer modern container (an
+// embedded viewsheet) from re-admitting a shape inside it.
+#{$canvas} .viz-modern:not([data-type="VSRectangle"]):not([data-type="VSOval"]) > .lock-icon#{$skip-inner} {
   background: var(--inet-viz-surface-dark);
   opacity: 0.8;
+  --inet-icon-color: var(--inet-viz-text-dark);
 }
 
 #{$editor} .lock-icon {
@@ -108,9 +114,10 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
   opacity: 0.8;
 }
 
-// The badges' glyphs mirror the light case: the text colour on the badge's fill. The icon font draws in
-// var(--inet-icon-color), as the move handles' glyph does (_composer-overlay.scss).
-#{$canvas} .viz-modern :is(.lock-icon, .script-icon-position, .condition-icon-position)#{$skip-inner} {
+// The script and condition glyphs mirror the light case: the text colour on the badge's fill. The icon font
+// draws in var(--inet-icon-color), as the move handles' glyph does (_composer-overlay.scss). The binding
+// editor's rule includes the lock.
+#{$canvas} .viz-modern :is(.script-icon-position, .condition-icon-position)#{$skip-inner} {
   --inet-icon-color: var(--inet-viz-text-dark);
 }
 
@@ -135,13 +142,8 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
   --inet-icon-color: var(--inet-viz-text-dark);
 }
 
-// The page break mirrors the light case. Its line takes the subtle text colour, so it matches light's quiet
-// line (a match, not a fix); the text is the fix: the text was 1.37:1 on a dark dashboard and is 10.05:1 in the
-// text colour (1.4.3 asks 4.5:1 for text, which it meets).
-#{$canvas} vs-page-break .line {
-  background-color: var(--inet-viz-text-subtle-dark);
-}
-
+// The page break's label takes the text colour (1.37:1 to 10.05:1 on a dark dashboard, which meets 1.4.3's 4.5:1
+// for text); its line keeps today's colour, which reads on dark and mid-tone dashboards alike.
 #{$canvas} vs-page-break .text {
   color: var(--inet-viz-text-dark);
 }

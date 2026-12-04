@@ -165,9 +165,13 @@ const CANVAS = ":root:where(:not(.custom-theme)) .vs-pane.composer-surface--dark
 const BINDING_EDITOR = ":root:where(:not(.custom-theme)) .binding-editor .object-view .viz-dark";
 const SKIP_INNER = ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
 const canvasObject = (x: string) => `${CANVAS} .viz-modern ${x}${SKIP_INNER}`;
+// the canvas's object lock: a shape (rectangle, oval) keeps today's lock, as its own fill is white by default.
+// The source writes the attribute values quoted; the compiled selector drops the quotes.
+const LOCK_HOST = ".viz-modern:not([data-type=VSRectangle]):not([data-type=VSOval]) > .lock-icon";
+const CANVAS_LOCK = `${CANVAS} ${LOCK_HOST}${SKIP_INNER}`;
 const editorObject = (x: string) => `${BINDING_EDITOR} ${x}`;
 const lineRule = (fragment: string) => `${CANVAS} ${fragment}`;
-const isCanvasObject = (s: string) => s.startsWith(`${CANVAS} .viz-modern `);
+const isCanvasObject = (s: string) => s.startsWith(`${CANVAS} .viz-modern`) && /^[ :]/.test(s.slice(`${CANVAS} .viz-modern`.length));
 const isEditor = (s: string) => s.startsWith(`${BINDING_EDITOR} `);
 const isLine = (s: string) => s.startsWith(`${CANVAS} `) && !isCanvasObject(s);
 const isLineFragment = (s: string) => s.includes(".line-icons-position") || s.includes("editable-object-container >");
@@ -183,8 +187,22 @@ const LINE_SETTING = "editable-object-container > .script-icon-position";
 
 // each declaration: the object's bare X, or the line rule's fragment, the property and its value on a dark
 // dashboard
+const CANVAS_ONLY_RULES: [selector: string, property: string, value: string][] = [
+   [CANVAS_LOCK, "background", "var(--inet-viz-surface-dark)"],
+   [CANVAS_LOCK, "opacity", "0.8"],
+   [CANVAS_LOCK, "--inet-icon-color", "var(--inet-viz-text-dark)"],
+   [canvasObject(BADGES), "--inet-icon-color", "var(--inet-viz-text-dark)"],
+];
+
+// the binding editor's lock rules and glyph rule (the editor's lock is not on a shape's fill)
+const EDITOR_ONLY_RULES: [selector: string, property: string, value: string][] = [
+   [editorObject(".lock-icon"), "background", "var(--inet-viz-surface-dark)"],
+   [editorObject(".lock-icon"), "opacity", "0.8"],
+   [editorObject(GLYPHS), "--inet-icon-color", "var(--inet-viz-text-dark)"],
+];
+
 const OBJECT_RULES: [selectorFragment: string, property: string, value: string][] = [
-   [".editor-overlay", "background", "rgba(37, 36, 40, 0.6)"],
+   [".editor-overlay", "background", "transparent"],
    [BUTTON, "background-color", "var(--inet-viz-surface-dark)"],
    [BUTTON, "color", "var(--inet-viz-text-dark)"],
    [BUTTON_BORDER, "border-color", "var(--inet-viz-hairline-dark)"],
@@ -192,9 +210,6 @@ const OBJECT_RULES: [selectorFragment: string, property: string, value: string][
    [".chart-area__empty-surface", "border-color", "var(--inet-viz-hairline-dark)"],
    [ZONE, "background", "transparent"],
    [BADGES, "background", "var(--inet-viz-surface-dark)"],
-   [".lock-icon", "background", "var(--inet-viz-surface-dark)"],
-   [".lock-icon", "opacity", "0.8"],
-   [GLYPHS, "--inet-icon-color", "var(--inet-viz-text-dark)"],
    [LINE_GLYPH, "--inet-icon-color", "var(--inet-viz-text-dark)"],
    [LINE_LOCK, "background", "var(--inet-viz-surface-dark)"],
    [LINE_LOCK, "opacity", "0.8"],
@@ -204,7 +219,6 @@ const OBJECT_RULES: [selectorFragment: string, property: string, value: string][
 
 // the page break and the intro card sit on the pane itself, so their rules need the pane class alone
 const INTRO = ".intro";
-const PAGE_LINE = "vs-page-break .line";
 const PAGE_TEXT = "vs-page-break .text";
 const INTRO_CARD = `${INTRO} .intro-content`;
 const INTRO_TEXT = `${INTRO} .intro-content--muted`;
@@ -220,7 +234,6 @@ const FAMILIES: Record<string, string[]> = {
 };
 
 const SURFACE_RULES: [selectorFragment: string, property: string, value: string][] = [
-   [PAGE_LINE, "background-color", "var(--inet-viz-text-subtle-dark)"],
    [PAGE_TEXT, "color", "var(--inet-viz-text-dark)"],
    [INTRO_CARD, "background", "var(--inet-viz-surface-dark)"],
    [INTRO_CARD, "border-color", "var(--inet-viz-hairline-dark)"],
@@ -378,16 +391,15 @@ const ELEMENTS: [element: string, selectors: string[], file: string, classes: st
    ["the card", [canvasObject(".chart-area__empty-surface"), editorObject(".chart-area__empty-surface")], CHART,
     ["chart-area__empty-surface"]],
    ["the zones", [canvasObject(ZONE), editorObject(ZONE)], CHART, ["chart-area__axis-surface"]],
-   ["the badges", [BADGES, GLYPHS].flatMap(x => [canvasObject(x), editorObject(x)]), EDITABLE,
+   ["the badges", [canvasObject(BADGES), editorObject(BADGES), editorObject(GLYPHS)], EDITABLE,
     ["script-icon-position", "condition-icon-position"]],
-   ["the lock", [".lock-icon", GLYPHS].flatMap(x => [canvasObject(x), editorObject(x)]), EDITABLE, ["lock-icon"]],
+   ["the lock", [CANVAS_LOCK, editorObject(".lock-icon")], EDITABLE, ["lock-icon"]],
    ["the line's badges", [LINE_GLYPH, LINE_LOCK, LINE_SETTING].map(lineRule), EDITABLE,
     ["lock-icon", "script-icon-position"]],
 ];
 
 // the page break and the intro card: the component rules that set the same element today
 const SURFACE_ELEMENTS: [element: string, selectors: string[], file: string, classes: string[]][] = [
-   ["the page break's line", [lineRule(PAGE_LINE)], PAGE_BREAK, ["line"]],
    ["the page break's text", [lineRule(PAGE_TEXT)], PAGE_BREAK, ["text"]],
    // the card and the muted text sit on one element, so a rule for either class competes with both
    ["the intro card", [lineRule(INTRO_CARD)], PANE_SCSS, ["intro-content", "intro-content--muted"]],
@@ -523,6 +535,36 @@ describe("composer follows the dashboard", () => {
                .toBe(1);
          }
       }
+
+      for(const [selector, property, value] of [...CANVAS_ONLY_RULES, ...EDITOR_ONLY_RULES]) {
+         expect(count(selector, property, value), `${selector}: ${property}: ${value}`).toBe(1);
+      }
+   });
+
+   // a shape's lock sits on the shape's own fill, which the signal can't see; the canvas's lock rule excludes the
+   // shapes with chained :not() and reaches the lock as a direct child (a descendant form would let an outer
+   // modern container, an embedded viewsheet, re-admit a shape inside it)
+   it("shapesKeepTheirLock", () => {
+      const selectors = rules(compile(PARTIAL)).flatMap(r => r.selectors);
+      const objectLocks = selectors.filter(s => isCanvasObject(s) && s.includes("lock-icon"));
+      expect(objectLocks, "one canvas object lock selector").toEqual([CANVAS_LOCK]);
+      expect(stripComments(read(PARTIAL)), "the source's chained :not() and child combinator").toContain(
+         '.viz-modern:not([data-type="VSRectangle"]):not([data-type="VSOval"]) > .lock-icon#{$skip-inner} {');
+
+      // no other canvas rule reaches a lock: the glyph rule no longer lists it, and the line's lock is its own rule
+      for(const s of selectors.filter(x => x.startsWith(CANVAS) && x !== CANVAS_LOCK && x.includes("lock-icon"))) {
+         expect(s, "the line's lock only").toBe(lineRule(LINE_LOCK));
+      }
+
+      // the template: the object lock is a direct child of the modern object-editor, which carries the type
+      const html = read(join(EDITOR, "editable-object-container.component.html"));
+      expect(html).toContain('[attr.data-type]="vsObject.objectType"');
+      expect(html).toMatch(/<i\s+class="lock-icon/);
+   });
+
+   it("pageBreakLineKeepsTodaysColour", () => {
+      const selectors = rules(compile(PARTIAL)).flatMap(r => r.selectors);
+      expect(selectors.filter(s => /vs-page-break/.test(s)), "only the label rule").toEqual([lineRule(PAGE_TEXT)]);
    });
 
    it("objectRulesNeedVizModern", () => {
@@ -599,6 +641,16 @@ describe("composer follows the dashboard", () => {
       }
 
       expect(css, "no tint anywhere in the partial").not.toContain("color-mix");
+   });
+
+   it("scrimIsTransparent", () => {
+      const all = rules(compile(PARTIAL));
+
+      for(const selector of [canvasObject(".editor-overlay"), editorObject(".editor-overlay")]) {
+         const rule = all.filter(r => r.selectors.includes(selector));
+         expect(rule, selector).toHaveLength(1);
+         expect(valueOf(rule[0].body, "background"), selector).toBe("transparent");
+      }
    });
 
    it("surfaceRulesMirrorTheLightCase", () => {
