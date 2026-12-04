@@ -1339,6 +1339,9 @@ public abstract class GraphGenerator {
          }
       }
 
+      // vector plots draw the grid and zero lines on whole pixels
+      graph.setGridLineSnap(vizContext.modern);
+
       if(legends != null) {
          Dimension2D psize = legends.getPreferredSize();
          legends.setPreferredSize(psize);

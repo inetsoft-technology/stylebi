@@ -117,6 +117,8 @@ public interface SVGSupport {
    String ANNOTATION_RELATION_EDGE = "inetsoft-relation-edge";
    /** CSS class for external text labels matched to relation/tree chart nodes. */
    String ANNOTATION_RELATION_LABEL = "inetsoft-relation-label";
+   /** CSS class for a pixel-snapped grid or zero line, which the browser snaps to its device pixels. */
+   String ANNOTATION_GRID = "inetsoft-grid";
 
    /** Animation hint for rectangular treemap charts. */
    String ANIMATION_TREEMAP  = "treemap";

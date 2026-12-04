@@ -407,6 +407,24 @@ public class EGraph implements Cloneable, Serializable {
    }
 
    /**
+    * Check whether horizontal and vertical grid lines and zero lines drawn as vector graphics
+    * are moved onto device pixel centres, so a 1px line covers one pixel row instead of two.
+    * @hidden
+    */
+   public boolean isGridLineSnap() {
+      return gridLineSnap;
+   }
+
+   /**
+    * Set whether horizontal and vertical grid lines and zero lines drawn as vector graphics
+    * are moved onto device pixel centres.
+    * @hidden
+    */
+   public void setGridLineSnap(boolean gridLineSnap) {
+      this.gridLineSnap = gridLineSnap;
+   }
+
+   /**
     * Get the preferred width or height of the legends.
     */
    @TernMethod(url = "#cshid=EGraphGetLegendPreferredSize")
@@ -738,6 +756,7 @@ public class EGraph implements Cloneable, Serializable {
       legendOpaque = false;
       legendModernSpacing = false;
       topInset = 0;
+      gridLineSnap = false;
       xTitleSpec = new TitleSpec();
       yTitleSpec = new TitleSpec();
       x2TitleSpec = new TitleSpec();
@@ -848,6 +867,7 @@ public class EGraph implements Cloneable, Serializable {
    private boolean legendOpaque;
    private boolean legendModernSpacing;
    private double topInset;
+   private boolean gridLineSnap;
    private TitleSpec xTitleSpec;
    private TitleSpec yTitleSpec;
    private TitleSpec x2TitleSpec;
