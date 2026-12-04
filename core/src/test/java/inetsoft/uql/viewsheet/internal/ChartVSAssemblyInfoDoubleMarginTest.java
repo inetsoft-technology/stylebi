@@ -1,20 +1,3 @@
-/*
- * This file is part of StyleBI.
- * Copyright (C) 2026  InetSoft Technology
- *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
- *
- * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- */
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.test.*;
@@ -28,18 +11,21 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
-import inetsoft.util.CoreTool;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.math.BigDecimal;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Bug #83008. The brush / show details condition on a point with a fraction used a fixed
- * +-0.0001 margin, which selected the neighbouring values 2.4999 and 2.5001 of 2.5 when the
- * bounds are compared exactly (DB2 binds them as strings).
+ * Bug #83008. The condition of a brushed / show details / lasso point on a number with a
+ * fraction: a fixed +-0.0001 margin selected the neighbouring values 2.4999 and 2.5001 of 2.5; a
+ * margin of a few ulps of a double did not reach a REAL (float) cell, whose declared type is
+ * double but whose text is the float's shortest text, and it was turned into a different number
+ * by the DB2 bind (which binds numbers as text).
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -47,9 +33,11 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class ChartVSAssemblyInfoDoubleMarginTest {
+   // ---- double / decimal cells (a dimension): the text is the value, no margin
+
    @Test
    void neighboursOfDoublePointAreNotSelected() {
-      Condition cond = pointCondition("2.5");
+      Condition cond = pointCondition("2.5", false, false);
 
       assertEquals(XCondition.BETWEEN, cond.getOperation());
       assertTrue(cond.evaluate(2.5));
@@ -59,43 +47,169 @@ class ChartVSAssemblyInfoDoubleMarginTest {
    }
 
    @Test
-   void roundOffNoiseIsStillSelected() {
-      assertTrue(pointCondition("0.3").evaluate(0.1 + 0.2));
-      assertTrue(pointCondition("0.30000000000000004").evaluate(0.3));
+   void doubleDimensionIsSelectedByItsOwnText() {
+      // the text of a double is its shortest text and parses back to the same double
+      double noise = 0.1 + 0.2;
+      Condition cond = pointCondition(Double.toString(noise), false, false);
+      assertTrue(cond.evaluate(noise));
+      assertFalse(cond.evaluate(0.3));
+      assertFalse(cond.evaluate(Math.nextUp(noise)));
+      assertTrue(pointCondition("0.3", false, false).evaluate(0.3));
    }
 
    @Test
-   void boundsDoNotReachScaleFourNeighbours() {
+   void boundsAreTheValueAndDoNotReachNeighbours() {
+      // DECIMAL(20,10) values a few 1e-8 / 1e-10 apart, and the values with a run of 0s / 9s
+      // that the DB2 text tidy used to damage
       for(String v : new String[] { "2.5", "-2.5", "0.1", "123456.7891", "1000000.5",
-                                    "-1000000.5001", "12345678.1234" })
+                                    "-1000000.5001", "12345678.1234", "1.0000001", "1.9999999",
+                                    "1.5000000123", "7.1000000001", "10.0000001" })
       {
-         Condition cond = pointCondition(v);
+         Condition cond = pointCondition(v, false, false);
          double d = Double.parseDouble(v);
+         assertEquals(d, ((Number) cond.getValue(0)).doubleValue(), v);
+         assertEquals(d, ((Number) cond.getValue(1)).doubleValue(), v);
          assertTrue(cond.evaluate(d), v);
-         assertFalse(cond.evaluate(Double.parseDouble(new java.math.BigDecimal(v)
-            .subtract(new java.math.BigDecimal("0.0001")).toPlainString())), v);
-         assertFalse(cond.evaluate(Double.parseDouble(new java.math.BigDecimal(v)
-            .add(new java.math.BigDecimal("0.0001")).toPlainString())), v);
-         assertTrue(((Number) cond.getValue(0)).doubleValue() <= d);
-         assertTrue(((Number) cond.getValue(1)).doubleValue() >= d);
-      }
-   }
+         assertTrue(cond.evaluate(new BigDecimal(v)), v);
 
-   @Test
-   void db2BindStringOfBoundsEqualsValue() {
-      // JDBCHandler binds a number on DB2 with setString(CoreTool.toString(val))
-      for(String v : new String[] { "2.5", "-2.5", "0.1", "123456.7891", "1000000.5",
-                                    "-1000000.5001", "12345678.1234" })
-      {
-         Condition cond = pointCondition(v);
-         // the bound strings are compared exactly by DB2, they must stay within round-off
-         // of the value, far from the neighbours at +-0.0001
-         for(int i = 0; i < 2; i++) {
-            java.math.BigDecimal diff = new java.math.BigDecimal(CoreTool.toString(
-               cond.getValue(i))).subtract(new java.math.BigDecimal(v)).abs();
-            assertTrue(diff.compareTo(new java.math.BigDecimal("1E-6")) < 0, v + " " + diff);
+         for(String step : new String[] { "0.0001", "0.00000001", "0.0000000001" }) {
+            // a double cannot tell a step below its own resolution
+            if(Double.parseDouble(step) <= 4 * Math.ulp(d)) {
+               continue;
+            }
+
+            assertFalse(cond.evaluate(new BigDecimal(v).subtract(new BigDecimal(step))), v + step);
+            assertFalse(cond.evaluate(new BigDecimal(v).add(new BigDecimal(step))), v + step);
+            assertFalse(cond.evaluate(new BigDecimal(v).add(new BigDecimal(step)).doubleValue()),
+                        v + step);
          }
       }
+   }
+
+   // ---- float (REAL) cells: declared double, Float cells, the float's shortest text
+
+   @Test
+   void floatCellIsSelectedAndNotItsNeighbours() {
+      for(float f : new float[] { 0.1f, 2.3f, 19.99f, 2.5f, 1.0000001f, 176366.72f, -0.1f,
+                                  -19.99f, 0.3f })
+      {
+         Condition cond = pointCondition(Float.toString(f), true, false);
+         assertTrue(cond.evaluate(f), "" + f);
+         assertFalse(cond.evaluate(Math.nextUp(f)), "up " + f);
+         assertFalse(cond.evaluate(Math.nextDown(f)), "down " + f);
+         // the same text is a different value as a double, which a float cell is not
+         assertFalse(cond.evaluate(Math.nextUp(Math.nextUp(f))), "up2 " + f);
+         assertFalse(cond.evaluate(Math.nextDown(Math.nextDown(f))), "down2 " + f);
+      }
+   }
+
+   @Test
+   void floatCellBoundIsExactlyTheFloat() {
+      Condition cond = pointCondition("0.1", true, false);
+      assertEquals((double) 0.1f, ((Number) cond.getValue(0)).doubleValue());
+      assertEquals((double) 0.1f, ((Number) cond.getValue(1)).doubleValue());
+      // the same text of a double cell is the double
+      cond = pointCondition("0.1", false, false);
+      assertEquals(0.1, ((Number) cond.getValue(0)).doubleValue());
+   }
+
+   @Test
+   void floatCellDoesNotReachDecimalNeighbours() {
+      // a REAL column and a DECIMAL(20,10) column in the same worksheet: the decimal neighbours
+      // 1e-8 / 1e-10 apart are closer than one float ulp (1.2e-7 at 1.0)
+      Condition cond = pointCondition("1.5", true, false);
+      assertTrue(cond.evaluate(1.5f));
+      assertFalse(cond.evaluate(1.50000001));
+      assertFalse(cond.evaluate(1.4999999999));
+      assertFalse(cond.evaluate(new BigDecimal("1.5000000001")));
+   }
+
+   @Test
+   void floatLassoSelectsTheFloatCells() {
+      float[] all = { 0.1f, 2.3f, 2.5f, 19.99f };
+      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE, false, true,
+                                       "2.3", "19.99");
+      assertTrue(evaluate(conds, 2.3f));
+      assertTrue(evaluate(conds, 2.5f));
+      assertTrue(evaluate(conds, 19.99f));
+      assertFalse(evaluate(conds, 0.1f));
+      assertFalse(evaluate(conds, Math.nextDown(2.3f)));
+      assertFalse(evaluate(conds, Math.nextUp(19.99f)));
+
+      conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE, false, true, "0.1");
+
+      for(float f : all) {
+         assertEquals(f == 0.1f, evaluate(conds, f), "" + f);
+      }
+
+      assertFalse(evaluate(conds, Math.nextUp(0.1f)));
+      assertFalse(evaluate(conds, Math.nextDown(0.1f)));
+   }
+
+   @Test
+   void floatFlagIsKeptByObjectConstructorAndXml() throws Exception {
+      assertTrue(new VSFieldValue("A", Float.valueOf(0.1f), true).isFloatData());
+      assertFalse(new VSFieldValue("A", Double.valueOf(0.1), true).isFloatData());
+      assertFalse(new VSFieldValue("A", "0.1").isFloatData());
+
+      VSFieldValue value = new VSFieldValue("A", Float.valueOf(0.1f), true);
+      assertTrue(((VSFieldValue) value.clone()).isFloatData());
+
+      java.io.StringWriter buf = new java.io.StringWriter();
+      value.writeXML(new java.io.PrintWriter(buf));
+      VSFieldValue parsed = new VSFieldValue();
+      parsed.parseXML(inetsoft.util.CoreTool.parseXML(new java.io.StringReader(buf.toString()))
+                         .getDocumentElement());
+      assertTrue(parsed.isFloatData());
+      assertEquals("0.1", parsed.getFieldValue().getValue());
+
+      buf = new java.io.StringWriter();
+      new VSFieldValue("A", "0.1").writeXML(new java.io.PrintWriter(buf));
+      parsed = new VSFieldValue();
+      parsed.parseXML(inetsoft.util.CoreTool.parseXML(new java.io.StringReader(buf.toString()))
+                         .getDocumentElement());
+      assertFalse(parsed.isFloatData());
+   }
+
+   // ---- a computed value (a measure) keeps the margin
+
+   @Test
+   void measureKeepsTheRoundOffMargin() {
+      assertTrue(pointCondition("0.3", false, true).evaluate(0.1 + 0.2));
+      assertTrue(pointCondition("0.30000000000000004", false, true).evaluate(0.3));
+      assertFalse(pointCondition("2.5", false, true).evaluate(2.4999));
+      assertFalse(pointCondition("2.5", false, true).evaluate(2.5001));
+   }
+
+   @Test
+   void floatMeasureIsSelectedExactlyLikeAFloatDimension() {
+      // the none formula / max / min of a REAL column is a Float measure cell
+      for(float f : new float[] { 0.1f, 2.3f, 19.99f, 2.5f, 1.0000001f, -0.1f }) {
+         Condition cond = pointCondition(Float.toString(f), true, true);
+         assertEquals((double) f, ((Number) cond.getValue(0)).doubleValue(), "" + f);
+         assertEquals((double) f, ((Number) cond.getValue(1)).doubleValue(), "" + f);
+         assertTrue(cond.evaluate(f), "" + f);
+         assertFalse(cond.evaluate(Math.nextUp(f)), "up " + f);
+         assertFalse(cond.evaluate(Math.nextDown(f)), "down " + f);
+      }
+   }
+
+   @Test
+   void floatMeasureLassoHasNoMargin() {
+      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE, true, true,
+                                       "2.3", "19.99");
+      assertTrue(evaluate(conds, 2.3f));
+      assertTrue(evaluate(conds, 2.5f));
+      assertTrue(evaluate(conds, 19.99f));
+      assertFalse(evaluate(conds, Math.nextDown(2.3f)));
+      assertFalse(evaluate(conds, Math.nextUp(19.99f)));
+      Condition lo = conds.getConditionItem(0).getCondition();
+      assertEquals((double) 2.3f, ((Number) lo.getValue(0)).doubleValue());
+
+      conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE, true, true, "0.1");
+      assertTrue(evaluate(conds, 0.1f));
+      assertFalse(evaluate(conds, Math.nextUp(0.1f)));
+      assertFalse(evaluate(conds, Math.nextDown(0.1f)));
    }
 
    @Test
@@ -106,36 +220,70 @@ class ChartVSAssemblyInfoDoubleMarginTest {
       assertEquals(ChartVSAssemblyInfo.doubleMargin(-2.5), ChartVSAssemblyInfo.doubleMargin(2.5));
    }
 
-   private Condition pointCondition(String value) {
-      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.NONE_RANGE, value);
-      return ((ConditionItem) conds.getConditionItem(0)).getCondition();
-   }
-
    @Test
-   void logicalRangeMarginIsAppliedOnceNotPerPoint() {
-      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE,
+   void logicalRangeOfDimensionIsExactAndOfMeasureHasMarginOnce() {
+      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE, false, false,
                                        "3.5", "1.5", "5.5", "2.5", "4.5");
       Condition lo = ((ConditionItem) conds.getConditionItem(0)).getCondition();
       Condition hi = ((ConditionItem) conds.getConditionItem(2)).getCondition();
+      assertEquals(1.5, ((Number) lo.getValue(0)).doubleValue());
+      assertEquals(5.5, ((Number) hi.getValue(0)).doubleValue());
 
+      conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE, true, false,
+                         "3.5", "1.5", "5.5", "2.5", "4.5");
+      lo = ((ConditionItem) conds.getConditionItem(0)).getCondition();
+      hi = ((ConditionItem) conds.getConditionItem(2)).getCondition();
       assertEquals(1.5, ((Number) lo.getValue(0)).doubleValue(), 1E-8);
       assertEquals(5.5, ((Number) hi.getValue(0)).doubleValue(), 1E-8);
       assertTrue(((Number) lo.getValue(0)).doubleValue() < 1.5);
       assertTrue(((Number) hi.getValue(0)).doubleValue() > 5.5);
    }
 
-   private ConditionList conditions(String dtype, int range, String... values) {
+   private boolean evaluate(ConditionList conds, Object value) {
+      boolean result = true;
+
+      for(int i = 0; i < conds.getSize(); i += 2) {
+         // the items are joined by AND (or a single item)
+         Condition cond = conds.getConditionItem(i).getCondition();
+         result = result && cond.evaluate(value);
+      }
+
+      return result;
+   }
+
+   private Condition pointCondition(String value, boolean floatCell, boolean measure) {
+      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.NONE_RANGE, measure, floatCell,
+                                       value);
+      return ((ConditionItem) conds.getConditionItem(0)).getCondition();
+   }
+
+   private ConditionList conditions(String dtype, int range, boolean measure, boolean floatCell,
+                                    String... values)
+   {
       ColumnSelection columns = new ColumnSelection();
       ColumnRef col = new ColumnRef(new AttributeRef(null, "DEC"));
       col.setDataType(dtype);
       columns.addAttribute(col);
 
-      VSChartDimensionRef dim = new VSChartDimensionRef();
-      dim.setGroupColumnValue("DEC");
-      dim.setDataType(dtype);
       VSChartInfo info = new DefaultVSChartInfo();
       info.setChartType(GraphTypes.CHART_BAR);
-      info.addXField(dim);
+      String name;
+
+      if(measure) {
+         VSChartAggregateRef agg = new VSChartAggregateRef();
+         agg.setColumnValue("DEC");
+         agg.setFormulaValue("Sum");
+         info.addYField(agg);
+         name = agg.getFullName();
+      }
+      else {
+         VSChartDimensionRef dim = new VSChartDimensionRef();
+         dim.setGroupColumnValue("DEC");
+         dim.setDataType(dtype);
+         info.addXField(dim);
+         name = "DEC";
+      }
+
       info.update(new Viewsheet(), columns, false, null, null, null);
 
       ChartVSAssemblyInfo ainfo = new ChartVSAssemblyInfo();
@@ -146,7 +294,9 @@ class ChartVSAssemblyInfoDoubleMarginTest {
 
       for(String value : values) {
          VSPoint point = new VSPoint();
-         point.addValue(new VSFieldValue("DEC", value));
+         VSFieldValue pair = new VSFieldValue(name, value);
+         pair.setFloatData(floatCell);
+         point.addValue(pair);
          selection.addPoint(point);
       }
 
