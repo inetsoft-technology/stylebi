@@ -1253,10 +1253,16 @@ public final class ChartDndHandler {
    public void addChartRef(int dropType, int addIdx, ChartRef ref, ChartInfo cinfo,
                            VizContext ctx)
    {
-      if(dropType == ChartConstants.DROP_REGION_X ||
-         dropType == ChartConstants.DROP_REGION_X2 ||
-         dropType == ChartConstants.DROP_REGION_Y ||
-         dropType == ChartConstants.DROP_REGION_Y2)
+      boolean yDrop = dropType == ChartConstants.DROP_REGION_Y ||
+         dropType == ChartConstants.DROP_REGION_Y2;
+
+      // modern: the Y side draws once this lands, so only its measures' colours count
+      if(yDrop && ctx != null && ctx.modern && ref instanceof ChartAggregateRef) {
+         GraphUtil.fixDuplicateColor((ChartAggregateRef) ref, cinfo.getModelRefsY(false), null,
+                                     false, ctx);
+      }
+      else if(yDrop || dropType == ChartConstants.DROP_REGION_X ||
+         dropType == ChartConstants.DROP_REGION_X2)
       {
          fixStaticColorFrame(ref, null, cinfo, ctx);
       }
