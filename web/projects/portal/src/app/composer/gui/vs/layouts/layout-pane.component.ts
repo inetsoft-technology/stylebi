@@ -39,8 +39,7 @@ import { Dimension } from "../../../../common/data/dimension";
 import { Rectangle } from "../../../../common/data/rectangle";
 import { GuiTool } from "../../../../common/util/gui-tool";
 import {
-   readSnapGridColors,
-   SnapGridColors,
+   SnapGridColorCache,
    snapGridBackgroundImage,
    snapGridDotColor,
 } from "../snap-grid-style";
@@ -94,10 +93,10 @@ export class LayoutPane extends CommandProcessor implements OnInit, OnChanges, O
    @Input() snapToObjects: boolean = false;
    @Input() vsPaneBounds: ClientRect;
    @Input() guideLineColor: string;
-   private snapGridColors: SnapGridColors | null = null;
    @Output() onLayoutObjectChange: EventEmitter<any> = new EventEmitter<any>();
    @Output() onUpdateLayoutUndoState = new EventEmitter<UpdateLayoutUndoStateCommand>();
    @Output() onLayoutObjectMove = new EventEmitter<any>();
+   private snapGridColorCache = new SnapGridColorCache();
    @ViewChild("layoutPane", {static: true}) layoutPane: ElementRef;
    @ViewChild(InteractContainerDirective) interactContainer: InteractContainerDirective;
    vsLayout: VSLayoutModel;
@@ -413,23 +412,7 @@ export class LayoutPane extends CommandProcessor implements OnInit, OnChanges, O
 
    getBackgroundImage(snapGrid: number) {
       return snapGridBackgroundImage(snapGrid,
-         snapGridDotColor(this.snapGridTokenColors(), this.guideLineColor));
-   }
-
-   // The dot tokens are read once, from the pane, after it exists. A missing or
-   // non-Element pane is not cached, so the next call reads again.
-   private snapGridTokenColors(): SnapGridColors {
-      if(this.snapGridColors == null) {
-         const el = this.layoutPane?.nativeElement;
-
-         if(!(el instanceof Element)) {
-            return readSnapGridColors(null);
-         }
-
-         this.snapGridColors = readSnapGridColors(el);
-      }
-
-      return this.snapGridColors;
+         snapGridDotColor(this.snapGridColorCache.get(this.layoutPane?.nativeElement), this.guideLineColor));
    }
 
    get showHeader(): boolean {

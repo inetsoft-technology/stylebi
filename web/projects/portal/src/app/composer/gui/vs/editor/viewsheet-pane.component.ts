@@ -69,8 +69,7 @@ import { ComponentTool } from "../../../../common/util/component-tool";
 import { DataPathConstants } from "../../../../common/util/data-path-constants";
 import { GuiTool } from "../../../../common/util/gui-tool";
 import {
-   readSnapGridColors,
-   SnapGridColors,
+   SnapGridColorCache,
    snapGridBackgroundImage,
    snapGridDotColor,
 } from "../snap-grid-style";
@@ -330,7 +329,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
    newInfoConsoleMessages: boolean = false;
    hideNotifications: boolean = false;
    guideLineColor: string;
-   private snapGridColors: SnapGridColors | null = null;
+   private snapGridColorCache = new SnapGridColorCache();
    autoFocusSearchTimeout: any;
    searchResultCount: number = 0;
    textLimitConfirmed: boolean = false;
@@ -559,23 +558,7 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
 
    getBackgroundImage(snapGrid: number) {
       return snapGridBackgroundImage(snapGrid,
-         snapGridDotColor(this.snapGridTokenColors(), this.guideLineColor));
-   }
-
-   // The dot tokens are read once, from the pane, after it exists. A missing or
-   // non-Element pane is not cached, so the next call reads again.
-   private snapGridTokenColors(): SnapGridColors {
-      if(this.snapGridColors == null) {
-         const el = this.vsPane?.nativeElement;
-
-         if(!(el instanceof Element)) {
-            return readSnapGridColors(null);
-         }
-
-         this.snapGridColors = readSnapGridColors(el);
-      }
-
-      return this.snapGridColors;
+         snapGridDotColor(this.snapGridColorCache.get(this.vsPane?.nativeElement), this.guideLineColor));
    }
 
    ngOnInit() {

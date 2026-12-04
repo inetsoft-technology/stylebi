@@ -41,6 +41,26 @@ export function readSnapGridColors(el: Element | null | undefined): SnapGridColo
    return {light: read(LIGHT_TOKEN), dark: read(DARK_TOKEN)};
 }
 
+/**
+ * Reads the dot tokens once, from the pane, after it exists. A missing or non-Element
+ * pane is not cached, so the next call reads again.
+ */
+export class SnapGridColorCache {
+   private colors: SnapGridColors | null = null;
+
+   get(el: Element | null | undefined): SnapGridColors {
+      if(this.colors == null) {
+         if(!(el instanceof Element)) {
+            return readSnapGridColors(null);
+         }
+
+         this.colors = readSnapGridColors(el);
+      }
+
+      return this.colors;
+   }
+}
+
 export function snapGridDotColor(colors: SnapGridColors, guideLineColor: string): string {
    return guideLineColor === "#ffffff" ? colors.dark : colors.light;
 }

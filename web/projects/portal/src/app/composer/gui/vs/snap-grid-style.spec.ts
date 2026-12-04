@@ -21,6 +21,7 @@ import {
    SNAP_GRID_FALLBACK,
    snapGridBackgroundImage,
    snapGridDotColor,
+   SnapGridColorCache,
 } from "./snap-grid-style";
 
 // The string both panes built before the colour was a parameter, for a 20px grid.
@@ -61,6 +62,36 @@ describe("snap grid style", () => {
 
       expect(readSnapGridColors(document.createElement("div")))
          .toEqual({light: "#999", dark: "#FFFFFF4D"});
+   });
+
+   it("cacheKeepsTheFirstRealElementRead", () => {
+      let light = "#111";
+      vi.spyOn(window, "getComputedStyle").mockImplementation(() => ({
+         getPropertyValue: (name: string) =>
+            name === "--inet-composer-snap-grid-light" ? light : "#222",
+      } as any));
+      const cache = new SnapGridColorCache();
+
+      expect(cache.get(document.createElement("div"))).toEqual({light: "#111", dark: "#222"});
+      light = "#333";
+      expect(cache.get(document.createElement("section"))).toEqual({light: "#111", dark: "#222"});
+   });
+
+   it("cacheDoesNotKeepAMissingElement", () => {
+      let light = "#111";
+      vi.spyOn(window, "getComputedStyle").mockImplementation(() => ({
+         getPropertyValue: (name: string) =>
+            name === "--inet-composer-snap-grid-light" ? light : "#222",
+      } as any));
+      const cache = new SnapGridColorCache();
+      const fallback = {light: SNAP_GRID_FALLBACK, dark: SNAP_GRID_FALLBACK};
+
+      expect(cache.get(null)).toEqual(fallback);
+      expect(cache.get(undefined)).toEqual(fallback);
+      expect(cache.get({} as any)).toEqual(fallback);
+      expect(cache.get(document.createElement("div"))).toEqual({light: "#111", dark: "#222"});
+      light = "#333";
+      expect(cache.get(document.createElement("div"))).toEqual({light: "#111", dark: "#222"});
    });
 
    it("dotColorFollowsGuideLineColor", () => {
