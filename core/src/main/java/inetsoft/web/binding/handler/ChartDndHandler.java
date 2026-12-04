@@ -657,17 +657,75 @@ public final class ChartDndHandler {
       removeDragFields(transfer, cinfo);
    }
 
-   public void dropToGantt(ChartRef ref, ChartInfo cinfo, ChartTransfer transfer,
-                             BindingDropTarget target)
+   public List<String> dropToGantt(ChartRef ref, ChartInfo cinfo, ChartTransfer transfer,
+                                   BindingDropTarget target)
    {
-      dropToGantt(ref, cinfo, transfer, target, VizContext.LEGACY);
+      return dropToGantt(ref, cinfo, transfer, target, VizContext.LEGACY);
    }
 
-   public void dropToGantt(ChartRef ref, ChartInfo cinfo, ChartTransfer transfer,
-                           BindingDropTarget target, VizContext ctx)
+   /**
+    * Turn a date dimension dropped on a Gantt slot into the date measure the slot takes.
+    *
+    * @param dim the dropped field.
+    *
+    * @return the field itself when it is already a measure, otherwise a measure over the
+    *         same date column (no aggregation).
+    *
+    * @throws MessageException if the dimension is not a date.
+    */
+   public ChartRef toGanttMeasure(ChartRef dim) {
+      if(dim == null || dim.isMeasure()) {
+         return dim;
+      }
+
+      if(!XSchema.isDateType(dim.getDataType())) {
+         throw new MessageException(
+            Catalog.getCatalog().getString("common.DataEditor.ganttDateField"));
+      }
+
+      VSChartAggregateRef agg = new VSChartAggregateRef();
+      String column = dim instanceof VSDimensionRef ?
+         ((VSDimensionRef) dim).getGroupColumnValue() : dim.getName();
+      agg.setRefType(dim instanceof VSDimensionRef ? ((VSDimensionRef) dim).getRefType() :
+                        AbstractDataRef.NONE);
+      agg.setColumnValue(column);
+      agg.setOriginalDataType(dim.getDataType());
+      agg.setFormula(AggregateFormula.NONE);
+
+      if(dim instanceof VSDimensionRef) {
+         agg.setCaption(((VSDimensionRef) dim).getCaption());
+      }
+
+      return agg;
+   }
+
+   /**
+    * Drop a field on a Gantt Start, End or Milestone slot.
+    *
+    * @return the notes for the user about what the drop did beyond placing the field (a
+    *         date dimension turned into a measure, a Milestone field replaced); empty if
+    *         none. They never block the drop.
+    */
+   public List<String> dropToGantt(ChartRef ref, ChartInfo cinfo, ChartTransfer transfer,
+                                   BindingDropTarget target, VizContext ctx)
    {
-      if(ref == null || !ref.isMeasure()) {
-         return;
+      List<String> notes = new ArrayList<>();
+
+      if(ref == null) {
+         return notes;
+      }
+
+      Catalog catalog = Catalog.getCatalog();
+
+      if(!ref.isMeasure()) {
+         String name = ref.getFullName();
+         ref = toGanttMeasure(ref);
+
+         if(ref instanceof VSChartAggregateRef) {
+            ((VSChartAggregateRef) ref).setAggregated(cinfo.shouldAggregate(ref));
+         }
+
+         notes.add(catalog.getString("common.DataEditor.ganttDimensionConverted", name));
       }
 
       int dropType = Integer.parseInt(target.getDropType());
@@ -724,6 +782,13 @@ public final class ChartDndHandler {
          }
       }
       else {
+         ChartRef old = cinfo2.getMilestoneField();
+
+         // the slot holds one field, the new one takes its place
+         if(old != null && !old.getFullName().equals(ref.getFullName())) {
+            notes.add(catalog.getString("common.DataEditor.ganttMilestoneOneField"));
+         }
+
          cinfo2.setMilestoneField(ref);
 
          if(ref instanceof ChartAggregateRef) {
@@ -736,6 +801,7 @@ public final class ChartDndHandler {
       }
 
       removeDragFields(transfer, cinfo);
+      return notes;
    }
 
    public List<ChartRef> removeBindingRefs(ChartInfo cinfo, ChartTransfer transfer) {

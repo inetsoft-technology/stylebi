@@ -80,7 +80,8 @@ public class VSChartDndService {
 
       ChartVSAssembly assembly = (ChartVSAssembly) rvs.getViewsheet().getAssembly(event.name());
       ChartVSAssembly clone = (ChartVSAssembly) assembly.clone();
-      chartHandler.addRemoveColumns(rvs, clone, event.getTransfer(), event.getDropTarget());
+      chartHandler.addRemoveColumns(rvs, clone, event.getTransfer(), event.getDropTarget(),
+                                    dispatcher);
       applyChartInfo(rvs, assembly, (ChartVSAssemblyInfo) clone.getInfo(), dispatcher,
                      event, linkUri, true);
 

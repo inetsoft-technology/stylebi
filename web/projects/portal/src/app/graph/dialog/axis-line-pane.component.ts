@@ -31,9 +31,12 @@ import { NumberStepperComponent } from "../../widget/number-stepper/number-stepp
     imports: [FormsModule, ReactiveFormsModule, ColorEditor, NgClass, NumberStepperComponent]
 })
 export class AxisLinePane implements OnInit {
+   private static readonly DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
    @Input() linear: boolean;
    @Input() outer: boolean;
    @Input() timeSeries: boolean;
+   // the time axis of a Gantt: date bounds (yyyy-MM-dd strings in the model) and an increment
+   @Input() ganttTime: boolean;
    @Input() model: AxisLinePaneModel;
    @Input() form: UntypedFormGroup;
    @Input() incrementValid: boolean;
@@ -51,7 +54,7 @@ export class AxisLinePane implements OnInit {
 
    initForm(): void {
       if(!this.linear) {
-         if(this.timeSeries && !this.outer) {
+         if(this.timeSeries && !this.outer || this.ganttTime) {
             this.form.addControl("majorIncrement", new UntypedFormControl(this.model.increment, [
                FormValidators.positiveNonZeroOrNull
             ]));
@@ -72,6 +75,40 @@ export class AxisLinePane implements OnInit {
       }, [ FormValidators.positiveNonZeroOrNull ]));
       this.form.addControl("minorIncrement", new UntypedFormControl(this.model.minorIncrement, [
          FormValidators.positiveNonZeroOrNull ]));
+   }
+
+   get minimumDate(): string {
+      return AxisLinePane.toDateInput(this.model.minimum);
+   }
+
+   set minimumDate(value: string) {
+      this.model.minimum = AxisLinePane.fromDateInput(value);
+   }
+
+   get maximumDate(): string {
+      return AxisLinePane.toDateInput(this.model.maximum);
+   }
+
+   set maximumDate(value: string) {
+      this.model.maximum = AxisLinePane.fromDateInput(value);
+   }
+
+   /**
+    * The yyyy-MM-dd value of a date input for a Gantt bound, "" when unset. The server sends
+    * the bound as a calendar date in its own time zone, so the string is shown as is, with no
+    * Date round trip in the browser.
+    */
+   static toDateInput(value: any): string {
+      return AxisLinePane.DATE_PATTERN.test(String(value == null ? "" : value)) ?
+         String(value) : "";
+   }
+
+   /**
+    * The yyyy-MM-dd bound of a date input, null when cleared. No time zone is involved; the
+    * server converts the date to epoch milliseconds in its own zone.
+    */
+   static fromDateInput(value: string): any {
+      return AxisLinePane.DATE_PATTERN.test(value || "") ? value : null;
    }
 
    logarithmicScaleChanged(): void {

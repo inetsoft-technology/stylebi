@@ -46,6 +46,25 @@ public class PointElement extends StackableElement {
    public static final String HINT_GANTT_MILESTONE = "gantt_milestone";
 
    /**
+    * Hint set with {@link #HINT_GANTT_MILESTONE} on the milestones of a modern Gantt; the value
+    * is {@code "true"} when set. The milestone labels are then placed above the diamond, a
+    * label that would overlap another goes on a second level above it, and a label that still
+    * collides is hidden (the milestone keeps its tooltip). An edge label is shifted inside the
+    * plot. Without it the labels keep the free text layout.
+    */
+   public static final String HINT_GANTT_MILESTONE_LABEL_LEVELS = "gantt_milestone_label_levels";
+
+   /**
+    * Hint set on the milestones of a modern Gantt; the value is {@code "true"} when set. The
+    * markers (not their labels) are then kept inside the plot by the coordinate's rescale, as
+    * the points of an element with {@link #isInPlot()} are, while the element itself stays out
+    * of the keep-in-plot rules (no clipping, labels free). This backs the edge room the
+    * generator gives a milestone on an end of the time axis, which is sized from an estimate
+    * of the plot width.
+    */
+   public static final String HINT_MARKER_IN_PLOT = "marker_in_plot";
+
+   /**
     * Hint marking this point element as the outlier markers of a box plot; the value is
     * {@code "true"} when set, absent otherwise. Used so the SVG entrance animation stamps a
     * shared data-group key on the points and fades them in together with their box/whisker.

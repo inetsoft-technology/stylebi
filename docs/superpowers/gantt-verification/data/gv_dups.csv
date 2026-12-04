@@ -1,0 +1,6 @@
+Task,Start Date,End Date,Milestone Date,Milestone
+Alpha,2026-01-05,2026-01-20,2026-01-12,Spec ready
+Gamma,2026-01-10,2026-02-10,2026-01-18,Design
+Gamma,2026-01-10,2026-02-10,2026-01-28,Build
+Gamma,2026-01-10,2026-02-10,2026-02-05,Ship
+Beta,2026-01-20,2026-02-15,2026-02-01,Review

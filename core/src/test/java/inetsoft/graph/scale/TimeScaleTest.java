@@ -245,6 +245,33 @@ class TimeScaleTest {
    }
 
    @Test
+   void aStartPadExtendsOnlyTheMin() {
+      TimeScale plain = filledScale();
+      TimeScale padded = filledScale();
+      padded.setStartPadRatio(0.1);
+
+      assertEquals(JAN_1_2024 - 3L * 86400000L, padded.getMin(), 3600000);
+      assertEquals(plain.getMax(), padded.getMax(), 0);
+      assertArrayEquals(plain.getTicks(), padded.getTicks(), 0);
+   }
+
+   @Test
+   void anAuthorMinTurnsTheStartPadOff() {
+      TimeScale scale = filledScale();
+      scale.setStartPadRatio(0.1);
+      java.util.Date min = new java.util.Date(JAN_1_2024 - 10L * 86400000L);
+      scale.setMin(min);
+
+      assertEquals(min.getTime(), scale.getMin(), 0);
+   }
+
+   @Test
+   void theStartPadIsOffByDefault() {
+      assertEquals(0, new TimeScale("Date").getStartPadRatio(), 0);
+      assertEquals(JAN_1_2024, filledScale().getMin(), 0);
+   }
+
+   @Test
    void aZeroRangeOrNarrowPlotGetsNoPad() {
       TimeScale plain = new TimeScale("Date");
       plain.setFill(true);

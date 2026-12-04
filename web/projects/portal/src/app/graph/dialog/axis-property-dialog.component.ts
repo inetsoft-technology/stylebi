@@ -87,6 +87,13 @@ export class AxisPropertyDialog {
          return true;
       }
 
+      // a Gantt time axis bounds are yyyy-MM-dd dates, which sort as strings
+      const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+      if(datePattern.test(String(minimum)) && datePattern.test(String(maximum))) {
+         return String(minimum) <= String(maximum);
+      }
+
       return isNaN(minimum) || <any> minimum == "" || isNaN(maximum) ||
          <any> maximum == "" || Number(minimum) < Number(maximum);
    }

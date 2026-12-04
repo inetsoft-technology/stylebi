@@ -34,10 +34,10 @@
           <axis-line-pane [linear]="model.linear" [outer]="model.outer"
             [incrementValid]="incrementValid"
             [minmaxValid]="minmaxValid"
-            [timeSeries]="model.timeSeries" [form]="lineForm"
+            [timeSeries]="model.timeSeries" [ganttTime]="model.ganttTime" [form]="lineForm"
           [model]="model.axisLinePaneModel"></axis-line-pane></ng-template>
         </li>
-        @if (!model.linear && model.aliasSupported) {
+        @if (!model.linear && !model.ganttTime && model.aliasSupported) {
           <li ngbNavItem="aliasTab">
             <a ngbNavLink>_#(Alias)</a>
             <ng-template ngbNavContent>
