@@ -145,9 +145,9 @@ How it works (Feature #80673):
   with no exception, assuming no theme has its own `.bd-primary` rule, which the selection list's
   cell-resize border now overrides), and the composer's authoring overlays (PR11: they follow the
   dashboard's background rather than the shell; on a dark background each overlay mirrors its
-  light-dashboard look in the dark surface family. The items drawn over an object (the Edit scrim
-  and its button, the empty chart's card, button and drop zones, and the script, condition and lock
-  badges) follow it on modern objects only; the line's icons, the snap grid, the page break and the
+  light-dashboard look in the dark surface family. The items drawn over an object (the Edit button,
+  the empty chart's card, button and drop zones, and the script, condition and lock badges, except a
+  shape's lock) follow it on modern objects only; the line's icons, the snap grid, the page break's label and the
   intro card follow it on any dashboard, classic ones included. The binding editor follows the
   object's own mark instead. The viewer, the wizard preview and custom-theme pages keep today's
   look); everything else in a light shell is unchanged.
