@@ -19,12 +19,16 @@
 package inetsoft.web.wiz.service;
 
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.Hyperlink;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.internal.table.TableHyperlinkAttr;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
+import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Tool;
 import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
@@ -76,36 +80,45 @@ public class WizHyperlinkService {
       VSAssembly assembly = wizVsService.resolveTargetAssembly(vs, request.getAssemblyName());
       String assemblyName = assembly.getName();
       AssemblyHyperlinkService.Region region = region(rvs, assembly, request);
+      LinkSnapshot before = LinkSnapshot.of(assembly);
       List<String> warnings;
+      Map<String, Object> out = new LinkedHashMap<>();
 
       try {
          warnings = CapturingCommandDispatcher.withCapturingDispatcher(user, dispatcher -> {
-            List<String> out = new ArrayList<>(hyperlinks.setOnRuntime(
+            List<String> list = new ArrayList<>(hyperlinks.setOnRuntime(
                rvs, rvs.getID(), dispatcher, user, assemblyName, region, request.getLink(),
                request.getLinkUri() == null ? "" : request.getLinkUri()));
-            out.addAll(dispatcher.getWarnings());
-            return out;
+            list.addAll(dispatcher.getWarnings());
+            return list;
          });
-      }
-      catch(CommandErrorException e) {
-         // The Composer service reported a refusal as a dispatched ERROR; surfaced as a 400 with
-         // its own message instead of an opaque 500.
-         throw new IllegalArgumentException(e.getMessage(), e);
-      }
 
-      Map<String, Object> out = new LinkedHashMap<>();
-      out.put("runtimeId", rvs.getID());
-      out.put("restored", restored);
-      out.put("assemblyName", assemblyName);
-      out.put("visualizationType", typeName(assembly));
-      out.put("hyperlink", hyperlinks.readOnRuntime(rvs, user, assemblyName, region));
+         out.put("runtimeId", rvs.getID());
+         out.put("restored", restored);
+         out.put("assemblyName", assemblyName);
+         out.put("visualizationType", typeName(assembly));
+         out.put("hyperlink", hyperlinks.readOnRuntime(rvs, user, assemblyName, region));
 
-      // Persist to the DURABLE asset the viewer reopens and save_viewsheet rebuilds from, exactly as
-      // applyHighlight does: a wiz chart runs on a temporary runtime, so a write left only there is
-      // gone on reopen.
-      if(!Tool.isEmptyString(request.getViewsheetIdentifier())) {
-         out.put("viewsheetIdentifier",
-                 wizVsService.persistViewsheet(vs, request.getViewsheetIdentifier(), user));
+         // Persist to the DURABLE asset the viewer reopens and save_viewsheet rebuilds from,
+         // exactly as applyHighlight does: a wiz chart runs on a temporary runtime, so a write left
+         // only there is gone on reopen.
+         if(!Tool.isEmptyString(request.getViewsheetIdentifier())) {
+            out.put("viewsheetIdentifier",
+                    wizVsService.persistViewsheet(vs, request.getViewsheetIdentifier(), user));
+         }
+      }
+      catch(Exception e) {
+         // A refused or failed write (script check, persist failure) must not leave the link in
+         // the live runtime: the caller was told it failed, and a later save would keep it.
+         before.restore(assembly);
+
+         if(e instanceof CommandErrorException) {
+            // The Composer service reported a refusal as a dispatched ERROR; surfaced as a 400
+            // with its own message instead of an opaque 500.
+            throw new IllegalArgumentException(e.getMessage(), e);
+         }
+
+         throw e;
       }
 
       if(!warnings.isEmpty()) {
@@ -144,6 +157,12 @@ public class WizHyperlinkService {
       }
 
       if(!Tool.isEmptyString(describe)) {
+         if(!Tool.isEmptyString(folder) || !Tool.isEmptyString(query) || limit != null) {
+            throw new IllegalArgumentException(
+               "describe returns one target's parameters and bookmarks; folder, query and limit " +
+               "apply to a listing only. Send describe alone.");
+         }
+
          return hyperlinks.describeTarget(engine, user, describe, null);
       }
 
@@ -234,7 +253,15 @@ public class WizHyperlinkService {
                   "' name the measure (its data cells) or the dimension (its header cells).");
             }
 
-            int[] cell = findCrosstabCell(lens(rvs, assembly), field);
+            VSTableLens lens = lens(rvs, assembly);
+
+            if(!lens.moreRows(lens.getHeaderRowCount())) {
+               throw new IllegalArgumentException(
+                  "Crosstab '" + name + "' has no data rows, so no cell of '" + field +
+                  "' can be addressed.");
+            }
+
+            int[] cell = findCrosstabCell(lens, field);
 
             if(cell == null) {
                throw new IllegalArgumentException(
@@ -275,7 +302,16 @@ public class WizHyperlinkService {
             "endpoint does not take; set its link in the Composer.");
       }
 
-      // An output (text, image, gauge) carries one link for the whole assembly.
+      // An output (text, image, gauge) carries one link for the whole assembly; any other type
+      // carries none, and is refused here rather than told it takes a whole-object link.
+      if(!(assembly instanceof TextVSAssembly || assembly instanceof ImageVSAssembly ||
+           assembly instanceof GaugeVSAssembly))
+      {
+         throw new IllegalArgumentException(
+            "'" + name + "' is a " + typeName(assembly) + ", which cannot carry a hyperlink. Set " +
+            "the link on a chart, table, crosstab, text, image or gauge instead.");
+      }
+
       if(field != null || request.isHeader() || (target != null && !"whole".equals(target))) {
          throw new IllegalArgumentException(
             "'" + name + "' is a " + typeName(assembly) + ", which carries one link for the " +
@@ -320,6 +356,58 @@ public class WizHyperlinkService {
       }
 
       return null;
+   }
+
+   /**
+    * The hyperlink state of one assembly, taken before a write so a failed write can be undone.
+    * Restored field by field: {@code setVSAssemblyInfo} cannot be used, because a chart's
+    * {@code copyInfo} compares its binding with {@code equalsContent}, which ignores the links on
+    * the binding refs, and would keep the new link.
+    */
+   static final class LinkSnapshot {
+      private Hyperlink outputLink;
+      private VSChartInfo chartInfo;
+      private Hyperlink titleLink;
+      private Hyperlink emptyPlotLink;
+      private TableHyperlinkAttr tableAttr;
+      private Hyperlink rowLink;
+
+      static LinkSnapshot of(VSAssembly assembly) {
+         LinkSnapshot snap = new LinkSnapshot();
+         VSAssemblyInfo info = assembly.getVSAssemblyInfo();
+         snap.outputLink = copy(info.getHyperlinkValue());
+
+         if(info instanceof ChartVSAssemblyInfo cinfo) {
+            snap.chartInfo = cinfo.getVSChartInfo() == null ? null : cinfo.getVSChartInfo().clone();
+            snap.titleLink = copy(cinfo.getTitleLinkValue());
+            snap.emptyPlotLink = copy(cinfo.getEmptyPlotLinkValue());
+         }
+         else if(info instanceof TableDataVSAssemblyInfo tinfo) {
+            snap.tableAttr = tinfo.getHyperlinkAttr() == null ? null : tinfo.getHyperlinkAttr().clone();
+            snap.rowLink = copy(tinfo.getRowHyperlink());
+         }
+
+         return snap;
+      }
+
+      void restore(VSAssembly assembly) {
+         VSAssemblyInfo info = assembly.getVSAssemblyInfo();
+         info.setHyperlinkValue(outputLink);
+
+         if(info instanceof ChartVSAssemblyInfo cinfo) {
+            cinfo.setVSChartInfo(chartInfo);
+            cinfo.setTitleLinkValue(titleLink);
+            cinfo.setEmptyPlotLinkValue(emptyPlotLink);
+         }
+         else if(info instanceof TableDataVSAssemblyInfo tinfo) {
+            tinfo.setHyperlinkAttr(tableAttr);
+            tinfo.setRowHyperlink(rowLink);
+         }
+      }
+
+      private static Hyperlink copy(Hyperlink link) {
+         return link == null ? null : (Hyperlink) link.clone();
+      }
    }
 
    private static VSTableLens lens(RuntimeViewsheet rvs, VSAssembly assembly) throws Exception {

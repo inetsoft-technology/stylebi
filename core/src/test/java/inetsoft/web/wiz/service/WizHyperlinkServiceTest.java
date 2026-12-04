@@ -19,6 +19,7 @@
 package inetsoft.web.wiz.service;
 
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.Hyperlink;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.report.composition.RuntimeViewsheet;
@@ -29,6 +30,9 @@ import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.graph.DefaultVSChartInfo;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.web.wiz.model.HyperlinkRequest;
 import inetsoft.web.wiz.viewsheet.AssemblyHyperlinkService;
 import inetsoft.web.wiz.viewsheet.AssemblyHyperlinkService.Region;
@@ -259,6 +263,17 @@ class WizHyperlinkServiceTest {
                     .contains("neither a measure nor a dimension"));
    }
 
+   @Test
+   void aCrosstabWithNoDataRowsSaysSoInsteadOfBlamingTheField() throws Exception {
+      CrosstabVSAssembly crosstab = new CrosstabVSAssembly(vs, "Crosstab1");
+      lens(crosstab, 1, 1, 1, new TableDataPath[][] {
+         { path(TableDataPath.HEADER, "Region"), path(TableDataPath.HEADER, "Sum(Sales)") },
+      });
+
+      String message = refused(crosstab, "Region", null, false).getMessage();
+      assertTrue(message.contains("no data rows"), message);
+   }
+
    // ---- output ------------------------------------------------------------------------------
 
    @Test
@@ -271,13 +286,24 @@ class WizHyperlinkServiceTest {
       assertTrue(refused(text, null, "axis", false).getMessage().contains("whole object"));
    }
 
+   @Test
+   void anAssemblyThatCannotCarryALinkIsRefusedAsSuch() throws Exception {
+      SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "List1");
+
+      for(String field : Arrays.asList(null, "Region")) {
+         String message = refused(list, field, null, false).getMessage();
+         assertTrue(message.contains("cannot carry a hyperlink"), message);
+      }
+   }
+
    /**
     * The chart is built before the stub: building it inside when(...) runs VSUtil's static
     * initializer mid-stubbing, which poisons that class for every later test in the JVM.
     */
-   private void stubChart(String requestedName) throws Exception {
+   private ChartVSAssembly stubChart(String requestedName) throws Exception {
       ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart1");
       when(wizVsService.resolveTargetAssembly(vs, requestedName)).thenReturn(chart);
+      return chart;
    }
 
    // ---- set / read --------------------------------------------------------------------------
@@ -357,6 +383,45 @@ class WizHyperlinkServiceTest {
    }
 
    @Test
+   void aRefusedWriteIsRolledBackInTheLiveRuntime() throws Exception {
+      ChartVSAssembly chart = stubChart(null);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      when(hyperlinks.setOnRuntime(any(), anyString(), any(), any(), anyString(), any(), any(),
+                                   anyString())).thenAnswer(i -> {
+         // the write mutates the live info, then a later check refuses it
+         info.setTitleLinkValue(new Hyperlink("https://half-written.test", false));
+         throw new IllegalArgumentException("script check failed");
+      });
+
+      assertThrows(IllegalArgumentException.class, () -> service.setHyperlink(setRequest(), user));
+      assertNull(info.getTitleLinkValue());
+   }
+
+   @Test
+   void aFailedPersistRollsTheRuntimeBackToTheOldLink() throws Exception {
+      ChartVSAssembly chart = stubChart(null);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      Hyperlink old = new Hyperlink("https://old.test", false);
+      info.setTitleLinkValue(old);
+      VSChartInfo oldBinding = info.getVSChartInfo();
+      when(hyperlinks.setOnRuntime(any(), anyString(), any(), any(), anyString(), any(), any(),
+                                   anyString())).thenAnswer(i -> {
+         info.setTitleLinkValue(new Hyperlink("https://new.test", false));
+         info.setVSChartInfo(new DefaultVSChartInfo());
+         return List.of();
+      });
+      when(wizVsService.persistViewsheet(any(), anyString(), any()))
+         .thenThrow(new IllegalStateException("storage down"));
+
+      IllegalStateException e = assertThrows(IllegalStateException.class,
+                                             () -> service.setHyperlink(setRequest(), user));
+      assertEquals("storage down", e.getMessage());
+      assertEquals("https://old.test", info.getTitleLinkValue().getLink());
+      assertNotSame(oldBinding, info.getVSChartInfo());
+      assertTrue(info.getVSChartInfo().equalsContent(oldBinding));
+   }
+
+   @Test
    void aBadAddressIsRefusedBeforeAnythingIsWritten() throws Exception {
       stubChart(null);
       HyperlinkRequest request = setRequest();
@@ -411,6 +476,14 @@ class WizHyperlinkServiceTest {
 
       service.listTargets(null, null, null, "Reports/Detail", user);
       verify(hyperlinks).describeTarget(engine, user, "Reports/Detail", null);
+   }
+
+   @Test
+   void describeRefusesListingParamsInsteadOfIgnoringThem() {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.listTargets("Reports", null, null, "Reports/Detail", user));
+      assertTrue(e.getMessage().contains("describe alone"), e.getMessage());
+      verifyNoInteractions(hyperlinks);
    }
 
    @Test
