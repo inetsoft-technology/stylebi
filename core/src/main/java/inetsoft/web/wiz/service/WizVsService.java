@@ -1914,7 +1914,7 @@ public class WizVsService {
     * Resolves the target assembly: the named assembly if {@code name} is provided, otherwise the sole
     * {@link ChartVSAssembly}, falling back to the sole assembly when the viewsheet holds exactly one.
     */
-   private VSAssembly resolveTargetAssembly(Viewsheet vs, String name) {
+   VSAssembly resolveTargetAssembly(Viewsheet vs, String name) {
       if(name != null && !name.isEmpty()) {
          VSAssembly a = vs.getAssembly(name);
 
@@ -2691,7 +2691,7 @@ public class WizVsService {
     * Validates the given {@link RuntimeViewsheet} and returns its {@link Viewsheet}.
     * Throws if the RVS is null, its viewsheet is missing, or WizInfo is not configured.
     */
-   private Viewsheet getValidatedViewsheet(RuntimeViewsheet rvs) {
+   Viewsheet getValidatedViewsheet(RuntimeViewsheet rvs) {
       if(rvs == null) {
          throw new IllegalStateException("Runtime Viewsheet not found");
       }
