@@ -255,16 +255,13 @@ class ModernMapPointOpaqueTest {
       }
    }
 
-   // criterion 9, row 4: since #83075 the organization switch beats a dashboard's mark at render,
-   // so a marked map with the switch off draws classic (0.8, same colour as an unmarked one)
+   // criterion 9, row 4: the dashboard's mark wins over the organization switch (Redmine 83075
+   // decision journal 355419), so a marked map with the switch off stays modern: opaque point
    @Test
-   void aMarkedMapWithTheSwitchOffRendersClassic() {
+   void aMarkedMapWithTheSwitchOffStaysModern() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "false");
       Built b = new Spec().state().build();
-      assertEquals(0.8, alpha(b.point()), 1e-9);
-      Spec classic = new Spec().state();
-      classic.mark = null;
-      assertEquals(brightness(classic.build().point()), brightness(b.point()), 1e-9);
+      assertNull(alpha(b.point()));
    }
 
    // criterion 10: Modernize and Revert on a viewsheet chart
