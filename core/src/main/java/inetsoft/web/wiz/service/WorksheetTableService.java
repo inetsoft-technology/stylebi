@@ -3162,14 +3162,21 @@ public class WorksheetTableService {
                                            ColumnSelection columns,
                                            ColumnSelection privateCs)
    {
+      // Fail loud like appendConditionItem: a silent skip left an empty ranking list (no
+      // ranking applied) or a dangling JunctionOperator, losing the caller's intent without a signal.
       if(item.getField() == null || item.getOperation() == null) {
-         return;
+         throw new IllegalArgumentException(
+            "rankingCondition is missing a field or operation (field=" + item.getField() +
+            ", operation=" + item.getOperation() + ").");
       }
 
       DataRef ref = columns.getAttribute(item.getField());
 
       if(ref == null) {
-         return;
+         throw new IllegalArgumentException(
+            "rankingCondition references column \"" + item.getField() + "\" which is not in " +
+            "the table's column selection. Reference a column or aggregate output exactly as it " +
+            "appears in the selection.");
       }
 
       ref = applyDateGroupLevel(ref, item.getDateGroupLevel(), privateCs);

@@ -380,6 +380,41 @@ class WorksheetTableServiceConditionTest {
    }
 
    @Test
+   void rankingConditionOnAnUnresolvableFieldIsRefusedNamingTheField() throws Exception {
+      WorksheetTable req = request("""
+         {
+           "rankingCondition": [
+             { "field": "NO_SUCH", "operation": "TOP_N",
+               "values": [{ "type": "VALUE", "value": 3 }] }
+           ]
+         }
+         """);
+      ColumnSelection cs = columns("order_date");
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service().buildRankingConditionList(cs, req.getRankingCondition(), cs));
+
+      assertTrue(e.getMessage().contains("rankingCondition"), e.getMessage());
+      assertTrue(e.getMessage().contains("\"NO_SUCH\""), e.getMessage());
+   }
+
+   @Test
+   void rankingConditionMissingFieldOrOperationIsRefused() throws Exception {
+      WorksheetTable noOp = request("""
+         { "rankingCondition": [ { "field": "order_date" } ] }
+         """);
+      WorksheetTable noField = request("""
+         { "rankingCondition": [ { "operation": "TOP_N" } ] }
+         """);
+      ColumnSelection cs = columns("order_date");
+
+      assertThrows(IllegalArgumentException.class,
+         () -> service().buildRankingConditionList(cs, noOp.getRankingCondition(), cs));
+      assertThrows(IllegalArgumentException.class,
+         () -> service().buildRankingConditionList(cs, noField.getRankingCondition(), cs));
+   }
+
+   @Test
    void conditionDateGroupLevelReusesRegisteredColumnAcrossLeaves() throws Exception {
       // Two leaves on the same field + level must not create two private-selection entries.
       WorksheetTable req = request("""
