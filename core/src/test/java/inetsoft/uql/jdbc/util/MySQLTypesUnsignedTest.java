@@ -18,6 +18,7 @@
 package inetsoft.uql.jdbc.util;
 
 import inetsoft.test.*;
+import inetsoft.uql.schema.*;
 import inetsoft.uql.table.*;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -122,11 +123,18 @@ class MySQLTypesUnsignedTest {
    }
 
    @Test
-   void schemaTypeOfUnsignedColumnsIsUnchanged() {
-      assertEquals(types.createTypeNode("c", Types.BIGINT, null).getClass(),
-                   types.createTypeNode("c", Types.BIGINT, "BIGINT UNSIGNED").getClass());
-      assertEquals(types.createTypeNode("c", Types.INTEGER, null).getClass(),
-                   types.createTypeNode("c", Types.INTEGER, "INT UNSIGNED").getClass());
+   void schemaTypeMatchesRuntimeValues() {
+      XTypeNode bu = types.createTypeNode("c", Types.BIGINT, "BIGINT UNSIGNED");
+      assertInstanceOf(DoubleType.class, bu);
+      assertEquals(Types.DECIMAL, bu.getAttribute("sqltype"));
+      assertInstanceOf(LongType.class, types.createTypeNode("c", Types.INTEGER, "INT UNSIGNED"));
+      assertEquals(Types.BIGINT,
+                   types.createTypeNode("c", Types.INTEGER, "INT UNSIGNED").getAttribute("sqltype"));
+      // unchanged types
+      assertInstanceOf(LongType.class, types.createTypeNode("c", Types.BIGINT, "BIGINT"));
+      assertInstanceOf(IntegerType.class, types.createTypeNode("c", Types.INTEGER, "INT"));
+      assertInstanceOf(IntegerType.class,
+                       types.createTypeNode("c", Types.INTEGER, "MEDIUMINT UNSIGNED"));
    }
 
    @Test

@@ -214,13 +214,16 @@ public final class MySQLTypes extends SQLTypes {
    }
 
    /**
-    * The schema (design time) type of a column is not changed by the unsigned handling, which
-    * only applies to the values read at runtime.
+    * The schema (design time) type must match the runtime values: BIGINT UNSIGNED is declared as
+    * a decimal (double) like the BigDecimal values read for it, INT UNSIGNED as a long.
     */
    @Override
    public XTypeNode createTypeNode(String name, int sqltype, String tname) {
-      if(isUnsignedBigint(sqltype, tname) || isUnsignedInt(sqltype, tname)) {
-         tname = null;
+      if(isUnsignedBigint(sqltype, tname)) {
+         return super.createTypeNode(name, Types.DECIMAL, null);
+      }
+      else if(isUnsignedInt(sqltype, tname)) {
+         return super.createTypeNode(name, Types.BIGINT, null);
       }
 
       return super.createTypeNode(name, sqltype, tname);
