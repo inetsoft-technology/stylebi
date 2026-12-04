@@ -1,0 +1,335 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal;
+
+import inetsoft.sree.SreeEnv;
+import inetsoft.test.*;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.graph.ChartDescriptor;
+import inetsoft.uql.viewsheet.graph.LegendsDescriptor;
+import inetsoft.util.css.CSSDictionary;
+import inetsoft.web.graph.handler.ChartRegionHandler;
+import inetsoft.web.vswizard.handler.SyncChartHandler;
+import inetsoft.web.vswizard.model.recommender.VSTemporaryInfo;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+
+import javax.xml.parsers.DocumentBuilderFactory;
+import java.io.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * The stored flag that lets a marked relation chart draw its node colour and node size legends
+ * by the modern rules: only a deliberate restyle sets it, nothing clears it. It is separate from
+ * the date-comparison legend's flag.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
+                                  LibManagerTestConfiguration.class },
+                      initializers = ConfigurationContextInitializer.class)
+@SreeHome
+@Tag("core")
+class SeededNodeLegendTest {
+   @AfterEach
+   void reset() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", null);
+      SreeEnv.setProperty("viewsheet.darkMode", null);
+      SreeEnv.setProperty("viewsheet.density", null);
+      CSSDictionary.resetDictionaryCache();
+   }
+
+   // a plain attribute, always written, absent reads false
+   @Test
+   void theAttributeIsAlwaysWrittenAndAbsentReadsFalse() throws Exception {
+      LegendsDescriptor legends = new LegendsDescriptor();
+      assertFalse(legends.isSeededNodeLegend());
+      assertTrue(xml(legends).contains("seededNodeLegend=\"false\""));
+
+      legends.setSeededNodeLegend(true);
+      String saved = xml(legends);
+      assertTrue(saved.contains("seededNodeLegend=\"true\""));
+
+      LegendsDescriptor read = new LegendsDescriptor();
+      read.parseXML(parse(saved));
+      assertTrue(read.isSeededNodeLegend(), "a saved true reads back true");
+
+      LegendsDescriptor old = new LegendsDescriptor();
+      old.parseXML(parse(saved.replace(" seededNodeLegend=\"true\"", "")));
+      assertFalse(old.isSeededNodeLegend(), "a file without the attribute is false");
+   }
+
+   // clone keeps it; equalsContent sees it
+   @Test
+   void cloneKeepsTheFlagAndEqualsContentComparesIt() {
+      LegendsDescriptor legends = new LegendsDescriptor();
+      legends.setSeededNodeLegend(true);
+      LegendsDescriptor copy = (LegendsDescriptor) legends.clone();
+      assertTrue(copy.isSeededNodeLegend());
+      assertTrue(legends.equalsContent(copy));
+
+      copy.setSeededNodeLegend(false);
+      assertFalse(legends.equalsContent(copy));
+   }
+
+   // the two flags are stored, read and compared apart
+   @Test
+   void theComparisonFlagAndTheNodeFlagAreIndependent() throws Exception {
+      LegendsDescriptor legends = new LegendsDescriptor();
+      legends.setSeededComparisonLegend(true);
+      assertFalse(legends.isSeededNodeLegend(), "the comparison flag does not set the node flag");
+
+      LegendsDescriptor read = new LegendsDescriptor();
+      read.parseXML(parse(xml(legends)));
+      assertTrue(read.isSeededComparisonLegend());
+      assertFalse(read.isSeededNodeLegend());
+
+      legends.setSeededComparisonLegend(false);
+      legends.setSeededNodeLegend(true);
+      read = new LegendsDescriptor();
+      read.parseXML(parse(xml(legends)));
+      assertFalse(read.isSeededComparisonLegend());
+      assertTrue(read.isSeededNodeLegend());
+   }
+
+   // every creation path runs initDefaultFormat, gate on or off
+   @Test
+   void aChartCreatedThroughInitDefaultFormatHasTheFlag() {
+      assertTrue(flag(newChart(new Viewsheet(), "Chart1")));
+
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      assertTrue(flag(newChart(new Viewsheet(), "Chart1")));
+   }
+
+   // a clone of the assembly info keeps the flag, false as well as true
+   @Test
+   void anAssemblyCloneKeepsTheFlag() {
+      ChartVSAssemblyInfo info = newChart(new Viewsheet(), "Chart1");
+      assertTrue(flag((ChartVSAssemblyInfo) info.clone()));
+
+      legends(info).setSeededNodeLegend(false);
+      assertFalse(flag((ChartVSAssemblyInfo) info.clone()));
+   }
+
+   // Modernize flags each chart it moves into a mark, never one already marked
+   @Test
+   void modernizeFlagsOnlyTheChartsItMoves() {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssemblyInfo classic = legacyChart(vs, "Classic");
+      ChartVSAssemblyInfo marked = legacyChart(vs, "Marked");
+      marked.setVizMark(VizMark.MODERN_LIGHT);
+
+      modernizeViaGate(vs);
+
+      assertTrue(flag(classic));
+      assertFalse(flag(marked));
+   }
+
+   // a mark switch flags every chart it moves into a modern mark
+   @Test
+   void aModeOrDarkSwitchFlagsTheChartsItMoves() {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssemblyInfo light = legacyChart(vs, "Light");
+      light.setVizMark(VizMark.MODERN_LIGHT);
+      ChartVSAssemblyInfo dark = legacyChart(vs, "Dark");
+      dark.setVizMark(VizMark.MODERN_DARK);
+
+      VizModernizeUtil.applyMark(vs, VizMark.MODERN_DARK);
+
+      assertTrue(flag(light), "moved light to dark");
+      assertFalse(flag(dark), "already dark: not moved");
+
+      Viewsheet vs2 = new Viewsheet();
+      ChartVSAssemblyInfo classic = legacyChart(vs2, "Classic");
+      VizModernizeUtil.applyMark(vs2, VizMark.MODERN_LIGHT);
+      assertTrue(flag(classic), "classic to modern through the Viewsheet Options mark change");
+   }
+
+   // a move to classic (Revert) writes nothing
+   @Test
+   void aMoveToClassicWritesNothing() {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssemblyInfo unflagged = legacyChart(vs, "Unflagged");
+      unflagged.setVizMark(VizMark.MODERN_LIGHT);
+      ChartVSAssemblyInfo flagged = legacyChart(vs, "Flagged");
+      flagged.setVizMark(VizMark.MODERN_LIGHT);
+      legends(flagged).setSeededNodeLegend(true);
+
+      VizModernizeUtil.revert(vs);
+
+      assertNull(unflagged.getVizMark(), "premise: reverted");
+      assertFalse(flag(unflagged));
+      assertTrue(flag(flagged), "the flag stays, inert while unmarked");
+   }
+
+   // Reset all flags every chart of the sheet it runs on
+   @Test
+   void resetAllFlagsEveryChart() {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssemblyInfo marked = legacyChart(vs, "Marked");
+      marked.setVizMark(VizMark.MODERN_LIGHT);
+      ChartVSAssemblyInfo classic = legacyChart(vs, "Classic");
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+
+      VizModernizeUtil.resetToModern(vs);
+
+      assertTrue(flag(marked));
+      assertTrue(flag(classic));
+   }
+
+   // density change, a restore re-seed, a legend move re-seed and a type re-seed leave it
+   @Test
+   void reseedsThatAreNotARestyleNeitherSetNorClear() {
+      for(boolean before : new boolean[] { false, true }) {
+         Viewsheet vs = new Viewsheet();
+         ChartVSAssemblyInfo info = legacyChart(vs, "Chart1");
+         info.setVizMark(VizMark.MODERN_LIGHT);
+         legends(info).setSeededNodeLegend(before);
+
+         SreeEnv.setProperty("viewsheet.density", "comfortable");
+         VizModernizeUtil.reseed(vs);
+         assertEquals(before, flag(info), "density change");
+
+         VizModernizeUtil.reseedAfterRestore(info);
+         assertEquals(before, flag(info), "restore re-seed (open, refresh, bookmark)");
+
+         legends(info).setLayout(LegendsDescriptor.IN_PLACE);
+         info.reseedLegendPlacement();
+         info.reseedLegendTitles();
+         assertEquals(before, flag(info), "legend move, show legends");
+
+         info.getVSChartInfo().setChartType(inetsoft.uql.viewsheet.graph.GraphTypes.CHART_LINE);
+         info.getVSChartInfo().updateChartType(false);
+         info.reseedIfResolvedTypeChanged();
+         assertEquals(before, flag(info), "chart type change");
+
+         SreeEnv.setProperty("viewsheet.density", null);
+      }
+   }
+
+   // a bookmark taken before the chart was flagged leaves it flagged
+   @Test
+   void aBookmarkRestoreNeverChangesTheFlag() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart1");
+      chart.getVSAssemblyInfo().initDefaultFormat();
+      vs.addAssembly(chart);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      legends(info).setSeededNodeLegend(false);
+      String unflaggedState = writeState(chart);
+      assertTrue(unflaggedState.contains("seededNodeLegend=\"false\""),
+                 "premise: the state carries the descriptor");
+
+      VizModernizeUtil.applyMark(vs, VizMark.MODERN_DARK);
+      assertTrue(flag(info), "premise: the switch flagged it");
+      ChartDescriptor before = info.getChartDescriptor();
+
+      chart.parseState(parse(unflaggedState));
+
+      assertNotSame(before, info.getChartDescriptor(), "premise: the restore installed a new one");
+      assertTrue(flag(info), "the restore keeps the flag");
+
+      // and a restore never sets it
+      String flaggedState = writeState(chart);
+      legends(info).setSeededNodeLegend(false);
+      chart.parseState(parse(flaggedState));
+      assertFalse(flag(info));
+   }
+
+   // the wizard's chart is born flagged; closing a wizard edit gives it the original's flag
+   @Test
+   void aWizardEditKeepsTheOriginalsFlag() {
+      for(boolean original : new boolean[] { false, true }) {
+         Viewsheet vs = new Viewsheet();
+         ChartVSAssemblyInfo from = newChart(vs, "Chart1");
+         legends(from).setSeededNodeLegend(original);
+         ChartVSAssemblyInfo wizard = newChart(vs, "Wizard");
+         assertTrue(flag(wizard), "premise: the wizard's chart is created flagged");
+
+         new SyncChartHandler(new ChartRegionHandler()).syncChart(
+            new VSTemporaryInfo(), (ChartVSAssembly) vs.getAssembly("Chart1"),
+            (ChartVSAssembly) vs.getAssembly("Wizard"), false, false);
+
+         assertEquals(original, flag(wizard));
+      }
+   }
+
+   private static ChartVSAssemblyInfo newChart(Viewsheet vs, String name) {
+      ChartVSAssembly chart = new ChartVSAssembly(vs, name);
+      chart.getVSAssemblyInfo().initDefaultFormat();
+      vs.addAssembly(chart);
+      return (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+   }
+
+   // a chart as a file saved before the flag existed loads it: unmarked and unflagged
+   private static ChartVSAssemblyInfo legacyChart(Viewsheet vs, String name) {
+      ChartVSAssemblyInfo info = newChart(vs, name);
+      info.setVizMark(null);
+      legends(info).setSeededNodeLegend(false);
+      return info;
+   }
+
+   private static LegendsDescriptor legends(ChartVSAssemblyInfo info) {
+      return info.getChartDescriptor().getLegendsDescriptor();
+   }
+
+   private static boolean flag(ChartVSAssemblyInfo info) {
+      return legends(info).isSeededNodeLegend();
+   }
+
+   private static void modernizeViaGate(Viewsheet vs) {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      SreeEnv.setProperty("viewsheet.darkMode", "false");
+
+      try {
+         VizModernizeUtil.modernize(vs);
+      }
+      finally {
+         SreeEnv.setProperty("viewsheet.modernVisualization", null);
+         SreeEnv.setProperty("viewsheet.darkMode", null);
+      }
+   }
+
+   private static String xml(LegendsDescriptor legends) {
+      StringWriter sw = new StringWriter();
+      legends.writeXML(new PrintWriter(sw));
+      return sw.toString();
+   }
+
+   // a bookmark writes and parses its state with runtime true
+   private static String writeState(ChartVSAssembly chart) {
+      StringWriter sw = new StringWriter();
+      chart.writeState(new PrintWriter(sw), true);
+      return sw.toString();
+   }
+
+   private static Element parse(String xml) throws Exception {
+      DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+      factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+      Document doc = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml.getBytes()));
+      return doc.getDocumentElement();
+   }
+}

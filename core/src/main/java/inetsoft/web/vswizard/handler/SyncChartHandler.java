@@ -59,13 +59,15 @@ public class SyncChartHandler extends SyncAssemblyHandler {
          ChartDescriptor fromDescriptor = fromAssemblyInfo.getChartDescriptor();
          ChartDescriptor targetDescriptor = targetAssemblyInfo.getChartDescriptor();
 
-         // a wizard edit is not a restyle: the wizard's new chart keeps the original's flag
+         // a wizard edit is not a restyle: the wizard's new chart keeps the original's flags
          if(fromDescriptor != null && targetDescriptor != null &&
             fromDescriptor.getLegendsDescriptor() != null &&
             targetDescriptor.getLegendsDescriptor() != null)
          {
             targetDescriptor.getLegendsDescriptor().setSeededComparisonLegend(
                fromDescriptor.getLegendsDescriptor().isSeededComparisonLegend());
+            targetDescriptor.getLegendsDescriptor().setSeededNodeLegend(
+               fromDescriptor.getLegendsDescriptor().isSeededNodeLegend());
          }
 
          // sync chart properties
