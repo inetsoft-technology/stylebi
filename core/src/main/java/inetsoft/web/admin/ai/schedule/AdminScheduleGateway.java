@@ -69,6 +69,9 @@ import inetsoft.web.security.auth.UnauthorizedAccessException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.security.Principal;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -113,7 +116,6 @@ public class AdminScheduleGateway {
            scheduleTaskService, securityEngine, null);
    }
 
-   @Autowired
    public AdminScheduleGateway(AnalyticRepository repository, ScheduleManager scheduleManager,
                                ScheduleService scheduleService,
                                ScheduleConditionService scheduleConditionService,
@@ -121,6 +123,20 @@ public class AdminScheduleGateway {
                                SecurityEngine securityEngine,
                                ScheduleTaskFolderService taskFolderService)
    {
+      this(repository, scheduleManager, scheduleService, scheduleConditionService,
+           scheduleTaskService, securityEngine, taskFolderService, null);
+   }
+
+   @Autowired
+   public AdminScheduleGateway(AnalyticRepository repository, ScheduleManager scheduleManager,
+                               ScheduleService scheduleService,
+                               ScheduleConditionService scheduleConditionService,
+                               ScheduleTaskService scheduleTaskService,
+                               SecurityEngine securityEngine,
+                               ScheduleTaskFolderService taskFolderService,
+                               EMScheduleTaskActionServiceProxy actionService)
+   {
+      this.actionService = actionService;
       this.taskFolderService = taskFolderService;
       this.repository = repository;
       this.scheduleManager = scheduleManager;
@@ -1080,6 +1096,44 @@ public class AdminScheduleGateway {
       catch(Exception e) {
          return true;
       }
+   }
+
+   /**
+    * Lists the tables a viewsheet offers for a CSV export selection, the same names (and the same
+    * code path) the Enterprise Manager and Portal schedule pages offer. The sheet is opened and
+    * closed as the caller. Fails open: when the sheet cannot be read this returns {@code null}
+    * (logged), meaning "not checked", never an empty list, so an unreadable sheet cannot refuse
+    * anything. Bug #83173.
+    *
+    * @param assetId the viewsheet's asset identifier.
+    * @param user    the acting principal.
+    */
+   public List<String> dashboardTableNames(String assetId, Principal user) {
+      try {
+         List<String> names = readDashboardTableNames(assetId, user);
+
+         // an empty list cannot be told apart from a lookup that found no runtime sheet, so it
+         // is treated as "not checked" too; a sheet with no exportable table has no use for a
+         // table selection anyway
+         if(names == null || names.isEmpty()) {
+            return null;
+         }
+
+         return new ArrayList<>(names);
+      }
+      catch(Exception e) {
+         LOG.warn("Could not read the tables of viewsheet {}; its CSV table selection is not " +
+                  "checked: {}", assetId, e.toString());
+         return null;
+      }
+   }
+
+   List<String> readDashboardTableNames(String assetId, Principal user) throws Exception {
+      if(actionService == null) {
+         return null;
+      }
+
+      return actionService.getViewsheetTableDataAssemblies(assetId, user);
    }
 
    private static AssetEntry asViewsheetEntry(AssetEntry entry) {
@@ -2102,4 +2156,7 @@ public class AdminScheduleGateway {
    private final SecurityEngine securityEngine;
    private final ScheduleTaskIdentityChecker identityChecker;
    private final ScheduleTaskFolderService taskFolderService;
+   private final EMScheduleTaskActionServiceProxy actionService;
+   private static final Logger LOG =
+      LoggerFactory.getLogger(AdminScheduleGateway.class);
 }

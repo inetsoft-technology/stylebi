@@ -994,6 +994,110 @@ class ScheduleChangePlanServiceTest {
       assertEquals(1, resolveCreateOf(spec).changes().size());
    }
 
+   // Bug #83173: a CSV table selection must name tables the viewsheet offers
+   private static final String SHEET_83173 = "1^128^__NULL__^Examples/Sales Summary^host-org";
+
+   private inetsoft.web.api.schedule.ViewsheetAction csvAction(boolean email, String... names) {
+      inetsoft.web.api.schedule.ViewsheetAction action = vsAction();
+      CSVConfig config = new CSVConfig();
+      config.setSelectedAssemblies(List.of(names));
+
+      if(email) {
+         action.setEmailCSVConfig(config);
+      }
+      else {
+         action.setSaveToServerCsvConfig(config);
+      }
+
+      return action;
+   }
+
+   private String csvRefusal(inetsoft.web.api.schedule.ViewsheetAction action) {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(action));
+      lenient().when(scheduleGateway.dashboardTableNames(SHEET_83173, user))
+         .thenReturn(List.of("TableView1", "Embedded.Crosstab1"));
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> resolveCreateOf(spec));
+      return ex.getMessage();
+   }
+
+   @Test void unknownEmailCsvTableIsRefused() {
+      String msg = csvRefusal(csvAction(true, "NoSuchTable"));
+      assertTrue(msg.startsWith(
+         "changes[0].spec.actions[0].emailCSVConfig.selectedAssemblies[0]: \"NoSuchTable\""), msg);
+      assertTrue(msg.contains("[TableView1, Embedded.Crosstab1]"), msg);
+   }
+
+   @Test void unknownSaveToServerCsvTableIsRefused() {
+      String msg = csvRefusal(csvAction(false, "NoSuchTable"));
+      assertTrue(msg.startsWith(
+         "changes[0].spec.actions[0].saveToServerCsvConfig.selectedAssemblies[0]: "), msg);
+   }
+
+   @Test void realPlusUnknownCsvTableIsRefusedAtTheUnknownIndex() {
+      String msg = csvRefusal(csvAction(true, "TableView1", "Nope"));
+      assertTrue(msg.contains("selectedAssemblies[1]: \"Nope\""), msg);
+   }
+
+   @Test void knownCsvTablesPass() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(csvAction(true, "TableView1", "Embedded.Crosstab1")));
+      when(scheduleGateway.dashboardTableNames(SHEET_83173, user))
+         .thenReturn(List.of("TableView1", "Embedded.Crosstab1"));
+
+      assertEquals(1, resolveCreateOf(spec).changes().size());
+   }
+
+   @Test void emptyCsvSelectionIsNotChecked() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(csvAction(true)));
+
+      assertEquals(1, resolveCreateOf(spec).changes().size());
+      verify(scheduleGateway, never()).dashboardTableNames(any(), any());
+   }
+
+   @Test void unreadableDashboardFailsOpen() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(csvAction(true, "Anything")));
+      when(scheduleGateway.dashboardTableNames(SHEET_83173, user)).thenReturn(null);
+
+      assertEquals(1, resolveCreateOf(spec).changes().size());
+   }
+
+   @Test void theDashboardIsReadOnceForBothConfigs() throws Exception {
+      inetsoft.web.api.schedule.ViewsheetAction action = csvAction(true, "TableView1");
+      CSVConfig save = new CSVConfig();
+      save.setSelectedAssemblies(List.of("TableView1"));
+      action.setSaveToServerCsvConfig(save);
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(action));
+      when(scheduleGateway.dashboardTableNames(SHEET_83173, user))
+         .thenReturn(List.of("TableView1"));
+
+      resolveCreateOf(spec);
+
+      verify(scheduleGateway, times(1)).dashboardTableNames(SHEET_83173, user);
+   }
+
+   @Test void updateWithAStaleCsvTableIsRefusedListingTheOfferedTables() throws Exception {
+      String taskId = ScheduleManager.getTaskId(new IdentityID("admin", "host-org").convertToKey(), "t1");
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(sreeTask("t1", "admin"));
+      lenient().when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(scheduleGateway.viewsheetExists(anyString())).thenReturn(true);
+      when(scheduleGateway.dashboardTableNames(SHEET_83173, user)).thenReturn(List.of("TableView1"));
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setActions(List.of(csvAction(true, "RemovedTable")));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(updateChange(taskId, patch))), user));
+
+      assertTrue(ex.getMessage().startsWith(
+         "changes[0].patch.actions[0].emailCSVConfig.selectedAssemblies[0]: \"RemovedTable\""),
+         ex.getMessage());
+      assertTrue(ex.getMessage().contains("[TableView1]"), ex.getMessage());
+   }
+
    @Test void unknownTimeZoneIsRefused() {
       TimeCondition condition = timeCondition(9, 0);
       condition.setTimeZone("Mars/Olympus");
