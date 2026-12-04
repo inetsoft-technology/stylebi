@@ -382,22 +382,20 @@ class ChartFormatDefaultsTest {
       }
    }
 
-   // with the gate off a flagged chart draws classic, and modern again once it is on
+   // the mark wins over the org switch: a flagged chart stays modern with the gate off
    @Test
-   void aGateOffOrgDrawsTheConstructorsValues() {
+   void aGateOffOrgKeepsTheModernNodeLegend() {
       gateOn();
       ChartVSAssemblyInfo info = relationChart(GraphTypes.CHART_TREE, false, dim("Branch"));
       info.setVizMark(VizMark.MODERN_DARK);
       ChartFormatDefaults.fix(info);
-      assertEquals(LABEL_DARK, nodeDefault(info).getColor(), "premise: modern");
+      TextFormat modern = (TextFormat) nodeDefault(info).clone();
+      assertEquals(LABEL_DARK, modern.getColor(), "premise: modern");
 
       SreeEnv.setProperty("viewsheet.modernVisualization", "false");
       ChartFormatDefaults.fix(info);
-      assertEquals(born(), nodeDefault(info));
-
-      gateOn();
-      ChartFormatDefaults.fix(info);
-      assertEquals(LABEL_DARK, nodeDefault(info).getColor());
+      assertEquals(modern, nodeDefault(info));
+      assertNotEquals(born(), nodeDefault(info));
    }
 
    // a measure on a node slot goes through the aesthetic loop, flagged or not
