@@ -160,7 +160,7 @@ public class ChangeChartTypeService {
          }
       }
 
-      int stacked = ChartCreationDefaults.stackedAreaType(oldType, newType, VizContext.ofMark(ninfo));
+      int stacked = ChartCreationDefaults.stackedAreaType(oldType, newType, VizContext.of(ninfo));
 
       // a stacked style the user may not use keeps the area picked
       try {
@@ -181,7 +181,7 @@ public class ChangeChartTypeService {
 
       if(oldType == newType) {
          new ChangeChartTypeProcessor(oldType, newType, omulti, nmulti, ref, cinfo, false, desc,
-                                      VizContext.ofMark(ninfo)).processMultiChanged();
+                                      VizContext.of(ninfo)).processMultiChanged();
          handleMulti(name, omulti, nmulti, separate, chart, principal, dispatcher, linkUri);
 
          if(ostackMeasures == nstackMeasures) {
@@ -200,9 +200,9 @@ public class ChangeChartTypeService {
 
       cinfo = (VSChartInfo) new ChangeChartTypeProcessor(oldType, newType, omulti, nmulti, ref,
                                                          cinfo, false, desc,
-                                                         VizContext.ofMark(ninfo)).process();
+                                                         VizContext.of(ninfo)).process();
       ChartCreationDefaults.afterTypeChange(
-         cinfo, oldType, newType, VizContext.ofMark(ninfo),
+         cinfo, oldType, newType, VizContext.of(ninfo),
          new ChartSourceOrder(box.orElse(null), ninfo.getSourceInfo()));
       SourceInfo sourceInfo = ninfo.getSourceInfo();
       new ChangeChartProcessor().fixParetoSorting(cinfo);
@@ -225,7 +225,7 @@ public class ChangeChartTypeService {
       ninfo.setVSChartInfo(cinfo);
       GraphFormatUtil.fixDefaultNumberFormat(chart.getChartDescriptor(), cinfo);
       box.get().updateAssembly(chart.getAbsoluteName());
-      new ChangeChartProcessor().fixSizeFrame(ninfo.getVSChartInfo(), VizContext.ofMark(ninfo));
+      new ChangeChartProcessor().fixSizeFrame(ninfo.getVSChartInfo(), VizContext.of(ninfo));
       ChangeChartProcessor.fixTarget(oinfo.getVSChartInfo(), cinfo, desc);
       handleMulti(name, omulti, nmulti, separate, chart, principal, dispatcher, linkUri);
       plotDesc.setStackMeasures(nstackMeasures);
@@ -236,7 +236,7 @@ public class ChangeChartTypeService {
          plotDesc.setValuesVisible(false);
       }
 
-      applySmoothLinesTransition(oldType, newType, plotDesc, VizContext.ofMark(ninfo).modern);
+      applySmoothLinesTransition(oldType, newType, plotDesc, VizContext.of(ninfo).modern);
       // drop the runtime clone so the next render sees the design-time mutations above
       ninfo.setRTChartDescriptor(null);
 

@@ -98,8 +98,8 @@ public class ChangeChartRefService {
       cmodel = fixChartBindingModel(cmodel);
       clone = (ChartVSAssembly) bindingFactory.updateAssembly(cmodel, clone, principal);
       ChartVSAssemblyInfo info = clone.getChartInfo();
-      new ChangeChartProcessor().fixSizeFrame(info.getVSChartInfo(), VizContext.ofMark(info));
-      fixStaticColorFrame(info.getVSChartInfo(), event, VizContext.ofMark(info));
+      new ChangeChartProcessor().fixSizeFrame(info.getVSChartInfo(), VizContext.of(info));
+      fixStaticColorFrame(info.getVSChartInfo(), event, VizContext.of(info));
 
       ChartVSAssemblyInfo oinfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo().clone();
       // a title that is still the default follows the new binding
@@ -139,7 +139,7 @@ public class ChangeChartRefService {
             box.get().updateAssembly(name);
             // update chart type after refreshing runtime refs.
             ncinfo.updateChartType(!ncinfo.isMultiStyles());
-            GraphUtil.fixVisualFrames(ncinfo, VizContext.ofMark(assembly.getVSAssemblyInfo()));
+            GraphUtil.fixVisualFrames(ncinfo, VizContext.of(assembly.getVSAssemblyInfo()));
             new ChangeChartDataProcessor().sortRefs(assembly.getVSChartInfo());
             ChangeChartProcessor process = new ChangeChartProcessor();
             process.fixMapFrame(ocinfo, ncinfo);

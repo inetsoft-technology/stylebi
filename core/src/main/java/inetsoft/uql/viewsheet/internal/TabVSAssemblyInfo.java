@@ -71,7 +71,7 @@ public class TabVSAssemblyInfo extends ContainerVSAssemblyInfo {
 
       // this type overrides setDefaultFormat without calling the base chrome hook (see
       // VSAssemblyInfo.bypassesBaseChrome()), so seed color/corner here instead
-      seedChromeDefaults(VizContext.ofMark(this));
+      seedChromeDefaults(VizContext.of(this));
    }
 
    /**

@@ -1227,7 +1227,7 @@ public class ChartVSAssembly extends DataVSAssembly
          changeAestheticCalcType(refName, cinfo, nref);
       }
 
-      GraphUtil.fixVisualFrames(cinfo, VizContext.ofMark(getVSAssemblyInfo()));
+      GraphUtil.fixVisualFrames(cinfo, VizContext.of(getVSAssemblyInfo()));
    }
 
    private void changeXCalcType(String refName, VSChartInfo cinfo, ChartRef nref, boolean wizard) {

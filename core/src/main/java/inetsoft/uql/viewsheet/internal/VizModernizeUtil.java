@@ -180,7 +180,7 @@ public final class VizModernizeUtil {
          // the new mark's creation-time binding, before the per-type seeds read it; the runtime
          // stays for the legend count's draw of the cached data
          ChartCreationDefaults.forResetCopy(
-            chart.getVSChartInfo(), VizContext.ofMark(mark), orders.apply(chart));
+            chart.getVSChartInfo(), VizContext.of(mark), orders.apply(chart));
       }
       else {
          resetSlots(info.chromeSlots(), info, fresh);
@@ -349,11 +349,11 @@ public final class VizModernizeUtil {
          slot.clearAuthor(shadow);
       }
 
-      shadow.seedChromeDefaults(VizContext.ofMark(shadow));
+      shadow.seedChromeDefaults(VizContext.of(shadow));
 
       // seeds skip a format.css padding, which is then the classic one
       if(!shadow.isUserPadding()) {
-         shadow.resetPadding(VizContext.ofMark(shadow));
+         shadow.resetPadding(VizContext.of(shadow));
       }
 
       if(shadow instanceof ChartVSAssemblyInfo chart) {
@@ -400,7 +400,7 @@ public final class VizModernizeUtil {
 
       // the one re-seed that calls seedDensitySize; a restore, Modernize and Revert do not
       for(VSAssemblyInfo info : targets) {
-         info.seedDensitySize(VizContext.ofMark(info));
+         info.seedDensitySize(VizContext.of(info));
       }
 
       // an unmarked slider keeps the body it has
@@ -469,7 +469,7 @@ public final class VizModernizeUtil {
          }
 
          info.seedChromeDefaults(transition ?
-            VizContext.ofTransition(vs, info.getVizMark()) : VizContext.ofMark(info));
+            VizContext.ofTransition(vs, info.getVizMark()) : VizContext.of(info));
       }
 
       if(!targets.isEmpty()) {

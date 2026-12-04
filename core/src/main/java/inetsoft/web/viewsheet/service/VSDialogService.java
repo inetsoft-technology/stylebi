@@ -181,7 +181,7 @@ public class VSDialogService {
          return;
       }
 
-      info.resetSize(VizContext.ofMark(info));
+      info.resetSize(VizContext.of(info));
       Dimension size = info.getPixelSize();
 
       // a height-only type keeps the width typed in the same apply

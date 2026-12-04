@@ -113,7 +113,7 @@ public class DateComparisonDialogService {
 
       if(assembly instanceof ChartVSAssembly) {
          GraphUtil.fixVisualFrames(((ChartVSAssembly) assembly).getVSChartInfo(),
-                                   VizContext.ofMark(assembly.getVSAssemblyInfo()));
+                                   VizContext.of(assembly.getVSAssemblyInfo()));
       }
 
       return null;
@@ -196,7 +196,7 @@ public class DateComparisonDialogService {
             if(GraphTypes.CHART_AUTO == cinfo.getChartType() && !cinfo.isMultiStyles()) {
                cinfo.updateChartType(!cinfo.isMultiStyles(), cinfo.getXFields(), cinfo.getYFields());
                new ChangeChartTypeProcessor(cinfo.getRTChartType(), cinfo.getRTChartType(),
-                                            null, cinfo, VizContext.ofMark(assemblyInfo))
+                                            null, cinfo, VizContext.of(assemblyInfo))
                   .fixShapeField(cinfo, cinfo, cinfo.getRTChartType());
             }
          }

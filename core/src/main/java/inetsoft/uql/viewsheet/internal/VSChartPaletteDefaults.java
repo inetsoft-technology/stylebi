@@ -143,7 +143,7 @@ public final class VSChartPaletteDefaults {
       }
 
       for(VizContext ctx : new VizContext[] {
-         VizContext.ofMark(VizMark.MODERN_LIGHT), VizContext.ofMark(VizMark.MODERN_DARK) })
+         VizContext.of(VizMark.MODERN_LIGHT), VizContext.of(VizMark.MODERN_DARK) })
       {
          if(color.equals(VSChartChromeDefaults.axisLineColor(ctx)) ||
             color.equals(mapRegionColor(ctx)))

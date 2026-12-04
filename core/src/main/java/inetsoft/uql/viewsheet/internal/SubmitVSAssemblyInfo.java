@@ -66,7 +66,7 @@ public class SubmitVSAssemblyInfo extends ClickableOutputVSAssemblyInfo {
       format.getCSSFormat().setCSSType(getObjCSSType());
       setFormat(format);
       setCSSDefaults();
-      seedChromeDefaults(VizContext.ofMark(this));
+      seedChromeDefaults(VizContext.of(this));
    }
 
    /**

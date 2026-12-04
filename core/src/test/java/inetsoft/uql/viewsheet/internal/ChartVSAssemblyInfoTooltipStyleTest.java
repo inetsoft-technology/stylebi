@@ -34,8 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * A chart with no explicit tooltip style takes the card tooltip when its own mark is modern and
- * the classic one when it is unmarked. The org switch has the highest priority (#83075): with it
- * off a marked chart takes the classic tooltip too, and the mark stays.
+ * the classic one when it is unmarked, whatever the org gate says.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -49,15 +48,11 @@ class ChartVSAssemblyInfoTooltipStyleTest {
    }
 
    @Test
-   void markedChartTakesClassicWithGateOff() {
+   void markedChartTakesCardWithGateOff() {
       SreeEnv.setProperty("viewsheet.modernVisualization", "false");
       ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
       info.setVizMark(VizMark.MODERN_LIGHT);
 
-      assertEquals(ChartInfo.TooltipStyle.DEFAULT, info.getVSChartInfo().getTooltipStyle());
-      assertEquals(VizMark.MODERN_LIGHT, info.getVizMark());
-
-      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       assertEquals(ChartInfo.TooltipStyle.CARD, info.getVSChartInfo().getTooltipStyle());
    }
 
@@ -83,7 +78,7 @@ class ChartVSAssemblyInfoTooltipStyleTest {
 
    @Test
    void replacedChartInfoFollowsTheMark() {
-      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      SreeEnv.setProperty("viewsheet.modernVisualization", "false");
       ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
       info.setVizMark(VizMark.MODERN_LIGHT);
 

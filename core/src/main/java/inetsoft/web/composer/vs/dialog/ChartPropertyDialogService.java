@@ -118,7 +118,7 @@ public class ChartPropertyDialogService {
       if(chartLinePaneModel == null && chartDescriptor != null) {
          ChartLinePaneModel linePaneModel =
             new ChartLinePaneModel(vsChartInfo, chartDescriptor.getPlotDescriptor(),
-                                   VizContext.ofMark(chartAssemblyInfo));
+                                   VizContext.of(chartAssemblyInfo));
 
          if(DateComparisonUtil.appliedDateComparison(chartAssemblyInfo)) {
             linePaneModel.setProjectForwardEnabled(vsChartInfo.canProjectForward(true));
@@ -257,7 +257,7 @@ public class ChartPropertyDialogService {
       GraphTarget newTarget = new GraphTarget();
       // seed only the template: an existing target's band fill is its author's, never reseeded
       this.chartPropertyService.seedCompanionBandFill(
-         vsChartInfo, newTarget, VizContext.ofMark(chartAssemblyInfo), targetRt);
+         vsChartInfo, newTarget, VizContext.of(chartAssemblyInfo), targetRt);
       linesModel.setNewTargetInfo(this.chartPropertyService.getTargetInfo(vsChartInfo, newTarget,
                                                                          targetRt));
       linesModel.setAvailableFields(this.chartPropertyService.getMeasures(vsChartInfo,
@@ -411,7 +411,7 @@ public class ChartPropertyDialogService {
          // resetPadding touches only the inset - seedChromeDefaults would also re-run the card
          // background, the title lane and the colour palette, which this checkbox never asked for
          assemblyInfo.setUserPadding(false);
-         assemblyInfo.resetPadding(VizContext.ofMark(assemblyInfo));
+         assemblyInfo.resetPadding(VizContext.of(assemblyInfo));
       }
       else {
          assemblyInfo.setUserPadding(true);
@@ -505,7 +505,7 @@ public class ChartPropertyDialogService {
          DateComparisonUtil.appliedDateComparison(assemblyInfo) || hasDynamic(vsChartInfo);
       this.chartPropertyService.updateAllTargets(
          chartDescriptor, advancePane.getChartTargetLinesPaneModel().getChartTargets(), vsChartInfo,
-         VizContext.ofMark(assemblyInfo), targetRt);
+         VizContext.of(assemblyInfo), targetRt);
       this.chartPropertyService.removeDeletedTargets(chartDescriptor,
                                                      advancePane.getChartTargetLinesPaneModel().getDeletedIndexList());
 
@@ -531,7 +531,7 @@ public class ChartPropertyDialogService {
       if(viewsheet.getOriginalID() != null) {
          VSChartInfo cinfo = assemblyInfo.getVSChartInfo();
          cinfo.setChartDescriptor(((ChartDescriptor) chartDescriptor.clone()));
-         GraphUtil.fixVisualFrames(cinfo, VizContext.ofMark(assemblyInfo));
+         GraphUtil.fixVisualFrames(cinfo, VizContext.of(assemblyInfo));
          final BindingModel model = vsBindingService.createModel(chartAssembly);
          commandDispatcher.sendCommand(new SetVSBindingModelCommand(model));
       }

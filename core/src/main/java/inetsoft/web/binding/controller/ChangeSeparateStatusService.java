@@ -97,7 +97,7 @@ public class ChangeSeparateStatusService {
          cinfo.setSeparatedGraph(oinfo.getVSChartInfo().isSeparatedGraph());
          cinfo.setMultiStyles(oinfo.getVSChartInfo().isMultiStyles());
          new ChangeSeparateStatusProcessor(cinfo, cdesc).process(separated, multi);
-         new ChangeChartProcessor().fixSizeFrame(cinfo, VizContext.ofMark(ninfo));
+         new ChangeChartProcessor().fixSizeFrame(cinfo, VizContext.of(ninfo));
 
          box.get().updateAssembly(chart.getAbsoluteName());
          int hint = chartHandler.createCommands(oinfo, ninfo);

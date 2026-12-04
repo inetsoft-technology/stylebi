@@ -116,7 +116,7 @@ public class ChangeChartDataService {
 
       ninfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
       VSChartInfo cinfo = ninfo.getVSChartInfo();
-      cinfo = (VSChartInfo) new ChangeChartDataProcessor(cinfo, VizContext.ofMark(ninfo)).process();
+      cinfo = (VSChartInfo) new ChangeChartDataProcessor(cinfo, VizContext.of(ninfo)).process();
       ChangeChartProcessor.fixGroupOption(cinfo);
       ninfo.setVSChartInfo(cinfo);
       chartHandler.fixShapeField(ninfo.getVSChartInfo(),

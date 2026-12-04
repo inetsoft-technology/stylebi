@@ -202,8 +202,7 @@ class ChartChromeTypeSeedTest {
 
    @Test
    void modernizeThenRevertRestoresEveryLine() {
-      // the switch is on while Modernize runs (#83075: a gate-off org renders a marked chart classic)
-      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      gateOff();
       ChartVSAssemblyInfo info = newChart();
       bind(info, GraphTypes.CHART_BAR, refs(dim("state")), refs(agg("v")));
       seed(info);
@@ -348,8 +347,7 @@ class ChartChromeTypeSeedTest {
 
    @Test
    void aTypedTitleFromAnOldFileStaysVisibleThroughModernizeAndRevert() throws Exception {
-      // the switch is on while Modernize runs (#83075: a gate-off org renders a marked chart classic)
-      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      gateOff();
       ChartVSAssemblyInfo info = newChart();
       bind(info, GraphTypes.CHART_BAR, refs(dim("state")), refs(agg("v")));
       seed(info);
@@ -402,8 +400,7 @@ class ChartChromeTypeSeedTest {
 
    @Test
    void modernizeThenRevertRestoresEveryTitle() {
-      // the switch is on while Modernize runs (#83075: a gate-off org renders a marked chart classic)
-      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      gateOff();
       ChartVSAssemblyInfo info = newChart();
       bind(info, GraphTypes.CHART_BAR, refs(dim("state")), refs(agg("v")));
       seed(info);
@@ -592,8 +589,6 @@ class ChartChromeTypeSeedTest {
       seed(info);
       assertEquals(StyleConstants.NONE, xGrid(info), "premise: classic");
 
-      // the switch is on while Modernize runs (#83075: a gate-off org renders a marked chart classic)
-      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       modernize(info);
       assertEquals(StyleConstants.THIN_LINE, xGrid(info), "Modernize");
       revert(info);
@@ -768,8 +763,6 @@ class ChartChromeTypeSeedTest {
       ChartVSAssemblyInfo loaded = parseInfo(withoutSmoothFlag(writeXml(info)));
 
       assertFalse(loaded.isUserSmoothLines());
-      // the switch is on while Modernize runs (#83075: a gate-off org renders a marked chart classic)
-      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
       modernize(loaded);
       assertFalse(plot(loaded).isSmoothLines(), "Modernize straightens it");
       revert(loaded);

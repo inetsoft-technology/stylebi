@@ -98,7 +98,7 @@ public class RegionPropertyDialogService {
 
       return regionHandler.createAxisPropertyDialogModel(
          cinfo, getChartArea(rvs, chartAssembly, linkUri, rvs.getViewsheet().isMaxMode()), axisType,
-         axisIdx, field, plotDesc.isFacetGrid(), vs.isMaxMode(), VizContext.ofMark(chartAssemblyInfo));
+         axisIdx, field, plotDesc.isFacetGrid(), vs.isMaxMode(), VizContext.of(chartAssemblyInfo));
    }
 
    @ClusterWriteMethod
@@ -127,7 +127,7 @@ public class RegionPropertyDialogService {
       VSChartInfo cinfo = chartAssemblyInfo.getVSChartInfo();
       ChartArea chartArea = getChartArea(rvs, chartAssembly, linkUri);
       regionHandler.updateAxisPropertyDialogModel(value, cinfo, chartArea, axisType, index, field,
-                                                  vs.isMaxMode(), VizContext.ofMark(chartAssemblyInfo));
+                                                  vs.isMaxMode(), VizContext.of(chartAssemblyInfo));
       chartAssemblyInfo.resetRuntimeValues();
       cinfo.clearRuntime();
       Optional<ViewsheetSandbox> box = rvs.getViewsheetSandbox();
@@ -197,7 +197,7 @@ public class RegionPropertyDialogService {
       ChartDescriptor descriptor = chartAssemblyInfo.getChartDescriptor();
       return regionHandler.createLegendFormatDialogModel(cinfo, chartArea,
                                                          descriptor, legendIdx,
-                                                         VizContext.ofMark(chartAssemblyInfo));
+                                                         VizContext.of(chartAssemblyInfo));
    }
 
    @ClusterWriteMethod
@@ -228,7 +228,7 @@ public class RegionPropertyDialogService {
       ChartDescriptor descriptor = chartAssemblyInfo.getChartDescriptor();
       ChartArea chartArea = getChartArea(rvs, chartAssembly, linkUri);
       regionHandler.updateLegendFormatDialogModel(value, cinfo, chartArea, descriptor, index,
-                                                  VizContext.ofMark(chartAssemblyInfo));
+                                                  VizContext.of(chartAssemblyInfo));
       chartAssemblyInfo.reseedLegendTitles();
 
       this.vsObjectPropertyService.editObjectProperty(
@@ -267,7 +267,7 @@ public class RegionPropertyDialogService {
          (String) titleArea.getChartAreaInfo().getProperty("titlename");
 
       return new TitleFormatDialogModel(titleDesc, oldTitle,
-                                        VizContext.ofMark(chartAssemblyInfo));
+                                        VizContext.of(chartAssemblyInfo));
    }
 
    @ClusterWriteMethod
@@ -294,7 +294,7 @@ public class RegionPropertyDialogService {
 
       ChartDescriptor descriptor = chartAssemblyInfo.getChartDescriptor();
       TitleDescriptor titleDesc = regionHandler.getTitleDescriptor(descriptor, axisType);
-      value.updateTitleProperties(titleDesc, VizContext.ofMark(chartAssemblyInfo));
+      value.updateTitleProperties(titleDesc, VizContext.of(chartAssemblyInfo));
 
       this.vsObjectPropertyService.editObjectProperty(
          rvs, chartAssemblyInfo, objectId, objectId, linkUri, principal, commandDispatcher);
