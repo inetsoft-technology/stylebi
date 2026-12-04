@@ -634,6 +634,18 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
     *
     */
    private String getConvertField(String field) {
+      String dbType = getDBType();
+
+      // bug #83089: postgresql and h2 do not coerce the text of the group name to the type of the
+      // other branch of the CASE, so the column must be converted to text. The conversion is also
+      // needed for decimal and boolean columns, which XSchema.isNumericType() does not include.
+      if(("postgresql".equals(dbType) || "h2".equals(dbType)) &&
+         (XSchema.isNumericType(getBaseDataType()) || XSchema.DECIMAL.equals(getBaseDataType()) ||
+          XSchema.BOOLEAN.equals(getBaseDataType())))
+      {
+         return "CAST(" + field + " AS VARCHAR)";
+      }
+
       if(!XSchema.isNumericType(getBaseDataType())) {
          return field;
       }

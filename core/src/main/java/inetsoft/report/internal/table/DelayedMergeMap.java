@@ -29,73 +29,72 @@ public class DelayedMergeMap<K, V> extends AbstractMap<K, V> {
       this.mergedMap = null;
    }
 
-   private synchronized void createMergedMap() {
+   private synchronized Object2ObjectOpenHashMap<K, V> createMergedMap() {
       if(mergedMap == null) {
          // size to the two source maps' combined entry count instead of fastutil's
          // default of 16 -- this is typically 1-2 groups, and one of these gets
          // materialized per merged (both-directions-expanded) cell context.
-         mergedMap = new Object2ObjectOpenHashMap<>(Math.max(map1.size() + map2.size(), 1));
-         mergedMap.putAll(map1);
-         mergedMap.putAll(map2);
+         Object2ObjectOpenHashMap<K, V> merged =
+            new Object2ObjectOpenHashMap<>(Math.max(map1.size() + map2.size(), 1));
+         merged.putAll(map1);
+         merged.putAll(map2);
+         // fill the map before it is published, the readers read it without the lock (82417)
+         mergedMap = merged;
       }
+
+      return mergedMap;
    }
 
    @Override
    public V get(Object key) {
-      if(mergedMap == null) {
+      Object2ObjectOpenHashMap<K, V> merged = mergedMap;
+
+      if(merged == null) {
          V value = map2.get(key);
          return value != null ? value : map1.get(key);
       }
 
-      return mergedMap.get(key);
+      return merged.get(key);
    }
 
    @Override
    public Set<Entry<K, V>> entrySet() {
-      if(mergedMap == null) {
-         createMergedMap();
-      }
-
-      return mergedMap.entrySet();
+      return getMergedMap().entrySet();
    }
 
    @Override
    public V put(K key, V value) {
-      if(mergedMap == null) {
-         createMergedMap();
-      }
-
-      return mergedMap.put(key, value);
+      return getMergedMap().put(key, value);
    }
 
    @Override
    public void putAll(Map<? extends K, ? extends V> m) {
-      if(this.mergedMap == null) {
-         createMergedMap();
-      }
+      Object2ObjectOpenHashMap<K, V> merged = getMergedMap();
 
       if(m instanceof DelayedMergeMap) {
          DelayedMergeMap<K, V> delayedMergeMap = (DelayedMergeMap<K, V>) m;
+         Object2ObjectOpenHashMap<K, V> other = delayedMergeMap.mergedMap;
 
-         if(delayedMergeMap.mergedMap != null) {
-            this.mergedMap.putAll(delayedMergeMap.mergedMap);
+         if(other != null) {
+            merged.putAll(other);
          }
          else {
-            this.mergedMap.putAll(delayedMergeMap.map1);
-            this.mergedMap.putAll(delayedMergeMap.map2);
+            merged.putAll(delayedMergeMap.map1);
+            merged.putAll(delayedMergeMap.map2);
          }
       }
       else {
-         this.mergedMap.putAll(m);
+         merged.putAll(m);
       }
    }
 
    @Override
    public DelayedMergeMap<K, V> clone() {
       DelayedMergeMap<K, V> c = new DelayedMergeMap<>(this.map1, this.map2);
+      Object2ObjectOpenHashMap<K, V> merged = this.mergedMap;
 
-      if(this.mergedMap != null) {
-         c.mergedMap = this.mergedMap.clone();
+      if(merged != null) {
+         c.mergedMap = merged.clone();
       }
 
       return c;
@@ -113,9 +112,10 @@ public class DelayedMergeMap<K, V> extends AbstractMap<K, V> {
    @Override
    public Set<K> keySet() {
       Set<K> keys = new HashSet<>();
+      Object2ObjectOpenHashMap<K, V> merged = mergedMap;
 
-      if(mergedMap != null) {
-         return mergedMap.keySet();
+      if(merged != null) {
+         return merged.keySet();
       }
 
       if(map1 instanceof DelayedMergeMap) {
@@ -139,52 +139,45 @@ public class DelayedMergeMap<K, V> extends AbstractMap<K, V> {
 
    @Override
    public Collection<V> values() {
-      if(mergedMap == null) {
-         createMergedMap();
-      }
-
-      return mergedMap.values();
+      return getMergedMap().values();
    }
 
    @Override
    public int size() {
-      if(mergedMap == null) {
-         createMergedMap();
-      }
-
-      return mergedMap.size();
+      return getMergedMap().size();
    }
 
    @Override
    public boolean isEmpty() {
-      return mergedMap == null ? map1.isEmpty() && map2.isEmpty() : mergedMap.isEmpty();
+      Object2ObjectOpenHashMap<K, V> merged = mergedMap;
+      return merged == null ? map1.isEmpty() && map2.isEmpty() : merged.isEmpty();
    }
 
    @Override
    public boolean containsKey(Object key) {
-      return mergedMap == null ? map1.containsKey(key) || map2.containsKey(key) :
-         mergedMap.containsKey(key);
+      Object2ObjectOpenHashMap<K, V> merged = mergedMap;
+      return merged == null ? map1.containsKey(key) || map2.containsKey(key) :
+         merged.containsKey(key);
    }
 
    @Override
    public boolean containsValue(Object value) {
-      return mergedMap == null ? map1.containsValue(value) || map2.containsValue(value) :
-         mergedMap.containsValue(value);
+      Object2ObjectOpenHashMap<K, V> merged = mergedMap;
+      return merged == null ? map1.containsValue(value) || map2.containsValue(value) :
+         merged.containsValue(value);
    }
 
    @Override
    public V remove(Object key) {
-      if(mergedMap == null) {
-         createMergedMap();
-      }
-
-      return mergedMap.remove(key);
+      return getMergedMap().remove(key);
    }
 
    @Override
    public void clear() {
-      if(mergedMap != null) {
-         mergedMap.clear();
+      Object2ObjectOpenHashMap<K, V> merged = mergedMap;
+
+      if(merged != null) {
+         merged.clear();
       }
 
       map1.clear();
@@ -193,11 +186,7 @@ public class DelayedMergeMap<K, V> extends AbstractMap<K, V> {
 
    @Override
    public int hashCode() {
-      if(mergedMap == null) {
-         createMergedMap();
-      }
-
-      return mergedMap.hashCode();
+      return getMergedMap().hashCode();
    }
 
    public Map<K, V> getMap1() {
@@ -209,14 +198,11 @@ public class DelayedMergeMap<K, V> extends AbstractMap<K, V> {
    }
 
    private Object2ObjectOpenHashMap<K, V> getMergedMap() {
-      if(mergedMap == null) {
-         createMergedMap();
-      }
-
-      return mergedMap;
+      Object2ObjectOpenHashMap<K, V> merged = mergedMap;
+      return merged != null ? merged : createMergedMap();
    }
 
    private Map<K, V> map1;
    private Map<K, V> map2;
-   private Object2ObjectOpenHashMap<K, V> mergedMap;
+   private volatile Object2ObjectOpenHashMap<K, V> mergedMap;
 }

@@ -1098,7 +1098,9 @@ public class Util implements inetsoft.report.StyleConstants {
          // fully qualified name
       }
       else if(cls.endsWith("Formula")) {
-         if(cls.startsWith("Sum")) {
+         // Sum* (SumSQ/SumWT/Sum2) and Pair* (PairSum/PairCount/PairSumSQ, the sub-aggregates of
+         // Covariance/Correlation) formulas live in inetsoft.mv.formula
+         if(cls.startsWith("Sum") || cls.startsWith("Pair")) {
             cls = "inetsoft.mv.formula." + cls;
          }
          else {

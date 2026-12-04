@@ -162,9 +162,25 @@ public class ChartArea extends DefaultArea {
    public ChartArea(VGraphPair graphPair, String linkURI, ChartInfo cinfo,
                     XCube cube, boolean drill, boolean lightWeight, String chartName)
    {
+      this(graphPair, linkURI, cinfo, cube, drill, lightWeight, chartName, false);
+   }
+
+   /**
+    * Constructor.
+    * @param lazyTooltip true to leave the tooltips of the points out of the plot areas if there
+    *                    are too many of them (graph.tooltip.lazy.threshold). The regions then
+    *                    carry a tip key, and the tooltip is created by
+    *                    {@link PlotArea#getLazyToolTip} when the point is hovered. Only for
+    *                    callers that send the areas to the viewer; the others use the
+    *                    tooltips of the areas.
+    */
+   public ChartArea(VGraphPair graphPair, String linkURI, ChartInfo cinfo,
+                    XCube cube, boolean drill, boolean lightWeight, String chartName,
+                    boolean lazyTooltip)
+   {
       this(graphPair.getRealSizeVGraph(), graphPair.getExpandedVGraph(),
            graphPair.getEGraph(), graphPair.getData(), linkURI, cinfo, cube,
-           drill, lightWeight, chartName);
+           drill, lightWeight, chartName, lazyTooltip);
       this.cscript = graphPair.isChangedByScript();
    }
 
@@ -180,7 +196,17 @@ public class ChartArea extends DefaultArea {
                      String linkURI, ChartInfo cinfo, XCube cube, boolean drill,
                      boolean lightWeight, String chartName)
    {
+      this(vgraph, evgraph, egraph, data, linkURI, cinfo, cube, drill, lightWeight, chartName,
+           false);
+   }
+
+   private ChartArea(VGraph vgraph, VGraph evgraph, EGraph egraph, DataSet data,
+                     String linkURI, ChartInfo cinfo, XCube cube, boolean drill,
+                     boolean lightWeight, String chartName, boolean lazyTooltip)
+   {
       super(vgraph, GTool.getFlipYTransform(vgraph));
+
+      this.lazyTooltip = lazyTooltip;
 
       this.setLightWeight(lightWeight);
       this.cube = cube;
@@ -292,7 +318,8 @@ public class ChartArea extends DefaultArea {
       }
 
       this.plotArea = new PlotArea(vgraph, evgraph, egraph, getPlotBounds(),
-                                   etrans, palette, cinfo, isLightWeight(), chartName);
+                                   etrans, palette, cinfo, isLightWeight(), chartName,
+                                   lazyTooltip, false);
 
       // get topXAxisArea
       DefaultAxis[][] axes = groupAxes(evgraph.getAxesAt(Coordinate.TOP_AXIS));
@@ -1123,6 +1150,13 @@ public class ChartArea extends DefaultArea {
    }
 
    /**
+    * Check if the tooltips of the points were left out of the plot area (see the constructor).
+    */
+   public boolean isLazyTooltips() {
+      return plotArea != null && plotArea.isLazyTooltips();
+   }
+
+   /**
     * Get the plot area.
     * @return plot area.
     */
@@ -1298,6 +1332,7 @@ public class ChartArea extends DefaultArea {
    private FixedArea facetBRArea;
    private boolean hasLegend;
    private boolean cscript;
+   private boolean lazyTooltip;
    private boolean drill = true;
    private IndexedSet<String> palette;
    private String linkURI;

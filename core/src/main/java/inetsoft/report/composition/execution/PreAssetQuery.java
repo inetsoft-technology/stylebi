@@ -1874,20 +1874,47 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
-    * Find the expression column of the source table that a column of a mirror table stands
-    * for, following a chain of mirror tables.
-    * @return the expression column, or null if the column is not a mirrored expression.
+    * Find the expression column that a column of the table of this query stands for,
+    * following the tables between them: a mirror table to its source, a join or
+    * concatenation table to the sub-table named by the entity of the column, in any nesting
+    * (mirror of join, join of mirror, concatenation of joins...). Bug #83026, #83087.
+    * @return the expression column, or null if the column is not a mirrored expression, or
+    * it cannot be traced (the same as a column that is not an expression).
     */
    private ColumnRef getMirroredExpression(ColumnRef column) {
       TableAssembly table = getTable();
 
-      for(int depth = 0; column != null && depth < 32 &&
-          table instanceof MirrorTableAssembly mirror &&
-          mirror.getAssembly() instanceof TableAssembly source; depth++)
-      {
+      for(int depth = 0; column != null && depth < 32; depth++) {
          DataRef base = getBaseAttribute(column);
 
          if(!(base instanceof AttributeRef attr)) {
+            return null;
+         }
+
+         TableAssembly source;
+
+         if(table instanceof MirrorTableAssembly mirror &&
+            mirror.getAssembly() instanceof TableAssembly msource)
+         {
+            source = msource;
+         }
+         else if(table instanceof CompositeTableAssembly composite) {
+            // the entity of a column of a join/concatenation names the sub-table it is from
+            TableAssembly[] subs = composite.getTableAssemblies(true);
+            source = null;
+
+            for(int i = 0; subs != null && attr.getEntity() != null && i < subs.length; i++) {
+               if(subs[i] != null && attr.getEntity().equals(subs[i].getName())) {
+                  source = subs[i];
+                  break;
+               }
+            }
+
+            if(source == null) {
+               return null;
+            }
+         }
+         else {
             return null;
          }
 
@@ -1896,6 +1923,18 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
          if(found == null) {
             found = cols.getAttribute(attr.getName());
+         }
+
+         // the outer name of an aliased column is its alias
+         for(int i = 0; found == null && i < cols.getAttributeCount(); i++) {
+            DataRef col = cols.getAttribute(i);
+
+            if(col instanceof ColumnRef cref && cref.getAlias() != null &&
+               (cref.getAlias().equals(attr.getAttribute()) ||
+                cref.getAlias().equals(attr.getName())))
+            {
+               found = col;
+            }
          }
 
          if(!(found instanceof ColumnRef scol)) {
@@ -1920,9 +1959,21 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     * is built on: true only when there is at least one and each has a known sql type that
     * is not REAL. A REAL value only matches a Float bound as a REAL, and a column of an
     * unknown type is left as before (bug #82410).
+    *
+    * <p>An expression declared as float yields a REAL, so a Float must stay a Float even
+    * when it is built on decimal columns, e.g. CAST(discount AS REAL) over a NUMERIC column
+    * (Bug #83055). The declared type is the only signal; a decimal-yielding expression
+    * declared as float (e.g. a plain reference of a NUMERIC or double precision column) is
+    * bound as a Float as well, as before bug #82410. The shortcut is for expression columns
+    * only: a plain physical column declared as float may be a double precision column
+    * (JDBC FLOAT) that must still get a decimal.
     */
    private boolean isFloatAsDecimal(DataRef column) {
       DataRef base = column == null ? null : getBaseAttribute(column);
+
+      if(base != null && base.isExpression() && XSchema.FLOAT.equals(column.getDataType())) {
+         return false;
+      }
 
       if(base == null || !base.isExpression() && !(base instanceof AttributeRef)) {
          return false;

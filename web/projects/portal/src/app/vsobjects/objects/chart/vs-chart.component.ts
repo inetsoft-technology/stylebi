@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { HttpParams } from "@angular/common/http";
+import { HttpClient, HttpHeaders, HttpParams } from "@angular/common/http";
 import {
    ChangeDetectionStrategy,
    ChangeDetectorRef,
@@ -23,6 +23,7 @@ import {
    ElementRef,
    EventEmitter,
    HostListener,
+   inject,
    Injector,
    Input,
    NgZone,
@@ -34,7 +35,8 @@ import {
    ViewChild
 } from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { Observable, Subscription } from "rxjs";
+import { Observable, of, Subscription } from "rxjs";
+import { catchError, map } from "rxjs/operators";
 import { DownloadService } from "../../../../../../shared/download/download.service";
 import { Tool } from "../../../../../../shared/util/tool";
 import { SourceInfoType } from "../../../binding/data/source-info-type";
@@ -122,6 +124,13 @@ const CHART_ADD_FILTER_URL: string = "/events/composer/viewsheet/chart/addFilter
 const CHART_CHANGE_TITLE_URL: string = "/events/composer/viewsheet/objects/changeTitle";
 const CHART_DATA_FORMAT_URI: string = "../vschart/showdata/format-model";
 const CHART_DETAIL_FORMAT_URI: string = "../vschart/showdetails/format-model";
+const CHART_TOOLTIP_URI: string = "../vschart/tooltip";
+
+// the reply of CHART_TOOLTIP_URI
+interface ChartTooltipReply {
+   tip?: string;
+   stale?: boolean;
+}
 const CHART_WIZARD_CHANGE_TITLE_URL = "/events/vswizard/preview/changeDescription";
 
 @Component({
@@ -182,6 +191,14 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    showHints: boolean = false;
    private resizeSubscription: Subscription;
    private lastClick: {clientX: number, clientY: number} = null;
+   // for the tooltip of a point of a large chart (see loadTooltip). optional, as it is not
+   // available in every test setup.
+   private readonly tooltipHttp: HttpClient = inject(HttpClient, { optional: true });
+   // true after the chart areas have been requested because a tooltip request found the
+   // graph replaced, until the new chart areas arrive
+   private tipRefreshPending: boolean = false;
+   // number of such requests since the last tooltip reply for the current graph
+   private tipRefreshCount: number = 0;
    private chartAreasRetryTimer: any = null;
    private chartAreasRetryCount: number = 0;
    private readonly MAX_CHART_AREAS_RETRIES = 5;
@@ -222,6 +239,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          // apply it directly to avoid a redundant CHART_AREAS_URI round-trip that would
          // briefly re-show stale axis positions on Pareto charts. (Bug #74260)
          if(this.freshChartAreas?.completed) {
+            this.clearTipVersion(this._model);
             Object.assign(this._model, this.freshChartAreas);
             this.freshChartAreas = null;
             // Keep chart hidden until tiles finish loading (onLoad fires). (Bug #74260)
@@ -686,13 +704,88 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       }).subscribe(dialog => {
 
          if(ChartTool.isPlotPointSelected(this.model)) {
-            const tipIndex = this.getSelectedRegions("plot_area")
-               .map((region) => region.tipIdx)
+            // a copy, the selection must keep its order
+            const region = this.getSelectedRegions("plot_area")
+               .slice()
                .reverse()
-               .find((index) => index >= 0);
-            dialog.initialContent = this.getAnnotationMarkup(this.model.stringDictionary[tipIndex]);
+               .find((r) => !!r && (r.tipIdx >= 0 || r.tipKey != null));
+
+            if(region && region.tipIdx >= 0) {
+               const tip = this.model.stringDictionary[region.tipIdx];
+
+               if(tip != null) {
+                  dialog.initialContent = this.getAnnotationMarkup(tip);
+               }
+            }
+            else if(region) {
+               // the tooltip of a large chart is not in the string dictionary
+               this.loadTooltip(region).subscribe((tip) => {
+                  if(tip != null) {
+                     dialog.initialContent = this.getAnnotationMarkup(tip);
+                  }
+               });
+            }
          }
       });
+   }
+
+   private clearTipVersion(model: VSChartModel): void {
+      model.tipVersion = undefined;
+      model.lazyTips = undefined;
+   }
+
+   /**
+    * Load the tooltip of a region of a chart that has too many points to have the tooltips in
+    * the chart areas. Emits null if there is no tooltip. If the graph the chart areas were
+    * created from has been replaced on the server, the chart areas are requested again (a
+    * limited number of times), which gives the regions new keys.
+    */
+   loadTooltip = (region: ChartRegion): Observable<string> => {
+      const version = this.model?.tipVersion;
+
+      if(!this.tooltipHttp || region?.tipKey == null || version == null) {
+         return of(null);
+      }
+
+      const params = new HttpParams()
+         .set("vsId", Tool.byteEncode(this.viewsheetClient.runtimeId))
+         .set("chartName", this.getAssemblyName())
+         .set("version", version + "")
+         .set("tipKey", region.tipKey + "")
+         .set("tipSub", (region.tipSub ?? -1) + "");
+      const headers = new HttpHeaders({
+         "X-Requested-With": "XMLHttpRequest",
+         "Cache-Control": "no-cache",
+         "Pragma": "no-cache"
+      });
+
+      // a failure must not show an error dialog on every mouse move
+      return this.tooltipHttp.get<ChartTooltipReply>(CHART_TOOLTIP_URI, { params, headers }).pipe(
+         map((reply) => {
+            if(reply?.stale) {
+               this.refreshChartAreasForTooltip(version);
+               return null;
+            }
+
+            this.tipRefreshCount = 0;
+            return reply?.tip ?? null;
+         }),
+         catchError(() => of(null)));
+   };
+
+   private refreshChartAreasForTooltip(version: number): void {
+      // the reply is for a graph that the chart areas have replaced already, or the chart
+      // areas are on their way
+      if(version != this.model?.tipVersion || this.tipRefreshPending || this.chartLoading ||
+         this.tipRefreshCount >= this.MAX_CHART_AREAS_RETRIES)
+      {
+         return;
+      }
+
+      this.tipRefreshPending = true;
+      this.tipRefreshCount++;
+      const event = new VSChartEvent(this.model, this.model.maxMode, this.container);
+      this.viewsheetClient.sendEvent(CHART_AREAS_URI, event);
    }
 
    addAnnotation(content: string, event: MouseEvent): void {
@@ -1269,6 +1362,9 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          this.chartArea.resetScrollPosition(oldModel == null ? null : oldModel.plot, command.plot);
       }
 
+      // the command has the lazy tooltip fields only when the regions need them
+      this.clearTipVersion(this.model);
+      this.tipRefreshPending = false;
       Object.assign(this.model, command);
       ChartTool.fillIndex(this.model);
 

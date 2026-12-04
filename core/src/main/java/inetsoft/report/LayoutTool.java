@@ -25,6 +25,7 @@ import inetsoft.report.internal.binding.*;
 import inetsoft.report.internal.layout.GroupableTool;
 import inetsoft.report.internal.table.*;
 import inetsoft.report.lens.CalcTableLens;
+import inetsoft.report.script.formula.FormulaFunctions;
 import inetsoft.report.script.formula.NamedCellRange;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -1057,7 +1058,11 @@ public class LayoutTool {
 
       if(expression == null) {
          FormulaStorage fstore = parseFormula(afield);
-         String exp = fstore.formula + "(" + var + "[\'" +
+         // a group with no rows reads blank for Count / Count Distinct too, like on the
+         // crosstab path; count() of nothing is 0 in a user's script (Bug #82226)
+         String fname = "count".equals(fstore.formula) ? "countOrBlank" :
+            "countDistinct".equals(fstore.formula) ? "countDistinctOrBlank" : fstore.formula;
+         String exp = fname + "(" + var + "[\'" +
             escapeColNameInLiteral(BindingTool.getFieldName(afield));
          String cond = createGroupCond(gfields, cellnames, 0, level,
                                        concat(gfields, extraTopN),
@@ -1774,6 +1779,12 @@ public class LayoutTool {
          exp = exp + "," + createMapListMap(namedGroup);
       }
 
+      // a null and an empty string are one blank group, as on a crosstab (Bug #82990). A date
+      // group has no empty string, its null group keeps its value
+      if(isBlankMergedGroup(fields[idx])) {
+         opt += (opt.length() > 0 ? "," : "") + FormulaFunctions.MERGE_BLANK + "=true";
+      }
+
       if(opt.length() > 0) {
          exp += ",'" + opt + "'";
       }
@@ -1877,10 +1888,21 @@ public class LayoutTool {
          // fix bug1287458669377, add a blank string to separate top n others
          // from named group others
          String others = Catalog.getCatalog().getString("Others") + " ";
+         String values = "$" + cname + "[\"*\"]";
+         String group = "$" + cname + "[\".\"]";
+         String inTopN = "inArray(" + values + ", " + gval + ")";
+         String inGroup = wrap(gfield, gval) + " == " + wrap(gfield, group);
+
+         // the group cell lists a null and an empty string as one group (Bug #82990), so
+         // they compare as one value here too. Only that pair is added: the script's == is
+         // kept, a JavaScript "" == 0 or "" == false must not join two groups
+         if(isBlankMergedGroup(gfield)) {
+            inTopN = "inArrayBlankMerged(" + values + ", " + gval + ")";
+            inGroup = "(" + inGroup + " || isBlankPair(" + gval + ", " + group + "))";
+         }
+
          cond.append("(" + wrap(gfield, "$" + cname) + " == \"" + others +
-                     "\" ? !inArray($" + cname + "[\"*\"], " + gval +
-                     ") : " + wrap(gfield, gval) + " == " +
-                     wrap(gfield, "$" + cname + "[\".\"]") + ")");
+                     "\" ? !" + inTopN + " : " + inGroup + ")");
       }
       else {
          if(gfield instanceof GroupRef) {
@@ -1902,6 +1924,14 @@ public class LayoutTool {
       binding.setBType(stype);
       binding.setExpansion(exp);
       return binding;
+   }
+
+   /**
+    * Check if a generated group cell lists a null and an empty string as one blank group
+    * (Bug #82990). A date group is left as it is: a date column has no empty string.
+    */
+   private static boolean isBlankMergedGroup(CalcGroup group) {
+      return group != null && !isDate(group);
    }
 
    /**

@@ -415,6 +415,40 @@ public class CalcTableScopeTest {
       assertEquals(0.0, scope.countDistinct(new Object[0], null, null), "countDistinct");
    }
 
+   /**
+    * Bug #82226: the generated script of a freehand Count summary cell calls countOrBlank /
+    * countDistinctOrBlank. A group with no rows (a null value list) is blank unless Fill blank
+    * with zero is on; a group whose rows all have a null value still counts 0, and values count
+    * like count / countDistinct. The user's own count(null) stays 0 (#81084).
+    */
+   @Test
+   void countOrBlankIsBlankOnlyForAGroupWithNoRows() {
+      calcTableLens.setFillBlankWithZero(false);
+      CalcTableScope scope = new CalcTableScope(calcTableLens);
+
+      assertNull(scope.countOrBlank(null, null, null), "countOrBlank(null)");
+      assertNull(scope.countDistinctOrBlank(null, null, null), "countDistinctOrBlank(null)");
+      assertEquals(0.0, scope.count(null, null, null), "count(null)");
+      assertEquals(0.0, scope.countDistinct(null, null, null), "countDistinct(null)");
+
+      assertEquals(0.0, scope.countOrBlank(new Object[] { null }, null, null), "countOrBlank([null])");
+      assertEquals(0.0, scope.countDistinctOrBlank(new Object[] { null, null }, null, null),
+                   "countDistinctOrBlank([null, null])");
+      assertEquals(0.0, scope.countOrBlank(new Object[0], null, null), "countOrBlank([])");
+      assertEquals(3.0, scope.countOrBlank(new Object[] { 1, 2, 2 }, null, null), "countOrBlank");
+      assertEquals(2.0, scope.countDistinctOrBlank(new Object[] { 1, 2, 2 }, null, null),
+                   "countDistinctOrBlank");
+   }
+
+   @Test
+   void countOrBlankOfAGroupWithNoRowsIsZeroWithFillBlankWithZero() {
+      calcTableLens.setFillBlankWithZero(true);
+      CalcTableScope scope = new CalcTableScope(calcTableLens);
+
+      assertEquals(0.0, scope.countOrBlank(null, null, null), "countOrBlank(null)");
+      assertEquals(0.0, scope.countDistinctOrBlank(null, null, null), "countDistinctOrBlank(null)");
+   }
+
    private static Stream<Arguments> providePthPercentileTestCases() {
       return Stream.of(
          // Median for the range (native Integer cell value) (#75423)

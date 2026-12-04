@@ -84,6 +84,24 @@ class PoiExcelVSExporterChartImageTest {
       assertTrue(Math.floor(10000 * scale) * Math.floor(10000 * scale) <= MAX_PIXELS);
    }
 
+   /**
+    * The chart picture is drawn and written to the sheet inside the JVM-wide image memory
+    * budget (Bug #81607): concurrent exports of a scheduled task otherwise each hold a large
+    * chart image at once and run out of heap. Drawing the image outside
+    * {@code writeChartImage} would bypass the budget.
+    */
+   @Test
+   void drawsAndWritesChartPictureInsideImageMemoryBudget() {
+      TestExporter exporter = new TestExporter();
+
+      exporter.writeChart(chart(new Dimension(400, 300)), null, null, true);
+
+      assertEquals(1, exporter.gatedCalls);
+      assertNotNull(exporter.image);
+      assertTrue(exporter.drawnInGate, "chart drawn outside writeChartImage");
+      assertTrue(exporter.writtenInGate, "chart picture written outside writeChartImage");
+   }
+
    private static ChartVSAssembly chart(Dimension size) {
       ChartVSAssemblyInfo info = Mockito.mock(ChartVSAssemblyInfo.class);
       ChartVSAssembly chart = Mockito.mock(ChartVSAssembly.class);
@@ -109,6 +127,22 @@ class PoiExcelVSExporterChartImageTest {
                                 double scale)
       {
          this.scale = scale;
+         this.drawnInGate = inGate;
+      }
+
+      @Override
+      protected void writeChartImage(ChartVSAssembly chartAsm, VGraph vgraph,
+                                     ChartImageWriter writer) throws Exception
+      {
+         gatedCalls++;
+         inGate = true;
+
+         try {
+            super.writeChartImage(chartAsm, vgraph, writer);
+         }
+         finally {
+            inGate = false;
+         }
       }
 
       @Override
@@ -121,10 +155,15 @@ class PoiExcelVSExporterChartImageTest {
                                                                     ClientAnchor anchor)
       {
          this.image = img;
+         this.writtenInGate = inGate;
          return null;
       }
 
       private double scale;
       private BufferedImage image;
+      private boolean inGate;
+      private boolean drawnInGate;
+      private boolean writtenInGate;
+      private int gatedCalls;
    }
 }

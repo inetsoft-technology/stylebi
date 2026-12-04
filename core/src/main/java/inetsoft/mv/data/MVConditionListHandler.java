@@ -57,6 +57,11 @@ public class MVConditionListHandler extends ConditionListHandler {
     * with/like conditions case sensitively, as the source database does.
     */
    public static final String LIKE_CASE_SENSITIVE = "likeCaseSensitive";
+   /**
+    * Attribute of a condition node whose comparison must follow Tool.compare instead of the
+    * order of the dictionary (Condition.isMemoryOnly).
+    */
+   public static final String MEMORY_ORDER = "memoryOrder";
 
    public MVConditionListHandler(TableAssembly table, MV mv, VariableTable vars,
       MVDef def)
@@ -161,6 +166,12 @@ public class MVConditionListHandler extends ConditionListHandler {
       // global string comparison setting, as it does without the MV.
       if(likeCaseSensitive != null && dbEvaluated) {
          condnode.setAttribute(LIKE_CASE_SENSITIVE, likeCaseSensitive.toString());
+      }
+
+      // Bug #83086: the range of a composite slider on a string column must be evaluated with
+      // the order of the slider ticks, not the (case sensitive) order of the MV dictionary
+      if(cond.isMemoryOnly()) {
+         condnode.setAttribute(MEMORY_ORDER, "true");
       }
 
       return condnode;

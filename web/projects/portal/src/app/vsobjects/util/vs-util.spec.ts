@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { TestUtils } from "../../common/test/test-utils";
+import { VSChartModel } from "../model/vs-chart-model";
 import { VSUtil } from "./vs-util";
 
 describe("VSUtil.computeBottomTabSelectionTop", () => {
@@ -41,5 +43,33 @@ describe("VSUtil.computeBottomTabSelectionTop", () => {
    it("expanded with search bar: shifts up by titleHeight + bodyHeight + searchBar", () => {
       expect(VSUtil.computeBottomTabSelectionTop(tabTop, titleHeight, true, bodyHeight, true))
          .toBe(tabTop - titleHeight - bodyHeight - titleHeight);
+   });
+});
+
+describe("VSUtil.replaceObject for a chart", () => {
+   // Bug #82566: the tooltip of a point of a large chart is requested with the version of the
+   // graph the chart areas were created from, which is not sent again with a new model.
+   it("keeps the tooltip version and the lazy tooltip flag of the chart areas", () => {
+      const oldModel = TestUtils.createMockVSChartModel("Chart1");
+      oldModel.tipVersion = 42;
+      oldModel.lazyTips = true;
+      const newModel = TestUtils.createMockVSChartModel("Chart1");
+      expect(newModel.tipVersion).toBeUndefined();
+
+      const result = <VSChartModel> VSUtil.replaceObject(oldModel, newModel);
+
+      expect(result.tipVersion).toBe(42);
+      expect(result.lazyTips).toBe(true);
+   });
+
+   it("keeps the string dictionary together with them", () => {
+      const oldModel = TestUtils.createMockVSChartModel("Chart1");
+      oldModel.stringDictionary = ["a", "b"];
+      oldModel.tipVersion = 1;
+      const newModel = TestUtils.createMockVSChartModel("Chart1");
+
+      const result = <VSChartModel> VSUtil.replaceObject(oldModel, newModel);
+
+      expect(result.stringDictionary).toEqual(["a", "b"]);
    });
 });

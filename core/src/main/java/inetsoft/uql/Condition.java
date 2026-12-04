@@ -986,8 +986,10 @@ public class Condition extends AbstractCondition {
          }
       }
       else if(op == NULL) {
+         // '' is a value, not null, the same as in a database query (82547). A condition
+         // that stands for a blank cell is built as "is null or = ''" for a string column,
+         // see VSUtil.createBlankCondition.
          result = value == null ||
-            (value instanceof String && ((String) value).length() == 0) ||
             (value instanceof String && value.equals("null") && !isStrictMatchNull());
       }
 
@@ -2148,6 +2150,15 @@ public class Condition extends AbstractCondition {
          for(int k = 0; k < nlist2.getLength(); k++) {
             items[k] = Tool.getValue(nlist2.item(k), false, true, true);
 
+            // bug #82378: a number above 2^53 must not be rounded when it is read back
+            if(items[k] instanceof String && ctype && isExactNumberOp()) {
+               Object exact = parseExactNumber((String) items[k]);
+
+               if(exact != null) {
+                  items[k] = exact;
+               }
+            }
+
             // a date saved before #77605 may have a Buddhist or Japanese year
             if(items[k] instanceof String && XSchema.isDateType(getType())) {
                items[k] = Tool.toGregorianPersistentDate((String) items[k]);
@@ -2171,7 +2182,45 @@ public class Condition extends AbstractCondition {
          val = Tool.toGregorianPersistentDate(val);
       }
 
+      Object exact = isExactNumberOp() ? parseExactNumber(val == null ? "" : val) : null;
+
+      if(exact != null) {
+         return exact;
+      }
+
       return getObject(getType(), (val == null ? "" : val));
+   }
+
+   private boolean isExactNumberOp() {
+      return op != STARTING_WITH && op != CONTAINS && op != LIKE && op != DATE_IN;
+   }
+
+   /**
+    * Parse a saved value of a double, decimal or long condition without rounding it to a double
+    * (bug #82378). A decimal keeps its text unless it is a whole number a double cannot hold,
+    * which becomes an exact BigDecimal, so a small or fractional decimal reads back as before.
+    * @return the parsed number, or null to keep the old handling.
+    */
+   private Object parseExactNumber(String val) {
+      String type = getType();
+      boolean isLong = XSchema.LONG.equals(type);
+
+      if(!isLong && !XSchema.DOUBLE.equals(type) && !XSchema.DECIMAL.equals(type)) {
+         return null;
+      }
+
+      try {
+         if(isLong) {
+            return Long.valueOf(val.trim());
+         }
+
+         Object num = parseDoubleValue(val.trim());
+
+         return XSchema.DECIMAL.equals(type) && !(num instanceof BigDecimal) ? null : num;
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
    }
 
    /**
@@ -2304,12 +2353,28 @@ public class Condition extends AbstractCondition {
          return strictMatchNull == cond2.strictMatchNull;
       }
 
-      return values.equals(cond2.values);
+      return comparableValues().equals(cond2.comparableValues());
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(super.hashCode(), op == NULL ? null : values, strictMatchNull);
+      return Objects.hash(super.hashCode(), op == NULL ? null : comparableValues(),
+                          strictMatchNull);
+   }
+
+   // bug #82378: a big decimal is a BigDecimal after a reopen and a String before, same text
+   private List<Object> comparableValues() {
+      if(!XSchema.DECIMAL.equals(getType())) {
+         return values;
+      }
+
+      List<Object> list = new ArrayList<>(values.size());
+
+      for(Object val : values) {
+         list.add(val instanceof BigDecimal ? ((BigDecimal) val).toPlainString() : val);
+      }
+
+      return list;
    }
 
    /**
@@ -2353,7 +2418,11 @@ public class Condition extends AbstractCondition {
       Double dval = Double.valueOf(str);
 
       // bug #82941: 2^53 + 1 parses to the double 2^53, so 2^53 itself must be checked too
-      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0) {
+      // bug #82976: text with '.', 'e' or 'E' is a double rendering (e.g. an in-memory Sum of a
+      // BIGINT), so keep the double instead of an exact value that no double can equal
+      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0 &&
+         isPlainInteger(str))
+      {
          try {
             BigDecimal bd = new BigDecimal(str.trim());
 
@@ -2367,6 +2436,23 @@ public class Condition extends AbstractCondition {
       }
 
       return dval;
+   }
+
+   private static boolean isPlainInteger(String str) {
+      String s = str.trim();
+      int start = !s.isEmpty() && (s.charAt(0) == '-' || s.charAt(0) == '+') ? 1 : 0;
+
+      if(s.length() == start) {
+         return false;
+      }
+
+      for(int i = start; i < s.length(); i++) {
+         if(s.charAt(i) < '0' || s.charAt(i) > '9') {
+            return false;
+         }
+      }
+
+      return true;
    }
 
    /**
@@ -2573,8 +2659,23 @@ public class Condition extends AbstractCondition {
       this.memoryOnly = memoryOnly;
    }
 
+   /**
+    * Check if an empty string is a regular value for a NULL condition, so that only a real
+    * null matches it (Bug #82974). It is a runtime-only marker (not written to XML, not
+    * part of equals), copied by clone(). Since Bug #82547 every NULL condition matches only
+    * a real null in memory, so the marker no longer changes evaluate().
+    */
+   public boolean isEmptyStringValue() {
+      return emptyStringIsValue;
+   }
+
+   public void setEmptyStringValue(boolean emptyStringIsValue) {
+      this.emptyStringIsValue = emptyStringIsValue;
+   }
+
    private boolean caseSensitive;
    private boolean memoryOnly;
+   private boolean emptyStringIsValue;
    // @by stephenwebster, For #621
    // Do not use Vector for 'values'.  It will cause a deadlock.
    // It seems unlikely to get a problem here, but if a ConcurrentModification

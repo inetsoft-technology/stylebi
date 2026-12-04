@@ -131,6 +131,7 @@ public class FormulaFunctions {
 
       arr = noNull(arr, opt);
       arr = distinctList(arr, opt);
+      arr = mergeBlank(arr, opt);
 
       if(timeSeries) {
          arr = TimeSeriesUtil.getSeriesDate(arr, getCalendarLevel(dround), true);
@@ -507,6 +508,8 @@ public class FormulaFunctions {
       String dround = opt.getOption("rounddate", null);
       String interval = opt.getOption("interval", null);
       boolean sortOthersLast = opt.getBoolean("sortotherslast", false);
+      // the list shows a null and an empty string as one group, rank them as one (Bug #82990)
+      final boolean mergeBlank = opt.getBoolean(MERGE_BLANK, false);
 
       if(idx > 0 && sorton.endsWith(")") && !sorton.endsWith("\\)")) {
          func = sorton.substring(0, idx);
@@ -587,6 +590,11 @@ public class FormulaFunctions {
             }
          }
 
+         if(mergeBlank) {
+            // a null and an empty string are one group, aggregated together (Bug #82990)
+            tbl = new BlankMergedTable((TableLens) tbl, gcol);
+         }
+
          SortFilter sorted = new SortFilter((TableLens) tbl, new int[] {gcol});
          tbl = new SummaryFilter(sorted, oncol, formula, null);
          int dlevel = getCalendarLevel(dround == null ? date : dround);
@@ -628,6 +636,10 @@ public class FormulaFunctions {
             gval = arr[0];
          }
 
+         if(mergeBlank && gval == null) {
+            gval = "";
+         }
+
          if(!containsKey(valuemap, gval)) {
             valuemap.put(gval, tbl.getObject(i, oncol));
          }
@@ -648,8 +660,8 @@ public class FormulaFunctions {
                return other1 ? 1 : -1;
             }
 
-            Object v1 = get(valuemap, obj1);
-            Object v2 = get(valuemap, obj2);
+            Object v1 = get(valuemap, mergeBlank && obj1 == null ? "" : obj1);
+            Object v2 = get(valuemap, mergeBlank && obj2 == null ? "" : obj2);
 
             return def.compare(v1, v2);
          }
@@ -974,6 +986,7 @@ public class FormulaFunctions {
       sortList(arr, opt, comp, false, restCollides);
       arr = noNull(arr, opt);
       arr = distinctList(arr, opt);
+      arr = mergeBlank(arr, opt);
 
       List temp = new ArrayList();
 
@@ -1766,6 +1779,105 @@ public class FormulaFunctions {
    }
 
    /**
+    * With the mergeblank option, a null and an empty string are one (blank) group, as on a
+    * crosstab: when the list holds both, the null is dropped and the group carries the empty
+    * string. A list with only one of them keeps it as it is (Bug #82990).
+    */
+   private static Object[] mergeBlank(Object[] arr, Options opt) {
+      if(!opt.getBoolean(MERGE_BLANK, false)) {
+         return arr;
+      }
+
+      int nullIdx = -1;
+      boolean empty = false;
+
+      for(int i = 0; i < arr.length; i++) {
+         if(arr[i] == null) {
+            nullIdx = nullIdx < 0 ? i : nullIdx;
+         }
+         else if("".equals(arr[i])) {
+            empty = true;
+         }
+      }
+
+      if(nullIdx < 0 || !empty) {
+         return arr;
+      }
+
+      return Arrays.stream(arr).filter(Objects::nonNull).toArray();
+   }
+
+   /**
+    * Check if a value is blank, a null or an empty string.
+    */
+   static boolean isBlank(Object val) {
+      return val == null || "".equals(val);
+   }
+
+   /**
+    * Check if the named cell of a calc table lists its groups with the mergeblank option, so a
+    * null and an empty string are one group of it. The lookups of the cell's group values
+    * (data['col@group:$cell'], inGroups) then take a null and an empty string as the same
+    * value (Bug #82990). The option is read from the cell's formula, the one that builds the
+    * list, so a group cell whose generated formula was turned into the cell's own formula
+    * keeps both halves in step.
+    */
+   static boolean isBlankMergedCell(CalcTableLens calc, String cname) {
+      if(calc == null || cname == null) {
+         return false;
+      }
+
+      Point loc = calc.getCellLocation(cname);
+
+      if(loc == null) {
+         return false;
+      }
+
+      String formula = calc.getFormula(loc.y, loc.x);
+      return formula != null && formula.contains(MERGE_BLANK + "=") &&
+         MERGE_BLANK_PATTERN.matcher(formula).find();
+   }
+
+   /**
+    * Check if two values are both blank (a null or an empty string). Used by the conditions a
+    * Freehand table generates for a group that shows a null and an empty string as one blank
+    * group (Bug #82990), next to the script's own == comparison, so a null and an empty string
+    * compare as the same group and nothing else changes.
+    */
+   public static boolean isBlankPair(Object v1, Object v2) {
+      return isBlank(JavaScriptEngine.unwrap(v1)) && isBlank(JavaScriptEngine.unwrap(v2));
+   }
+
+   /**
+    * Check if a value is in an array as inArray() does, a null and an empty string being the
+    * same value. Used by the Others condition a Freehand table generates for a group that shows
+    * a null and an empty string as one blank group (Bug #82990).
+    */
+   public static boolean inArrayBlankMerged(Object arr, Object val) {
+      if(inArray(arr, val)) {
+         return true;
+      }
+
+      val = JavaScriptEngine.unwrap(val);
+
+      if(!isBlank(val)) {
+         return false;
+      }
+
+      Object arr2 = toArray(arr);
+
+      if(arr2 instanceof Object[]) {
+         for(Object item : (Object[]) arr2) {
+            if(isBlank(item)) {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   /**
     * Return an array of maximum number of items specified by maxrows.
     */
    private static Object[] maxList(Object[] arr, Options opt) {
@@ -1950,6 +2062,11 @@ public class FormulaFunctions {
       }
 
       CalcTableLens calc0 = calc.getCalcTableLens();
+      boolean[] merged = new boolean[groups.size()];
+
+      for(int i = 0; i < merged.length; i++) {
+         merged[i] = isBlankMergedCell(calc0, groups.get(i));
+      }
 
       for(String cname : groups) {
          Point loc0 = calc0.getCellLocation(cname);
@@ -1973,6 +2090,8 @@ public class FormulaFunctions {
                   }
 
                   Object val = group.getValue(context);
+                  // a null and an empty string are one group of the cell (Bug #82990)
+                  boolean blankMerged = merged[i];
 
                   // a named group called like the others label (Bug #82484) is an
                   // ordinary group, the automatic row is then keyed by REST_KEY
@@ -1984,7 +2103,7 @@ public class FormulaFunctions {
                      boolean found = false;
 
                      for(Object gv : group.getValues()) {
-                        if(gv != val && scriptValueEquals(gv, values.get(i))) {
+                        if(gv != val && groupValueEquals(gv, values.get(i), blankMerged)) {
                            found = true;
                            break;
                         }
@@ -1994,7 +2113,7 @@ public class FormulaFunctions {
                         continue nextCell;
                      }
                   }
-                  else if(!scriptValueEquals(val, values.get(i))) {
+                  else if(!groupValueEquals(val, values.get(i), blankMerged)) {
                      continue nextCell;
                   }
                }
@@ -2005,6 +2124,14 @@ public class FormulaFunctions {
       }
 
       return false;
+   }
+
+   /**
+    * Compare a group value with a row value.
+    * @param blankMerged true if a null and an empty string are one group.
+    */
+   private static boolean groupValueEquals(Object gval, Object val, boolean blankMerged) {
+      return scriptValueEquals(gval, val) || blankMerged && isBlank(gval) && isBlank(val);
    }
 
    private static boolean containsGroupValue(CalcCellContext.Group group, Object val) {
@@ -2230,6 +2357,31 @@ public class FormulaFunctions {
    /**
     * Create a new column and return the value mapped from the mapcol.
     */
+   /**
+    * A table that reads a null as an empty string in one column, so a null and an empty
+    * string fall in one group when the column is grouped (Bug #82990).
+    */
+   private static class BlankMergedTable extends DefaultTableFilter {
+      BlankMergedTable(TableLens table, int col) {
+         super(table);
+         this.col = col;
+      }
+
+      @Override
+      public Object getObject(int r, int c) {
+         Object val = super.getObject(r, c);
+         return c == col && val == null && r >= getHeaderRowCount() ? "" : val;
+      }
+
+      @Override
+      public Object getData(int r, int c) {
+         Object val = super.getData(r, c);
+         return c == col && val == null && r >= getHeaderRowCount() ? "" : val;
+      }
+
+      private final int col;
+   }
+
    private static class MappedTable extends AbstractTableLens {
       public MappedTable(XTable lens, Map map, int mapcol, Options opt, boolean hasNamedGroup) {
          this.lens = lens;
@@ -2712,6 +2864,14 @@ public class FormulaFunctions {
    // (Bug #82484). Differs from the label and from the top n others ("Others ") only by
    // ASCII whitespace, so the code that trims the label still recognizes it.
    private static final String REST_KEY = LOTHERS + "  ";
+   /**
+    * The toList()/mapList() option that lists a null and an empty string as one blank group.
+    * Written by LayoutTool for the group cells it generates (Bug #82990).
+    */
+   public static final String MERGE_BLANK = "mergeblank";
+   // the option set to true in a formula's option string, e.g. 'sort=asc,mergeblank=true'
+   private static final java.util.regex.Pattern MERGE_BLANK_PATTERN =
+      java.util.regex.Pattern.compile("['\",]\\s*" + MERGE_BLANK + "\\s*=\\s*true\\b");
 
    /**
     * Check if the value is the automatic others row, as the sentinel or as the key used when a

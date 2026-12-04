@@ -235,7 +235,7 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
          return false;
       }
 
-      List<Object> list = getSelectedObjects0(applied);
+      List<Object> list = getSelectedObjects0(applied, true);
 
       if(list.size() > 0) {
          for(String tableName : getTableNames()) {
@@ -305,8 +305,8 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
 
    /**
     * @param exactNumbers true to keep a whole number a double cannot hold as an exact
-    *                     BigDecimal (bug #82976). Only the condition list asks for it, scripts
-    *                     and selection sets keep getting a Double.
+    *                     BigDecimal (bugs #82976, #83027). The condition list and the selection
+    *                     sets ask for it, scripts keep getting a Double.
     */
    private List<Object> getSelectedObjects0(boolean applied, boolean exactNumbers) {
       //fix bug #3983

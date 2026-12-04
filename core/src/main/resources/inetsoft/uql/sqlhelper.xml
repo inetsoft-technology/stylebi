@@ -261,7 +261,7 @@
 
    <sqlfunc type="oracle" function="quarter_part" command="to_number(to_char({0},''Q''))"/>
    <sqlfunc type="oracle" function="month_part" command="to_number(to_char({0},''MM''))"/>
-   <sqlfunc type="oracle" function="week_part" command="to_number(to_char({0},''WW''))"/>
+   <sqlfunc type="oracle" function="week_part" command="case when (to_number(to_char({0},''DDD'')) + 6 - mod((mod(trunc({0}) - trunc({0},''IW'') + 1, 7) - {1} + 7), 7)) &gt; 365 + case when (mod(to_number(to_char({0},''YYYY'')), 4) = 0 and (mod(to_number(to_char({0},''YYYY'')), 100) &gt; 0 or mod(to_number(to_char({0},''YYYY'')), 400) = 0)) then 1 else 0 end then 1 else floor(((to_number(to_char({0},''DDD'')) + 6 - mod((mod(trunc({0}) - trunc({0},''IW'') + 1, 7) - {1} + 7), 7)) - 1) / 7) + 1 end"/>
    <sqlfunc type="oracle" function="day_part" command="to_number(to_char({0},''DD''))"/>
    <sqlfunc type="oracle" function="dayofweek" command="to_number(to_char({0},''D''))"/>
    <sqlfunc type="oracle" function="hour_part" command="to_number(to_char({0},''HH24''))"/>
@@ -288,7 +288,7 @@
 
    <sqlfunc type="db2" function="quarter_part" command="quarter(TIMESTAMP_ISO({0}))"/>
    <sqlfunc type="db2" function="month_part" command="month(TIMESTAMP_ISO({0}))"/>
-   <sqlfunc type="db2" function="week_part" command="week(TIMESTAMP_ISO({0}))"/>
+   <sqlfunc type="db2" function="week_part" command="case when (dayofyear(TIMESTAMP_ISO({0})) + 6 - mod(((dayofweek(TIMESTAMP_ISO({0})) - 1) - {1} + 7), 7)) &gt; 365 + case when (mod(year(TIMESTAMP_ISO({0})), 4) = 0 and (mod(year(TIMESTAMP_ISO({0})), 100) &gt; 0 or mod(year(TIMESTAMP_ISO({0})), 400) = 0)) then 1 else 0 end then 1 else (((dayofyear(TIMESTAMP_ISO({0})) + 6 - mod(((dayofweek(TIMESTAMP_ISO({0})) - 1) - {1} + 7), 7)) - 1) / 7) + 1 end"/>
    <sqlfunc type="db2" function="day_part" command="day(TIMESTAMP_ISO({0}))"/>
    <sqlfunc type="db2" function="dayofweek" command="dayofweek(TIMESTAMP_ISO({0}))"/>
    <sqlfunc type="db2" function="hour_part" command="hour(TIMESTAMP_ISO({0}))"/>
@@ -316,10 +316,13 @@
    <sqlfunc type="sql server" function="hour" command="convert(datetime,ltrim(str(datepart(year,{0})))+''-''+ltrim(str(datepart(month,{0})))+''-''+ltrim(str(datepart(day,{0})))+'' ''+ltrim(str(datepart(hour,{0})))+'':00:00'', 120)"/>
    <sqlfunc type="sql server" function="minute" command="convert(datetime,ltrim(str(datepart(year,{0})))+''-''+ltrim(str(datepart(month,{0})))+''-''+ltrim(str(datepart(day,{0})))+'' ''+ltrim(str(datepart(hour,{0})))+'':''+ltrim(str(datepart(minute,{0})))+'':00'', 120)"/>
    <sqlfunc type="sql server" function="second" command="convert(datetime,ltrim(str(datepart(year,{0})))+''-''+ltrim(str(datepart(month,{0})))+''-''+ltrim(str(datepart(day,{0})))+'' ''+ltrim(str(datepart(hour,{0})))+'':''+ltrim(str(datepart(minute,{0})))+'':''+ltrim(str(datepart(second,{0}))), 120)"/>
+   <sqlfunc type="sql server" function="time_hour" command="case when {0} is null then null else cast(convert(varchar(2),{0},108)+'':00:00'' as time(0)) end"/>
+   <sqlfunc type="sql server" function="time_minute" command="case when {0} is null then null else cast(convert(varchar(5),{0},108)+'':00'' as time(0)) end"/>
+   <sqlfunc type="sql server" function="time_second" command="case when {0} is null then null else cast(convert(varchar(8),{0},108) as time(0)) end"/>
 
    <sqlfunc type="sql server" function="quarter_part" command="datepart(quarter,{0})"/>
    <sqlfunc type="sql server" function="month_part" command="datepart(month,{0})"/>
-   <sqlfunc type="sql server" function="week_part" command="datepart(week,{0})"/>
+   <sqlfunc type="sql server" function="week_part" command="case when (datepart(dayofyear,{0}) + 6 - (((((datediff(day,''19000107'',{0}) % 7) + 7) % 7) - {1} + 7) % 7)) &gt; 365 + case when ((datepart(year,{0}) % 4) = 0 and ((datepart(year,{0}) % 100) &gt; 0 or (datepart(year,{0}) % 400) = 0)) then 1 else 0 end then 1 else (((datepart(dayofyear,{0}) + 6 - (((((datediff(day,''19000107'',{0}) % 7) + 7) % 7) - {1} + 7) % 7)) - 1) / 7) + 1 end"/>
    <sqlfunc type="sql server" function="day_part" command="datepart(dd,{0})"/>
    <sqlfunc type="sql server" function="dayofweek" command="datepart(dw,{0})"/>
    <sqlfunc type="sql server" function="hour_part" command="datepart(hh,{0})"/>
@@ -346,7 +349,7 @@
 
    <sqlfunc type="mysql" function="quarter_part" command="quarter({0})"/>
    <sqlfunc type="mysql" function="month_part" command="month({0})"/>
-   <sqlfunc type="mysql" function="week_part" command="week({0})+1"/>
+   <sqlfunc type="mysql" function="week_part" command="case when (dayofyear({0}) + 6 - mod(((dayofweek({0}) - 1) - {1} + 7), 7)) &gt; 365 + case when (mod(year({0}), 4) = 0 and (mod(year({0}), 100) &gt; 0 or mod(year({0}), 400) = 0)) then 1 else 0 end then 1 else (((dayofyear({0}) + 6 - mod(((dayofweek({0}) - 1) - {1} + 7), 7)) - 1) div 7) + 1 end"/>
    <sqlfunc type="mysql" function="day_part" command="dayofmonth({0})"/>
    <sqlfunc type="mysql" function="dayofweek" command="dayofweek({0})"/>
    <sqlfunc type="mysql" function="hour_part" command="hour({0})"/>
@@ -370,7 +373,6 @@
 
    <sqlfunc type="sybase" function="quarter_part" command="datepart(quarter,{0})"/>
    <sqlfunc type="sybase" function="month_part" command="datepart(month,{0})"/>
-   <sqlfunc type="sybase" function="week_part" command="datepart(week,{0})"/>
    <sqlfunc type="sybase" function="day_part" command="datepart(day,{0})"/>
    <sqlfunc type="sybase" function="dayofweek" command="datepart(weekday,{0})"/>
    <sqlfunc type="sybase" function="hour_part" command="datepart(hour,{0})"/>
@@ -394,7 +396,6 @@
 
    <sqlfunc type="ingres" function="quarter_part" command="date_part(''quarter'',{0})"/>
    <sqlfunc type="ingres" function="month_part" command="date_part(''month'',{0})"/>
-   <sqlfunc type="ingres" function="week_part" command="date_part(''week'',{0})+1"/>
    <sqlfunc type="ingres" function="day_part" command="date_part(''day'',{0})"/>
    <sqlfunc type="ingres" function="hour_part" command="date_part(''hour'',{0})"/>
    <sqlfunc type="ingres" function="minute_part" command="date_part(''minute'',{0})"/>
@@ -417,7 +418,6 @@
 
    <sqlfunc type="access" function="quarter_part" command="datepart(''q'',{0})"/>
    <sqlfunc type="access" function="month_part" command="datepart(''m'',{0})"/>
-   <sqlfunc type="access" function="week_part" command="datepart(''ww'',{0})"/>
    <sqlfunc type="access" function="day_part" command="datepart(''d'',{0})"/>
    <sqlfunc type="access" function="dayofweek" command="datepart(''w'',{0})"/>
    <sqlfunc type="access" function="hour_part" command="datepart(''h'',{0})"/>
@@ -466,7 +466,7 @@
 
    <sqlfunc type="postgresql" function="quarter_part" command="case when to_char({0},''MM'') = ''00'' then 0 else cast(date_part(''quarter'',{0}) as integer) end"/>
    <sqlfunc type="postgresql" function="month_part" command="case when to_char({0},''MM'') = ''00'' then 0 else cast(date_part(''month'',{0}) as integer) end"/>
-   <sqlfunc type="postgresql" function="week_part" command="case when to_char({0},''DD'') = ''00'' then 0 when date_part(''dow'',{0})=''0'' then cast(date_part(''week'',{0}) + 1 as integer) else cast(date_part(''week'',{0}) as integer) end"/>
+   <sqlfunc type="postgresql" function="week_part" command="case when (cast(extract(doy from {0}) as integer) + 6 - mod((cast(extract(dow from {0}) as integer) - {1} + 7), 7)) &gt; 365 + case when (mod(cast(extract(year from {0}) as integer), 4) = 0 and (mod(cast(extract(year from {0}) as integer), 100) &gt; 0 or mod(cast(extract(year from {0}) as integer), 400) = 0)) then 1 else 0 end then 1 else (((cast(extract(doy from {0}) as integer) + 6 - mod((cast(extract(dow from {0}) as integer) - {1} + 7), 7)) - 1) / 7) + 1 end"/>
    <sqlfunc type="postgresql" function="day_part" command="case when to_char({0},''DD'') = ''00'' then 0 else cast(date_part(''day'',{0}) as integer) end"/>
    <sqlfunc type="postgresql" function="dayofweek" command="case when to_char({0},''DD'') = ''00'' then 0 else cast(date_part(''dow'',{0}) + 1 as integer) end"/>
    <sqlfunc type="postgresql" function="hour_part" command="cast(date_part(''hour'',{0}) as integer)"/>
@@ -494,7 +494,6 @@
 
    <sqlfunc type="vertica" function="quarter_part" command="cast(to_char({0}, ''q'') as integer)"/>
    <sqlfunc type="vertica" function="month_part" command="cast(to_char({0}, ''mm'') as integer)"/>
-   <sqlfunc type="vertica" function="week_part" command="cast(to_char({0},''ww'') as integer)"/>
    <sqlfunc type="vertica" function="day_part" command="cast(to_char({0}, ''dd'') as integer)"/>
    <sqlfunc type="vertica" function="dayofweek" command="cast(to_char({0}, ''d'') as integer)"/>
    <sqlfunc type="vertica" function="hour_part" command="cast(to_char({0}, ''hh24'') as integer)"/>
@@ -513,7 +512,6 @@
 
    <sqlfunc type="impala" function="quarter_part" command="cast((month({0})+2)/3 as int)"/>
    <sqlfunc type="impala" function="month_part" command="month({0})"/>
-   <sqlfunc type="impala" function="week_part" command="weekofyear({0})"/>
    <sqlfunc type="impala" function="day_part" command="day({0})"/>
    <sqlfunc type="impala" function="dayofweek" command="dayofweek({0})"/>
    <sqlfunc type="impala" function="hour_part" command="hour({0})"/>

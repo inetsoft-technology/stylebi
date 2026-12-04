@@ -29,6 +29,7 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.internal.ColumnIndexMap;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XEmbeddedTable;
 import inetsoft.uql.util.XSourceInfo;
@@ -451,6 +452,16 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
             table.setXMetaInfo("min", meta);
          }
       }
+      else if(yearRange && min instanceof Date && max instanceof Date) {
+         // the MV date column of a year level range may have no format (e.g. a calc field
+         // over the year range column), supply the yyyy the query without MV gets from the
+         // column. the MV meta is shared, so work on a copy. (83056)
+         XMetaInfo ymeta = meta == null ? new XMetaInfo() : meta.clone();
+         ymeta.setXFormatInfo(new XFormatInfo(TableFormat.DATE_FORMAT, "yyyy"));
+         ymeta.setProperty("autoCreatedFormat", "true");
+         table.setXMetaInfo("max", ymeta);
+         table.setXMetaInfo("min", ymeta);
+      }
 
       dtable.setData(table);
       return dtable;
@@ -468,6 +479,19 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
 
          if(range != null) {
             return range.getDateOption() == DateRangeRef.YEAR_INTERVAL;
+         }
+
+         // a calc field that only forwards another column, field['X'], has the date level
+         // of that column (the meta of the query without MV is inherited the same way).
+         // any other expression is not known to be a year. (83056)
+         if(column instanceof CalculateRef && column.getDataRef() instanceof ExpressionRef exp) {
+            column = findForwardedColumn(table, exp.getExpression());
+
+            if(column == null) {
+               return false;
+            }
+
+            continue;
          }
 
          if(!(column.getDataRef() instanceof AttributeRef) ||
@@ -496,6 +520,46 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
       }
 
       return false;
+   }
+
+   /**
+    * Find the column of a table that a calc field expression of the exact form field['X']
+    * (or field['Entity.X']) refers to, the same form PreAssetQuery.getRefForXMetaInfo
+    * resolves for the meta. Returns null for any other expression.
+    */
+   private static ColumnRef findForwardedColumn(TableAssembly table, String exp) {
+      if(exp == null || !exp.startsWith("field['") || !exp.endsWith("']") ||
+         exp.length() < 10)
+      {
+         return null;
+      }
+
+      String name = exp.substring(7, exp.length() - 2);
+      ColumnSelection columns = table.getColumnSelection(true);
+      ColumnRef found = findInnerColumn(columns, name);
+
+      if(found != null) {
+         return found;
+      }
+
+      int dot = name.lastIndexOf('.');
+
+      if(dot < 0) {
+         return null;
+      }
+
+      String entity = name.substring(0, dot);
+      String attr = name.substring(dot + 1);
+
+      for(int i = 0; i < columns.getAttributeCount(); i++) {
+         if(columns.getAttribute(i) instanceof ColumnRef inner &&
+            entity.equals(inner.getEntity()) && attr.equals(inner.getAttribute()))
+         {
+            return inner;
+         }
+      }
+
+      return null;
    }
 
    /**
@@ -663,7 +727,10 @@ public class TimeSliderVSAQuery extends AbstractSelectionVSAQuery {
             XTable tbl = meta.getColumnTable(assembly.getName(), columns);
 
             if(tbl != null) {
-               return tbl;
+               // Bug #83086: the ticks from the MV come in the MV group order (a case-only
+               // tie is split by the first column). Sort them as the ticks of a table without
+               // the MV (getTableLens), so the ticks and the rows selected by them agree.
+               return tbl instanceof TableLens ? sortNullFirst((TableLens) tbl) : tbl;
             }
          }
 

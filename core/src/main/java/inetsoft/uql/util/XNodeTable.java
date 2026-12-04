@@ -579,6 +579,11 @@ public class XNodeTable implements XTable {
             cancelled = true;
             setLoadException(ex);
             LOG.debug("Failed to load XTableNode", ex);
+            // the header phase failed, so the rows will never be loaded (in streaming mode
+            // loadData() has not scheduled the loader). Complete after the failure is stored,
+            // as loadTable0() does, or a reader waiting in moreRows() blocks forever. complete()
+            // is idempotent, so a load that already completed itself is not affected.
+            complete();
          }
       }
 

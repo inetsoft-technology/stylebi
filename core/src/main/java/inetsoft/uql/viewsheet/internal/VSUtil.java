@@ -700,7 +700,8 @@ public final class VSUtil {
     * Create the condition of the null value, <tt>is null</tt>. The blank item of a selection
     * on a string column stands for '' as well as null (both are one item), and a database
     * doesn't match '' with <tt>is null</tt> (except Oracle), so it is
-    * <tt>is null or = ''</tt>, the same as the in-memory and MV <tt>is null</tt>. (82640)
+    * <tt>is null or = ''</tt>, the same as the MV <tt>is null</tt> (an MV stores '' as
+    * null). (82640)
     * @param ref the comparison column.
     * @param cond the null condition.
     * @param blankAsEmpty true if the null value is the blank item of a selection.
@@ -709,16 +710,38 @@ public final class VSUtil {
    private static ConditionList createNullCondition(DataRef ref, Condition cond,
                                                     boolean blankAsEmpty)
    {
+      if(blankAsEmpty) {
+         return createBlankCondition(ref, cond);
+      }
+
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(ref, cond, 0));
+      return list;
+   }
+
+   /**
+    * Create the condition of a blank cell or member, which stands for '' as well as null. A
+    * user <tt>is null</tt> matches only null (82547), so for a string column (not a cube) the
+    * null condition becomes <tt>is null or = ''</tt>, and a negated one
+    * <tt>is not null and &lt;&gt; ''</tt>. For any other column the null condition is
+    * returned alone, the column can't hold ''.
+    * @param ref the comparison column.
+    * @param cond the <tt>is null</tt> condition, may be negated. It is used as the first item.
+    * @return the condition list, the items are at level 0.
+    */
+   public static ConditionList createBlankCondition(DataRef ref, Condition cond) {
       ConditionList list = new ConditionList();
       list.append(new ConditionItem(ref, cond, 0));
 
-      if(blankAsEmpty && isBlankStringRef(ref)) {
+      if(cond.getOperation() == Condition.NULL && isBlankStringRef(ref)) {
          // no type conversion, "" must not become null
          Condition empty = new Condition(false, false);
          empty.setOperation(Condition.EQUAL_TO);
          empty.setType(ref.getDataType());
+         empty.setNegated(cond.isNegated());
          empty.addValue("");
-         list.append(new JunctionOperator(JunctionOperator.OR, 0));
+         list.append(new JunctionOperator(
+            cond.isNegated() ? JunctionOperator.AND : JunctionOperator.OR, 0));
          list.append(new ConditionItem(ref, empty, 0));
       }
 
@@ -726,7 +749,25 @@ public final class VSUtil {
    }
 
    /**
-    * Check if the blank item of a selection on the column stands for '' as well as null.
+    * Append a condition list to a list whose junctions are at the level. A list of more than
+    * one item is nested one level deeper, so it stays a group in the junction chain.
+    * The caller appends the junction that follows it.
+    * @param conds the list to append to.
+    * @param sub the condition list to append, its items are at level 0.
+    * @param level the level of the junctions around the appended conditions.
+    */
+   public static void appendCondition(ConditionList conds, ConditionList sub, int level) {
+      int lvl = sub.getSize() > 1 ? level + 1 : level;
+
+      for(int i = 0; i < sub.getSize(); i++) {
+         HierarchyItem item = sub.getItem(i);
+         item.setLevel(item.getLevel() + lvl);
+         conds.append(item);
+      }
+   }
+
+   /**
+    * Check if a blank cell or member of the column stands for '' as well as null.
     */
    private static boolean isBlankStringRef(DataRef ref) {
       String dtype = ref.getDataType();

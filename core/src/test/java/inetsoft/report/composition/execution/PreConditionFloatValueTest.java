@@ -362,12 +362,46 @@ class PreConditionFloatValueTest {
    // a decimal 0.15 would not match the REAL 0.15f. The Float is left alone for an expression
    // built on a REAL column, whether a plain reference or computed.
    @ParameterizedTest(name = "{0}")
-   @ValueSource(strings = { "RATE_SQL", "RATE_CALC" })
+   @ValueSource(strings = { "RATE_SQL", "RATE_CALC", "RATE_CAST" })
    void floatVariableOnRealExpression(String column) throws Exception {
       assertEquals(List.of(2, 3), ids(column, XSchema.DOUBLE, XCondition.EQUAL_TO, false,
                                       XSchema.FLOAT, new String[] { "0.15" }, false),
                    column + "; sql " + lastSql() + " bound " + boundText());
       assertTrue(lastSql().contains("where"), "the condition must be merged into the SQL: " +
+                 lastSql());
+      assertInstanceOf(Float.class, BOUND.get(0), "bound " + boundText());
+   }
+
+   // Bug #83055: the runtime mirror over the bound table (selection list on a viewsheet)
+   @ParameterizedTest(name = "mirror {0}")
+   @ValueSource(strings = { "RATE_CAST" })
+   void floatVariableOnDeclaredFloatExpressionThroughMirror(String column) throws Exception {
+      assertEquals(List.of(2, 3), ids(column, XSchema.DOUBLE, XCondition.EQUAL_TO, false,
+                                      XSchema.FLOAT, new String[] { "0.15" }, false, true),
+                   column + "; sql " + lastSql() + " bound " + boundText());
+      assertTrue(lastSql().contains("where"), "the condition must be merged into the SQL: " +
+                 lastSql());
+      assertInstanceOf(Float.class, BOUND.get(0), "bound " + boundText());
+   }
+
+   // Bug #83055: the declared type decides, not the expression text. A plain reference of a
+   // NUMERIC column declared as float binds a Float (the rows are not asserted, the Float is
+   // not the value of a NUMERIC column).
+   @Test
+   void floatVariableOnPlainReferenceDeclaredFloatBindsFloat() throws Exception {
+      ids("RATE_PLAIN", XSchema.DOUBLE, XCondition.EQUAL_TO, false, XSchema.FLOAT,
+          new String[] { "0.15" }, false);
+      assertTrue(lastSql().contains("where"), "the condition must be merged into the SQL: " +
+                 lastSql());
+      assertInstanceOf(Float.class, BOUND.get(0), "bound " + boundText());
+   }
+
+   // Bug #83055: an aggregate over a declared float expression keeps the Float
+   @Test
+   void floatVariableInHavingOnDeclaredFloatExpression() throws Exception {
+      havingRows("RATE_CAST", XCondition.EQUAL_TO, false, XSchema.FLOAT,
+                 new String[] { "0.2" }, false);
+      assertTrue(lastSql().contains("having"), "the condition must be merged into the SQL: " +
                  lastSql());
       assertInstanceOf(Float.class, BOUND.get(0), "bound " + boundText());
    }
@@ -426,6 +460,21 @@ class PreConditionFloatValueTest {
       assertInstanceOf(Float.class, BOUND.get(0), "bound " + boundText());
    }
 
+   // Bug #83055: a plain column of the JDBC FLOAT (double precision) type declared as float is
+   // not an expression, the Float is still bound as the decimal it was typed as
+   @Test
+   void floatVariableInHavingOnPlainDoublePrecisionColumn() throws Exception {
+      assertEquals(1, havingRows("discount", XCondition.EQUAL_TO, false, XSchema.FLOAT,
+                                 new String[] { "0.2" }, false, cols -> {
+         ColumnRef c = (ColumnRef) cols.getAttribute("discount");
+         c.setDataType(XSchema.FLOAT);
+         ((AttributeRef) c.getDataRef()).setSqlType(Types.FLOAT);
+      }), "sql " + lastSql() + " bound " + boundText());
+      assertTrue(lastSql().contains("having"), "the condition must be merged into the SQL: " +
+                 lastSql());
+      assertBoundDecimals();
+   }
+
    /**
     * Runs "MAX(column) op $(v0) [, $(v1)]" as a post-condition of the whole table (no group
     * column, so the aggregate and its condition are merged into the SQL as a HAVING clause).
@@ -435,12 +484,20 @@ class PreConditionFloatValueTest {
    private int havingRows(String column, int op, boolean equal, String varType,
                           String[] values, boolean multi) throws Exception
    {
+      return havingRows(column, op, equal, varType, values, multi, cols -> {});
+   }
+
+   private int havingRows(String column, int op, boolean equal, String varType,
+                          String[] values, boolean multi,
+                          java.util.function.Consumer<ColumnSelection> prepare) throws Exception
+   {
       clearCaches();
       SENT.clear();
       BOUND.clear();
       Worksheet ws = new Worksheet();
-      SQLBoundTableAssembly table = sqlTable(ws, false);
+      SQLBoundTableAssembly table = sqlTable(ws, true);
       ColumnSelection cols = table.getColumnSelection(false);
+      prepare.accept(cols);
       AggregateInfo ainfo = new AggregateInfo();
       AggregateRef aggregate = new AggregateRef(cols.getAttribute(column), AggregateFormula.MAX);
       ainfo.addAggregate(aggregate);
@@ -485,8 +542,8 @@ class PreConditionFloatValueTest {
       }
    }
 
-   private static List<Integer> readIds(AssetQuerySandbox box) throws Exception {
-      TableLens lens = box.getTableLens("T1", AbstractSheet.SHEET_RUNTIME_MODE);
+   private static List<Integer> readIds(AssetQuerySandbox box, String name) throws Exception {
+      TableLens lens = box.getTableLens(name, AbstractSheet.SHEET_RUNTIME_MODE);
       assertNotNull(lens);
 
       List<Integer> ids = new ArrayList<>();
@@ -541,11 +598,33 @@ class PreConditionFloatValueTest {
    private List<Integer> ids(String column, String condType, int op, boolean equal,
                              String varType, String[] values, boolean multi) throws Exception
    {
+      return ids(column, condType, op, equal, varType, values, multi, false);
+   }
+
+   private List<Integer> ids(String column, String condType, int op, boolean equal,
+                             String varType, String[] values, boolean multi, boolean mirror)
+      throws Exception
+   {
       clearCaches();
       SENT.clear();
       BOUND.clear();
       Worksheet ws = new Worksheet();
-      SQLBoundTableAssembly table = sqlTable(ws);
+      SQLBoundTableAssembly base = sqlTable(ws);
+      TableAssembly table = base;
+
+      if(mirror) {
+         // script columns are evaluated in memory and keep the condition out of the SQL
+         for(boolean pub : new boolean[] { false, true }) {
+            ColumnSelection sel = base.getColumnSelection(pub);
+            sel.removeAttribute(sel.getAttribute("DISC_JS"));
+            sel.removeAttribute(sel.getAttribute("DISC_STR"));
+            base.setColumnSelection(sel, pub);
+         }
+
+         table = new MirrorTableAssembly(ws, "M", base);
+         ws.addAssembly(table);
+      }
+
       AssetCondition cond = new AssetCondition();
       cond.setOperation(op);
       cond.setEqual(equal);
@@ -556,7 +635,7 @@ class PreConditionFloatValueTest {
       ConditionList list = new ConditionList();
       list.append(new ConditionItem(table.getColumnSelection(false).getAttribute(column), cond, 0));
       table.setPreConditionList(list);
-      return readIds(box);
+      return readIds(box, mirror ? "M" : "T1");
    }
 
    private static SQLBoundTableAssembly sqlTable(Worksheet ws) throws Exception {
@@ -634,6 +713,10 @@ class PreConditionFloatValueTest {
                                       true));
       columns.addAttribute(expression("RATE_SQL", "field['rate']", XSchema.FLOAT, true));
       columns.addAttribute(expression("RATE_CALC", "field['rate'] * 1", XSchema.DOUBLE, true));
+      // Bug #83055: declared float expressions over a NUMERIC column
+      columns.addAttribute(expression("RATE_CAST", "cast(field['discount'] as real)",
+                                      XSchema.FLOAT, true));
+      columns.addAttribute(expression("RATE_PLAIN", "field['discount']", XSchema.FLOAT, true));
       // a script column left at the String type, filtered in memory
       columns.addAttribute(expression("DISC_STR", "field['discount']", XSchema.STRING, false));
    }

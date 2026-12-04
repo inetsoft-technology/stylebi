@@ -424,4 +424,75 @@ class DataComparerTest {
       assertTrue(DataComparer.NUM_COMPARER.compare(
          new BigInteger("9007199254740993"), new BigInteger("9007199254740994")) < 0);
    }
+
+   private static int cmp(Object a, Object b) {
+      return Integer.signum(DataComparer.NUM_COMPARER.compare(a, b));
+   }
+
+   /** Compares both argument orders; expected is the sign of a compared to b. */
+   private static void assertBothOrders(int expected, Object a, Object b) {
+      assertEquals(expected, cmp(a, b), a + " vs " + b);
+      assertEquals(-expected, cmp(b, a), b + " vs " + a);
+   }
+
+   @Test
+   void numberComparerLongVersusFractionalDoubleIsExact() {
+      assertBothOrders(-1, 75L, 75.5);
+      assertBothOrders(1, 75L, 74.5);
+      assertBothOrders(1, -2L, -2.5);
+      assertBothOrders(-1, -2L, -1.5);
+      assertBothOrders(-1, 0L, 0.25);
+      assertBothOrders(1, 0L, -0.25);
+   }
+
+   @Test
+   void numberComparerLongVersusFractionalFloatIsExact() {
+      assertBothOrders(-1, 75L, 75.5f);
+      assertBothOrders(1, 75L, 74.5f);
+      assertBothOrders(1, -2L, -2.5f);
+      assertBothOrders(-1, -2L, -1.5f);
+      // the float's own binary value, not its decimal text
+      assertBothOrders(-1, 0L, 0.1f);
+      assertBothOrders(1, 1L, 0.9f);
+      assertNotEquals(0, cmp(Float.valueOf(0.1f), Double.valueOf(0.1)));
+   }
+
+   @Test
+   void numberComparerLongVersusWholeValuedFloatingPointIsEqual() {
+      assertBothOrders(0, 75L, 75.0);
+      assertBothOrders(0, 75L, 75.0f);
+      assertBothOrders(0, -2L, -2.0);
+      assertBothOrders(0, 0L, 0.0);
+      assertBothOrders(0, 0L, -0.0);
+      assertBothOrders(0, 0L, -0.0f);
+   }
+
+   @Test
+   void numberComparerLongVersusNonFiniteAndOutOfRangeDouble() {
+      assertBothOrders(-1, Long.MAX_VALUE, Double.POSITIVE_INFINITY);
+      assertBothOrders(1, Long.MIN_VALUE, Double.NEGATIVE_INFINITY);
+      assertBothOrders(-1, 0L, Double.NaN);
+      assertBothOrders(-1, Long.MAX_VALUE, Double.NaN);
+      assertBothOrders(-1, 0L, Float.NaN);
+      assertBothOrders(-1, Long.MAX_VALUE, 1e19);
+      assertBothOrders(1, Long.MIN_VALUE, -1e19);
+      assertBothOrders(-1, Long.MAX_VALUE, Float.POSITIVE_INFINITY);
+   }
+
+   @Test
+   void numberComparerLongAbove2Pow53VersusRoundedDoubleKeepsDigitsApart() {
+      long big = 9007199254740993L; // 2^53 + 1, not representable as a double
+      assertBothOrders(1, big, 9007199254740992.0);
+      assertBothOrders(0, 9007199254740992L, 9007199254740992.0);
+      assertBothOrders(-1, 9007199254740991L, 9007199254740992.0);
+   }
+
+   @Test
+   void numberComparerSmallIntegersVersusDoubleUnchanged() {
+      assertBothOrders(-1, 75, 75.5);
+      assertBothOrders(-1, (short) 75, 75.5);
+      assertBothOrders(1, (byte) 76, 75.5);
+      assertBothOrders(0, 75, 75.0);
+      assertBothOrders(0, 75L, 75);
+   }
 }

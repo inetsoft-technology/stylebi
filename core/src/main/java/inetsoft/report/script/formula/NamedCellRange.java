@@ -318,7 +318,10 @@ public class NamedCellRange extends CellRange {
                   idx += group.getPosition();
                }
 
-               groups.put(gname, new GroupSpec(context, group, idx));
+               GroupSpec pspec = new GroupSpec(context, group, idx);
+               pspec.blankMerged = FormulaFunctions.isBlankMergedCell(
+                  calc.getCalcTableLens(), gname);
+               groups.put(gname, pspec);
             }
          }
          else {
@@ -330,9 +333,14 @@ public class NamedCellRange extends CellRange {
 
                // named cell is only supported in calc table
                if(calc != null && str.startsWith("$")) {
-                  CalcRef ref = new CalcRef(calc, str.substring(1));
-
-                  groups.put(gname, new GroupSpec(ref.unwrap()));
+                  String cname = str.substring(1);
+                  CalcRef ref = new CalcRef(calc, cname);
+                  GroupSpec rspec = new GroupSpec(ref.unwrap());
+                  // the cell lists a null and an empty string as one group, so its group
+                  // selects the rows of both (Bug #82990)
+                  rspec.blankMerged = FormulaFunctions.isBlankMergedCell(
+                     calc.getCalcTableLens(), cname);
+                  groups.put(gname, rspec);
                }
                else if(str.startsWith("=")) {
                   Object rc = FormulaEvaluator.exec(str.substring(1), null);
@@ -664,9 +672,21 @@ public class NamedCellRange extends CellRange {
          return wildcard;
       }
 
+      /**
+       * Check if the group value is of a calc cell that lists a null and an empty string as
+       * one (blank) group, so the group selects the rows of both (Bug #82990).
+       */
+      public boolean isBlankMerged() {
+         return blankMerged;
+      }
+
+      void setBlankMerged(boolean blankMerged) {
+         this.blankMerged = blankMerged;
+      }
+
       public String toString() {
          return "GroupSpec[" + value + "," + index + "," + relative + "," +
-            byValue + "," + byPosition + "," + wildcard + "]";
+            byValue + "," + byPosition + "," + wildcard + "," + blankMerged + "]";
       }
 
       public boolean equals(Object obj) {
@@ -681,7 +701,8 @@ public class NamedCellRange extends CellRange {
             relative == spec.relative &&
             byValue == spec.byValue &&
             byPosition == spec.byPosition &&
-            wildcard == spec.wildcard;
+            wildcard == spec.wildcard &&
+            blankMerged == spec.blankMerged;
       }
 
       private Object value = null; // group value
@@ -690,6 +711,7 @@ public class NamedCellRange extends CellRange {
       private boolean byValue = false;
       private boolean byPosition = false;
       private boolean wildcard = false; // true for a * in the range text, see isWildCard()
+      private boolean blankMerged = false; // see isBlankMerged()
    }
 
    private String range;

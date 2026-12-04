@@ -41,6 +41,7 @@ import java.io.Serializable;
 import java.text.SimpleDateFormat;
 import java.util.List;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -190,9 +191,20 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
    }
 
    public XFormatInfo createXFormatInfo(int layoutR, int layoutC) {
+      return createXFormatInfo(layoutR, layoutC, null);
+   }
+
+   /**
+    * Create the default date format of a date group cell.
+    *
+    * @param column the source column of the cell, or null to read it from the cell binding
+    *               of the element. A caller that holds the cell's own binding passes it,
+    *               because the element's layout may carry the cell as Func(column).
+    */
+   public XFormatInfo createXFormatInfo(int layoutR, int layoutC, String column) {
       RuntimeCalcTableDataDescriptor desc =
          (RuntimeCalcTableDataDescriptor) getDescriptor();
-      return desc.createXFormatInfo(layoutR, layoutC);
+      return desc.createXFormatInfo(layoutR, layoutC, column);
    }
 
    /**
@@ -629,10 +641,13 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
     */
    public Map getKeyValuePairs(int row, int col, Set<String> cellNames) {
       Object kvKey = row + ":" + col + cellNames;
+      // the lens may be read by several threads at once, read the cache once (82417)
+      KeyValueCache cached = kvCache;
 
       // getKeyValuePairs may be called many times if there are multiple highlights. (63654)
-      if(this.kvKey0 != null && this.kvKey0.equals(kvKey)) {
-         return kvmap0;
+      // callers may change the map (e.g. ParameterFormat), so each one gets a copy of its own
+      if(cached != null && cached.key().equals(kvKey)) {
+         return new HashMap(cached.map());
       }
 
       String[] names = calc.getCellNames();
@@ -704,8 +719,7 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
          }
       }
 
-      this.kvKey0 = kvKey;
-      this.kvmap0 = kvmap;
+      this.kvCache = new KeyValueCache(kvKey, Collections.unmodifiableMap(new HashMap(kvmap)));
       return kvmap;
    }
 
@@ -956,6 +970,10 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
       }
 
       public XFormatInfo createXFormatInfo(int layoutR, int layoutC) {
+         return createXFormatInfo(layoutR, layoutC, null);
+      }
+
+      public XFormatInfo createXFormatInfo(int layoutR, int layoutC, String column) {
          FormulaTable table = calc.getElement();
          TableLayout layout = table.getTableLayout();
          CellBinding bind = layout.getCellBinding(layoutR, layoutC);
@@ -969,6 +987,7 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
 
          int level = bind.getType() == CellBinding.BIND_COLUMN ?
             ((TableCellBinding) bind).getDateOption() : getFormulaDateOption(bind.getValue());
+         String bindColumn = column != null ? column : bind.getValue();
          TableLens lens = getParentTable();
          int col = bind.getType() == CellBinding.BIND_FORMULA ? -1 :
             getCellCol(layoutR, layoutC, lens);
@@ -982,7 +1001,7 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
                String source = sinfo == null ? null : sinfo.getSource();
 
                if(!StringUtils.isEmpty(source)) {
-                  CalculateRef calculateRef = vs.getCalcField(source, bind.getValue());
+                  CalculateRef calculateRef = vs.getCalcField(source, bindColumn);
                   String dtype = calculateRef == null ? null : calculateRef.getDataType();
                   cls2 = dtype == null ? null : Tool.getDataClass(dtype);
                }
@@ -992,8 +1011,8 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
          if(col == -1 && cls2 == null && table instanceof CalcTableVSAssembly) {
             ColumnSelection cols = VSUtil.getBaseColumns((CalcTableVSAssembly) table, true);
 
-            if(cols.getAttribute(bind.getValue()) != null) {
-               DataRef ref = cols.getAttribute(bind.getValue());
+            if(cols.getAttribute(bindColumn) != null) {
+               DataRef ref = cols.getAttribute(bindColumn);
                String dtype = ref.getDataType();
                cls2 = dtype == null ? null : Tool.getDataClass(dtype);
             }
@@ -1555,8 +1574,10 @@ public class RuntimeCalcTableLens extends CalcTableLens implements MappedTableLe
    private transient CalcCellMap cellmap = null;
    private transient boolean eventEnabled = true;
    private transient Map<TableDataPath, XMetaInfo> mmap = new HashMap<>();
-   // cached value
-   private transient Map kvmap0;
-   private transient Object kvKey0;
-   private transient Map<String, CalcCellContext> mergeCellCache = new HashMap<>();
+   // cached value, the key and the map of the last getKeyValuePairs call are published together
+   private transient volatile KeyValueCache kvCache;
+   private transient Map<String, CalcCellContext> mergeCellCache = new ConcurrentHashMap<>();
+
+   private record KeyValueCache(Object key, Map map) {
+   }
 }

@@ -33,6 +33,7 @@ import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
@@ -742,11 +743,7 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
 
             // need to run a separate query for every data ref
             for(DataRef ref : assembly.getDataRefs()) {
-               VSDimensionRef vsDimensionRef = new VSDimensionRef();
-               vsDimensionRef.setDataRef(ref);
-               vsDimensionRef.setGroupColumnValue(ref.getName());
-               vsDimensionRef.setDataType(ref.getDataType());
-               vsDimensionRef.setDateLevel(DateRangeRef.NONE);
+               VSDimensionRef vsDimensionRef = createMeasureDimensionRef(ref);
                dimRefs.add(vsDimensionRef);
 
                VSCrosstabInfo cinfo = new VSCrosstabInfo();
@@ -841,6 +838,7 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
                      final Map<SelectionSet.Tuple, Formula> formulaMap =
                         measureAggregation.getFormulas();
                      int row = 1;
+                     final Set<SelectionSet.Tuple> seenKeys = new HashSet<>();
 
                      while(lens.moreRows(row)) {
                         Object[] values = new Object[dimRefs.size()];
@@ -852,7 +850,8 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
                               values[i] = null;
                            }
 
-                           values[i] = SelectionSet.normalize(values[i]);
+                           values[i] = SelectionSet.normalize(
+                              toMeasureKey(values[i], dimRefs.get(i).getDataType()));
                         }
 
                         SelectionSet.Tuple setval = new SelectionSet.Tuple(values, dimRefs.size());
@@ -861,6 +860,13 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
                         if(formula == null) {
                            formula = new NoneFormula();
                            formulaMap.put(setval, formula);
+                        }
+
+                        if(!seenKeys.add(setval)) {
+                           // NoneFormula keeps the last value, so a second row of the same key
+                           // (the query grouped finer than the selection item) is not combined
+                           LOG.debug("Calc field measure query of {} returned more than one" +
+                                    " row for a selection item", vname);
                         }
 
                         formula.addValue(lens.getObject(row, dimRefs.size()));
@@ -881,6 +887,43 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
       finally {
          box.releaseTemporaryBox(tempBox);
       }
+   }
+
+   /**
+    * Create the row header of the measure query for a selection data ref. The measure of a
+    * selection item is keyed by SelectionSet.normalize, which stands a TIME value for its second,
+    * so a TIME column is grouped to the second as well. Grouped at full precision, the rows of
+    * one second come back separately (a pushed down GROUP BY does not merge them) and the fold
+    * into the one NoneFormula per item keeps only the last of them. SECOND_DATE_GROUP is the
+    * truncate-to-the-second level (hh:mm:ss), not the second-of-minute part.
+    */
+   static VSDimensionRef createMeasureDimensionRef(DataRef ref) {
+      VSDimensionRef vsDimensionRef = new VSDimensionRef();
+      vsDimensionRef.setDataRef(ref);
+      vsDimensionRef.setGroupColumnValue(ref.getName());
+      vsDimensionRef.setDataType(ref.getDataType());
+      vsDimensionRef.setDateLevel(XSchema.TIME.equals(ref.getDataType()) ?
+                                     DateRangeRef.SECOND_INTERVAL : DateRangeRef.NONE);
+      return vsDimensionRef;
+   }
+
+   /**
+    * The group value of a TIME dimension grouped to the second is a time of the day. Databases
+    * without a time-only second function (e.g. SQL Server, Sybase) return the group as a
+    * datetime (1900-01-01 hh:mm:ss), which would not match the java.sql.Time item key, so
+    * it is converted back to the time of the day.
+    */
+   static Object toMeasureKey(Object value, String dataType) {
+      if(XSchema.TIME.equals(dataType) && value instanceof Date &&
+         !(value instanceof java.sql.Time))
+      {
+         Calendar cal = Calendar.getInstance();
+         cal.setTime((Date) value);
+         return new java.sql.Time(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE),
+                                  cal.get(Calendar.SECOND));
+      }
+
+      return value;
    }
 
    private static final Color SOFT_RED = new Color(0xFF4040);

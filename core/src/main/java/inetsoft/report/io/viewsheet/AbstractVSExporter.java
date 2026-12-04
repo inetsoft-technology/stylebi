@@ -85,6 +85,7 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 import java.util.stream.Collectors;
 
 /**
@@ -2534,6 +2535,51 @@ public abstract class AbstractVSExporter implements VSExporter {
       g2.dispose();
 
       return img;
+   }
+
+   /**
+    * Draw a chart as one image, as {@link #getChartImage} does, and pass it to the writer.
+    * The heap the image needs is taken from the JVM-wide {@link ImageMemoryBudget} before
+    * the image is allocated and returned after the writer has written it, so concurrent
+    * exports (such as the actions of a scheduled task) wait for each other instead of
+    * running out of heap with several large chart images at once (Bug #81607).
+    * @param chartAsm the chart assembly.
+    * @param vgraph the chart's vgraph.
+    * @param writer writes the image, for example encodes it into the document.
+    * @throws CancellationException if the thread is interrupted while it waits; the
+    *                               interrupt flag is set again.
+    */
+   protected void writeChartImage(ChartVSAssembly chartAsm, VGraph vgraph,
+                                  ChartImageWriter writer) throws Exception
+   {
+      final Dimension size = chartAsm.getPixelSize();
+      final double scale = getChartImageScale(size, 2);
+      final long bytes = ImageMemoryBudget.estimateImageBytes(
+         (int) (size.width * scale), (int) (size.height * scale));
+      final ImageMemoryBudget.Permit permit;
+
+      try {
+         permit = ImageMemoryBudget.getInstance().acquire(bytes);
+      }
+      catch(InterruptedException e) {
+         Thread.currentThread().interrupt();
+         CancellationException cancel = new CancellationException(
+            "Interrupted while waiting for memory to draw chart " + chartAsm.getAbsoluteName());
+         cancel.initCause(e);
+         throw cancel;
+      }
+
+      try(permit) {
+         writer.write(getChartImage(chartAsm, vgraph));
+      }
+   }
+
+   /**
+    * Writes a chart image drawn by {@link #writeChartImage}.
+    */
+   @FunctionalInterface
+   protected interface ChartImageWriter {
+      void write(BufferedImage image) throws Exception;
    }
 
    /**

@@ -887,6 +887,19 @@ public class GraphTypes {
    }
 
    /**
+    * Get the number of tooltip-carrying visual objects above which the chart areas of a
+    * viewsheet chart do not carry a tooltip per point (the tooltip of one point is built on
+    * demand when the user hovers it). Read from the graph.tooltip.lazy.threshold property: 0
+    * means always on demand, a negative value means never. A non-numeric value falls back to
+    * the shipped default, as for the graph.*.maxcount properties.
+    *
+    * @return the threshold, or -1 for never.
+    */
+   public static int getTooltipLazyThreshold() {
+      return getMaxCount(TOOLTIP_LAZY_THRESHOLD);
+   }
+
+   /**
     * Gets a graph.*.maxcount property. A non-numeric value logs a warning naming the
     * property and falls back to the value shipped in defaults.properties, so an admin typo
     * degrades the limit instead of failing chart generation with an opaque
@@ -946,5 +959,9 @@ public class GraphTypes {
 
    private static final HashMap map = new LinkedHashMap();
    private static final HashMap chartTypes = new LinkedHashMap();
+   /**
+    * Server property of the tooltip count above which chart tooltips are built on demand.
+    */
+   static final String TOOLTIP_LAZY_THRESHOLD = "graph.tooltip.lazy.threshold";
    private static final Logger LOG = LoggerFactory.getLogger(GraphTypes.class);
 }

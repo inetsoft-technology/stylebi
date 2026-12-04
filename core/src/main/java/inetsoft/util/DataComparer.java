@@ -392,6 +392,24 @@ public class DataComparer {
             v instanceof Byte;
       }
 
+      private static boolean isFloating(Object v) {
+         return v instanceof Double || v instanceof Float;
+      }
+
+      private static boolean isFinite(Number n) {
+         double d = n.doubleValue();
+         return !Double.isNaN(d) && !Double.isInfinite(d);
+      }
+
+      // a float widens to double without loss, so new BigDecimal(double) is the exact value
+      private static java.math.BigDecimal exactDecimal(Number n) {
+         if(n instanceof Double || n instanceof Float) {
+            return new java.math.BigDecimal(n.doubleValue());
+         }
+
+         return java.math.BigDecimal.valueOf(n.longValue());
+      }
+
       private static java.math.BigDecimal toBigDecimal(Number n) {
          if(n instanceof java.math.BigDecimal) {
             return (java.math.BigDecimal) n;
@@ -427,10 +445,18 @@ public class DataComparer {
             return Integer.signum(toBigDecimal((Number) v1).compareTo(toBigDecimal((Number) v2)));
          }
 
+         // a Long against a Double/Float: truncating the fractional side to long makes
+         // 75 equal to 75.5; compare the exact values, NaN and infinities by double
+         if((v1 instanceof Long && isFloating(v2) || v2 instanceof Long && isFloating(v1)) &&
+            isFinite((Number) v1) && isFinite((Number) v2))
+         {
+            return Integer.signum(exactDecimal((Number) v1).compareTo(exactDecimal((Number) v2)));
+         }
+
          String type = Tool.DOUBLE;
          boolean dbl = true;
 
-         if(v1 instanceof Long || v2 instanceof Long) {
+         if(v1 instanceof Long && !isFloating(v2) || v2 instanceof Long && !isFloating(v1)) {
             type = Tool.LONG;
             dbl = false;
          }

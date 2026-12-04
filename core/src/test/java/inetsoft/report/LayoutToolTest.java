@@ -326,17 +326,20 @@ class LayoutToolTest {
       assertTrue(cond.endsWith("inGroups([\"g\",rowValue[\"g\"]], \"Others \")"), cond);
    }
 
-   // pinned current behavior of a top-N group with Others
+   // pinned current behavior of a top-N group with Others. The group lists a null and an empty
+   // string as one blank group (Bug #82990), so a null and an empty string also compare equal
    @Test
    void createGroupCondPinsTheTopNOthersExpression() {
       GroupRef group = group("g");
       group.setTopN(topN(true));
       String cond = groupCond(group, false);
       assertTrue(cond.startsWith("?("), cond);
-      assertTrue(cond.contains("inArray($g[\"*\"], rowValue[\"g\"])"), cond);
+      assertTrue(cond.contains("inArrayBlankMerged($g[\"*\"], rowValue[\"g\"])"), cond);
       // the Others branch selects the rows that are NOT in the top-N list
-      assertTrue(cond.contains("\"Others \" ? !inArray($g[\"*\"], rowValue[\"g\"]) : "), cond);
-      assertTrue(cond.endsWith(" : rowValue[\"g\"] == $g[\".\"])"), cond);
+      assertTrue(cond.contains("\"Others \" ? !inArrayBlankMerged($g[\"*\"], rowValue[\"g\"]) : "),
+                 cond);
+      assertTrue(cond.endsWith(" : (rowValue[\"g\"] == $g[\".\"] || " +
+                               "isBlankPair(rowValue[\"g\"], $g[\".\"])))"), cond);
    }
 
    // control of the test above: a top-N group without Others adds neither the Others branch nor
@@ -356,7 +359,8 @@ class LayoutToolTest {
       group.setTopN(topN(true));
       String cond = groupCond(group, true);
       assertFalse(cond.contains("inGroups("), cond);
-      assertTrue(cond.contains("\"Others \" ? !inArray($g[\"*\"], rowValue[\"g\"]) : "), cond);
+      assertTrue(cond.contains("\"Others \" ? !inArrayBlankMerged($g[\"*\"], rowValue[\"g\"]) : "),
+                 cond);
    }
 
    @Test
