@@ -136,13 +136,26 @@ class SheetRebindSocketTest {
       assertNotNull(sessions.peek(whole.sessionToken(), ALICE_KEY));
    }
 
+   /**
+    * Bug #82242: the user's own runtime follows the page's new socket even with no whole-sheet
+    * session on it, so a Composer pairing still finds the page's tabs; a pane session keeps the
+    * socket it was minted with and still ends with it.
+    */
    @Test
    void onlyPaneScopedSession() {
-      open(ALICE_KEY, new EditorContext("viewsheetOnInit", null, null, null));
+      JoinSession pane = open(ALICE_KEY, new EditorContext("viewsheetOnInit", null, null, null));
 
       assertFalse(svc.rebindSocket(RUNTIME, alice, "sock-new", "dest-new"));
 
-      verify(rvs, never()).setSocketSessionId(anyString());
+      verify(rvs).setSocketSessionId("sock-new");
+      assertEquals("sock-old", socketOf(pane));
+   }
+
+   @Test
+   void noAgentSessionStillReStampsTheOwnersRuntime() {
+      assertFalse(svc.rebindSocket(RUNTIME, alice, "sock-new", "dest-new"));
+
+      verify(rvs).setSocketSessionId("sock-new");
    }
 
    @Test

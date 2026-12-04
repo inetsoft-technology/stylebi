@@ -107,6 +107,25 @@ export class FollowFocusService {
    }
 
    /**
+    * Turns only the Composer-wide "follow the agent's tab" flag on or off, for the Composer
+    * toolbar's checkbox when no sheet is focused (Bug #82242): there is no runtime whose panes
+    * could be retargeted, but the tab following still applies to the sheets the agent opens.
+    * Unticking also opts every ticked sheet out, as {@link setEnabled} does.
+    */
+   setFollowTabsEnabled(enabled: boolean): void {
+      this.followTabs = enabled;
+
+      if(!enabled) {
+         this.state.forEach((other, otherId) => {
+            if(other.enabled) {
+               other.enabled = false;
+               this.sendEnabled(otherId, other.socketConnection, false);
+            }
+         });
+      }
+   }
+
+   /**
     * Turns Follow Focus on/off for this runtime and tells the server. Off is always safe to
     * request (a session that already has no pushed focus simply has nothing to pop later); on
     * only takes effect for the *next* pane opened -- an already-open pane does not retroactively

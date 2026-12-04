@@ -190,6 +190,11 @@ public class SheetPairingService {
          throw new PairingException(PairingException.Kind.INVALID_ARGUMENT, "runtimeId is required");
       }
 
+      if(sheetType == SheetType.COMPOSER) {
+         throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+                                    "A Composer pairing is minted with mintComposer");
+      }
+
       if(editorContext != null) {
          validateEditorContext(sheetType, runtimeId, ownerIdentity, editorContext);
       }
@@ -198,6 +203,72 @@ public class SheetPairingService {
       grants.put(code, new PairingGrant(code, runtimeId, ownerIdentity, socketSessionId,
                                         socketUserName, clock.getAsLong(), TTL_MILLIS, sheetType,
                                         editorContext, deriveRuntimeKind(sheetType, runtimeId)));
+      return code;
+   }
+
+   /** The prefix of the {@code runtimeId} a Composer-scope grant and session carry (Bug #82242). */
+   public static final String COMPOSER_RUNTIME_PREFIX = "composer:";
+
+   /**
+    * Mints a single-use code that pairs the whole Composer browser tab (Bug #82242), not a sheet.
+    * The grant is bound to the tab's STOMP socket and owner; its {@code runtimeId} is the sentinel
+    * {@code "composer:" + socketSessionId}, which names no runtime.
+    *
+    * <p>{@code focusedRuntimeId} is the sheet the user is looking at, sent by the page so the
+    * join can also hand that sheet to the agent. It is untrusted: it is kept only when it names a
+    * design (not portal Viewer) runtime of this same user resolvable on this node, and silently
+    * dropped otherwise, so a mint never tells the caller whether someone else's runtime exists.
+    *
+    * @param tabId   the page's own random id, see {@link PairingGrant.ComposerScope#tabId}
+    * @param browser the STOMP principal of the minting page
+    * @throws PairingException if {@code socketSessionId} is missing
+    */
+   public String mintComposer(String ownerIdentity, String socketSessionId, String socketUserName,
+                              String tabId, String focusedRuntimeId, Principal browser)
+      throws PairingException
+   {
+      if(isBlank(socketSessionId)) {
+         throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+                                    "A Composer pairing needs the page's live connection");
+      }
+
+      String focusedId = null;
+      SheetType focusedType = null;
+
+      if(!isBlank(focusedRuntimeId)) {
+         for(SheetType type : List.of(SheetType.VIEWSHEET, SheetType.WORKSHEET)) {
+            SheetDirectAccessor accessor =
+               type == SheetType.VIEWSHEET ? viewsheetAccessor : worksheetAccessor;
+            RuntimeSheet rs = accessor.getSheetDirect(focusedRuntimeId);
+            boolean typeOk = type == SheetType.VIEWSHEET ? rs instanceof RuntimeViewsheet
+                                                         : rs instanceof RuntimeWorksheet;
+
+            if(!typeOk) {
+               continue;
+            }
+
+            boolean viewer = rs instanceof RuntimeViewsheet rvs && rvs.isViewer();
+
+            if(!viewer && rs.getUser() != null &&
+               PairingUtil.sameLogicalUser(ownerIdentity, rs.getUser()))
+            {
+               focusedId = focusedRuntimeId;
+               focusedType = type;
+            }
+
+            break;
+         }
+      }
+
+      // The sentinel names the page: its tab id survives a reconnect, so a later code from the
+      // same tab is recognisably the same Composer; the socket id stands in when none was sent.
+      String page = isBlank(tabId) ? socketSessionId : tabId.trim();
+      String code = newCode();
+      grants.put(code, new PairingGrant(
+         code, COMPOSER_RUNTIME_PREFIX + page, ownerIdentity, socketSessionId,
+         socketUserName, clock.getAsLong(), TTL_MILLIS, SheetType.COMPOSER, null, null,
+         new PairingGrant.ComposerScope(isBlank(tabId) ? null : tabId.trim(), focusedId,
+                                        focusedType, browser)));
       return code;
    }
 
@@ -368,6 +439,7 @@ public class SheetPairingService {
       boolean found = switch(sheetType) {
          case VIEWSHEET -> rs instanceof RuntimeViewsheet rvs && rvs.getViewsheet().getAssembly(assembly) != null;
          case WORKSHEET -> rs instanceof RuntimeWorksheet rws && rws.getWorksheet().getAssembly(assembly) != null;
+         case COMPOSER -> false;
       };
 
       if(!found) {

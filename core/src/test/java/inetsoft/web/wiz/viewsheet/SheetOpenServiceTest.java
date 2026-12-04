@@ -1002,7 +1002,7 @@ class SheetOpenServiceTest {
 
          SheetSessionService sheetSessions = mock(SheetSessionService.class);
          this.sheetSessions = sheetSessions;
-         when(sheetSessions.resolve(eq("tok-acting"), eq(OWNER))).thenReturn(actingSession);
+         when(sheetSessions.resolveActing(eq("tok-acting"), eq(OWNER))).thenReturn(actingSession);
 
          JoinSession newWsSession = new JoinSession(
             "tok-ws-new", "ws-runtime-new", OWNER, SheetType.WORKSHEET, 0L,
@@ -1100,7 +1100,7 @@ class SheetOpenServiceTest {
 
          SheetSessionService sheetSessions = mock(SheetSessionService.class);
          this.sheetSessions = sheetSessions;
-         when(sheetSessions.resolve(eq("tok-acting"), eq(OWNER))).thenReturn(actingSession);
+         when(sheetSessions.resolveActing(eq("tok-acting"), eq(OWNER))).thenReturn(actingSession);
 
          JoinSession newVsSession = new JoinSession(
             "tok-vs-new", "vs-runtime-new", OWNER, SheetType.VIEWSHEET, 0L,
