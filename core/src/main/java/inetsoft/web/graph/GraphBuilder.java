@@ -971,7 +971,8 @@ public class GraphBuilder {
                      }
                   }
 
-                  childRegions = childArea.getRegions();
+                  childRegions = childArea instanceof DimensionLabelArea ?
+                     ((DimensionLabelArea) childArea).getHitRegions() : childArea.getRegions();
                }
 
                if(childRegions != null) {

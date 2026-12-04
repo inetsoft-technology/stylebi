@@ -1827,6 +1827,44 @@ public class DefaultAxis extends Axis {
    }
 
    /**
+    * Check if the labels are thinned by their text boxes, in one step or by weight.
+    */
+   public boolean isThinnedByTextBox() {
+      return isThinnedInOneStep() || isThinnedByWeight();
+   }
+
+   /**
+    * Get the area a label on an axis thinned by text boxes takes the mouse in, so shown labels'
+    * areas don't meet: along a horizontal axis, its text box grown by half the gap the thinning
+    * keeps between shown labels; down a vertical axis, the box around its slot and its text.
+    * Call after prepareLabels().
+    * @return the area in graph coordinates, or null for a hidden label.
+    */
+   public Shape getLabelHitBox(VDimensionLabel vl) {
+      if(vl.getZIndex() < 0) {
+         return null;
+      }
+
+      if(vl.getTextSpec().getRotation() % 180 != 0) {
+         return new LabelBox(vl, 0, 0, ROTATED_GAP / 2).toShape();
+      }
+
+      if(isHorizontal()) {
+         return new LabelBox(vl, 0, ONE_STEP_GAP / 2, 0).toShape();
+      }
+
+      // rows with room keep their slots, a crowded row covers its whole text
+      Rectangle2D box = new LabelBox(vl, STACKED_LINE_INSET).toShape().getBounds2D();
+      Rectangle2D slot = vl.getBounds().createIntersection(getBounds());
+
+      if(!slot.isEmpty()) {
+         box.add(slot);
+      }
+
+      return box;
+   }
+
+   /**
     * Check if the labels read from the last index, the top of a transposed axis: a reversed
     * category scale with a modern label property.
     */
@@ -2304,6 +2342,14 @@ public class DefaultAxis extends Axis {
     */
    private static final class LabelBox {
       LabelBox(VDimensionLabel vl, double inset) {
+         this(vl, inset, 0, 0);
+      }
+
+      /**
+       * @param along how far the box reaches past each end of the text.
+       * @param across how far the box reaches past each side of the line box, after the inset.
+       */
+      LabelBox(VDimensionLabel vl, double inset, double along, double across) {
          String[] dlabels = vl.getDisplayLabel();
          Font font = vl.getFont();
          double w = GTool.stringWidth(dlabels, font);
@@ -2318,7 +2364,11 @@ public class DefaultAxis extends Axis {
          double angle = Math.toRadians(vl.getTextSpec().getRotation());
          double cos = Math.cos(angle);
          double sin = Math.sin(angle);
-         double[][] corners = { { 0, in }, { w, in }, { w, h - in }, { 0, h - in } };
+         double x0 = -along;
+         double x1 = w + along;
+         double y0 = in - across;
+         double y1 = h - in + across;
+         double[][] corners = { { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 } };
 
          for(int i = 0; i < 4; i++) {
             xs[i] = pos.getX() + corners[i][0] * cos - corners[i][1] * sin;
@@ -2327,6 +2377,18 @@ public class DefaultAxis extends Axis {
       }
 
       private LabelBox() {
+      }
+
+      Shape toShape() {
+         Path2D.Double path = new Path2D.Double();
+         path.moveTo(xs[0], ys[0]);
+
+         for(int i = 1; i < 4; i++) {
+            path.lineTo(xs[i], ys[i]);
+         }
+
+         path.closePath();
+         return path;
       }
 
       // this box moved by (dx, dy)
