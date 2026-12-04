@@ -25,6 +25,7 @@ import inetsoft.graph.element.GraphElement;
 import inetsoft.graph.element.StackableElement;
 import inetsoft.graph.geometry.ElementGeometry;
 import inetsoft.graph.geometry.Geometry;
+import inetsoft.graph.geometry.LineGeometry;
 import inetsoft.graph.internal.*;
 import inetsoft.graph.scale.*;
 import inetsoft.graph.visual.ElementVO;
@@ -196,6 +197,8 @@ public class Plotter {
          return;
       }
 
+      // counted over the whole graph, facets included
+      LineGeometry.limitSeriesFill(ggraph);
       fireEvent(GGRAPH_CREATED, "GGraph created");
 
       if(cancelled) {
