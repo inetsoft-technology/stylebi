@@ -268,8 +268,11 @@ public class JDBCHandler extends XHandler {
     * to 0.3) by rewriting a number whose fraction has a run of six 0s or 9s, which also damages
     * a legitimate decimal value (1.9999999 to 2, 1.5000000123 to 1.5). A number that has at most
     * 15 significant digits is not round-off, so its exact text is used when the tidy text is a
-    * different number. Round-off (more than 15 digits), whole numbers and every other number
-    * type are bound exactly as before. (Bug #83008)
+    * different number. A number with more digits is round-off (0.1 + 0.2) and keeps the tidy
+    * text only if that is the same number up to round-off (within 1e-12 relative); otherwise it
+    * is a value with a margin of a few ulps (1.0000001 + 16 ulps, which tidies to 1) and is
+    * bound rounded to 15 significant digits. Whole numbers and every other number type are
+    * bound exactly as before. (Bug #83008)
     */
    static String db2NumberString(Object val) {
       String tidy = Tool.toString(val);
@@ -293,13 +296,24 @@ public class JDBCHandler extends XHandler {
 
          exact = exact.stripTrailingZeros();
 
-         if(exact.scale() <= 0 || exact.precision() > 15 ||
-            exact.compareTo(new java.math.BigDecimal(tidy.trim())) == 0)
+         java.math.BigDecimal tidyValue = new java.math.BigDecimal(tidy.trim());
+
+         if(exact.scale() <= 0 || exact.compareTo(tidyValue) == 0) {
+            return tidy;
+         }
+
+         if(exact.precision() <= 15) {
+            return exact.toPlainString();
+         }
+
+         // round-off: the tidy text is the same number to within a few ulps
+         if(exact.subtract(tidyValue).abs().compareTo(
+            exact.abs().multiply(new java.math.BigDecimal("1E-12"))) <= 0)
          {
             return tidy;
          }
 
-         return exact.toPlainString();
+         return exact.round(new java.math.MathContext(15)).stripTrailingZeros().toPlainString();
       }
       catch(NumberFormatException ex) {
          // NaN, infinity or a text that is not a plain number

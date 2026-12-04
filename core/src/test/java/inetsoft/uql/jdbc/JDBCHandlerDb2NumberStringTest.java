@@ -18,6 +18,16 @@
 package inetsoft.uql.jdbc;
 
 import inetsoft.test.*;
+import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.Condition;
+import inetsoft.uql.ConditionItem;
+import inetsoft.uql.ConditionList;
+import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.util.Tool;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -123,6 +133,101 @@ class JDBCHandlerDb2NumberStringTest {
          assertEquals(1, found.size());
          assertEquals(0, new BigDecimal("0.30").compareTo(found.get(0)));
       }
+   }
+
+   @Test
+   void roundOffKeepsTheTidyText() {
+      // more than 15 digits and the tidy text is the same number up to round-off: as before
+      double[] noise = { 0.1 + 0.2, 0.7999999999999999, 1.0000000000000002, 2.4999999999999996,
+                         0.12345678901234568, 123456.78901234568, 1.1 - 1.0, 3 * 1.1 };
+
+      for(double v : noise) {
+         assertEquals(Tool.toString(v), JDBCHandler.db2NumberString(v), String.valueOf(v));
+      }
+
+      assertEquals("0.3", JDBCHandler.db2NumberString(0.1 + 0.2));
+      assertEquals("0.8", JDBCHandler.db2NumberString(0.7999999999999999));
+   }
+
+   @Test
+   void marginBoundsOfADoubleMeasureAreExact() throws Exception {
+      String[] values = { "1.0000001", "1.0000002", "1.9999998", "1.9999999", "10.0000001",
+                          "1.5000000123", "7.1000000001", "2.5", "0.1", "123456.7891" };
+
+      try(Connection conn = DriverManager.getConnection(
+         "jdbc:derby:memory:bug83008db2m;create=true"))
+      {
+         try(Statement st = conn.createStatement()) {
+            st.execute("CREATE TABLE m(c DECIMAL(20,10))");
+         }
+
+         try(PreparedStatement ins = conn.prepareStatement("INSERT INTO m VALUES (?)")) {
+            // the values and their neighbours 1e-7 apart, each row once
+            java.util.Set<BigDecimal> rows = new java.util.TreeSet<>();
+
+            for(String v : values) {
+               for(String d : new String[] { "-0.0000001", "0", "0.0000001" }) {
+                  rows.add(new BigDecimal(v).add(new BigDecimal(d)));
+               }
+            }
+
+            for(BigDecimal row : rows) {
+               ins.setBigDecimal(1, row);
+               ins.execute();
+            }
+         }
+
+         for(String v : values) {
+            // the real bounds of a Double measure point
+            Condition cond = measureCondition(v);
+            String lo = JDBCHandler.db2NumberString(cond.getValue(0));
+            String hi = JDBCHandler.db2NumberString(cond.getValue(1));
+
+            // not an empty range, and the exact decimal when the margin is below the digits
+            assertTrue(new BigDecimal(lo).compareTo(new BigDecimal(hi)) <= 0, v + " " + lo + " " + hi);
+            assertTrue(new BigDecimal(lo).compareTo(new BigDecimal(v)) <= 0, v + " " + lo);
+            assertTrue(new BigDecimal(hi).compareTo(new BigDecimal(v)) >= 0, v + " " + hi);
+
+            // the margin (a few 1e-14) is wider than the 15th digit for these, the bounds then
+            // bracket the value within 1e-13 and still stay far from the neighbours
+            if(!"123456.7891".equals(v) && !"7.1000000001".equals(v)) {
+               assertEquals(new BigDecimal(v), new BigDecimal(lo), v);
+               assertEquals(new BigDecimal(v), new BigDecimal(hi), v);
+            }
+
+            List<BigDecimal> found = query(conn, "SELECT c FROM m WHERE c BETWEEN ? AND ?", lo, hi);
+            assertEquals(1, found.size(), v + " " + found);
+            assertEquals(0, new BigDecimal(v).compareTo(found.get(0)), v);
+         }
+      }
+   }
+
+   private static Condition measureCondition(String value) {
+      ColumnSelection columns = new ColumnSelection();
+      ColumnRef col = new ColumnRef(new AttributeRef(null, "DEC"));
+      col.setDataType(XSchema.DOUBLE);
+      columns.addAttribute(col);
+
+      VSChartInfo info = new DefaultVSChartInfo();
+      info.setChartType(GraphTypes.CHART_BAR);
+      VSChartAggregateRef agg = new VSChartAggregateRef();
+      agg.setColumnValue("DEC");
+      agg.setFormulaValue("Sum");
+      info.addYField(agg);
+      info.update(new Viewsheet(), columns, false, null, null, null);
+
+      ChartVSAssemblyInfo ainfo = new ChartVSAssemblyInfo();
+      ainfo.setVSChartInfo(info);
+
+      VSSelection selection = new VSSelection();
+      selection.setRange(VSSelection.NONE_RANGE);
+      VSPoint point = new VSPoint();
+      point.addValue(new VSFieldValue(agg.getFullName(), value));
+      selection.addPoint(point);
+
+      ConditionList conds = ainfo.getConditionList(selection, columns);
+      assertNotNull(conds);
+      return ((ConditionItem) conds.getConditionItem(0)).getCondition();
    }
 
    private static List<BigDecimal> query(Connection conn, String sql, String... params)
