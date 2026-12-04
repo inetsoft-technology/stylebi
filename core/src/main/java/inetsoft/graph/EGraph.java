@@ -280,6 +280,23 @@ public class EGraph implements Cloneable, Serializable {
    }
 
    /**
+    * Get the gap after each entry of a top or bottom legend that sets its entries at their own
+    * width, 0 for equal-width columns.
+    */
+   public int getLegendItemGap() {
+      return legendItemGap;
+   }
+
+   /**
+    * Set the gap after each entry of a top or bottom legend. A positive gap sets the entries at
+    * their own width and wraps a row when the next entry does not fit; 0 keeps equal-width columns.
+    * Side and in-place legends keep their columns.
+    */
+   public void setLegendItemGap(int gap) {
+      this.legendItemGap = gap;
+   }
+
+   /**
     * Check whether numeric legend labels that would read the same, such as "2K" next to "2K",
     * are formatted at the step between the values shown.
     */
@@ -713,6 +730,7 @@ public class EGraph implements Cloneable, Serializable {
       legendMaxRatio = 0;
       legendAlignment = 0;
       legendInMarkOrder = false;
+      legendItemGap = 0;
       legendDistinctLabels = false;
       legendEllipsis = false;
       legendCrispBand = false;
@@ -822,6 +840,7 @@ public class EGraph implements Cloneable, Serializable {
    private double legendMaxRatio;
    private int legendAlignment;
    private boolean legendInMarkOrder;
+   private int legendItemGap;
    private boolean legendDistinctLabels;
    private boolean legendEllipsis;
    private boolean legendCrispBand;

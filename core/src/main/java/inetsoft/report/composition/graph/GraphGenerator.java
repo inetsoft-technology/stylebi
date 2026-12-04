@@ -1358,6 +1358,9 @@ public abstract class GraphGenerator {
          // only a top or bottom row aligns
          graph.setLegendAlignment(row ? legends.getAlignment() : 0);
          graph.setLegendInMarkOrder(vizContext.modern);
+         // a modern top or bottom row sets its entries at their own width, the density's gap apart
+         graph.setLegendItemGap(vizContext.modern ?
+                                   VSChartChromeDefaults.legendItemGap(vizContext) : 0);
          graph.setLegendDistinctLabels(vizContext.modern);
          graph.setLegendCrispBand(vizContext.modern);
          graph.setLegendEllipsis(vizContext.modern);
