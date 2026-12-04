@@ -732,6 +732,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          return null;
       }
 
+      // a measure is computed (summed in a different order by the database), a dimension is a
+      // value of the data and is selected by its own text
+      boolean measure = ref instanceof VSAggregateRef;
+
       // measure?
       if(ref instanceof VSAggregateRef) {
          AggregateRef aggregate = ((VSAggregateRef) ref).createAggregateRef(cols);
@@ -832,10 +836,29 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          else {
             double fval1 = ((Number) val).doubleValue();
             double fval2 = val2 != null ? ((Number) val2).doubleValue() : fval1;
-            // Bug #83008, the margin only absorbs binary round-off (a few ulps); a fixed 1e-4 selected neighbouring decimal values (e.g. 2.4999
-            // and 2.5001 for 2.5) when the bounds are compared exactly, such as DB2.
-            cond.addValue(fval1 - doubleMargin(fval1));
-            cond.addValue(fval2 + doubleMargin(fval2));
+
+            // Bug #83008, a value of the data is selected exactly: the text of a double or a
+            // decimal cell is its own shortest text and parses back to the same value, so no
+            // margin is needed; and a margin turns a bound into a text that a database which
+            // binds numbers as text (DB2) rounds or truncates to a different number
+            // (1.0000001 + 16 ulps is tidied to 1). The text of a float cell (e.g. 0.1) is a
+            // float, not the double 0.1, so the bound is the double that is exactly that
+            // float, which is how a database and Condition compare a float with a double.
+            if(!measure) {
+               if(pair.isFloatData()) {
+                  fval1 = toFloatValue(pair.getFieldValue(), fval1);
+                  fval2 = val2 != null ? toFloatValue(pair.getFieldValue2(), fval2) : fval1;
+               }
+            }
+            // a computed value only absorbs binary round-off (a few ulps); a fixed 1e-4 selected
+            // neighbouring decimal values (e.g. 2.4999 and 2.5001 for 2.5)
+            else {
+               fval1 -= doubleMargin(fval1);
+               fval2 += doubleMargin(fval2);
+            }
+
+            cond.addValue(fval1);
+            cond.addValue(fval2);
          }
       }
       else {
@@ -877,6 +900,22 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * Get the double that is exactly the float the text of a float cell stands for. A float is
+    * shown by its shortest float text (0.1 for the float nearest to 0.1), parsing it as a double
+    * gives a different number than the cell (widened to a double) has.
+    * @param value the text of the cell.
+    * @param parsed the text parsed as a double, used when the text is not a number.
+    */
+   private static double toFloatValue(VSValue value, double parsed) {
+      try {
+         return Float.parseFloat(value.getValue().trim());
+      }
+      catch(NumberFormatException | NullPointerException ex) {
+         return (float) parsed;
+      }
+   }
+
+   /**
     * Get the margin used to absorb binary round-off of a double value (e.g. 0.1 + 0.2 vs 0.3).
     * It is a few ulps of the value, so for any magnitude double can resolve it stays far below
     * the step of a decimal column and never reaches the next stored value.
@@ -910,6 +949,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
                continue;
             }
 
+            boolean measure = ref instanceof VSAggregateRef;
+
             // measure?
             if(ref instanceof VSAggregateRef) {
                AggregateRef aggregate = ((VSAggregateRef) ref).createAggregateRef(cols);
@@ -923,10 +964,16 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
             String dtype = ref.getDataType();
             Object val = pair.getFieldValue().getObject(dtype);
+
+            // bug #83008, the bound of a float cell is the double that is exactly the float
+            if(pair.isFloatData() && !measure && val instanceof Double) {
+               val = toFloatValue(pair.getFieldValue(), (Double) val);
+            }
+
             RangeCondition cc = rmap.get(ref);
 
             if(cc == null) {
-               cc = new RangeCondition();
+               cc = new RangeCondition(measure);
                rmap.put(ref, cc);
             }
 
@@ -2241,8 +2288,9 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * Range condition, min <= val <= max
     */
    private static class RangeCondition {
-      RangeCondition() {
+      RangeCondition(boolean measure) {
          super();
+         this.measure = measure;
       }
 
       // add to range, update min or max if necessary
@@ -2330,8 +2378,9 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
                Object min = this.min;
                Object max = this.max;
 
-               // handle rounding error for double comparison, once per range.
-               if(min instanceof Double && max instanceof Double) {
+               // handle rounding error for double comparison, once per range. A value of the
+               // data (a dimension) is selected exactly, see createCondition (bug #83008).
+               if(measure && min instanceof Double && max instanceof Double) {
                   min = (Double) min - doubleMargin((Double) min);
                   max = (Double) max + doubleMargin((Double) max);
                }
@@ -2363,6 +2412,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       private Object min; // min object
       private Object max; // max object
       private boolean nflag; // null flag
+      private final boolean measure; // computed value (margin) or value of the data (exact)
    }
 
    /**

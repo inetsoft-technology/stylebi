@@ -262,6 +262,52 @@ public class JDBCHandler extends XHandler {
    }
 
    /**
+    * Get the text a number is bound with on DB2 (the parameter is bound as a string).
+    * <p>
+    * {@link Tool#toString(Object)} tidies the binary round-off of a computed double (0.1 + 0.2
+    * to 0.3) by rewriting a number whose fraction has a run of six 0s or 9s, which also damages
+    * a legitimate decimal value (1.9999999 to 2, 1.5000000123 to 1.5). A number that has at most
+    * 15 significant digits is not round-off, so its exact text is used when the tidy text is a
+    * different number. Round-off (more than 15 digits), whole numbers and every other number
+    * type are bound exactly as before. (Bug #83008)
+    */
+   static String db2NumberString(Object val) {
+      String tidy = Tool.toString(val);
+
+      if(!(val instanceof Double || val instanceof Float || val instanceof java.math.BigDecimal)) {
+         return tidy;
+      }
+
+      try {
+         java.math.BigDecimal exact;
+
+         if(val instanceof java.math.BigDecimal) {
+            exact = (java.math.BigDecimal) val;
+         }
+         else if(val instanceof Float) {
+            exact = new java.math.BigDecimal(Float.toString((Float) val));
+         }
+         else {
+            exact = new java.math.BigDecimal(Double.toString((Double) val));
+         }
+
+         exact = exact.stripTrailingZeros();
+
+         if(exact.scale() <= 0 || exact.precision() > 15 ||
+            exact.compareTo(new java.math.BigDecimal(tidy.trim())) == 0)
+         {
+            return tidy;
+         }
+
+         return exact.toPlainString();
+      }
+      catch(NumberFormatException ex) {
+         // NaN, infinity or a text that is not a plain number
+         return tidy;
+      }
+   }
+
+   /**
     * A parsed query that still holds its sql string (e.g. a sql-edited worksheet table that
     * can't be merged) runs the string as written, XUtil.validateConditions returns early for
     * it, so a sentinel parameter (NULL_VALUE, EMPTY_STRING, NULL_STRING) would be bound as its
@@ -1047,7 +1093,7 @@ public class JDBCHandler extends XHandler {
                            }
                            else if(db2 && val instanceof Number) {
                               ((PreparedStatement) stmt).
-                                 setString(inIdx, Tool.toString(val));
+                                 setString(inIdx, db2NumberString(val));
                            }
                            else if(clickhouse && val instanceof java.sql.Date) {
                               ((PreparedStatement) stmt).setDate(inIdx, (java.sql.Date) val);
