@@ -43,7 +43,7 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
 }
 
 // The Edit button and the empty chart's button mirror the light case: a field in the surface colour, with
-// the text colour, over the scrim or the card. global.css also extends these to
+// the text colour, over the scrim or the card. global.css also extends these and the border rules below to
 // `button.condition-field-combo-toggle.disabled` (the `_themeable.scss` @extend); no such button exists in
 // the overlays.
 #{$canvas} .viz-modern :is(.editor-overlay, .empty-chart__action) button.form-control#{$skip-inner} {

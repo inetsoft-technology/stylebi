@@ -1489,14 +1489,19 @@ function setBackground(mocks: any, viewsheetBackground: string) {
 describe("VSPane — snap grid colour", () => {
    it("snapGridFollowsTheBackgroundOnTheSamePass", async () => {
       const mocks = makeMocks();
-      const { comp } = await renderComponent(mocks);
+      const { comp, fixture } = await renderComponent(mocks);
       stubGridTokens();
       comp.snapToGrid = true;
+      const pane = () => fixture.nativeElement.querySelector("#vsPane") as HTMLElement;
 
       setBackground(mocks, "#1C1B1F");
+      fixture.detectChanges();
+      expect(pane().classList.contains("composer-surface--dark")).toBe(true);
       expect(comp.getSnapGridStyle()["background-image"]).toContain("%23FFFFFF4D");
 
       setBackground(mocks, "#F8F7F4");
+      fixture.detectChanges();
+      expect(pane().classList.contains("composer-surface--dark")).toBe(false);
       const light = comp.getSnapGridStyle()["background-image"];
       expect(light).toContain("%23999");
       expect(light).toBe(LIGHT_GRID_20);

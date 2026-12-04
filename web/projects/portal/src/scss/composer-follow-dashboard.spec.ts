@@ -404,9 +404,14 @@ const importantIn = (body: string, properties: string[]): string[] => body.split
    .filter(d => d.includes(":") && properties.includes(d.slice(0, d.indexOf(":")).trim()) && /!\s*important/.test(d))
    .map(d => d.trim());
 
-// F4: a direct `color` on an element whose glyph takes --inet-icon-color beats the inherited custom property
+// A direct `color` on an element whose glyph takes --inet-icon-color beats the inherited custom property
 // whatever the partial's specificity. Returns the component rules and the global rules (other than the ineticons
-// base rule: the .ineticons list with color: var(--inet-icon-color)) whose subject carries one of the classes and set color.
+// base rule: the .ineticons list with color: var(--inet-icon-color)) whose subject carries one of the classes and sets color.
+// each badge is one <i> that also carries a glyph class; the colour guard covers these classes too. The
+// template test below keeps the list in step with editable-object-container.component.html.
+const GLYPH_CLASSES = ["javascript-icon", "setting-icon", "condition-icon", "locked-icon"];
+const BADGE_CLASS_NAMES = ["lock-icon", "script-icon-position", "condition-icon-position"];
+
 const colorCompetitors = (componentCss: string, globalCss: string, classes: string[], own: (r: Rule) => boolean): string[] => {
    const carries = (r: Rule) => r.selectors.filter(s => classes.some(c => hasClass(subject(s), c)));
    const sets = (r: Rule) => propertiesOf(r.body).includes("color");
@@ -633,7 +638,7 @@ describe("composer follows the dashboard", () => {
    // in the component stylesheet and in global.css, and the ineticons base rule is the only one let through
    it("directColorGuardBites", () => {
       const none = () => false;
-      const base = ".ineticons, .lock-icon::before { color: var(--inet-icon-color); }";
+      const base = ".ineticons, .lock-icon { color: var(--inet-icon-color); }";
       const classes = ["lock-icon", "script-icon-position"];
 
       expect(colorCompetitors(".other { top: 0; }", base, classes, none), "today's shape passes").toEqual([]);
@@ -645,6 +650,33 @@ describe("composer follows the dashboard", () => {
          "only the ineticons base rule is let through").toEqual(["global .lock-icon"]);
       expect(colorCompetitors(".other { top: 0; }", ".lock-icon { color: red; }", classes, () => true),
          "the partial's own rules are skipped").toEqual([]);
+   });
+
+   it("glyphClassesAreGuardedToo", () => {
+      const base = ".ineticons, .lock-icon, .setting-icon { color: var(--inet-icon-color); }";
+      const all = ["lock-icon", ...GLYPH_CLASSES];
+
+      expect(colorCompetitors(".other { top: 0; }", base, all, () => false), "today's shape passes").toEqual([]);
+      expect(colorCompetitors(".setting-icon[_ngcontent-c1] { color: red; }", base, all, () => false))
+         .toEqual(["component .setting-icon[_ngcontent-c1]"]);
+      expect(colorCompetitors(".other { top: 0; }", `${base} .condition-icon { color: red; }`, all, () => false))
+         .toEqual(["global .condition-icon"]);
+   });
+
+   // the glyph classes the guard adds are exactly those the template puts on the badges' <i>
+   it("glyphClassesMatchTheTemplate", () => {
+      const html = read(join(EDITOR, "editable-object-container.component.html"));
+      const found = new Set<string>();
+
+      for(const m of html.matchAll(/<i\s+class="([^"]*)"/g)) {
+         const names = m[1].split(/\s+/).filter(n => n.length > 0);
+
+         if(names.some(n => BADGE_CLASS_NAMES.includes(n))) {
+            names.filter(n => !BADGE_CLASS_NAMES.includes(n) && n !== "disable-actions").forEach(n => found.add(n));
+         }
+      }
+
+      expect([...found].sort(), "the glyph classes on the badges' <i>").toEqual([...GLYPH_CLASSES].sort());
    });
 
    it("importantGuardBites", () => {
@@ -737,7 +769,7 @@ describe("composer follows the dashboard", () => {
                   // a partial rule that sets the glyph colour through --inet-icon-color: no direct colour on the
                   // element beats it
                   if(propertiesOf(rule.body).includes("--inet-icon-color")) {
-                     expect(colorCompetitors(encapsulated(file), compile(GLOBAL), classes, ownRule),
+                     expect(colorCompetitors(encapsulated(file), compile(GLOBAL), [...classes, ...GLYPH_CLASSES], ownRule),
                         `${selector}: no direct color competes with --inet-icon-color`).toEqual([]);
                   }
                }
