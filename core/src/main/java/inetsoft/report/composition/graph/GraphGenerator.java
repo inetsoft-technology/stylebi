@@ -3895,6 +3895,46 @@ public abstract class GraphGenerator {
    }
 
    /**
+    * The columns that belong to the milestone, which rows of one bar segment may differ in: the
+    * milestone field and the fields of the milestone's own Shape, Size, Text and Color (the
+    * color only when it is not the bars' color).
+    */
+   private Set<String> getGanttMilestoneColumns(GraphElement bar, PointElement point,
+                                                String[] names)
+   {
+      Set<String> cols = new HashSet<>();
+
+      if(names.length > 2 && names[2] != null) {
+         cols.add(names[2]);
+      }
+
+      if(point != null) {
+         VisualFrame[] frames = { point.getShapeFrame(), point.getSizeFrame(), point.getTextFrame() };
+
+         for(VisualFrame frame : frames) {
+            if(frame != null && frame.getField() != null) {
+               cols.add(frame.getField());
+            }
+         }
+
+         VisualFrame pointColor = point.getColorFrame();
+         VisualFrame barColor = bar.getColorFrame();
+         String field = pointColor == null ? null : pointColor.getField();
+
+         if(field != null && (barColor == null || !field.equals(barColor.getField()))) {
+            cols.add(field);
+         }
+      }
+
+      // the brushed copies of the columns
+      for(String col : new ArrayList<>(cols)) {
+         cols.add(ElementVO.ALL_PREFIX + col);
+      }
+
+      return cols;
+   }
+
+   /**
     * Check if this is a modern Gantt with a milestone field, which createElement0 draws as a bar
     * element and a milestone point element. The classic look keeps its frames and legends.
     */
@@ -4460,12 +4500,21 @@ public abstract class GraphGenerator {
             // a task has a row per milestone, each repeating its Start and End: draw one
             // bar per (task, Start, End) and leave every row to the milestone points. a
             // Start = End row with a milestone value is the diamond only, and a blank End has
-            // no bar, so neither takes a sub-lane that pushes the task's bar off its line
-            elem.setGraphDataSelector(new GanttSegmentSelector(
-               getGanttSegmentKeys(names), names.length > 0 ? names[0] : null,
-               names.length > 1 ? names[1] : null, names.length > 2 ? names[2] : null));
+            // no bar, so neither takes a sub-lane that pushes the task's bar off its line. a
+            // classic dashboard keeps every row: rows of one task and span that differ in a
+            // color field stack as separate bars there
+            // a repeat is a row that differs from another only in the milestone, so a plan and
+            // an actual bar of one task (a color field, or other dimensions) both draw
             ChartAggregateRef milestone =
                (ChartAggregateRef) ((GanttChartInfo) info).getRTMilestoneField();
+            PointElement[] pointRef = new PointElement[1];
+
+            if(vizContext.modern) {
+               elem.setGraphDataSelector(new GanttSegmentSelector(
+                  () -> getGanttMilestoneColumns(elem, pointRef[0], names),
+                  names.length > 0 ? names[0] : null,
+                  names.length > 1 ? names[1] : null, names.length > 2 ? names[2] : null));
+            }
             ShapeFrame frame = milestone.getShapeFrame();
 
             if(frame == null) {
@@ -4475,6 +4524,7 @@ public abstract class GraphGenerator {
             PointElement point = new PointElement();
             point.setShapeFrame(frame);
             point.setHint(PointElement.HINT_GANTT_MILESTONE, "true");
+            pointRef[0] = point;
 
             // the diamond is drawn on top of the bar; a white outline keeps the bar's edge
             // visible beside a milestone on the bar's start or end date
