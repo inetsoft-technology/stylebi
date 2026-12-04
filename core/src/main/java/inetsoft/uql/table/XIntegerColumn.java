@@ -119,31 +119,10 @@ public final class XIntegerColumn extends AbstractTableColumn {
     */
    @Override
    public XTableColumn addObject(Object obj) {
-      // a value outside the int range (e.g. MySQL INT UNSIGNED) would wrap, and
-      // Integer.MIN_VALUE is the null marker, so keep the values as exact objects (bug #83067)
-      if(obj instanceof Long && ((Long) obj).intValue() != (Long) obj) {
-         return toObjectColumn(obj);
-      }
-
       ensureCapacity();
       arr[pos++] = obj == null ? Tool.NULL_INTEGER : ((Number) obj).intValue();
 
       return null;
-   }
-
-   /**
-    * Create an object column that holds the values added so far plus the specified value.
-    */
-   private XTableColumn toObjectColumn(Object obj) {
-      XTableColumn column = XObjectColumn.getUpgradeCreator(getCreator()).createColumn(
-         (char) Math.min(size, pos + 16), size);
-
-      for(int i = 0; i < pos; i++) {
-         column.addObject(getObject(i));
-      }
-
-      column.addObject(obj);
-      return column;
    }
 
    /**

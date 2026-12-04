@@ -746,45 +746,7 @@ public class XSwappableTable implements XTable, Externalizable {
          }
       }
 
-      // a fragment that was replaced by an object column (a value out of the range of the
-      // primitive column) makes the whole column non-primitive, so that the readers (e.g. the
-      // aggregate agents) do not use the primitive getters on it, see bug #83067
-      boolean[] objects = this.objectColumns;
-
-      if(objects != null && col < objects.length && objects[col]) {
-         return false;
-      }
-
       return tables[0].isPrimitive(col);
-   }
-
-   /**
-    * Check if a fragment of the column was replaced by a non-primitive column (a value out of
-    * the range of the primitive column).
-    */
-   public final boolean isObjectColumn(int col) {
-      boolean[] objects = objectColumns;
-      return objects != null && col < objects.length && objects[col];
-   }
-
-   /**
-    * Check if any column has a fragment replaced by a non-primitive column.
-    */
-   public final boolean hasObjectColumns() {
-      return objectColumns != null;
-   }
-
-   /**
-    * Mark a column as having a non-primitive fragment. Called by the thread adding the rows.
-    */
-   private void markObjectColumn(int col) {
-      boolean[] objects = objectColumns;
-      boolean[] narr = objects == null ? new boolean[creators.length] : objects.clone();
-
-      if(col < narr.length) {
-         narr[col] = true;
-         objectColumns = narr;
-      }
    }
 
    /**
@@ -840,10 +802,6 @@ public class XSwappableTable implements XTable, Externalizable {
 
             if(creator != null) {
                creators[i] = creator;
-
-               if(!table.isPrimitive(i)) {
-                  markObjectColumn(i);
-               }
             }
          }
       }
@@ -1337,9 +1295,6 @@ public class XSwappableTable implements XTable, Externalizable {
    private static final int MASK = 0x1fff;
 
    private XTableFragment[] tables; // tables
-   // columns with a fragment replaced by a non-primitive column. Copy on write, volatile as
-   // isPrimitive() is called by the readers while the rows are added.
-   private volatile boolean[] objectColumns;
    private final AtomicInteger lastTable = new AtomicInteger(-1);
    private int pos; // next position
    private XTableColumnCreator[] creators; // table column creators
