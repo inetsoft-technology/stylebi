@@ -41,6 +41,7 @@ import inetsoft.web.wiz.pairing.JoinSession;
 import inetsoft.web.wiz.pairing.PairingException;
 import inetsoft.web.wiz.pairing.PairingUtil;
 import inetsoft.web.wiz.pairing.SheetAgentBroadcastService;
+import inetsoft.web.wiz.pairing.SheetJoinService;
 import inetsoft.web.wiz.pairing.SheetRuntimeAccess;
 import inetsoft.web.wiz.pairing.SheetSessionService;
 import inetsoft.web.wiz.pairing.SheetType;
@@ -52,8 +53,11 @@ import org.springframework.stereotype.Service;
 
 import java.security.Principal;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -307,7 +311,8 @@ public class SheetOpenService {
       int assetScope = WizUtil.resolveAssetScope(scope);
       String assetPath = normalizeAssetPath(path);
 
-      JoinSession actingSession = sheetSessions.resolve(fromSessionToken, agentKey(user));
+      JoinSession actingSession = sheetSessions.resolveActing(fromSessionToken, agentKey(user));
+      requireComposerStillOpen(actingSession, fromSessionToken);
 
       if(actingSession == null) {
          throw new IllegalArgumentException(
@@ -368,11 +373,13 @@ public class SheetOpenService {
       // later attach to the runtime dies on "Invalid user found" otherwise. An expired acting
       // runtime does not matter here -- the asset is named explicitly -- so fall back to the
       // agent's own principal, as createWorksheet does.
-      RuntimeSheet actingSheet;
+      RuntimeSheet actingSheet = null;
 
       try {
-         actingSheet = runtimeAccess.getSheetForPairing(
-            actingSession.sheetType(), actingSession.runtimeId(), user);
+         if(!SheetSessionService.isComposer(actingSession)) {
+            actingSheet = runtimeAccess.getSheetForPairing(
+               actingSession.sheetType(), actingSession.runtimeId(), user);
+         }
       }
       catch(PairingException e) {
          if(e.getKind() != PairingException.Kind.SESSION_EXPIRED) {
@@ -382,7 +389,7 @@ public class SheetOpenService {
          actingSheet = null;
       }
 
-      Principal browserUser = actingSheet == null ? user : actingSheet.getUser();
+      Principal browserUser = browserPrincipal(actingSession, actingSheet, user);
       String runtimeId;
       List<String> warnings = List.of();
       // The Composer allows one tab per asset, so a second runtime of an asset the browser
@@ -775,7 +782,8 @@ public class SheetOpenService {
    public JoinSession createViewsheet(String fromSessionToken, Principal user,
                                       AssetEntry dataSource) throws Exception
    {
-      JoinSession actingSession = sheetSessions.resolve(fromSessionToken, agentKey(user));
+      JoinSession actingSession = sheetSessions.resolveActing(fromSessionToken, agentKey(user));
+      requireComposerStillOpen(actingSession, fromSessionToken);
 
       if(actingSession == null) {
          throw new IllegalArgumentException(
@@ -809,11 +817,13 @@ public class SheetOpenService {
       // runtime must be opened as the BROWSER's principal, not the agent's, or the browser's
       // own later attach to it dies on "Invalid user found" -- two principals for the same
       // user differing only by session.
-      RuntimeSheet actingSheet;
+      RuntimeSheet actingSheet = null;
 
       try {
-         actingSheet = runtimeAccess.getSheetForPairing(
-            actingSession.sheetType(), actingSession.runtimeId(), user);
+         if(!SheetSessionService.isComposer(actingSession)) {
+            actingSheet = runtimeAccess.getSheetForPairing(
+               actingSession.sheetType(), actingSession.runtimeId(), user);
+         }
       }
       catch(PairingException e) {
          // actingSession (a JoinSession, its own 30-minute-TTL store) can outlive its own
@@ -831,6 +841,14 @@ public class SheetOpenService {
       }
 
       if(dataSource == null) {
+         if(SheetSessionService.isComposer(actingSession)) {
+            throw new IllegalArgumentException(
+               "No data source was given, and a Composer session has no worksheet of its own to " +
+               "default to. Pass type/path (and datasource/table for a physical table) naming " +
+               "the source to build the new viewsheet from, or pass the session of a connected " +
+               "worksheet.");
+         }
+
          if(actingSession.sheetType() != SheetType.WORKSHEET) {
             throw new IllegalArgumentException(
                "No data source was given and the connected session is not a worksheet, so " +
@@ -855,7 +873,7 @@ public class SheetOpenService {
             "You do not have permission to create a viewsheet in the Visual Composer.");
       }
 
-      Principal browserUser = actingSheet == null ? user : actingSheet.getUser();
+      Principal browserUser = browserPrincipal(actingSession, actingSheet, user);
       String runtimeId = viewsheetService.openTemporaryViewsheet(null, dataSource, browserUser, null);
 
       // openTemporaryViewsheet already assigned this runtime its own temporary AssetEntry
@@ -914,7 +932,8 @@ public class SheetOpenService {
     *                                  problem and, where there is one, the next tool to call.
     */
    public JoinSession createWorksheet(String fromSessionToken, Principal user) throws Exception {
-      JoinSession actingSession = sheetSessions.resolve(fromSessionToken, agentKey(user));
+      JoinSession actingSession = sheetSessions.resolveActing(fromSessionToken, agentKey(user));
+      requireComposerStillOpen(actingSession, fromSessionToken);
 
       if(actingSession == null) {
          throw new IllegalArgumentException(
@@ -956,11 +975,13 @@ public class SheetOpenService {
       // comment): the new runtime must be opened as the BROWSER's principal, not the agent's,
       // or the browser's own later attach to it dies on "Invalid user found" -- two principals
       // for the same user differing only by session.
-      RuntimeSheet actingSheet;
+      RuntimeSheet actingSheet = null;
 
       try {
-         actingSheet = runtimeAccess.getSheetForPairing(
-            actingSession.sheetType(), actingSession.runtimeId(), user);
+         if(!SheetSessionService.isComposer(actingSession)) {
+            actingSheet = runtimeAccess.getSheetForPairing(
+               actingSession.sheetType(), actingSession.runtimeId(), user);
+         }
       }
       catch(PairingException e) {
          // Unlike createViewsheet, this method has no dataSource to default from the acting
@@ -978,7 +999,7 @@ public class SheetOpenService {
          actingSheet = null;
       }
 
-      Principal browserUser = actingSheet == null ? user : actingSheet.getUser();
+      Principal browserUser = browserPrincipal(actingSession, actingSheet, user);
       String runtimeId = viewsheetService.openTemporaryWorksheet(browserUser, null);
 
       // Bug #76738: openTemporaryWorksheet(browserUser, null) does NOT leave the runtime
@@ -1027,6 +1048,216 @@ public class SheetOpenService {
       broadcast.sendToComposer(actingSession.socketSessionId(), command);
 
       return wsSession;
+   }
+
+   /**
+    * One sheet tab open in a Composer browser tab, as {@link #listOpenSheets} reports it.
+    *
+    * @param runtimeId     the runtime the tab shows; pass it to {@link #attachOpenSheet}
+    * @param sheetType     {@code viewsheet} or {@code worksheet}
+    * @param label         the tab's name
+    * @param path          the saved asset's repository path, or {@code null} for a sheet that was
+    *                      never saved
+    * @param modified      whether the tab has changes not saved yet
+    * @param agentAttached whether an agent session is already bound to the runtime
+    */
+   public record OpenSheetTab(String runtimeId, String sheetType, String label, String path,
+                              boolean modified, boolean agentAttached) {}
+
+   /**
+    * The sheet tabs open in the Composer browser tab that Composer session {@code token} pairs
+    * (Bug #82242): the design runtimes of the session's own user that were opened on that page's
+    * socket (any socket the page has used, so a reconnect does not hide them). Saved or not.
+    *
+    * @throws IllegalArgumentException when {@code token} is not a live Composer session of the
+    *                                  caller
+    */
+   public List<OpenSheetTab> listOpenSheets(String token, Principal user) throws Exception {
+      JoinSession composer = requireComposerSession(token, user, "attach_open_sheet");
+      List<OpenSheetTab> tabs = new ArrayList<>();
+
+      for(RuntimeSheet rs : composerTabRuntimes(composer)) {
+         AssetEntry entry = rs.getEntry();
+         boolean saved = entry != null && entry.getScope() != AssetRepository.TEMPORARY_SCOPE;
+         String label = entry == null ? rs.getID()
+            : entry.getName() != null ? entry.getName() : entry.toView();
+         tabs.add(new OpenSheetTab(
+            rs.getID(), rs instanceof RuntimeViewsheet ? "viewsheet" : "worksheet", label,
+            saved ? entry.getPath() : null, rs.getSavePoint() != rs.getCurrent(),
+            !sheetSessions.findAllOnRuntime(rs.getID()).isEmpty()));
+      }
+
+      return tabs;
+   }
+
+   /**
+    * Pairs the caller to a sheet tab already open in the Composer tab that Composer session
+    * {@code token} pairs (Bug #82242), with its live, unsaved state: a whole-sheet session on that
+    * runtime, bound to the page's socket like a sheet opened through it. Only a runtime
+    * {@link #listOpenSheets} lists can be attached, so the runtime is the session user's own,
+    * a design runtime, and on this page.
+    *
+    * @param force worksheets only: close a worksheet session already held for this identity on a
+    *              different worksheet instead of refusing
+    * @throws IllegalArgumentException naming the problem and the next call
+    */
+   public JoinSession attachOpenSheet(String token, Principal user, String runtimeId,
+                                      boolean force)
+      throws Exception
+   {
+      JoinSession composer = requireComposerSession(token, user, "attach_open_sheet");
+
+      if(runtimeId == null || runtimeId.isBlank()) {
+         throw new IllegalArgumentException(
+            "Provide the runtimeId of the open sheet to attach to; call attach_open_sheet " +
+            "without arguments to list the sheets open in the Composer.");
+      }
+
+      RuntimeSheet target = null;
+
+      for(RuntimeSheet rs : composerTabRuntimes(composer)) {
+         if(runtimeId.trim().equals(rs.getID())) {
+            target = rs;
+            break;
+         }
+      }
+
+      if(target == null) {
+         throw new IllegalArgumentException(
+            "No sheet with runtimeId '" + runtimeId.trim() + "' is open in the connected " +
+            "Composer tab. Call attach_open_sheet without arguments to list the open sheets, or " +
+            "open a saved one with open_viewsheet / open_worksheet.");
+      }
+
+      boolean isViewsheet = target instanceof RuntimeViewsheet;
+      SheetType type = isViewsheet ? SheetType.VIEWSHEET : SheetType.WORKSHEET;
+
+      if(!isViewsheet) {
+         JoinSession held = sheetSessions.findOpen(composer.ownerIdentity(), SheetType.WORKSHEET);
+
+         if(held != null && target.getID().equals(held.runtimeId()) && held.editorContext() == null) {
+            // already attached to this very worksheet: hand back the session it has
+            return held;
+         }
+
+         releaseHeldWorksheetSession(composer.ownerIdentity(), force, "attach_open_sheet");
+      }
+
+      JoinSession session = sheetSessions.open(target.getID(), composer.ownerIdentity(), type,
+                                               composer.socketSessionId(),
+                                               composer.socketUserName(), null);
+
+      // the runtime now pushes to the page's current socket, whichever one it was opened on
+      target.setSocketSessionId(composer.socketSessionId());
+
+      if(composer.socketUserName() != null) {
+         target.setSocketUserName(composer.socketUserName());
+      }
+
+      try {
+         broadcast.sendAgentActive(session);
+      }
+      catch(Exception ex) {
+         LOG.warn("Open sheet attached, but notifying the browser failed (runtimeId={})",
+                  target.getID(), ex);
+      }
+
+      return session;
+   }
+
+   /**
+    * The live Composer session {@code token} names, for the caller.
+    *
+    * @throws IllegalArgumentException when it is not one, saying why
+    */
+   private JoinSession requireComposerSession(String token, Principal user, String toolName)
+      throws PairingException
+   {
+      JoinSession composer = sheetSessions.peekComposer(token, agentKey(user));
+      requireComposerStillOpen(composer, token);
+
+      if(composer == null) {
+         throw new IllegalArgumentException(
+            "No connected Composer session: " + token + ". " + toolName + " needs a Composer " +
+            "pairing; ask the user to click the link icon in the Composer toolbar and run " +
+            "connect_sheet with the code.");
+      }
+
+      return sheetSessions.resolveActing(token, agentKey(user));
+   }
+
+   /**
+    * The design runtimes open on the page of {@code composer}, owned by its own user. Matched by
+    * every socket id the page has used, since a runtime keeps the id it was opened on until
+    * something re-stamps it.
+    */
+   private List<RuntimeSheet> composerTabRuntimes(JoinSession composer) {
+      Principal browser = sheetSessions.composerBrowser(composer.sessionToken());
+
+      if(browser == null) {
+         return List.of();
+      }
+
+      Set<String> sockets = sheetSessions.composerSocketIds(composer.sessionToken());
+      Map<String, RuntimeSheet> byId = new LinkedHashMap<>();
+      RuntimeSheet[] viewsheets = viewsheetService.getRuntimeViewsheets(browser);
+      RuntimeSheet[] worksheets = worksheetService.getRuntimeSheets(browser);
+
+      for(RuntimeSheet[] group : Arrays.asList(viewsheets, worksheets)) {
+         if(group == null) {
+            continue;
+         }
+
+         for(RuntimeSheet rs : group) {
+            if(rs == null || rs.getID() == null || byId.containsKey(rs.getID()) ||
+               rs.getID().contains(ViewsheetService.PREVIEW_VIEWSHEET) ||
+               ViewerModePolicy.isViewerRuntime(rs) ||
+               !(rs instanceof RuntimeViewsheet || rs instanceof RuntimeWorksheet) ||
+               rs.getSocketSessionId() == null || !sockets.contains(rs.getSocketSessionId()) ||
+               rs.getUser() == null ||
+               !PairingUtil.sameLogicalUser(composer.ownerIdentity(), rs.getUser()))
+            {
+               continue;
+            }
+
+            byId.put(rs.getID(), rs);
+         }
+      }
+
+      return new ArrayList<>(byId.values());
+   }
+
+   /**
+    * The principal a sheet opened or created through {@code actingSession} is opened as: the
+    * browser's, so the browser can attach to the new runtime. A sheet session takes it from its
+    * runtime's owner, a Composer session (Bug #82242) from the page that minted it. Falls back to
+    * the agent's own principal when neither is known, as before.
+    */
+   private Principal browserPrincipal(JoinSession actingSession, RuntimeSheet actingSheet,
+                                      Principal user)
+   {
+      if(actingSheet != null) {
+         return actingSheet.getUser();
+      }
+
+      Principal browser = SheetSessionService.isComposer(actingSession)
+         ? sheetSessions.composerBrowser(actingSession.sessionToken()) : null;
+      return browser == null ? user : browser;
+   }
+
+   /**
+    * Refuses a token whose Composer session ended with its tab (Bug #82242) with the text that
+    * says so, rather than the generic "invalid or expired session".
+    */
+   private void requireComposerStillOpen(JoinSession actingSession, String token)
+      throws PairingException
+   {
+      if(actingSession == null &&
+         SheetSessionService.COMPOSER_CLOSED.equals(sheetSessions.endedReason(token)))
+      {
+         throw new PairingException(PairingException.Kind.SESSION_EXPIRED,
+                                    SheetJoinService.COMPOSER_CLOSED_TEXT);
+      }
    }
 
    private static String agentKey(Principal agent) {

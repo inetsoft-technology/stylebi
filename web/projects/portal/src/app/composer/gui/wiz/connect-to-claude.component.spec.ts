@@ -1682,4 +1682,113 @@ describe("ConnectToClaudeComponent", () => {
          expect(detachCalls().length).toBe(0);
       });
    });
+   describe("Composer-scope pairing (Bug #82242)", () => {
+      let composerConn: { subscribe: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn> };
+      let composerClient: any;
+      let handlers: Map<string, (msg: any) => void>;
+
+      function composerComponent(focusedRuntimeId: string | null = null) {
+         const f = TestBed.createComponent(ConnectToClaudeComponent);
+         const c = f.componentInstance;
+         c.composerScope = true;
+         c.composerClient = composerClient;
+         c.focusedRuntimeId = focusedRuntimeId;
+         f.detectChanges();
+         return { f, c };
+      }
+
+      const reply = (dest: string, body: any) =>
+         handlers.get(dest)!({ frame: { body: JSON.stringify(body) } });
+
+      beforeEach(() => {
+         handlers = new Map();
+         composerConn = {
+            subscribe: vi.fn((dest: string, handler: (msg: any) => void) => {
+               handlers.set(dest, handler);
+               return { unsubscribe: vi.fn() };
+            }),
+            send: vi.fn()
+         };
+         composerClient = {
+            tabId: "tab-1",
+            whenConnected: vi.fn(() => of(composerConn)),
+            connectionError: vi.fn(() => new Subject<string>().asObservable())
+         };
+      });
+
+      it("mints on the Composer connection with sheet type COMPOSER and no runtime", () => {
+         const { c } = composerComponent();
+         c.requestCode();
+
+         expect(composerConn.send).toHaveBeenCalledWith(
+            "/events/wiz/pairing/mint", {},
+            JSON.stringify({ sheetType: "COMPOSER", tabId: "tab-1", focusedRuntimeId: null }));
+         expect(mockStompConnection.send).not.toHaveBeenCalled();
+      });
+
+      it("sends the focused sheet as a hint", () => {
+         const { c } = composerComponent("rt-focus");
+         c.requestCode();
+
+         const payload = JSON.parse(composerConn.send.mock.calls[0][2]);
+         expect(payload.focusedRuntimeId).toBe("rt-focus");
+         expect(payload.runtimeId).toBeUndefined();
+      });
+
+      it("keeps the code when the focused sheet changes", () => {
+         const { f, c } = composerComponent("rt-a");
+         c.requestCode();
+         reply("/user/commands/wiz/pairing/mint", { code: "ABC" });
+         c.runtimeId = "rt-b";
+         c.ngOnChanges({ runtimeId: { previousValue: "rt-a", currentValue: "rt-b",
+                                      firstChange: false, isFirstChange: () => false } } as any);
+         f.detectChanges();
+
+         expect(c.code).toBe("ABC");
+      });
+
+      it("shows connected on the Composer's join notice and ignores sheet notices", () => {
+         const { c } = composerComponent();
+         c.requestCode();
+         reply("/user/commands/wiz/pairing/mint", { code: "ABC" });
+
+         reply("/user/commands/wiz/pairing/joined", { runtimeId: "rt-x", sheetType: "VIEWSHEET" });
+         expect(c.isConnected).toBe(false);
+
+         reply("/user/commands/wiz/pairing/joined",
+               { runtimeId: "composer:s1", sheetType: "COMPOSER" });
+         expect(c.isConnected).toBe(true);
+         expect(c.code).toBeNull();
+      });
+
+      it("reads the Composer-level state when the host passes it", () => {
+         const { c } = composerComponent();
+         c.composerAgentConnected = true;
+         expect(c.isConnected).toBe(true);
+         c.composerAgentConnected = false;
+         expect(c.isConnected).toBe(false);
+         expect(c.currentTargetLabel).toBe("This Composer tab");
+      });
+
+      it("a sheet-scope instance ignores a Composer join notice", () => {
+         let joined: ((msg: any) => void) | null = null;
+         let mint: ((msg: any) => void) | null = null;
+         mockStompConnection.subscribe.mockImplementation((dest: string, h: (msg: any) => void) => {
+            if(dest === "/user/commands/wiz/pairing/joined") { joined = h; }
+            if(dest === "/user/commands/wiz/pairing/mint") { mint = h; }
+            return { unsubscribe: vi.fn() };
+         });
+         const f = TestBed.createComponent(ConnectToClaudeComponent);
+         const c = f.componentInstance;
+         c.runtimeId = "rt-1";
+         c.sheetType = "WORKSHEET";
+         c.socketConnection = mockSocketConnection;
+         f.detectChanges();
+         c.requestCode();
+         mint!({ frame: { body: JSON.stringify({ code: "XYZ" }) } });
+
+         joined!({ frame: { body: JSON.stringify({ runtimeId: "rt-1", sheetType: "COMPOSER" }) } });
+         expect(c.connected).toBe(false);
+      });
+   });
 });

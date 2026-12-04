@@ -33,6 +33,7 @@ import inetsoft.util.Catalog;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.web.binding.command.RefreshBindingTreeCommand;
 import inetsoft.web.binding.service.VSBindingTreeService;
+import inetsoft.web.composer.command.ComposerAgentActiveCommand;
 import inetsoft.web.composer.command.FocusSheetCommand;
 import inetsoft.web.composer.model.TreeNodeModel;
 import inetsoft.web.composer.vs.controller.VSLayoutControllerServiceProxy;
@@ -1130,6 +1131,22 @@ public class SheetAgentBroadcastService {
       sendToBrowser(session.socketUserName(), sessionId, session.runtimeId(), command);
    }
 
+   /**
+    * Tells the Composer tab on {@code socketSessionId} whether an agent is connected to it through
+    * a Composer pairing (Bug #82242), for the toolbar's link icon. Best-effort, like
+    * {@link #sendAgentActive}: callers must not let a failure here fail what triggered it.
+    */
+   public void sendComposerAgentActive(String socketSessionId, boolean active, String ownerLabel) {
+      if(socketSessionId == null) {
+         return;
+      }
+
+      sendToComposer(socketSessionId, ComposerAgentActiveCommand.builder()
+         .active(active)
+         .ownerLabel(active ? ownerLabel : null)
+         .build());
+   }
+
    /** Tells the browser tab for this runtime that no agent session is attached to it any more. */
    public void sendAgentInactive(JoinSession session) {
       String sessionId = session.socketSessionId();
@@ -1208,6 +1225,8 @@ public class SheetAgentBroadcastService {
          // not via this single-command path.
          case VIEWSHEET -> throw new IllegalStateException(
             "VIEWSHEET must be handled by broadcastViewsheetRefresh, not buildCommand");
+         case COMPOSER -> throw new IllegalStateException(
+            "A Composer session has no sheet to refresh");
       };
    }
 
