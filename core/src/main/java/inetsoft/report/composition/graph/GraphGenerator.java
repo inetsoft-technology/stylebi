@@ -948,6 +948,7 @@ public abstract class GraphGenerator {
       topDownApplied = false;
       createEGraph0();
       fixGraphProperties();
+      dropSeriesFillOverFills();
 
       if(topDownApplied) {
          for(int i = 0; i < graph.getElementCount(); i++) {
@@ -963,6 +964,28 @@ public abstract class GraphGenerator {
       }
 
       return graph;
+   }
+
+   // a marked line or line radar draws a translucent fill under each series
+   private static void setSeriesFill(LineElement line) {
+      line.setSeriesFillAlpha(SERIES_FILL_ALPHA);
+      line.setSeriesFillMax(LegendEntryCount.CROWDED_ABOVE);
+   }
+
+   // a line sharing its plot with bars or areas would cover them
+   private void dropSeriesFillOverFills() {
+      boolean fills = false;
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         GraphElement elem = graph.getElement(i);
+         fills = fills || elem instanceof IntervalElement || elem instanceof AreaElement;
+      }
+
+      for(int i = 0; fills && i < graph.getElementCount(); i++) {
+         if(graph.getElement(i) instanceof LineElement line) {
+            line.setSeriesFillAlpha(0);
+         }
+      }
    }
 
    protected PolarCoord createPolarCoord(int type, Scale xscale) {
@@ -1316,6 +1339,9 @@ public abstract class GraphGenerator {
          }
       }
 
+      // vector plots draw the grid and zero lines on whole pixels
+      graph.setGridLineSnap(vizContext.modern);
+
       if(legends != null) {
          Dimension2D psize = legends.getPreferredSize();
          legends.setPreferredSize(psize);
@@ -1335,6 +1361,9 @@ public abstract class GraphGenerator {
          // only a top or bottom row aligns
          graph.setLegendAlignment(row ? legends.getAlignment() : 0);
          graph.setLegendInMarkOrder(vizContext.modern);
+         // a modern top or bottom row sets its entries at their own width, the density's gap apart
+         graph.setLegendItemGap(vizContext.modern ?
+                                   VSChartChromeDefaults.legendItemGap(vizContext) : 0);
          graph.setLegendDistinctLabels(vizContext.modern);
          graph.setLegendCrispBand(vizContext.modern);
          graph.setLegendEllipsis(vizContext.modern);
@@ -1480,6 +1509,7 @@ public abstract class GraphGenerator {
    }
 
    private static final double BOX_TINT_ALPHA = 0.15;
+   private static final double SERIES_FILL_ALPHA = 0.06;
 
    private void initRelationElement(PlotDescriptor plotdesc, RelationElement elem) {
       // set source format
@@ -2624,6 +2654,11 @@ public abstract class GraphGenerator {
                      VSChartChromeDefaults.resolveAxisLineColor(xdesc.getLineColor(), ctx));
                   yscale.getAxisSpec().setLineVisible(xdesc.isLineVisible());
                   copySeededOff(xscale.getAxisSpec(), yscale.getAxisSpec());
+
+                  // modern keeps the value line off unless the author set the stage line
+                  if(ctx.modern && !xdesc.isUserLineVisible()) {
+                     seedLineOff(yscale.getAxisSpec());
+                  }
                }
             }
          }
@@ -3868,6 +3903,46 @@ public abstract class GraphGenerator {
    }
 
    /**
+    * The columns that belong to the milestone, which rows of one bar segment may differ in: the
+    * milestone field and the fields of the milestone's own Shape, Size, Text and Color (the
+    * color only when it is not the bars' color).
+    */
+   private Set<String> getGanttMilestoneColumns(GraphElement bar, PointElement point,
+                                                String[] names)
+   {
+      Set<String> cols = new HashSet<>();
+
+      if(names.length > 2 && names[2] != null) {
+         cols.add(names[2]);
+      }
+
+      if(point != null) {
+         VisualFrame[] frames = { point.getShapeFrame(), point.getSizeFrame(), point.getTextFrame() };
+
+         for(VisualFrame frame : frames) {
+            if(frame != null && frame.getField() != null) {
+               cols.add(frame.getField());
+            }
+         }
+
+         VisualFrame pointColor = point.getColorFrame();
+         VisualFrame barColor = bar.getColorFrame();
+         String field = pointColor == null ? null : pointColor.getField();
+
+         if(field != null && (barColor == null || !field.equals(barColor.getField()))) {
+            cols.add(field);
+         }
+      }
+
+      // the brushed copies of the columns
+      for(String col : new ArrayList<>(cols)) {
+         cols.add(ElementVO.ALL_PREFIX + col);
+      }
+
+      return cols;
+   }
+
+   /**
     * Check if this is a modern Gantt with a milestone field, which createElement0 draws as a bar
     * element and a milestone point element. The classic look keeps its frames and legends.
     */
@@ -4174,6 +4249,11 @@ public abstract class GraphGenerator {
                                   ? GraphConstants.DASH_LINE : 0);
          line.setStackGroup(true);
 
+         // the brushing layer of all data stays unfilled
+         if(vizContext.modern && !all) {
+            setSeriesFill(line);
+         }
+
          if(path != null && info.supportsPathField()) {
             line.setSortFields(path.getFullName());
          }
@@ -4320,6 +4400,10 @@ public abstract class GraphGenerator {
             elem.setFillLineStyle(desc.getPlotDescriptor().isFillGapWithDash()
                                      ? GraphConstants.DASH_LINE : 0);
 
+            if(vizContext.modern && !all) {
+               setSeriesFill(elem);
+            }
+
             if(desc.getPlotDescriptor().isPointLine()) {
                PointElement point = new PointElement();
                point.setHint("_show_point_", "true");
@@ -4427,12 +4511,21 @@ public abstract class GraphGenerator {
             // a task has a row per milestone, each repeating its Start and End: draw one
             // bar per (task, Start, End) and leave every row to the milestone points. a
             // Start = End row with a milestone value is the diamond only, and a blank End has
-            // no bar, so neither takes a sub-lane that pushes the task's bar off its line
-            elem.setGraphDataSelector(new GanttSegmentSelector(
-               getGanttSegmentKeys(names), names.length > 0 ? names[0] : null,
-               names.length > 1 ? names[1] : null, names.length > 2 ? names[2] : null));
+            // no bar, so neither takes a sub-lane that pushes the task's bar off its line. a
+            // classic dashboard keeps every row: rows of one task and span that differ in a
+            // color field stack as separate bars there
+            // a repeat is a row that differs from another only in the milestone, so a plan and
+            // an actual bar of one task (a color field, or other dimensions) both draw
             ChartAggregateRef milestone =
                (ChartAggregateRef) ((GanttChartInfo) info).getRTMilestoneField();
+            PointElement[] pointRef = new PointElement[1];
+
+            if(vizContext.modern) {
+               elem.setGraphDataSelector(new GanttSegmentSelector(
+                  () -> getGanttMilestoneColumns(elem, pointRef[0], names),
+                  names.length > 0 ? names[0] : null,
+                  names.length > 1 ? names[1] : null, names.length > 2 ? names[2] : null));
+            }
             ShapeFrame frame = milestone.getShapeFrame();
 
             if(frame == null) {
@@ -4442,6 +4535,7 @@ public abstract class GraphGenerator {
             PointElement point = new PointElement();
             point.setShapeFrame(frame);
             point.setHint(PointElement.HINT_GANTT_MILESTONE, "true");
+            pointRef[0] = point;
 
             // the diamond is drawn on top of the bar; a white outline keeps the bar's edge
             // visible beside a milestone on the bar's start or end date
@@ -4789,6 +4883,11 @@ public abstract class GraphGenerator {
                   linear.getAxisSpec().setLineColor(top.getAxisSpec().getLineColor());
                   linear.getAxisSpec().setLineVisible(top.getAxisSpec().isLineVisible());
                   copySeededOff(top.getAxisSpec(), linear.getAxisSpec());
+
+                  // modern keeps the value line off unless the author set the stage line
+                  if(vizContext.modern && !getAxisDescriptor(top, "x").isUserLineVisible()) {
+                     seedLineOff(linear.getAxisSpec());
+                  }
                }
 
                if(topFacetAxis != null && topFacetAxis.getFields().length > 0 &&
@@ -4919,6 +5018,14 @@ public abstract class GraphGenerator {
       }
       else {
          seededOffLines.remove(to);
+      }
+   }
+
+   // turn a shown line off as the modern seed does, so it still counts for the facet separators
+   private void seedLineOff(AxisSpec spec) {
+      if(spec.isLineVisible()) {
+         spec.setLineVisible(false);
+         seededOffLines.add(spec);
       }
    }
 

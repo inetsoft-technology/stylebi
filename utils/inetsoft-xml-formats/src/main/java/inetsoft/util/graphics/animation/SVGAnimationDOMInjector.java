@@ -161,7 +161,7 @@ public class SVGAnimationDOMInjector {
          }
 
          // Pareto charts have both bars and a cumulative-% line.  Animate the line after the
-         // last bar finishes (no ghost fill, no stagger — typically exactly one line): it reads
+         // last bar finishes (no stagger — typically exactly one line): it reads
          // as a summary of the bars, so it should not appear until they are all there.
          List<Element> paretoLines = annotLines.stream()
             .filter(g -> "true".equals(g.getAttribute("data-" + SVGSupport.ATTR_PARETO)))
@@ -1229,6 +1229,25 @@ public class SVGAnimationDOMInjector {
    }
 
    /**
+    * Wipe a line's series fill in left to right with its line. LineVO paints the fill in a
+    * nested {@code inetsoft-line-fill} group, which carries no boundary clip of its own for the
+    * wipe to replace.
+    */
+   private static void applyLineFillWipe(Element g, double delay) {
+      NodeList children = g.getChildNodes();
+
+      for(int i = 0; i < children.getLength(); i++) {
+         if(children.item(i) instanceof Element fill &&
+            SVGSupport.ANNOTATION_LINE_FILL.equals(fill.getAttribute("class")))
+         {
+            mergeStyle(fill, String.format(java.util.Locale.US,
+               "clip-path:inset(0 100%% 0 0);animation:inetsoft-line-wipe %.2fs cubic-bezier(0.4,0,0.2,1) %.2fs both",
+               AnimationConstants.DURATION, delay));
+         }
+      }
+   }
+
+   /**
     * Append the draw-on / wipe keyframes shared by every line animation.  Callers that can run
     * more than once per {@link #injectAnimation} invocation (the Pareto and multi-style line
     * helpers) rely on their caller emitting this once, so the SVG carries a single copy.
@@ -1242,8 +1261,7 @@ public class SVGAnimationDOMInjector {
    /**
     * Animate the Pareto cumulative-% line using a stroke-dashoffset draw-on effect.
     * Called from the bar-animation branch so bars animate first; the line begins drawing
-    * only after the last bar has finished.  Ghost fill is intentionally omitted — the Pareto
-    * line reads as a reference curve, not a data series.
+    * only after the last bar has finished.
     *
     * <p>The caller must have emitted the keyframes via {@link #appendLineDrawKeyframes}.
     */
@@ -1270,8 +1288,7 @@ public class SVGAnimationDOMInjector {
     *
     * <p>Series rank comes from {@link #buildSeriesRank} for the same reason as
     * {@link #injectLineAnimationFromAnnotations}: {@code data-series} alone collapses when one
-    * measure is split by a color dimension.  Ghost fill is intentionally omitted — a fill under
-    * the line would obscure the bars it overlays.
+    * measure is split by a color dimension.
     *
     * <p>The caller must have emitted the keyframes via {@link #appendLineDrawKeyframes}.
     *
@@ -1384,8 +1401,6 @@ public class SVGAnimationDOMInjector {
          "@keyframes inetsoft-line-fade{from{opacity:0}to{opacity:1}}";
       appendStyle(svgRoot, doc, css);
 
-      List<GhostFillInfo> ghostFills = new ArrayList<>();
-
       // Single pass over all annotated line groups.
       // data-dashed tells us which animation to apply — no pre-scan of stroke-dasharray needed.
       // firstDescendantPath recurses through Batik's intermediate style <g> to reach the <path>.
@@ -1410,33 +1425,8 @@ public class SVGAnimationDOMInjector {
 
          double delay = AnimationConstants.staggerDelay(seriesIdx, numSeries);
 
-         // Ghost fill — color comes from data-color annotation, not from SVG stroke parsing.
-         // The transform lives on Batik's inner style group (path's parent), not on the annotation
-         // group itself.  Each series fills independently from its line to the baseline (y=0 in
-         // local coords), so crossing lines never produce self-intersecting polygons.
-         // Step/jump lines use axis-aligned segments; a fill polygon would create a visually
-         // incorrect "ghost" area that doesn't match the stepped shape.
-         boolean isStep = "true".equals(g.getAttribute("data-" + SVGSupport.ATTR_STEP));
-         if(!isAreaChart && !isStep) {
-            String pathFill = path.getAttribute("fill");
-            boolean hasFill = !pathFill.isEmpty() && !"none".equals(pathFill) && !pathFill.startsWith("url(");
-
-            if(!hasFill) {
-               int[] rgb     = parseColorData(g.getAttribute("data-" + SVGSupport.ATTR_COLOR));
-               String lineD  = path.getAttribute("d");
-               String polygon = SVGAnimationInjector.buildFillPolygon(lineD);
-
-               if(rgb != null && polygon != null && !polygon.isEmpty()) {
-                  String transform = ((Element) path.getParentNode()).getAttribute("transform");
-                  String clipPath  = path.getAttribute("clip-path");
-                  ghostFills.add(new GhostFillInfo(polygon, rgb, delay,
-                                                   (Element) g.getParentNode(), g, seriesIdx,
-                                                   transform, clipPath));
-               }
-            }
-         }
-
          applyLineDrawAnimation(g, path, delay);
+         applyLineFillWipe(g, delay);
       }
 
       // Area fill groups — wipe left-to-right, then reshape stacked fills into bands.  Only the
@@ -1445,14 +1435,6 @@ public class SVGAnimationDOMInjector {
       // silently skip the band reshaping (same reason the multi-style branch filters).
       injectAreaFillAnimation(annotAreas, areaBorderLines(annotLines, areaColorRank), doc,
                               areaColorRank, numSeries);
-
-      // Inject ghost fills in reverse so earlier (lower-indexed) series render behind later ones.
-      for(int gi = ghostFills.size() - 1; gi >= 0; gi--) {
-         GhostFillInfo gf = ghostFills.get(gi);
-         injectGhostFill(doc, gf.panel, gf.insertBeforeGroup, gf.polygon,
-                         gf.rgb, gf.delay, ghostFills.size(), gi, gf.transform,
-                         gf.clipPath);
-      }
 
       // Dot groups: siblings of annotated line groups that contain point markers.
       // Only look within panels that already have annotated lines — avoids full-SVG scan.
@@ -2203,75 +2185,6 @@ public class SVGAnimationDOMInjector {
    private static double parseAttr(Element el, String name) {
       String v = el.getAttribute(name);
       return v.isEmpty() ? 0 : Double.parseDouble(v);
-   }
-
-   /**
-    * Parse a {@code data-color} attribute value ("r,g,b" comma-separated integers) to int[3].
-    * Returns null if the attribute is absent, empty, or malformed.
-    */
-   private static int[] parseColorData(String colorAttr) {
-      if(colorAttr == null || colorAttr.isEmpty()) {
-         return null;
-      }
-
-      String[] parts = colorAttr.split(",", 3);
-
-      if(parts.length != 3) {
-         return null;
-      }
-
-      try {
-         return new int[]{
-            Integer.parseInt(parts[0].trim()),
-            Integer.parseInt(parts[1].trim()),
-            Integer.parseInt(parts[2].trim())
-         };
-      }
-      catch(NumberFormatException e) {
-         return null;
-      }
-   }
-
-   /**
-    * Inject a ghost (translucent) fill polygon for a solid line series.
-    * The fill polygon goes from the line path down to the baseline (y=0 in local coords).
-    * Wipes left-to-right in sync with the line draw (same delay and easing).
-    */
-   private static void injectGhostFill(Document doc, Element panel, Element insertBefore,
-                                       String polygon, int[] rgb, double lineDelay,
-                                       int numSeries, int seriesIdx, String transform,
-                                       String clipPath)
-   {
-      double opacity = 0.05 + (numSeries - 1 - seriesIdx) * 0.015;
-      opacity = Math.min(opacity, 0.15);
-      String fill = String.format("rgba(%d,%d,%d,%.3f)", rgb[0], rgb[1], rgb[2], opacity);
-
-      String wipeStyle = String.format(
-         "clip-path:inset(0 100%% 0 0);animation:inetsoft-line-wipe %.2fs cubic-bezier(0.4,0,0.2,1) %.2fs both",
-         AnimationConstants.DURATION, lineDelay);
-
-      Element ghostPath = doc.createElementNS(SVG_NS, "path");
-      ghostPath.setAttribute("d", polygon);
-      ghostPath.setAttribute("fill", fill);
-      ghostPath.setAttribute("stroke", "none");
-      ghostPath.setAttribute("style", wipeStyle);
-
-      if(clipPath != null && !clipPath.isEmpty()) {
-         // Boundary clip on a wrapper so the wipe clip-path does not evict it.
-         Element wrapper = doc.createElementNS(SVG_NS, "g");
-         if(transform != null && !transform.isEmpty()) {
-            wrapper.setAttribute("transform", transform);
-         }
-         wrapper.setAttribute("clip-path", clipPath);
-         wrapper.appendChild(ghostPath);
-         panel.insertBefore(wrapper, insertBefore);
-      }
-      else {
-         if(transform != null && !transform.isEmpty()) {
-            ghostPath.setAttribute("transform", transform);
-         }
-         panel.insertBefore(ghostPath, insertBefore);
-      }
    }
 
    // -------------------------------------------------------------------------
@@ -3464,10 +3377,9 @@ public class SVGAnimationDOMInjector {
     * <b>outline hit band</b> ({@code stroke:rgba(0,0,0,0)}, {@code pointer-events:stroke}) is
     * appended inside the group, so each series stays reachable by its edge regardless of overlap.
     *
-    * <p>Only line-style radar ({@code CHART_RADAR}), whose real path is {@code fill="none"},
-    * additionally gets a semi-transparent ghost fill path injected inside the group (inherits the
-    * animation) so the polygon still reads as filled. Fill-style radar ({@code CHART_FILL_RADAR})
-    * already has a real filled path and needs no ghost fill.
+    * <p>A marked line radar's translucent fill is painted by LineVO in a nested
+    * {@code inetsoft-line-fill} group of the series group, so it grows with its outline; this
+    * adds no fill of its own.
     */
    private static void injectRadarAnimation(Element svgRoot, Document doc) {
       // Collect both line and area annotation groups — radar uses one or the other.
@@ -3575,28 +3487,8 @@ public class SVGAnimationDOMInjector {
 
          if(path != null) {
             String pathD = path.getAttribute("d");
-            boolean lineStyle = "none".equals(path.getAttribute("fill"));
 
             if(!pathD.isEmpty()) {
-               if(lineStyle) {
-                  // Line radar: the real path is fill="none". Inject a ghost fill — a
-                  // semi-transparent copy inside the group so it inherits the spring animation.
-                  // pointer-events:none keeps interaction on the explicit hit band added below.
-                  int[] rgb = parseColorData(g.getAttribute("data-" + SVGSupport.ATTR_COLOR));
-
-                  if(rgb != null) {
-                     Element ghostPath = doc.createElementNS(SVG_NS, "path");
-                     ghostPath.setAttribute("d", pathD);
-                     ghostPath.setAttribute("fill",
-                        String.format("rgba(%d,%d,%d,0.12)", rgb[0], rgb[1], rgb[2]));
-                     ghostPath.setAttribute("stroke", "none");
-                     ghostPath.setAttribute("pointer-events", "none");
-                     // path may be nested inside a Batik intermediate style <g>; insertBefore
-                     // requires the reference node to be a direct child of the receiver.
-                     Element pathParent = (Element) path.getParentNode();
-                     pathParent.insertBefore(ghostPath, path);
-                  }
-               }
                // The real polygon path must NOT capture pointer events over its interior:
                // overlapping series are painted back-to-front, so the largest (front) polygon
                // would otherwise swallow every hover and the underlying series could never be
@@ -3857,7 +3749,9 @@ public class SVGAnimationDOMInjector {
          // Note: area charts also emit inetsoft-line groups for their upper edge, so this rule
          // applies to area charts as well. That is intentional — the opacity transition gives
          // area series a smooth fade-in/fade-out on hover, exactly as for pure line series.
-         ".inetsoft-line{pointer-events:all;transition:" + tr + "}");
+         ".inetsoft-line{pointer-events:all;transition:" + tr + "}" +
+         // A line's series fill dims with its group but is never a hit target.
+         ".inetsoft-line-fill{pointer-events:none}");
 
       appendMultiStyleHoverCSS(svgRoot, doc, dim);
    }
@@ -4135,31 +4029,6 @@ public class SVGAnimationDOMInjector {
          this.fillPath = fillPath;
          this.linePath = linePath;
          this.smooth = smooth;
-      }
-   }
-
-   private static final class GhostFillInfo {
-      final String polygon;
-      final int[] rgb;
-      final double delay;
-      final Element panel;
-      final Element insertBeforeGroup;
-      final int seriesIdx;
-      final String transform;
-      final String clipPath;
-
-      GhostFillInfo(String polygon, int[] rgb, double delay,
-                    Element panel, Element insertBeforeGroup, int seriesIdx, String transform,
-                    String clipPath)
-      {
-         this.polygon = polygon;
-         this.rgb = rgb;
-         this.delay = delay;
-         this.panel = panel;
-         this.insertBeforeGroup = insertBeforeGroup;
-         this.seriesIdx = seriesIdx;
-         this.transform = transform;
-         this.clipPath = clipPath;
       }
    }
 }

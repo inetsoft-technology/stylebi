@@ -20,6 +20,7 @@ import { Directive, ElementRef, EventEmitter, Input, OnDestroy, Output } from "@
 import { Subject } from "rxjs";
 import { takeUntil } from "rxjs/operators";
 import { TailAnchor } from "../../widget/tooltip/tooltip-tail-placement";
+import { GRID_LINE_SELECTOR, LineCoords, snapGridLines } from "./grid-line-snap";
 import { EdgeFractions, markEdgeFractions } from "./mark-edges";
 
 /**
@@ -204,6 +205,21 @@ export class ChartInlineSvgDirective implements OnDestroy {
    /** Label classes paired with the HOVER_CLASSES groups by data-row/data-col. */
    private static readonly HOVER_LABEL_CLASSES = [".inetsoft-bar-label", ".inetsoft-point-label",
       ".inetsoft-treemap-label", ".inetsoft-mekko-label", ".inetsoft-relation-label"];
+   /** Server coordinates of the marked grid lines, so every device pixel snap starts from them. */
+   private gridLineOrigin = new WeakMap<Element, LineCoords>();
+   /** True while the listeners that re-snap the grid lines are attached. */
+   private gridSnapArmed = false;
+   /** Pending animation frame of a grid line snap, or null. */
+   private gridSnapFrame: number | null = null;
+   /** Watches the host's size and visibility while grid lines are shown. */
+   private gridResizeObserver: ResizeObserver | null = null;
+   /** Matches the current device pixel ratio, so a zoom or a move to another screen is seen. */
+   private gridDprQuery: MediaQueryList | null = null;
+   private readonly gridSnapListener = () => this.scheduleGridSnap();
+   private readonly gridDprListener = () => {
+      this.watchDevicePixelRatio();
+      this.scheduleGridSnap();
+   };
    private readonly destroy$ = new Subject<void>();
 
    constructor(private element: ElementRef, private http: HttpClient) {
@@ -236,6 +252,7 @@ export class ChartInlineSvgDirective implements OnDestroy {
       this.revokeRasterUrl();
       this.teardownAreaHover();
       this.teardownLineSeriesHover();
+      this.teardownGridSnap();
    }
 
    private loadSvg(reloading = false): void {
@@ -294,6 +311,7 @@ export class ChartInlineSvgDirective implements OnDestroy {
       }
       else {
          this.revokeRasterUrl();
+         this.teardownGridSnap();
          this.element.nativeElement.innerHTML = "";
          this.elementGroupMap.clear();
          this.anchorGroupMap.clear();
@@ -996,6 +1014,8 @@ export class ChartInlineSvgDirective implements OnDestroy {
             }
          }
       }
+
+      this.updateGridSnap();
    }
 
    /**
@@ -1372,6 +1392,75 @@ export class ChartInlineSvgDirective implements OnDestroy {
       // path, innerHTML is replaced before this method runs, so the old elements are already
       // detached from the DOM. In the ngOnDestroy() call path, Angular is about to remove the
       // host element entirely. In both cases, resetting the style would be a no-op.
+   }
+
+   /**
+    * Snap the server-marked grid lines to device pixels, and keep them snapped while any are
+    * shown: again on a pixel ratio change, a host resize or reveal, and a window resize.
+    */
+   private updateGridSnap(): void {
+      if(!this.element.nativeElement.querySelector(GRID_LINE_SELECTOR)) {
+         this.teardownGridSnap();
+         return;
+      }
+
+      this.snapGridLinesNow();
+
+      if(this.gridSnapArmed) {
+         return;
+      }
+
+      this.gridSnapArmed = true;
+      window.addEventListener("resize", this.gridSnapListener);
+
+      if(typeof ResizeObserver === "function") {
+         this.gridResizeObserver = new ResizeObserver(this.gridSnapListener);
+         this.gridResizeObserver.observe(this.element.nativeElement);
+      }
+
+      this.watchDevicePixelRatio();
+   }
+
+   // the query names one ratio, so it is replaced after each change
+   private watchDevicePixelRatio(): void {
+      this.gridDprQuery?.removeEventListener("change", this.gridDprListener);
+      this.gridDprQuery = typeof window.matchMedia === "function" ?
+         window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`) : null;
+      this.gridDprQuery?.addEventListener("change", this.gridDprListener);
+   }
+
+   // one snap per frame however many events ask for it
+   private scheduleGridSnap(): void {
+      if(typeof requestAnimationFrame !== "function") {
+         this.snapGridLinesNow();
+      }
+      else if(this.gridSnapFrame === null) {
+         this.gridSnapFrame = requestAnimationFrame(() => {
+            this.gridSnapFrame = null;
+            this.snapGridLinesNow();
+         });
+      }
+   }
+
+   private snapGridLinesNow(): void {
+      snapGridLines(this.element.nativeElement, window.devicePixelRatio || 1, this.gridLineOrigin);
+   }
+
+   private teardownGridSnap(): void {
+      if(this.gridSnapFrame !== null) {
+         cancelAnimationFrame(this.gridSnapFrame);
+         this.gridSnapFrame = null;
+      }
+
+      this.gridResizeObserver?.disconnect();
+      this.gridResizeObserver = null;
+      this.gridDprQuery?.removeEventListener("change", this.gridDprListener);
+      this.gridDprQuery = null;
+
+      if(this.gridSnapArmed) {
+         window.removeEventListener("resize", this.gridSnapListener);
+         this.gridSnapArmed = false;
+      }
    }
 
    /**
