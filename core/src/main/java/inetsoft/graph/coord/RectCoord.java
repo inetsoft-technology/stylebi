@@ -512,6 +512,7 @@ public class RectCoord extends Coordinate {
                                        pbox.getWidth() + getDepth(),
                                        pbox.getHeight() + getDepth());
          vgraph.setPlotBounds(pbox);
+         fitPlotBounds = pbox;
 
          // this must be called after getElementBounds since getElementBounds
          // is supposed to return the sizes before the coord transformation.
@@ -938,6 +939,22 @@ public class RectCoord extends Coordinate {
       getVGraph().setPlotBounds(pbounds);
 
       return scaledVGraph = vgraph;
+   }
+
+   /**
+    * Set the plot bounds of the vgraph back to the bounds from fit. getScaledVGraph() puts the
+    * pre-fit plot bounds on the vgraph so the element bounds of the cells in a facet can be
+    * merged. A cell that is fit before its neighbors is asked for its element bounds (and its
+    * scaled vgraph is created) after it is fit, which leaves the pre-fit bounds on the vgraph.
+    * The vgraph is clipped to its plot bounds when painted, so a cell with the stale bounds
+    * would clip away the marks that fall outside of them.
+    */
+   void restoreFitPlotBounds() {
+      VGraph vgraph = getVGraph();
+
+      if(vgraph != null && fitPlotBounds != null) {
+         vgraph.setPlotBounds(fitPlotBounds);
+      }
    }
 
    /**
@@ -2542,6 +2559,7 @@ public class RectCoord extends Coordinate {
    private DefaultAxis yaxis2; // right y axis
    private FacetCoord facet;
    private transient VGraph scaledVGraph;
+   private transient Rectangle2D fitPlotBounds;
    // index position (e.g. TOP_AXIS) to axis index [x2, y1, x1, y2]
    private transient Integer[] axesAt = new Integer[5];
    // cached values

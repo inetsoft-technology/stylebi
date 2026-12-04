@@ -267,8 +267,9 @@ public class BarVO extends ElementVO {
 
          double minStep = ielem0.getMinStepPx();
 
-         // a zero interval still draws nothing
-         if(rect && minStep > 0 && geom.getInterval() != 0) {
+         // a zero interval still draws nothing, unless the element also draws zero intervals
+         // (zero height, e.g. a Gantt zero-duration tick): then the tick gets the same floor
+         if(rect && minStep > 0 && (geom.getInterval() != 0 || ielem0.getZeroHeight() > 0)) {
             Rectangle2D drawn = path0.getBounds2D();
 
             if((stdOrientation ? drawn.getHeight() : drawn.getWidth()) < minStep) {

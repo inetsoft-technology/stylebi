@@ -35,6 +35,7 @@ import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.dnd.*;
+import inetsoft.web.viewsheet.command.MessageCommand;
 import inetsoft.web.viewsheet.handler.VSDrillHandler;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import org.slf4j.Logger;
@@ -74,6 +75,19 @@ public class VSChartBindingHandler {
                                 DataTransfer transfer, DropTarget target)
       throws Exception
    {
+      addRemoveColumns(rvs, assembly, transfer, target, null);
+   }
+
+   /**
+    * Process the drag & drop action.
+    *
+    * @param dispatcher where the notes about the drop go; <tt>null</tt> to drop them.
+    */
+   public void addRemoveColumns(RuntimeViewsheet rvs, ChartVSAssembly assembly,
+                                DataTransfer transfer, DropTarget target,
+                                CommandDispatcher dispatcher)
+      throws Exception
+   {
       ChartVSAssemblyInfo info = assembly.getChartInfo();
       VSChartInfo vinfo = info.getVSChartInfo();
       VSChartInfo oinfo = vinfo.clone();
@@ -92,6 +106,7 @@ public class VSChartBindingHandler {
       GraphDefault.setDefaultFormulas(oinfo, vinfo);
       GraphFormatUtil.fixDefaultNumberFormat(assembly.getChartDescriptor(), vinfo);
       applyCreationDefaults(rvs, info, landing);
+      landing.sendNotes(dispatcher);
    }
 
    /**
@@ -136,6 +151,7 @@ public class VSChartBindingHandler {
       GraphDefault.setDefaultFormulas(oinfo, vinfo);
       GraphFormatUtil.fixDefaultNumberFormat(assembly.getChartDescriptor(), vinfo);
       applyCreationDefaults(rvs, info, landing);
+      landing.sendNotes(dispatcher);
    }
 
    /**
@@ -285,7 +301,7 @@ public class VSChartBindingHandler {
          dropToTree(refs.get(0), info, transfer, target, rvs);
       }
       else if(dndHandler.isGanttRegion(target.getDropType())) {
-         dropToGantt(refs.get(0), info, transfer, target, rvs);
+         landing.notes.addAll(dropToGantt(refs.get(0), info, transfer, target, rvs));
       }
 
       return null;
@@ -348,16 +364,17 @@ public class VSChartBindingHandler {
       dndHandler.dropToTree(ref, cinfo, transfer, target);
    }
 
-   private void dropToGantt(ChartRef ref, ChartVSAssemblyInfo info,
-                              ChartTransfer transfer, BindingDropTarget target,
-                              RuntimeViewsheet rvs) throws Exception
+   // a date dimension is turned into a measure by the handler, so only a null is dropped here
+   private List<String> dropToGantt(ChartRef ref, ChartVSAssemblyInfo info,
+                                    ChartTransfer transfer, BindingDropTarget target,
+                                    RuntimeViewsheet rvs) throws Exception
    {
-      if(ref == null || !ref.isMeasure()) {
-         return;
+      if(ref == null) {
+         return Collections.emptyList();
       }
 
       VSChartInfo cinfo = info.getVSChartInfo();
-      dndHandler.dropToGantt(ref, cinfo, transfer, target, VizContext.of(info));
+      return dndHandler.dropToGantt(ref, cinfo, transfer, target, VizContext.of(info));
    }
 
    private ChartRef dropToChartView(ChartRef ref, ChartVSAssemblyInfo info,
@@ -674,8 +691,25 @@ public class VSChartBindingHandler {
       }
    }
 
-   /** The fields a drop placed, by the region each took, and whether one was refused. */
+   /**
+    * The fields a drop placed, by the region each took, whether one was refused, and the
+    * notes for the user about what the drop did.
+    */
    private static final class Landing {
+      // an info message shows as a passing notification, the drop has already been applied
+      void sendNotes(CommandDispatcher dispatcher) {
+         if(dispatcher == null) {
+            return;
+         }
+
+         for(String note : notes) {
+            MessageCommand command = new MessageCommand();
+            command.setMessage(note);
+            command.setType(MessageCommand.Type.INFO);
+            dispatcher.sendCommand(command);
+         }
+      }
+
       void add(int region, List<ChartRef> refs) {
          // no region, nothing placed
          if(region > 0) {
@@ -693,6 +727,7 @@ public class VSChartBindingHandler {
       }
 
       private final Map<Integer, List<ChartRef>> regions = new LinkedHashMap<>();
+      private final List<String> notes = new ArrayList<>();
       private boolean refused;
    }
 

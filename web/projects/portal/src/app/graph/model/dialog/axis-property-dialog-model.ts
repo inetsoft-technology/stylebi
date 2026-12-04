@@ -24,6 +24,8 @@ export interface AxisPropertyDialogModel {
    axisLabelPaneModel: AxisLabelPaneModel;
    aliasPaneModel: AliasPaneModel;
    timeSeries: boolean;
+   // the time axis of a Gantt: date minimum/maximum and an increment
+   ganttTime?: boolean;
    linear: boolean;
    outer: boolean;
    aliasSupported: boolean;

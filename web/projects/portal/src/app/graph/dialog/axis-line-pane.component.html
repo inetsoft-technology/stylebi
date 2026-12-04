@@ -19,7 +19,7 @@
   <fieldset>
     <legend>_#(Options)</legend>
     <div class="shell-form-row shell-form-row--checkbox gap-3">
-      @if (!linear) {
+      @if (!linear && !ganttTime) {
         <div class="col-auto">
           <div class="form-check">
             <input type="checkbox" class="form-check-input" id="ignoreNull"
@@ -105,10 +105,26 @@
       </div>
     </div>
   </fieldset>
-  @if (linear || timeSeries && !outer) {
+  @if (linear || timeSeries && !outer || ganttTime) {
     <fieldset>
       <legend>_#(Scale)</legend>
       <div class="shell-form-row--field row gap-3">
+        @if (ganttTime) {
+          <div class="col-auto d-flex flex-column gantt_minimum_id">
+            <label class="form-label" for="ganttMinimum">_#(Minimum)</label>
+            <input type="date" class="form-control" id="ganttMinimum"
+                   [ngModelOptions]="{standalone: true}" [(ngModel)]="minimumDate">
+          </div>
+          <div class="col-auto d-flex flex-column gantt_maximum_id">
+            <label class="form-label" for="ganttMaximum">_#(Maximum)</label>
+            <input type="date" class="form-control" id="ganttMaximum"
+                   [ngModelOptions]="{standalone: true}" [(ngModel)]="maximumDate"
+                   [class.is-invalid]="!!model.maximum && !minmaxValid">
+            @if (!!model.maximum && !minmaxValid) {
+              <div class="shell-alert shell-alert--danger">_#(viewer.viewsheet.numberRange.maxMinWarning)</div>
+            }
+          </div>
+        }
         @if (linear) {
           <div class="col-auto d-flex flex-column">
             <label class="form-label">_#(Minimum)</label>
@@ -146,7 +162,7 @@
         }
       </div>
       <div class="shell-form-row--field row gap-3">
-        @if (linear || timeSeries && !outer) {
+        @if (linear || timeSeries && !outer || ganttTime) {
           <div class="col-auto d-flex flex-column">
             <label class="form-label">_#(Major Increment)</label>
             <number-stepper formControlName="majorIncrement"

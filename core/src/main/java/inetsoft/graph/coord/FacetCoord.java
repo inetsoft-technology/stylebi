@@ -601,6 +601,16 @@ public class FacetCoord extends Coordinate {
       }
 
       if(getParentCoordinate() == null) {
+         // fitting a cell can create the scaled vgraph of a cell fit before it (to merge the
+         // element bounds), which sets the pre-fit plot bounds back on that cell
+         for(Coordinate[] row : getExpandedInnerCoords()) {
+            for(Coordinate coord : row) {
+               if(coord instanceof RectCoord) {
+                  ((RectCoord) coord).restoreFitPlotBounds();
+               }
+            }
+         }
+
          createGrid(x, y, w, h);
       }
    }

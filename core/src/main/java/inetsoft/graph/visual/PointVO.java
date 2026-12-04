@@ -115,6 +115,12 @@ public class PointVO extends ElementVO {
             vtext.setCollisionModifier(VLabel.MOVE_NONE);
          }
 
+         // the milestone labels of a modern Gantt are placed by placeMilestoneLabels(), so the
+         // free text layout that runs afterwards must neither move nor remove them
+         if(isLabelLevels(elem)) {
+            vtext.setCollisionModifier(VLabel.MOVE_NONE);
+         }
+
          if(shp == GShape.NIL) {
             ColorFrame cframe = elem.getColorFrame();
 
@@ -298,6 +304,17 @@ public class PointVO extends ElementVO {
             SVGSupport.ATTR_COL, String.valueOf(getColIndex())));
       }
 
+      // a new layout pass: the milestone labels are placed again in postLayoutText(), and a
+      // label hidden by the last pass gets its chance again
+      if(isLabelLevels(elem)) {
+         labelsPlaced = false;
+
+         if(labelHidden) {
+            vtext.setZIndex(hiddenLabelZIndex);
+            labelHidden = false;
+         }
+      }
+
       // make sure word cloud is not drawn in the neighboring area
       if(elem.isWordCloud()) {
          String key = "__cached_textClip" + CoreTool.arrayToString(gobj.getTuple());
@@ -415,6 +432,118 @@ public class PointVO extends ElementVO {
    }
 
    /**
+    * Place the milestone labels of a modern Gantt once all the labels of the graph are laid
+    * out. The first milestone of the graph to get here places them all.
+    */
+   @Override
+   public void postLayoutText() {
+      if(vtext != null && lvgraph != null && !labelsPlaced &&
+         isLabelLevels(((ElementGeometry) getGeometry()).getElement()))
+      {
+         placeMilestoneLabels(lvgraph);
+      }
+   }
+
+   /**
+    * Place the milestone labels of a Gantt, from left to right: above the diamond (where
+    * layoutText() put them), else on a second level above that, else hidden. Hiding a label
+    * loses less than overprinting it, and the milestone keeps its tooltip. A label at an edge of
+    * the plot is shifted inward so it does not overhang the plot.
+    */
+   private static void placeMilestoneLabels(VGraph vgraph) {
+      List<PointVO> points = new ArrayList<>();
+
+      for(int i = 0; i < vgraph.getVisualCount(); i++) {
+         if(vgraph.getVisual(i) instanceof PointVO point && point.vtext != null &&
+            isLabelLevels(((ElementGeometry) point.getGeometry()).getElement()))
+         {
+            point.labelsPlaced = true;
+
+            // a label without text or hidden by an earlier rule takes no room
+            if(point.vtext.getZIndex() >= 0) {
+               points.add(point);
+            }
+         }
+      }
+
+      points.sort(Comparator.comparingDouble(PointVO::getScreenX));
+      Rectangle2D plot = vgraph.getPlotBounds();
+      List<Rectangle2D> placed = new ArrayList<>();
+
+      for(PointVO point : points) {
+         VOText text = point.vtext;
+         Rectangle2D box = text.getBounds();
+         double x = box.getX() + getInwardShift(box, plot);
+         Rectangle2D level1 = new Rectangle2D.Double(x, box.getY(), box.getWidth(),
+                                                     box.getHeight());
+         // y-up: the second level is a label height (and a gap) above the first
+         Rectangle2D level2 = new Rectangle2D.Double(
+            x, box.getY() + box.getHeight() + TEXT_GAP, box.getWidth(), box.getHeight());
+         Rectangle2D pos = !overlapsLabel(level1, placed) ? level1
+            : !overlapsLabel(level2, placed) ? level2 : null;
+
+         if(pos == null) {
+            point.hiddenLabelZIndex = text.getZIndex();
+            point.labelHidden = true;
+            text.setZIndex(-1);
+            continue;
+         }
+
+         text.setPosition(new Point2D.Double(pos.getX(), pos.getY()));
+         placed.add(pos);
+      }
+   }
+
+   /**
+    * Get the distance to move a label horizontally so it is inside the plot. A label wider
+    * than the plot starts at its left edge.
+    */
+   private static double getInwardShift(Rectangle2D box, Rectangle2D plot) {
+      if(plot == null || plot.getWidth() <= 0) {
+         return 0;
+      }
+
+      if(box.getX() < plot.getX() || box.getWidth() >= plot.getWidth()) {
+         return plot.getX() - box.getX();
+      }
+
+      if(box.getMaxX() > plot.getMaxX()) {
+         return plot.getMaxX() - box.getMaxX();
+      }
+
+      return 0;
+   }
+
+   /**
+    * Check if a label box overlaps a placed label. Labels side by side need a small gap so the
+    * texts do not run together; a pixel of vertical overlap is tolerated (not visible).
+    */
+   private static boolean overlapsLabel(Rectangle2D box, List<Rectangle2D> placed) {
+      for(Rectangle2D other : placed) {
+         if(box.getMinX() < other.getMaxX() + LABEL_H_GAP &&
+            other.getMinX() < box.getMaxX() + LABEL_H_GAP &&
+            box.getMinY() + 1 < other.getMaxY() && other.getMinY() + 1 < box.getMaxY())
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   // the x of the diamond on the screen
+   private double getScreenX() {
+      return getScreenTransform().transform(loc, null).getX();
+   }
+
+   /**
+    * Check if the labels of the element are placed in levels (the milestones of a modern Gantt).
+    */
+   private static boolean isLabelLevels(GraphElement elem) {
+      return "true".equals(elem.getHint(PointElement.HINT_GANTT_MILESTONE_LABEL_LEVELS));
+   }
+
+   /**
     * apply the the point effect for point chart.
     * @param g - the awt graphics
     * @param x - the x coord
@@ -474,6 +603,16 @@ public class PointVO extends ElementVO {
    @Override
    public double getUnscaledSize(int pos, Coordinate coord) {
       return radius;
+   }
+
+   /**
+    * Check if the marker is kept inside the plot. A modern Gantt milestone is, through
+    * PointElement.HINT_MARKER_IN_PLOT, though its element (and so its label) is not.
+    */
+   @Override
+   public boolean isInPlot() {
+      return super.isInPlot() || "true".equals(((ElementGeometry) getGeometry()).getElement()
+         .getHint(PointElement.HINT_MARKER_IN_PLOT));
    }
 
    /**
@@ -768,6 +907,14 @@ public class PointVO extends ElementVO {
    private short radius;
    // list of vos dodged with this point
    private List<PointVO> dodged;
+   // the milestone labels of the graph are placed in this layout pass (see postLayoutText)
+   private boolean labelsPlaced;
+   // the label is hidden by placeMilestoneLabels(), and the z-index it had
+   private boolean labelHidden;
+   private int hiddenLabelZIndex;
+
+   // the horizontal room between two milestone labels on the same level
+   private static final int LABEL_H_GAP = 4;
 
    private static final Logger LOG = LoggerFactory.getLogger(PointVO.class);
 }

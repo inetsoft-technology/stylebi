@@ -324,7 +324,32 @@ public class TimeScale extends Scale {
    @Override
    @TernMethod
    public double getMin() {
-      return getMin0() - getGap();
+      return getMin0() - getGap() - getStartPad();
+   }
+
+   // the pad before the first date, none when a minimum is set
+   private double getStartPad() {
+      if(umin == null && startPadRatio > 0) {
+         return Math.max(0, getMax0() - getMin0()) * startPadRatio;
+      }
+
+      return 0;
+   }
+
+   /**
+    * Set the fraction of the range added before the first date, ignored when a minimum is set.
+    * @hidden
+    */
+   public void setStartPadRatio(double startPadRatio) {
+      this.startPadRatio = startPadRatio;
+   }
+
+   /**
+    * Get the fraction of the range added before the first date.
+    * @hidden
+    */
+   public double getStartPadRatio() {
+      return startPadRatio;
    }
 
    /**
@@ -984,6 +1009,7 @@ public class TimeScale extends Scale {
    private boolean nodata = false;
    private boolean fill = false; // default to leave gap
    private double endPadRatio = 0; // range fraction added past the last date
+   private double startPadRatio = 0; // range fraction added before the first date
    private transient AxisSpec cacheSpec; // cached spec
    private double interval = -1; // smallest interval in data
    private Number increment = null; // increment for ticks

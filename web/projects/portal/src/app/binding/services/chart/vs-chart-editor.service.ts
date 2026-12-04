@@ -229,7 +229,8 @@ export class VSChartEditorService extends ChartEditorService {
          return !isDimension;
       }
       else if(dropType == "start" || dropType == "end" || dropType == "milestone") {
-         return !isDimension && this.isDateMeasure(val, isDimension);
+         // a date dimension is accepted too, the server converts it to a measure
+         return this.isDateField(val);
       }
       else if(dropType == "source" || dropType == "target") {
          return isDimension;
@@ -238,10 +239,13 @@ export class VSChartEditorService extends ChartEditorService {
       return true;
    }
 
-   private isDateMeasure(entry: any, isDimension: boolean): boolean {
-      return !isDimension &&
-         (entry?.properties && XSchema.isDateType(entry.properties["dtype"]) ||
-            entry.originalDataType && XSchema.isDateType(entry.originalDataType));
+   // A date column, whether dragged from the data tree or from another region as a dimension
+   // or a measure.
+   private isDateField(entry: any): boolean {
+      return !!entry &&
+         (!!entry.properties && XSchema.isDateType(entry.properties["dtype"]) ||
+            !!entry.originalDataType && XSchema.isDateType(entry.originalDataType) ||
+            !!entry.dataType && XSchema.isDateType(entry.dataType));
    }
 
    private isXPaneAccept(isDimension: boolean, bindingModel: ChartBindingModel): boolean {

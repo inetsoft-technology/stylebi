@@ -17,22 +17,36 @@
  */
 package inetsoft.report.composition.graph;
 
+import inetsoft.graph.aesthetic.GShape;
+import inetsoft.graph.aesthetic.ShapeFrame;
+import inetsoft.graph.aesthetic.SizeFrame;
+import inetsoft.graph.aesthetic.StaticShapeFrame;
+import inetsoft.graph.aesthetic.StaticSizeFrame;
 import inetsoft.graph.coord.Coordinate;
 import inetsoft.graph.coord.RectCoord;
 import inetsoft.graph.data.DataSet;
+import inetsoft.graph.data.DataSetComparator;
+import inetsoft.graph.element.GraphtDataSelector;
+import inetsoft.graph.element.PointElement;
 import inetsoft.graph.guide.axis.CompactDates;
+import inetsoft.graph.internal.GDefaults;
 import inetsoft.graph.internal.GTool;
+import inetsoft.graph.scale.CategoricalScale;
 import inetsoft.graph.scale.Scale;
 import inetsoft.graph.scale.TimeScale;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.DateRangeRef;
 import inetsoft.uql.util.XUtil;
+import inetsoft.uql.viewsheet.XAggregateRef;
+import inetsoft.uql.viewsheet.XDimensionRef;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSDensityDefaults;
 import inetsoft.util.*;
 
 import java.awt.*;
+import java.io.Serializable;
 import java.text.Format;
 import java.util.List;
 import java.util.*;
@@ -97,7 +111,173 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
       fixGanttCoord(coord);
 
       Coordinate graphCoord = createCoord(coord, GraphTypes.CHART_GANTT);
+
+      // classic keeps the dimension's own by-value order (largest value, ties by name)
+      if(vizContext.modern) {
+         applyStartOrder(graphCoord);
+      }
+
       graph.setCoordinate(graphCoord);
+   }
+
+   /**
+    * Order the task rows of each Y dimension sorted by value on the Start field by their
+    * earliest Start, so a project plan reads in sequence. The dimension's own by-value order
+    * takes the largest Start of a task (a task with several segments or milestone rows sorts
+    * by its last one) and breaks ties by name. An inner dimension is ordered within its parent
+    * (each cell's scale is initialized with the parent's rows), a parent by its own earliest
+    * Start; a dimension with no sort (None/Original) keeps the data order.
+    */
+   private void applyStartOrder(Coordinate coord) {
+      ChartRef start = ((GanttChartInfo) info).getRTStartField();
+
+      if(start == null || coord == null) {
+         return;
+      }
+
+      String startCol = GraphUtil.getName(start);
+
+      for(ChartRef ref : info.getRTYFields()) {
+         if(!(ref instanceof XDimensionRef dim)) {
+            continue;
+         }
+
+         int order = dim.getOrder();
+
+         if(order != XConstants.SORT_VALUE_ASC && order != XConstants.SORT_VALUE_DESC ||
+            !isStartField(dim.getSortByCol(), start))
+         {
+            continue;
+         }
+
+         String field = GraphUtil.getName(ref);
+
+         for(Scale scale : coord.getScales()) {
+            String[] fields = scale.getFields();
+
+            if(scale instanceof CategoricalScale && fields.length > 0 &&
+               field.equals(fields[fields.length - 1]))
+            {
+               ((CategoricalScale) scale).setComparator(
+                  new StartOrder(field, startCol, order == XConstants.SORT_VALUE_ASC));
+            }
+         }
+      }
+   }
+
+   /**
+    * Check if a dimension's sort-by-value column is the Gantt's Start field.
+    */
+   private static boolean isStartField(String sortBy, ChartRef start) {
+      if(sortBy == null) {
+         return false;
+      }
+
+      return sortBy.equals(GraphUtil.getName(start)) || sortBy.equals(start.getName()) ||
+         start instanceof XAggregateRef && sortBy.equals(((XAggregateRef) start).getFullName(false));
+   }
+
+   /**
+    * Orders the values of a task column by the earliest Start of their rows, ties (and
+    * values with no Start, placed last) in the order the values first appear in the data.
+    */
+   static class StartOrder implements DataSetComparator {
+      StartOrder(String col, String startCol, boolean asc) {
+         this.col = col;
+         this.startCol = startCol;
+         this.asc = asc;
+      }
+
+      private StartOrder(StartOrder proto, DataSet data) {
+         this(proto.col, proto.startCol, proto.asc);
+         this.data = data;
+         // the 'all' column when brushed, so the rows don't move on brushing
+         String vcol = data.indexOfHeader(BrushDataSet.ALL_HEADER_PREFIX + startCol) >= 0
+            ? BrushDataSet.ALL_HEADER_PREFIX + startCol : startCol;
+         boolean hasStart = data.indexOfHeader(vcol) >= 0;
+
+         for(int i = 0; i < data.getRowCount(); i++) {
+            Object key = key(data.getData(col, i));
+            Object start = hasStart ? data.getData(vcol, i) : null;
+            Entry entry = entries.get(key);
+
+            if(entry == null) {
+               entries.put(key, new Entry(entries.size(), start));
+            }
+            else if(start != null && (entry.start == null || Tool.compare(start, entry.start) < 0)) {
+               entry.start = start;
+            }
+         }
+      }
+
+      @Override
+      public DataSetComparator getComparator(DataSet data) {
+         return data == null || data == this.data ? this : new StartOrder(this, data);
+      }
+
+      @Override
+      public Comparator getComparator(int row) {
+         return this;
+      }
+
+      @Override
+      public int compare(DataSet data, int row1, int row2) {
+         return compare(data.getData(col, row1), data.getData(col, row2));
+      }
+
+      @Override
+      public int compare(Object v1, Object v2) {
+         Object k1 = key(v1);
+         Object k2 = key(v2);
+         Entry e1 = entries.get(k1);
+         Entry e2 = entries.get(k2);
+
+         // values not in the data (not expected) after the others, by value
+         if(e1 == null || e2 == null) {
+            return e1 != null ? -1 : e2 != null ? 1 : Tool.compare(k1, k2);
+         }
+
+         if(e1.start != null && e2.start != null) {
+            int result = Tool.compare(e1.start, e2.start);
+
+            if(result != 0) {
+               return asc ? result : -result;
+            }
+         }
+         // a task with no Start goes last
+         else if(e1.start != null || e2.start != null) {
+            return e1.start != null ? -1 : 1;
+         }
+
+         return Integer.compare(e1.first, e2.first);
+      }
+
+      @Override
+      public String getValueCol() {
+         return startCol;
+      }
+
+      // the value as the categorical scale holds it
+      private static Object key(Object val) {
+         return val instanceof CategoricalScale.ScaleValue
+            ? ((CategoricalScale.ScaleValue) val).getScaleValue() : GDefaults.getValue(val);
+      }
+
+      private static final class Entry implements Serializable {
+         Entry(int first, Object start) {
+            this.first = first;
+            this.start = start;
+         }
+
+         final int first;
+         Object start;
+      }
+
+      private final String col;
+      private final String startCol;
+      private final boolean asc;
+      private final Map<Object, Entry> entries = new HashMap<>();
+      private transient DataSet data;
    }
 
    /**
@@ -161,10 +341,34 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
                ModernLabelRule.columnLimitPx(
                   coord.getXScale().getAxisSpec().getTextSpec().getFont(), width);
             double plot = width - padding.left - padding.right - tasks;
-            time.setEndPadRatio(endPadRatio(padding.right, plot));
+            // a milestone on an end of the time axis gets its marker's own half-size of room,
+            // so it is not cut off and its date stays exact. bars need none, and an interior
+            // milestone changes nothing. the end keeps its pad for the last tick label and
+            // takes the larger of the two needs, not their sum
+            boolean[] edges = getMilestoneEdges(time);
+            double half = edges[0] || edges[1] ? getMilestoneHalfPx() : 0;
+            double startPx = edges[0] ? half : 0;
+            double endPx = edges[1] ? Math.max(padding.right, half) : padding.right;
+            // each end's fraction is taken of the plot left after the other end's room, so the
+            // two rooms come out at their pixel sizes together (with no start room the end pad
+            // is what it was)
+            time.setStartPadRatio(startPx > 0 ? edgeRoomRatio(startPx, plot - endPx) : 0);
+            time.setEndPadRatio(endPadRatio(endPx, plot - startPx));
 
-            CompositeTextFormat format = getAxisLabelFormat(
-               getAxisDescriptor(time, "y"), time.getFields(), false);
+            AxisDescriptor axis = getAxisDescriptor(time, "y");
+
+            // the room above comes from an estimate of the plot width; a legend, an axis title
+            // or other chrome can make the real plot narrower and the room short. the edge
+            // diamonds then also take part in the coordinate's keep-in-plot rescale, which
+            // works on the real plot and adds only what is missing (nothing when the room is
+            // enough). not with an author bound: data cut off by it must not squeeze the plot
+            if((edges[0] || edges[1]) && axis.getMinimum() == null &&
+               axis.getMaximum() == null)
+            {
+               setMarkersInPlot();
+            }
+
+            CompositeTextFormat format = getAxisLabelFormat(axis, time.getFields(), false);
 
             // an author increment or date format keeps the classic ticks
             if(time.getIncrement() == null && !CompactDateRule.hasAuthorFormat(format)) {
@@ -193,6 +397,142 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
     */
    static double endPadRatio(double padPx, double plotPx) {
       return plotPx > 2 * padPx ? padPx / (plotPx - padPx) : 0;
+   }
+
+   /**
+    * The range fraction that makes markerHalfPx pixels of room at an end of an axis of plotPx
+    * pixels, so a marker centred on the end date is drawn whole.
+    */
+   static double edgeRoomRatio(double markerHalfPx, double plotPx) {
+      return plotPx > 2 * markerHalfPx ? markerHalfPx / (plotPx - markerHalfPx) : 0;
+   }
+
+   /**
+    * Check whether a milestone sits on the first and/or last date of the time scale, as the
+    * scale will find them in the data (the brushed and the all columns included).
+    *
+    * @return {at the start, at the end}.
+    */
+   private boolean[] getMilestoneEdges(TimeScale time) {
+      boolean[] edges = { false, false };
+      String milestone = ganttFields.size() > 2 ? ganttFields.get(2) : null;
+
+      if(milestone == null || data == null) {
+         return edges;
+      }
+
+      // the columns the scale reads, as TimeScale.init() picks them
+      String[] flds = time.getDataFields();
+
+      if(flds == null || flds.length == 0) {
+         flds = time.getFields();
+      }
+
+      List<String> cols = new ArrayList<>();
+      List<String> milestones = new ArrayList<>();
+
+      for(String fld : flds) {
+         if(fld != null && data.indexOfHeader(fld) >= 0) {
+            cols.add(fld);
+
+            if(fld.equals(milestone) ||
+               fld.equals(BrushDataSet.ALL_HEADER_PREFIX + milestone))
+            {
+               milestones.add(fld);
+            }
+         }
+      }
+
+      if(milestones.isEmpty()) {
+         return edges;
+      }
+
+      GraphtDataSelector selector = time.getGraphDataSelector();
+      int rows = data.getRowCount();
+      long min = Long.MAX_VALUE;
+      long max = Long.MIN_VALUE;
+
+      for(int i = 0; i < rows; i++) {
+         if(selector != null && !selector.accept(data, i, null)) {
+            continue;
+         }
+
+         for(String col : cols) {
+            if(data.getData(col, i) instanceof Date date) {
+               min = Math.min(min, date.getTime());
+               max = Math.max(max, date.getTime());
+            }
+         }
+      }
+
+      for(int i = 0; i < rows && min <= max; i++) {
+         if(selector != null && !selector.accept(data, i, null)) {
+            continue;
+         }
+
+         for(String col : milestones) {
+            if(data.getData(col, i) instanceof Date date) {
+               edges[0] = edges[0] || date.getTime() == min;
+               edges[1] = edges[1] || date.getTime() == max;
+            }
+         }
+      }
+
+      return edges;
+   }
+
+   /**
+    * Keep the milestone markers (not their labels) inside the real plot.
+    */
+   private void setMarkersInPlot() {
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         if(graph.getElement(i) instanceof PointElement point &&
+            "true".equals(point.getHint(PointElement.HINT_GANTT_MILESTONE)))
+         {
+            point.setHint(PointElement.HINT_MARKER_IN_PLOT, "true");
+         }
+      }
+   }
+
+   /**
+    * The largest half-size in pixels of the milestone markers, as PointVO draws them.
+    */
+   private double getMilestoneHalfPx() {
+      double half = 0;
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         if(graph.getElement(i) instanceof PointElement point &&
+            "true".equals(point.getHint(PointElement.HINT_GANTT_MILESTONE)))
+         {
+            half = Math.max(half, getMarkerHalfPx(point));
+         }
+      }
+
+      return half;
+   }
+
+   /**
+    * The half-size in pixels of a point's marker: PointVO's radius (the size plus half the
+    * shape's minimum size, in whole pixels) and the half of the 2px outline stroke outside it.
+    */
+   static double getMarkerHalfPx(PointElement point) {
+      ShapeFrame shapes = point.getShapeFrame();
+      GShape shape = shapes instanceof StaticShapeFrame staticShape &&
+         staticShape.getShape() != null ? staticShape.getShape() : GShape.FILLED_DIAMOND;
+
+      // no marker is drawn
+      if(shape == GShape.NIL) {
+         return 0;
+      }
+
+      SizeFrame sizes = point.getSizeFrame();
+      // a static size is the marker's size; a bound size reaches at most its largest
+      double size = sizes == null ? 1
+         : sizes instanceof StaticSizeFrame staticSize && staticSize.getField() == null
+         ? staticSize.getSize() : sizes.getLargest();
+      double radius = (short) (size + shape.getMinSize() / 2);
+
+      return radius + (point.getOutlineColor() != null ? 1 : 0);
    }
 
    /**

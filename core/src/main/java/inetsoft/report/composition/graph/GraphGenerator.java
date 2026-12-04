@@ -3847,6 +3847,224 @@ public abstract class GraphGenerator {
    }
 
    /**
+    * The columns that identify one Gantt bar segment: the dimensions (the task) and the
+    * Start and End fields the bar element plots.
+    * @param names the gantt fields [start, end, milestone], ALL-prefixed for the element that
+    *              plots the unbrushed data.
+    */
+   private String[] getGanttSegmentKeys(String[] names) {
+      List<String> keys = new ArrayList<>(xdims);
+      keys.addAll(ydims);
+
+      for(int i = 0; i < Math.min(2, names.length); i++) {
+         if(names[i] != null) {
+            keys.add(names[i]);
+         }
+      }
+
+      return keys.toArray(new String[0]);
+   }
+
+   /**
+    * Check if this is a modern Gantt with a milestone field, which createElement0 draws as a bar
+    * element and a milestone point element. The classic look keeps its frames and legends.
+    */
+   private boolean isGanttMilestoneChart(int chartType) {
+      return vizContext.modern && GraphTypes.isGantt(chartType) && info instanceof GanttChartInfo &&
+         ((GanttChartInfo) info).getRTMilestoneField() instanceof ChartAggregateRef;
+   }
+
+   /**
+    * Check if the element is the bars of a Gantt with a milestone. Shape and Text are scoped to
+    * the milestone there, so the bars take neither.
+    */
+   private boolean isGanttMilestoneBar(GraphElement elem, int chartType) {
+      return elem instanceof IntervalElement && isGanttMilestoneChart(chartType);
+   }
+
+   /**
+    * Scope the colors of a Gantt with a milestone. The bars keep a color field only if it has
+    * one value per bar (the task, or a status of the task); a field that changes from milestone
+    * to milestone colors the milestones only. The generic per-measure colors (the "Measures"
+    * legend) of the bars become a fixed color; a milestone with no color field gets one legend
+    * entry, its diamond and its name, so the legend shows only the fields the author bound
+    * plus what the diamond stands for.
+    * @param names the gantt fields [start, end, milestone].
+    */
+   private void scopeGanttColors(GraphElement elem, String[] names) {
+      ColorFrame color = elem.getColorFrame();
+
+      if(elem instanceof IntervalElement) {
+         if(color instanceof MultiMeasureColorFrame ||
+            color != null && color.getField() != null && !isGanttBarLevel(color.getField(), names))
+         {
+            elem.setColorFrame(getGanttStaticColor(elem, color));
+         }
+      }
+      else if(isGanttMilestone(elem) && color instanceof MultiMeasureColorFrame) {
+         elem.setColorFrame(getGanttMilestoneEntry(elem, color));
+      }
+   }
+
+   private static boolean isGanttMilestone(GraphElement elem) {
+      return elem instanceof PointElement &&
+         "true".equals(elem.getHint(PointElement.HINT_GANTT_MILESTONE));
+   }
+
+   /**
+    * A one-entry legend for a milestone with no color field: the entry is keyed by the
+    * milestone's measure (so ColorLegend draws it with the milestone's shape) and labelled
+    * with the milestone's name.
+    */
+   private ColorFrame getGanttMilestoneEntry(GraphElement elem, ColorFrame color) {
+      String var = elem.getVarCount() > 0 ? elem.getVar(0) : null;
+
+      if(var == null) {
+         return getGanttStaticColor(elem, color);
+      }
+
+      // the color the milestone was drawn with, brightness included
+      Color fill = color.getColor(GraphUtil.getOriginalCol(var));
+      MultiMeasureColorFrame entry =
+         new MultiMeasureColorFrame(true, new String[] { var }, new Color[] { fill });
+      ChartRef ref = info.getFieldByName(GraphUtil.getOriginalCol(var), true);
+      String caption = ref != null ? GraphUtil.getCaption(ref) : var;
+      DefaultTextFrame labels = new DefaultTextFrame();
+
+      labels.setText(var, caption);
+      entry.getLegendSpec().setTextFrame(labels);
+      entry.getLegendSpec().setTitle(caption);
+      entry.getLegendSpec().setTitleVisible(false);
+      return entry;
+   }
+
+   /**
+    * Initialize the milestone's bound categorical frames (shape, size, and color unless the bars
+    * share its color field) with the rows that have a milestone, so a row without one adds no
+    * legend entry. Called once all the element's frames are set.
+    * @param names the gantt fields [start, end, milestone].
+    */
+   private void initGanttMilestoneFrames(GraphElement elem, String[] names) {
+      if(!isGanttMilestone(elem)) {
+         return;
+      }
+
+      DataSet rows = getGanttMilestoneRows(elem);
+
+      if(rows == null) {
+         return;
+      }
+
+      ColorFrame color = elem.getColorFrame();
+
+      // the bars use every row of a shared color field, and its colors must match theirs
+      if(color != null && !Objects.equals(color.getField(), getGanttBarColorField(names))) {
+         initWithRows(color, rows);
+      }
+
+      initWithRows(elem.getShapeFrame(), rows);
+      initWithRows(elem.getSizeFrame(), rows);
+   }
+
+   private static void initWithRows(VisualFrame frame, DataSet rows) {
+      // a linear frame lists no per-row entries, and a frame with no field none at all
+      if(frame instanceof CategoricalFrame && frame.getField() != null) {
+         frame.init(rows);
+      }
+   }
+
+   /**
+    * The field the Gantt bars are colored by, or null if they take a fixed color.
+    */
+   private String getGanttBarColorField(String[] names) {
+      VisualFrame frame = names.length > 0 && names[0] != null ?
+         cvisitor.getMeasureFrame(names[0]) : null;
+
+      if(frame == null) {
+         frame = cvisitor.getFrame();
+      }
+
+      String field = frame == null ? null : frame.getField();
+      return field != null && isGanttBarLevel(field, names) ? field : null;
+   }
+
+   /**
+    * Check if the column has one value for each Gantt bar, i.e. for each task, Start and End.
+    */
+   private boolean isGanttBarLevel(String field, String[] names) {
+      int col = data.indexOfHeader(field);
+
+      if(col < 0) {
+         return true;
+      }
+
+      int[] keys = Arrays.stream(getGanttSegmentKeys(names))
+         .mapToInt(key -> data.indexOfHeader(key)).toArray();
+      Map<List<Object>, Object> values = new HashMap<>();
+
+      for(int r = 0; r < data.getRowCount(); r++) {
+         List<Object> key = new ArrayList<>(keys.length);
+
+         for(int k : keys) {
+            key.add(k < 0 ? null : data.getData(k, r));
+         }
+
+         Object value = data.getData(col, r);
+
+         if(values.containsKey(key)) {
+            if(!Objects.equals(values.get(key), value)) {
+               return false;
+            }
+         }
+         else {
+            values.put(key, value);
+         }
+      }
+
+      return true;
+   }
+
+   /**
+    * The fixed color a Gantt element takes in place of the color frame: the element's own
+    * measure color (as it was drawn with the per-measure frame), or the measure's static color.
+    */
+   private ColorFrame getGanttStaticColor(GraphElement elem, ColorFrame color) {
+      String var = elem.getVarCount() > 0 ? GraphUtil.getOriginalCol(elem.getVar(0)) : null;
+
+      if(var != null && color instanceof MultiMeasureColorFrame &&
+         ((MultiMeasureColorFrame) color).getMeasures().contains(var))
+      {
+         // includes the brightness set for the element
+         return new StaticColorFrame(color.getColor(var));
+      }
+
+      ChartRef ref = var == null ? null : info.getFieldByName(var, true);
+      ColorFrame measure = ref instanceof ChartAggregateRef ?
+         ((ChartAggregateRef) ref).getColorFrame() : null;
+
+      return measure instanceof StaticColorFrame ? (ColorFrame) measure.clone()
+         : new StaticColorFrame();
+   }
+
+   /**
+    * The rows that have a milestone, or null if every row has one (or the column is unknown).
+    */
+   private DataSet getGanttMilestoneRows(GraphElement elem) {
+      String var = elem.getVarCount() > 0 ? elem.getVar(0) : null;
+      DataSet data0 = data;
+      int col = var == null ? -1 : data0.indexOfHeader(var);
+
+      if(col < 0) {
+         return null;
+      }
+
+      int[] rows = java.util.stream.IntStream.range(0, data0.getRowCount())
+         .filter(r -> data0.getData(col, r) != null).toArray();
+
+      return rows.length < data0.getRowCount() ? new SubDataSet(data0, rows) : null;
+   }
+
+   /**
     * Create the graph element for corresponding chart type, add to graph.
     * @param chartType the chart style.
     * @param names the variable names.
@@ -4189,9 +4407,25 @@ public abstract class GraphGenerator {
          elem.setCornerRadius(desc.getPlotDescriptor().getBarCornerRadius());
          // Gantt bars span between two value endpoints (start/end), so always round all corners.
          elem.setRoundAllCorners(true);
+
+         // a zero-duration row (Start = End) draws a thin tick along the time axis, not nothing.
+         // the zero height is in logic units (1/1000 of the plot), so the min step floors the
+         // tick at 2 screen px
+         if(vizContext.modern) {
+            elem.setZeroHeight(1);
+            elem.setMinStepPx(2);
+         }
+
          elements.add(elem);
 
          if(((GanttChartInfo) info).getRTMilestoneField() instanceof ChartAggregateRef) {
+            // a task has a row per milestone, each repeating its Start and End: draw one
+            // bar per (task, Start, End) and leave every row to the milestone points. a
+            // Start = End row with a milestone value is the diamond only, and a blank End has
+            // no bar, so neither takes a sub-lane that pushes the task's bar off its line
+            elem.setGraphDataSelector(new GanttSegmentSelector(
+               getGanttSegmentKeys(names), names.length > 0 ? names[0] : null,
+               names.length > 1 ? names[1] : null, names.length > 2 ? names[2] : null));
             ChartAggregateRef milestone =
                (ChartAggregateRef) ((GanttChartInfo) info).getRTMilestoneField();
             ShapeFrame frame = milestone.getShapeFrame();
@@ -4203,6 +4437,17 @@ public abstract class GraphGenerator {
             PointElement point = new PointElement();
             point.setShapeFrame(frame);
             point.setHint(PointElement.HINT_GANTT_MILESTONE, "true");
+
+            // the diamond is drawn on top of the bar; a white outline keeps the bar's edge
+            // visible beside a milestone on the bar's start or end date
+            if(vizContext.modern) {
+               point.setOutlineColor(Color.WHITE);
+               // the labels go above the diamond; close ones are staggered on two levels and
+               // one that still collides is hidden (its tooltip stays), see PointVO
+               point.setLabelPlacement(GraphConstants.TOP);
+               point.setHint(PointElement.HINT_GANTT_MILESTONE_LABEL_LEVELS, "true");
+            }
+
             elements.add(point);
          }
       }
@@ -5060,6 +5305,12 @@ public abstract class GraphGenerator {
          fixShapeFrame(getShapeFrame(elem), elem);
       }
 
+      // with a milestone, the bars keep a color only if it holds for the whole bar; done after
+      // the shape so the milestone shape is fixed with the colors it had
+      if(!all && isGanttMilestoneChart(chartType)) {
+         scopeGanttColors(elem, names);
+      }
+
       if(GraphTypeUtil.supportsFrame(info, chartType2, getSizeFrame(null), elem,
                                      desc.getPlotDescriptor()) &&
          !GraphTypeUtil.isHeatMap(info) && elem.getSizeFrame() == null)
@@ -5157,8 +5408,9 @@ public abstract class GraphGenerator {
          elem.setCollisionModifier(GraphElement.MOVE_NONE);
       }
 
+      // Shape is scoped to the milestone of a Gantt, so it doesn't texture the bars
       if(GraphTypeUtil.supportsFrame(chartType2, getTextureFrame(elem), desc.getPlotDescriptor()) &&
-         elem.getTextureFrame() == null)
+         elem.getTextureFrame() == null && !isGanttMilestoneBar(elem, chartType))
       {
          TextureFrame textureFrame = getTextureFrame(elem);
 
@@ -5200,7 +5452,9 @@ public abstract class GraphGenerator {
           elem.getVarCount() > 0 && ymeasures.indexOf(elem.getVar(0)) < 1) &&
          // tree overlay draws highlight in-place so should apply the text to _all_. (52347)
          (!all || elem instanceof RelationElement) &&
-         elem.getTextFrame() == null)
+         elem.getTextFrame() == null &&
+         // Text is scoped to the milestone of a Gantt, so it doesn't label the bars
+         !isGanttMilestoneBar(elem, chartType))
       {
          if(!"true".equals(elem.getHint("_pareto_")) &&
             !"true".equals(elem.getHint("_sparkline_point_")) &&
@@ -5296,6 +5550,11 @@ public abstract class GraphGenerator {
          }
 
          elem.setTextFrame(textFrame);
+      }
+
+      // all the milestone's frames are set now, so its legends can drop the rows with no milestone
+      if(!all && isGanttMilestoneChart(chartType)) {
+         initGanttMilestoneFrames(elem, names);
       }
 
       initElementDimension(elem, chartType, xname, all);

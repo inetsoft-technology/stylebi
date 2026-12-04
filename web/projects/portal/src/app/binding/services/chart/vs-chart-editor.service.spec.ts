@@ -58,3 +58,40 @@ describe("VSChartEditorService.isDropPaneAccept candle color", () => {
          dnd(dimension), model(GraphTypes.CHART_STOCK, true), "color")).toBe(true);
    });
 });
+
+describe("VSChartEditorService.isDropPaneAccept gantt date slots", () => {
+   const service = new VSChartEditorService(<any> {}, <any> {}, <any> {}, <any> {});
+
+   const dateDimension = {
+      path: "Orders/_#(js:Dimensions)/Order Date", properties: { dtype: "date" }
+   };
+   const dateMeasure = {
+      path: "Orders/_#(js:Measures)/Ship Date",
+      properties: { refType: `${DataRefType.MEASURE}`, dtype: "date" }
+   };
+   const textDimension = {
+      path: "Orders/_#(js:Dimensions)/Region", properties: { dtype: "string" }
+   };
+
+   function dnd(entry: any): DndService {
+      return <any> { getTransfer: () => ({ column: [entry] }) };
+   }
+
+   function gantt(): ChartBindingModel {
+      return <any> { chartType: GraphTypes.CHART_GANTT, vizModern: true };
+   }
+
+   for(const slot of ["start", "end", "milestone"]) {
+      it(`accepts a date measure on the ${slot} slot`, () => {
+         expect(service.isDropPaneAccept(dnd(dateMeasure), gantt(), slot)).toBe(true);
+      });
+
+      it(`accepts a date dimension on the ${slot} slot`, () => {
+         expect(service.isDropPaneAccept(dnd(dateDimension), gantt(), slot)).toBe(true);
+      });
+
+      it(`refuses a non-date dimension on the ${slot} slot`, () => {
+         expect(service.isDropPaneAccept(dnd(textDimension), gantt(), slot)).toBe(false);
+      });
+   }
+});

@@ -31,6 +31,9 @@ import inetsoft.util.Tool;
 
 import java.awt.*;
 import java.io.Serializable;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.*;
 
@@ -62,6 +65,17 @@ public class AxisPropertyDialogModel implements Serializable {
 
       this.timeSeries = ref instanceof XDimensionRef && !outer &&
          ((XDimensionRef) ref).isTimeSeries() && GraphUtil.isTimeSeriesVisible(cInfo, ref);
+      // the time axis of a Gantt is built from its Start/End/Milestone measures: a time scale
+      // that takes a minimum, a maximum and an increment, but is neither linear nor a
+      // time-series dimension. its bounds are dates, so it never gets the numeric (linear)
+      // scale options
+      this.ganttTime = !outer && GraphTypes.isGantt(cInfo.getChartType()) &&
+         ref instanceof ChartAggregateRef;
+
+      if(ganttTime) {
+         linear = false;
+         this.linear = false;
+      }
 
       // create AxisLinePaneModel.
       axisLinePaneModel = new AxisLinePaneModel();
@@ -77,10 +91,19 @@ public class AxisPropertyDialogModel implements Serializable {
       boolean lineColorEnabled = isLineColorEnabled(cInfo, columnName, axisType, outer,
                                                     isShowAxisLineEnabled, isFacetGrid);
       axisLinePaneModel.setLineColorEnabled(lineColorEnabled);
-      axisLinePaneModel.setMinimum(axisDesc.getMinimum() == null ?
-         "" : axisDesc.getMinimum() + "");
-      axisLinePaneModel.setMaximum(axisDesc.getMaximum() == null ?
-         "" : axisDesc.getMaximum() + "");
+
+      if(ganttTime) {
+         // the dialog works in calendar dates in the server time zone
+         axisLinePaneModel.setMinimum(formatDate(axisDesc.getMinimum()));
+         axisLinePaneModel.setMaximum(formatDate(axisDesc.getMaximum()));
+      }
+      else {
+         axisLinePaneModel.setMinimum(axisDesc.getMinimum() == null ?
+            "" : axisDesc.getMinimum() + "");
+         axisLinePaneModel.setMaximum(axisDesc.getMaximum() == null ?
+            "" : axisDesc.getMaximum() + "");
+      }
+
       axisLinePaneModel.setMinorIncrement(axisDesc.getMinorIncrement() == null ?
          "" : axisDesc.getMinorIncrement() + "");
       axisLinePaneModel.setIncrement(
@@ -293,10 +316,16 @@ public class AxisPropertyDialogModel implements Serializable {
       }
       axisDesc.setTicksVisible(axisLinePaneModel.isShowTicks());
 
-      if(this.linear || this.timeSeries && !this.outer) {
+      if(this.linear || this.timeSeries && !this.outer || this.ganttTime) {
          String increment = axisLinePaneModel.getIncrement();
          axisDesc.setIncrement(increment == null || "".equals(increment) ? null
                                : Float.valueOf(increment).floatValue());
+      }
+
+      // a Gantt time axis keeps its bounds as epoch milliseconds; a float would lose hours
+      if(this.ganttTime) {
+         axisDesc.setMaximum(parseTime(axisLinePaneModel.getMaximum(), true));
+         axisDesc.setMinimum(parseTime(axisLinePaneModel.getMinimum(), false));
       }
 
       if(this.linear) {
@@ -427,6 +456,47 @@ public class AxisPropertyDialogModel implements Serializable {
       this.timeSeries = timeSeries;
    }
 
+   /**
+    * Parse a Gantt time bound, null when blank. A yyyy-MM-dd date is read in the server time
+    * zone: the start of that day for a minimum, and the last millisecond of that day for a
+    * maximum, so a milestone or bar on the maximum date is fully inside the axis. A number is
+    * a bound already in epoch milliseconds and is kept as is.
+    */
+   static Long parseTime(String time, boolean end) {
+      if(time == null || "".equals(time.trim())) {
+         return null;
+      }
+
+      String str = time.trim();
+
+      if(str.matches("\\d{4}-\\d{2}-\\d{2}")) {
+         LocalDate date = LocalDate.parse(str);
+         ZoneId zone = ZoneId.systemDefault();
+         return end ? date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1 :
+            date.atStartOfDay(zone).toInstant().toEpochMilli();
+      }
+
+      return Math.round(Double.parseDouble(str));
+   }
+
+   /**
+    * The yyyy-MM-dd date, in the server time zone, of a bound in epoch milliseconds, "" when
+    * unset.
+    */
+   static String formatDate(Number time) {
+      return time == null ? "" :
+         Instant.ofEpochMilli(time.longValue()).atZone(ZoneId.systemDefault())
+            .toLocalDate().toString();
+   }
+
+   public boolean getGanttTime() {
+      return this.ganttTime;
+   }
+
+   public void setGanttTime(boolean ganttTime) {
+      this.ganttTime = ganttTime;
+   }
+
    public boolean getOuter() {
       return this.outer;
    }
@@ -459,6 +529,7 @@ public class AxisPropertyDialogModel implements Serializable {
    private AxisLabelPaneModel axisLabelPaneModel;
    private AliasPaneModel aliasPaneModel;
    private boolean timeSeries;
+   private boolean ganttTime;
    private boolean linear;
    private boolean outer;
    private boolean aliasSupported;
