@@ -223,6 +223,20 @@ class ChartGapResolverTest {
    }
 
    @Test
+   void theLegendItemGapIsTheDensitysWholeLegendGap() {
+      String[] densities = { "dense", "compact", "comfortable" };
+      int[] totals = { 12, 16, 20 };
+
+      for(int i = 0; i < densities.length; i++) {
+         VizContext ctx = modernAt(densities[i]);
+         assertEquals(totals[i], VSChartChromeDefaults.legendItemGap(ctx), densities[i]);
+         // the side legend gap plus VGraph's fixed 2
+         assertEquals(VSChartChromeDefaults.resolveLegendGap(0, false, ctx, LegendsDescriptor.RIGHT) + 2,
+                      VSChartChromeDefaults.legendItemGap(ctx), densities[i]);
+      }
+   }
+
+   @Test
    void aDashboardDensityReachesEveryResolver() {
       SreeEnv.setProperty("viewsheet.density", "compact");
       VizContext comfortable = modernAt("comfortable");
