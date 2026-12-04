@@ -97,7 +97,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
       setCSSDefaults();
       titleInfo.setTitleHeightValue(36);
       // this type never calls setDefaultFormat, so the base's hook call is unreachable
-      VizContext ctx = VizContext.ofMark(this);
+      VizContext ctx = VizContext.of(this);
       seedChromeDefaults(ctx);
       seedDensitySize(ctx);
    }
@@ -330,7 +330,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
     * the show-type swap in copyViewInfo, not from initDefaultFormat.
     */
    void installCreationFormats(int showType) {
-      setFormatInfo(seededPrototype(prototype(showType), VizContext.ofMark(this)));
+      setFormatInfo(seededPrototype(prototype(showType), VizContext.of(this)));
    }
 
    /**
@@ -1300,7 +1300,7 @@ public class CalendarVSAssemblyInfo extends SelectionVSAssemblyInfo
          // before installing, or a later format edit on this assembly mutates the prototype and
          // every calendar created afterwards inherits it. The guard compares against the prototype
          // as seeded for this assembly's mark, because a seeded format is not equal to a raw one
-         VizContext ctx = VizContext.ofMark(this);
+         VizContext ctx = VizContext.of(this);
 
          if(getShowType() == CALENDAR_SHOW_TYPE) {
             if(getFormatInfo().equals(seededPrototype(normalDefault, ctx))) {

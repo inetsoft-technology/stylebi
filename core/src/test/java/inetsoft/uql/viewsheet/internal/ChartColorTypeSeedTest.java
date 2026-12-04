@@ -326,8 +326,7 @@ class ChartColorTypeSeedTest {
 
    @Test
    void theParetoLineColourTravelsAndReverts() {
-      // the switch is on while Modernize runs (#83075: a gate-off org renders a marked chart classic)
-      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      gateOff();
       ChartVSAssemblyInfo info = newChart();
       modernize(info);
       CompositeValue<?> line = info.getChartDescriptor().getPlotDescriptor()

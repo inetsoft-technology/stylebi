@@ -176,7 +176,7 @@ public class VSChartBindingHandler {
    private static void applyCreationDefaults(RuntimeViewsheet rvs, ChartVSAssemblyInfo info,
                                              Landing landing)
    {
-      VizContext ctx = VizContext.ofMark(info);
+      VizContext ctx = VizContext.of(info);
       ChartSourceOrder order =
          new ChartSourceOrder(rvs.getViewsheetSandbox().orElse(null), info.getSourceInfo());
 
@@ -187,7 +187,7 @@ public class VSChartBindingHandler {
    // a marked candle keeps a dimension off Color
    private static boolean refuses(ChartVSAssemblyInfo info, int region, ChartRef ref) {
       return ChartCreationDefaults.refusesColorDimension(info.getVSChartInfo(), region, ref,
-                                                         VizContext.ofMark(info));
+                                                         VizContext.of(info));
    }
 
    private void removeDrillFilter(RuntimeViewsheet rvs, ChartVSAssembly assembly,
@@ -298,7 +298,7 @@ public class VSChartBindingHandler {
    {
       VSChartInfo cinfo = info.getVSChartInfo();
       List<ChartRef> removeRefs = dndHandler.dropToXY(refs, cinfo, transfer, target,
-                                                     VizContext.ofMark(info));
+                                                     VizContext.of(info));
 
       cinfo.clearRuntime();
 
@@ -314,7 +314,7 @@ public class VSChartBindingHandler {
       RuntimeViewsheet rvs) throws Exception
    {
       VSChartInfo cinfo = info.getVSChartInfo();
-      dndHandler.dropToAesthetic(ref, cinfo, transfer, target, VizContext.ofMark(info));
+      dndHandler.dropToAesthetic(ref, cinfo, transfer, target, VizContext.of(info));
       ChartDndHandler.fixLegendFormats(info.getChartDescriptor(), transfer, target);
       cinfo.clearRuntime();
       dataHandler.changeChartAesthetic(rvs, info);
@@ -329,7 +329,7 @@ public class VSChartBindingHandler {
       }
 
       VSChartInfo cinfo = info.getVSChartInfo();
-      dndHandler.dropToHighLow(ref, cinfo, transfer, target, VizContext.ofMark(info));
+      dndHandler.dropToHighLow(ref, cinfo, transfer, target, VizContext.of(info));
 
       if(transfer != null && ChartDndHandler.isAestheticRegion(transfer.getDragType())) {
          dataHandler.changeChartAesthetic(rvs, info);
@@ -357,7 +357,7 @@ public class VSChartBindingHandler {
       }
 
       VSChartInfo cinfo = info.getVSChartInfo();
-      dndHandler.dropToGantt(ref, cinfo, transfer, target, VizContext.ofMark(info));
+      dndHandler.dropToGantt(ref, cinfo, transfer, target, VizContext.of(info));
    }
 
    private ChartRef dropToChartView(ChartRef ref, ChartVSAssemblyInfo info,
@@ -373,7 +373,7 @@ public class VSChartBindingHandler {
       }
 
       ChartRef removeRef = dndHandler.dropToChartView(ref, cinfo, transfer, target,
-                                                      VizContext.ofMark(info));
+                                                      VizContext.of(info));
 
       if(ChartDndHandler.isAestheticRegion(target.getDropType())) {
          dataHandler.changeChartAesthetic(rvs, info);
@@ -452,7 +452,7 @@ public class VSChartBindingHandler {
             }
             else {
                setDefaultDateLevel(dim, entry.getName(), cinfo, dropType, dropIndex,
-                                   VizContext.ofMark(info));
+                                   VizContext.of(info));
             }
          }
 

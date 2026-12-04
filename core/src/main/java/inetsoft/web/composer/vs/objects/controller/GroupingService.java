@@ -118,7 +118,7 @@ public class GroupingService {
             list.add(object.getName());
             container.setAssemblies(list.toArray(new String[list.size()]));
             // the container is the card now
-            object.getVSAssemblyInfo().seedCardSurface(VizContext.ofMark(object.getVSAssemblyInfo()));
+            object.getVSAssemblyInfo().seedCardSurface(VizContext.of(object.getVSAssemblyInfo()));
 
             if(objectContainer instanceof CurrentSelectionVSAssembly) {
                ((CurrentSelectionVSAssembly) objectContainer)

@@ -159,7 +159,7 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
     * the author sizes it, then its rows inside its card inset. Unmarked: the legacy defh rows.
     */
    public int getContainedListHeight() {
-      if(!VizContext.isModern(this)) {
+      if(getVizMark() == null) {
          return getListHeight() * AssetUtil.defh + getTitleHeight();
       }
 
@@ -176,7 +176,7 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
     * unmarked keeps the legacy defh rows exactly.
     */
    public int getFittingListHeight(int height) {
-      if(!VizContext.isModern(this)) {
+      if(getVizMark() == null) {
          return (height - getTitleHeight()) / AssetUtil.defh;
       }
 
@@ -444,7 +444,7 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
     * container, left-aligned, and without a format.css title padding of its own.
     */
    public boolean isTitleOverRows() {
-      if(!VizContext.isModern(this) || getTitlePadding() != null || isInSelectionContainer()) {
+      if(getVizMark() == null || getTitlePadding() != null || isInSelectionContainer()) {
          return false;
       }
 
@@ -1043,7 +1043,7 @@ public abstract class SelectionBaseVSAssemblyInfo extends MaxModeSelectionVSAsse
 
       // super seeded the title composite this method just replaced; re-run against the real one.
       // The hook is a set of unconditional writes, so running it twice changes nothing else
-      seedChromeDefaults(VizContext.ofMark(this));
+      seedChromeDefaults(VizContext.of(this));
    }
 
    // what a modern seed writes for a bar, as the stored string, for the restore guard

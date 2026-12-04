@@ -527,7 +527,7 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
     * density change, or Revert) no longer equals the lane; unmarked falls back to the height test.
     */
    public boolean isCollapsedInContainer(int storedHeight) {
-      return isHidden() || !VizContext.isModern(this) && storedHeight == getTitleHeight();
+      return isHidden() || getVizMark() == null && storedHeight == getTitleHeight();
    }
 
    /**
@@ -772,7 +772,7 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
 
       // super seeded the title composite this method then overwrote; re-run against the values
       // that should stand. The hook is a set of unconditional writes, so a second run is free
-      seedChromeDefaults(VizContext.ofMark(this));
+      seedChromeDefaults(VizContext.of(this));
    }
 
    @Override
@@ -850,7 +850,7 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
       Insets padding = getPadding();
 
       // an unmarked slider's stored format.css padding was never drawn
-      if(isAdhocFilter() || padding == null || !VizContext.isModern(this) && !isUserPadding()) {
+      if(isAdhocFilter() || padding == null || getVizMark() == null && !isUserPadding()) {
          return new Insets(0, 0, 0, 0);
       }
 
@@ -871,7 +871,7 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
     * Get the height of the slider body, track and labels plus the padding when marked.
     */
    public int getSliderBodyHeight() {
-      if(!VizContext.isModern(this)) {
+      if(getVizMark() == null) {
          return getListHeight() * AssetUtil.defh;
       }
 
@@ -884,7 +884,7 @@ public class TimeSliderVSAssemblyInfo extends MaxModeSelectionVSAssemblyInfo
     * Whether the labels sit a fixed gap from the track.
     */
    public boolean takesLabelSpacing() {
-      return VizContext.isModern(this) && !isAdhocFilter();
+      return getVizMark() != null && !isAdhocFilter();
    }
 
    /**

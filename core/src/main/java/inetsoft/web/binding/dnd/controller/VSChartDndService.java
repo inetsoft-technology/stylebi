@@ -221,14 +221,14 @@ public class VSChartDndService {
                                String url, String linkUri, boolean addedColumns)
       throws Exception
    {
-      (new ChangeChartProcessor()).fixSizeFrame(clone.getVSChartInfo(), VizContext.ofMark(clone));
+      (new ChangeChartProcessor()).fixSizeFrame(clone.getVSChartInfo(), VizContext.of(clone));
       dataHandler.changeChartData(rvs, oinfo, clone, url, event, dispatcher);
 
       if(addedColumns) {
          ChangeChartAestheticController.syncWorldCloudColor(
             clone.getVSChartInfo(), event.getDropTarget());
          CSSChartStyles.apply(clone.getChartDescriptor(), clone.getVSChartInfo(),
-                              null, clone.getCssParentParameters(), VizContext.ofMark(clone));
+                              null, clone.getCssParentParameters(), VizContext.of(clone));
       }
 
       final BindingModel binding = bfactory.createModel(assembly);

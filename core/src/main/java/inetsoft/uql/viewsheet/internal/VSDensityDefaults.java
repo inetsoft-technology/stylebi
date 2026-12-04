@@ -151,7 +151,7 @@ public final class VSDensityDefaults {
     */
    public static int excludedCellPaddingHeight(TableDataVSAssemblyInfo info) {
       return info != null && info.getVizMark() != null ?
-         excludedHeight(info, () -> VizContext.ofMark(info)) : 0;
+         excludedHeight(info, () -> VizContext.of(info)) : 0;
    }
 
    private static int excludedHeight(TableDataVSAssemblyInfo info, Supplier<VizContext> ctx) {

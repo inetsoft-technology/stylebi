@@ -24,7 +24,6 @@ import inetsoft.report.io.viewsheet.ExportUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.CalendarUtil;
 import inetsoft.uql.viewsheet.internal.CalendarVSAssemblyInfo;
-import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import org.apache.commons.lang3.ArrayUtils;
@@ -1036,7 +1035,7 @@ public class VSCalendar extends VSFloatable {
    static Color headerRuleColor(CalendarVSAssemblyInfo info, VSCompositeFormat header) {
       BorderColors colors = header == null ? null : header.getBorderColors();
 
-      if(VizContext.isModern(info) &&
+      if(info != null && info.getVizMark() != null &&
          info.getShowType() == CalendarVSAssemblyInfo.CALENDAR_SHOW_TYPE &&
          colors != null && colors.bottomColor != null)
       {

@@ -69,7 +69,7 @@ public class TextInputVSAssemblyInfo extends ClickableInputVSAssemblyInfo {
       format.getDefaultFormat().setBorderColors(bcolors);
       setFormat(format);
       setCSSDefaults();
-      seedChromeDefaults(VizContext.ofMark(this));
+      seedChromeDefaults(VizContext.of(this));
    }
 
    /**

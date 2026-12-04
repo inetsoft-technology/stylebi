@@ -1270,7 +1270,7 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
       // the assembly's own provenance, not the org's: an assembly on an unmarked host seeds the
       // values it will read. The stamp precedes this call (AbstractVSAssembly's two-arg constructor
       // and ViewsheetVSAssemblyInfo's), so `this` already carries whatever mark it will keep.
-      seedChromeDefaults(VizContext.ofMark(this));
+      seedChromeDefaults(VizContext.of(this));
    }
 
    /**
@@ -1561,7 +1561,7 @@ public class VSAssemblyInfo extends AssemblyInfo implements FloatableVSAssemblyI
 
       // a format.css class or ID the fresh instance lacks still wins
       if(info.isCssPaddingDefined()) {
-         info.resetPadding(VizContext.ofMark(info));
+         info.resetPadding(VizContext.of(info));
       }
    }
 

@@ -298,7 +298,7 @@ public class RangeSliderPropertyDialogService {
       }
       else if(paddingFollowsDefault) {
          info.setUserPadding(false);
-         info.resetPadding(VizContext.ofMark(info));
+         info.resetPadding(VizContext.of(info));
       }
       else {
          info.setUserPadding(true);

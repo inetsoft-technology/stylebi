@@ -2020,7 +2020,7 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    private static int getContainerChildTop(CurrentSelectionVSAssembly container, VSAssembly child) {
       if(child.getAssemblyType() == Viewsheet.SELECTION_LIST_ASSET &&
-         VizContext.isModern(child.getVSAssemblyInfo()))
+         child.getVSAssemblyInfo().getVizMark() != null)
       {
          return (int) CoordinateHelper.getContainerChildTop(
             container, child, container.getPixelOffset().y, null);
