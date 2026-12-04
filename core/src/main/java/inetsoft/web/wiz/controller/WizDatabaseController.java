@@ -35,6 +35,7 @@ import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.tabular.ScriptedQuery;
 import inetsoft.uql.tabular.SelectableTabularQuery;
 import inetsoft.uql.tabular.TabularCatalogProvider;
+import inetsoft.uql.xmla.XMLADataSource;
 import inetsoft.uql.util.Config;
 import inetsoft.util.MessageException;
 import inetsoft.util.audit.ActionRecord;
@@ -1433,6 +1434,12 @@ public class WizDatabaseController {
          return JDBC;
       }
 
+      // An OLAP cube has a query class but no tabular catalog SPI, so the query-class rules below
+      // would sort it into the METADATA default; cubes are not annotatable as tables.
+      if(dataSource instanceof XMLADataSource) {
+         return CUBE;
+      }
+
       Class<?> queryClass;
 
       try {
@@ -1829,6 +1836,7 @@ public class WizDatabaseController {
    private static final String DOCUMENT_REQUIRED = "DOCUMENT_REQUIRED";
    private static final String UNSUPPORTED = "UNSUPPORTED";
    private static final String UNKNOWN = "UNKNOWN";
+   private static final String CUBE = "CUBE";
 
    /** Named rather than imported: it lives in a connector module core does not depend on. */
    private static final String REST_QUERY_CLASS = "inetsoft.uql.rest.AbstractRestQuery";
