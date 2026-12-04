@@ -1421,3 +1421,111 @@ describe("VSPane — drop", () => {
       expect(showMessageDialog).toHaveBeenCalled();
    });
 });
+
+// ---------------------------------------------------------------------------
+// Group 23: snap grid follows the dashboard background
+// ---------------------------------------------------------------------------
+
+// The string the pane built before the dot colour was a parameter, for a 20px grid.
+const LIGHT_GRID_20 = "url" + "(data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22"
+   + 20 + "%22%20height%3D%22" + 20 + "%22%3E%3Ccircle%20cx%3D%220.5%22%20cy%3D%220.5%22%20r%3D%220.5%22%20stroke-width%3D%220%22%20fill%3D%22%23999%22%2F%3E%3C%2Fsvg%3E)";
+
+// Wraps getComputedStyle call-through. The two grid tokens read as #999 / #FFFFFF4D inside
+// a .vs-pane (or "" when the page is themed); each read is counted per token name.
+function stubGridTokens(themed = false) {
+   const orig = window.getComputedStyle.bind(window);
+   const reads: {[name: string]: number} = {
+      "--inet-composer-snap-grid-light": 0,
+      "--inet-composer-snap-grid-dark": 0,
+   };
+   const values: {[name: string]: string} = {
+      "--inet-composer-snap-grid-light": "#999",
+      "--inet-composer-snap-grid-dark": "#FFFFFF4D",
+   };
+
+   vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element, pseudo?: string) => {
+      const real = orig(el, pseudo);
+      const inPane = el instanceof Element && !!el.closest(".vs-pane");
+
+      return new Proxy(real, {
+         get(target, prop) {
+            if(prop === "getPropertyValue") {
+               return (name: string) => {
+                  if(name in reads) {
+                     reads[name]++;
+                     return inPane && !themed ? values[name] : "";
+                  }
+
+                  return target.getPropertyValue(name);
+               };
+            }
+
+            const value = Reflect.get(target, prop);
+            return typeof value === "function" ? value.bind(target) : value;
+         },
+      });
+   });
+
+   return reads;
+}
+
+function setBackground(mocks: any, viewsheetBackground: string) {
+   mocks.dispatchCommand("SetViewsheetInfoCommand", {
+      assemblyInfo: { name: "VS" },
+      layouts: [],
+      baseEntry: null,
+      info: { viewsheetBackground, statusText: null, snapGrid: 20,
+              templateWidth: 0, templateHeight: 0, templateEnabled: false, metadata: false,
+              messageLevels: null },
+      linkUri: null,
+      hasScript: false,
+      hideNotifications: false,
+      annotation: false,
+      annotated: false,
+      formTable: false,
+   });
+}
+
+describe("VSPane — snap grid colour", () => {
+   it("snapGridFollowsTheBackgroundOnTheSamePass", async () => {
+      const mocks = makeMocks();
+      const { comp } = await renderComponent(mocks);
+      stubGridTokens();
+      comp.snapToGrid = true;
+
+      setBackground(mocks, "#1C1B1F");
+      expect(comp.getSnapGridStyle()["background-image"]).toContain("%23FFFFFF4D");
+
+      setBackground(mocks, "#F8F7F4");
+      const light = comp.getSnapGridStyle()["background-image"];
+      expect(light).toContain("%23999");
+      expect(light).toBe(LIGHT_GRID_20);
+   });
+
+   it("gridTokensReadOnce", async () => {
+      const mocks = makeMocks();
+      const { comp } = await renderComponent(mocks);
+      const reads = stubGridTokens();
+      comp.snapToGrid = true;
+
+      setBackground(mocks, "#1C1B1F");
+      for(let i = 0; i < 5; i++) {
+         comp.getSnapGridStyle();
+      }
+      setBackground(mocks, "#F8F7F4");
+      comp.getSnapGridStyle();
+
+      expect(reads["--inet-composer-snap-grid-light"]).toBe(1);
+      expect(reads["--inet-composer-snap-grid-dark"]).toBe(1);
+   });
+
+   it("gridFallsBackOnAThemedPage", async () => {
+      const mocks = makeMocks();
+      const { comp } = await renderComponent(mocks);
+      stubGridTokens(true);
+      comp.snapToGrid = true;
+
+      setBackground(mocks, "#1C1B1F");
+      expect(comp.getSnapGridStyle()["background-image"]).toContain("%23999");
+   });
+});
