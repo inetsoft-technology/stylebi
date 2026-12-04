@@ -132,3 +132,30 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
   background: var(--inet-viz-surface-dark);
   --inet-icon-color: var(--inet-viz-text-dark);
 }
+
+// The page break mirrors the light case. Its line already matches light's quiet line; the text is the fix: the
+// text was 1.37:1 on a dark dashboard and is 10.05:1 in the text colour (1.4.3 asks 4.5:1 for text, which it
+// meets).
+#{$canvas} vs-page-break .line {
+  background-color: var(--inet-viz-text-subtle-dark);
+}
+
+#{$canvas} vs-page-break .text {
+  color: var(--inet-viz-text-dark);
+}
+
+// The intro card mirrors the light case: the surface with a hairline border, and the text colour for its text
+// and its two icons (through the icon colour property, as the badges' glyphs do). The card keeps its .8 opacity.
+// The first class is doubled so these rules outrank the card's component rules, which tie with them otherwise.
+#{$canvas} .intro.intro .intro-content {
+  background: var(--inet-viz-surface-dark);
+  border-color: var(--inet-viz-hairline-dark);
+}
+
+#{$canvas} .intro.intro .intro-content--muted {
+  color: var(--inet-viz-text-dark);
+}
+
+#{$canvas} .intro.intro .intro-content i {
+  --inet-icon-color: var(--inet-viz-text-dark);
+}

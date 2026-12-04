@@ -156,6 +156,8 @@ const BINDING = `[class.composer-surface--dark]="guideLineColor === '#ffffff'"`;
 const PARTIAL = join(__dirname, "_composer-follow-dashboard.scss");
 const EDITABLE = join(EDITOR, "editable-object-container.component.scss");
 const CHART = join(app, "graph/objects/chart-area.component.scss");
+const PAGE_BREAK = join(app, "vsobjects/objects/page-break/vs-page-break.component.scss");
+const PANE_SCSS = join(EDITOR, "viewsheet-pane.component.scss");
 
 // the partial's prefixes: the canvas (the pane class), the binding editor (its own mark), and the fragment
 // that leaves an object inside a classic or light embedded-object container as it is today
@@ -198,6 +200,24 @@ const OBJECT_RULES: [selectorFragment: string, property: string, value: string][
    [LINE_LOCK, "opacity", "0.8"],
    [LINE_SETTING, "background", "var(--inet-viz-surface-dark)"],
    [LINE_SETTING, "--inet-icon-color", "var(--inet-viz-text-dark)"],
+];
+
+// the page break and the intro card sit on the pane itself, so their rules need the pane class alone; the intro's
+// first class is doubled so the rules outrank the card's own component rules (a tie goes to the component's style
+// element, which is added later)
+const INTRO = ".intro.intro";
+const PAGE_LINE = "vs-page-break .line";
+const PAGE_TEXT = "vs-page-break .text";
+const INTRO_CARD = `${INTRO} .intro-content`;
+const INTRO_TEXT = `${INTRO} .intro-content--muted`;
+const INTRO_ICONS = `${INTRO} .intro-content i`;
+const SURFACE_RULES: [selectorFragment: string, property: string, value: string][] = [
+   [PAGE_LINE, "background-color", "var(--inet-viz-text-subtle-dark)"],
+   [PAGE_TEXT, "color", "var(--inet-viz-text-dark)"],
+   [INTRO_CARD, "background", "var(--inet-viz-surface-dark)"],
+   [INTRO_CARD, "border-color", "var(--inet-viz-hairline-dark)"],
+   [INTRO_TEXT, "color", "var(--inet-viz-text-dark)"],
+   [INTRO_ICONS, "--inet-icon-color", "var(--inet-viz-text-dark)"],
 ];
 
 const OBJECT_CLASSES = /\.(editor-overlay|empty-chart__action|chart-area__empty-surface|chart-area__axis-surface)(?![\w-])/;
@@ -337,7 +357,10 @@ function subject(selector: string): string {
    return selector.slice(start);
 }
 
-const hasClass = (selector: string, cls: string) => new RegExp(String.raw`\.${escape(cls)}(?![\w-])`).test(selector);
+// a class name, or "<i>" for the element type i
+const hasClass = (selector: string, cls: string) => cls === "<i>"
+   ? /^i(?![\w-])/.test(selector)
+   : new RegExp(String.raw`\.${escape(cls)}(?![\w-])`).test(selector);
 
 // every element the partial sets, with the selectors that reach it and the component classes whose rules set
 // the same element today (the button's competitors are the global .form-control rules)
@@ -352,6 +375,15 @@ const ELEMENTS: [element: string, selectors: string[], file: string, classes: st
    ["the lock", [".lock-icon", GLYPHS].flatMap(x => [canvasObject(x), editorObject(x)]), EDITABLE, ["lock-icon"]],
    ["the line's badges", [LINE_GLYPH, LINE_LOCK, LINE_SETTING].map(lineRule), EDITABLE,
     ["lock-icon", "script-icon-position"]],
+];
+
+// the page break and the intro card: the component rules that set the same element today
+const SURFACE_ELEMENTS: [element: string, selectors: string[], file: string, classes: string[]][] = [
+   ["the page break's line", [lineRule(PAGE_LINE)], PAGE_BREAK, ["line"]],
+   ["the page break's text", [lineRule(PAGE_TEXT)], PAGE_BREAK, ["text"]],
+   ["the intro card", [lineRule(INTRO_CARD)], PANE_SCSS, ["intro-content"]],
+   ["the intro text", [lineRule(INTRO_TEXT)], PANE_SCSS, ["intro-content--muted"]],
+   ["the intro icons", [lineRule(INTRO_ICONS)], PANE_SCSS, ["<i>"]],
 ];
 
 // a member that sets the form control itself: it ends in .form-control, plus any pseudo-classes or attributes
@@ -371,7 +403,7 @@ describe("composer follows the dashboard", () => {
    // competitors need _variables
    beforeAll(() => {
       const started = Date.now();
-      compileAll([PARTIAL, GLOBAL, EDITABLE, CHART]);
+      compileAll([PARTIAL, GLOBAL, EDITABLE, CHART, PAGE_BREAK, PANE_SCSS]);
       console.log(`composer-follow-dashboard beforeAll: compiled in ${Date.now() - started} ms`);
    });
 
@@ -538,6 +570,27 @@ describe("composer follows the dashboard", () => {
       expect(css, "no tint anywhere in the partial").not.toContain("color-mix");
    });
 
+   it("surfaceRulesMirrorTheLightCase", () => {
+      const all = rules(compile(PARTIAL));
+      const count = (selector: string, property: string, value: string): number =>
+         all.filter(r => r.selectors.includes(selector) && declares(r.body, property, value)).length;
+
+      for(const [fragment, property, value] of SURFACE_RULES) {
+         expect(count(lineRule(fragment), property, value), `surface rule ${fragment}: ${property}: ${value}`).toBe(1);
+      }
+   });
+
+   // owner r5 Q18: the page break and the intro card are not inside an embedded-object container
+   it("backgroundRulesCarryNoFragment", () => {
+      const selectors = rules(compile(PARTIAL)).flatMap(r => r.selectors)
+         .filter(s => /(?:^|[\s>])vs-page-break(?![\w-])/.test(s) || hasClass(s, "intro"));
+      expect(selectors.length, "the partial has page break and intro selectors").toBeGreaterThan(0);
+
+      for(const selector of selectors) {
+         expect(selector, `${selector}: no fragment`).not.toContain("vs-object-parent-container");
+      }
+   });
+
    it("rulesOnlyOnGatedAuthoringRoots", () => {
       const selectors = rules(compile(PARTIAL)).flatMap(r => r.selectors);
       expect(selectors.length, "the partial has rules").toBeGreaterThan(0);
@@ -559,12 +612,13 @@ describe("composer follows the dashboard", () => {
       expect(specificity(".a:not(.b:not(.c.d) *)")).toEqual([0, 4, 0]);
    });
 
-   it("objectRulesOutrankTheComponents", () => {
+   // every partial selector the elements list beats the component rules it competes with; returns the selectors proved
+   const prove = (elements: typeof ELEMENTS): Set<string> => {
       const partial = rules(compile(PARTIAL));
       const ownRule = (r: Rule) => r.selectors.some(s => s.startsWith(CANVAS) || s.startsWith(BINDING_EDITOR));
       const covered = new Set<string>();
 
-      for(const [element, expected, file, classes] of ELEMENTS) {
+      for(const [element, expected, file, classes] of elements) {
          const found = partial.filter(r => r.selectors.some(s => expected.includes(s)));
          expect(found.length, `${element}: the partial has a selector for it`).toBeGreaterThan(0);
 
@@ -600,9 +654,24 @@ describe("composer follows the dashboard", () => {
          }
       }
 
+      return covered;
+   };
+
+   it("objectRulesOutrankTheComponents", () => {
+      const partial = rules(compile(PARTIAL));
+      const covered = new Set([...prove(ELEMENTS), ...prove(SURFACE_ELEMENTS)]);
+
       // no partial selector escapes the proof
       for(const selector of partial.flatMap(r => r.selectors)) {
          expect(covered.has(selector), `${selector}: proved against today's rules`).toBe(true);
+      }
+   });
+
+   it("surfaceRulesOutrankTheComponents", () => {
+      const proved = prove(SURFACE_ELEMENTS);
+
+      for(const [fragment] of SURFACE_RULES) {
+         expect(proved.has(lineRule(fragment)), `${fragment}: proved against today's rules`).toBe(true);
       }
    });
 
@@ -627,5 +696,16 @@ describe("composer follows the dashboard", () => {
       expect(valueOf(lock, "background"), "the lock has no fill").toBe(ABSENT);
       expect(valueOf(lock, "background-color"), "the lock has no fill").toBe(ABSENT);
       expect(valueOf(lock, "opacity"), "the lock has no opacity").toBe(ABSENT);
+   });
+
+   // a guard: the page break and the intro card keep today's light values
+   it("pageBreakAndIntroLightRulesUntouched", () => {
+      const pageBreak = compile(PAGE_BREAK);
+      const pane = compile(PANE_SCSS);
+      const same = (actual: string, expected: string) => expect(actual.replace(/\s+/g, "")).toBe(expected.replace(/\s+/g, ""));
+
+      same(valueOf(declarationsOf(pageBreak, ".line"), "background-color"), "#b3b3b3");
+      same(valueOf(declarationsOf(pane, ".intro .intro-content"), "background"), "#f8fdef");
+      same(valueOf(declarationsOf(pane, ".intro .intro-content"), "opacity"), "0.8");
    });
 });
