@@ -545,4 +545,88 @@ class TimeScaleTest {
       assertTrue(scale.getTicks().length <= 6, scale.getTicks().length + " ticks "
                  + scale.getType() + "x" + scale.getFitStep());
    }
+   @Test
+   void extraValuesStretchTheRangeKeepingTheEndPad() {
+      long start = date(2026, Calendar.JANUARY, 1, 0, 0, 0);
+      long extra = date(2026, Calendar.FEBRUARY, 1, 0, 0, 0);
+      TimeScale plain = new TimeScale("Date");
+      plain.setEndPadRatio(0.1);
+      plain.init(datesFrom(start, DAY_MS, 10));
+      TimeScale scale = new TimeScale("Date");
+      scale.setEndPadRatio(0.1);
+      scale.setExtraValues(extra);
+      scale.init(datesFrom(start, DAY_MS, 10));
+
+      assertTrue(plain.getMax() < extra, "premise: the data ends before the extra value");
+      assertTrue(scale.getMax() > extra, "the range covers the extra value and its end pad");
+      assertEquals(plain.getMin(), scale.getMin(), 0, "the start is the data's");
+      assertTrue(scale.getTicks()[scale.getTicks().length - 1] > plain.getMax());
+   }
+
+   @Test
+   void extraValuesBeforeTheDataStretchTheStart() {
+      long start = date(2026, Calendar.JANUARY, 1, 0, 0, 0);
+      long extra = date(2025, Calendar.NOVEMBER, 1, 0, 0, 0);
+      TimeScale scale = new TimeScale("Date");
+      scale.setExtraValues(extra);
+      scale.init(datesFrom(start, DAY_MS, 10));
+
+      assertTrue(scale.getMin() <= extra);
+   }
+
+   @Test
+   void extraValuesAreEmptyByDefaultAndChangeNothing() {
+      long start = date(2026, Calendar.JANUARY, 1, 0, 0, 0);
+      TimeScale a = new TimeScale("Date");
+      a.init(datesFrom(start, DAY_MS, 10));
+      TimeScale b = new TimeScale("Date");
+      b.setExtraValues();
+      b.init(datesFrom(start, DAY_MS, 10));
+
+      assertEquals(0, a.getExtraValues().length);
+      assertEquals(a.getMin(), b.getMin(), 0);
+      assertEquals(a.getMax(), b.getMax(), 0);
+      assertArrayEquals(a.getTicks(), b.getTicks(), 0);
+   }
+
+   @Test
+   void anExplicitMaximumBeatsExtraValues() {
+      long start = date(2026, Calendar.JANUARY, 1, 0, 0, 0);
+      long max = date(2026, Calendar.JANUARY, 20, 0, 0, 0);
+      TimeScale scale = new TimeScale("Date");
+      scale.setMax(new Date(max));
+      scale.setExtraValues(date(2026, Calendar.MARCH, 1, 0, 0, 0));
+      scale.init(datesFrom(start, DAY_MS, 10));
+      TimeScale bound = new TimeScale("Date");
+      bound.setMax(new Date(max));
+      bound.init(datesFrom(start, DAY_MS, 10));
+
+      assertEquals(bound.getMax(), scale.getMax(), 0);
+      assertArrayEquals(bound.getTicks(), scale.getTicks(), 0);
+   }
+
+   @Test
+   void extraValuesAreIgnoredWithoutData() {
+      TimeScale scale = new TimeScale("Date");
+      scale.setExtraValues(date(2026, Calendar.MARCH, 1, 0, 0, 0));
+      scale.init(datesFrom(0, DAY_MS, 0));
+      TimeScale plain = new TimeScale("Date");
+      plain.init(datesFrom(0, DAY_MS, 0));
+
+      assertEquals(plain.getMax(), scale.getMax(), 1000);
+   }
+
+   @Test
+   void copyValuesCarriesTheExtraValues() {
+      long start = date(2026, Calendar.JANUARY, 1, 0, 0, 0);
+      long extra = date(2026, Calendar.FEBRUARY, 1, 0, 0, 0);
+      TimeScale source = new TimeScale("Date");
+      source.setExtraValues(extra);
+      source.init(datesFrom(start, DAY_MS, 10));
+      TimeScale copy = new TimeScale("Date");
+      copy.copyValues(source);
+
+      assertArrayEquals(new long[] { extra }, copy.getExtraValues());
+      assertEquals(source.getMax(), copy.getMax(), 0);
+   }
 }

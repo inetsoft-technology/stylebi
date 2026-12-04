@@ -207,6 +207,11 @@ public class LineElement extends StackableElement {
             }
 
             gobj.setClosed(isClosed());
+
+            if(isSeriesFill()) {
+               gobj.setSeriesFill(getLineGroupKey(data, i), Double.NaN);
+            }
+
             geomap.put(i + "", gobj);
          }
 
@@ -295,6 +300,11 @@ public class LineElement extends StackableElement {
             gobj.setRowIndexes(rrows.stream().mapToInt(i -> i).toArray());
             gobj.setColIndex(getRootColIndex(data, gobj.getVar()));
             gobj.setClosed(isClosed());
+
+            if(isSeriesFill()) {
+               gobj.setSeriesFill(vname, getFillBase(graph, vname));
+            }
+
             graph.addGeometry(gobj);
          }
       }
@@ -434,6 +444,11 @@ public class LineElement extends StackableElement {
             gobj.setColIndex(getRootColIndex(data, gobj.getVar()));
             gobj.setSubRowIndexes(srows.stream().mapToInt(i -> i).toArray());
             gobj.setClosed(isClosed());
+
+            if(isSeriesFill()) {
+               gobj.setSeriesFill(vkey, getFillBase(graph, gobj.getVar()));
+            }
+
             graph.addGeometry(gobj);
          }
       }
@@ -828,6 +843,64 @@ public class LineElement extends StackableElement {
       this.outlineColor = outlineColor;
    }
 
+   /**
+    * Get the alpha of the translucent fill drawn under each line in its color, 0 for none.
+    * @hidden
+    */
+   public double getSeriesFillAlpha() {
+      return seriesFillAlpha;
+   }
+
+   /**
+    * Set the alpha of the translucent fill drawn under each line in its color, 0 for none. The
+    * fill goes down to the value 0 when the axis includes it, otherwise to the bottom of the
+    * axis. A closed line fills its polygon.
+    * @hidden
+    */
+   public void setSeriesFillAlpha(double alpha) {
+      this.seriesFillAlpha = alpha;
+   }
+
+   /**
+    * Get the most series a graph may draw with the series fill.
+    * @hidden
+    */
+   public int getSeriesFillMax() {
+      return seriesFillMax;
+   }
+
+   /**
+    * Set the most series a graph may draw with the series fill. A graph with more series draws
+    * no fill.
+    * @hidden
+    */
+   public void setSeriesFillMax(int max) {
+      this.seriesFillMax = max;
+   }
+
+   /**
+    * Check if a translucent fill is drawn under each line. Step and jump lines have none.
+    * @hidden
+    */
+   public boolean isSeriesFill() {
+      return seriesFillAlpha > 0 && type != Type.STEP && type != Type.JUMP;
+   }
+
+   // the value 0 when the axis includes it, otherwise the bottom of the axis
+   private static double getFillBase(GGraph graph, String var) {
+      Scale scale = var == null ? null : graph.getScale(var);
+
+      if(scale == null) {
+         return Double.NaN;
+      }
+
+      double min = scale.getMin();
+      double max = scale.getMax();
+      double zero = scale.map(0d);
+
+      return zero >= Math.min(min, max) && zero <= Math.max(min, max) ? zero : min;
+   }
+
    @Override
    public boolean equalsContent(Object obj) {
       if(!super.equalsContent(obj)) {
@@ -840,7 +913,8 @@ public class LineElement extends StackableElement {
             endarrow == elem.endarrow && ignoreNull == elem.ignoreNull &&
             lineGroup == elem.lineGroup && type == elem.type &&
             Arrays.equals(gfields, elem.gfields) &&
-            Objects.equals(outlineColor, elem.outlineColor);
+            Objects.equals(outlineColor, elem.outlineColor) &&
+            seriesFillAlpha == elem.seriesFillAlpha && seriesFillMax == elem.seriesFillMax;
       }
 
       return false;
@@ -858,5 +932,7 @@ public class LineElement extends StackableElement {
    private LineGroup lineGroup = LineGroup.ALL;
    private Type type = Type.STRAIGHT;
    private Color outlineColor = null;
+   private double seriesFillAlpha = 0;
+   private int seriesFillMax = Integer.MAX_VALUE;
    private static final long serialVersionUID = 1L;
 }

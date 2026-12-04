@@ -25,10 +25,13 @@ import inetsoft.test.SreeHome;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
+import java.awt.geom.Dimension2D;
 import java.awt.geom.Point2D;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -128,6 +131,84 @@ class VLabelEllipsisTest {
       }
 
       assertTrue(classicSpace, "premise: classic keeps the space before its dots");
+   }
+
+   // the cut keeps every letter that still fits with the ellipsis, flat, turned or upright
+   @ParameterizedTest
+   @ValueSource(ints = { 0, 45, 90 })
+   void aCutAtTheLimitFillsItToWithinOneLetter(int rotation) {
+      for(String text : new String[] { "Reporting week 001", "Customer satisfaction index" }) {
+         VLabel label = limited(text, rotation, 66);
+         String shown = label.getDisplayLabel()[0];
+         String kept = shown.substring(0, shown.length() - 1);
+         double room = room(label, rotation);
+         int next = kept.length();
+
+         // the letter after the cut, past a space the cut dropped
+         while(next < text.length() && Character.isWhitespace(text.charAt(next))) {
+            next++;
+         }
+
+         String more = text.substring(0, next + 1);
+         // measured apart, as a whole string's width may round off its parts'
+         double dots = width(label, "…");
+         String where = rotation + "° " + shown + " in " + room;
+
+         assertTrue(shown.endsWith("…") && text.startsWith(kept), where);
+         assertTrue(width(label, kept) + dots <= room + 1e-6,
+                    where + ": " + (width(label, kept) + dots));
+         assertTrue(width(label, more) + dots > room, where + ": " + more + "… fits too");
+      }
+   }
+
+   // a label sized as an axis sizes it under a length limit (DefaultAxis.getLabelLimitBox)
+   private static VLabel limited(String text, int rotation, double limit) {
+      VLabel label = new VLabel(text);
+      label.getTextSpec().setRotation(rotation);
+      label.setEllipsis(true);
+      label.setPosition(new Point2D.Double(0, 0));
+      double lh = GTool.getFontMetrics(label.getFont()).getHeight();
+      DimensionD box;
+
+      if(rotation % 180 == 0) {
+         box = new DimensionD(limit, lh + 2);
+      }
+      else if((rotation + 90) % 180 == 0) {
+         box = new DimensionD(lh + 2, limit);
+      }
+      else {
+         double angle = Math.toRadians(rotation);
+         double sin = Math.abs(Math.sin(angle));
+         double cos = Math.abs(Math.cos(angle));
+         box = new DimensionD(Math.ceil(limit * cos + lh * sin), Math.ceil(limit * sin + lh * cos));
+      }
+
+      label.setMaxSize(new DimensionD(box.getWidth(), box.getHeight()));
+      label.setSize(box);
+      return label;
+   }
+
+   // the longest text, ellipsis included, the label's box holds along the text
+   private static double room(VLabel label, int rotation) {
+      double lh = GTool.getFontMetrics(label.getFont()).getHeight();
+      Dimension2D size = label.getSize();
+
+      if(rotation % 180 == 0) {
+         return size.getWidth();
+      }
+
+      if((rotation + 90) % 180 == 0) {
+         return size.getHeight();
+      }
+
+      double angle = Math.toRadians(rotation);
+      double sin = Math.abs(Math.sin(angle));
+      double cos = Math.abs(Math.cos(angle));
+      return Math.min((size.getWidth() - lh * sin) / cos, (size.getHeight() - lh * cos) / sin);
+   }
+
+   private static double width(VLabel label, String text) {
+      return GTool.stringWidth(new String[] { text }, label.getFont());
    }
 
    private static VLabel oneLine(String text, boolean ellipsis, double width) {

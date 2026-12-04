@@ -274,7 +274,10 @@ public class BarVO extends ElementVO {
 
             if((stdOrientation ? drawn.getHeight() : drawn.getWidth()) < minStep) {
                Rectangle2D step = growFromBase(preRounding, minStep, openDir);
-               path0 = r > 0 ? buildRoundedBarShape(step, r, openDir, true) : step;
+               // the step's corner comes from its own bounds, as its region's does
+               path0 = r > 0
+                  ? buildRoundedBarShape(step, cornerFraction(ielem0, step), openDir, true)
+                  : step;
                // the region draws the grown step too
                preRounding = (Rectangle2D) step.clone();
             }
@@ -1787,9 +1790,22 @@ public class BarVO extends ElementVO {
          return elem.getCornerRadius();
       }
 
-      double thickness = GTool.isHorizontal(getScreenTransform())
-         ? bounds.getWidth() : bounds.getHeight();
-      return flooredCornerFraction(elem.getCornerRadius(), thickness);
+      // a bar rounded on all four corners takes its corner from its short side
+      double side = isRoundedAllRound(elem)
+         ? Math.min(bounds.getWidth(), bounds.getHeight())
+         : GTool.isHorizontal(getScreenTransform()) ? bounds.getWidth() : bounds.getHeight();
+      return flooredCornerFraction(elem.getCornerRadius(), side);
+   }
+
+   // whether this bar draws as one shape rounded on all four corners
+   private boolean isRoundedAllRound(IntervalElement elem) {
+      if(!elem.isRoundAllCorners()) {
+         return false;
+      }
+
+      IntervalGeometry geom = (IntervalGeometry) getGeometry();
+      // a segment of a taller stack rounds only the stack's ends, by its thickness
+      return !elem.isStack() || geom.isStackOutermost() && geom.isStackInnermost();
    }
 
    /**
