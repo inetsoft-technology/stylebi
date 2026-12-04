@@ -844,15 +844,14 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
             // (1.0000001 + 16 ulps is tidied to 1). The text of a float cell (e.g. 0.1) is a
             // float, not the double 0.1, so the bound is the double that is exactly that
             // float, which is how a database and Condition compare a float with a double.
-            if(!measure) {
-               if(pair.isFloatData()) {
-                  fval1 = toFloatValue(pair.getFieldValue(), fval1);
-                  fval2 = val2 != null ? toFloatValue(pair.getFieldValue2(), fval2) : fval1;
-               }
+            // (a measure whose cell is a float, e.g. the none formula of a REAL column, is the same)
+            if(pair.isFloatData()) {
+               fval1 = toFloatValue(pair.getFieldValue(), fval1);
+               fval2 = val2 != null ? toFloatValue(pair.getFieldValue2(), fval2) : fval1;
             }
             // a computed value only absorbs binary round-off (a few ulps); a fixed 1e-4 selected
             // neighbouring decimal values (e.g. 2.4999 and 2.5001 for 2.5)
-            else {
+            else if(measure) {
                fval1 -= doubleMargin(fval1);
                fval2 += doubleMargin(fval2);
             }
@@ -966,14 +965,14 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
             Object val = pair.getFieldValue().getObject(dtype);
 
             // bug #83008, the bound of a float cell is the double that is exactly the float
-            if(pair.isFloatData() && !measure && val instanceof Double) {
+            if(pair.isFloatData() && val instanceof Double) {
                val = toFloatValue(pair.getFieldValue(), (Double) val);
             }
 
             RangeCondition cc = rmap.get(ref);
 
             if(cc == null) {
-               cc = new RangeCondition(measure);
+               cc = new RangeCondition(measure && !pair.isFloatData());
                rmap.put(ref, cc);
             }
 

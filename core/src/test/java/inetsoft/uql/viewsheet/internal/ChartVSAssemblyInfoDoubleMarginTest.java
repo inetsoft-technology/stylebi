@@ -182,6 +182,37 @@ class ChartVSAssemblyInfoDoubleMarginTest {
    }
 
    @Test
+   void floatMeasureIsSelectedExactlyLikeAFloatDimension() {
+      // the none formula / max / min of a REAL column is a Float measure cell
+      for(float f : new float[] { 0.1f, 2.3f, 19.99f, 2.5f, 1.0000001f, -0.1f }) {
+         Condition cond = pointCondition(Float.toString(f), true, true);
+         assertEquals((double) f, ((Number) cond.getValue(0)).doubleValue(), "" + f);
+         assertEquals((double) f, ((Number) cond.getValue(1)).doubleValue(), "" + f);
+         assertTrue(cond.evaluate(f), "" + f);
+         assertFalse(cond.evaluate(Math.nextUp(f)), "up " + f);
+         assertFalse(cond.evaluate(Math.nextDown(f)), "down " + f);
+      }
+   }
+
+   @Test
+   void floatMeasureLassoHasNoMargin() {
+      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE, true, true,
+                                       "2.3", "19.99");
+      assertTrue(evaluate(conds, 2.3f));
+      assertTrue(evaluate(conds, 2.5f));
+      assertTrue(evaluate(conds, 19.99f));
+      assertFalse(evaluate(conds, Math.nextDown(2.3f)));
+      assertFalse(evaluate(conds, Math.nextUp(19.99f)));
+      Condition lo = conds.getConditionItem(0).getCondition();
+      assertEquals((double) 2.3f, ((Number) lo.getValue(0)).doubleValue());
+
+      conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE, true, true, "0.1");
+      assertTrue(evaluate(conds, 0.1f));
+      assertFalse(evaluate(conds, Math.nextUp(0.1f)));
+      assertFalse(evaluate(conds, Math.nextDown(0.1f)));
+   }
+
+   @Test
    void marginIsFewUlps() {
       assertEquals(0, ChartVSAssemblyInfo.doubleMargin(0) > 0 ? 0 : 1);
       assertTrue(ChartVSAssemblyInfo.doubleMargin(1E6) < 1E-8);
