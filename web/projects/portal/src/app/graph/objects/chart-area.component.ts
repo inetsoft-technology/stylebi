@@ -359,6 +359,9 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    scrollbarWidth: number = this.mobileDevice ? 0 : GuiTool.measureScrollbars();
    scrollLeft: number = 0;
    scrollTop: number = 0;
+   // root position to re-apply once the content is sized; the first bind can be clamped
+   private pendingScrollLeft: number = null;
+   private pendingScrollTop: number = null;
 
    // Empty chart drag over highlight indicators
    xAxisHover: number = 0;
@@ -393,12 +396,27 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
          // we increment a tiny amount after the proper sizes have been applied, and force
          // the scroll to be assigned again.
          setTimeout(() => {
-            if(this.scrollLeft != 0) {
+            const pending = this.pendingScrollLeft != null || this.pendingScrollTop != null;
+
+            if(this.pendingScrollLeft != null) {
+               this.scrollLeft = this.pendingScrollLeft + 0.00000001;
+               this.pendingScrollLeft = null;
+            }
+            else if(this.scrollLeft != 0) {
                this.scrollLeft += 0.00000001;
             }
 
-            if(this.scrollTop != 0) {
+            if(this.pendingScrollTop != null) {
+               this.scrollTop = this.pendingScrollTop + 0.00000001;
+               this.pendingScrollTop = null;
+            }
+            else if(this.scrollTop != 0) {
                this.scrollTop += 0.00000001;
+            }
+
+            // bind the root now, before a clamped scroll event can replace it
+            if(pending) {
+               this.changeDetectorRef.detectChanges();
             }
          });
       }
@@ -436,6 +454,8 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    };
 
    ngOnDestroy(): void {
+      this.pendingScrollLeft = null;
+      this.pendingScrollTop = null;
       window.removeEventListener("resize", this.onResize);
       this.devicePixelRatioMedia?.removeEventListener("change", this.onDevicePixelRatioChange);
 
@@ -464,6 +484,8 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
             nplot?.scrollAnchorX, nplot?.layoutBounds?.width, nplot?.bounds?.width);
          this.scrollTop = ChartArea.anchoredScroll(
             nplot?.scrollAnchorY, nplot?.layoutBounds?.height, nplot?.bounds?.height);
+         this.pendingScrollLeft = ChartArea.pendingScroll(nplot?.scrollAnchorX, this.scrollLeft);
+         this.pendingScrollTop = ChartArea.pendingScroll(nplot?.scrollAnchorY, this.scrollTop);
 
          if(nplot != null && (this.scrollLeft != 0 || this.scrollTop != 0)) {
             this.onScroll.emit(new Point(this.scrollLeft, this.scrollTop));
@@ -482,6 +504,7 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       {
          this.scrollLeft = ChartArea.anchoredScroll(
             nplot.scrollAnchorX, newLayoutBounds?.width, newBounds?.width);
+         this.pendingScrollLeft = ChartArea.pendingScroll(nplot.scrollAnchorX, this.scrollLeft);
          this.onScroll.emit(new Point(this.scrollLeft, this.scrollTop));
       }
 
@@ -490,8 +513,14 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       {
          this.scrollTop = ChartArea.anchoredScroll(
             nplot.scrollAnchorY, newLayoutBounds?.height, newBounds?.height);
+         this.pendingScrollTop = ChartArea.pendingScroll(nplot.scrollAnchorY, this.scrollTop);
          this.onScroll.emit(new Point(this.scrollLeft, this.scrollTop));
       }
+   }
+
+   // only a positive root position can be clamped by the unsized content
+   private static pendingScroll(anchor: number, scroll: number): number {
+      return anchor != null && scroll > 0 ? scroll : null;
    }
 
    // scroll offset that centres the anchor in the view, clamped to the content

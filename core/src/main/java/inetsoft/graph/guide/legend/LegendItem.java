@@ -166,6 +166,36 @@ public abstract class LegendItem extends BoundedContainer {
    }
 
    /**
+    * Get the preferred width of the symbol and the label, without the padding after the label.
+    */
+   double getContentWidth() {
+      return preferW - getEndPadding();
+   }
+
+   /**
+    * Get the padding the preferred width keeps after the label.
+    */
+   double getEndPadding() {
+      return LEFT_PADDING + RIGHT_PADDING;
+   }
+
+   /**
+    * Set the room the bounds keep before the symbol and after the label, 0 for none. Set before
+    * layout.
+    */
+   void setMargins(double before, double after) {
+      this.before = before;
+      this.after = after;
+   }
+
+   /**
+    * Get the x of the symbol's left edge, after the room before it.
+    */
+   public double getSymbolX() {
+      return getPosition().getX() + before;
+   }
+
+   /**
     * Get maximum width of the item.
     * @return item maximum width.
     */
@@ -238,7 +268,7 @@ public abstract class LegendItem extends BoundedContainer {
          double height = getSize().getHeight();
 
          // the padding left logic has moved to VLegend
-         paintSymbol(g, getPosition().getX(),
+         paintSymbol(g, getSymbolX(),
                      getPosition().getY() + (height - symbolSize) / 2);
          vlabel.paint(g);
          return;
@@ -248,7 +278,7 @@ public abstract class LegendItem extends BoundedContainer {
 
       // the padding left logic has moved to VLegend
       // center the symbol in the content band (between the paddings), same as the label
-      paintSymbol(g, getPosition().getX(),
+      paintSymbol(g, getSymbolX(),
                   getPosition().getY() + bottomPadding + (bandH - symbolSize) / 2);
       // Pass false to suppress the VLabel's own background fill. The legend-level
       // background is already painted by Legend.paintBg() before items are drawn,
@@ -260,14 +290,15 @@ public abstract class LegendItem extends BoundedContainer {
     * Layout.
     */
    public void layout() {
-      double width = getSize().getWidth();
+      // the symbol and the label, without the room around them
+      double width = getSize().getWidth() - before - after;
       // the label fills the content band [y + bottomPadding, y + height - topPadding]
       // (y-up) so it stays centered on the symbol for any top/bottom padding
       double bandH = modernSpacing ?
          getSize().getHeight() - topPadding - bottomPadding : getSize().getHeight();
       // the classic label starts one padding step above the item origin and is as tall as the item
       double labelY = modernSpacing ? bottomPadding : bottomPadding - topPadding;
-      Point2D pos = getPosition();
+      Point2D pos = new Point2D.Double(getSymbolX(), getPosition().getY());
 
       // the padding left logic has moved to VLegend
       if(frame instanceof LineFrame) {
@@ -381,4 +412,6 @@ public abstract class LegendItem extends BoundedContainer {
    private boolean modernSpacing = false;
    private int topPadding = TOP_PADDING;
    private int bottomPadding = BOTTOM_PADDING;
+   private double before = 0; // room in the bounds before the symbol
+   private double after = 0; // room in the bounds after the label
 }

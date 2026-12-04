@@ -405,6 +405,128 @@ describe("ChartArea — resetScrollPosition", () => {
       expect(comp.scrollLeft).toBe(10);
       expect(comp.scrollTop).toBe(20);
    });
+
+   // a view smaller than the unsized canvases (300 x 150) gets a clamped first scroll
+   const viewPlot = (width: number, height: number, viewW: number, viewH: number, ax?: number, ay?: number) =>
+      makePlot({
+         bounds: new Rectangle(0, 0, width, height),
+         layoutBounds: new Rectangle(0, 0, viewW, viewH),
+         scrollAnchorX: ax,
+         scrollAnchorY: ay
+      });
+   const modelTS = (ts: number) =>
+      ({ modelTS: { currentValue: ts, previousValue: ts - 1, firstChange: false, isFirstChange: () => false } });
+
+   it("should re-apply the root after a clamped scroll event on a view narrower than 300px", () => {
+      vi.useFakeTimers();
+
+      try {
+         const { comp } = createComponent();
+         comp.resetScrollPosition(null, viewPlot(1562, 190, 277, 190, 717.5, 15));
+         expect(comp.scrollLeft).toBe(579);
+         comp.ngOnChanges(modelTS(1));
+         comp.onScrollArea({ target: { scrollLeft: 12, scrollTop: 0 } });
+         vi.runAllTimers();
+         expect(comp.scrollLeft).toBeCloseTo(579, 6);
+         expect(comp.scrollTop).toBe(0);
+      }
+      finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("should re-apply the root after a clamped scroll event on a view shorter than 150px", () => {
+      vi.useFakeTimers();
+
+      try {
+         const { comp } = createComponent();
+         comp.resetScrollPosition(null, viewPlot(370, 900, 370, 140, 15, 450));
+         expect(comp.scrollTop).toBe(380);
+         comp.ngOnChanges(modelTS(1));
+         comp.onScrollArea({ target: { scrollLeft: 0, scrollTop: 10 } });
+         vi.runAllTimers();
+         expect(comp.scrollTop).toBeCloseTo(380, 6);
+         expect(comp.scrollLeft).toBe(0);
+      }
+      finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("should push the re-applied root to the view at once, before a clamped scroll event can arrive", () => {
+      vi.useFakeTimers();
+
+      try {
+         const { comp, changeDetectorRef } = createComponent();
+         const pushed: number[] = [];
+         changeDetectorRef.detectChanges.mockImplementation(() => pushed.push(comp.scrollLeft));
+         comp.resetScrollPosition(null, viewPlot(1562, 190, 277, 190, 717.5, 15));
+         comp.ngOnChanges(modelTS(1));
+         vi.runAllTimers();
+         expect(pushed.length).toBe(1);
+         expect(pushed[0]).toBeCloseTo(579, 6);
+      }
+      finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("should leave the scroll and its events unchanged for a chart without a root position", () => {
+      vi.useFakeTimers();
+
+      try {
+         const { comp, changeDetectorRef } = createComponent();
+         const emitted: Point[] = [];
+         comp.onScroll.subscribe(p => emitted.push(p));
+         comp.resetScrollPosition(null, viewPlot(1562, 900, 277, 140));
+         comp.ngOnChanges(modelTS(1));
+         comp.onScrollArea({ target: { scrollLeft: 12, scrollTop: 10 } });
+         vi.runAllTimers();
+         expect(comp.scrollLeft).toBeCloseTo(12.00000001, 8);
+         expect(comp.scrollTop).toBeCloseTo(10.00000001, 8);
+         expect(emitted).toEqual([new Point(12, 10)]);
+         expect(changeDetectorRef.detectChanges).not.toHaveBeenCalled();
+      }
+      finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("should keep a user scroll made after the first view on the next model update", () => {
+      vi.useFakeTimers();
+
+      try {
+         const { comp } = createComponent();
+         const plot = viewPlot(1562, 190, 277, 190, 717.5, 15);
+         comp.resetScrollPosition(null, plot);
+         comp.ngOnChanges(modelTS(1));
+         vi.runAllTimers();
+         comp.onScrollArea({ target: { scrollLeft: 100, scrollTop: 0 } });
+         comp.resetScrollPosition(plot, viewPlot(1562, 190, 277, 190, 717.5, 15));
+         comp.ngOnChanges(modelTS(2));
+         vi.runAllTimers();
+         expect(comp.scrollLeft).toBeCloseTo(100, 6);
+      }
+      finally {
+         vi.useRealTimers();
+      }
+   });
+
+   it("should not push to the view when the chart is destroyed before the re-apply", () => {
+      vi.useFakeTimers();
+
+      try {
+         const { comp, changeDetectorRef } = createComponent();
+         comp.resetScrollPosition(null, viewPlot(1562, 190, 277, 190, 717.5, 15));
+         comp.ngOnChanges(modelTS(1));
+         comp.ngOnDestroy();
+         vi.runAllTimers();
+         expect(changeDetectorRef.detectChanges).not.toHaveBeenCalled();
+      }
+      finally {
+         vi.useRealTimers();
+      }
+   });
 });
 
 // ---------------------------------------------------------------------------

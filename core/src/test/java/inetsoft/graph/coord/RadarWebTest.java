@@ -40,6 +40,7 @@ import inetsoft.util.graphics.SVGSupport;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -56,6 +57,8 @@ import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * The rings of a radar: even steps on unequal spokes, and polygons for a one-measure radar.
@@ -428,6 +431,53 @@ class RadarWebTest {
       finally {
          SVGSupport._CACHE[0] = saved;
       }
+   }
+
+   @Test
+   void snappedChartsLeaveTheWebAndItsRingsWhereTheyAre() {
+      VGraph vgraph = vgraph(true, new double[] { 100, 7, 2000, 50, 10, 30 },
+                             GraphConstants.THIN_LINE, true, 400, 400);
+      List<GridLine> lines = new ArrayList<>(webLines(vgraph));
+
+      for(Axis axis : vgraph.getCoordinate().getAxes(false)) {
+         for(int i = 0; i < axis.getGridLineCount(); i++) {
+            lines.add(axis.getGridLine(i));
+         }
+      }
+
+      vgraph.getEGraph().setGridLineSnap(true);
+      // the plot tile's transform: a half-pixel translate, Y flipped
+      AffineTransform tile = new AffineTransform(1, 0, 0, -1, 0.5, 400.5);
+      SVGSupport saved = SVGSupport._CACHE[0];
+      SVGSupport svg = mock(SVGSupport.class);
+      SVGSupport._CACHE[0] = svg;
+      int straight = 0;
+
+      try {
+         for(GridLine line : lines) {
+            Rectangle2D expected = painted(line).getBounds2D();
+            Graphics2D g = mock(Graphics2D.class);
+            when(g.getTransform()).thenAnswer(inv -> new AffineTransform(tile));
+            when(svg.isSVGGraphics(g)).thenReturn(true);
+
+            line.paint(g);
+
+            ArgumentCaptor<Shape> drawn = ArgumentCaptor.forClass(Shape.class);
+            verify(g).draw(drawn.capture());
+            Rectangle2D actual = drawn.getValue().getBounds2D();
+            straight += expected.getWidth() == 0 || expected.getHeight() == 0 ? 1 : 0;
+
+            assertEquals(expected.getMinX(), actual.getMinX(), 1e-6, expected.toString());
+            assertEquals(expected.getMinY(), actual.getMinY(), 1e-6, expected.toString());
+            assertEquals(expected.getMaxX(), actual.getMaxX(), 1e-6, expected.toString());
+            assertEquals(expected.getMaxY(), actual.getMaxY(), 1e-6, expected.toString());
+         }
+      }
+      finally {
+         SVGSupport._CACHE[0] = saved;
+      }
+
+      assertTrue(straight > 0, "premise: a horizontal or vertical web or ring line");
    }
 
    @Test
