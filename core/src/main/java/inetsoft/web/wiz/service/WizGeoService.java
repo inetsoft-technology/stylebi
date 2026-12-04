@@ -277,11 +277,13 @@ public class WizGeoService {
       Set<String> originalUnmatched = new LinkedHashSet<>(MapHelper.getUnMatchedValues(
             source, GraphUtil.indexOfHeader(source, refName), mapping, cinfo).keySet());
 
-      // Apply each mapping. The supplied value is a geoCode; if a caller passed a display label,
-      // resolve it to a geoCode via getGeoCodeByLabel.
+      // Apply each mapping. The target is a geoCode, a short name or the composite label that
+      // detect lists; it is stored only when it resolves to a feature of this map type.
       Map<String, String> requested = request.getMappings() != null
          ? request.getMappings() : Collections.emptyMap();
       Map<String, String> applied = new LinkedHashMap<>();
+      List<GeoApplyResponse.RejectedTarget> rejected = new ArrayList<>();
+      WizGeoTargetResolver resolver = new WizGeoTargetResolver(type, layer);
 
       for(Map.Entry<String, String> e : requested.entrySet()) {
          String value = e.getKey();
@@ -291,9 +293,17 @@ public class WizGeoService {
             continue;
          }
 
-         String resolved = resolveGeoCode(type, layer, code);
-         mapping.addMapping(value, resolved);
-         applied.put(value, resolved);
+         WizGeoTargetResolver.Result resolved = resolver.resolve(code);
+
+         if(!resolved.accepted()) {
+            LOG.warn("Rejected geo target '{}' for '{}' (type={} layer={}): {}",
+                     code, value, type, layer, resolved.reason());
+            rejected.add(new GeoApplyResponse.RejectedTarget(value, code, resolved.reason()));
+            continue;
+         }
+
+         mapping.addMapping(value, resolved.id());
+         applied.put(value, resolved.id());
       }
 
       Set<String> dropped = request.getDrop() != null
@@ -305,6 +315,8 @@ public class WizGeoService {
       GeoApplyResponse response = new GeoApplyResponse();
       response.setStatus(stillUnmatched.isEmpty() ? GeoApplyResponse.STATUS_COMPLETE : GeoApplyResponse.STATUS_PARTIAL);
       response.setStillUnmatched(new ArrayList<>(stillUnmatched));
+      response.setApplied(applied.size());
+      response.setRejectedTargets(rejected);
 
       // If the runtime was reaped, getRuntimeViewsheet reopened it under a new id; echo it so the
       // client adopts the live runtime for its next edit (mirrors the create/modify path).
@@ -737,24 +749,6 @@ public class WizGeoService {
       // Fall back to the design geo columns in case the runtime columns are not yet built.
       ref = cinfo.getGeoColumns().getAttribute(refName);
       return ref instanceof VSChartGeoRef geoRef ? geoRef : null;
-   }
-
-   /** Treats {@code code} as a geoCode; if it is a display label, resolves it to a geoCode. */
-   private String resolveGeoCode(String type, int layer, String code) {
-      NameTable names = MapData.getNameTable(layer);
-
-      if(names != null && names.getNames().contains(code)) {
-         // Already a valid geoCode.
-         return code;
-      }
-
-      String resolved = MapHelper.getGeoCodeByLabel(type, layer, code);
-
-      if(resolved == null) {
-         LOG.warn("Could not resolve '{}' to a geoCode for type={} layer={}; using as-is", code, type, layer);
-      }
-
-      return resolved != null ? resolved : code;
    }
 
    /** Candidate feature display labels for the given layer's name table, capped at {@value MAX_CANDIDATES}. */
