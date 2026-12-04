@@ -20,11 +20,13 @@ package inetsoft.uql.jdbc.util;
 import inetsoft.uql.XNode;
 import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.jdbc.SQLHelper;
+import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.table.*;
 import inetsoft.uql.util.XUtil;
 import inetsoft.util.Tool;
 
 import java.io.*;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.Types;
 
@@ -43,7 +45,24 @@ public final class MySQLTypes extends SQLTypes {
     */
    @Override
    public XTableColumnCreator getXTableColumnCreator(int type, String tname) {
-      if(type == Types.BIGINT) {
+      if(isUnsignedBigint(type, tname)) {
+         // a value above Long.MAX_VALUE can not be held by a long column (it wraps, and
+         // Long.MIN_VALUE is the null marker), so keep it exact like a DECIMAL
+         if(XBDDoubleColumn.isRecommended()) {
+            return XBDDoubleColumn.getCreator();
+         }
+
+         // an object column that is not dynamic, otherwise it switches to a long column on
+         // the first BigInteger
+         XTableColumnCreator creator = XObjectColumn.getCreator();
+         creator.setDynamic(false);
+         return creator;
+      }
+      else if(isUnsignedInt(type, tname)) {
+         // INT UNSIGNED is reported as INTEGER but exceeds the range of an int column
+         return XLongColumn.getCreator();
+      }
+      else if(type == Types.BIGINT) {
          return XBILongColumn.getCreator();
       }
       else if(isSpecialLong(type, tname)) {
@@ -109,7 +128,13 @@ public final class MySQLTypes extends SQLTypes {
     */
    @Override
    public int fixSQLType(int sqltype, String tname) {
-      if(isSpecialLong(sqltype, tname)) {
+      if(isUnsignedBigint(sqltype, tname)) {
+         return UNSIGNED_BIGINT;
+      }
+      else if(isUnsignedInt(sqltype, tname)) {
+         return Types.BIGINT;
+      }
+      else if(isSpecialLong(sqltype, tname)) {
          return SPECIAL_LONG;
       }
 
@@ -123,7 +148,10 @@ public final class MySQLTypes extends SQLTypes {
    public Object getObject(ResultSet result, int idx, int type)
       throws Exception
    {
-      if(type == SPECIAL_LONG) {
+      if(type == UNSIGNED_BIGINT) {
+         return result.getBigDecimal(idx);
+      }
+      else if(type == SPECIAL_LONG) {
          return Tool.getData(long.class, result.getString(idx));
       }
 
@@ -137,6 +165,9 @@ public final class MySQLTypes extends SQLTypes {
    public Class<?> convertToJava(int sqltype) {
       if(sqltype == SPECIAL_LONG) {
          return Long.class;
+      }
+      else if(sqltype == UNSIGNED_BIGINT) {
+         return BigDecimal.class;
       }
 
       return super.convertToJava(sqltype);
@@ -183,6 +214,41 @@ public final class MySQLTypes extends SQLTypes {
    }
 
    /**
+    * The schema (design time) type must match the runtime values: BIGINT UNSIGNED is declared as
+    * a decimal (double) like the BigDecimal values read for it, INT UNSIGNED as a long.
+    */
+   @Override
+   public XTypeNode createTypeNode(String name, int sqltype, String tname) {
+      if(isUnsignedBigint(sqltype, tname)) {
+         return super.createTypeNode(name, Types.DECIMAL, null);
+      }
+      else if(isUnsignedInt(sqltype, tname)) {
+         return super.createTypeNode(name, Types.BIGINT, null);
+      }
+
+      return super.createTypeNode(name, sqltype, tname);
+   }
+
+   /**
+    * Check if the column is a BIGINT UNSIGNED (0 to 2^64-1, returned as BigInteger).
+    */
+   private boolean isUnsignedBigint(int sqltype, String tname) {
+      return sqltype == Types.BIGINT && isUnsigned(tname);
+   }
+
+   /**
+    * Check if the column is an INT UNSIGNED (0 to 2^32-1, returned as Long).
+    */
+   private boolean isUnsignedInt(int sqltype, String tname) {
+      return sqltype == Types.INTEGER && isUnsigned(tname) &&
+         !tname.toUpperCase().startsWith("MEDIUMINT");
+   }
+
+   private boolean isUnsigned(String tname) {
+      return tname != null && tname.toUpperCase().contains("UNSIGNED");
+   }
+
+   /**
     * Check is special long.
     */
    private boolean isSpecialLong(int sqltype, String tname) {
@@ -191,4 +257,5 @@ public final class MySQLTypes extends SQLTypes {
    }
 
    private static int SPECIAL_LONG = -10000;
+   private static final int UNSIGNED_BIGINT = -10001;
 }
