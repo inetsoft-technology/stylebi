@@ -168,6 +168,8 @@ public class RadarGraphGenerator extends MergedGraphGenerator {
          polarCoord.setWebGrid(true);
          polarCoord.setSidesFromSpokes(true);
          polarCoord.setModernWeb(true);
+         // first spoke at twelve o'clock, the rest clockwise
+         polarCoord.setClockwiseFromTop(true);
          coord.setEvenRings(true);
       }
       Coordinate graphCoord = createCoord(polarCoord, ctype);

@@ -201,7 +201,7 @@ public class PolarUtil {
 
             for(int j = 0; j < vlabels.length; j++) {
                r = Math.min(r, getPieRadius(w, h, vlabels[j],
-                                            angles[j] + rotation));
+                                            paxis.getDrawnAngle(angles[j]) + rotation));
             }
          }
       }
@@ -347,6 +347,15 @@ public class PolarUtil {
       }
 
       return ticks;
+   }
+
+   /**
+    * Get the angle a classic angle (counter-clockwise from three o'clock) is drawn at.
+    * @param clockwise true if the angle runs clockwise from twelve o'clock.
+    * @param shift the classic angle that is drawn at twelve o'clock.
+    */
+   public static double getDrawnAngle(double theta, boolean clockwise, double shift) {
+      return clockwise ? Math.PI / 2 - (theta - shift) : theta;
    }
 
    /**
