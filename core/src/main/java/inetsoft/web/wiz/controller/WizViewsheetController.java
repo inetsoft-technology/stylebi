@@ -22,6 +22,7 @@ import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.service.UnsatisfiableBindingException;
 import inetsoft.web.wiz.service.WizAutoBindingService;
 import inetsoft.web.wiz.service.WizGeoService;
+import inetsoft.web.wiz.service.WizHyperlinkService;
 import inetsoft.web.wiz.service.WizVsService;
 import inetsoft.util.InvalidUserException;
 import org.slf4j.Logger;
@@ -43,11 +44,13 @@ import java.util.stream.Collectors;
 public class WizViewsheetController {
    public WizViewsheetController(WizVsService wizVsService,
                                   WizAutoBindingService wizAutoBindingService,
-                                  WizGeoService wizGeoService)
+                                  WizGeoService wizGeoService,
+                                  WizHyperlinkService wizHyperlinkService)
    {
       this.wizVsService = wizVsService;
       this.wizAutoBindingService = wizAutoBindingService;
       this.wizGeoService = wizGeoService;
+      this.wizHyperlinkService = wizHyperlinkService;
    }
 
    @PostMapping(value = "/viewsheet/create", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -62,6 +65,35 @@ public class WizViewsheetController {
                                                 Principal user)
    {
       return run("apply date comparison", () -> wizVsService.applyDateComparison(model, user));
+   }
+
+   /**
+    * Sets, replaces or (linkType "none") clears a hyperlink on a chat visualization, addressed by
+    * runtime id and a bound field, and persists it to the durable asset. The viz-chat counterpart
+    * of the Composer agent API's paired hyperlink write.
+    */
+   @PostMapping(value = "/viewsheet/hyperlink", produces = MediaType.APPLICATION_JSON_VALUE)
+   public ResponseEntity<?> setHyperlink(@RequestBody HyperlinkRequest request, Principal user) {
+      return run("set hyperlink", () -> wizHyperlinkService.setHyperlink(request, user));
+   }
+
+   /** Reads the hyperlink at the spot a {@link #setHyperlink} request would address. */
+   @PostMapping(value = "/viewsheet/hyperlink/read", produces = MediaType.APPLICATION_JSON_VALUE)
+   public ResponseEntity<?> readHyperlink(@RequestBody HyperlinkRequest request, Principal user) {
+      return run("read hyperlink", () -> wizHyperlinkService.readHyperlink(request, user));
+   }
+
+   /** Viewsheets the caller may link to, or with {@code describe} one target's parameters. */
+   @GetMapping(value = "/viewsheet/hyperlink/targets", produces = MediaType.APPLICATION_JSON_VALUE)
+   public ResponseEntity<?> listHyperlinkTargets(
+      @RequestParam(value = "folder", required = false) String folder,
+      @RequestParam(value = "query", required = false) String query,
+      @RequestParam(value = "limit", required = false) Integer limit,
+      @RequestParam(value = "describe", required = false) String describe,
+      Principal user)
+   {
+      return run("list hyperlink targets",
+                 () -> wizHyperlinkService.listTargets(folder, query, limit, describe, user));
    }
 
    @PostMapping(value = "/viewsheet/highlight", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -253,5 +285,6 @@ public class WizViewsheetController {
    private final WizVsService wizVsService;
    private final WizAutoBindingService wizAutoBindingService;
    private final WizGeoService wizGeoService;
+   private final WizHyperlinkService wizHyperlinkService;
    private static final Logger LOG = LoggerFactory.getLogger(WizViewsheetController.class);
 }

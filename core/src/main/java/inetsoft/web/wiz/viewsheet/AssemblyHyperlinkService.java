@@ -72,6 +72,7 @@ import inetsoft.web.binding.drm.DataRefModel;
 import inetsoft.web.composer.model.vs.HyperlinkDialogModel;
 import inetsoft.web.composer.model.vs.InputParameterDialogModel;
 import inetsoft.web.composer.vs.dialog.HyperlinkDialogService;
+import inetsoft.web.viewsheet.service.CommandDispatcher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -167,8 +168,17 @@ public class AssemblyHyperlinkService {
    public Map<String, Object> read(String sessionToken, Principal user, String assemblyName,
                                    Region region) throws Exception
    {
+      return readOnRuntime(sessions.resolve(sessionToken, user), user, assemblyName, region);
+   }
+
+   /**
+    * {@link #read} against an already-resolved runtime, for callers that address a viewsheet by
+    * runtime id rather than by a Composer pairing token (the wiz chat endpoints).
+    */
+   public Map<String, Object> readOnRuntime(RuntimeViewsheet rvs, Principal user,
+                                            String assemblyName, Region region) throws Exception
+   {
       Region target = region == null ? Region.whole() : region;
-      RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
       int col = resolveCol(rvs, assemblyName, target);
       TableLensGuard.Cell cell = requireTableCell(rvs, assemblyName, target.row(), col);
       requireBoundChartColName(rvs, assemblyName, target);
@@ -253,7 +263,9 @@ public class AssemblyHyperlinkService {
       // carrying linkType=viewsheet with a null destination -- precisely the broken link the
       // validation above exists to prevent, arrived at by another road.
       String assetId = "viewsheet".equals(type)
-         ? resolveViewsheetTarget(link, sessionToken, user) : null;
+         ? resolveViewsheetTarget(link, sessions.resolve(sessionToken, user).getAssetRepository(),
+                                  user)
+         : null;
 
       // Also validated here, before the runtime is touched, and after assetId so it isn't
       // resolved twice: a bookmark that HyperlinkDialogService.getHyperlink would otherwise
@@ -266,47 +278,89 @@ public class AssemblyHyperlinkService {
          requireHyperlinkable(sessions.resolve(sessionToken, user), assemblyName);
       }
 
-      CellLinkScope[] scope = new CellLinkScope[1];
-      String[] trap = new String[1];
-      List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) -> {
-         if(!"none".equals(type)) {
-            requireHyperlinkable(rvs, assemblyName);
-         }
-
-         requireTableRendered(rvs, assemblyName);
-         Region target = region == null ? Region.whole() : region;
-         int col = resolveCol(rvs, assemblyName, target);
-         TableLensGuard.Cell cell = requireTableCell(rvs, assemblyName, target.row(), col);
-         HyperlinkDialogModel model = hyperlinkService.getHyperlinkDialogModel(
-            runtimeId, assemblyName, cell.row(), cell.col(), target.colName(),
-            target.axis(), target.text(), target.titleLink(), target.emptyPlotLink(), user);
-
-         applyRowScope(assemblyName, model, link, rowLinkTarget(rvs, assemblyName, target.row()));
-         scope[0] = tableLinkScope(rvs, assemblyName, cell, model.isApplyToRow());
-         apply(rvs, assemblyName, model, type, link, assetId);
-         model.setRejectDerivedMeasure(true);
-
-         // Bug #80476: the Composer dialog asks before a plain Table link commits. Checked here,
-         // before setHyperlinkDialogModel, which mutates the live info in place; the write is
-         // applied either way. Crosstab, freehand-table, Text, Image and Gauge links have no native
-         // check, and a Chart link is covered by the VSObjectPropertyService hook.
-         trap[0] = tableLinkTrap(rvs, assemblyName, model, user).orElse(null);
-         ChartRenderCheck.guarded(rvs, assemblyName, dispatcher, () ->
-            hyperlinkService.setHyperlinkDialogModel(runtimeId, assemblyName, model, linkUri,
-                                                     user, dispatcher));
-      });
+      List<String>[] extra = new List[1];
+      List<String> warnings = sessions.mutate(sessionToken, user, (rvs, runtimeId, dispatcher) ->
+         extra[0] = writeLink(rvs, runtimeId, dispatcher, user, assemblyName, region, link, type,
+                              assetId, linkUri));
 
       List<String> out = warnings == null ? new ArrayList<>() : new ArrayList<>(warnings);
 
-      // The caller addressed one cell; when the link it wrote is really the link of every cell of
-      // that kind, say so (bug #78931), as get_hyperlink's cellLinkScope does on a read.
-      if(scope[0] != null && scope[0].sharedByKind()) {
-         out.add("The link on '" + assemblyName + "' was " +
-                 ("none".equals(type) ? "cleared" : "set") + " for " + scope[0].scope() + ".");
+      if(extra[0] != null) {
+         out.addAll(extra[0]);
       }
 
-      if(trap[0] != null) {
-         out.add(AgentTrapWarning.forCondition(trap[0]));
+      return out;
+   }
+
+   /**
+    * {@link #set} against an already-resolved runtime, for callers that address a viewsheet by
+    * runtime id rather than by a Composer pairing token. The same validation runs, in the same
+    * order, before the runtime is touched. There is no undo checkpoint or paired-browser
+    * broadcast: those belong to a pairing session, which these callers do not have. Returns the
+    * warnings the write itself produced (shared-by-kind scope, data-model trap).
+    */
+   public List<String> setOnRuntime(RuntimeViewsheet rvs, String runtimeId,
+                                    CommandDispatcher dispatcher, Principal user,
+                                    String assemblyName, Region region, Map<String, Object> link,
+                                    String linkUri) throws Exception
+   {
+      String type = requireType(link);
+      requireValueForType(type, link);
+      requireBooleans(link);
+      String assetId = "viewsheet".equals(type)
+         ? resolveViewsheetTarget(link, rvs.getAssetRepository(), user) : null;
+      requireValidBookmark(type, link, assetId, user);
+
+      if(!"none".equals(type)) {
+         requireHyperlinkable(rvs, assemblyName);
+      }
+
+      return writeLink(rvs, runtimeId, dispatcher, user, assemblyName, region, link, type,
+                       assetId, linkUri);
+   }
+
+   private List<String> writeLink(RuntimeViewsheet rvs, String runtimeId,
+                                  CommandDispatcher dispatcher, Principal user,
+                                  String assemblyName, Region region, Map<String, Object> link,
+                                  String type, String assetId, String linkUri) throws Exception
+   {
+      if(!"none".equals(type)) {
+         requireHyperlinkable(rvs, assemblyName);
+      }
+
+      requireTableRendered(rvs, assemblyName);
+      Region target = region == null ? Region.whole() : region;
+      int col = resolveCol(rvs, assemblyName, target);
+      TableLensGuard.Cell cell = requireTableCell(rvs, assemblyName, target.row(), col);
+      HyperlinkDialogModel model = hyperlinkService.getHyperlinkDialogModel(
+         runtimeId, assemblyName, cell.row(), cell.col(), target.colName(),
+         target.axis(), target.text(), target.titleLink(), target.emptyPlotLink(), user);
+
+      applyRowScope(assemblyName, model, link, rowLinkTarget(rvs, assemblyName, target.row()));
+      CellLinkScope scope = tableLinkScope(rvs, assemblyName, cell, model.isApplyToRow());
+      apply(rvs, assemblyName, model, type, link, assetId);
+      model.setRejectDerivedMeasure(true);
+
+      // Bug #80476: the Composer dialog asks before a plain Table link commits. Checked here,
+      // before setHyperlinkDialogModel, which mutates the live info in place; the write is
+      // applied either way. Crosstab, freehand-table, Text, Image and Gauge links have no native
+      // check, and a Chart link is covered by the VSObjectPropertyService hook.
+      String trap = tableLinkTrap(rvs, assemblyName, model, user).orElse(null);
+      ChartRenderCheck.guarded(rvs, assemblyName, dispatcher, () ->
+         hyperlinkService.setHyperlinkDialogModel(runtimeId, assemblyName, model, linkUri,
+                                                  user, dispatcher));
+
+      List<String> out = new ArrayList<>();
+
+      // The caller addressed one cell; when the link it wrote is really the link of every cell of
+      // that kind, say so (bug #78931), as get_hyperlink's cellLinkScope does on a read.
+      if(scope != null && scope.sharedByKind()) {
+         out.add("The link on '" + assemblyName + "' was " +
+                 ("none".equals(type) ? "cleared" : "set") + " for " + scope.scope() + ".");
+      }
+
+      if(trap != null) {
+         out.add(AgentTrapWarning.forCondition(trap));
       }
 
       return out;
@@ -674,7 +728,15 @@ public class AssemblyHyperlinkService {
    public Map<String, Object> listLinkTargets(String sessionToken, Principal user, String folder,
                                               String query, Integer limit) throws Exception
    {
-      AssetRepository repository = sessions.resolve(sessionToken, user).getAssetRepository();
+      return listLinkTargets(sessions.resolve(sessionToken, user).getAssetRepository(), user,
+                             folder, query, limit);
+   }
+
+   /** {@link #listLinkTargets(String, Principal, String, String, Integer)} against a repository. */
+   public Map<String, Object> listLinkTargets(AssetRepository repository, Principal user,
+                                              String folder, String query, Integer limit)
+      throws Exception
+   {
       IdentityID owner = IdentityID.getIdentityIDFromKey(user.getName());
       int cap = limit == null ? 200 : limit;
       String root = folder == null || folder.isEmpty() ? "/" : folder;
@@ -778,13 +840,28 @@ public class AssemblyHyperlinkService {
                                              String assetLinkPath, String assetLinkId)
       throws Exception
    {
-      if((assetLinkPath == null || assetLinkPath.isBlank()) &&
-         (assetLinkId == null || assetLinkId.isBlank()))
-      {
+      if(isBlankTarget(assetLinkPath, assetLinkId)) {
          return emptyTargetDetails();
       }
 
-      AssetRepository repository = sessions.resolve(sessionToken, user).getAssetRepository();
+      return describeTarget(sessions.resolve(sessionToken, user).getAssetRepository(), user,
+                            assetLinkPath, assetLinkId);
+   }
+
+   private static boolean isBlankTarget(String assetLinkPath, String assetLinkId) {
+      return (assetLinkPath == null || assetLinkPath.isBlank()) &&
+         (assetLinkId == null || assetLinkId.isBlank());
+   }
+
+   /** {@link #describeTarget(String, Principal, String, String)} against a repository. */
+   public Map<String, Object> describeTarget(AssetRepository repository, Principal user,
+                                             String assetLinkPath, String assetLinkId)
+      throws Exception
+   {
+      if(isBlankTarget(assetLinkPath, assetLinkId)) {
+         return emptyTargetDetails();
+      }
+
       String assetId;
 
       try {
@@ -898,10 +975,10 @@ public class AssemblyHyperlinkService {
     * destination is refused, because such a link is accepted by the dialog and then does nothing
     * when clicked.
     */
-   private String resolveViewsheetTarget(Map<String, Object> link, String sessionToken,
-                                         Principal user) throws Exception
+   private static String resolveViewsheetTarget(Map<String, Object> link,
+                                                AssetRepository repository, Principal user)
+      throws Exception
    {
-      AssetRepository repository = sessions.resolve(sessionToken, user).getAssetRepository();
       return resolveTargetId(str(link, "assetLinkPath"), str(link, "assetLinkId"), repository,
                              user, false);
    }
