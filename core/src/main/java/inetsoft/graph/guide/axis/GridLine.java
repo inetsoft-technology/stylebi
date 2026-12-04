@@ -24,9 +24,11 @@ import inetsoft.graph.coord.AbstractParallelCoord;
 import inetsoft.graph.coord.Coordinate;
 import inetsoft.graph.coord.PolarCoord;
 import inetsoft.graph.internal.GTool;
+import inetsoft.util.graphics.SVGSupport;
 
 import java.awt.*;
 import java.awt.geom.*;
+import java.util.Map;
 
 /**
  * This is the grid line on a coordinate.
@@ -116,14 +118,31 @@ public class GridLine extends Visualizable {
          g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
       }
 
+      SVGSupport svg = null;
+
       // on whole device pixels, so the line doesn't blend over two rows
       if(shp instanceof Line2D && isPixelSnap() && GTool.isVectorGraphics(g)) {
          shp = snapToPixels((Line2D) shp, g.getTransform(), GTool.getLineWidth(style));
+         // marked for the browser, which snaps it again to its own device pixels
+         svg = SVGSupport.isSVGContext(g) ? SVGSupport.getInstance() : null;
       }
 
       g.setColor(color);
       g.setStroke(GTool.getStroke(style));
-      GTool.drawLine(g, shp);
+
+      if(svg != null) {
+         svg.beginAnnotationGroup(g, SVGSupport.ANNOTATION_GRID, Map.of());
+      }
+
+      try {
+         GTool.drawLine(g, shp);
+      }
+      finally {
+         if(svg != null) {
+            svg.endAnnotationGroup(g);
+         }
+      }
+
       g.setStroke(ostroke);
       g.setColor(ocolor);
 

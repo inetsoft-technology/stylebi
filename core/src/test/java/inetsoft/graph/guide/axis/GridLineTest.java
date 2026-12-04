@@ -30,6 +30,7 @@ import inetsoft.util.graphics.SVGSupport;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -40,6 +41,7 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -325,6 +327,81 @@ class GridLineTest {
          assertArrayEquals(expected, raster(lineOn(snapped, (Line2D) shape.clone())),
                            shape.getP1() + "-" + shape.getP2());
       }
+   }
+
+   @Test
+   @DisplayName("a snapped line on an SVG graphics is drawn inside one inetsoft-grid group")
+   void snappedSvgLineIsMarked() {
+      for(Line2D shape : new Line2D[] { new Line2D.Double(10, 60.75, 150, 60.75),
+                                        new Line2D.Double(137.25, 20, 137.25, 180) })
+      {
+         clearInvocations(support);
+         Graphics2D svg = svgGraphics(true);
+
+         lineOn(plotted(true), shape).paint(svg);
+
+         InOrder order = inOrder(support, svg);
+         order.verify(support).beginAnnotationGroup(svg, "inetsoft-grid", Map.of());
+         order.verify(svg).draw(any());
+         order.verify(support).endAnnotationGroup(svg);
+         verify(support).beginAnnotationGroup(any(), any(), any());
+         verify(support).endAnnotationGroup(any());
+      }
+   }
+
+   @Test
+   @DisplayName("the inetsoft-grid group is closed when drawing the line fails")
+   void markedGroupClosedOnFailure() {
+      Graphics2D svg = svgGraphics(true);
+      doThrow(new IllegalStateException("draw")).when(svg).draw(any());
+
+      assertThrows(IllegalStateException.class,
+                   () -> lineOn(plotted(true), new Line2D.Double(10, 60.75, 150, 60.75)).paint(svg));
+      verify(support).beginAnnotationGroup(svg, "inetsoft-grid", Map.of());
+      verify(support).endAnnotationGroup(svg);
+   }
+
+   @Test
+   @DisplayName("an unsnapped line, or a snapped one on vector graphics that is not SVG, has no group")
+   void unsnappedOrNonSvgLineIsNotMarked() {
+      Graphics2D classic = svgGraphics(true);
+      lineOn(plotted(false), new Line2D.Double(10, 60.75, 150, 60.75)).paint(classic);
+      verify(classic).draw(any());
+
+      GridLine border = new GridLine(new Line2D.Double(10, 60.75, 150, 60.75), null, 1);
+      border.setColor(Color.RED);
+      border.setStyle(GraphConstants.THIN_LINE);
+      Graphics2D noAxis = svgGraphics(true);
+      border.paint(noAxis);
+      verify(noAxis).draw(any());
+
+      Graphics2D otherVector = svgGraphics(false);
+      lineOn(plotted(true), new Line2D.Double(10, 60.75, 150, 60.75)).paint(otherVector);
+      verify(otherVector).draw(any());
+
+      verify(support, never()).beginAnnotationGroup(any(), any(), any());
+      verify(support, never()).endAnnotationGroup(any());
+   }
+
+   @Test
+   @DisplayName("a snapped chart's line on a raster has no group")
+   void rasterLineIsNotMarked() {
+      svgStatic.when(() -> SVGSupport.isSVGContext(any())).thenCallRealMethod();
+
+      int[] pixels = raster(lineOn(plotted(true), new Line2D.Double(10, 60.75, 150, 60.75)));
+
+      assertTrue(Arrays.stream(pixels).anyMatch(rgb -> rgb != 0), "premise: painted");
+      verify(support, never()).beginAnnotationGroup(any(), any(), any());
+      verify(support, never()).endAnnotationGroup(any());
+   }
+
+   // a vector graphics with the plot tile's transform; svg: whether it is an SVG context
+   private Graphics2D svgGraphics(boolean svg) {
+      Graphics2D g2 = mock(Graphics2D.class);
+      when(g2.getTransform()).thenAnswer(inv -> new AffineTransform(TILE));
+      when(support.isSVGGraphics(g2)).thenReturn(true);
+      svgStatic.when(() -> SVGSupport.isSVGContext(g2)).thenReturn(svg);
+      return g2;
    }
 
    // the plot tile's transform: a half-pixel translate, Y flipped

@@ -18,6 +18,7 @@
 package inetsoft.report.composition.graph;
 
 import inetsoft.graph.*;
+import inetsoft.graph.coord.PolarCoord;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.guide.axis.Axis;
 import inetsoft.graph.guide.axis.DefaultAxis;
@@ -46,6 +47,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import java.awt.*;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -145,10 +147,94 @@ class GeneratedGridLineSnapTest {
       }
    }
 
+   @Test
+   void aModernPlotMarksItsGridAndZeroLinesForTheBrowser() {
+      for(boolean inverted : new boolean[] { false, true }) {
+         List<Drawn> lines = paintOnSvg(GraphTypes.CHART_BAR, VizMark.MODERN_LIGHT, inverted);
+
+         assertTrue(lines.stream().anyMatch(Drawn::zero), "premise: a zero line");
+         assertTrue(lines.stream().anyMatch(d -> !d.zero()), "premise: a grid line");
+
+         for(Drawn d : lines) {
+            assertEquals(GROUPED, d.events(), d.toString());
+         }
+      }
+   }
+
+   @Test
+   void aClassicPlotLeavesItsLinesUnmarked() {
+      for(boolean inverted : new boolean[] { false, true }) {
+         List<Drawn> lines = paintOnSvg(GraphTypes.CHART_BAR, null, inverted);
+
+         assertTrue(lines.stream().anyMatch(d -> d.horizontal() || d.vertical()),
+                    "premise: a straight line");
+
+         for(Drawn d : lines) {
+            assertEquals(List.of("draw"), d.events(), d.toString());
+         }
+      }
+   }
+
+   @Test
+   void aModernRadarLeavesItsWebUnmarked() {
+      EGraph graph = radar().createEGraph();
+      VGraph vgraph = Plotter.getPlotter(graph).plotAndLayout(radar().getData(), 0, 0, 400, 400);
+
+      assertTrue(graph.isGridLineSnap(), "premise: the flag");
+      assertInstanceOf(PolarCoord.class, vgraph.getCoordinate(), "premise: a web");
+
+      List<Drawn> lines = paintOnSvg(radar(), 400, 400);
+
+      assertTrue(lines.stream().anyMatch(d -> d.horizontal() || d.vertical()),
+                 "premise: a straight web line");
+
+      for(Drawn d : lines) {
+         assertEquals(List.of("draw"), d.events(), d.toString());
+      }
+   }
+
+   @Test
+   void aModernPlotOnARasterLeavesItsLinesUnmarked() {
+      GraphGenerator gen = generate(GraphTypes.CHART_BAR, VizMark.MODERN_LIGHT, false, false);
+      EGraph graph = gen.createEGraph();
+      VGraph vgraph = Plotter.getPlotter(graph).plotAndLayout(gen.getData(), 0, 0, 400, 300);
+      List<GridLine> lines = gridLines(vgraph, new ArrayList<>());
+
+      assertTrue(graph.isGridLineSnap(), "premise: the flag");
+
+      try(MockedStatic<SVGSupport> svgStatic = mockStatic(SVGSupport.class)) {
+         SVGSupport support = mock(SVGSupport.class);
+         when(support.isSVGGraphics(any())).thenReturn(false);
+         svgStatic.when(SVGSupport::getInstance).thenReturn(support);
+         svgStatic.when(() -> SVGSupport.isSVGContext(any())).thenCallRealMethod();
+         BufferedImage image = new BufferedImage(400, 300, BufferedImage.TYPE_INT_ARGB);
+         Graphics2D g = image.createGraphics();
+         g.transform(new AffineTransform(1, 0, 0, -1, 0.5, 299.5));
+
+         try {
+            for(GridLine line : lines) {
+               line.paint(g);
+            }
+         }
+         finally {
+            g.dispose();
+         }
+
+         verify(support, never()).beginAnnotationGroup(any(), any(), any());
+         verify(support, never()).endAnnotationGroup(any());
+      }
+   }
+
+   // one draw inside one grid group
+   private static final List<String> GROUPED = List.of("begin inetsoft-grid {}", "draw", "end");
+
    /**
-    * A grid or zero line's device bounds as laid out and as drawn on the vector graphics.
+    * A grid or zero line's device bounds as laid out and as drawn on the vector graphics, and the
+    * drawing and grouping calls its paint made.
     */
-   private record Drawn(GridLine line, boolean zero, Rectangle2D painted, Rectangle2D drawn) {
+   private record Drawn(GridLine line, boolean zero, Rectangle2D painted, Rectangle2D drawn,
+                        List<String> events)
+   {
       boolean horizontal() {
          return painted.getHeight() == 0 && painted.getWidth() > 0;
       }
@@ -179,14 +265,53 @@ class GeneratedGridLineSnapTest {
       return lines;
    }
 
-   // every grid and zero line of the plotted chart, painted on a vector graphics
+   // every grid, web and zero line of the plotted chart, painted on an SVG graphics
    private static List<Drawn> paintOnSvg(GraphGenerator gen, int width, int height) {
       EGraph graph = gen.createEGraph();
       VGraph vgraph = Plotter.getPlotter(graph).plotAndLayout(gen.getData(), 0, 0, width, height);
       // a plot tile at 0,0: the half-pixel translate, then paintGraph's flip
       AffineTransform tile = new AffineTransform(1, 0, 0, -1, 0.5, height - 0.5);
-      List<GridLine> lines = new ArrayList<>();
       List<GridLine> zeros = new ArrayList<>();
+      List<GridLine> lines = gridLines(vgraph, zeros);
+      assertFalse(lines.isEmpty(), "premise: grid lines");
+      List<Drawn> result = new ArrayList<>();
+      List<String> events = new ArrayList<>();
+
+      // the Batik support is not on the core test classpath
+      try(MockedStatic<SVGSupport> svgStatic = mockStatic(SVGSupport.class)) {
+         SVGSupport support = mock(SVGSupport.class);
+         when(support.isSVGGraphics(any())).thenReturn(true);
+         svgStatic.when(SVGSupport::getInstance).thenReturn(support);
+         svgStatic.when(() -> SVGSupport.isSVGContext(any())).thenReturn(true);
+         doAnswer(inv -> events.add("begin " + inv.getArgument(1) + " " + inv.getArgument(2)))
+            .when(support).beginAnnotationGroup(any(), any(), any());
+         doAnswer(inv -> events.add("end")).when(support).endAnnotationGroup(any());
+
+         for(GridLine line : lines) {
+            Graphics2D g = mock(Graphics2D.class);
+            when(g.getTransform()).thenAnswer(inv -> new AffineTransform(tile));
+            doAnswer(inv -> events.add("draw")).when(g).draw(any());
+            events.clear();
+
+            line.paint(g);
+
+            ArgumentCaptor<Shape> shape = ArgumentCaptor.forClass(Shape.class);
+            verify(g).draw(shape.capture());
+            Shape laidOut = line.getAxis().getGridLineTransform()
+               .createTransformedShape(line.getShape());
+            result.add(new Drawn(line, zeros.contains(line),
+                                 tile.createTransformedShape(laidOut).getBounds2D(),
+                                 tile.createTransformedShape(shape.getValue()).getBounds2D(),
+                                 List.copyOf(events)));
+         }
+      }
+
+      return result;
+   }
+
+   // the grid lines of every axis, a polar chart's web lines, then the zero lines (added to zeros)
+   private static List<GridLine> gridLines(VGraph vgraph, List<GridLine> zeros) {
+      List<GridLine> lines = new ArrayList<>();
 
       for(Axis axis : vgraph.getCoordinate().getAxes(true)) {
          for(int i = 0; i < axis.getGridLineCount(); i++) {
@@ -198,33 +323,12 @@ class GeneratedGridLineSnapTest {
          }
       }
 
-      lines.addAll(zeros);
-      assertFalse(lines.isEmpty(), "premise: grid lines");
-      List<Drawn> result = new ArrayList<>();
-
-      // the Batik support is not on the core test classpath
-      try(MockedStatic<SVGSupport> svgStatic = mockStatic(SVGSupport.class)) {
-         SVGSupport support = mock(SVGSupport.class);
-         when(support.isSVGGraphics(any())).thenReturn(true);
-         svgStatic.when(SVGSupport::getInstance).thenReturn(support);
-
-         for(GridLine line : lines) {
-            Graphics2D g = mock(Graphics2D.class);
-            when(g.getTransform()).thenAnswer(inv -> new AffineTransform(tile));
-
-            line.paint(g);
-
-            ArgumentCaptor<Shape> shape = ArgumentCaptor.forClass(Shape.class);
-            verify(g).draw(shape.capture());
-            Shape laidOut = line.getAxis().getGridLineTransform()
-               .createTransformedShape(line.getShape());
-            result.add(new Drawn(line, zeros.contains(line),
-                                 tile.createTransformedShape(laidOut).getBounds2D(),
-                                 tile.createTransformedShape(shape.getValue()).getBounds2D()));
-         }
+      if(vgraph.getCoordinate() instanceof PolarCoord polar) {
+         lines.addAll(polar.getWebLines());
       }
 
-      return result;
+      lines.addAll(zeros);
+      return lines;
    }
 
    // Sum(Quantity), with a negative value, by State; Sum(Amount) on Color for a legend
@@ -279,6 +383,32 @@ class GeneratedGridLineSnapTest {
       return GraphGenerator.getGenerator(
          assemblyInfo, null, new DefaultDataSet(rows), new VariableTable(), null,
          XSourceInfo.NONE, new Dimension(width, height));
+   }
+
+   // a modern radar: Sum(Price), Sum(Quantity) and Sum(Discount) as its spokes
+   private static GraphGenerator radar() {
+      RadarVSChartInfo cinfo = new RadarVSChartInfo();
+      VSChartAggregateRef price = aggregate("Price");
+      VSChartAggregateRef qty = aggregate("Quantity");
+      VSChartAggregateRef discount = aggregate("Discount");
+      cinfo.addYField(price);
+      cinfo.addYField(qty);
+      cinfo.addYField(discount);
+      cinfo.setChartType(GraphTypes.CHART_RADAR);
+      cinfo.setRTChartType(GraphTypes.CHART_RADAR);
+      cinfo.updateChartType(false);
+      ChartVSAssemblyInfo assemblyInfo = new ChartVSAssemblyInfo();
+      assemblyInfo.setVSChartInfo(cinfo);
+      assemblyInfo.setChartDescriptor(new ChartDescriptor());
+      assemblyInfo.setVizMark(VizMark.MODERN_LIGHT);
+      assemblyInfo.setViewsheet(new Viewsheet());
+      Object[][] rows = {
+         { GraphUtil.getName(price), GraphUtil.getName(qty), GraphUtil.getName(discount) },
+         { 10.0, 20.0, 30.0 }, { 30.0, 20.0, 10.0 } };
+
+      return GraphGenerator.getGenerator(
+         assemblyInfo, null, new DefaultDataSet(rows), new VariableTable(), null,
+         XSourceInfo.NONE, new Dimension(400, 400));
    }
 
    private static VSChartAggregateRef aggregate(String column) {
