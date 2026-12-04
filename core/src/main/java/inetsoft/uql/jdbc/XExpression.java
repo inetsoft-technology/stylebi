@@ -234,6 +234,21 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    }
 
    /**
+    * Check if a Float condition value compared with this expression is bound as the double
+    * it widens to (0.1f -> 0.10000000149011612). Set for an expression built only on REAL
+    * columns (e.g. real_col * 1), which a database such as DB2 types as a double that holds the
+    * widened REAL values, so only the widened double equals them (Bug #83055). Read by
+    * ConditionListHandler only when the sql type is not set and only for such a database.
+    */
+   public boolean isFloatAsReal() {
+      return floatAsReal;
+   }
+
+   public void setFloatAsReal(boolean floatAsReal) {
+      this.floatAsReal = floatAsReal;
+   }
+
+   /**
     * Check if a Float condition value compared with this expression may be bound as the
     * decimal it was typed as (0.15f -> 0.15). Read by ConditionListHandler only when the
     * sql type is not set, e.g. for a worksheet expression column.
@@ -509,6 +524,7 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    private String type = FIELD;
    private int sqlType = -1;
    private boolean floatAsDecimal; // bind a Float value as a decimal, see isFloatAsDecimal()
+   private boolean floatAsReal; // widen a Float value, see isFloatAsReal()
 
    private static Vector opList = new Vector();
    private static Vector functionNameList = new Vector();
