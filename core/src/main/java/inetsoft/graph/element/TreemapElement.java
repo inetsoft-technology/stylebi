@@ -299,6 +299,21 @@ public class TreemapElement extends GraphElement {
       return OKLab.mix(color, levelStepCard, t);
    }
 
+   /**
+    * Check if an icicle lays out each level from the top, the first value at the top.
+    */
+   public boolean isTopDown() {
+      return topDown;
+   }
+
+   /**
+    * Set if an icicle lays out each level from the top, the first value at the top. Off by
+    * default: each level starts at the bottom. Other map types ignore it.
+    */
+   public void setTopDown(boolean topDown) {
+      this.topDown = topDown;
+   }
+
    protected VisualModel createVisualModel(DataSet data) {
       return new TreemapVisualModel(data, getColorFrame(), getSizeFrame(), getShapeFrame(),
                                     getTextureFrame(), getLineFrame(), getTextFrame());
@@ -455,7 +470,8 @@ public class TreemapElement extends GraphElement {
    {
       double x2 = x;
       double w2 = w;
-      double y2 = y;
+      // top-down starts at the top of the parent (logical y points up)
+      double y2 = topDown ? y + h : y;
       double extent = vroot.getExtent();
       double depth = vroot.getDepth();
       double maxdepth = vroot.getMaxDepth();
@@ -473,8 +489,15 @@ public class TreemapElement extends GraphElement {
       for(SunburstNode node : vroot.children()) {
          double extent2 = node.getExtent();
          double h2 = extent2 * h / extent;
-         layoutIcicle0(node, x2, y2, w2, h2, false);
-         y2 += h2;
+
+         if(topDown) {
+            y2 -= h2;
+            layoutIcicle0(node, x2, y2, w2, h2, false);
+         }
+         else {
+            layoutIcicle0(node, x2, y2, w2, h2, false);
+            y2 += h2;
+         }
       }
    }
 
@@ -650,7 +673,7 @@ public class TreemapElement extends GraphElement {
       return treeDims.equals(elem.treeDims) && algorithm.equals(elem.algorithm) &&
          mapType.equals(elem.mapType) && backgrounds.equals(elem.backgrounds) &&
          orientation.equals(elem.orientation) && levelStepBase == elem.levelStepBase &&
-         Objects.equals(levelStepCard, elem.levelStepCard);
+         Objects.equals(levelStepCard, elem.levelStepCard) && topDown == elem.topDown;
    }
 
    @Override
@@ -673,6 +696,7 @@ public class TreemapElement extends GraphElement {
    private Map<Integer, Color> borderColors = new HashMap<>();
    private int levelStepBase = -1;
    private Color levelStepCard;
+   private boolean topDown;
 
    private static final long serialVersionUID = 1L;
 }
