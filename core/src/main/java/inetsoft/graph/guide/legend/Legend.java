@@ -430,8 +430,11 @@ public abstract class Legend extends BoundedContainer {
       double y = bounds.getY();
       double w = bounds.getWidth();
       double h = bounds.getHeight();
+      boolean modern = isModernSpacing();
 
-      double bandW = w - BAND_GAP * 2;
+      // modern: the bar on the title's paddings
+      double bandW = modern ? Math.max(0, w - getLeftPadding(false) - getRightPadding(false))
+         : w - BAND_GAP * 2;
       double preferredLabelH = Math.max(
          (minLabel == null) ? 0 : minLabel.getPreferredHeight(),
          (maxLabel == null) ? 0 : maxLabel.getPreferredHeight());
@@ -439,7 +442,7 @@ public abstract class Legend extends BoundedContainer {
       double bandH = Math.max(0, Math.min(
          h * band.getPreferredHeight() / getPreferredHeight(),
          h - preferredLabelH - titleH - 2 * GAP));
-      double bandX = x + BAND_GAP;
+      double bandX = modern ? x + getLeftPadding(false) : x + BAND_GAP;
       double bandY = y + h - GAP - bandH;
 
       if(title != null) {
@@ -455,6 +458,22 @@ public abstract class Legend extends BoundedContainer {
       minLabelW = Math.min(minLabelW, w / 2);
       double minLabelX = Math.max(x + 1, bandX - minLabelW / 2);
       double maxLabelX = Math.max(minLabelX + minLabelW, x + w - maxLabelW - 1);
+      // classic nudges each value GAP / 2 inward
+      double nudge = GAP / 2;
+
+      if(modern) {
+         // the values' text flush with the bar's ends
+         minLabelX = bandX - (minLabel == null ? 0 : minLabel.getInsets().left);
+         maxLabelX = Math.max(minLabelX + minLabelW, bandX + bandW +
+            (maxLabel == null ? 0 : maxLabel.getInsets().right) - maxLabelW);
+         nudge = 0;
+
+         // too wide for the bar, end at the right edge and keep the low value clear
+         if(maxLabelX + maxLabelW > x + w) {
+            maxLabelX = x + w - maxLabelW;
+            minLabelX = Math.max(x, Math.min(minLabelX, maxLabelX - minLabelW));
+         }
+      }
 
       double minLabelY = bandY - labelH - GAP;
       double maxLabelY = minLabelY;
@@ -462,12 +481,12 @@ public abstract class Legend extends BoundedContainer {
       band.setBounds(bandX, bandY, bandW, bandH);
 
       if(minLabel != null) {
-         minLabel.setBounds(minLabelX + GAP / 2, minLabelY, minLabelW, labelH);
+         minLabel.setBounds(minLabelX + nudge, minLabelY, minLabelW, labelH);
          moveInBounds(minLabel, bounds);
       }
 
       if(maxLabel != null) {
-         maxLabel.setBounds(maxLabelX - GAP / 2, maxLabelY, maxLabelW, labelH);
+         maxLabel.setBounds(maxLabelX - nudge, maxLabelY, maxLabelW, labelH);
          moveInBounds(maxLabel, bounds);
       }
    }
@@ -477,7 +496,9 @@ public abstract class Legend extends BoundedContainer {
     */
    private void moveInBounds(VLabel label, Rectangle2D bounds) {
       Rectangle2D box0 = label.getBounds();
-      Rectangle2D box = label.getTransformedBounds().getBounds();
+      Shape text = label.getTransformedBounds();
+      // modern keeps fractional edges, so a value on the legend's edge stays put
+      Rectangle2D box = isModernSpacing() ? text.getBounds2D() : text.getBounds();
 
       if(box.getX() < bounds.getX()) {
          box0.setRect(box0.getX() + (bounds.getX() - box.getX()),
