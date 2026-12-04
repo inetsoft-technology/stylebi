@@ -1341,10 +1341,12 @@ public abstract class GraphGenerator {
          graph.setLegendMilestoneShape(vizContext.modern);
          // the extra paddings and GAPs are modern's; a classic or report chart keeps main's layout
          graph.setLegendModernSpacing(vizContext.modern);
-         // a filled radar and points key their translucent marks with solid symbols
+         // a filled radar, points and a Gantt (whose milestone legend entry sits on the
+         // translucent point element) key their translucent marks with solid symbols
          graph.setLegendOpaque(vizContext.modern &&
                                   (info.getRTChartType() == CHART_FILL_RADAR ||
-                                   GraphTypeUtil.isChartType(info, GraphTypes::isPoint)));
+                                   GraphTypeUtil.isChartType(info, GraphTypes::isPoint) ||
+                                   GraphTypeUtil.isChartType(info, GraphTypes::isGantt)));
       }
 
       // for separator chart, we must use measure to get chart type

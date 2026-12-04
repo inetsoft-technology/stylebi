@@ -196,7 +196,10 @@ class ModernMarkBrightnessTest {
          }
       }
 
-      assertEquals(2, swatches.size(), "premise: the bars' and the milestone's entries");
+      // a modern Gantt's legend names the milestone only (the bars are not a Color entry); classic
+      // keeps the bars' entry and the milestone's
+      assertEquals(mark == null ? 2 : 1, swatches.size(),
+                   "premise: the legend's entries");
       return swatches;
    }
 
