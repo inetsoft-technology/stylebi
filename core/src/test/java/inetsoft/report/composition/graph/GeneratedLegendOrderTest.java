@@ -22,6 +22,7 @@ import inetsoft.graph.GraphConstants;
 import inetsoft.graph.Plotter;
 import inetsoft.graph.VGraph;
 import inetsoft.graph.data.DefaultDataSet;
+import inetsoft.graph.element.MekkoElement;
 import inetsoft.graph.guide.legend.Legend;
 import inetsoft.graph.guide.legend.LegendGroup;
 import inetsoft.graph.guide.legend.LegendItem;
@@ -66,6 +67,84 @@ class GeneratedLegendOrderTest {
    @Test
    void aRealStackListsTheTopSegmentFirst() {
       assertEquals("C", leftmost(items(false)));
+   }
+
+   @Test
+   void aMarkedMarimekkoListsItsTopSegmentFirst() {
+      assertEquals("Grocery", topmost(mekkoItems(VizMark.MODERN_LIGHT)));
+   }
+
+   @Test
+   void aClassicMarimekkoKeepsItsLegendOrder() {
+      assertEquals("Clothing", topmost(mekkoItems(null)));
+   }
+
+   // a marimekko of Sales by Region, Break By and Color Product, with a right legend
+   private static List<LegendItem> mekkoItems(VizMark mark) {
+      List<Object[]> rows = new ArrayList<>();
+      rows.add(new Object[] { "Region", "Product", "Sales" });
+
+      for(String region : new String[] { "East", "North" }) {
+         int i = 1;
+
+         for(String product : new String[] { "Clothing", "Electronics", "Furniture", "Grocery" }) {
+            rows.add(new Object[] { region, product, 10.0 * i++ });
+         }
+      }
+
+      VSChartAggregateRef sales = new VSChartAggregateRef();
+      sales.setDataRef(new BaseField("Sales"));
+      VSChartInfo cinfo = new DefaultVSChartInfo();
+      cinfo.setMultiStyles(false);
+      cinfo.setChartType(GraphTypes.CHART_MEKKO);
+      cinfo.setRTChartType(GraphTypes.CHART_MEKKO);
+      cinfo.addXField(new VSChartDimensionRef(new BaseField("Region")));
+      cinfo.addYField(sales);
+      cinfo.addGroupField(new VSChartDimensionRef(new BaseField("Product")));
+      VSAestheticRef color = new VSAestheticRef();
+      color.setALLDataRef(new VSChartDimensionRef(new BaseField("Product")));
+      color.setVisualFrameWrapper(new CategoricalColorFrameWrapper());
+      cinfo.setColorField(color);
+      cinfo.updateChartType(false);
+
+      ChartDescriptor chartDesc = new ChartDescriptor();
+      chartDesc.getLegendsDescriptor().setAuthorLayout(GraphConstants.RIGHT);
+      ChartVSAssemblyInfo assemblyInfo = new ChartVSAssemblyInfo();
+      assemblyInfo.setVSChartInfo(cinfo);
+      assemblyInfo.setChartDescriptor(chartDesc);
+      assemblyInfo.setVizMark(mark);
+      assemblyInfo.setViewsheet(new Viewsheet());
+
+      GraphGenerator generator = GraphGenerator.getGenerator(
+         assemblyInfo, null, new DefaultDataSet(rows.toArray(new Object[0][])),
+         new VariableTable(), null, XSourceInfo.NONE, null);
+      EGraph graph = generator.createEGraph();
+      assertTrue(graph.getElement(0) instanceof MekkoElement mekko &&
+                    "Product".equals(mekko.getInnerDimension()),
+                 "premise: a marimekko stacked by Product");
+      assertEquals(mark != null, graph.isLegendInMarkOrder(), "premise: mark order on a marked chart");
+      assertEquals(GraphConstants.RIGHT, graph.getLegendLayout(), "premise: a right legend");
+      VGraph vg = Plotter.getPlotter(graph).plotAndLayout(generator.getData(), 0, 0, 800, 400);
+      List<LegendItem> result = new ArrayList<>();
+      LegendGroup group = vg.getLegendGroup();
+
+      for(int i = 0; i < group.getLegendCount(); i++) {
+         Legend legend = group.getLegend(i);
+
+         for(int j = 0; j < legend.getVisualCount(); j++) {
+            if(legend.getVisual(j) instanceof LegendItem item) {
+               result.add(item);
+            }
+         }
+      }
+
+      assertEquals(4, result.size());
+      return result;
+   }
+
+   private static String topmost(List<LegendItem> items) {
+      return String.valueOf(items.stream()
+         .max(Comparator.comparingDouble(i -> i.getBounds().getY())).get().getValue());
    }
 
    private static List<LegendItem> items(boolean regionOnX) {

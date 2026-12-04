@@ -22,6 +22,7 @@ import inetsoft.graph.aesthetic.*;
 import inetsoft.graph.coord.Coordinate;
 import inetsoft.graph.coord.FacetCoord;
 import inetsoft.graph.element.GraphElement;
+import inetsoft.graph.element.MekkoElement;
 import inetsoft.graph.guide.VLabel;
 import inetsoft.graph.internal.GDefaults;
 import inetsoft.graph.internal.GTool;
@@ -692,7 +693,20 @@ public abstract class Legend extends BoundedContainer {
          frame.getField() != null &&
          (verticalLayout || ncol == 1 ||
             inMarkOrder && ncol > 1 && !isRotated(graph.getCoordinate())) &&
-         !GTool.isPolar(graph.getCoordinate()) && elem != null && elem.isStack();
+         !GTool.isPolar(graph.getCoordinate()) && elem != null && isStackOrder();
+   }
+
+   /**
+    * Check whether the element stacks the legend's values in the legend's order.
+    */
+   private boolean isStackOrder() {
+      if(elem.isStack()) {
+         return true;
+      }
+
+      // a marked marimekko stacks its Break By values from the bottom
+      return graph.isLegendInMarkOrder() && elem instanceof MekkoElement mekko &&
+         Objects.equals(frame.getField(), mekko.getInnerDimension());
    }
 
    /**
