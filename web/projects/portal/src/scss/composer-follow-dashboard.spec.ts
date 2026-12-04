@@ -153,6 +153,211 @@ const EDITOR = join(app, "composer/gui/vs/editor");
 const PANE_HTML = join(EDITOR, "viewsheet-pane.component.html");
 const BINDING = `[class.composer-surface--dark]="guideLineColor === '#ffffff'"`;
 
+const PARTIAL = join(__dirname, "_composer-follow-dashboard.scss");
+const EDITABLE = join(EDITOR, "editable-object-container.component.scss");
+const CHART = join(app, "graph/objects/chart-area.component.scss");
+
+// the partial's prefixes: the canvas (the pane class), the binding editor (its own mark), and the fragment
+// that leaves an object inside a classic or light embedded-object container as it is today
+const CANVAS = ":root:where(:not(.custom-theme)) .vs-pane.composer-surface--dark";
+const BINDING_EDITOR = ":root:where(:not(.custom-theme)) .binding-editor .object-view .viz-dark";
+const SKIP_INNER = ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
+const canvasObject = (x: string) => `${CANVAS} .viz-modern ${x}${SKIP_INNER}`;
+const editorObject = (x: string) => `${BINDING_EDITOR} ${x}`;
+const lineRule = (fragment: string) => `${CANVAS} ${fragment}`;
+const isCanvasObject = (s: string) => s.startsWith(`${CANVAS} .viz-modern `);
+const isEditor = (s: string) => s.startsWith(`${BINDING_EDITOR} `);
+const isLine = (s: string) => s.startsWith(`${CANVAS} `) && !isCanvasObject(s);
+const isLineFragment = (s: string) => s.includes(".line-icons-position") || s.includes("editable-object-container >");
+
+const BUTTON = ":is(.editor-overlay, .empty-chart__action) button.form-control";
+const BUTTON_BORDER = `${BUTTON}:not(:focus)`;
+const ZONE = ".chart-area__axis-surface:not(.chart-area__axis-surface--static):not(.bd-selected)";
+const BADGES = ":is(.script-icon-position, .condition-icon-position)";
+const GLYPHS = ":is(.lock-icon, .script-icon-position, .condition-icon-position)";
+const LINE_GLYPH = ".line-icons-position i";
+const LINE_LOCK = ".line-icons-position .lock-icon";
+const LINE_SETTING = "editable-object-container > .script-icon-position";
+
+// each declaration: the object's bare X, or the line rule's fragment, the property and its value on a dark
+// dashboard
+const OBJECT_RULES: [selectorFragment: string, property: string, value: string][] = [
+   [".editor-overlay", "background", "rgba(37, 36, 40, 0.6)"],
+   [BUTTON, "background-color", "var(--inet-viz-surface-dark)"],
+   [BUTTON, "color", "var(--inet-viz-text-dark)"],
+   [BUTTON_BORDER, "border-color", "var(--inet-viz-hairline-dark)"],
+   [".chart-area__empty-surface", "background", "var(--inet-viz-surface-dark)"],
+   [".chart-area__empty-surface", "border-color", "var(--inet-viz-hairline-dark)"],
+   [ZONE, "background", "transparent"],
+   [BADGES, "background", "var(--inet-viz-surface-dark)"],
+   [".lock-icon", "background", "var(--inet-viz-surface-dark)"],
+   [".lock-icon", "opacity", "0.8"],
+   [GLYPHS, "--inet-icon-color", "var(--inet-viz-text-dark)"],
+   [LINE_GLYPH, "--inet-icon-color", "var(--inet-viz-text-dark)"],
+   [LINE_LOCK, "background", "var(--inet-viz-surface-dark)"],
+   [LINE_LOCK, "opacity", "0.8"],
+   [LINE_SETTING, "background", "var(--inet-viz-surface-dark)"],
+   [LINE_SETTING, "--inet-icon-color", "var(--inet-viz-text-dark)"],
+];
+
+const OBJECT_CLASSES = /\.(editor-overlay|empty-chart__action|chart-area__empty-surface|chart-area__axis-surface)(?![\w-])/;
+const BADGE_CLASSES = /\.(lock-icon|script-icon-position|condition-icon-position)(?![\w-])/;
+const isObjectSelector = (s: string) => OBJECT_CLASSES.test(s) || BADGE_CLASSES.test(s) && !isLineFragment(s);
+
+// whether a declaration block sets `property` to `value`, whitespace ignored
+const declares = (body: string, property: string, value: string): boolean => body.split(";").some(d => {
+   const colon = d.indexOf(":");
+   return colon > 0 && d.slice(0, colon).trim() === property
+      && d.slice(colon + 1).replace(/\s+/g, "") === value.replace(/\s+/g, "");
+});
+
+// the properties a declaration block sets
+const propertiesOf = (body: string): string[] => [...body.matchAll(/(?:^|;)\s*(-*[a-zA-Z][\w-]*)\s*:/g)].map(m => m[1]);
+
+// the last value a declaration block gives `property`, or ABSENT; the property must start a declaration,
+// so `background` does not read `background-color`
+const ABSENT = "absent";
+const valueOf = (declarations: string, property: string): string => {
+   const found = [...declarations.matchAll(new RegExp(String.raw`(?:^|[;\s])${escape(property)}\s*:\s*([^;]+)`, "g"))];
+   return found.length === 0 ? ABSENT : found[found.length - 1][1].trim();
+};
+
+type Specificity = [number, number, number];
+const greater = (x: Specificity, y: Specificity): boolean =>
+   x[0] !== y[0] ? x[0] > y[0] : x[1] !== y[1] ? x[1] > y[1] : x[2] > y[2];
+const highest = (list: Specificity[]): Specificity =>
+   list.reduce((m, s) => greater(s, m) ? s : m, [0, 0, 0] as Specificity);
+
+// ids; classes, attributes and pseudo-classes; types. :is(), :not() and :has() count as their most specific
+// argument, :where() as zero
+function specificity(selector: string): Specificity {
+   const result: Specificity = [0, 0, 0];
+   let i = 0;
+   const name = (): string => {
+      const re = /[\w-]*/y;
+      re.lastIndex = i;
+      const found = re.exec(selector)[0];
+      i += found.length;
+      return found;
+   };
+
+   while(i < selector.length) {
+      const c = selector[i];
+
+      if(c === "#") {
+         i++;
+         name();
+         result[0]++;
+      }
+      else if(c === ".") {
+         i++;
+         name();
+         result[1]++;
+      }
+      else if(c === "[") {
+         i = selector.indexOf("]", i) + 1;
+         result[1]++;
+      }
+      else if(c === ":") {
+         i++;
+
+         // a pseudo-element
+         if(selector[i] === ":") {
+            i++;
+            name();
+            result[2]++;
+            continue;
+         }
+
+         const pseudo = name();
+
+         if(selector[i] === "(") {
+            const start = i + 1;
+            let depth = 0;
+
+            for(; i < selector.length; i++) {
+               if(selector[i] === "(") {
+                  depth++;
+               }
+               else if(selector[i] === ")" && --depth === 0) {
+                  break;
+               }
+            }
+
+            const args = selector.slice(start, i);
+            i++;
+
+            if(["is", "not", "has"].includes(pseudo)) {
+               const inner = highest(selectorList(args).map(specificity));
+               inner.forEach((n, k) => result[k] += n);
+            }
+            else if(pseudo !== "where") {
+               result[1]++;
+            }
+         }
+         else if(["before", "after", "first-line", "first-letter"].includes(pseudo)) {
+            result[2]++;
+         }
+         else {
+            result[1]++;
+         }
+      }
+      else if(/[a-zA-Z_]/.test(c)) {
+         name();
+         result[2]++;
+      }
+      else {
+         // whitespace, a combinator or *
+         i++;
+      }
+   }
+
+   return result;
+}
+
+// the last compound of a selector: the element the rule sets
+function subject(selector: string): string {
+   let depth = 0;
+   let start = 0;
+
+   for(let i = 0; i < selector.length; i++) {
+      const c = selector[i];
+
+      if(c === "(" || c === "[") {
+         depth++;
+      }
+      else if(c === ")" || c === "]") {
+         depth--;
+      }
+      else if(depth === 0 && " >+~".includes(c)) {
+         start = i + 1;
+      }
+   }
+
+   return selector.slice(start);
+}
+
+const hasClass = (selector: string, cls: string) => new RegExp(String.raw`\.${escape(cls)}(?![\w-])`).test(selector);
+
+// every element the partial sets, with the selectors that reach it and the component classes whose rules set
+// the same element today (the button's competitors are the global .form-control rules)
+const ELEMENTS: [element: string, selectors: string[], file: string, classes: string[]][] = [
+   ["the scrim", [canvasObject(".editor-overlay"), editorObject(".editor-overlay")], EDITABLE, ["editor-overlay"]],
+   ["the button", [BUTTON, BUTTON_BORDER].flatMap(x => [canvasObject(x), editorObject(x)]), GLOBAL, []],
+   ["the card", [canvasObject(".chart-area__empty-surface"), editorObject(".chart-area__empty-surface")], CHART,
+    ["chart-area__empty-surface"]],
+   ["the zones", [canvasObject(ZONE), editorObject(ZONE)], CHART, ["chart-area__axis-surface"]],
+   ["the badges", [BADGES, GLYPHS].flatMap(x => [canvasObject(x), editorObject(x)]), EDITABLE,
+    ["script-icon-position", "condition-icon-position"]],
+   ["the lock", [".lock-icon", GLYPHS].flatMap(x => [canvasObject(x), editorObject(x)]), EDITABLE, ["lock-icon"]],
+   ["the line's badges", [LINE_GLYPH, LINE_LOCK, LINE_SETTING].map(lineRule), EDITABLE,
+    ["lock-icon", "script-icon-position"]],
+];
+
+// a member that sets the form control itself: it ends in .form-control, plus any pseudo-classes or attributes
+const FORM_CONTROL = /\.form-control(?:\[[^\]]*\]|:[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?)*$/;
+const BUTTON_PROPERTIES = ["background-color", "background", "color", "border-color"];
+
 // every .html file under dir
 function htmlFiles(dir: string): string[] {
    return readdirSync(dir).flatMap(name => {
@@ -162,6 +367,14 @@ function htmlFiles(dir: string): string[] {
 }
 
 describe("composer follows the dashboard", () => {
+   // one sass process for every file the spec compiles; global.scss is the slowest, as the button's
+   // competitors need _variables
+   beforeAll(() => {
+      const started = Date.now();
+      compileAll([PARTIAL, GLOBAL, EDITABLE, CHART]);
+      console.log(`composer-follow-dashboard beforeAll: compiled in ${Date.now() - started} ms`);
+   });
+
    it("paneClassFromGuideLineColor", () => {
       const html = read(PANE_HTML);
       const tag = html.match(/<[a-z-]+\s[^>]*#vsPane[^>]*>/)?.[0];
@@ -229,5 +442,190 @@ describe("composer follows the dashboard", () => {
 
       const root = elements(nodes).find(n => name(n) === "div" && has(n, "object-editor") && has(n, "outline-highlight"));
       expect(root, "div.object-editor.outline-highlight is a root node").toBeDefined();
+   });
+
+   it("objectRulesMirrorTheLightCase", () => {
+      const all = rules(compile(PARTIAL));
+      const count = (selector: string, property: string, value: string): number =>
+         all.filter(r => r.selectors.includes(selector) && declares(r.body, property, value)).length;
+
+      for(const [fragment, property, value] of OBJECT_RULES) {
+         if(isLineFragment(fragment)) {
+            expect(count(lineRule(fragment), property, value), `line rule ${fragment}: ${property}: ${value}`).toBe(1);
+         }
+         else {
+            expect(count(canvasObject(fragment), property, value), `canvas rule ${fragment}: ${property}: ${value}`)
+               .toBe(1);
+            expect(count(editorObject(fragment), property, value), `editor rule ${fragment}: ${property}: ${value}`)
+               .toBe(1);
+         }
+      }
+   });
+
+   it("objectRulesNeedVizModern", () => {
+      const all = rules(compile(PARTIAL));
+      const objects = all.filter(r => r.selectors.some(isObjectSelector));
+      expect(objects.length, "the partial has object rules").toBeGreaterThan(0);
+
+      for(const rule of objects) {
+         expect(rule.selectors, `${rule.selectors.join(", ")}: one selector per rule`).toHaveLength(1);
+         expect(isCanvasObject(rule.selectors[0]) || isEditor(rule.selectors[0]),
+            `${rule.selectors[0]}: a canvas object rule or an editor rule`).toBe(true);
+      }
+
+      for(const rule of all) {
+         const canvas = rule.selectors.some(s => s.startsWith(CANVAS));
+         const editor = rule.selectors.some(s => s.startsWith(BINDING_EDITOR));
+         expect(canvas && editor, `${rule.selectors.join(", ")}: the canvas and the editor are separate rules`)
+            .toBe(false);
+      }
+
+      for(const selector of all.flatMap(r => r.selectors).filter(s => s.startsWith(CANVAS) && isObjectSelector(s))) {
+         expect(isCanvasObject(selector), `${selector}: needs the .viz-modern prefix`).toBe(true);
+      }
+   });
+
+   it("objectRulesSkipClassicInnerObjects", () => {
+      const selectors = rules(compile(PARTIAL)).flatMap(r => r.selectors);
+      const canvas = selectors.filter(isCanvasObject);
+      const editor = selectors.filter(isEditor);
+      const line = selectors.filter(isLine);
+      expect(canvas.length, "canvas object selectors").toBeGreaterThan(0);
+      expect(editor.length, "editor selectors").toBeGreaterThan(0);
+      expect(line.length, "line selectors").toBeGreaterThan(0);
+
+      for(const selector of canvas) {
+         expect(selector.endsWith(SKIP_INNER), `${selector}: skips an object inside a classic or light container`)
+            .toBe(true);
+      }
+
+      for(const selector of [...editor, ...line]) {
+         expect(selector, `${selector}: no fragment`).not.toContain("vs-object-parent-container");
+      }
+   });
+
+   it("lineRulesNeedNoMark", () => {
+      const lines = rules(compile(PARTIAL)).flatMap(r => r.selectors).filter(isLineFragment);
+      expect(lines.length, "the partial has line rules").toBeGreaterThan(0);
+
+      for(const selector of lines) {
+         expect(selector.startsWith(`${CANVAS} `), `${selector}: on the pane class`).toBe(true);
+         expect(selector, `${selector}: no object mark`).not.toContain(".viz-modern");
+         expect(selector, `${selector}: no object mark`).not.toContain(".viz-dark");
+      }
+   });
+
+   it("zonesKeepTheirHoverAndStaticLooks", () => {
+      const zones = rules(compile(PARTIAL)).flatMap(r => r.selectors).filter(s => s.includes(".chart-area__axis-surface"));
+      expect(zones.length, "the partial has zone selectors").toBeGreaterThan(0);
+
+      for(const selector of zones) {
+         expect(selector, `${selector}: the static zones keep their look`)
+            .toContain(":not(.chart-area__axis-surface--static)");
+         expect(selector, `${selector}: the drag-over state keeps its look`).toContain(":not(.bd-selected)");
+      }
+   });
+
+   it("noTintOnDark", () => {
+      const css = compile(PARTIAL);
+      const zones = rules(css).filter(r => r.selectors.some(s => s.includes(".chart-area__axis-surface")));
+      expect(zones.length, "a rule names the zones").toBeGreaterThan(0);
+
+      for(const rule of zones) {
+         expect(valueOf(rule.body, "background"), `${rule.selectors.join(", ")}: no tint`).toBe("transparent");
+      }
+
+      expect(css, "no tint anywhere in the partial").not.toContain("color-mix");
+   });
+
+   it("rulesOnlyOnGatedAuthoringRoots", () => {
+      const selectors = rules(compile(PARTIAL)).flatMap(r => r.selectors);
+      expect(selectors.length, "the partial has rules").toBeGreaterThan(0);
+
+      for(const selector of selectors) {
+         expect(selector.startsWith(":root:where(:not(.custom-theme))"), `${selector}: gated`).toBe(true);
+         expect(selector.includes(".vs-pane.composer-surface--dark") || selector.includes(".binding-editor .object-view .viz-dark"),
+            `${selector}: on an authoring root`).toBe(true);
+         expect(selector, `${selector}: not under the dark shell`).not.toContain(".shell-dark");
+      }
+   });
+
+   it("specificityHelperCounts", () => {
+      expect(specificity(".a[_ngcontent-c1]")).toEqual([0, 2, 0]);
+      expect(specificity(":root:where(:not(.x)) :is(.a, .b .c)")).toEqual([0, 3, 0]);
+      expect(specificity("button.form-control:focus")).toEqual([0, 2, 1]);
+      expect(specificity(":root .a.b x-y > .c")).toEqual([0, 4, 1]);
+      expect(specificity(".a:not(.b:not(.c) *)")).toEqual([0, 3, 0]);
+      expect(specificity(".a:not(.b:not(.c.d) *)")).toEqual([0, 4, 0]);
+   });
+
+   it("objectRulesOutrankTheComponents", () => {
+      const partial = rules(compile(PARTIAL));
+      const ownRule = (r: Rule) => r.selectors.some(s => s.startsWith(CANVAS) || s.startsWith(BINDING_EDITOR));
+      const covered = new Set<string>();
+
+      for(const [element, expected, file, classes] of ELEMENTS) {
+         const found = partial.filter(r => r.selectors.some(s => expected.includes(s)));
+         expect(found.length, `${element}: the partial has a selector for it`).toBeGreaterThan(0);
+
+         for(const rule of found) {
+            for(const selector of rule.selectors.filter(s => expected.includes(s))) {
+               covered.add(selector);
+               let competitors: string[];
+
+               if(file === GLOBAL) {
+                  // the button: every global rule that sets the same property on a .form-control, the partial's
+                  // own rules excluded; the focus border is exempt from the border rule
+                  const properties = propertiesOf(rule.body).filter(p => BUTTON_PROPERTIES.includes(p));
+                  const families = properties.flatMap(p => p === "background-color" || p === "background"
+                     ? ["background-color", "background"] : [p]);
+                  competitors = rules(compile(GLOBAL))
+                     .filter(r => !ownRule(r) && propertiesOf(r.body).some(p => families.includes(p)))
+                     .flatMap(r => r.selectors.filter(s => FORM_CONTROL.test(s)))
+                     .filter(s => !(selector.includes(":not(:focus)") && s.includes(":focus")));
+               }
+               else {
+                  // every rule for the element's class in the component stylesheet, as Angular scopes it
+                  competitors = rules(encapsulated(file)).flatMap(r => r.selectors)
+                     .filter(s => classes.some(c => hasClass(subject(s), c)));
+               }
+
+               expect(competitors.length, `${element}: today's rules are found`).toBeGreaterThan(0);
+               const top = highest(competitors.map(specificity));
+               const own = specificity(selector);
+               expect(greater(own, top),
+                  `${selector} (${own.join(",")}) beats ${competitors.find(s => specificity(s).join() === top.join())} (${top.join(",")})`)
+                  .toBe(true);
+            }
+         }
+      }
+
+      // no partial selector escapes the proof
+      for(const selector of partial.flatMap(r => r.selectors)) {
+         expect(covered.has(selector), `${selector}: proved against today's rules`).toBe(true);
+      }
+   });
+
+   // a guard: the component rules keep today's values; passes before and after
+   it("lightRulesUntouched", () => {
+      const editable = compile(EDITABLE);
+      const chart = compile(CHART);
+      const same = (actual: string, expected: string) => expect(actual.replace(/\s+/g, "")).toBe(expected.replace(/\s+/g, ""));
+
+      same(valueOf(declarationsOf(editable, ".editor-overlay"), "background"), "rgba(255,255,255,0.6)");
+      same(valueOf(declarationsOf(chart, ".chart-area__empty-surface"), "background"), "var(--inet-shell-surface-default)");
+      same(valueOf(declarationsOf(chart, ".chart-area__axis-surface"), "background"),
+           "color-mix(in srgb, var(--inet-primary-soft-color) 40%, transparent)");
+
+      for(const badge of [".script-icon-position", ".condition-icon-position"]) {
+         same(valueOf(declarationsOf(editable, badge), "background"), "var(--inet-toolbar-bg-color)");
+         same(valueOf(declarationsOf(editable, badge), "opacity"), "0.8");
+      }
+
+      const lock = declarationsOf(editable, ".lock-icon");
+      expect(lock, "the lock rule exists").not.toBe("");
+      expect(valueOf(lock, "background"), "the lock has no fill").toBe(ABSENT);
+      expect(valueOf(lock, "background-color"), "the lock has no fill").toBe(ABSENT);
+      expect(valueOf(lock, "opacity"), "the lock has no opacity").toBe(ABSENT);
    });
 });
