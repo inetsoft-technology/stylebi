@@ -1361,6 +1361,9 @@ public abstract class GraphGenerator {
          // only a top or bottom row aligns
          graph.setLegendAlignment(row ? legends.getAlignment() : 0);
          graph.setLegendInMarkOrder(vizContext.modern);
+         // a modern top or bottom row sets its entries at their own width, the density's gap apart
+         graph.setLegendItemGap(vizContext.modern ?
+                                   VSChartChromeDefaults.legendItemGap(vizContext) : 0);
          graph.setLegendDistinctLabels(vizContext.modern);
          graph.setLegendCrispBand(vizContext.modern);
          graph.setLegendEllipsis(vizContext.modern);
@@ -2651,6 +2654,11 @@ public abstract class GraphGenerator {
                      VSChartChromeDefaults.resolveAxisLineColor(xdesc.getLineColor(), ctx));
                   yscale.getAxisSpec().setLineVisible(xdesc.isLineVisible());
                   copySeededOff(xscale.getAxisSpec(), yscale.getAxisSpec());
+
+                  // modern keeps the value line off unless the author set the stage line
+                  if(ctx.modern && !xdesc.isUserLineVisible()) {
+                     seedLineOff(yscale.getAxisSpec());
+                  }
                }
             }
          }
@@ -4822,6 +4830,11 @@ public abstract class GraphGenerator {
                   linear.getAxisSpec().setLineColor(top.getAxisSpec().getLineColor());
                   linear.getAxisSpec().setLineVisible(top.getAxisSpec().isLineVisible());
                   copySeededOff(top.getAxisSpec(), linear.getAxisSpec());
+
+                  // modern keeps the value line off unless the author set the stage line
+                  if(vizContext.modern && !getAxisDescriptor(top, "x").isUserLineVisible()) {
+                     seedLineOff(linear.getAxisSpec());
+                  }
                }
 
                if(topFacetAxis != null && topFacetAxis.getFields().length > 0 &&
@@ -4952,6 +4965,14 @@ public abstract class GraphGenerator {
       }
       else {
          seededOffLines.remove(to);
+      }
+   }
+
+   // turn a shown line off as the modern seed does, so it still counts for the facet separators
+   private void seedLineOff(AxisSpec spec) {
+      if(spec.isLineVisible()) {
+         spec.setLineVisible(false);
+         seededOffLines.add(spec);
       }
    }
 

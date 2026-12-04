@@ -17,11 +17,15 @@
  */
 package inetsoft.report.composition.graph;
 
+import inetsoft.graph.AxisSpec;
 import inetsoft.graph.EGraph;
 import inetsoft.graph.GraphConstants;
+import inetsoft.graph.coord.Coordinate;
 import inetsoft.graph.coord.FacetCoord;
 import inetsoft.graph.coord.RectCoord;
 import inetsoft.graph.data.DefaultDataSet;
+import inetsoft.graph.scale.LinearScale;
+import inetsoft.graph.scale.Scale;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.test.*;
@@ -37,12 +41,19 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * A funnel's value axis and a dimension-only chart's fake value axis copy their line from another
  * axis. The facet panel separators read that copy, so on a modern chart it must count as seeded
  * off only when its source line is: a line the author hid removes the separators, as on classic.
+ * A modern funnel's value line stays off unless the author set the stage line.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class },
@@ -112,6 +123,62 @@ class FacetSeparatorLineCopyTest {
                    fakeAxis(null, true));
    }
 
+   // the value axis has no labels, ticks or grid, so its line marks nothing
+   @Test
+   void aModernFunnelDrawsNoValueAxisLine() {
+      EGraph graph = funnel(VizMark.MODERN_LIGHT, false, null);
+      assertEquals(Set.of(false), lines(graph, RectCoord::getYScale));
+      assertEquals(Set.of(true), lines(graph, RectCoord::getXScale));
+   }
+
+   @Test
+   void aModernFunnelValueLineFollowsAStageLineTheAuthorShows() {
+      EGraph graph = funnel(VizMark.MODERN_LIGHT, false, true);
+      assertEquals(Set.of(true), lines(graph, RectCoord::getYScale));
+
+      for(RectCoord rect : innerRects(graph)) {
+         assertEquals(rect.getXScale().getAxisSpec().getLineColor(),
+                      rect.getYScale().getAxisSpec().getLineColor());
+      }
+   }
+
+   @Test
+   void aModernFunnelValueLineFollowsAStageLineTheAuthorHides() {
+      EGraph graph = funnel(VizMark.MODERN_LIGHT, false, false);
+      assertEquals(Set.of(false), lines(graph, RectCoord::getYScale));
+      assertEquals(Set.of(false), lines(graph, RectCoord::getXScale));
+   }
+
+   @Test
+   void aClassicFunnelValueLineStillCopiesTheStageLine() {
+      assertEquals(Set.of(true), lines(funnel(null, false, null), RectCoord::getYScale));
+      assertEquals(Set.of(false), lines(funnel(null, false, false), RectCoord::getYScale));
+      assertEquals(Set.of(true), lines(funnel(null, true, null), RectCoord::getYScale));
+      assertEquals(Set.of(true), lines(funnelByColumnsGraph(null, false), RectCoord::getYScale));
+   }
+
+   @Test
+   void aModernFacetedFunnelDrawsNoInnerValueLinesAndKeepsItsSeparators() {
+      EGraph graph = funnel(VizMark.MODERN_LIGHT, true, null);
+      assertEquals(Set.of(false), lines(graph, RectCoord::getYScale));
+      assertEquals(Set.of(true), lines(graph, RectCoord::getXScale));
+      assertEquals(StyleConstants.THIN_LINE, grids(graph).y);
+   }
+
+   @Test
+   void aModernFacetedFunnelValueLinesFollowAStageLineTheAuthorShows() {
+      EGraph graph = funnel(VizMark.MODERN_LIGHT, true, true);
+      assertEquals(Set.of(true), lines(graph, RectCoord::getYScale));
+      assertEquals(StyleConstants.THIN_LINE, grids(graph).y);
+   }
+
+   @Test
+   void aModernFunnelFacetedByColumnsDrawsNoInnerValueLines() {
+      EGraph graph = funnelByColumnsGraph(VizMark.MODERN_LIGHT, false);
+      assertEquals(Set.of(false), lines(graph, RectCoord::getYScale));
+      assertEquals(funnelByColumns(null, false), grids(graph));
+   }
+
    // the reference: a seeded-off value line still keeps the separators of a plain faceted bar
    @Test
    void aModernFacetedBarStillKeepsItsSeparators() {
@@ -124,25 +191,38 @@ class FacetSeparatorLineCopyTest {
    }
 
    private static Grids funnelByRows(VizMark mark, boolean hideStage) {
+      return grids(funnel(mark, true, hideStage ? Boolean.FALSE : null));
+   }
+
+   // stages on Y (under Region when faceted); stageLine is the author's stage line, null if unset
+   private static EGraph funnel(VizMark mark, boolean faceted, Boolean stageLine) {
       VSChartDimensionRef stage = dim("State");
       DefaultVSChartInfo info = new DefaultVSChartInfo();
-      info.addYField(dim("Region"));
+
+      if(faceted) {
+         info.addYField(dim("Region"));
+      }
+
       info.addYField(stage);
       info.addXField(agg("V"));
-      return hideStage ? render(info, GraphTypes.CHART_FUNNEL, mark, stage) :
-         render(info, GraphTypes.CHART_FUNNEL, mark);
+      return stageLine == null ? graph(info, GraphTypes.CHART_FUNNEL, mark, true) :
+         graph(info, GraphTypes.CHART_FUNNEL, mark, stageLine, stage);
+   }
+
+   private static Grids funnelByColumns(VizMark mark, boolean hideLines) {
+      return grids(funnelByColumnsGraph(mark, hideLines));
    }
 
    // with every dimension line hidden, as Hide Axis on both leaves them
-   private static Grids funnelByColumns(VizMark mark, boolean hideLines) {
+   private static EGraph funnelByColumnsGraph(VizMark mark, boolean hideLines) {
       VSChartDimensionRef region = dim("Region");
       VSChartDimensionRef stage = dim("State");
       DefaultVSChartInfo info = new DefaultVSChartInfo();
       info.addXField(region);
       info.addXField(agg("V"));
       info.addYField(stage);
-      return hideLines ? render(info, GraphTypes.CHART_FUNNEL, mark, region, stage) :
-         render(info, GraphTypes.CHART_FUNNEL, mark);
+      return hideLines ? graph(info, GraphTypes.CHART_FUNNEL, mark, false, region, stage) :
+         graph(info, GraphTypes.CHART_FUNNEL, mark, true);
    }
 
    private static Grids fakeAxis(VizMark mark, boolean hideProduct) {
@@ -158,6 +238,13 @@ class FacetSeparatorLineCopyTest {
    private static Grids render(DefaultVSChartInfo info, int type, VizMark mark,
                                ChartRef... hidden)
    {
+      return grids(graph(info, type, mark, false, hidden));
+   }
+
+   // line is the axis line the author sets on each of the authored refs
+   private static EGraph graph(DefaultVSChartInfo info, int type, VizMark mark, boolean line,
+                               ChartRef... authored)
+   {
       info.setChartType(type);
       info.setRTChartType(type);
       info.updateChartType(false);
@@ -168,8 +255,8 @@ class FacetSeparatorLineCopyTest {
       assemblyInfo.setVizMark(mark);
       VizModernizeUtil.reseedAfterRestore(assemblyInfo);
 
-      for(ChartRef ref : hidden) {
-         ref.getAxisDescriptor().setAuthorLineVisible(false);
+      for(ChartRef ref : authored) {
+         ref.getAxisDescriptor().setAuthorLineVisible(line);
       }
 
       Object[][] rows = new Object[13][];
@@ -181,12 +268,36 @@ class FacetSeparatorLineCopyTest {
                                   i % 4 < 2 ? "P1" : "P2", (double) (i * 100) };
       }
 
-      EGraph graph = GraphGenerator.getGenerator(
+      return GraphGenerator.getGenerator(
          assemblyInfo, null, new DefaultDataSet(rows), new VariableTable(), null,
          XSourceInfo.NONE, null).createEGraph();
+   }
+
+   private static Grids grids(EGraph graph) {
       RectCoord outer = (RectCoord) ((FacetCoord) graph.getCoordinate()).getOuterCoordinate();
       return new Grids(outer.getXScale().getAxisSpec().getGridStyle(),
                        outer.getYScale().getAxisSpec().getGridStyle());
+   }
+
+   // each panel's funnel: the stage scale on X, the value scale on Y
+   private static List<RectCoord> innerRects(EGraph graph) {
+      Coordinate coord = graph.getCoordinate();
+      Coordinate[] inners = coord instanceof FacetCoord facet ?
+         facet.getInnerCoordinates() : new Coordinate[] { coord };
+      List<RectCoord> rects = Arrays.stream(inners)
+         .filter(RectCoord.class::isInstance).map(RectCoord.class::cast).toList();
+      assertFalse(rects.isEmpty());
+
+      for(RectCoord rect : rects) {
+         assertInstanceOf(LinearScale.class, rect.getYScale());
+      }
+
+      return rects;
+   }
+
+   private static Set<Boolean> lines(EGraph graph, Function<RectCoord, Scale> axis) {
+      return innerRects(graph).stream().map(rect -> axis.apply(rect).getAxisSpec())
+         .map(AxisSpec::isLineVisible).collect(Collectors.toSet());
    }
 
    private static VSChartDimensionRef dim(String name) {
