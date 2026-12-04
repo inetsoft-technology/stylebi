@@ -17,9 +17,11 @@
  */
 package inetsoft.graph.guide.axis;
 
-import inetsoft.graph.GraphConstants;
-import inetsoft.graph.VGraph;
+import inetsoft.graph.*;
 import inetsoft.graph.coord.RectCoord;
+import inetsoft.graph.data.DefaultDataSet;
+import inetsoft.graph.element.IntervalElement;
+import inetsoft.graph.scale.CategoricalScale;
 import inetsoft.graph.scale.LinearScale;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
@@ -27,13 +29,17 @@ import inetsoft.test.SreeHome;
 import inetsoft.util.graphics.SVGSupport;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.*;
-import java.awt.geom.Line2D;
+import java.awt.geom.*;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -41,7 +47,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * The grid line visual: construction from an axis, accessors, the distance used to thin out
- * crowded lines, and painting (clip handling, graphics state).
+ * crowded lines, and painting (clip handling, graphics state, pixel snap on vector output).
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -54,6 +60,7 @@ class GridLineTest {
    private BufferedImage image;
    private Graphics2D g;
    private MockedStatic<SVGSupport> svgStatic;
+   private SVGSupport support;
 
    @BeforeEach
    void setUp() {
@@ -66,7 +73,7 @@ class GridLineTest {
     * static mock, closed after each test).
     */
    private void mockSvgSupport() {
-      SVGSupport support = mock(SVGSupport.class);
+      support = mock(SVGSupport.class);
       when(support.isSVGGraphics(any())).thenReturn(false);
       svgStatic = mockStatic(SVGSupport.class);
       svgStatic.when(SVGSupport::getInstance).thenReturn(support);
@@ -244,5 +251,157 @@ class GridLineTest {
       assertFalse(anyPainted(0, 199, 22, 199), "pixels below the line");
       assertFalse(anyPainted(0, 8, 0, 199), "pixels left of the line");
       assertFalse(anyPainted(42, 199, 0, 199), "pixels right of the line");
+   }
+
+   @Test
+   @DisplayName("a snapped vector horizontal line lands on the centre of the device row holding its middle")
+   void snappedVectorHorizontalLine() {
+      VGraph vgraph = plotted(true);
+      Line2D tick = drawnOnSvg(lineOn(vgraph, new Line2D.Double(10, 60.75, 150, 60.75)));
+
+      // device y 139.75
+      assertDeviceY(139.5, tick);
+      assertEquals(10.5, Math.min(tick.getX1(), tick.getX2()), 1e-9);
+      assertEquals(150.5, Math.max(tick.getX1(), tick.getX2()), 1e-9);
+      // a zero line at a row boundary (device y 101), and a line already on a centre
+      assertDeviceY(101.5, drawnOnSvg(lineOn(vgraph, new Line2D.Double(10, 99.5, 150, 99.5))));
+      assertDeviceY(140.5, drawnOnSvg(lineOn(vgraph, new Line2D.Double(10, 60, 150, 60))));
+   }
+
+   @Test
+   @DisplayName("a snapped vector vertical line lands on the centre of the device column holding its middle")
+   void snappedVectorVerticalLine() {
+      Line2D line = drawnOnSvg(lineOn(plotted(true), new Line2D.Double(137.25, 20, 137.25, 180)));
+
+      // device x 137.75
+      assertEquals(137.5, line.getX1(), 1e-9);
+      assertEquals(137.5, line.getX2(), 1e-9);
+      assertEquals(20.5, Math.min(line.getY1(), line.getY2()), 1e-9);
+      assertEquals(180.5, Math.max(line.getY1(), line.getY2()), 1e-9);
+   }
+
+   @Test
+   @DisplayName("a snapped vector 2px line has both edges on device row boundaries")
+   void snappedVectorWideLine() {
+      GridLine line = lineOn(plotted(true), new Line2D.Double(10, 60.75, 150, 60.75));
+      line.setStyle(GraphConstants.MEDIUM_LINE);
+
+      // device y 139.75: rows 139 and 140
+      assertDeviceY(140, drawnOnSvg(line));
+   }
+
+   @Test
+   @DisplayName("without the chart's flag, or without an axis, a vector line keeps its position")
+   void unsnappedVectorLine() {
+      assertDeviceY(139.75, drawnOnSvg(lineOn(plotted(false), new Line2D.Double(10, 60.75, 150, 60.75))));
+
+      GridLine border = new GridLine(new Line2D.Double(10, 60.75, 150, 60.75), null, 1);
+      border.setColor(Color.RED);
+      border.setStyle(GraphConstants.THIN_LINE);
+      assertDeviceY(139.75, drawnOnSvg(border));
+   }
+
+   @Test
+   @DisplayName("a snapped vector diagonal line keeps its end points")
+   void snappedVectorDiagonalLine() {
+      Shape drawn = drawnShapeOnSvg(lineOn(plotted(true), new Line2D.Double(10, 20, 100, 80.25)));
+
+      assertEquals(List.of(new Point2D.Double(10.5, 180.5), new Point2D.Double(100.5, 120.25)),
+                   points(TILE.createTransformedShape(drawn)));
+   }
+
+   @Test
+   @DisplayName("a raster line paints the same pixels with or without the chart's flag")
+   void rasterLineIgnoresTheFlag() {
+      VGraph snapped = plotted(true);
+      VGraph unsnapped = plotted(false);
+      Line2D[] shapes = { new Line2D.Double(10, 60.75, 150, 60.75), new Line2D.Double(10, 99.5, 150, 99.5),
+                          new Line2D.Double(137.25, 20, 137.25, 180) };
+
+      for(Line2D shape : shapes) {
+         int[] expected = raster(lineOn(unsnapped, (Line2D) shape.clone()));
+
+         assertTrue(Arrays.stream(expected).anyMatch(rgb -> rgb != 0), "premise: painted");
+         assertArrayEquals(expected, raster(lineOn(snapped, (Line2D) shape.clone())),
+                           shape.getP1() + "-" + shape.getP2());
+      }
+   }
+
+   // the plot tile's transform: a half-pixel translate, Y flipped
+   private static final AffineTransform TILE = new AffineTransform(1, 0, 0, -1, 0.5, 200.5);
+
+   // a plotted chart, so an axis on it reaches the chart's EGraph
+   private static VGraph plotted(boolean snap) {
+      EGraph graph = new EGraph();
+      graph.addElement(new IntervalElement("State", "Quantity"));
+      graph.setCoordinate(new RectCoord(new CategoricalScale("State"), new LinearScale("Quantity")));
+      graph.setGridLineSnap(snap);
+      Object[][] rows = { { "State", "Quantity" }, { "NJ", 10 }, { "NY", 20 } };
+      VGraph vgraph = Plotter.getPlotter(graph)
+         .plotAndLayout(new DefaultDataSet(rows), 0, 0, 200, 200);
+
+      assertEquals(snap, vgraph.getEGraph().isGridLineSnap(), "premise: the plotted chart");
+      return vgraph;
+   }
+
+   // a thin red grid line on a new axis of the chart, with no grid line transform
+   private static GridLine lineOn(VGraph vgraph, Line2D shape) {
+      GridLine line = new GridLine(shape, axisOn(vgraph), 1);
+      line.setColor(Color.RED);
+      line.setStyle(GraphConstants.THIN_LINE);
+      return line;
+   }
+
+   private static DefaultAxis axisOn(VGraph vgraph) {
+      LinearScale scale = new LinearScale("m");
+      scale.setMin(0);
+      scale.setMax(100);
+      return new DefaultAxis(scale, vgraph);
+   }
+
+   // the shape the line draws on a vector graphics with the plot tile's transform
+   private Shape drawnShapeOnSvg(GridLine line) {
+      Graphics2D svg = mock(Graphics2D.class);
+      when(svg.getTransform()).thenAnswer(inv -> new AffineTransform(TILE));
+      when(support.isSVGGraphics(svg)).thenReturn(true);
+
+      line.paint(svg);
+
+      ArgumentCaptor<Shape> drawn = ArgumentCaptor.forClass(Shape.class);
+      verify(svg).draw(drawn.capture());
+      return drawn.getValue();
+   }
+
+   // the straight line drawn on a vector graphics, in device space
+   private Line2D drawnOnSvg(GridLine line) {
+      Line2D user = assertInstanceOf(Line2D.class, drawnShapeOnSvg(line));
+      return new Line2D.Double(TILE.transform(user.getP1(), null), TILE.transform(user.getP2(), null));
+   }
+
+   // the pixels the line paints on an image with the plot tile's transform
+   private static int[] raster(GridLine line) {
+      BufferedImage img = new BufferedImage(200, 210, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g2 = img.createGraphics();
+      g2.transform(TILE);
+      line.paint(g2);
+      g2.dispose();
+      return img.getRGB(0, 0, 200, 210, null, 0, 200);
+   }
+
+   private static void assertDeviceY(double y, Line2D device) {
+      assertEquals(y, device.getY1(), 1e-9, "y1");
+      assertEquals(y, device.getY2(), 1e-9, "y2");
+   }
+
+   private static List<Point2D> points(Shape shape) {
+      List<Point2D> points = new ArrayList<>();
+      double[] pt = new double[6];
+
+      for(PathIterator it = shape.getPathIterator(null); !it.isDone(); it.next()) {
+         it.currentSegment(pt);
+         points.add(new Point2D.Double(pt[0], pt[1]));
+      }
+
+      return points;
    }
 }
