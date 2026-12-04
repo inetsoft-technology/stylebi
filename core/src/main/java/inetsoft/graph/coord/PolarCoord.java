@@ -490,6 +490,11 @@ public class PolarCoord extends Coordinate {
       return 0;
    }
 
+   // only a radar turns its axes, a pie's axes keep the classic angles
+   private boolean drawsAxesClockwise() {
+      return drawsClockwise() && coord instanceof AbstractParallelCoord;
+   }
+
    /**
     * Create axis and other guides for the graph.
     */
@@ -535,7 +540,7 @@ public class PolarCoord extends Coordinate {
             axis2.setZIndex(axis.getZIndex());
             axis2.setWidth(r);
             axis2.setHeight(r);
-            axis2.setClockwiseFromTop(drawsClockwise(), getStartShift());
+            axis2.setClockwiseFromTop(drawsAxesClockwise(), getStartShift());
 
             if(webGrid && getSidesCount() >= 3) {
                axis2.setUsePolygon(true);
@@ -560,7 +565,8 @@ public class PolarCoord extends Coordinate {
          }
          // vertical axis is moved to the center and rotated
          else if(pos.getX() == pos2.getX()) {
-            double theta = drawnTheta(pos.getX() * Math.PI * 2 / GWIDTH);
+            double theta = pos.getX() * Math.PI * 2 / GWIDTH;
+            theta = drawsAxesClockwise() ? drawnTheta(theta) : theta;
 
             thetas.add(theta);
             trans = new GTransform();
