@@ -2745,6 +2745,14 @@ public abstract class GraphGenerator {
             if(isY) {
                axis.getTextSpec().setFormat(NumberFormat.getPercentInstance());
             }
+            // the region names of a marked chart are cut at the label limit and read flat
+            else if(flds[0].equals(((MekkoCoord) coord).getDim()) &&
+                    isModernLabelAxis(axis, true) &&
+                    getAxisLabelFormat(axisD, flds, false).getRotation() == null)
+            {
+               axis.getTextSpec().setRotation(0);
+               axis.setLabelLimit(ModernLabelRule.limitPx(axis.getTextSpec().getFont()));
+            }
 
             scale.setAxisSpec(axis);
          }
