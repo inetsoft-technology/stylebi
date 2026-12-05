@@ -165,6 +165,20 @@ const CANVAS = ":root:where(:not(.custom-theme)) .vs-pane.composer-surface--dark
 const BINDING_EDITOR = ":root:where(:not(.custom-theme)) .binding-editor .object-view .viz-dark";
 const SKIP_INNER = ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
 const canvasObject = (x: string) => `${CANVAS} .viz-modern ${x}${SKIP_INNER}`;
+// the editable-object-container template, parsed once per test: its nodes and the helpers that read them
+const parseEditorTemplate = () => {
+   const { nodes, errors } = parseTemplate(read(join(EDITOR, "editable-object-container.component.html")),
+                                           "editable-object-container.component.html");
+   expect(errors, "template parses").toBeNull();
+   const name = (n: any): string => n.name ?? n.tagName ?? "";
+   // an element, seen through its structural directive (*ngIf wraps it in a Template node)
+   const unwrap = (n: any): any => n.constructor.name === "Template" && name(n) !== "ng-template" ? n.children[0] : n;
+   const elements = (list: any[]): any[] => list.map(unwrap).filter(n => n.constructor.name === "Element");
+   const classOf = (n: any): string => n.attributes.find((a: any) => a.name === "class")?.value ?? "";
+   const has = (n: any, cls: string): boolean => classOf(n).split(/\s+/).includes(cls);
+   return { nodes, name, elements, has };
+};
+
 // the canvas's object lock: a shape (rectangle, oval) keeps today's lock, as its own fill is white by default.
 // The source writes the attribute values quoted; the compiled selector drops the quotes.
 const LOCK_HOST = ".viz-modern:not([data-type=VSRectangle]):not([data-type=VSOval]) > .lock-icon";
@@ -198,7 +212,7 @@ const CANVAS_ONLY_RULES: [selector: string, property: string, value: string][] =
    [CANVAS_BADGES, "--inet-icon-color", "var(--inet-viz-text-dark)"],
 ];
 
-// the binding editor's lock rules and glyph rule (the editor's lock is not on a shape's fill)
+// the binding editor's lock, badge and glyph rules (the editor shows no shapes)
 const EDITOR_ONLY_RULES: [selector: string, property: string, value: string][] = [
    [editorObject(".lock-icon"), "background", "var(--inet-viz-surface-dark)"],
    [editorObject(".lock-icon"), "opacity", "0.8"],
@@ -500,15 +514,7 @@ describe("composer follows the dashboard", () => {
 
    // the child selectors for the line's badges need the badges to be the host's direct children
    it("lineItemsAreHostChildren", () => {
-      const { nodes, errors } = parseTemplate(read(join(EDITOR, "editable-object-container.component.html")),
-                                              "editable-object-container.component.html");
-      expect(errors, "template parses").toBeNull();
-      const name = (n: any): string => n.name ?? n.tagName ?? "";
-      // an element, seen through its structural directive (*ngIf wraps it in a Template node)
-      const unwrap = (n: any): any => n.constructor.name === "Template" && name(n) !== "ng-template" ? n.children[0] : n;
-      const elements = (list: any[]): any[] => list.map(unwrap).filter(n => n.constructor.name === "Element");
-      const classOf = (n: any): string => n.attributes.find((a: any) => a.name === "class")?.value ?? "";
-      const has = (n: any, cls: string): boolean => classOf(n).split(/\s+/).includes(cls);
+      const { nodes, name, elements, has } = parseEditorTemplate();
 
       const lineHost = nodes.find((n: any) => n.constructor.name === "Template" && name(n) === "ng-template"
          && n.inputs.some((i: any) => i.name === "ngIf" && String(i.value.source).includes("== 'VSLine'")));
@@ -570,20 +576,16 @@ describe("composer follows the dashboard", () => {
       }
 
       // the template: the lock and the badges are direct children of the modern object-editor, which carries the type
-      const { nodes, errors } = parseTemplate(read(join(EDITOR, "editable-object-container.component.html")),
-                                              "editable-object-container.component.html");
-      expect(errors, "template parses").toBeNull();
-      const name = (n: any): string => n.name ?? n.tagName ?? "";
-      const unwrap = (n: any): any => n.constructor.name === "Template" && name(n) !== "ng-template" ? n.children[0] : n;
-      const elements = (list: any[]): any[] => list.map(unwrap).filter(n => n.constructor.name === "Element");
-      const classOf = (n: any): string => n.attributes.find((a: any) => a.name === "class")?.value ?? "";
-      const has = (n: any, cls: string): boolean => classOf(n).split(/\s+/).includes(cls);
+      const { nodes, name, elements, has } = parseEditorTemplate();
       const root = elements(nodes).find(n => name(n) === "div" && has(n, "object-editor") && has(n, "outline-highlight"));
       expect(root, "div.object-editor.outline-highlight is a root node").toBeDefined();
       // the binding kinds: 1 is [attr.x], 2 is [class.x]
-      const bound = (type: number, n: string) => (root as any).inputs.some((i: any) => i.type === type && i.name === n);
+      const bound = (type: number, n: string, source?: string) => (root as any).inputs.some((i: any) =>
+         i.type === type && i.name === n && (source === undefined || String(i.value.source).trim() === source));
       expect(bound(2, "viz-modern"), "the object-editor carries class.viz-modern").toBe(true);
-      expect(bound(1, "data-type"), "the object-editor carries attr.data-type").toBe(true);
+      // the shape exclusions match this value
+      expect(bound(1, "data-type", "vsObject.objectType"), "[attr.data-type] is bound to vsObject.objectType")
+         .toBe(true);
       const kids = elements((root as any).children);
       expect(kids.some(k => name(k) === "i" && has(k, "lock-icon")), "the lock is a direct child").toBe(true);
       expect(kids.some(k => name(k) === "i" && has(k, "javascript-icon") && has(k, "script-icon-position")),
