@@ -136,6 +136,26 @@ class ResetCopyCreationDefaultsTest {
    }
 
    @Test
+   void theResetCopyListsAGanttsTasksInSourceOrder() {
+      for(boolean marked : new boolean[] { false, true }) {
+         Viewsheet vs = sheet();
+         ChartVSAssemblyInfo gantt = addGantt(vs, "gantt", marked, dim("Project"), dim("Task"));
+         VSChartDimensionRef chosen = dim("Task");
+         chosen.setOrder(XConstants.SORT_DESC);
+         ChartVSAssemblyInfo desc = addGantt(vs, "desc", marked, chosen);
+
+         VizModernizeUtil.resetToModern(vs);
+
+         VSChartInfo after = gantt.getVSChartInfo();
+         assertEquals(GraphTypes.CHART_GANTT, after.getChartType(), "marked " + marked);
+         assertEquals(XConstants.SORT_ASC, order(after.getYField(0)), "marked " + marked);
+         assertEquals(XConstants.SORT_NONE, order(after.getYField(1)), "marked " + marked);
+         assertEquals(XConstants.SORT_DESC, order(desc.getVSChartInfo().getYField(0)),
+                      "marked " + marked);
+      }
+   }
+
+   @Test
    void theResetCopySavesAWaterfallsSourceOrder() {
       Viewsheet vs = sheet();
       ChartVSAssemblyInfo wf = addChart(vs, "wf", GraphTypes.CHART_WATERFALL, false);
@@ -202,6 +222,23 @@ class ResetCopyCreationDefaultsTest {
       }
 
       return info;
+   }
+
+   // a Gantt with the dimensions on Y, the last one the task
+   private static ChartVSAssemblyInfo addGantt(Viewsheet vs, String name, boolean marked,
+                                               VSChartDimensionRef... ys)
+   {
+      ChartVSAssemblyInfo chart = addChart(vs, name, GraphTypes.CHART_GANTT, marked);
+      VSChartInfo info = new GanttVSChartInfo();
+      info.setChartType(GraphTypes.CHART_GANTT);
+      Arrays.stream(ys).forEach(info::addYField);
+      chart.setVSChartInfo(info);
+      return chart;
+   }
+
+   private static int order(ChartRef ref) {
+      assertInstanceOf(VSChartDimensionRef.class, ref);
+      return ((VSChartDimensionRef) ref).getOrder();
    }
 
    private static VSChartDimensionRef dim(String name) {

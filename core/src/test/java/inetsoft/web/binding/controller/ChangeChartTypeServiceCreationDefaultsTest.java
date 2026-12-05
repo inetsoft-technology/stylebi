@@ -236,6 +236,36 @@ class ChangeChartTypeServiceCreationDefaultsTest {
       assertEquals(Arrays.asList(ITEMS), item.getManualOrderList());
    }
 
+   // the processor moves X to Y, so Task ends innermost and becomes the task
+   @Test
+   void switchingAMarkedBarToGanttListsTheTasksInSourceOrder() throws Exception {
+      ChartVSAssembly chart = chart(barInfo(dim("Project"), dim("Task")), true);
+
+      changeType(GraphTypes.CHART_GANTT);
+
+      VSChartInfo info = chart.getVSChartInfo();
+      assertInstanceOf(GanttVSChartInfo.class, info);
+      assertEquals(2, info.getYFieldCount(), () -> "Y: " + Arrays.toString(info.getYFields()));
+      VSDimensionRef project = (VSDimensionRef) info.getYField(0);
+      VSDimensionRef task = (VSDimensionRef) info.getYField(1);
+      assertEquals("Task", task.getName());
+      assertEquals(XConstants.SORT_NONE, task.getOrder());
+      assertEquals("Project", project.getName());
+      assertEquals(XConstants.SORT_ASC, project.getOrder());
+   }
+
+   @Test
+   void switchingAMarkedBarToGanttKeepsAnAuthorSort() throws Exception {
+      VSChartDimensionRef task = dim("Task");
+      task.setOrder(XConstants.SORT_DESC);
+      ChartVSAssembly chart = chart(barInfo(task), true);
+
+      changeType(GraphTypes.CHART_GANTT);
+
+      VSDimensionRef after = (VSDimensionRef) chart.getVSChartInfo().getYField(0);
+      assertEquals(XConstants.SORT_DESC, after.getOrder());
+   }
+
    @Test
    void classicSwitchesApplyNoDefault() throws Exception {
       ChartVSAssembly pie = chart(barInfo(dim("Segment")), false);
@@ -251,6 +281,12 @@ class ChangeChartTypeServiceCreationDefaultsTest {
       ChartVSAssembly candle = chart(tickerInfo(), false);
       changeType(GraphTypes.CHART_CANDLE);
       assertEquals("Ticker", colorDimension(candle).getName());
+
+      ChartVSAssembly gantt = chart(barInfo(dim("Task")), false);
+      changeType(GraphTypes.CHART_GANTT);
+      VSDimensionRef task = (VSDimensionRef) gantt.getVSChartInfo().getYField(0);
+      assertEquals("Task", task.getName());
+      assertEquals(XConstants.SORT_ASC, task.getOrder());
    }
 
    // a script's chartStyle runs the processor but none of the defaults

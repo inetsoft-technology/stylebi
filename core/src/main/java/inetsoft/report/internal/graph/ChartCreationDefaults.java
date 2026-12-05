@@ -170,15 +170,8 @@ public final class ChartCreationDefaults {
          return;
       }
 
-      ChartRef[] fields = info.isInvertedGraph() ? info.getYFields() : info.getXFields();
-      VSDimensionRef dim = null;
-
-      for(int i = fields.length - 1; i >= 0; i--) {
-         if(GraphUtil.isDimension(fields[i])) {
-            dim = fields[i] instanceof VSDimensionRef ? (VSDimensionRef) fields[i] : null;
-            break;
-         }
-      }
+      VSDimensionRef dim = innermostDimension(
+         info.isInvertedGraph() ? info.getYFields() : info.getXFields());
 
       if(dim == null || dim.isDateTime() || dim.isNameGroup() || !isDefaultOrder(dim)) {
          return;
@@ -204,6 +197,33 @@ public final class ChartCreationDefaults {
 
       dim.setOrder(XConstants.SORT_SPECIFIC);
       dim.setManualOrderList(strings);
+   }
+
+   /** Lists a Gantt's tasks in the source row order. */
+   public static void applyGanttOrder(ChartInfo info, VizContext ctx) {
+      if(!ctx.modern || !GraphTypes.isGantt(info.getChartType())) {
+         return;
+      }
+
+      // the tasks are on Y
+      VSDimensionRef task = innermostDimension(info.getYFields());
+
+      if(task == null || task.isDateTime() || task.isNameGroup() || !isDefaultOrder(task)) {
+         return;
+      }
+
+      task.setOrder(XConstants.SORT_NONE);
+   }
+
+   // the last dimension of a shelf, null when it is not a viewsheet dimension
+   private static VSDimensionRef innermostDimension(ChartRef[] fields) {
+      for(int i = fields.length - 1; i >= 0; i--) {
+         if(GraphUtil.isDimension(fields[i])) {
+            return fields[i] instanceof VSDimensionRef ? (VSDimensionRef) fields[i] : null;
+         }
+      }
+
+      return null;
    }
 
    /** Colours a treemap family chart by its top level. */
@@ -288,6 +308,10 @@ public final class ChartCreationDefaults {
          applyWaterfallOrder(info, ctx, order);
       }
 
+      if(!GraphTypes.isGantt(oldType) && GraphTypes.isGantt(newType)) {
+         applyGanttOrder(info, ctx);
+      }
+
       if(!GraphTypes.isTreemap(oldType) && GraphTypes.isTreemap(newType)) {
          applyTopLevelColor(info, ctx);
       }
@@ -350,6 +374,13 @@ public final class ChartCreationDefaults {
          }
       }
 
+      if(dimension && GraphTypes.isGantt(info.getChartType()) &&
+         (dropRegion == ChartConstants.DROP_REGION_Y ||
+          dropRegion == ChartConstants.DROP_REGION_Y2) && landsAsTask(info, landed))
+      {
+         applyGanttOrder(info, ctx);
+      }
+
       if(dimension && dropRegion == ChartConstants.DROP_REGION_GROUP) {
          if(GraphTypes.isTreemap(info.getChartType()) && isFirstGroup(info, landed)) {
             applyTopLevelColor(info, ctx);
@@ -364,6 +395,7 @@ public final class ChartCreationDefaults {
    public static void afterWizard(ChartInfo info, VizContext ctx, SourceOrder order) {
       applyPieOrder(info, ctx);
       applyWaterfallOrder(info, ctx, order);
+      applyGanttOrder(info, ctx);
    }
 
    /** Applies the rules to the copy a reset gives a chart that gets the mark. */
@@ -385,6 +417,7 @@ public final class ChartCreationDefaults {
 
       applyPieOrder(info, ctx);
       applyWaterfallOrder(info, ctx, order);
+      applyGanttOrder(info, ctx);
       applyTopLevelColor(info, ctx);
       applyBreakByColor(info, ctx);
       moveColorDimensionToPanels(info, ctx);
@@ -415,6 +448,20 @@ public final class ChartCreationDefaults {
 
       for(DataRef ref : landed) {
          if(GraphUtil.isDimension(ref) && first != null && first.equals(ref.getName())) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   // whether a landed dimension is a Gantt's task
+   private static boolean landsAsTask(ChartInfo info, List<? extends DataRef> landed) {
+      VSDimensionRef task = innermostDimension(info.getYFields());
+      String name = task == null ? null : task.getName();
+
+      for(DataRef ref : landed) {
+         if(GraphUtil.isDimension(ref) && name != null && name.equals(ref.getName())) {
             return true;
          }
       }
