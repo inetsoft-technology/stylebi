@@ -58,6 +58,11 @@ public final class VSChartChromeDefaults {
       return ctx.dark ? LABEL_DARK : LABEL;
    }
 
+   /** Whether a colour is one a modern seed writes as the label colour, light or dark. */
+   public static boolean isModernLabelColor(Color color) {
+      return LABEL.equals(color) || LABEL_DARK.equals(color);
+   }
+
    /** Chrome title text color (axis titles, legend title) — slightly stronger than labels. */
    public static Color titleColor(VizContext ctx) {
       return ctx.dark ? TITLE_DARK : TITLE;
@@ -198,6 +203,14 @@ public final class VSChartChromeDefaults {
       return legendGapForMode(ctx.density) + (horizontal ? 4 : 0);
    }
 
+   /**
+    * The gap after each entry of a modern top or bottom legend: the density's whole legend gap,
+    * VGraph's fixed share included.
+    */
+   public static int legendItemGap(VizContext ctx) {
+      return legendGapForMode(ctx.density) + VGRAPH_LEGEND_GAP;
+   }
+
    // gap scale per density, px; compact is the shipped value. Each legend value is 2 under its
    // total because VGraph adds a fixed 2.
 
@@ -285,4 +298,6 @@ public final class VSChartChromeDefaults {
    private static final Color TITLE_DARK = new Color(0xE6E0E9);
    // dark legend panel, lifted above the translucent dark card
    private static final Color LEGEND_BG_DARK = new Color(0x3E3C43);
+   // VGraph's own gap between the legend area and the content
+   private static final int VGRAPH_LEGEND_GAP = 2;
 }

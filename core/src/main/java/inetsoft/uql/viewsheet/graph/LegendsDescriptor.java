@@ -127,6 +127,17 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
    }
 
    /**
+    * Whether a deliberate restyle gave this chart the modern node colour and node size legends.
+    */
+   public boolean isSeededNodeLegend() {
+      return seededNodeLegend;
+   }
+
+   public void setSeededNodeLegend(boolean seededNodeLegend) {
+      this.seededNodeLegend = seededNodeLegend;
+   }
+
+   /**
     * Get the color used by the legends border.
     */
    public Color getBorderColor() {
@@ -558,6 +569,7 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
          && Tool.equals(border, desc.border)
          && roundCorners == desc.roundCorners
          && seededComparisonLegend == desc.seededComparisonLegend
+         && seededNodeLegend == desc.seededNodeLegend
          && option == desc.option
          && Tool.equals(preferredSize, desc.preferredSize)
          && userLayout == desc.userLayout
@@ -587,6 +599,7 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
       writer.print(" border=\"" + border + "\"");
       writer.print(" roundCorners=\"" + roundCorners + "\"");
       writer.print(" seededComparisonLegend=\"" + seededComparisonLegend + "\"");
+      writer.print(" seededNodeLegend=\"" + seededNodeLegend + "\"");
       writer.print(" option=\"" + option + "\"");
 
       if(preferredSize != null) {
@@ -663,6 +676,10 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
 
       if((val = Tool.getAttribute(tag, "seededComparisonLegend")) != null) {
          seededComparisonLegend = "true".equals(val);
+      }
+
+      if((val = Tool.getAttribute(tag, "seededNodeLegend")) != null) {
+         seededNodeLegend = "true".equals(val);
       }
 
       if((val = Tool.getAttribute(tag, "option")) != null) {
@@ -788,6 +805,7 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
                                                                  StyleConstants.THIN_LINE);
    private boolean roundCorners = false;
    private boolean seededComparisonLegend = false;
+   private boolean seededNodeLegend = false;
    private LegendDescriptor colorDesc;
    private LegendDescriptor shapeDesc;
    private LegendDescriptor sizeDesc;

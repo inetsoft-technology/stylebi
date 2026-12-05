@@ -117,6 +117,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       getChartDescriptor().getLegendsDescriptor().setRoundCorners(true);
       // a new chart's date-comparison legend follows the modern legend rules once marked
       getChartDescriptor().getLegendsDescriptor().setSeededComparisonLegend(true);
+      // so do a relation chart's node legends
+      getChartDescriptor().getLegendsDescriptor().setSeededNodeLegend(true);
 
       VSCompositeFormat tFormat = new VSCompositeFormat();
       tFormat.getCSSFormat().setCSSType(getObjCSSType() + CSSConstants.TITLE);
@@ -260,6 +262,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       // only a deliberate restyle into a modern mark; a restore or a move to classic keeps it
       if(ctx.transition && ctx.modern) {
          getChartDescriptor().getLegendsDescriptor().setSeededComparisonLegend(true);
+         getChartDescriptor().getLegendsDescriptor().setSeededNodeLegend(true);
       }
 
       // the legend frame, on both branches, so a re-seed without a render holds the right tier
