@@ -22,13 +22,16 @@ import inetsoft.graph.element.GraphtDataSelector;
 
 import java.lang.ref.WeakReference;
 import java.util.*;
+import java.util.function.Supplier;
 
 /**
  * Selects one row per Gantt bar segment for the bar element. With a milestone bound, a task
- * has a row per milestone and each repeats the task's Start and End; only the first row of
- * each (task, Start, End) key draws a bar, so a task with N milestones draws one bar instead
- * of N stacked copies. Rows with a distinct Start/End pair keep their own bar. The milestone
- * element does not use this selector and still sees every row.
+ * has a row per milestone and each repeats the task's Start and End; rows that differ only in
+ * the milestone (its date and the fields that belong to the milestone, such as its name) draw
+ * one bar instead of N stacked copies. Rows that differ in anything else the bar can show (the
+ * Start or End, a color field that colors the bars, another dimension) are separate bars and
+ * all draw, so two bars of one task (a plan and an actual) never hide each other. The
+ * milestone element does not use this selector and still sees every row.
  * <p>
  * "First" is the first row the element asks about in a dataset, which is the first row in
  * the element's drawing order (the element walks its rows in order). Answers are remembered
@@ -57,7 +60,28 @@ final class GanttSegmentSelector implements GraphtDataSelector {
     * @param milestone the milestone column, or null.
     */
    GanttSegmentSelector(String[] keys, String start, String end, String milestone) {
+      this(keys, null, start, end, milestone);
+   }
+
+   /**
+    * @param ignored the columns that belong to the milestone, which rows of one bar may differ
+    *                in. A row is a repeat of another when every other column is equal. It is
+    *                called once per dataset, after the elements' frames are final.
+    * @param start the Start column, or null.
+    * @param end the End column, or null.
+    * @param milestone the milestone column, or null.
+    */
+   GanttSegmentSelector(Supplier<Set<String>> ignored, String start, String end,
+                        String milestone)
+   {
+      this(null, ignored, start, end, milestone);
+   }
+
+   private GanttSegmentSelector(String[] keys, Supplier<Set<String>> ignored, String start,
+                                String end, String milestone)
+   {
       this.keys = keys;
+      this.ignored = ignored;
       this.start = start;
       this.end = end;
       this.milestone = milestone;
@@ -68,11 +92,7 @@ final class GanttSegmentSelector implements GraphtDataSelector {
       if(lastData == null || lastData.get() != data) {
          lastData = new WeakReference<>(data);
          firstRows = new HashMap<>();
-         cols = new int[keys.length];
-
-         for(int i = 0; i < keys.length; i++) {
-            cols[i] = data.indexOfHeader(keys[i]);
-         }
+         cols = keyColumns(data);
 
          startCol = start == null ? -1 : data.indexOfHeader(start);
          endCol = end == null ? -1 : data.indexOfHeader(end);
@@ -91,6 +111,30 @@ final class GanttSegmentSelector implements GraphtDataSelector {
 
       Integer first = firstRows.putIfAbsent(key, row);
       return first == null || first == row;
+   }
+
+   private int[] keyColumns(DataSet data) {
+      if(keys != null) {
+         int[] cols = new int[keys.length];
+
+         for(int i = 0; i < keys.length; i++) {
+            cols[i] = data.indexOfHeader(keys[i]);
+         }
+
+         return cols;
+      }
+
+      // every column but the milestone's own
+      Set<String> skip = ignored == null ? Set.of() : ignored.get();
+      List<Integer> list = new ArrayList<>();
+
+      for(int i = 0; i < data.getColCount(); i++) {
+         if(!skip.contains(data.getHeader(i))) {
+            list.add(i);
+         }
+      }
+
+      return list.stream().mapToInt(Integer::intValue).toArray();
    }
 
    // a row with a Start but no End has no bar to draw
@@ -127,6 +171,7 @@ final class GanttSegmentSelector implements GraphtDataSelector {
    }
 
    private final String[] keys;
+   private final Supplier<Set<String>> ignored;
    private final String start;
    private final String end;
    private final String milestone;

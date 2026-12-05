@@ -85,6 +85,8 @@ public interface SVGSupport {
    String ANNOTATION_PIE        = "inetsoft-pie";
    /** CSS class for line series annotation groups. */
    String ANNOTATION_LINE       = "inetsoft-line";
+   /** CSS class for a line's translucent series fill, nested in its line annotation group. */
+   String ANNOTATION_LINE_FILL  = "inetsoft-line-fill";
    /** CSS class for area-fill annotation groups. */
    String ANNOTATION_AREA       = "inetsoft-area";
    /** CSS class for the donut center-hole overlay (white circle that punches out the center). */
@@ -115,6 +117,8 @@ public interface SVGSupport {
    String ANNOTATION_RELATION_EDGE = "inetsoft-relation-edge";
    /** CSS class for external text labels matched to relation/tree chart nodes. */
    String ANNOTATION_RELATION_LABEL = "inetsoft-relation-label";
+   /** CSS class for a pixel-snapped grid or zero line, which the browser snaps to its device pixels. */
+   String ANNOTATION_GRID = "inetsoft-grid";
 
    /** Animation hint for rectangular treemap charts. */
    String ANIMATION_TREEMAP  = "treemap";

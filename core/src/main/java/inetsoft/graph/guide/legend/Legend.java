@@ -22,6 +22,7 @@ import inetsoft.graph.aesthetic.*;
 import inetsoft.graph.coord.Coordinate;
 import inetsoft.graph.coord.FacetCoord;
 import inetsoft.graph.element.GraphElement;
+import inetsoft.graph.element.MekkoElement;
 import inetsoft.graph.guide.VLabel;
 import inetsoft.graph.internal.GDefaults;
 import inetsoft.graph.internal.GTool;
@@ -91,6 +92,7 @@ public abstract class Legend extends BoundedContainer {
 
       int layout = graph.getLegendLayout();
       verticalLayout = layout == GraphConstants.LEFT || layout == GraphConstants.RIGHT;
+      rowLayout = layout == GraphConstants.TOP || layout == GraphConstants.BOTTOM;
 
       if(isScalar) {
          createBand();
@@ -429,8 +431,11 @@ public abstract class Legend extends BoundedContainer {
       double y = bounds.getY();
       double w = bounds.getWidth();
       double h = bounds.getHeight();
+      boolean modern = isModernSpacing();
 
-      double bandW = w - BAND_GAP * 2;
+      // modern: the bar on the title's paddings
+      double bandW = modern ? Math.max(0, w - getLeftPadding(false) - getRightPadding(false))
+         : w - BAND_GAP * 2;
       double preferredLabelH = Math.max(
          (minLabel == null) ? 0 : minLabel.getPreferredHeight(),
          (maxLabel == null) ? 0 : maxLabel.getPreferredHeight());
@@ -438,7 +443,7 @@ public abstract class Legend extends BoundedContainer {
       double bandH = Math.max(0, Math.min(
          h * band.getPreferredHeight() / getPreferredHeight(),
          h - preferredLabelH - titleH - 2 * GAP));
-      double bandX = x + BAND_GAP;
+      double bandX = modern ? x + getLeftPadding(false) : x + BAND_GAP;
       double bandY = y + h - GAP - bandH;
 
       if(title != null) {
@@ -454,6 +459,22 @@ public abstract class Legend extends BoundedContainer {
       minLabelW = Math.min(minLabelW, w / 2);
       double minLabelX = Math.max(x + 1, bandX - minLabelW / 2);
       double maxLabelX = Math.max(minLabelX + minLabelW, x + w - maxLabelW - 1);
+      // classic nudges each value GAP / 2 inward
+      double nudge = GAP / 2;
+
+      if(modern) {
+         // the values' text flush with the bar's ends
+         minLabelX = bandX - (minLabel == null ? 0 : minLabel.getInsets().left);
+         maxLabelX = Math.max(minLabelX + minLabelW, bandX + bandW +
+            (maxLabel == null ? 0 : maxLabel.getInsets().right) - maxLabelW);
+         nudge = 0;
+
+         // too wide for the bar, end at the right edge and keep the low value clear
+         if(maxLabelX + maxLabelW > x + w) {
+            maxLabelX = x + w - maxLabelW;
+            minLabelX = Math.max(x, Math.min(minLabelX, maxLabelX - minLabelW));
+         }
+      }
 
       double minLabelY = bandY - labelH - GAP;
       double maxLabelY = minLabelY;
@@ -461,12 +482,12 @@ public abstract class Legend extends BoundedContainer {
       band.setBounds(bandX, bandY, bandW, bandH);
 
       if(minLabel != null) {
-         minLabel.setBounds(minLabelX + GAP / 2, minLabelY, minLabelW, labelH);
+         minLabel.setBounds(minLabelX + nudge, minLabelY, minLabelW, labelH);
          moveInBounds(minLabel, bounds);
       }
 
       if(maxLabel != null) {
-         maxLabel.setBounds(maxLabelX - GAP / 2, maxLabelY, maxLabelW, labelH);
+         maxLabel.setBounds(maxLabelX - nudge, maxLabelY, maxLabelW, labelH);
          moveInBounds(maxLabel, bounds);
       }
    }
@@ -476,7 +497,9 @@ public abstract class Legend extends BoundedContainer {
     */
    private void moveInBounds(VLabel label, Rectangle2D bounds) {
       Rectangle2D box0 = label.getBounds();
-      Rectangle2D box = label.getTransformedBounds().getBounds();
+      Shape text = label.getTransformedBounds();
+      // modern keeps fractional edges, so a value on the legend's edge stays put
+      Rectangle2D box = isModernSpacing() ? text.getBounds2D() : text.getBounds();
 
       if(box.getX() < bounds.getX()) {
          box0.setRect(box0.getX() + (bounds.getX() - box.getX()),
@@ -525,6 +548,21 @@ public abstract class Legend extends BoundedContainer {
 
       x = x + leftPadding + lw;
       w = w - leftPadding - rightPadding;
+      int gap = getItemGap();
+
+      // entries at their own width, unless the rows don't fit the height (see the columns below)
+      if(gap > 0) {
+         double roww = w - lw * 2;
+         List<List<LegendItem>> rows = getNaturalRows(roww);
+
+         if(frame.getLegendSpec().isPartial() || h <= titleh + GAP ||
+            Math.ceil((h - titleh - GAP) / itemh) >= rows.size())
+         {
+            layoutRows(rows, x, y + h - titleh - itemh, roww, itemh, gap);
+            return;
+         }
+      }
+
       // reset ncol to 1
       ncol = 1;
 
@@ -554,7 +592,7 @@ public abstract class Legend extends BoundedContainer {
       // @by stephenwebster, For Bug #10019
       // For stack bar graphs, where the items have been reversed, we should
       // also reverse the order in which they are laid out.
-      boolean reversed = isReversed();
+      boolean reversed = isReversed(ncol);
       // a mark-order row reads left to right over the reversed items
       boolean rightToLeft = reversed && (verticalLayout || !graph.isLegendInMarkOrder());
       int colIndex;
@@ -582,6 +620,8 @@ public abstract class Legend extends BoundedContainer {
 
             LegendItem item = items.get(idx);
 
+            // no room from an earlier row layout
+            item.setMargins(0, 0);
             item.setBounds(itemx, itemy, itemw - 1, itemh);
             item.layout();
             itemx += itemw;
@@ -590,6 +630,121 @@ public abstract class Legend extends BoundedContainer {
          itemx = x;
          itemy -= itemh;
       }
+   }
+
+   /**
+    * Lay out rows of entries at their own widths, the item gap from each label to the next
+    * symbol. An entry's bounds keep its padding after the label and some room before the symbol,
+    * out of the gap, so its outline and hit area clear both.
+    * @param y the bottom of the first row.
+    * @param roww the width of a row.
+    */
+   private void layoutRows(List<List<LegendItem>> rows, double x, double y, double roww,
+                           double itemh, int gap)
+   {
+      int cols = 0;
+
+      for(List<LegendItem> row : rows) {
+         cols = Math.max(cols, row.size());
+      }
+
+      LegendItem[][] arr = new LegendItem[rows.size()][cols];
+      double itemy = y;
+      double minx = getBounds().getX() + getBorderWidth();
+      double maxx = getBounds().getMaxX() - getBorderWidth();
+
+      for(int i = 0; i < rows.size(); i++) {
+         double itemx = x;
+
+         for(int j = 0; j < rows.get(i).size(); j++) {
+            LegendItem item = rows.get(i).get(j);
+            // a lone entry wider than the row is cut to it
+            double itemw = Math.max(0, Math.min(item.getContentWidth(), roww));
+            double after = Math.min(item.getEndPadding(), gap);
+            double before = Math.min(SYMBOL_LEAD, gap - after);
+            // a row's ends keep their room inside the legend, not counted in the row's fit
+            before = Math.max(0, Math.min(before, itemx - minx));
+            after = Math.max(0, Math.min(after, maxx - itemx - itemw));
+
+            item.setMargins(before, after);
+            item.setBounds(itemx - before, itemy, before + itemw + after, itemh);
+            item.layout();
+            arr[i][j] = item;
+            itemx += itemw + gap;
+         }
+
+         itemy -= itemh;
+      }
+
+      ncol = Math.max(1, cols);
+      itemsArr = arr;
+   }
+
+   /**
+    * Break the entries into rows at their own widths, in the order they are laid out. A row
+    * wraps when the next entry does not fit.
+    * @param roww the width of a row.
+    */
+   private List<List<LegendItem>> getNaturalRows(double roww) {
+      List<List<LegendItem>> rows = breakRows(items, roww);
+      int cols = rows.stream().mapToInt(List::size).max().orElse(1);
+      // a mark-order row reads left to right over the reversed items
+      boolean flip = isReversed(cols) && graph.isLegendInMarkOrder();
+      // numeric grows larger upwards
+      flip ^= frame.getScale() instanceof LinearScale && rows.size() > 1;
+
+      if(!flip) {
+         return rows;
+      }
+
+      List<LegendItem> order = new ArrayList<>(items);
+      Collections.reverse(order);
+      return breakRows(order, roww);
+   }
+
+   private List<List<LegendItem>> breakRows(List<LegendItem> order, double roww) {
+      int gap = getItemGap();
+      List<List<LegendItem>> rows = new ArrayList<>();
+      List<LegendItem> row = new ArrayList<>();
+      double rowx = 0;
+
+      for(LegendItem item : order) {
+         double itemw = item.getContentWidth();
+
+         // half a pixel of slack for rounding, as the columns allow
+         if(!row.isEmpty() && rowx + gap + itemw > roww + 0.5) {
+            rows.add(row);
+            row = new ArrayList<>();
+         }
+
+         rowx = row.isEmpty() ? itemw : rowx + gap + itemw;
+         row.add(item);
+      }
+
+      if(!row.isEmpty()) {
+         rows.add(row);
+      }
+
+      return rows;
+   }
+
+   // the entries' own widths and the gaps between them
+   private double getRowWidth(List<LegendItem> row) {
+      double w = getItemGap() * (row.size() - 1.0);
+
+      for(LegendItem item : row) {
+         w += item.getContentWidth();
+      }
+
+      return w;
+   }
+
+   /**
+    * The gap after each entry of a top or bottom legend set at the entries' own width, 0 for
+    * equal-width columns.
+    */
+   private int getItemGap() {
+      return rowLayout ? Math.max(0, graph.getLegendItemGap()) : 0;
    }
 
    /**
@@ -670,8 +825,9 @@ public abstract class Legend extends BoundedContainer {
 
    /**
     * Indicates whether the Legend items should be in reverse order.
+    * @param cols the number of columns the items are laid out in.
     */
-   private boolean isReversed() {
+   private boolean isReversed(int cols) {
       boolean inMarkOrder = graph.isLegendInMarkOrder();
 
       // a clustered row keeps its natural order
@@ -690,9 +846,22 @@ public abstract class Legend extends BoundedContainer {
       // only reverse for vertical legend layout
       return (frame instanceof CategoricalFrame || frame instanceof StackedMeasuresFrame) &&
          frame.getField() != null &&
-         (verticalLayout || ncol == 1 ||
-            inMarkOrder && ncol > 1 && !isRotated(graph.getCoordinate())) &&
-         !GTool.isPolar(graph.getCoordinate()) && elem != null && elem.isStack();
+         (verticalLayout || cols == 1 ||
+            inMarkOrder && cols > 1 && !isRotated(graph.getCoordinate())) &&
+         !GTool.isPolar(graph.getCoordinate()) && elem != null && isStackOrder();
+   }
+
+   /**
+    * Check whether the element stacks the legend's values in the legend's order.
+    */
+   private boolean isStackOrder() {
+      if(elem.isStack()) {
+         return true;
+      }
+
+      // a marked marimekko stacks its Break By values from the bottom
+      return graph.isLegendInMarkOrder() && elem instanceof MekkoElement mekko &&
+         Objects.equals(frame.getField(), mekko.getInnerDimension());
    }
 
    /**
@@ -1226,6 +1395,17 @@ public abstract class Legend extends BoundedContainer {
          pwidth = getPreferredWidth0();
          pwidth = Math.max(titlew, pwidth);
       }
+      // the widest row of entries at their own width
+      else if(getItemGap() > 0) {
+         double pads = getLeftPadding(false) + getRightPadding(false) + getBorderWidth() * 2;
+         double roww = 0;
+
+         for(List<LegendItem> row : getNaturalRows(maxw - pads)) {
+            roww = Math.max(roww, getRowWidth(row));
+         }
+
+         pwidth = Math.max(titlew, roww + pads);
+      }
       else {
          double aheight = height - titleh - GAP;
          double itemh = items.size() == 0 ? 20 :
@@ -1278,10 +1458,17 @@ public abstract class Legend extends BoundedContainer {
          double titleh = (title != null) ? title.getPreferredHeight() + titleGap() : 0;
          // minus ITEM_LEFT_PADDING, or the preferred height will be false
          double awidth = width - getLeftPadding(false) - getRightPadding(false);
-         int colCount = (int) Math.floor(awidth / getItemPreferredWidth(1));
-         colCount = colCount <= 0 ? 1 : colCount;
+         int rowCount;
 
-         int rowCount = (int) Math.ceil(items.size() * 1.0 / colCount);
+         if(getItemGap() > 0) {
+            rowCount = getNaturalRows(awidth - getBorderWidth() * 2).size();
+         }
+         else {
+            int colCount = (int) Math.floor(awidth / getItemPreferredWidth(1));
+            colCount = colCount <= 0 ? 1 : colCount;
+            rowCount = (int) Math.ceil(items.size() * 1.0 / colCount);
+         }
+
          double itemh = items.size() == 0 ? 20 :
             items.get(0).getPreferredHeight();
          double itemsh = itemh * Math.min(rowCount, (int) (maxh / itemh));
@@ -1379,6 +1566,8 @@ public abstract class Legend extends BoundedContainer {
    // the modern spacing, title and items alike
    private static final int MODERN_LEFT_PADDING = 4;
    private static final int MODERN_RIGHT_PADDING = 4;
+   // room before a row entry's symbol, so its outline clears it
+   private static final int SYMBOL_LEAD = 2;
    public static final int TITLE_LINE_GAP = 1;
    private static final int MIN_CHAR_COUNT = 4;
    private static final int PREFERRED_CHAR_COUNT = 30;
@@ -1392,6 +1581,7 @@ public abstract class Legend extends BoundedContainer {
    private final boolean isScalar;
    private int ncol = 1;
    private boolean verticalLayout = true;
+   private final boolean rowLayout; // a top or bottom legend
    private LegendItem[][] itemsArr = null;
    private final EGraph graph;
    private GraphElement elem; // the element containing this frame

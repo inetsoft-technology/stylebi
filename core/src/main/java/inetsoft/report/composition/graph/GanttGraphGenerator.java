@@ -29,6 +29,7 @@ import inetsoft.graph.data.DataSetComparator;
 import inetsoft.graph.element.GraphtDataSelector;
 import inetsoft.graph.element.PointElement;
 import inetsoft.graph.guide.axis.CompactDates;
+import inetsoft.graph.guide.form.TargetParameter;
 import inetsoft.graph.internal.GDefaults;
 import inetsoft.graph.internal.GTool;
 import inetsoft.graph.scale.CategoricalScale;
@@ -330,6 +331,12 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
       if(yScale != null) {
          boolean fit = false;
 
+         // a target date outside the tasks is kept in the plot by squeezing the plot, which
+         // leaves the time axis short of the target, so the axis must cover it
+         if(yScale instanceof TimeScale) {
+            ((TimeScale) yScale).setExtraValues(getTargetDates());
+         }
+
          if(vizContext.modern && yScale instanceof TimeScale) {
             TimeScale time = (TimeScale) yScale;
             // the chart's own padding, as the title gap uses
@@ -390,6 +397,48 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
          // draw grid lines between task rows rather than through the labels.
          xScale.getAxisSpec().setGridBetween(vizContext.modern);
       }
+   }
+
+   /**
+    * Get the dates, in milliseconds, of the constant lines of the time axis targets, as
+    * addTarget() will draw them (a fixed date, TODAY, or a variable or script that resolves to
+    * a date). Formula targets (average, percentile, bands) depend on the data and are left out.
+    * Empty when the targets are not kept in the plot (the same condition as TargetForm's
+    * inPlot), as then the plot is not squeezed to hold them.
+    */
+   private long[] getTargetDates() {
+      PlotDescriptor plotdesc = desc.getPlotDescriptor();
+
+      if(plotdesc == null || !plotdesc.isInPlot() || isZooming()) {
+         return new long[0];
+      }
+
+      List<Long> dates = new ArrayList<>();
+
+      for(int i = 0; i < desc.getTargetCount(); i++) {
+         GraphTarget target = desc.getTarget(i);
+
+         if(!GraphTarget.GANTT_TIME_AXIS.equals(target.getField()) ||
+            !(target.getStrategy() instanceof DynamicLineWrapper line))
+         {
+            continue;
+         }
+
+         for(TargetParameterWrapper param : line.getParameters()) {
+            if(!param.isDateField() || param.isTimeField()) {
+               continue;
+            }
+
+            for(TargetParameter value : param.unwrap()) {
+               // 0 is what a date that can not be parsed turns into
+               if(value.getFormula() == null && value.getConstantValue() != 0) {
+                  dates.add((long) value.getConstantValue());
+               }
+            }
+         }
+      }
+
+      return dates.stream().mapToLong(Long::longValue).toArray();
    }
 
    /**

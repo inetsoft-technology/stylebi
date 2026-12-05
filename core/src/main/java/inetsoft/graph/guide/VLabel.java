@@ -480,11 +480,15 @@ public class VLabel extends BoundedVisualizable {
       boolean vertical = (spec.getRotation() + 90) % 180 == 0;
       boolean horizontal = spec.getRotation() % 180 == 0;
       String dots = ellipsis ? "…" : "..";
+      // the ellipsis takes its advance along the text, the dots their rotated box
+      double dotsWidth = ellipsis ? GTool.stringWidth(new String[] { dots }, getFont())
+         : getPreferredWidth(dots);
+      double dotsHeight = ellipsis ? dotsWidth : getPreferredHeight(dots);
       // truncated text width/height (.. subtracted)
       double twidth = vertical ?
-         iwidth : iwidth - getPreferredWidth(dots) * Math.abs(Math.cos(angle));
+         iwidth : iwidth - dotsWidth * Math.abs(Math.cos(angle));
       double theight = horizontal ?
-         iheight : iheight - getPreferredHeight(dots) * Math.abs(Math.sin(angle));
+         iheight : iheight - dotsHeight * Math.abs(Math.sin(angle));
 
       if(twidth <= 0) {
          twidth = getSize().getWidth();

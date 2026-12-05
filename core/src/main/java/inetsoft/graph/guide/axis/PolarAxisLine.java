@@ -92,6 +92,11 @@ class PolarAxisLine extends AxisLine {
             // clone to avoid mutating the scale's cached tick array a second time in paintTicks
             double[] angles = PolarUtil.getTickLocations(
                getAxis().getScale(), getAxis().getScale().getTicks().clone());
+
+            for(int i = 0; i < angles.length; i++) {
+               angles[i] = drawnAngle(angles[i]);
+            }
+
             outline = createPolygon(angles, width, height);
          }
          else {
@@ -146,9 +151,10 @@ class PolarAxisLine extends AxisLine {
             continue;
          }
 
+         double angle = drawnAngle(ticks[i]);
          Point2D loc = new Point2D.Double(
-            Math.cos(ticks[i]) * width / 2 + width / 2,
-            Math.sin(ticks[i]) * height / 2 + height / 2);
+            Math.cos(angle) * width / 2 + width / 2,
+            Math.sin(angle) * height / 2 + height / 2);
          double distance = center.distance(loc);
          double tickx = tickw * (center.getX() - loc.getX()) / distance;
          double ticky = tickw * (center.getY() - loc.getY()) / distance;
@@ -177,6 +183,11 @@ class PolarAxisLine extends AxisLine {
 
    public void setUsePolygon(boolean usePolygon) {
       this.usePolygon = usePolygon;
+   }
+
+   // the angle a tick location is drawn at
+   private double drawnAngle(double angle) {
+      return getAxis() instanceof PolarAxis polar ? polar.getDrawnAngle(angle) : angle;
    }
 
    private static Path2D createPolygon(double[] angles, double w, double h) {

@@ -17,12 +17,15 @@
  */
 package inetsoft.report.composition.graph;
 
+import inetsoft.graph.AxisSpec;
 import inetsoft.graph.EGraph;
 import inetsoft.graph.Plotter;
 import inetsoft.graph.VGraph;
 import inetsoft.graph.coord.Coordinate;
 import inetsoft.graph.coord.PolarCoord;
+import inetsoft.graph.coord.RectCoord;
 import inetsoft.graph.data.DefaultDataSet;
+import inetsoft.graph.guide.axis.Axis;
 import inetsoft.graph.internal.Donut;
 import inetsoft.graph.internal.GTool;
 import inetsoft.graph.visual.ArcVOText;
@@ -47,7 +50,11 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Dimension;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -121,6 +128,83 @@ class ModernPieTest {
    void aRadarIsNotTurned() {
       assertFalse(coord(GraphTypes.CHART_RADAR, VizMark.MODERN_LIGHT, d -> { })
                      .isClockwiseFromTop());
+   }
+
+   @Test
+   void aGeneratedPieOrDonutHasNoAxes() {
+      for(int type : new int[] { GraphTypes.CHART_PIE, GraphTypes.CHART_DONUT }) {
+         for(VizMark mark : new VizMark[] { null, VizMark.MODERN_LIGHT }) {
+            assertEquals(0, pieWithAxis(type, mark, false).getAxisCount(),
+                         "type " + type + " mark " + mark);
+         }
+      }
+   }
+
+   @Test
+   void aScriptShownPieAxisKeepsTheClassicDirection() {
+      for(int type : new int[] { GraphTypes.CHART_PIE, GraphTypes.CHART_DONUT }) {
+         VGraph modern = pieWithAxis(type, VizMark.MODERN_LIGHT, true);
+         VGraph classic = pieWithAxis(type, null, true);
+         List<Double> turned = axisAngles(modern);
+         List<Double> plain = axisAngles(classic);
+
+         assertTrue(((PolarCoord) modern.getCoordinate()).drawsClockwise(),
+                    "premise: clockwise slices, type " + type);
+         assertFalse(plain.isEmpty(), "premise: a shown axis, type " + type);
+         assertEquals(plain.size(), turned.size(), "type " + type);
+
+         for(int i = 0; i < plain.size(); i++) {
+            assertEquals(plain.get(i), turned.get(i), 1e-6, "type " + type + " axis " + i);
+         }
+      }
+   }
+
+   // a State-on-color pie of Sum(Sales), its measure axis shown as a script can, at 400 x 400
+   private static VGraph pieWithAxis(int type, VizMark mark, boolean showAxis) {
+      VSChartInfo pie = new DefaultVSChartInfo();
+      VSChartAggregateRef sales = agg("Sales", "Sum");
+      pie.addYField(sales);
+      VSAestheticRef color = new VSAestheticRef();
+      color.setDataRef(dim("State"));
+      pie.setColorField(color);
+      pie.setChartType(type);
+      pie.setRTChartType(type);
+      pie.updateChartType(false);
+      Object[][] rows = {
+         { "State", GraphUtil.getName(sales) },
+         { "CA", 1.0 },
+         { "NY", 2.0 },
+         { "TX", 3.0 },
+         { "WA", 4.0 },
+      };
+      GraphGenerator gen = generator(pie, rows, mark, new ChartDescriptor());
+      EGraph graph = gen.createEGraph();
+
+      if(showAxis) {
+         PolarCoord polar = (PolarCoord) graph.getCoordinate();
+         ((RectCoord) polar.getCoordinate()).getYScale().getAxisSpec()
+            .setAxisStyle(AxisSpec.AXIS_DOUBLE);
+      }
+
+      return Plotter.getPlotter(graph).plotAndLayout(gen.getData(), 0, 0, 400, 400);
+   }
+
+   // the direction each shown axis is drawn in, in degrees
+   private static List<Double> axisAngles(VGraph vgraph) {
+      List<Double> angles = new ArrayList<>();
+
+      for(int i = 0; i < vgraph.getAxisCount(); i++) {
+         Axis axis = vgraph.getAxis(i);
+
+         if(axis.getZIndex() >= 0) {
+            AffineTransform trans = axis.getScreenTransform();
+            Point2D p0 = trans.transform(new Point2D.Double(0, 0), null);
+            Point2D p1 = trans.transform(new Point2D.Double(100, 0), null);
+            angles.add(Math.toDegrees(Math.atan2(p1.getY() - p0.getY(), p1.getX() - p0.getX())));
+         }
+      }
+
+      return angles;
    }
 
    @Test
