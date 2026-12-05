@@ -20,6 +20,9 @@
  * CalculatePaneDialog inline (#83368): buildResult(), the inline template and the write-on-edit
  * contract. Expected values come from the issue (B2, B3, B4) and criteria.md rows 6, 10, 20 to 24.
  */
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 import { provideHttpClient } from "@angular/common/http";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { render, screen, waitFor } from "@testing-library/angular";
@@ -193,6 +196,33 @@ describe("CalculatePaneDialog inline [#83368]", () => {
          expect(open).toHaveBeenCalled();
       });
       expect(String(open.mock.calls[0][0])).toContain("cshid=ChartCalculation");
+   });
+
+   // rows 6g, 7a, 7e, 7f: inline, the dialog's own .modal-body (white fill, 14px 16px padding) must
+   // not show inside the section: it is a plain wrapper and the section's fill, 12px padding and
+   // label colour carry through. Computed pixels are measured on the real build; here the markup
+   // hook and the rule that uses it are pinned.
+   it("should mark the inline body so it is a plain wrapper (6g, 7a, 7e, 7f)", async () => {
+      const inline = await renderDialog({ calculator: new PercentCalcInfo() });
+      const inlineBody = (inline.fixture.nativeElement as HTMLElement).querySelector(".modal-body");
+      expect(inlineBody.classList.contains("calc-inline-body")).toBe(true);
+   });
+
+   it("should leave the classic modal body markup as it was (1a)", async () => {
+      const modal = await renderDialog({ inline: false, calculator: new PercentCalcInfo() });
+      const modalBody = (modal.fixture.nativeElement as HTMLElement).querySelector(".modal-body");
+      expect(modalBody.className).toBe("modal-body");
+   });
+
+   it("should give the inline body no padding, no fill and the section's label colour (7a, 7b, 7e, 7f)", () => {
+      const dir = dirname(fileURLToPath(import.meta.url));
+      const scss = readFileSync(join(dir, "calculate-pane-dialog.component.scss"), "utf-8");
+      const rule = /\.modal-body\.calc-inline-body\s*\{([^}]*)\}/.exec(scss);
+
+      expect(rule).not.toBeNull();
+      expect(rule[1]).toMatch(/padding:\s*0\s*;/);
+      expect(rule[1]).toMatch(/background-color:\s*transparent\s*;/);
+      expect(rule[1]).toMatch(/--inet-float-label-bg-color:\s*inherit\s*;/);
    });
 
    function movingCalc(): MovingCalcInfo {

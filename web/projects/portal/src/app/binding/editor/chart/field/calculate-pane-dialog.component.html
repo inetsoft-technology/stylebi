@@ -21,7 +21,7 @@
   </modal-header>
 }
 @if (calculator) {
-  <div class="modal-body" blockMouse [isBlockMouse]="!inline">
+  <div class="modal-body" [class.calc-inline-body]="inline" blockMouse [isBlockMouse]="!inline">
     <div class="container form-container" [class.calc-inline]="inline">
       <div class="row shell-form-row--field">
         <div class="col">

@@ -21,6 +21,15 @@
 
 // With the organization's modern switch on: the same shell as the color dialogs, padding all round
 // and a footer with Cancel and Apply in place of the small Apply icon at the corner.
+// The host sits between the capped pane (a flex column) and the container: it passes the height
+// cap on, otherwise the container grows to its content and nothing scrolls.
+:host-context(.viz-shell) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 :host-context(.viz-shell) .popup-editor__container {
   box-sizing: border-box;
   padding: var(--inet-space-4, 12px);

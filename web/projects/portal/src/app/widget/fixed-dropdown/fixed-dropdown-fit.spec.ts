@@ -328,3 +328,103 @@ describe("FixedDropdownComponent - closeOnAncestorScroll [#83368 criterion 26]",
       comp.ngOnDestroy();
    });
 });
+
+describe("FixedDropdownComponent - Esc with a select list open [#83368 criterion 25]", () => {
+   let nodes: HTMLElement[];
+
+   // a dropdown whose document keyup.esc handler is captured; `stack` is what the stack service
+   // reports as the top dropdown
+   function make(stack: { top: FixedDropdownComponent }) {
+      vi.useFakeTimers();
+      const element = document.createElement("div");
+      const handlers: Array<(e: KeyboardEvent) => void> = [];
+      const renderer = {
+         listen: vi.fn((target: string, event: string, cb: (e: KeyboardEvent) => void) => {
+            if(target === "document" && event === "keyup.esc") {
+               handlers.push(cb);
+            }
+
+            return vi.fn();
+         })
+      };
+      const dropdownService = { isCurrent: (d: any) => stack.top === d, current: () => stack.top };
+      const comp = new FixedDropdownComponent(
+         { nativeElement: element } as ElementRef, renderer as unknown as Renderer2, document,
+         dropdownService as unknown as DropdownStackService);
+      const closed = vi.fn();
+      comp.onClose.subscribe(closed);
+      comp.ngOnInit();
+      vi.runAllTimers();
+      return { comp, closed, esc: () => handlers.forEach(h => h(new KeyboardEvent("keyup", { key: "Escape" }))) };
+   }
+
+   // the pane is opened first, so its handler is registered first and runs first
+   function paneAndList() {
+      const stack = { top: null as FixedDropdownComponent };
+      const pane = make(stack);
+      const list = make(stack);
+      const anchor = document.createElement("button");
+      document.body.appendChild(anchor);
+      nodes.push(anchor);
+      list.comp.closeOnAncestorScroll = true;
+      list.comp.anchor = anchor;
+      const focus = vi.spyOn(anchor, "focus");
+      stack.top = list.comp;
+      return { stack, pane, list, focus };
+   }
+
+   beforeEach(() => {
+      nodes = [];
+      document.body.classList.add("viz-shell");
+   });
+
+   afterEach(() => {
+      vi.useRealTimers();
+      document.body.classList.remove("viz-shell");
+      nodes.forEach(n => n.remove());
+   });
+
+   it("should close only the list, not the pane under it, and focus the trigger (25a, 25b)", () => {
+      const { pane, list, focus } = paneAndList();
+
+      pane.esc();
+      list.esc();
+
+      expect(pane.closed).not.toHaveBeenCalled();
+      expect(list.closed).toHaveBeenCalledTimes(1);
+      expect(focus).toHaveBeenCalled();
+   });
+
+   it("should close the pane on the next Esc, once the list is gone (25c)", () => {
+      const { stack, pane, list } = paneAndList();
+      pane.esc();
+      list.esc();
+      stack.top = pane.comp;
+
+      pane.esc();
+
+      expect(pane.closed).toHaveBeenCalledTimes(1);
+   });
+
+   it("should close both as before on the main look (25e)", () => {
+      document.body.classList.remove("viz-shell");
+      const { pane, list, focus } = paneAndList();
+
+      pane.esc();
+      list.esc();
+
+      expect(pane.closed).toHaveBeenCalledTimes(1);
+      expect(list.closed).toHaveBeenCalledTimes(1);
+      expect(focus).not.toHaveBeenCalled();
+   });
+
+   it("should close a pane with no list above it (Esc in a stepper or on a checkbox, 25d)", () => {
+      const stack = { top: null as FixedDropdownComponent };
+      const pane = make(stack);
+      stack.top = pane.comp;
+
+      pane.esc();
+
+      expect(pane.closed).toHaveBeenCalledTimes(1);
+   });
+});

@@ -23,6 +23,9 @@
  * button in a footer, like the color dialogs. The child panes (formula option, calculate pane) are
  * not under test, so they are left out of the render.
  */
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 import { NO_ERRORS_SCHEMA } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
@@ -187,5 +190,35 @@ describe("AggregateEditor [main look, #83368]: no scroll cue", () => {
 
       expect(fixture.nativeElement.querySelector(".popup-editor__shadow")).toBeNull();
       expect(comp.shadow).toBe(false);
+   });
+});
+
+describe("AggregateEditor - the capped pane's flex chain [#83368 criteria 15a to 15d, B6]", () => {
+   const dir = dirname(fileURLToPath(import.meta.url));
+   const scss = readFileSync(join(dir, "aggregate-editor.component.scss"), "utf-8");
+
+   // jsdom has no layout: the chain pane (flex column, max-height) > host > container > body
+   // (overflow-y auto) > footer (flex 0 0 auto) is pinned by the rules that make it. The host was
+   // display:block, which let the container grow past the cap and nothing scrolled.
+   it("should make the host a shrinkable flex column between the capped pane and the container", () => {
+      const rule = /:host-context\(\.viz-shell\)\s*\{([^}]*)\}/.exec(scss);
+
+      expect(rule).not.toBeNull();
+      expect(rule[1]).toMatch(/display:\s*flex\s*;/);
+      expect(rule[1]).toMatch(/flex-direction:\s*column\s*;/);
+      expect(rule[1]).toMatch(/flex:\s*1 1 auto\s*;/);
+      expect(rule[1]).toMatch(/min-height:\s*0\s*;/);
+   });
+
+   it("should make the body the scroll container and the footer pinned", () => {
+      const body = /\.popup-editor__body\s*\{([^}]*)\}/.exec(scss);
+      const footer = /\.popup-editor__footer\s*\{([^}]*)\}/.exec(scss);
+
+      expect(body[1]).toMatch(/flex:\s*1 1 auto\s*;/);
+      expect(body[1]).toMatch(/min-height:\s*0\s*;/);
+      expect(body[1]).toMatch(/overflow-y:\s*auto\s*;/);
+      expect(body[1]).toMatch(/overflow-x:\s*hidden\s*;/);
+      expect(body[1]).toMatch(/overscroll-behavior:\s*contain\s*;/);
+      expect(footer[1]).toMatch(/flex:\s*0 0 auto\s*;/);
    });
 });

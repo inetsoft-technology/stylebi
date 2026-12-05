@@ -19,6 +19,14 @@ select {
   width: 100%;
 }
 
+// Inline, the dialog's body is only a wrapper: the section's own fill, padding and label colour show
+// through (the section pads 12px all round; the floating-label notches match its fill).
+.modal-body.calc-inline-body {
+  padding: 0;
+  background-color: transparent;
+  --inet-float-label-bg-color: inherit;
+}
+
 // Inline in the Edit Measure pane (modern shell, .calc-inline is set only then): the rows use the
 // whole width of the section, the dialog's container padding and row gutters are gone.
 .calc-inline {

@@ -337,6 +337,24 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
 
    private closeFromOutsideEsc(event: KeyboardEvent) {
       if(this.closeOnEsc) {
+         if(GuiTool.isVizShell()) {
+            // One Esc closes one thing. A select list (it opted in with closeOnAncestorScroll)
+            // open above this dropdown takes this Esc; the dropdown under it stays open.
+            const top = this.dropdownService.current();
+
+            if(top && top !== this && top.closeOnAncestorScroll) {
+               return;
+            }
+
+            // focus is not on the trigger while its list is open (it is on the page body): put
+            // it back on the trigger when Esc closes the list
+            if(this.closeOnAncestorScroll && this.anchor) {
+               this.onClose.emit();
+               (this.anchor as HTMLElement).focus?.();
+               return;
+            }
+         }
+
          this.onClose.emit();
       }
    }
