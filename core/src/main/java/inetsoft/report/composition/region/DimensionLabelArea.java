@@ -23,7 +23,9 @@ import inetsoft.graph.guide.axis.VDimensionLabel;
 import inetsoft.graph.internal.GTool;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.filter.DCMergeDatesCell;
+import inetsoft.report.internal.AreaRegion;
 import inetsoft.report.internal.RectangleRegion;
+import inetsoft.report.internal.Region;
 import inetsoft.uql.viewsheet.internal.DateComparisonFormat;
 import inetsoft.util.Tool;
 
@@ -275,6 +277,40 @@ public class DimensionLabelArea extends DefaultArea
    }
 
    /**
+    * Set the area the label takes the mouse in, when its axis thins labels by their text
+    * boxes.
+    * @param box the area in graph coordinates, or null if the label is hidden.
+    */
+   public void setHitBox(Shape box) {
+      this.textHit = true;
+      this.hitBox = box;
+   }
+
+   /**
+    * Get the regions the label takes the mouse in: its hit box if set, none for a hidden label,
+    * else its regions.
+    */
+   public Region[] getHitRegions() {
+      if(!textHit) {
+         return getRegions();
+      }
+
+      if(hitBox == null) {
+         return new Region[0];
+      }
+
+      // not cut to the axis: an end label's text may run past it
+      Area area = new Area(hitBox);
+      Point2D p = getRelPos();
+      AffineTransform toArea = AffineTransform.getTranslateInstance(-p.getX(), -p.getY());
+      toArea.concatenate(trans);
+      area.transform(toArea);
+
+      return new Region[] { area.isRectangular() ? new RectangleRegion(area.getBounds2D())
+                               : new AreaRegion(area) };
+   }
+
+   /**
     * Get the bounds of an object.
     */
    @Override
@@ -336,6 +372,9 @@ public class DimensionLabelArea extends DefaultArea
    private boolean existsHyperlink;
    private boolean haxis;
    private Rectangle2D axisBounds;
+   // whether the label takes the mouse in its hit box only
+   private boolean textHit;
+   private Shape hitBox;
    // parent values (index in palette): name1,value1,name2,value2
    private List<Integer> parentValues = new ArrayList<>();
 }

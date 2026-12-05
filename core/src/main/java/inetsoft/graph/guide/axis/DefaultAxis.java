@@ -1372,9 +1372,9 @@ public class DefaultAxis extends Axis {
       // optimization, avoid layout large number of labels
       // if some labels are hidden by user, don't skip since the overlapping is
       // a little unpredictable in this case
-      // a limited axis picks its own step from every label
+      // a limited axis thins from every label
       if(visibleLabelCnt > vlabels.length * 0.6 && pos1.distance(pos2) / visibleLabelCnt < 10 &&
-         !isThinnedInOneStep())
+         !isThinnedInOneStep() && !isThinnedByWeight())
       {
          skip = (int) (visibleLabelCnt * 10 / pos1.distance(pos2));
          List<VDimensionLabel> labels = Arrays.asList(vlabels);
@@ -1622,6 +1622,11 @@ public class DefaultAxis extends Axis {
          return;
       }
 
+      if(isThinnedByWeight()) {
+         thinByWeight(outer);
+         return;
+      }
+
       if(removeOverlappedLabels(bounds, hor, moved)) {
          redistributeSpace();
       }
@@ -1802,10 +1807,61 @@ public class DefaultAxis extends Axis {
 
    /**
     * Check if the labels are thinned in one step for the whole axis: an axis with a label
-    * length limit that runs across or down the chart.
+    * length limit that runs across or down the chart, unless its labels are thinned by weight.
     */
    private boolean isThinnedInOneStep() {
-      return getScale().getAxisSpec().getLabelLimit() > 0 && (isHorizontal() || isVertical());
+      return getScale().getAxisSpec().getLabelLimit() > 0 && (isHorizontal() || isVertical()) &&
+         !isThinnedByWeight();
+   }
+
+   /**
+    * Check if the labels are thinned by the weights of their categories: flat labels with a
+    * label length limit along a horizontal axis whose categories take uneven widths, such as
+    * the columns of a marimekko.
+    */
+   private boolean isThinnedByWeight() {
+      Scale scale = getScale();
+      AxisSpec spec = scale.getAxisSpec();
+      return spec.getLabelLimit() > 0 && isHorizontal() && scale instanceof CategoricalScale &&
+         !scale.isUniformInterval() && spec.getTextSpec().getRotation() % 180 == 0;
+   }
+
+   /**
+    * Check if the labels are thinned by their text boxes, in one step or by weight.
+    */
+   public boolean isThinnedByTextBox() {
+      return isThinnedInOneStep() || isThinnedByWeight();
+   }
+
+   /**
+    * Get the area a label on an axis thinned by text boxes takes the mouse in, so shown labels'
+    * areas don't meet: along a horizontal axis, its text box grown by half the gap the thinning
+    * keeps between shown labels; down a vertical axis, the box around its slot and its text.
+    * Call after prepareLabels().
+    * @return the area in graph coordinates, or null for a hidden label.
+    */
+   public Shape getLabelHitBox(VDimensionLabel vl) {
+      if(vl.getZIndex() < 0) {
+         return null;
+      }
+
+      if(vl.getTextSpec().getRotation() % 180 != 0) {
+         return new LabelBox(vl, 0, 0, ROTATED_GAP / 2).toShape();
+      }
+
+      if(isHorizontal()) {
+         return new LabelBox(vl, 0, ONE_STEP_GAP / 2, 0).toShape();
+      }
+
+      // rows with room keep their slots, a crowded row covers its whole text
+      Rectangle2D box = new LabelBox(vl, STACKED_LINE_INSET).toShape().getBounds2D();
+      Rectangle2D slot = vl.getBounds().createIntersection(getBounds());
+
+      if(!slot.isEmpty()) {
+         box.add(slot);
+      }
+
+      return box;
    }
 
    /**
@@ -2078,6 +2134,86 @@ public class DefaultAxis extends Axis {
       }
    }
 
+   /**
+    * Show the labels of the widest categories first: from the widest down, a label shows unless
+    * its text comes within the gap of a label already shown. The labels stay on their ticks, and
+    * a text that runs out of the axis slides inside first.
+    */
+   private void thinByWeight(Shape outer) {
+      layoutOnTicks();
+      List<Integer> cands = new ArrayList<>();
+
+      for(int i = 0; i < vlabels.length; i++) {
+         if(vlabels[i].getZIndex() >= 0) {
+            cands.add(i);
+         }
+      }
+
+      int n = cands.size();
+
+      if(n == 0) {
+         return;
+      }
+
+      CategoricalScale scale = (CategoricalScale) getScale();
+      LabelBox[] boxes = getLabelBoxes(cands, 0);
+      double[] dir = getLabelDirection(cands, true);
+      double[] along = { dir[0] < 0 ? -1 : 1, 0 };
+      Rectangle2D area = getAdjustedBounds(outer).getBounds2D();
+      double[] extent = along[0] > 0 ? new double[] { area.getMinX(), area.getMaxX() }
+         : new double[] { -area.getMaxX(), -area.getMinX() };
+      // flat labels side by side keep a gap along the axis
+      double[] sweep = { 0, 0, ONE_STEP_GAP * dir[0], ONE_STEP_GAP * dir[1] };
+      double[] slides = new double[n];
+      Integer[] order = new Integer[n];
+
+      for(int p = 0; p < n; p++) {
+         slides[p] = Math.max(0, extent[0] - boxes[p].min(along[0], along[1]));
+
+         if(slides[p] == 0) {
+            slides[p] = Math.min(0, extent[1] - boxes[p].max(along[0], along[1]));
+         }
+
+         boxes[p] = boxes[p].shifted(along[0] * slides[p], along[1] * slides[p]);
+         order[p] = p;
+      }
+
+      // the widest first, in axis order among equals
+      Arrays.sort(order, Comparator.comparingDouble(
+         (Integer p) -> -scale.getWeight(vlabels[cands.get(p)].getValue())));
+      TreeSet<Integer> shown = new TreeSet<>();
+
+      for(int p : order) {
+         Integer prev = shown.lower(p);
+         Integer next = shown.higher(p);
+
+         if((prev == null || !isCrowded(boxes[prev], boxes[p], sweep, dir)) &&
+            (next == null || !isCrowded(boxes[p], boxes[next], sweep, dir)))
+         {
+            shown.add(p);
+         }
+      }
+
+      for(int p = 0; p < n; p++) {
+         VDimensionLabel vl = vlabels[cands.get(p)];
+
+         if(shown.contains(p)) {
+            slide(vl, along, slides[p], area);
+         }
+         else {
+            vl.setZIndex(-1);
+         }
+      }
+   }
+
+   // whether a label comes within the gap of the label before it, or before that label
+   private static boolean isCrowded(LabelBox before, LabelBox after, double[] sweep,
+                                    double[] dir)
+   {
+      return before.isNear(after, sweep) ||
+         after.center(dir[0], dir[1]) <= before.center(dir[0], dir[1]);
+   }
+
    private void setLabels(List<Integer> cands, Object[] texts) {
       for(int p = 0; p < cands.size(); p++) {
          vlabels[cands.get(p)].setLabel(texts[p]);
@@ -2206,6 +2342,14 @@ public class DefaultAxis extends Axis {
     */
    private static final class LabelBox {
       LabelBox(VDimensionLabel vl, double inset) {
+         this(vl, inset, 0, 0);
+      }
+
+      /**
+       * @param along how far the box reaches past each end of the text.
+       * @param across how far the box reaches past each side of the line box, after the inset.
+       */
+      LabelBox(VDimensionLabel vl, double inset, double along, double across) {
          String[] dlabels = vl.getDisplayLabel();
          Font font = vl.getFont();
          double w = GTool.stringWidth(dlabels, font);
@@ -2220,7 +2364,11 @@ public class DefaultAxis extends Axis {
          double angle = Math.toRadians(vl.getTextSpec().getRotation());
          double cos = Math.cos(angle);
          double sin = Math.sin(angle);
-         double[][] corners = { { 0, in }, { w, in }, { w, h - in }, { 0, h - in } };
+         double x0 = -along;
+         double x1 = w + along;
+         double y0 = in - across;
+         double y1 = h - in + across;
+         double[][] corners = { { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 } };
 
          for(int i = 0; i < 4; i++) {
             xs[i] = pos.getX() + corners[i][0] * cos - corners[i][1] * sin;
@@ -2229,6 +2377,18 @@ public class DefaultAxis extends Axis {
       }
 
       private LabelBox() {
+      }
+
+      Shape toShape() {
+         Path2D.Double path = new Path2D.Double();
+         path.moveTo(xs[0], ys[0]);
+
+         for(int i = 1; i < 4; i++) {
+            path.lineTo(xs[i], ys[i]);
+         }
+
+         path.closePath();
+         return path;
       }
 
       // this box moved by (dx, dy)
