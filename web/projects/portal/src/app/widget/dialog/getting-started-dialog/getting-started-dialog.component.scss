@@ -300,7 +300,11 @@
   // inset offset keeps it inside the row (never clipped by the dialog edge, and the bar of the
   // current step, z-index 3, covers only its own 3px on the start edge)
   :host-context(.viz-shell) .gs-row:focus-visible {
-    outline: 2px solid Highlight;
+    // !important: the @inetsoft-technology/ai-assistant bundle (global script) injects an unscoped
+    // `button:focus, button:focus-visible` reset with `outline: none !important` (see _themeable.scss, composer
+    // navbar); only an !important rule with higher specificity beats it. The shorthand sets style,
+    // width and colour as important longhands.
+    outline: 2px solid Highlight !important;
     outline-offset: -2px;
   }
 

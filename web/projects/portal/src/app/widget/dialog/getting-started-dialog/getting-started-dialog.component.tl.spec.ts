@@ -406,7 +406,8 @@ describe("GettingStartedDialog (#83367)", () => {
             const rule = block.match(
                /:host-context\(\.viz-shell\) \.gs-row:focus-visible\s*\{([^}]*)\}/);
             expect(rule).not.toBeNull();
-            expect(rule![1]).toMatch(/outline:\s*2px solid Highlight/);
+            // !important, or the global button reset of the ai-assistant bundle wins
+            expect(rule![1]).toMatch(/outline:\s*2px solid Highlight\s*!important/);
             // the same selector outside the media block must not carry an outline colour
             const normal = css.substring(0, start);
             expect(normal).toMatch(/\.gs-row:focus-visible\s*\{[^}]*var\(--inet-focus-ring-outline\)/);
