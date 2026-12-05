@@ -240,11 +240,36 @@ public abstract class RangeSelector {
                }
             }
 
-            obj = ((Number) obj).doubleValue();
+            // a fractional number keys as its exact shortest decimal, double2String keeps only a
+            // few decimals and distinct values would share the key (Bug #82972). A Float keys as
+            // its own digits, its widened double would not match the same Double or typed text.
+            double dvalue = ((Number) obj).doubleValue();
+
+            if(isFraction(dvalue)) {
+               return super.add(exactDecimal(obj instanceof Float ?
+                  Float.toString((Float) obj) : Double.toString(dvalue)));
+            }
+
+            obj = dvalue;
          }
 
          obj = toGroupString(obj);
          return super.add(obj);
+      }
+
+      /**
+       * Check if a value is finite and not a whole number. Whole numbers, NaN and infinity keep
+       * the double2String key.
+       */
+      private static boolean isFraction(double value) {
+         return Double.isFinite(value) && value != Math.rint(value);
+      }
+
+      /**
+       * The plain text of a number without trailing zeros, e.g. "1.1" for "1.10" or "1.0E-10".
+       */
+      private static String exactDecimal(String number) {
+         return new BigDecimal(number).stripTrailingZeros().toPlainString();
       }
 
       private final boolean keepNull;
