@@ -23,6 +23,7 @@ import { PortalDataType } from "../../../portal/data/data-navigation-tree/portal
 import { LocalStorage } from "../../../common/util/local-storage.util";
 import { NgClass } from "@angular/common";
 import { ModalHeaderComponent } from "../../modal-header/modal-header.component";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 @Component({
     selector: "getting-stared-dialog",
@@ -31,6 +32,7 @@ import { ModalHeaderComponent } from "../../modal-header/modal-header.component"
     imports: [ModalHeaderComponent, NgClass, NgbCollapse]
 })
 export class GettingStartedDialog implements AfterViewInit {
+   private static nextUid = 0;
    @Output() onCommit: EventEmitter<any> = new EventEmitter<any>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();
    @ViewChild("queryCollapse") queryCollapse: NgbCollapse;
@@ -38,6 +40,13 @@ export class GettingStartedDialog implements AfterViewInit {
    queryCollapsed = true;
    dataCollapsed = true;
    StepIndex = StepIndex;
+   // makes the panel and checkbox ids unique when two dialog copies exist at once
+   readonly uid = ++GettingStartedDialog.nextUid;
+
+   // read on every change detection: the shell class can be set after the dialog is created
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    get dataSourceName(): string {
       return this.gettingStartedService.getDataSourcePath();
@@ -57,6 +66,10 @@ export class GettingStartedDialog implements AfterViewInit {
    }
 
    constructor(private gettingStartedService: GettingStartedService) {
+   }
+
+   panelId(name: string): string {
+      return `gs-panel-${name}-${this.uid}`;
    }
 
    ngAfterViewInit(): void {

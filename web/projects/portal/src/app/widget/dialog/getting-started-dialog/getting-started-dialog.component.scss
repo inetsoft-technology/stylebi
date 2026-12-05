@@ -120,3 +120,189 @@
 .modal-body:focus {
   outline: none;
 }
+
+// Modern visualization (body.viz-shell): a flat step list. The classic rules above stay as they are.
+:host-context(.viz-shell) {
+  --gs-indent: calc(var(--inet-space-5) * 2 + 24px);
+  --gs-accent: var(--inet-focus-ring-color);
+  --gs-tint: var(--inet-primary-soft-color);
+  --gs-link: var(--inet-primary-text-color);
+
+  @supports (color: color-mix(in srgb, red 50%, black)) {
+    --gs-tint: color-mix(in srgb, var(--inet-primary-color) 8%, var(--inet-dialog-bg-color));
+    --gs-link: color-mix(in srgb, var(--inet-link-color) 60%, var(--inet-text-color));
+  }
+}
+
+// the dark soft tint is already a dark brown, a mix into the dark surface would hardly show
+:host-context(.shell-dark) {
+  --gs-tint: var(--inet-primary-soft-color);
+}
+
+:host-context(.viz-shell) .modal-body {
+  margin-bottom: 0;
+}
+
+:host-context(.viz-shell) .gs-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:host-context(.viz-shell) .gs-step {
+  position: relative;
+  border-bottom: 1px solid var(--inet-default-border-color);
+}
+
+:host-context(.viz-shell) .gs-step:last-child {
+  border-bottom: 0;
+}
+
+// the bar marks the current step, the header tint and the filled badge repeat the cue
+:host-context(.viz-shell) .gs-step.current::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--gs-accent);
+  z-index: 3;
+  pointer-events: none;
+}
+
+:host-context(.viz-shell) .gs-row {
+  border: 0;
+  border-radius: var(--inet-radius-lg);
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+:host-context(.viz-shell) .gs-row:focus-visible {
+  box-shadow: var(--inet-focus-ring);
+  outline: var(--inet-focus-ring-outline);
+  position: relative;
+  z-index: 2;
+}
+
+:host-context(.viz-shell) .gs-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--inet-space-5);
+  width: 100%;
+  padding: var(--inet-space-4) var(--inet-space-5);
+  min-height: 40px;
+  color: var(--inet-text-color);
+  font: 500 var(--inet-font-size-base)/20px var(--inet-font-family);
+}
+
+:host-context(.viz-shell) .gs-step.current .gs-head {
+  background: var(--gs-tint);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+// the tint rule above outranks the hover utility
+:host-context(.viz-shell) .gs-step.current .gs-head:hover {
+  background: var(--inet-hover-primary-bg-color);
+}
+
+:host-context(.viz-shell) .gs-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--inet-text-muted-color);
+  border-radius: 50%;
+  color: var(--inet-text-color);
+  font: 700 12px/1 var(--inet-font-family);
+  font-variant-numeric: tabular-nums;
+}
+
+:host-context(.viz-shell) .gs-step.current .gs-badge {
+  background: var(--inet-button-primary-bg-color);
+  border-color: var(--gs-accent);
+  color: var(--inet-button-primary-text-color);
+}
+
+:host-context(.viz-shell) .gs-title {
+  flex: 1;
+  min-width: 0;
+  padding-block: var(--inet-space-1);
+  overflow-wrap: anywhere;
+}
+
+// a 24px box; the icon font draws the glyph about 1px high inside it, the box is what is aligned
+:host-context(.viz-shell) .gs-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font-size: 20px;
+  color: var(--inet-text-muted-color);
+}
+
+// the step that leaves the dialog reads as a link
+:host-context(.viz-shell) .gs-action .gs-title,
+:host-context(.viz-shell) .gs-action .gs-chevron {
+  color: var(--gs-link);
+}
+
+:host-context(.viz-shell) .gs-action:hover .gs-title,
+:host-context(.viz-shell) .gs-action:focus-visible .gs-title {
+  text-decoration: underline;
+}
+
+// layout lives on the inner element: .gs-panel is hidden by Bootstrap's .collapse:not(.show) and
+// animated by NgbCollapse, so it gets no display, padding or margin of its own
+:host-context(.viz-shell) .gs-panel-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--inet-space-1);
+  padding: 0 0 var(--inet-space-4);
+}
+
+:host-context(.viz-shell) .gs-link {
+  display: block;
+  margin-inline-start: 36px;
+  padding: var(--inet-space-3) var(--inet-space-5);
+  min-height: 32px;
+  color: var(--gs-link);
+  font: 400 var(--inet-font-size-base)/20px var(--inet-font-family);
+  overflow-wrap: anywhere;
+}
+
+:host-context(.viz-shell) .gs-link:hover,
+:host-context(.viz-shell) .gs-link:focus-visible {
+  text-decoration: underline;
+}
+
+:host-context(.viz-shell) .gs-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--inet-form-check-gap);
+  margin-top: var(--inet-space-6);
+  padding-inline: var(--inet-space-5);
+
+  label {
+    margin: 0;
+    color: var(--inet-text-muted-color);
+    font: 400 12px/16px var(--inet-font-family);
+  }
+}
+
+@media (forced-colors: active) {
+  :host-context(.viz-shell) .gs-step.current::before {
+    background: Highlight;
+  }
+
+  :host-context(.viz-shell) .gs-step.current .gs-badge {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
