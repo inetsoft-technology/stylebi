@@ -293,17 +293,20 @@ public class PolarCoord extends Coordinate {
          if(n >= 3) {
             double f1 = p1.getX() / GWIDTH;
             double f2 = p2.getX() / GWIDTH;
+            double shift = getStartShift() / (2 * Math.PI);
 
-            // a quarter turn less the fraction is the clockwise angle
-            return clockwise ? createPolygonRing(r, yratio, 0.25 - f1, 0.25 - f2)
+            // a quarter turn less the shifted fraction is the clockwise angle
+            return clockwise
+               ? createPolygonRing(r, yratio, 0.25 - (f1 - shift), 0.25 - (f2 - shift))
                : createPolygonRing(r, yratio, f1, f2);
          }
 
          double start = p1.getX() * 360 / GWIDTH;
          double end = p2.getX() * 360 / GWIDTH;
+         double shift = Math.toDegrees(getStartShift());
 
          return new Arc2D.Double(-r, -r * yratio, 2 * r, 2 * r * yratio,
-                                 clockwise ? start - 90 : -start,
+                                 clockwise ? start - shift - 90 : -start,
                                  clockwise ? end - start : -(end - start), Arc2D.OPEN);
       }
 
@@ -398,7 +401,7 @@ public class PolarCoord extends Coordinate {
       double yratio = getRatioY();
       boolean clockwise = drawsClockwise();
       // Arc2D takes y as down, so its angles are the graph angles negated
-      double arcStart = clockwise ? start - 90 : -start;
+      double arcStart = clockwise ? start - Math.toDegrees(getStartShift()) - 90 : -start;
       double arcExtent = clockwise ? extent : -extent;
 
       // donut has small margin of error that can leave a thin border at the edge in
@@ -471,7 +474,25 @@ public class PolarCoord extends Coordinate {
     * Get the angle a classic angle (counter-clockwise from three o'clock) is drawn at.
     */
    private double drawnTheta(double theta) {
-      return drawsClockwise() ? Math.PI / 2 - theta : theta;
+      return PolarUtil.getDrawnAngle(theta, drawsClockwise(), getStartShift());
+   }
+
+   // the classic angle drawn at twelve o'clock: half a spoke step on a radar, else zero
+   private double getStartShift() {
+      if(coord instanceof AbstractParallelCoord) {
+         Scale[] scales = ((AbstractParallelCoord) coord).getParallelScales();
+
+         if(scales != null && scales.length > 0) {
+            return Math.PI / scales.length;
+         }
+      }
+
+      return 0;
+   }
+
+   // only a radar turns its axes, a pie's axes keep the classic angles
+   private boolean drawsAxesClockwise() {
+      return drawsClockwise() && coord instanceof AbstractParallelCoord;
    }
 
    /**
@@ -519,6 +540,7 @@ public class PolarCoord extends Coordinate {
             axis2.setZIndex(axis.getZIndex());
             axis2.setWidth(r);
             axis2.setHeight(r);
+            axis2.setClockwiseFromTop(drawsAxesClockwise(), getStartShift());
 
             if(webGrid && getSidesCount() >= 3) {
                axis2.setUsePolygon(true);
@@ -544,6 +566,7 @@ public class PolarCoord extends Coordinate {
          // vertical axis is moved to the center and rotated
          else if(pos.getX() == pos2.getX()) {
             double theta = pos.getX() * Math.PI * 2 / GWIDTH;
+            theta = drawsAxesClockwise() ? drawnTheta(theta) : theta;
 
             thetas.add(theta);
             trans = new GTransform();
@@ -661,8 +684,8 @@ public class PolarCoord extends Coordinate {
    /**
     * Show the labels of equal spokes on the spoke nearest twelve o'clock only, and only the
     * outermost label of each spoke when the scales differ.
-    * @param thetas each spoke's angle, at its axis's index in vaxes (both lists are appended
-    * together).
+    * @param thetas each spoke's drawn angle, at its axis's index in vaxes (both lists are
+    * appended together).
     */
    private void applySpokeLabelModes(List<Axis> vaxes, List<Double> thetas) {
       List<Integer> shown = new ArrayList<>();

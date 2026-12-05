@@ -104,9 +104,10 @@ public class PolarAxis extends Axis {
                                        (int) getHeight());
 
       for(int i = 0; i < ticks.length; i++) {
+         double angle = getDrawnAngle(ticks[i]);
          Point2D pt = new Point2D.Double(
-            Math.cos(ticks[i]) * width / 2 + width / 2,
-            Math.sin(ticks[i]) * height / 2 + height / 2);
+            Math.cos(angle) * width / 2 + width / 2,
+            Math.sin(angle) * height / 2 + height / 2);
          pt = getScreenTransform().transform(pt, null);
 
          double x = pt.getX();
@@ -249,9 +250,10 @@ public class PolarAxis extends Axis {
             vlabels[i].setZIndex(-1);
          }
 
+         double angle = getDrawnAngle(ticks[i]);
          Point2D loc = new Point2D.Double(
-            Math.cos(ticks[i]) * width / 2 + center.getX(),
-            Math.sin(ticks[i]) * height / 2 + center.getY());
+            Math.cos(angle) * width / 2 + center.getX(),
+            Math.sin(angle) * height / 2 + center.getY());
 
          double distance = center.distance(loc);
          double tickx = tick * (center.getX() - loc.getX()) / distance;
@@ -268,10 +270,10 @@ public class PolarAxis extends Axis {
          boolean top = loc2.getY() > loc.getY();
 
          double labelw = PolarUtil.getPieLabelWidth((int) plotSize.getWidth(),
-                                                    width / 2, ticks[i],
+                                                    width / 2, angle,
                                                     vlabels[i], false);
          double labelh = PolarUtil.getPieLabelHeight((int) plotSize.getHeight(),
-                                                     width / 2, ticks[i],
+                                                     width / 2, angle,
                                                      vlabels[i]);
          vlabels[i].setSize(new Dimension((int) labelw, (int) labelh));
 
@@ -322,13 +324,13 @@ public class PolarAxis extends Axis {
 
          // make sure label is lined up at lpos after rotation
          Point2D offset = vlabels[i].getRotationOffset(
-            lpos, ticks[i] + coordRotation);
+            lpos, angle + coordRotation);
          vlabels[i].setOffset(offset);
 
          // make sure the label is in bounds
          Point2D inside = new Point2D.Double(
-            Math.cos(ticks[i]) * width * 0.9 / 2 + center.getX(),
-            Math.sin(ticks[i]) * height * 0.9 / 2 + center.getY());
+            Math.cos(angle) * width * 0.9 / 2 + center.getX(),
+            Math.sin(angle) * height * 0.9 / 2 + center.getY());
          inside = getScreenTransform().transform(inside, null);
          moveInside(vlabels[i], new VLabel[0], bounds, lpos, inside);
 
@@ -404,10 +406,28 @@ public class PolarAxis extends Axis {
       }
    }
 
+   /**
+    * Set whether the ticks are drawn clockwise from twelve o'clock, as the coordinate draws.
+    * @param shift the tick angle that is drawn at twelve o'clock, in radians.
+    */
+   public void setClockwiseFromTop(boolean clockwiseFromTop, double shift) {
+      this.clockwiseFromTop = clockwiseFromTop;
+      this.startShift = shift;
+   }
+
+   /**
+    * Get the angle a tick location (counter-clockwise from three o'clock) is drawn at.
+    */
+   public double getDrawnAngle(double angle) {
+      return PolarUtil.getDrawnAngle(angle, clockwiseFromTop, startShift);
+   }
+
    private static final int TICK_SIZE = 3; // tick line length
    private double width; // width of the axis (oval) in pixels
    private double height; // width of the axis (oval) in pixels
    private boolean usePolygon = false;
+   private boolean clockwiseFromTop = false;
+   private double startShift = 0; // the tick angle drawn at twelve o'clock
    private PolarAxisLine line;
    private VLabel[] vlabels;
    private String[] measures = null;
