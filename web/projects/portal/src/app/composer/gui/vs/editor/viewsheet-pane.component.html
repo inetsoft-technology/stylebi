@@ -45,6 +45,7 @@
   }
   @if (vs) {
     <div #vsPane id="vsPane" class="vs-pane"
+      [class.composer-surface--dark]="guideLineColor === '#ffffff'"
       [class.with-mobile-toolbar]="mobileToolbarVisible"
       selectionBox selectionBoxClass="selection-box composer-selection-box"
       selectionBoxBannedSelector="[data-is-object-editor].active, .line.handle, layout-pane"

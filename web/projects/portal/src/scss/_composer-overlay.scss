@@ -61,9 +61,13 @@
 // shares the resize components, must not inherit it. The resize value labels, lines and preview frames take
 // the stroke with today's colour as the var() fallback, and a 1px halo ring with no fallback, so the viewer
 // and themed pages compute today's colours and no ring.
+// The snap grid's two colours sit here too: #999 on a light dashboard, a translucent white on a dark one. The
+// grid helper uses #999 for any token that reads empty (themed pages leave both empty).
 :root:where(:not(.custom-theme)) :is(.vs-pane, .binding-editor .object-view) {
   --inet-composer-drop-region-stroke: var(--inet-composer-overlay-stroke);
   --inet-composer-drop-region-halo: var(--inet-composer-overlay-halo);
   --inet-composer-resize-stroke: var(--inet-composer-overlay-stroke);
   --inet-composer-resize-halo: var(--inet-composer-overlay-halo);
+  --inet-composer-snap-grid-light: #999;
+  --inet-composer-snap-grid-dark: #FFFFFF4D;
 }

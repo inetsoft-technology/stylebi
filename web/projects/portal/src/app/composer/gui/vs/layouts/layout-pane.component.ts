@@ -38,6 +38,11 @@ import { AssemblyActionGroup } from "../../../../common/action/assembly-action-g
 import { Dimension } from "../../../../common/data/dimension";
 import { Rectangle } from "../../../../common/data/rectangle";
 import { GuiTool } from "../../../../common/util/gui-tool";
+import {
+   SnapGridColorCache,
+   snapGridBackgroundImage,
+   snapGridDotColor,
+} from "../snap-grid-style";
 import { CommandProcessor, ViewsheetClientService } from "../../../../common/viewsheet-client";
 import { SetCurrentFormatCommand } from "../../../../vsobjects/command/set-current-format-command";
 import { UpdateLayoutUndoStateCommand } from "../../../../vsobjects/command/update-layout-undo-state-command";
@@ -91,6 +96,7 @@ export class LayoutPane extends CommandProcessor implements OnInit, OnChanges, O
    @Output() onLayoutObjectChange: EventEmitter<any> = new EventEmitter<any>();
    @Output() onUpdateLayoutUndoState = new EventEmitter<UpdateLayoutUndoStateCommand>();
    @Output() onLayoutObjectMove = new EventEmitter<any>();
+   private snapGridColorCache = new SnapGridColorCache();
    @ViewChild("layoutPane", {static: true}) layoutPane: ElementRef;
    @ViewChild(InteractContainerDirective) interactContainer: InteractContainerDirective;
    vsLayout: VSLayoutModel;
@@ -405,10 +411,8 @@ export class LayoutPane extends CommandProcessor implements OnInit, OnChanges, O
    }
 
    getBackgroundImage(snapGrid: number) {
-      let url = "url" + "(data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22"
-          +snapGrid+"%22%20height%3D%22"+snapGrid+"%22%3E%3Ccircle%20cx%3D%220.5%22%20cy%3D%220.5%22%20r%3D%220.5%22%20stroke-width%3D%220%22%20fill%3D%22%23999%22%2F%3E%3C%2Fsvg%3E)";
-
-      return url;
+      return snapGridBackgroundImage(snapGrid,
+         snapGridDotColor(this.snapGridColorCache.get(this.layoutPane?.nativeElement), this.guideLineColor));
    }
 
    get showHeader(): boolean {

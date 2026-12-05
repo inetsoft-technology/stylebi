@@ -466,3 +466,107 @@ describe("LayoutPane — dashboardActions", () => {
       expect(modernize.action).toHaveBeenCalled();
    });
 });
+
+// ---------------------------------------------------------------------------
+// Group 14: snap grid follows the dashboard background
+// ---------------------------------------------------------------------------
+
+// The string the pane built before the dot colour was a parameter, for a 20px grid.
+const LIGHT_GRID_20 = "url" + "(data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22"
+   + 20 + "%22%20height%3D%22" + 20 + "%22%3E%3Ccircle%20cx%3D%220.5%22%20cy%3D%220.5%22%20r%3D%220.5%22%20stroke-width%3D%220%22%20fill%3D%22%23999%22%2F%3E%3C%2Fsvg%3E)";
+
+// Wraps getComputedStyle call-through. The two grid tokens read as #999 / #FFFFFF4D inside
+// a .vs-pane (or "" when the page is themed); each read is counted per token name.
+function stubGridTokens(themed = false) {
+   const orig = window.getComputedStyle.bind(window);
+   const reads: {[name: string]: number} = {
+      "--inet-composer-snap-grid-light": 0,
+      "--inet-composer-snap-grid-dark": 0,
+   };
+   const values: {[name: string]: string} = {
+      "--inet-composer-snap-grid-light": "#999",
+      "--inet-composer-snap-grid-dark": "#FFFFFF4D",
+   };
+
+   vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element, pseudo?: string) => {
+      const real = orig(el, pseudo);
+      const inPane = el instanceof Element && !!el.closest(".vs-pane");
+
+      return new Proxy(real, {
+         get(target, prop) {
+            if(prop === "getPropertyValue") {
+               return (name: string) => {
+                  if(name in reads) {
+                     reads[name]++;
+                     return inPane && !themed ? values[name] : "";
+                  }
+
+                  return target.getPropertyValue(name);
+               };
+            }
+
+            const value = Reflect.get(target, prop);
+            return typeof value === "function" ? value.bind(target) : value;
+         },
+      });
+   });
+
+   return reads;
+}
+
+describe("LayoutPane — snap grid colour", () => {
+   let host: HTMLElement;
+
+   // Real DOM for the pane: div.vs-pane > div, as the layout pane sits inside .vs-pane.
+   function makeGridComponent() {
+      host = document.createElement("div");
+      host.className = "vs-pane";
+      const inner = document.createElement("div");
+      host.appendChild(inner);
+      document.body.appendChild(host);
+
+      const { comp } = makeComponent();
+      (comp as any).layoutPane = { nativeElement: inner };
+      comp.snapToGrid = true;
+      comp.vs.snapGrid = 20;
+      return comp;
+   }
+
+   afterEach(() => host?.remove());
+
+   it("snapGridFollowsTheBackgroundOnTheSamePass", () => {
+      const comp = makeGridComponent();
+      stubGridTokens();
+
+      comp.guideLineColor = "#ffffff";
+      expect(comp.getSnapGridStyle()["background-image"]).toContain("%23FFFFFF4D");
+
+      comp.guideLineColor = "#000000";
+      const light = comp.getSnapGridStyle()["background-image"];
+      expect(light).toContain("%23999");
+      expect(light).toBe(LIGHT_GRID_20);
+   });
+
+   it("gridTokensReadOnce", () => {
+      const comp = makeGridComponent();
+      const reads = stubGridTokens();
+
+      comp.guideLineColor = "#ffffff";
+      for(let i = 0; i < 5; i++) {
+         comp.getSnapGridStyle();
+      }
+      comp.guideLineColor = "#000000";
+      comp.getSnapGridStyle();
+
+      expect(reads["--inet-composer-snap-grid-light"]).toBe(1);
+      expect(reads["--inet-composer-snap-grid-dark"]).toBe(1);
+   });
+
+   it("gridFallsBackOnAThemedPage", () => {
+      const comp = makeGridComponent();
+      stubGridTokens(true);
+
+      comp.guideLineColor = "#ffffff";
+      expect(comp.getSnapGridStyle()["background-image"]).toContain("%23999");
+   });
+});

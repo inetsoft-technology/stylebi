@@ -1,0 +1,167 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+// The composer's overlays follow the dashboard's background: each overlay mirrors its light-dashboard look on
+// a dark dashboard. The canvas has one signal for that: the class composer-surface--dark on .vs-pane (bound
+// from the dashboard's guide-line colour), plus .viz-modern over an object's surface. The binding editor has its
+// own mark, .viz-dark on the object view. Every rule in this file is gated with
+// :root:where(:not(.custom-theme)) and scoped to the authoring roots (the composer canvas and the binding
+// editor), so the viewer and themed pages keep today's look.
+
+// The prefixes. An object rule reaches an object that draws its modern surface (.viz-modern) on the canvas, or
+// the object in the binding editor, as two separate rules with the same declarations, so a browser that
+// rejects one selector keeps the other. On the canvas it skips an object inside an embedded-object container
+// that is classic or light: an inner object changes only if every enclosing container is modern and dark.
+// A line rule needs the pane class alone (a line draws no surface of its own).
+$canvas: ":root:where(:not(.custom-theme)) .vs-pane.composer-surface--dark";
+$editor: ":root:where(:not(.custom-theme)) .binding-editor .object-view .viz-dark";
+$skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
+
+// The Edit scrim is transparent: the object's own surface shows through (a white scrim over a light card
+// barely shows, and a dark one would grey an author's white fill and dim an unbound table's title); only the
+// button changes.
+#{$canvas} .viz-modern .editor-overlay#{$skip-inner} {
+  background: transparent;
+}
+
+#{$editor} .editor-overlay {
+  background: transparent;
+}
+
+// The Edit button and the empty chart's button mirror the light case: a field in the surface colour, with
+// the text colour, over the scrim or the card. global.css also extends these and the border rules below to
+// `button.condition-field-combo-toggle.disabled` (the `_themeable.scss` @extend); no such button exists in
+// the overlays.
+#{$canvas} .viz-modern :is(.editor-overlay, .empty-chart__action) button.form-control#{$skip-inner} {
+  background-color: var(--inet-viz-surface-dark);
+  color: var(--inet-viz-text-dark);
+}
+
+#{$editor} :is(.editor-overlay, .empty-chart__action) button.form-control {
+  background-color: var(--inet-viz-surface-dark);
+  color: var(--inet-viz-text-dark);
+}
+
+// The buttons' border takes the subtle text colour so the button keeps a visible edge on the object's surface,
+// as the light case's button does (user's pick, D1 B). On focus the button keeps .form-control:focus's primary
+// border and its ring, as in the light case.
+#{$canvas} .viz-modern :is(.editor-overlay, .empty-chart__action) button.form-control:not(:focus)#{$skip-inner} {
+  border-color: var(--inet-viz-text-subtle-dark);
+}
+
+#{$editor} :is(.editor-overlay, .empty-chart__action) button.form-control:not(:focus) {
+  border-color: var(--inet-viz-text-subtle-dark);
+}
+
+// The empty chart's card mirrors the light case: the surface with a hairline border.
+#{$canvas} .viz-modern .chart-area__empty-surface#{$skip-inner} {
+  background: var(--inet-viz-surface-dark);
+  border-color: var(--inet-viz-hairline-dark);
+}
+
+#{$editor} .chart-area__empty-surface {
+  background: var(--inet-viz-surface-dark);
+  border-color: var(--inet-viz-hairline-dark);
+}
+
+// The drop zones mirror the light case's dashed zone on the card. They drop the tint, which would turn brown
+// over the dark card, and keep their border and label. The drag-over state and the static zones keep
+// today's look.
+#{$canvas} .viz-modern .chart-area__axis-surface:not(.chart-area__axis-surface--static):not(.bd-selected)#{$skip-inner} {
+  background: transparent;
+}
+
+#{$editor} .chart-area__axis-surface:not(.chart-area__axis-surface--static):not(.bd-selected) {
+  background: transparent;
+}
+
+// The script, condition and setting badges mirror the light case: a fill in the surface colour at today's .8
+// opacity. Like the lock below, they sit on the object's own fill; a shape's is white by default and the signal
+// can't see it, so shapes keep today's badges. They are direct children of the modern object-editor.
+#{$canvas} .viz-modern:not([data-type="VSRectangle"]):not([data-type="VSOval"]) > :is(.script-icon-position, .condition-icon-position)#{$skip-inner} {
+  background: var(--inet-viz-surface-dark);
+}
+
+#{$editor} :is(.script-icon-position, .condition-icon-position) {
+  background: var(--inet-viz-surface-dark);
+}
+
+// The lock badge mirrors the other badges: the surface at .8 opacity (owner r4 Q16), with the text colour for
+// its glyph. A shape (rectangle, oval) keeps today's lock: the lock sits on the shape's own fill, white by
+// default, which the signal can't see; images keep the badge. The lock is a direct child of the modern
+// object-editor, which carries the object's type; the child combinator keeps an outer modern container (an
+// embedded viewsheet) from re-admitting a shape inside it.
+#{$canvas} .viz-modern:not([data-type="VSRectangle"]):not([data-type="VSOval"]) > .lock-icon#{$skip-inner} {
+  background: var(--inet-viz-surface-dark);
+  opacity: 0.8;
+  --inet-icon-color: var(--inet-viz-text-dark);
+}
+
+#{$editor} .lock-icon {
+  background: var(--inet-viz-surface-dark);
+  opacity: 0.8;
+}
+
+// The script and condition glyphs mirror the light case: the text colour on the badge's fill. The icon font
+// draws in var(--inet-icon-color), as the move handles' glyph does (_composer-overlay.scss). The binding
+// editor's rule includes the lock: the editor shows no shapes, so its lock needs no exception.
+#{$canvas} .viz-modern:not([data-type="VSRectangle"]):not([data-type="VSOval"]) > :is(.script-icon-position, .condition-icon-position)#{$skip-inner} {
+  --inet-icon-color: var(--inet-viz-text-dark);
+}
+
+#{$editor} :is(.lock-icon, .script-icon-position, .condition-icon-position) {
+  --inet-icon-color: var(--inet-viz-text-dark);
+}
+
+// The line's icons mirror the light case: the text colour for the glyphs (the lock, and the script icon).
+#{$canvas} .line-icons-position i {
+  --inet-icon-color: var(--inet-viz-text-dark);
+}
+
+// The line's lock badge mirrors the other badges: the surface at .8 opacity (owner r4 Q16).
+#{$canvas} .line-icons-position .lock-icon {
+  background: var(--inet-viz-surface-dark);
+  opacity: 0.8;
+}
+
+// The line's setting badge mirrors the light case: the surface, and the text colour for its glyph.
+#{$canvas} editable-object-container > .script-icon-position {
+  background: var(--inet-viz-surface-dark);
+  --inet-icon-color: var(--inet-viz-text-dark);
+}
+
+// The page break's label takes the text colour (1.37:1 to 10.05:1 on a dark dashboard, which meets 1.4.3's 4.5:1
+// for text); its line keeps today's colour, which reads on dark and mid-tone dashboards alike.
+#{$canvas} vs-page-break .text {
+  color: var(--inet-viz-text-dark);
+}
+
+// The intro card mirrors the light case: the surface with a hairline border, and the text colour for its text
+// and its two icons (through the icon colour property, as the badges' glyphs do). The card keeps its .8 opacity.
+#{$canvas} .intro .intro-content {
+  background: var(--inet-viz-surface-dark);
+  border-color: var(--inet-viz-hairline-dark);
+}
+
+#{$canvas} .intro .intro-content--muted {
+  color: var(--inet-viz-text-dark);
+}
+
+#{$canvas} .intro .intro-content i {
+  --inet-icon-color: var(--inet-viz-text-dark);
+}
