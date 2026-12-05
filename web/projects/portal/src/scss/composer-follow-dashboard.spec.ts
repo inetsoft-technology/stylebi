@@ -169,6 +169,9 @@ const canvasObject = (x: string) => `${CANVAS} .viz-modern ${x}${SKIP_INNER}`;
 // The source writes the attribute values quoted; the compiled selector drops the quotes.
 const LOCK_HOST = ".viz-modern:not([data-type=VSRectangle]):not([data-type=VSOval]) > .lock-icon";
 const CANVAS_LOCK = `${CANVAS} ${LOCK_HOST}${SKIP_INNER}`;
+// the same for the script, condition and setting badges, which sit on the object's own fill too
+const BADGE_HOST = ".viz-modern:not([data-type=VSRectangle]):not([data-type=VSOval]) > :is(.script-icon-position, .condition-icon-position)";
+const CANVAS_BADGES = `${CANVAS} ${BADGE_HOST}${SKIP_INNER}`;
 const editorObject = (x: string) => `${BINDING_EDITOR} ${x}`;
 const lineRule = (fragment: string) => `${CANVAS} ${fragment}`;
 const isCanvasObject = (s: string) => s.startsWith(`${CANVAS} .viz-modern`) && /^[ :]/.test(s.slice(`${CANVAS} .viz-modern`.length));
@@ -191,13 +194,15 @@ const CANVAS_ONLY_RULES: [selector: string, property: string, value: string][] =
    [CANVAS_LOCK, "background", "var(--inet-viz-surface-dark)"],
    [CANVAS_LOCK, "opacity", "0.8"],
    [CANVAS_LOCK, "--inet-icon-color", "var(--inet-viz-text-dark)"],
-   [canvasObject(BADGES), "--inet-icon-color", "var(--inet-viz-text-dark)"],
+   [CANVAS_BADGES, "background", "var(--inet-viz-surface-dark)"],
+   [CANVAS_BADGES, "--inet-icon-color", "var(--inet-viz-text-dark)"],
 ];
 
 // the binding editor's lock rules and glyph rule (the editor's lock is not on a shape's fill)
 const EDITOR_ONLY_RULES: [selector: string, property: string, value: string][] = [
    [editorObject(".lock-icon"), "background", "var(--inet-viz-surface-dark)"],
    [editorObject(".lock-icon"), "opacity", "0.8"],
+   [editorObject(BADGES), "background", "var(--inet-viz-surface-dark)"],
    [editorObject(GLYPHS), "--inet-icon-color", "var(--inet-viz-text-dark)"],
 ];
 
@@ -209,7 +214,6 @@ const OBJECT_RULES: [selectorFragment: string, property: string, value: string][
    [".chart-area__empty-surface", "background", "var(--inet-viz-surface-dark)"],
    [".chart-area__empty-surface", "border-color", "var(--inet-viz-hairline-dark)"],
    [ZONE, "background", "transparent"],
-   [BADGES, "background", "var(--inet-viz-surface-dark)"],
    [LINE_GLYPH, "--inet-icon-color", "var(--inet-viz-text-dark)"],
    [LINE_LOCK, "background", "var(--inet-viz-surface-dark)"],
    [LINE_LOCK, "opacity", "0.8"],
@@ -391,7 +395,7 @@ const ELEMENTS: [element: string, selectors: string[], file: string, classes: st
    ["the card", [canvasObject(".chart-area__empty-surface"), editorObject(".chart-area__empty-surface")], CHART,
     ["chart-area__empty-surface"]],
    ["the zones", [canvasObject(ZONE), editorObject(ZONE)], CHART, ["chart-area__axis-surface"]],
-   ["the badges", [canvasObject(BADGES), editorObject(BADGES), editorObject(GLYPHS)], EDITABLE,
+   ["the badges", [CANVAS_BADGES, editorObject(BADGES), editorObject(GLYPHS)], EDITABLE,
     ["script-icon-position", "condition-icon-position"]],
    ["the lock", [CANVAS_LOCK, editorObject(".lock-icon"), editorObject(GLYPHS)], EDITABLE, ["lock-icon"]],
    ["the line's badges", [LINE_GLYPH, LINE_LOCK, LINE_SETTING].map(lineRule), EDITABLE,
@@ -541,25 +545,53 @@ describe("composer follows the dashboard", () => {
       }
    });
 
-   // a shape's lock sits on the shape's own fill, which the signal can't see; the canvas's lock rule excludes the
-   // shapes with chained :not() and reaches the lock as a direct child (a descendant form would let an outer
+   // a shape's lock and badges sit on the shape's own fill, which the signal can't see; the canvas rules exclude the
+   // shapes with chained :not() and reach the badges as direct children (a descendant form would let an outer
    // modern container, an embedded viewsheet, re-admit a shape inside it)
-   it("shapesKeepTheirLock", () => {
+   it("shapesKeepTheirBadges", () => {
       const selectors = rules(compile(PARTIAL)).flatMap(r => r.selectors);
+      const source = stripComments(read(PARTIAL));
       const objectLocks = selectors.filter(s => isCanvasObject(s) && s.includes("lock-icon"));
       expect(objectLocks, "one canvas object lock selector").toEqual([CANVAS_LOCK]);
-      expect(stripComments(read(PARTIAL)), "the source's chained :not() and child combinator").toContain(
+      expect(source, "the lock's chained :not() and child combinator").toContain(
          '.viz-modern:not([data-type="VSRectangle"]):not([data-type="VSOval"]) > .lock-icon#{$skip-inner} {');
+
+      const objectBadges = selectors.filter(s => isCanvasObject(s) && /script-icon-position|condition-icon-position/.test(s));
+      expect(objectBadges, "one canvas object badge selector, for the fill rule and the glyph rule")
+         .toEqual([CANVAS_BADGES, CANVAS_BADGES]);
+      const sourceBadges = '.viz-modern:not([data-type="VSRectangle"]):not([data-type="VSOval"]) > '
+         + ":is(.script-icon-position, .condition-icon-position)#{$skip-inner} {";
+      expect(source.split(sourceBadges).length - 1, "the badges' chained :not() and child combinator, in both rules")
+         .toBe(2);
 
       // no other canvas rule reaches a lock: the glyph rule no longer lists it, and the line's lock is its own rule
       for(const s of selectors.filter(x => x.startsWith(CANVAS) && x !== CANVAS_LOCK && x.includes("lock-icon"))) {
          expect(s, "the line's lock only").toBe(lineRule(LINE_LOCK));
       }
 
-      // the template: the object lock is a direct child of the modern object-editor, which carries the type
-      const html = read(join(EDITOR, "editable-object-container.component.html"));
-      expect(html).toContain('[attr.data-type]="vsObject.objectType"');
-      expect(html).toMatch(/<i\s+class="lock-icon/);
+      // the template: the lock and the badges are direct children of the modern object-editor, which carries the type
+      const { nodes, errors } = parseTemplate(read(join(EDITOR, "editable-object-container.component.html")),
+                                              "editable-object-container.component.html");
+      expect(errors, "template parses").toBeNull();
+      const name = (n: any): string => n.name ?? n.tagName ?? "";
+      const unwrap = (n: any): any => n.constructor.name === "Template" && name(n) !== "ng-template" ? n.children[0] : n;
+      const elements = (list: any[]): any[] => list.map(unwrap).filter(n => n.constructor.name === "Element");
+      const classOf = (n: any): string => n.attributes.find((a: any) => a.name === "class")?.value ?? "";
+      const has = (n: any, cls: string): boolean => classOf(n).split(/\s+/).includes(cls);
+      const root = elements(nodes).find(n => name(n) === "div" && has(n, "object-editor") && has(n, "outline-highlight"));
+      expect(root, "div.object-editor.outline-highlight is a root node").toBeDefined();
+      // the binding kinds: 1 is [attr.x], 2 is [class.x]
+      const bound = (type: number, n: string) => (root as any).inputs.some((i: any) => i.type === type && i.name === n);
+      expect(bound(2, "viz-modern"), "the object-editor carries class.viz-modern").toBe(true);
+      expect(bound(1, "data-type"), "the object-editor carries attr.data-type").toBe(true);
+      const kids = elements((root as any).children);
+      expect(kids.some(k => name(k) === "i" && has(k, "lock-icon")), "the lock is a direct child").toBe(true);
+      expect(kids.some(k => name(k) === "i" && has(k, "javascript-icon") && has(k, "script-icon-position")),
+         "the script badge is a direct child").toBe(true);
+      expect(kids.some(k => name(k) === "i" && has(k, "setting-icon") && has(k, "script-icon-position")),
+         "the setting badge is a direct child").toBe(true);
+      expect(kids.some(k => name(k) === "i" && has(k, "condition-icon-position")),
+         "the condition badge is a direct child").toBe(true);
    });
 
    it("pageBreakLineKeepsTodaysColour", () => {

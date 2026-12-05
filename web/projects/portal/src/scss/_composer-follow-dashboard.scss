@@ -90,8 +90,10 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
   background: transparent;
 }
 
-// The script and condition badges mirror the light case: a fill in the surface colour at today's .8 opacity.
-#{$canvas} .viz-modern :is(.script-icon-position, .condition-icon-position)#{$skip-inner} {
+// The script, condition and setting badges mirror the light case: a fill in the surface colour at today's .8
+// opacity. Like the lock below, they sit on the object's own fill; a shape's is white by default and the signal
+// can't see it, so shapes keep today's badges. They are direct children of the modern object-editor.
+#{$canvas} .viz-modern:not([data-type="VSRectangle"]):not([data-type="VSOval"]) > :is(.script-icon-position, .condition-icon-position)#{$skip-inner} {
   background: var(--inet-viz-surface-dark);
 }
 
@@ -118,7 +120,7 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
 // The script and condition glyphs mirror the light case: the text colour on the badge's fill. The icon font
 // draws in var(--inet-icon-color), as the move handles' glyph does (_composer-overlay.scss). The binding
 // editor's rule includes the lock: the editor shows no shapes, so its lock needs no exception.
-#{$canvas} .viz-modern :is(.script-icon-position, .condition-icon-position)#{$skip-inner} {
+#{$canvas} .viz-modern:not([data-type="VSRectangle"]):not([data-type="VSOval"]) > :is(.script-icon-position, .condition-icon-position)#{$skip-inner} {
   --inet-icon-color: var(--inet-viz-text-dark);
 }
 
