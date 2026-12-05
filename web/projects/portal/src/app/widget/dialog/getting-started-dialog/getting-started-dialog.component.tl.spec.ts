@@ -26,6 +26,9 @@
  * NG0100 (AC13.c). Not here, they need a real browser: the accessible name (AC9.b), tab order
  * (AC7.b), every computed style, contrast and width (AC1.b to AC10).
  */
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 import { render } from "@testing-library/angular";
 import { fireEvent } from "@testing-library/dom";
 import { TestBed } from "@angular/core/testing";
@@ -388,5 +391,26 @@ describe("GettingStartedDialog (#83367)", () => {
             });
          }
       }
+   });
+
+   // jsdom cannot evaluate forced-colors, so this reads the component stylesheet text
+   describe("forced colours (D38, D34)", () => {
+      it("should give the focused row an outline inside the forced-colors media block (D38, D34)",
+         () => {
+            const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)),
+               "getting-started-dialog.component.scss"), "utf-8");
+            const start = css.indexOf("@media (forced-colors: active)");
+            expect(start).toBeGreaterThan(-1);
+
+            const block = css.substring(start);
+            const rule = block.match(
+               /:host-context\(\.viz-shell\) \.gs-row:focus-visible\s*\{([^}]*)\}/);
+            expect(rule).not.toBeNull();
+            expect(rule![1]).toMatch(/outline:\s*2px solid Highlight/);
+            // the same selector outside the media block must not carry an outline colour
+            const normal = css.substring(0, start);
+            expect(normal).toMatch(/\.gs-row:focus-visible\s*\{[^}]*var\(--inet-focus-ring-outline\)/);
+            expect(normal).not.toMatch(/\.gs-row:focus-visible\s*\{[^}]*Highlight/);
+         });
    });
 });

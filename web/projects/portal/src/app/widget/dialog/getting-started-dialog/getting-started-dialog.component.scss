@@ -296,6 +296,14 @@
 }
 
 @media (forced-colors: active) {
+  // forced colours drop the box-shadow ring, so the focused row gets a system-colour outline; the
+  // inset offset keeps it inside the row (never clipped by the dialog edge, and the bar of the
+  // current step, z-index 3, covers only its own 3px on the start edge)
+  :host-context(.viz-shell) .gs-row:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
   :host-context(.viz-shell) .gs-step.current::before {
     background: Highlight;
   }
