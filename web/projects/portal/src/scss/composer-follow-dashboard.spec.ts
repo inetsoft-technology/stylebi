@@ -205,7 +205,7 @@ const OBJECT_RULES: [selectorFragment: string, property: string, value: string][
    [".editor-overlay", "background", "transparent"],
    [BUTTON, "background-color", "var(--inet-viz-surface-dark)"],
    [BUTTON, "color", "var(--inet-viz-text-dark)"],
-   [BUTTON_BORDER, "border-color", "var(--inet-viz-hairline-dark)"],
+   [BUTTON_BORDER, "border-color", "var(--inet-viz-text-subtle-dark)"],
    [".chart-area__empty-surface", "background", "var(--inet-viz-surface-dark)"],
    [".chart-area__empty-surface", "border-color", "var(--inet-viz-hairline-dark)"],
    [ZONE, "background", "transparent"],

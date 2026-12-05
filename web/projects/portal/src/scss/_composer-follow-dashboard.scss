@@ -57,14 +57,15 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
   color: var(--inet-viz-text-dark);
 }
 
-// The buttons' border mirrors the light case's quiet field border. On focus the button keeps
-// .form-control:focus's primary border and its ring, as in the light case.
+// The buttons' border takes the subtle text colour so the button keeps a visible edge on the object's surface,
+// as the light case's button does (user's pick, D1 B). On focus the button keeps .form-control:focus's primary
+// border and its ring, as in the light case.
 #{$canvas} .viz-modern :is(.editor-overlay, .empty-chart__action) button.form-control:not(:focus)#{$skip-inner} {
-  border-color: var(--inet-viz-hairline-dark);
+  border-color: var(--inet-viz-text-subtle-dark);
 }
 
 #{$editor} :is(.editor-overlay, .empty-chart__action) button.form-control:not(:focus) {
-  border-color: var(--inet-viz-hairline-dark);
+  border-color: var(--inet-viz-text-subtle-dark);
 }
 
 // The empty chart's card mirrors the light case: the surface with a hairline border.
