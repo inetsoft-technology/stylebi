@@ -1105,6 +1105,11 @@ public class JDBCHandler extends XHandler {
                               ((PreparedStatement) stmt).setString(inIdx,
                                  (String) SQLTypes.convert(val, translations));
                            }
+                           // a Double goes as a double: Tool.toString() rewrites digit runs such
+                           // as 3.699999988079071 into 3.7, which no longer equals the value
+                           else if(db2 && val instanceof Double) {
+                              ((PreparedStatement) stmt).setDouble(inIdx, (Double) val);
+                           }
                            else if(db2 && val instanceof Number) {
                               ((PreparedStatement) stmt).
                                  setString(inIdx, db2NumberString(val));
