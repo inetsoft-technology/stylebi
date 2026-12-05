@@ -48,6 +48,8 @@ export class AggregateOption implements OnInit {
    @Input() percentSupport: boolean = true;
    @Input() grayedOutValues: string[] = [];
    @Input() availableFields: DataRef[];
+   // the Calculation section of the calculate pane is expanded (modern shell)
+   calculateExpanded: boolean = false;
    aggregateStatus: boolean;
    formulas: AggregateFormula[];
    formulaObjs: any[];

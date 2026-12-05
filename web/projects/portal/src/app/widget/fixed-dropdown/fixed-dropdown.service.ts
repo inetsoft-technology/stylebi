@@ -139,6 +139,15 @@ export class FixedDropdownService {
       if(options.zIndex != null) {
          dropdown.zIndex = options.zIndex;
       }
+
+      if(options.closeOnAncestorScroll) {
+         dropdown.closeOnAncestorScroll = true;
+         dropdown.anchor = options.anchor;
+      }
+
+      if(options.fitViewport) {
+         dropdown.fitViewport = true;
+      }
    }
 
    get container(): Element {

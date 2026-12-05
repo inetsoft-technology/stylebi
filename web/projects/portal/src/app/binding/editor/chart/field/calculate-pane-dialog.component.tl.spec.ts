@@ -238,9 +238,10 @@ describe("Group 3 - ok()", () => {
 
       comp.ok(makeMouseEvent());
 
-      expect((comp.calculator as RunningTotalCalcInfo).resetLevel)
-         .toBe(RunningTotalCalcRestLevel.NONE);
+      // ok() commits buildResult(), a clone: the working copy is not changed (#83368)
       expect(emitSpy).toHaveBeenCalled();
+      expect((emitSpy.mock.calls[0][0].calc as RunningTotalCalcInfo).resetLevel)
+         .toBe(RunningTotalCalcRestLevel.NONE);
    });
 });
 

@@ -46,6 +46,9 @@ export class FixedDropdownDirective implements OnDestroy {
    private _closeOnOutsideClick: boolean = true;
    private _closeOnWindowResize: boolean = true;
    private _closeOnEsc: boolean = true;
+   // opt-in (default false): see DropdownOptions
+   @Input() closeOnAncestorScroll: boolean = false;
+   @Input() fitViewport: boolean = false;
    private _zIndex: number = null;
    private dropdown: DropdownRef = null;
    private isDropdownOpenOnMousedown: boolean;
@@ -162,6 +165,15 @@ export class FixedDropdownDirective implements OnDestroy {
             closeOnWindowResize: this.closeOnWindowResize,
             zIndex: this.zIndex,
          };
+
+         if(this.closeOnAncestorScroll) {
+            options.closeOnAncestorScroll = true;
+            options.anchor = this.elementRef.nativeElement;
+         }
+
+         if(this.fitViewport) {
+            options.fitViewport = true;
+         }
 
          this.openChange.emit(true);
          this.dropdown = this.dropdownService.open(this.fixedDropdown, options);

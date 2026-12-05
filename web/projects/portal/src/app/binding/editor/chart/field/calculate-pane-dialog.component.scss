@@ -18,3 +18,66 @@
 select {
   width: 100%;
 }
+
+// Inline in the Edit Measure pane (modern shell, .calc-inline is set only then): the rows use the
+// whole width of the section, the dialog's container padding and row gutters are gone.
+.calc-inline {
+  padding: 0;
+  max-width: none;
+
+  .row {
+    --bs-gutter-x: 0;
+    column-gap: var(--inet-space-4);
+  }
+
+  // the checkbox and its label share the centre line of the select beside them
+  .form-check {
+    display: flex;
+    align-items: center;
+    min-height: 0;
+    margin: 0;
+    padding-left: 0;
+
+    .form-check-input {
+      float: none;
+      flex: none;
+      margin: 0 var(--inet-space-4) 0 0;
+    }
+
+    .form-check-label {
+      padding-left: 0;
+    }
+  }
+
+  // two checkboxes need about 175px each: stacked one per line
+  .calc-stack {
+    flex-direction: column;
+    align-items: flex-start;
+    row-gap: var(--inet-space-4);
+
+    > .col {
+      flex: 0 0 auto;
+      width: auto;
+    }
+  }
+
+  // the help glyph: a 24 x 24 box at the right end of the first row, the glyph 20px inside it
+  .calc-help {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+
+    > i {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      font-size: 20px;
+      line-height: 1;
+    }
+  }
+}

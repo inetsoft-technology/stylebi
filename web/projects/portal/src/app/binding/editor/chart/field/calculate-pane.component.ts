@@ -15,9 +15,19 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, EventEmitter, Input, Output } from "@angular/core";
+import {
+   ChangeDetectorRef,
+   Component,
+   ElementRef,
+   EventEmitter,
+   Input,
+   Output,
+   ViewChild
+} from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { Observable } from "rxjs";
+import { GuiTool } from "../../../../common/util/gui-tool";
+import { FIXED_DROPDOWN_REFIT_EVENT } from "../../../../widget/fixed-dropdown/fixed-dropdown.component";
 import { UIContextService } from "../../../../common/services/ui-context.service";
 import { Tool } from "../../../../../../../shared/util/tool";
 import { ModelService } from "../../../../widget/services/model.service";
@@ -45,11 +55,13 @@ import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/cu
 
 import { FormsModule } from "@angular/forms";
 
+let nextSectionId = 0;
+
 @Component({
     selector: "calculate-pane",
     templateUrl: "calculate-pane.component.html",
     styleUrls: ["./calculate-pane.component.scss"],
-    imports: [FormsModule, CustomSelectComponent]
+    imports: [FormsModule, CustomSelectComponent, CalculatePaneDialog]
 })
 export class CalculatePane {
    @Input() enabled: boolean = true;
@@ -60,13 +72,42 @@ export class CalculatePane {
    @Output() onCalcChanged: EventEmitter<any> = new EventEmitter<any>();
    // the Calculation dialog is open (true) or closed (false), by OK, Cancel, the X or Esc
    @Output() dialogOpen = new EventEmitter<boolean>();
+   // modern shell: the inline Calculation section was expanded (true) or collapsed (false)
+   @Output() expandedChange = new EventEmitter<boolean>();
+   @ViewChild("trendSelect") trendSelect: CustomSelectComponent;
+   @ViewChild("section") section: CalculatePaneDialog;
+   @ViewChild("sectionHost") sectionHost: ElementRef<HTMLElement>;
    formulas: AggregateFormula[] = AssetUtil.getDefaultFormulas();
    baseCalcs: Array<any>;
    defaultCalcs: Array<any>;
    customCalc: CalculateInfo;
    agg: ChartAggregateRef;
 
+   // modern shell: the Calculation section below the Trend row. Collapsed on every open of the
+   // pane; rendered (and its lists loaded) from the first expand on, and kept, hidden, when collapsed
+   expanded: boolean = false;
+   everExpanded: boolean = false;
+   readonly sectionId = `calculate-section-${nextSectionId++}`;
+   // the section's working copy when it is created; it is never rebound, reseeds go through
+   // section.reseed()
+   sectionSeed: CalculateInfo = null;
+   percOfDims: Array<DimensionInfo>;
+   percOfLevels: Array<DimensionInfo>;
+   valueOfDatas: Array<DimensionInfo>;
+   breakByDims: Array<DimensionInfo>;
+   movingDims: Array<DimensionInfo>;
+   supportResetMap: Map<string, boolean>;
+   resetOptsMap: Map<string, Array<any>>;
+   private loaded: boolean = false;
+
    @Input() set aggregate(aggRef: ChartAggregateRef) {
+      if(this.agg !== aggRef) {
+         this.expanded = false;
+         this.everExpanded = false;
+         this.loaded = false;
+         this.sectionSeed = null;
+      }
+
       this.agg = aggRef;
       this.initBuildInCalcs();
    }
@@ -85,8 +126,28 @@ export class CalculatePane {
    constructor(private dialogService: NgbModal,
                private modelService: ModelService,
                private bindingService: BindingService,
-               private uiContextService: UIContextService)
+               private uiContextService: UIContextService,
+               private changeRef: ChangeDetectorRef,
+               private elementRef: ElementRef)
    {
+   }
+
+   // with the organization's modern switch on the Calculation fields are an inline section; with
+   // it off Edit opens the Calculation dialog as on the main branch
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   get isVs(): boolean {
+      return this.uiContextService.isVS();
+   }
+
+   get runtimeId(): string {
+      return this.bindingService.runtimeId;
+   }
+
+   get assemblyName(): string {
+      return this.bindingService.assemblyName;
    }
 
    get DIMS_URL(): string {
@@ -217,6 +278,137 @@ export class CalculatePane {
          }
 
          calculateDialog.resetOptsMap = map;
+      });
+   }
+
+   /**
+    * Write a calculation edited in the inline section: what the dialog's OK does. Called only
+    * from the section's controls (and Custom...), never from change detection, expand or reseed.
+    */
+   applyCalc(result: any): void {
+      this.aggregate.calculateInfo = result.calc;
+      this.percentageDirection = result.percentageDirection;
+      this.customCalc = null;
+      this.calcChanged();
+      this.onCalcChanged.emit({
+         aggr: this.aggregate,
+         percentageDirection: this.percentageDirection
+      });
+   }
+
+   toggleSection(): void {
+      if(this.expanded) {
+         this.collapse();
+      }
+      else {
+         this.expand();
+      }
+   }
+
+   private expand(): void {
+      this.expanded = true;
+
+      if(!this.everExpanded) {
+         this.everExpanded = true;
+         this.sectionSeed = Tool.clone(this.aggregate.calculateInfo);
+         this.loadSectionData();
+      }
+
+      this.expandedChange.emit(true);
+      this.changeRef.detectChanges();
+      // the content grew because the user asked: the pane may shift up to keep its footer in view
+      this.elementRef.nativeElement.dispatchEvent(
+         new CustomEvent(FIXED_DROPDOWN_REFIT_EVENT, {bubbles: true}));
+      this.focusCalculateSelect();
+   }
+
+   private collapse(): void {
+      if(this.expanded) {
+         this.expanded = false;
+         this.expandedChange.emit(false);
+      }
+   }
+
+   /**
+    * The Trend select picked something. The existing setter runs first; then None collapses the
+    * section, Custom... expands it and writes the default Percent calculation, and a preset
+    * replaces the section's working copy (n = 1, unwritten edits dropped).
+    */
+   onTrendChange(calc: CalculateInfo): void {
+      this.calculateValue = calc;
+
+      if(this.calculateValue == null) {
+         this.collapse();
+         this.section?.reseed(null);
+         this.trendSelect?.triggerRef?.nativeElement?.focus();
+      }
+      else if(this.customCalc) {
+         // the section opens on the default Percent calculation, which is written now
+         if(!this.expanded) {
+            this.expand();
+         }
+
+         if(this.section) {
+            this.section.reseed(null);
+            this.applyCalc(this.section.buildResult());
+         }
+      }
+      else {
+         this.section?.reseed(Tool.clone(this.aggregate.calculateInfo));
+      }
+   }
+
+   private focusCalculateSelect(): void {
+      const trigger = this.sectionHost?.nativeElement
+         ?.querySelector<HTMLElement>("custom-select#calculateClassType button");
+      trigger?.focus();
+   }
+
+   // the lists of the section are loaded once, at the first expand
+   private loadSectionData(): void {
+      if(this.loaded) {
+         return;
+      }
+
+      this.loaded = true;
+
+      this.getDimensions().subscribe((data: Map<String, Array<DimensionInfo>>) => {
+         if(!data) {
+            return;
+         }
+
+         this.percOfDims = data[CalculatorConstants.PERCENT_DIMS_TAG];
+         this.percOfLevels = data[CalculatorConstants.PERCENT_LEVEL_TAG];
+         this.valueOfDatas = data[CalculatorConstants.VALUE_OF_TAG];
+         this.breakByDims = data[CalculatorConstants.BREAK_BY_TAG];
+         this.movingDims = data[CalculatorConstants.MOVING_TAG];
+      });
+
+      this.isSupportReset().subscribe((data: any) => {
+         this.supportResetMap = data;
+      });
+
+      this.getResetOptions().subscribe((data: Map<string, Array<any>>) => {
+         let map = new Map<string, Array<any>>();
+         let arr = [
+            CalculatorConstants.INNER_DIMENSION,
+            CalculatorConstants.ROW_INNER_DIMENSION,
+            CalculatorConstants.COLUMN_INNER_DIMENSION
+         ];
+
+         for(let key of arr) {
+            let vars: Array<any> = !!data ? data[key] : null;
+            let resetOptsData: Array<any> = new Array<any>();
+
+            for(let i = 0; !!vars && i < vars.length; i++) {
+               let opts: Array<any> = vars[i];
+               resetOptsData.push({label: opts[0], data: parseInt(opts[1], 10)});
+            }
+
+            map.set(key, resetOptsData);
+         }
+
+         this.resetOptsMap = map;
       });
    }
 

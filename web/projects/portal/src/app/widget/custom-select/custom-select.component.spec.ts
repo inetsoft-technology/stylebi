@@ -356,3 +356,99 @@ describe("CustomSelectComponent", () => {
       }));
    });
 });
+
+// #83368, criterion 25: with the modern shell on, Esc closes only the open list. The Esc keyup that
+// follows is dispatched on the trigger and bubbles to the document, where the pane around the
+// select closes itself on Esc (FixedDropdownComponent.closeFromOutsideEsc); it must not get there.
+describe("CustomSelectComponent - Esc with a list open [#83368 criterion 25]", () => {
+   let fixture: ComponentFixture<TestHostComponent>;
+   let trigger: HTMLButtonElement;
+   let documentKeyups: KeyboardEvent[];
+   const onDocumentKeyup = (e: KeyboardEvent) => documentKeyups.push(e);
+
+   beforeEach(async () => {
+      await TestBed.configureTestingModule({
+         imports: [FormsModule, CustomSelectComponent, TestHostComponent],
+      }).compileComponents();
+      documentKeyups = [];
+      document.addEventListener("keyup", onDocumentKeyup);
+      fixture = TestBed.createComponent(TestHostComponent);
+      document.body.appendChild(fixture.nativeElement);
+      fixture.detectChanges();
+      trigger = fixture.debugElement.query(By.css(".custom-select-trigger")).nativeElement;
+   });
+
+   afterEach(() => {
+      document.removeEventListener("keyup", onDocumentKeyup);
+      document.body.classList.remove("viz-shell");
+      fixture.destroy();
+   });
+
+   function escape(target: Element, type: "keydown" | "keyup"): void {
+      target.dispatchEvent(new KeyboardEvent(type, { key: "Escape", bubbles: true }));
+      fixture.detectChanges();
+   }
+
+   it("should keep the keyup of an Esc on an option from the document, and close the list", fakeAsync(() => {
+      document.body.classList.add("viz-shell");
+      openDropdown(fixture);
+      expect(getOptions().length).toBe(2);
+
+      escape(getOptions().item(0), "keydown");
+      tick();
+      // the list is gone and focus is on the trigger, so the keyup is dispatched there
+      expect(getOptions().length).toBe(0);
+      expect(document.activeElement).toBe(trigger);
+      escape(trigger, "keyup");
+
+      expect(documentKeyups).toHaveLength(0);
+      expect(fixture.componentInstance.value).toBe("one");
+   }));
+
+   it("should keep the keyup of an Esc on the trigger with the list open from the document", fakeAsync(() => {
+      document.body.classList.add("viz-shell");
+      openDropdown(fixture);
+
+      escape(trigger, "keydown");
+      tick();
+      expect(getOptions().length).toBe(0);
+      escape(trigger, "keyup");
+
+      expect(documentKeyups).toHaveLength(0);
+   }));
+
+   it("should let the next Esc keyup through, so a second Esc closes the pane", fakeAsync(() => {
+      document.body.classList.add("viz-shell");
+      openDropdown(fixture);
+      escape(getOptions().item(0), "keydown");
+      tick();
+      escape(trigger, "keyup");
+      expect(documentKeyups).toHaveLength(0);
+
+      // the list is closed now: a second Esc is a plain Esc on the trigger
+      escape(trigger, "keydown");
+      escape(trigger, "keyup");
+
+      expect(documentKeyups).toHaveLength(1);
+   }));
+
+   it("should not swallow the keyup of a closed list's Esc in the main look", fakeAsync(() => {
+      openDropdown(fixture);
+
+      escape(getOptions().item(0), "keydown");
+      tick();
+      escape(trigger, "keyup");
+
+      expect(documentKeyups).toHaveLength(1);
+   }));
+
+   it("should set closeOnAncestorScroll on its dropdown only with the modern shell on", fakeAsync(() => {
+      const component: CustomSelectComponent =
+         fixture.debugElement.query(By.directive(CustomSelectComponent)).componentInstance;
+      expect(component.closeOnAncestorScroll).toBe(false);
+
+      document.body.classList.add("viz-shell");
+
+      expect(component.closeOnAncestorScroll).toBe(true);
+   }));
+});

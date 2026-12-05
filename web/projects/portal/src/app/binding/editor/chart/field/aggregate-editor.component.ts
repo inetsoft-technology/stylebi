@@ -15,7 +15,18 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, EventEmitter, Input, OnInit, Output } from "@angular/core";
+import {
+   AfterViewInit,
+   ChangeDetectorRef,
+   Component,
+   ElementRef,
+   EventEmitter,
+   Input,
+   OnDestroy,
+   OnInit,
+   Output,
+   ViewChild
+} from "@angular/core";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { DataRef } from "../../../../common/data/data-ref";
 import { DataRefType } from "../../../../common/data/data-ref-type";
@@ -36,7 +47,7 @@ import { FormulaOption } from "../../formula-option.component";
     styleUrls: ["./aggregate-editor.component.scss"],
     imports: [FormulaOption, CalculatePane, FormsModule]
 })
-export class AggregateEditor implements OnInit {
+export class AggregateEditor implements OnInit, AfterViewInit, OnDestroy {
    @Input() fieldType: string;
    @Input() chartType: number;
    @Input() availableFields: Array<DataRef>;
@@ -57,6 +68,12 @@ export class AggregateEditor implements OnInit {
       return GuiTool.isVizShell();
    }
 
+   // the Calculation section of the calculate pane is expanded (modern shell)
+   calculateExpanded: boolean = false;
+   // the pane body scrolls and its end is not in view: an 8px shadow above the footer says so
+   shadow: boolean = false;
+   @ViewChild("body") body: ElementRef<HTMLElement>;
+   private resizeObserver: ResizeObserver;
    aggregateStatus: boolean;
    formulaObjs: any[];
    _aggregate: ChartAggregateRef;
@@ -69,7 +86,9 @@ export class AggregateEditor implements OnInit {
       return this._aggregate;
    }
 
-   constructor(private dialogService: NgbModal, private uiContextService: UIContextService) {
+   constructor(private dialogService: NgbModal, private uiContextService: UIContextService,
+               private changeRef: ChangeDetectorRef)
+   {
    }
 
    get cube(): boolean {
@@ -79,6 +98,39 @@ export class AggregateEditor implements OnInit {
    ngOnInit(): void {
       let formulas: AggregateFormula[] = AssetUtil.getFormulas(this.cube ? "cube" : this.aggregate?.dataType);
       this.formulaObjs = AggregateFormula.getFormulaObjs(formulas);
+   }
+
+   ngAfterViewInit(): void {
+      const body = this.body?.nativeElement;
+
+      if(!this.vizShell || !body || typeof ResizeObserver === "undefined") {
+         return;
+      }
+
+      // the body is resized by the cap, its content by an expanded section or a late list
+      this.resizeObserver = new ResizeObserver(() => this.updateShadow());
+      this.resizeObserver.observe(body);
+      Array.from(body.children).forEach((child) => this.resizeObserver.observe(child));
+   }
+
+   ngOnDestroy(): void {
+      this.resizeObserver?.disconnect();
+   }
+
+   /**
+    * The shadow shows while the body scrolls and its end is out of view. It is a cue next to the
+    * scrollbar; nothing else reads it.
+    */
+   updateShadow(): void {
+      const body = this.body?.nativeElement;
+      const shadow = this.vizShell && !!body &&
+         body.scrollHeight > body.clientHeight + 1 &&
+         body.scrollTop + body.clientHeight < body.scrollHeight - 1;
+
+      if(shadow !== this.shadow) {
+         this.shadow = shadow;
+         this.changeRef.detectChanges();
+      }
    }
 
    get discreteValue(): boolean {

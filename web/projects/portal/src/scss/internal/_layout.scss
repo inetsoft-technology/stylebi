@@ -237,6 +237,21 @@ table.table-layout-fixed {
   }
 }
 
+// The Edit Measure pane (opened with fitViewport) is capped to the room below its top, which the
+// fixed dropdown writes as --inet-dropdown-max-height on its host; the pane body scrolls inside the
+// cap (a flex column). Global like .dropdown-pane--behind-dialog: the pane is appended under body.
+.viz-shell .dropdown-pane--fit {
+  max-height: var(--inet-dropdown-max-height);
+  display: flex;
+  flex-direction: column;
+}
+
+// wheeling past the end of a select list does not scroll the pane or page behind it (the list is
+// appended under body, so this cannot sit in the component styles)
+.viz-shell .custom-select-menu {
+  overscroll-behavior: contain;
+}
+
 .dropdown-item--check-right {
   &::after {
     content: '\a0\a0\a0\2714';

@@ -30,6 +30,7 @@ import {
 } from "@angular/core";
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from "@angular/forms";
 import { Tool } from "../../../../../shared/util/tool";
+import { GuiTool } from "../../common/util/gui-tool";
 import { FixedDropdownDirective } from "../fixed-dropdown/fixed-dropdown.directive";
 import { FormsModule } from "@angular/forms";
 import { CommonModule } from "@angular/common";
@@ -91,6 +92,8 @@ export class CustomSelectComponent implements ControlValueAccessor, AfterViewIni
    activeIndex: number = -1;
    readonly listboxId = `custom-select-listbox-${nextListboxId++}`;
    suppressTriggerSelfAction: boolean = false;
+   // set by an Esc keydown that closed the list: the keyup that follows is not for the pane around
+   private swallowEscKeyup: boolean = false;
    private explicitlyDisabled: boolean = false;
    private formDisabled: boolean = false;
    private onChange: (value: any) => void = () => {};
@@ -166,13 +169,38 @@ export class CustomSelectComponent implements ControlValueAccessor, AfterViewIni
 
    onTriggerBlur(): void {
       this.focused = false;
+      this.swallowEscKeyup = false;
       this.onTouched();
+   }
+
+   // With the modern shell on, the select lists close on a scroll of what holds the trigger (the
+   // list does not follow it)
+   get closeOnAncestorScroll(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /**
+    * Esc closes only the open list. The keyup that follows is dispatched on the trigger (focus went
+    * back to it) and bubbles to the document, where the pane around the select closes itself on
+    * Esc: with the modern shell on that keyup is swallowed so one Esc closes one thing.
+    */
+   onTriggerKeyup(event: KeyboardEvent): void {
+      if(this.swallowEscKeyup && event.key === "Escape") {
+         this.swallowEscKeyup = false;
+         event.stopPropagation();
+      }
+   }
+
+   private armEscKeyupSwallow(): void {
+      this.swallowEscKeyup = GuiTool.isVizShell();
    }
 
    onTriggerKeydown(event: KeyboardEvent): void {
       if(this.isDisabled) {
          return;
       }
+
+      this.swallowEscKeyup = false;
 
       switch(event.key) {
       case "ArrowDown":
@@ -207,6 +235,7 @@ export class CustomSelectComponent implements ControlValueAccessor, AfterViewIni
          if(this.open) {
             event.preventDefault();
             this.closeDropdown();
+            this.armEscKeyupSwallow();
          }
          break;
       }
@@ -241,6 +270,7 @@ export class CustomSelectComponent implements ControlValueAccessor, AfterViewIni
          event.preventDefault();
          this.closeDropdown();
          this.focusTrigger();
+         this.armEscKeyupSwallow();
          break;
       case "Tab":
          this.closeDropdown();

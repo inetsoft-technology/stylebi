@@ -19,6 +19,7 @@ import { OnInit, ViewChild, Directive } from "@angular/core";
 import { BindingService } from "../services/binding.service";
 import { Tool } from "../../../../../shared/util/tool";
 import { UIContextService } from "../../common/services/ui-context.service";
+import { GuiTool } from "../../common/util/gui-tool";
 import { FixedDropdownDirective } from "../../widget/fixed-dropdown/fixed-dropdown.directive";
 
 @Directive()
@@ -41,6 +42,11 @@ export class FieldMC implements OnInit {
 
    protected isBindingChanged(): boolean {
       return this.obindingModel != JSON.stringify(this.bindingService.bindingModel);
+   }
+
+   // org-level modern switch: the Edit Measure pane is kept inside the viewport (fitViewport)
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
    }
 
    get vsId() {

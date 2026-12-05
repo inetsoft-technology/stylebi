@@ -15,19 +15,21 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<modal-header [title]="'_#(Calculation)'"
-  (onCancel)="cancel($event)" [cshid]="'ChartCalculation'">
-</modal-header>
+@if (!inline) {
+  <modal-header [title]="'_#(Calculation)'"
+    (onCancel)="cancel($event)" [cshid]="'ChartCalculation'">
+  </modal-header>
+}
 @if (calculator) {
-  <div class="modal-body" blockMouse>
-    <div class="container form-container">
+  <div class="modal-body" blockMouse [isBlockMouse]="!inline">
+    <div class="container form-container" [class.calc-inline]="inline">
       <div class="row shell-form-row--field">
         <div class="col">
           <div class="form-floating">
             <custom-select [options]="calcTypeOptions"
                            id="calculateClassType"
                            [ngModel]="calculator.classType"
-                           (selectionChange)="calcTypeChange($event)"
+                           (selectionChange)="calcTypeChange($event); edited()"
                            placeholder="_#(Calculate)">
             </custom-select>
             <label for="calculateClassType"><span>_#(Calculate)</span></label>
@@ -37,11 +39,16 @@
           <div class="col-auto">
             <div class="form-check">
               <input type="checkbox" class="form-check-input" id="percent"
-                [(ngModel)]="changeCalculator.asPercent"/>
+                [(ngModel)]="changeCalculator.asPercent" (ngModelChange)="edited()"/>
               <label class="form-check-label" for="percent">
                 _#(As percent)
               </label>
             </div>
+          </div>
+        }
+        @if (inline) {
+          <div class="col-auto calc-help">
+            <i [helpLink]="'ChartCalculation'" class="icon-btn-ghost icon-btn-ghost--glyph" tabindex="0" role="link" aria-label="_#(Help Information)" title="_#(Help Information)" enterClick></i>
           </div>
         }
       </div>
@@ -52,7 +59,7 @@
             <div class="col d-flex flex-column">
               <div class="form-floating">
                <custom-select [options]="percentageOfOptions"
-                              [(ngModel)]="percOfValue"
+                              [(ngModel)]="percOfValue" (ngModelChange)="edited()"
                               placeholder="_#(calculationOf)"
                               id="percOfValue">
                </custom-select>
@@ -66,6 +73,7 @@
                 <div class="form-floating">
                   <dynamic-combo-box [valueOnly]="!isVs"
                     [values]="percents" [(value)]="percentageDirection"
+                    (valueChange)="edited()"
                     [vsId]="runtimeId" [variables]="variables"
                     [assemblyName]="assemblyName"
                     [label]="getPercentOfLabel()">
@@ -84,7 +92,7 @@
             <div class="col d-flex flex-column">
               <div class="form-floating">
                 <custom-select [options]="valueOfOptions"
-                               [(ngModel)]="changeColumn"
+                               [(ngModel)]="changeColumn" (ngModelChange)="edited()"
                                id="changeColumn"
                                placeholder="_#(Value of)">
                 </custom-select>
@@ -96,7 +104,7 @@
             <div class="col d-flex flex-column">
               <div class="form-floating">
                <custom-select [options]="fromOptions"
-                              [(ngModel)]="changeCalculator.from"
+                              [(ngModel)]="changeCalculator.from" (ngModelChange)="edited()"
                               placeholder="_#(From)"
                               id="calculatorFrom">
                </custom-select>
@@ -113,7 +121,7 @@
             <div class="col d-flex flex-column">
               <div class="form-floating">
                <custom-select [options]="aggregateOptions"
-                              [(ngModel)]="aggregateCalculator.aggregate"
+                              [(ngModel)]="aggregateCalculator.aggregate" (ngModelChange)="edited()"
                               placeholder="_#(Aggregate)">
                </custom-select>
                 <label><span>_#(Aggregate)</span></label>
@@ -124,7 +132,7 @@
             <div  class="row shell-form-row--field">
               <div class="col d-flex flex-column">
                 <label class="form-label">{{npLabel}}</label>
-                <number-stepper [(ngModel)]="n" [min]="1" [invalid]="!isNValid()">
+                <number-stepper [(ngModel)]="n" (ngModelChange)="edited()" [min]="1" [invalid]="!isNValid()">
              </number-stepper>
               </div>
             </div>
@@ -138,7 +146,7 @@
             <div class="col d-flex flex-column">
               <div class="form-floating">
                <custom-select [options]="valueOfOptions"
-                              [(ngModel)]="valueOfColumn"
+                              [(ngModel)]="valueOfColumn" (ngModelChange)="edited()"
                               placeholder="_#(Value of)">
                </custom-select>
                 <label><span>_#(Value of)</span></label>
@@ -149,7 +157,7 @@
             <div class="col d-flex flex-column">
               <div class="form-floating">
                <custom-select [options]="fromOptions"
-                              [(ngModel)]="valueOfCalculator.from"
+                              [(ngModel)]="valueOfCalculator.from" (ngModelChange)="edited()"
                               placeholder="_#(From)">
                </custom-select>
                 <label><span>_#(From)</span></label>
@@ -169,7 +177,7 @@
           <div class="col d-flex flex-column">
             <div class="form-floating">
              <custom-select [options]="breakByOptions"
-                            [(ngModel)]="breakBy"
+                            [(ngModel)]="breakBy" (ngModelChange)="edited()"
                             placeholder="_#(Break By)">
              </custom-select>
               <label><span>_#(Break By)</span></label>
@@ -183,7 +191,7 @@
           <div class="col d-flex flex-column">
             <div class="form-floating">
             <custom-select [options]="resetOptions"
-                           [(ngModel)]="runningTotalCalculator.resetLevel"
+                           [(ngModel)]="runningTotalCalculator.resetLevel" (ngModelChange)="edited()"
                            placeholder="_#(Reset at)">
             </custom-select>
               <label><span>_#(Reset at)</span></label>
@@ -198,7 +206,7 @@
             <div class="col d-flex flex-column">
               <div class="form-floating">
                <custom-select [options]="movingDimensionOptions"
-                              [(ngModel)]="movingCalculator.innerDim"
+                              [(ngModel)]="movingCalculator.innerDim" (ngModelChange)="edited()"
                               placeholder="_#(Moving Of)">
                </custom-select>
                 <label><span>_#(calculationOf)</span></label>
@@ -209,20 +217,20 @@
         <div class="row shell-form-row--field">
           <div class="col d-flex flex-column">
             <label class="form-label">_#(Previous)</label>
-            <number-stepper [(ngModel)]="movingCalculator.previous" [min]="0">
+            <number-stepper [(ngModel)]="movingCalculator.previous" (ngModelChange)="edited()" [min]="0">
              </number-stepper>
           </div>
           <div class="col d-flex flex-column">
             <label class="form-label">_#(Next)</label>
-            <number-stepper [(ngModel)]="movingCalculator.next" [min]="0">
+            <number-stepper [(ngModel)]="movingCalculator.next" (ngModelChange)="edited()" [min]="0">
              </number-stepper>
           </div>
         </div>
-        <div class="row shell-form-row--field">
+        <div class="row shell-form-row--field" [class.calc-stack]="inline">
           <div class="col">
             <div class="form-check">
               <input type="checkbox" class="form-check-input" id="currentValue"
-                [(ngModel)]="movingCalculator.includeCurrentValue"/>
+                [(ngModel)]="movingCalculator.includeCurrentValue" (ngModelChange)="edited()"/>
               <label class="form-check-label" for="currentValue">
                 _#(Include current value)
               </label>
@@ -231,7 +239,7 @@
           <div class="col">
             <div class="form-check">
               <input type="checkbox" class="form-check-input" id="null"
-                [(ngModel)]="movingCalculator.nullIfNoEnoughValue"/>
+                [(ngModel)]="movingCalculator.nullIfNoEnoughValue" (ngModelChange)="edited()"/>
               <label class="form-check-label" for="null">
                 _#(Null if not enough value)
               </label>
@@ -242,8 +250,10 @@
     </div>
   </div>
 }
-<div class="modal-footer" blockMouse>
-  <button class="btn btn-primary" (click)="ok($event)"
-  [disabled]="okDisabled()">_#(OK)</button>
-  <button class="btn btn-default" (click)="cancel($event)">_#(Cancel)</button>
-</div>
+@if (!inline) {
+  <div class="modal-footer" blockMouse>
+    <button class="btn btn-primary" (click)="ok($event)"
+    [disabled]="okDisabled()">_#(OK)</button>
+    <button class="btn btn-default" (click)="cancel($event)">_#(Cancel)</button>
+  </div>
+}

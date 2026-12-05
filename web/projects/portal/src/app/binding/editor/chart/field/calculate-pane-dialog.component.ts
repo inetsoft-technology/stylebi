@@ -41,11 +41,14 @@ import { ModalHeaderComponent } from "../../../../widget/modal-header/modal-head
 import { CustomSelectOption, CustomSelectComponent } from "../../../../widget/custom-select/custom-select.component";
 
 import { NumberStepperComponent } from "../../../../widget/number-stepper/number-stepper.component";
+import { HelpLinkDirective } from "../../../../widget/help-link/help-link.directive";
+import { EnterClickDirective } from "../../../../widget/directive/enter-click.directive";
 @Component({
     selector: "calculate-pane-dialog",
     templateUrl: "calculate-pane-dialog.component.html",
     styleUrls: ["calculate-pane-dialog.component.scss"],
-    imports: [ModalHeaderComponent, BlockMouseDirective, FormsModule, DynamicComboBox, CustomSelectComponent, NumberStepperComponent]
+    imports: [ModalHeaderComponent, BlockMouseDirective, FormsModule, DynamicComboBox, CustomSelectComponent, NumberStepperComponent,
+               HelpLinkDirective, EnterClickDirective]
 })
 export class CalculatePaneDialog implements OnInit {
    @Input() aggreName: string;
@@ -66,6 +69,9 @@ export class CalculatePaneDialog implements OnInit {
    @Input() assemblyName: string;
    @Input() percentageDirection: string;
    @Input() supportPercentageDirection: boolean = false;
+   // rendered inline in the Edit Measure pane (modern shell) instead of as a modal: no header, no
+   // footer with OK and Cancel, nothing blocks the mouse. Every edit is reported through onEdit.
+   @Input() inline: boolean = false;
 
    _calculator: CalculateInfo;
    n: number = 1; // n or p
@@ -186,6 +192,8 @@ export class CalculatePaneDialog implements OnInit {
    }
 
    @Output() onCommit: EventEmitter<any> = new EventEmitter<any>();
+   // inline: the result of one edit, as OK would commit it (see buildResult)
+   @Output() onEdit: EventEmitter<any> = new EventEmitter<any>();
    @Output() onCancel: EventEmitter<string> = new EventEmitter<string>();
    calcDatas: Array<any>;
    fromDatas1: Array<any>;
@@ -251,6 +259,10 @@ export class CalculatePaneDialog implements OnInit {
          AggregateFormula.POPULATION_VARIANCE
       ];
 
+      this.normalizeCalculator();
+   }
+
+   private normalizeCalculator(): void {
       this.calculator = this.getBaseCalc(this.calcDatas, this.calculator);
 
       if(this.calculator.classType === "PERCENT") {
@@ -259,6 +271,19 @@ export class CalculatePaneDialog implements OnInit {
          if(calc.level <= 0) {
             calc.level = 1;
          }
+      }
+   }
+
+   /**
+    * Inline: replace the working copy (the Trend select picked a preset). n goes back to 1 and
+    * unwritten edits are dropped. The caller passes a clone, never the preset object itself.
+    */
+   reseed(calc: CalculateInfo): void {
+      this.n = 1;
+      this.calculator = calc;
+
+      if(this.calcDatas) {
+         this.normalizeCalculator();
       }
    }
 
@@ -364,7 +389,7 @@ export class CalculatePaneDialog implements OnInit {
          let levels = this.percOfLevels;
          let idx: number = -1;
 
-         for(let i = 0; i < levels.length; i++) {
+         for(let i = 0; !!levels && i < levels.length; i++) {
             if(levels[i].data == val) {
                idx = i;
                break;
@@ -405,7 +430,7 @@ export class CalculatePaneDialog implements OnInit {
       }
       else if(classType === "CHANGE") {
          let calc = new ChangeCalcInfo();
-         calc.columnName = this.valueOfDatas.length > 0 ? this.valueOfDatas[0].data : null;
+         calc.columnName = this.valueOfDatas?.length > 0 ? this.valueOfDatas[0].data : null;
          calc.from = 0;
          calc.asPercent = false;
          calc.view = "Change from first";
@@ -435,7 +460,7 @@ export class CalculatePaneDialog implements OnInit {
       }
       else if(classType === "VALUE") {
          let calc = new ValueOfCalcInfo();
-         calc.columnName = this.valueOfDatas.length > 0 ? this.valueOfDatas[0].data : null;
+         calc.columnName = this.valueOfDatas?.length > 0 ? this.valueOfDatas[0].data : null;
          calc.from = 0;
          calc.view = "Value of first";
          this.calculator = calc;
@@ -473,30 +498,58 @@ export class CalculatePaneDialog implements OnInit {
       this.onCancel.emit("cancel");
    }
 
-   ok(evt: MouseEvent): void {
-      if((<ChangeCalcInfo> this.calculator).columnName == "null") {
-         (<ChangeCalcInfo> this.calculator).columnName = null;
+   /**
+    * The calculation as OK commits it, built from a clone: the working copy is not changed (a
+    * second call would otherwise append "(n)" again). The "(n)" is appended to the aggregate of a
+    * running total or sliding calculation that takes one, a null n counts as 1, the column "null"
+    * becomes null, and a reset level the break-by column cannot offer becomes NONE. Inline, the
+    * reset level is only forced once the reset options (and the support map) have loaded: until
+    * then the level the calculation came with stays.
+    */
+   buildResult(): { calc: CalculateInfo, percentageDirection: string } {
+      const calc: CalculateInfo = Tool.clone(this.calculator);
+
+      if((<ChangeCalcInfo> calc).columnName == "null") {
+         (<ChangeCalcInfo> calc).columnName = null;
       }
 
       if(this.npVisible) {
-         this.n = this.n == null ? 1 : this.n;
-         this.calculator["aggregate"] += ("(" + this.n + ")");
+         const n = this.n == null ? 1 : this.n;
+         calc["aggregate"] += ("(" + n + ")");
       }
 
       // reset the rest level when calculator do not support it.
-      if(this.calculator.classType === "RUNNINGTOTAL" &&
-         this.runningTotalCalculator.resetLevel != RunningTotalCalcRestLevel.NONE &&
+      const loaded = !this.inline || !!this.resetOptsMap && !!this.supportResetMap;
+
+      if(loaded && calc.classType === "RUNNINGTOTAL" &&
+         (<RunningTotalCalcInfo> calc).resetLevel != RunningTotalCalcRestLevel.NONE &&
          (!this.resetOptsData || this.resetOptsData.length == 0))
       {
-         this.runningTotalCalculator.resetLevel = RunningTotalCalcRestLevel.NONE;
+         (<RunningTotalCalcInfo> calc).resetLevel = RunningTotalCalcRestLevel.NONE;
       }
 
-      evt.stopPropagation();
-
-      this.onCommit.emit({
-         calc: this.calculator,
+      return {
+         calc: calc,
          percentageDirection: this.percentageDirection
-      });
+      };
+   }
+
+   /**
+    * Inline: called by each control when the user changed it; the only way an edit is written. An
+    * invalid n/p (the alert is showing) writes nothing, the last valid value stays.
+    */
+   edited(): void {
+      if(!this.inline || this.npVisible && !this.isNValid()) {
+         return;
+      }
+
+      this.onEdit.emit(this.buildResult());
+   }
+
+   ok(evt: MouseEvent): void {
+      const result = this.buildResult();
+      evt.stopPropagation();
+      this.onCommit.emit(result);
    }
 
    get calcTypeOptions(): CustomSelectOption<string>[] {

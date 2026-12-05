@@ -35,6 +35,16 @@ import { Rectangle } from "../../common/data/rectangle";
 import { GuiTool } from "../../common/util/gui-tool";
 import { DropdownStackService } from "./dropdown-stack.service";
 
+// Dispatched (bubbling) from inside a dropdown pane after its content grew because of a user
+// action; a pane opened with fitViewport then re-fits itself (see FixedDropdownComponent.reposition)
+export const FIXED_DROPDOWN_REFIT_EVENT = "fixed-dropdown-refit";
+
+// the pane keeps this many px from the viewport edge, in the shift and in the cap
+const VIEWPORT_MARGIN = 8;
+// a capped pane is not smaller than this (defensive minimum)
+const MIN_CAPPED_HEIGHT = 240;
+const MAX_HEIGHT_VAR = "--inet-dropdown-max-height";
+
 @Component({
     selector: "fixed-dropdown",
     templateUrl: "fixed-dropdown.component.html",
@@ -48,6 +58,12 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    @Input() closeOnWindowResize: boolean = true;
    @Input() closeOnEsc: boolean = true;
    @Input() zIndex: number;
+   // opt-in (default false): close while open when an ancestor of the anchor scrolls
+   @Input() closeOnAncestorScroll: boolean = false;
+   // the trigger element; focus returns to it when a scroll closes the dropdown
+   @Input() anchor: Element;
+   // opt-in (default false): cap the height to the viewport, shift the pane up on a user expand
+   @Input() fitViewport: boolean = false;
    @Output() onOpen = new EventEmitter<void>(true);
    @Output() onClose = new EventEmitter<void>();
    @HostBinding("class.fixed-dropdown") fixedDropdownCSS: boolean = true;
@@ -57,6 +73,7 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    private mobile = GuiTool.isMobileDevice();
    // Initially have opacity 0 to prevent showing the viewport repositioning.
    private opacity: number = 0;
+   private resizeObserver: ResizeObserver;
 
    constructor(protected elementRef: ElementRef,
                protected renderer: Renderer2,
@@ -67,6 +84,13 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    }
 
    ngOnInit() {
+      if(this.fitViewport) {
+         const refit = () => this.reposition(true);
+         const host: HTMLElement = this.elementRef.nativeElement;
+         host.addEventListener(FIXED_DROPDOWN_REFIT_EVENT, refit);
+         this.listeners.push(() => host.removeEventListener(FIXED_DROPDOWN_REFIT_EVENT, refit));
+      }
+
       // Wait a tick as the event that may have triggered the dynamic creation of this
       // component may not have bubbled to the document layer yet
       this.listenerTick = setTimeout(
@@ -88,6 +112,13 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
                this.renderer.listen("document", "keyup.esc", (e) => this.closeFromOutsideEsc(e)),
                this.renderer.listen("window", "resize", (e) => this.closeFromWindowResize(e)),
             );
+
+            if(this.closeOnAncestorScroll) {
+               // scroll does not bubble: capture it on the document to see every scroller
+               const onScroll = (e: Event) => this.closeFromAncestorScroll(e);
+               this.document.addEventListener("scroll", onScroll, true);
+               this.listeners.push(() => this.document.removeEventListener("scroll", onScroll, true));
+            }
          }, 0);
    }
 
@@ -98,6 +129,8 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    ngOnDestroy() {
       clearTimeout(this.listenerTick);
       this.listeners.forEach((callback) => callback());
+      this.resizeObserver?.disconnect();
+      this.resizeObserver = null;
    }
 
    @HostBinding("style.top.px")
@@ -169,6 +202,85 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
       }
    }
 
+   /**
+    * Fit the pane into the viewport (only with fitViewport). The pane keeps VIEWPORT_MARGIN from the
+    * viewport edge. With userExpand (the content grew because the user asked) a pane that would
+    * run past the bottom shifts up by the overflow, never down and never above the margin. Either
+    * way its height is capped to the room left below its top, and the pane body scrolls
+    * (.dropdown-pane--fit). Growth that comes later without a user action never moves the pane:
+    * the resize observer only recomputes the cap.
+    */
+   reposition(userExpand: boolean = false): void {
+      if(!this.fitViewport) {
+         return;
+      }
+
+      const host: HTMLElement = this.elementRef.nativeElement;
+      const viewport = GuiTool.getViewportSize()[1];
+
+      if(viewport <= 0) {
+         return;
+      }
+
+      host.style.removeProperty(MAX_HEIGHT_VAR);
+      const height = host.getBoundingClientRect().height;
+      const top = this.dropdownPosition.y;
+      let newTop = top;
+
+      if(userExpand && top + height > viewport - VIEWPORT_MARGIN) {
+         newTop = Math.min(top, Math.max(VIEWPORT_MARGIN, viewport - VIEWPORT_MARGIN - height));
+      }
+
+      // the capped pane is not below the defensive minimum: shift up instead, never above the margin
+      if(height > viewport - newTop - VIEWPORT_MARGIN &&
+         viewport - newTop - VIEWPORT_MARGIN < MIN_CAPPED_HEIGHT)
+      {
+         newTop = Math.min(newTop, Math.max(VIEWPORT_MARGIN,
+                                            viewport - VIEWPORT_MARGIN - MIN_CAPPED_HEIGHT));
+      }
+
+      if(newTop !== top) {
+         this.dropdownPosition = new Point(this.dropdownPosition.x, newTop);
+         host.style.top = newTop + "px";
+      }
+
+      this.applyCap(height);
+      this.observeSize();
+   }
+
+   // the cap is derived from the current top and never moves the pane
+   private applyCap(naturalHeight?: number): void {
+      const host: HTMLElement = this.elementRef.nativeElement;
+      const viewport = GuiTool.getViewportSize()[1];
+
+      if(viewport <= 0) {
+         return;
+      }
+
+      if(naturalHeight == null) {
+         host.style.removeProperty(MAX_HEIGHT_VAR);
+         naturalHeight = host.getBoundingClientRect().height;
+      }
+
+      const cap = viewport - this.dropdownPosition.y - VIEWPORT_MARGIN;
+
+      if(naturalHeight > cap) {
+         host.style.setProperty(MAX_HEIGHT_VAR, cap + "px");
+      }
+      else {
+         host.style.removeProperty(MAX_HEIGHT_VAR);
+      }
+   }
+
+   private observeSize(): void {
+      if(this.resizeObserver || typeof ResizeObserver === "undefined") {
+         return;
+      }
+
+      this.resizeObserver = new ResizeObserver(() => this.applyCap());
+      this.resizeObserver.observe(this.elementRef.nativeElement);
+   }
+
    // check if target is the backdrop of a modal dialog
    private isBackdrop(target: Element): boolean {
       return target.classList.contains("modal") && target.classList.contains("fade");
@@ -227,6 +339,25 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
       if(this.closeOnEsc) {
          this.onClose.emit();
       }
+   }
+
+   /**
+    * Close when an element that holds the anchor scrolls (the anchor moves away from the menu).
+    * A scroll inside the menu, or of an unrelated element, leaves it open. Nothing is selected;
+    * focus goes back to the anchor.
+    */
+   private closeFromAncestorScroll(event: Event) {
+      const target = event.target as Node;
+      const menu: HTMLElement = this.elementRef.nativeElement;
+
+      if(!this.closeOnAncestorScroll || !this.anchor || !target || !target.contains ||
+         !target.contains(this.anchor) || menu.contains(target))
+      {
+         return;
+      }
+
+      this.onClose.emit();
+      (this.anchor as HTMLElement).focus?.();
    }
 
    private closeFromWindowResize(event: Event) {

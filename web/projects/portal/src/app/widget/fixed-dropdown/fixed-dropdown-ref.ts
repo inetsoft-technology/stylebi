@@ -45,6 +45,8 @@ export class DropdownRef {
          const height = bounds.height > 0 ? bounds.height : elem.scrollHeight;
          dropdown.dropdownBounds = new Rectangle(bounds.left, bounds.top, width, height);
          dropdownCmptRef.changeDetectorRef.detectChanges();
+         // no-op unless the dropdown opted in with fitViewport
+         dropdown.reposition(false);
          this.stackService.push(dropdown);
       });
    }

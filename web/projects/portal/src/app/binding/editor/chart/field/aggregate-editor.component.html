@@ -24,48 +24,58 @@
       </button>
     </div>
   }
-  <div class="m-1">
-    <formula-option [vsId]="vsId" [variables]="variables"
-      [availableFields]="availableFields"
-      [grayedOutValues]="grayedOutValues"
-      [enabled]="isAggregated()"
-      [aggregated]="isAggregated()"
-      [aggregate]="aggregate"
-      [formulaObjs]="formulaObjs"
-      (dialogOpen)="dialogOpen.emit($event)">
-    </formula-option>
-  </div>
-  <fieldset [disabled]="cube">
-    <div class="m-1 mt-3">
-      <calculate-pane [enabled]="isTrendSupported()" [aggregate]="aggregate"
-        (dialogOpen)="dialogOpen.emit($event)"></calculate-pane>
+  <!-- the scroll container of the capped pane (modern shell); a plain block in the main look -->
+  <div #body class="popup-editor__body"
+    [class.popup-editor__body--gutter]="calculateExpanded"
+    (scroll)="updateShadow()">
+    <div class="m-1">
+      <formula-option [vsId]="vsId" [variables]="variables"
+        [availableFields]="availableFields"
+        [grayedOutValues]="grayedOutValues"
+        [enabled]="isAggregated()"
+        [aggregated]="isAggregated()"
+        [aggregate]="aggregate"
+        [formulaObjs]="formulaObjs"
+        (dialogOpen)="dialogOpen.emit($event)">
+      </formula-option>
     </div>
-  </fieldset>
-  @if (!isVSWizard) {
-    <div class="m-1 mt-2 d-flex">
-      <div class="form-check">
-        <input id="discrete" type="checkbox" class="form-check-input"
-          [(ngModel)]="discreteValue"
-          [disabled]="discreteDisabled()"/>
-        <label class="form-check-label" for="discrete">
-          _#(Discrete)
-        </label>
+    <fieldset [disabled]="cube">
+      <div class="m-1 mt-3">
+        <calculate-pane [enabled]="isTrendSupported()" [aggregate]="aggregate"
+          (dialogOpen)="dialogOpen.emit($event)"
+          (expandedChange)="calculateExpanded = $event"></calculate-pane>
       </div>
-      <div class="form-check ms-3">
-        @if (isSecondaryAxisSupported) {
-          <input type="checkbox" id="secondary" class="form-check-input"
-            [(ngModel)]="secondaryValue"
-            [disabled]="aggregate.labelOnOppositeAxis"
-            [title]="aggregate.labelOnOppositeAxis ? '_#(viewer.chart.secondaryAxisDisabledTip)' : ''"/>
-        }
-        @if (isSecondaryAxisSupported) {
-          <label class="form-check-label" for="secondary">
-            _#(Secondary Axis)
+    </fieldset>
+    @if (!isVSWizard) {
+      <div class="m-1 mt-2 d-flex">
+        <div class="form-check">
+          <input id="discrete" type="checkbox" class="form-check-input"
+            [(ngModel)]="discreteValue"
+            [disabled]="discreteDisabled()"/>
+          <label class="form-check-label" for="discrete">
+            _#(Discrete)
           </label>
-        }
+        </div>
+        <div class="form-check ms-3">
+          @if (isSecondaryAxisSupported) {
+            <input type="checkbox" id="secondary" class="form-check-input"
+              [(ngModel)]="secondaryValue"
+              [disabled]="aggregate.labelOnOppositeAxis"
+              [title]="aggregate.labelOnOppositeAxis ? '_#(viewer.chart.secondaryAxisDisabledTip)' : ''"/>
+          }
+          @if (isSecondaryAxisSupported) {
+            <label class="form-check-label" for="secondary">
+              _#(Secondary Axis)
+            </label>
+          }
+        </div>
       </div>
-    </div>
-  }
+    }
+    @if (vizShell) {
+      <div class="popup-editor__shadow" [class.popup-editor__shadow--visible]="shadow"
+        aria-hidden="true"></div>
+    }
+  </div>
   @if (vizShell) {
     <div class="popup-editor__footer">
       <button type="button" class="btn btn-secondary" title="_#(Cancel)"
