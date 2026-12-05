@@ -19,61 +19,111 @@
 <!-- The dialog opens on its own, so start focus on the body rather than the close button, which
      would otherwise show a keyboard focus ring before the user has done anything. -->
 <div class="modal-body" tabindex="-1" ngbAutofocus>
-    <div class="step-item font-weight-bold normal-step"
-         [class.current-step]="isCurrentStep(StepIndex.CONNECT_TO_OR_UPLOAD)"
-         [class.active]="isCurrentStep(StepIndex.CONNECT_TO_OR_UPLOAD)"
-         (click)="dataCollapse.toggle()">
-        <div class="step-icon"><div class="step-icon-content">1</div></div>
-        <span class="step-text">_#(Prepare Your Data)</span>
-        <span class="arrow-icon" [ngClass]="dataCollapsed ? 'downward-icon' : 'upward-icon'"></span>
-    </div>
+    @if (vizShell) {
+        <ol class="gs-list" role="list">
+            <li class="gs-step" [class.current]="isCurrentStep(StepIndex.CONNECT_TO_OR_UPLOAD)">
+                <button type="button" class="gs-row gs-head hover-bg-primary"
+                        [attr.aria-expanded]="!dataCollapsed" [attr.aria-controls]="panelId('data')"
+                        [attr.aria-current]="isCurrentStep(StepIndex.CONNECT_TO_OR_UPLOAD) ? 'step' : null"
+                        (click)="dataCollapse.toggle()">
+                    <span class="gs-badge">1</span>
+                    <span class="gs-title">_#(Prepare Your Data)</span>
+                    <span class="gs-chevron" [ngClass]="dataCollapsed ? 'chevron-down-icon' : 'chevron-up-icon'" aria-hidden="true"></span>
+                </button>
+                <div [id]="panelId('data')" #dataCollapse="ngbCollapse" [(ngbCollapse)]="dataCollapsed" class="gs-panel">
+                    <div class="gs-panel-inner">
+                        <button type="button" class="gs-row gs-link hover-bg-primary" (click)="clickConnectTo()">_#(Connect to Data Source)</button>
+                        <button type="button" class="gs-row gs-link hover-bg-primary" (click)="clickUpload()">_#(Upload Data File)</button>
+                    </div>
+                </div>
+            </li>
+            <li class="gs-step" [class.current]="isCurrentStep(StepIndex.CREATE_QUERY_EMPTY_WS)">
+                <button type="button" class="gs-row gs-head hover-bg-primary"
+                        [attr.aria-expanded]="!queryCollapsed" [attr.aria-controls]="panelId('query')"
+                        [attr.aria-current]="isCurrentStep(StepIndex.CREATE_QUERY_EMPTY_WS) ? 'step' : null"
+                        (click)="queryCollapse.toggle()">
+                    <span class="gs-badge">2</span>
+                    <span class="gs-title">_#(getting.started.create.queryOrWs)</span>
+                    <span class="gs-chevron" [ngClass]="queryCollapsed ? 'chevron-down-icon' : 'chevron-up-icon'" aria-hidden="true"></span>
+                </button>
+                <div [id]="panelId('query')" #queryCollapse="ngbCollapse" [(ngbCollapse)]="queryCollapsed" class="gs-panel">
+                    <div class="gs-panel-inner">
+                        <button type="button" class="gs-row gs-link hover-bg-primary" (click)="createQuery()">{{createQueryLabel}}</button>
+                        <button type="button" class="gs-row gs-link hover-bg-primary" (click)="createWs()">_#(Start from Scratch)</button>
+                    </div>
+                </div>
+            </li>
+            <li class="gs-step" [class.current]="isCurrentStep(StepIndex.CREATE_DASHBOARD)">
+                <button type="button" class="gs-row gs-head gs-action hover-bg-primary"
+                        [attr.aria-current]="isCurrentStep(StepIndex.CREATE_DASHBOARD) ? 'step' : null"
+                        (click)="createVs()">
+                    <span class="gs-badge">3</span>
+                    <span class="gs-title">_#(composer.vs.createDashboard)</span>
+                    <span class="gs-chevron chevron-right-icon" aria-hidden="true"></span>
+                </button>
+            </li>
+        </ol>
+        <div class="gs-footer">
+            <input (change)="noShow()" class="form-check-input" type="checkbox" [id]="'no-show-' + uid">
+            <label class="form-check-label" [attr.for]="'no-show-' + uid">_#(getting.started.noshow)</label>
+        </div>
+    } @else {
+        <div class="step-item font-weight-bold normal-step"
+             [class.current-step]="isCurrentStep(StepIndex.CONNECT_TO_OR_UPLOAD)"
+             [class.active]="isCurrentStep(StepIndex.CONNECT_TO_OR_UPLOAD)"
+             (click)="dataCollapse.toggle()">
+            <div class="step-icon"><div class="step-icon-content">1</div></div>
+            <span class="step-text">_#(Prepare Your Data)</span>
+            <span class="arrow-icon" [ngClass]="dataCollapsed ? 'downward-icon' : 'upward-icon'"></span>
+        </div>
 
-    <div #dataCollapse="ngbCollapse" [(ngbCollapse)]="dataCollapsed">
-        <div class="sub-step-pane" [class.active]="isCurrentStep(StepIndex.CONNECT_TO_OR_UPLOAD)">
-            <div class="step-item row font-weight-bold normal-step sub-step-item cursor-pointer hover-bg-primary"
-                 (click)="clickConnectTo()">
-                <span class="col-auto link-text">_#(Connect to Data Source)</span>
-            </div>
-            <div class="step-item row font-weight-bold normal-step sub-step-item cursor-pointer hover-bg-primary"
-                 (click)="clickUpload()">
-                <span class="col-9 link-text">_#(Upload Data File)</span>
+        <div #dataCollapse="ngbCollapse" [(ngbCollapse)]="dataCollapsed">
+            <div class="sub-step-pane" [class.active]="isCurrentStep(StepIndex.CONNECT_TO_OR_UPLOAD)">
+                <div class="step-item row font-weight-bold normal-step sub-step-item cursor-pointer hover-bg-primary"
+                     (click)="clickConnectTo()">
+                    <span class="col-auto link-text">_#(Connect to Data Source)</span>
+                </div>
+                <div class="step-item row font-weight-bold normal-step sub-step-item cursor-pointer hover-bg-primary"
+                     (click)="clickUpload()">
+                    <span class="col-9 link-text">_#(Upload Data File)</span>
+                </div>
             </div>
         </div>
-    </div>
 
-    <div class="step-item font-weight-bold cursor-pointer normal-step"
-         [class.current-step]="isCurrentStep(StepIndex.CREATE_QUERY_EMPTY_WS)"
-         [class.active]="isCurrentStep(StepIndex.CREATE_QUERY_EMPTY_WS)"
-         (click)="queryCollapse.toggle()" [attr.aria-expanded]="!queryCollapsed">
-        <div class="step-icon"><div class="step-icon-content">2</div></div>
-        <span class="step-text">_#(getting.started.create.queryOrWs)</span>
-        <span class="arrow-icon" [ngClass]="queryCollapsed ? 'downward-icon' : 'upward-icon'"></span>
-    </div>
+        <div class="step-item font-weight-bold cursor-pointer normal-step"
+             [class.current-step]="isCurrentStep(StepIndex.CREATE_QUERY_EMPTY_WS)"
+             [class.active]="isCurrentStep(StepIndex.CREATE_QUERY_EMPTY_WS)"
+             (click)="queryCollapse.toggle()" [attr.aria-expanded]="!queryCollapsed">
+            <div class="step-icon"><div class="step-icon-content">2</div></div>
+            <span class="step-text">_#(getting.started.create.queryOrWs)</span>
+            <span class="arrow-icon" [ngClass]="queryCollapsed ? 'downward-icon' : 'upward-icon'"></span>
+        </div>
 
-    <div #queryCollapse="ngbCollapse" [(ngbCollapse)]="queryCollapsed">
-        <div class="sub-step-pane" [class.active]="isCurrentStep(StepIndex.CREATE_QUERY_EMPTY_WS)">
-            <div class="step-item row font-weight-bold normal-step sub-step-item cursor-pointer hover-bg-primary"
-                 (click)="createQuery()">
-                <span class="col-auto link-text">{{createQueryLabel}}</span>
-            </div>
-            <div class="step-item row font-weight-bold normal-step sub-step-item cursor-pointer hover-bg-primary"
-                 (click)="createWs()">
-                <span class="col-9 link-text">_#(Start from Scratch)</span>
+        <div #queryCollapse="ngbCollapse" [(ngbCollapse)]="queryCollapsed">
+            <div class="sub-step-pane" [class.active]="isCurrentStep(StepIndex.CREATE_QUERY_EMPTY_WS)">
+                <div class="step-item row font-weight-bold normal-step sub-step-item cursor-pointer hover-bg-primary"
+                     (click)="createQuery()">
+                    <span class="col-auto link-text">{{createQueryLabel}}</span>
+                </div>
+                <div class="step-item row font-weight-bold normal-step sub-step-item cursor-pointer hover-bg-primary"
+                     (click)="createWs()">
+                    <span class="col-9 link-text">_#(Start from Scratch)</span>
+                </div>
             </div>
         </div>
-    </div>
 
-    <div class="step-item font-weight-bold normal-step cursor-pointer hover-bg-primary"
-         [class.current-step]="isCurrentStep(StepIndex.CREATE_DASHBOARD)"
-         [class.active]="isCurrentStep(StepIndex.CREATE_DASHBOARD)"
-         (click)="createVs()">
-        <div class="step-icon"><div class="step-icon-content">3</div></div>
-        <span class="step-text">_#(composer.vs.createDashboard)</span>
-        <span class="arrow-icon arrow-right-circle-outline-icon"></span>
-    </div>
+        <div class="step-item font-weight-bold normal-step cursor-pointer hover-bg-primary"
+             [class.current-step]="isCurrentStep(StepIndex.CREATE_DASHBOARD)"
+             [class.active]="isCurrentStep(StepIndex.CREATE_DASHBOARD)"
+             (click)="createVs()">
+            <div class="step-icon"><div class="step-icon-content">3</div></div>
+            <span class="step-text">_#(composer.vs.createDashboard)</span>
+            <span class="arrow-icon arrow-right-circle-outline-icon"></span>
+        </div>
 
-    <div class="no-show">
-      <input (change)="noShow()" class="form-check-input" type="checkbox" id="no-show">
-      <label class="form-check-label" for="no-show">_#(getting.started.noshow)</label>
-    </div>
+        <div class="no-show">
+          <input (change)="noShow()" class="form-check-input" type="checkbox" id="no-show">
+          <label class="form-check-label" for="no-show">_#(getting.started.noshow)</label>
+        </div>
+    }
 </div>
