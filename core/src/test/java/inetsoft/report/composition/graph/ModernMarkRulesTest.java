@@ -20,12 +20,17 @@ package inetsoft.report.composition.graph;
 import inetsoft.graph.EGraph;
 import inetsoft.graph.Plotter;
 import inetsoft.graph.VGraph;
+import inetsoft.graph.aesthetic.CategoricalFrame;
+import inetsoft.graph.aesthetic.CompositeVisualFrame;
 import inetsoft.graph.aesthetic.LinearSizeFrame;
 import inetsoft.graph.aesthetic.SizeFrame;
 import inetsoft.graph.aesthetic.StaticSizeFrame;
+import inetsoft.graph.aesthetic.VisualFrame;
+import inetsoft.graph.data.DataSet;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.data.SumDataSet;
 import inetsoft.graph.element.*;
+import inetsoft.graph.geometry.ElementGeometry;
 import inetsoft.graph.internal.GTool;
 import inetsoft.graph.schema.CandlePainter;
 import inetsoft.graph.schema.StockPainter;
@@ -63,7 +68,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -280,6 +288,57 @@ class ModernMarkRulesTest {
       assertEquals(-1, box.getBoxCornerRadius(), 1e-9);
       assertFalse(box.isBoxWidthRule());
       assertFalse(box.isBoxHeightFloor());
+   }
+
+   @Test
+   void aMarkedBoxPlotPutsItsBoxesInLegendOrder() {
+      for(VizMark mark : VizMark.values()) {
+         assertTrue(boxElement(measureChart(GraphTypes.CHART_BOXPLOT), mark).isSeriesInLegendOrder(),
+                    "marked " + mark);
+      }
+
+      assertFalse(boxElement(measureChart(GraphTypes.CHART_BOXPLOT), null).isSeriesInLegendOrder(),
+                  "classic");
+   }
+
+   @Test
+   void aMarkedBoxPlotDrawsEachRegionInLegendOrder() {
+      Map<VizMark, Boolean> inOrder = new HashMap<>();
+
+      for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK, null }) {
+         GraphGenerator gen = generator(yearBoxChart(), mark, null);
+         EGraph graph = gen.createEGraph();
+         DataSet data = gen.getData();
+         List<SchemaVO> boxes = boxes(Plotter.getPlotter(graph).plotAndLayout(data, 0, 0, 400, 240));
+         VisualFrame colors = categorical(
+            ((ElementGeometry) boxes.get(0).getGeometry()).getElement().getColorFrame());
+         List<Object> legend = Arrays.asList(colors.getScale().getValues());
+         Map<Object, List<SchemaVO>> regions = new LinkedHashMap<>();
+         boolean all = true;
+
+         for(SchemaVO vo : boxes) {
+            regions.computeIfAbsent(data.getData("Region", vo.getSubRowIndex()),
+                                    k -> new ArrayList<>()).add(vo);
+         }
+
+         assertEquals(5, regions.size(), "premise: a slot per region " + mark);
+
+         for(List<SchemaVO> region : regions.values()) {
+            List<Object> years = region.stream()
+               .sorted(Comparator.comparingDouble(vo -> boxBounds(vo).getCenterX()))
+               .map(vo -> data.getData(colors.getField(), vo.getSubRowIndex())).toList();
+
+            assertEquals(2, years.size(), "premise: a box per year " + mark);
+            all &= years.equals(legend);
+         }
+
+         inOrder.put(mark, all);
+      }
+
+      assertTrue(inOrder.get(VizMark.MODERN_LIGHT), "marked light");
+      assertTrue(inOrder.get(VizMark.MODERN_DARK), "marked dark");
+      assertFalse(inOrder.get(null),
+                  "premise: the rows hash out of legend order, which classic still draws");
    }
 
    @Test
@@ -1120,6 +1179,50 @@ class ModernMarkRulesTest {
       }
 
       return new Chart(chart.info(), rows);
+   }
+
+   // a box plot by region with a box per year on Color, in rows whose groups hash out of order
+   private static Chart yearBoxChart() {
+      VSChartDimensionRef region = dim("Region");
+      VSChartDimensionRef year = dim("Year");
+      VSChartAggregateRef score = agg("Score", "Sum");
+      VSChartInfo cinfo = new DefaultVSChartInfo();
+      cinfo.setChartType(GraphTypes.CHART_BOXPLOT);
+      cinfo.setRTChartType(GraphTypes.CHART_BOXPLOT);
+      cinfo.addXField(region);
+      cinfo.addYField(score);
+      VSAestheticRef color = new VSAestheticRef();
+      color.setDataRef(year);
+      color.setRTDataRef(year);
+      color.setVisualFrameWrapper(new CategoricalColorFrameWrapper());
+      cinfo.setColorField(color);
+      cinfo.updateChartType(false);
+      String[] regions = { "North", "South", "East", "West", "Central" };
+      List<Object[]> rows = new ArrayList<>();
+      rows.add(new Object[] { "Region", "Year", GraphUtil.getName(score) });
+
+      for(int r = 0; r < regions.length; r++) {
+         for(int y = 0; y < 2; y++) {
+            for(int i = 0; i < 6; i++) {
+               rows.add(new Object[] { regions[r], "FY" + (2024 + y), 50.0 + 5 * r + 3 * y + 4 * i });
+            }
+         }
+      }
+
+      return new Chart(cinfo, rows.toArray(new Object[0][]));
+   }
+
+   // the categorical frame inside a composite colour frame
+   private static VisualFrame categorical(VisualFrame frame) {
+      if(frame instanceof CompositeVisualFrame cframe) {
+         for(int i = 0; i < cframe.getFrameCount(); i++) {
+            if(cframe.getFrame(i) instanceof CategoricalFrame && cframe.getFrame(i).getField() != null) {
+               return cframe.getFrame(i);
+            }
+         }
+      }
+
+      return frame;
    }
 
    // a box plot of this many states with two boxes per state, one per type on Color
