@@ -280,6 +280,23 @@ public class EGraph implements Cloneable, Serializable {
    }
 
    /**
+    * Get the gap after each entry of a top or bottom legend that sets its entries at their own
+    * width, 0 for equal-width columns.
+    */
+   public int getLegendItemGap() {
+      return legendItemGap;
+   }
+
+   /**
+    * Set the gap after each entry of a top or bottom legend. A positive gap sets the entries at
+    * their own width and wraps a row when the next entry does not fit; 0 keeps equal-width columns.
+    * Side and in-place legends keep their columns.
+    */
+   public void setLegendItemGap(int gap) {
+      this.legendItemGap = gap;
+   }
+
+   /**
     * Check whether numeric legend labels that would read the same, such as "2K" next to "2K",
     * are formatted at the step between the values shown.
     */
@@ -387,6 +404,24 @@ public class EGraph implements Cloneable, Serializable {
     */
    public void setTopInset(double topInset) {
       this.topInset = topInset;
+   }
+
+   /**
+    * Check whether horizontal and vertical grid lines and zero lines drawn as vector graphics
+    * are moved onto device pixel centres, so a 1px line covers one pixel row instead of two.
+    * @hidden
+    */
+   public boolean isGridLineSnap() {
+      return gridLineSnap;
+   }
+
+   /**
+    * Set whether horizontal and vertical grid lines and zero lines drawn as vector graphics
+    * are moved onto device pixel centres.
+    * @hidden
+    */
+   public void setGridLineSnap(boolean gridLineSnap) {
+      this.gridLineSnap = gridLineSnap;
    }
 
    /**
@@ -713,6 +748,7 @@ public class EGraph implements Cloneable, Serializable {
       legendMaxRatio = 0;
       legendAlignment = 0;
       legendInMarkOrder = false;
+      legendItemGap = 0;
       legendDistinctLabels = false;
       legendEllipsis = false;
       legendCrispBand = false;
@@ -720,6 +756,7 @@ public class EGraph implements Cloneable, Serializable {
       legendOpaque = false;
       legendModernSpacing = false;
       topInset = 0;
+      gridLineSnap = false;
       xTitleSpec = new TitleSpec();
       yTitleSpec = new TitleSpec();
       x2TitleSpec = new TitleSpec();
@@ -822,6 +859,7 @@ public class EGraph implements Cloneable, Serializable {
    private double legendMaxRatio;
    private int legendAlignment;
    private boolean legendInMarkOrder;
+   private int legendItemGap;
    private boolean legendDistinctLabels;
    private boolean legendEllipsis;
    private boolean legendCrispBand;
@@ -829,6 +867,7 @@ public class EGraph implements Cloneable, Serializable {
    private boolean legendOpaque;
    private boolean legendModernSpacing;
    private double topInset;
+   private boolean gridLineSnap;
    private TitleSpec xTitleSpec;
    private TitleSpec yTitleSpec;
    private TitleSpec x2TitleSpec;

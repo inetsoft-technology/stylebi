@@ -128,6 +128,21 @@ public class LineVO extends ElementVO {
       }
 
       GeoCoord.endShape();
+
+      // a closed line fills its polygon and needs no base
+      if(obj.isSeriesFill() && !obj.isClosed() && !Double.isNaN(obj.getFillBase())) {
+         fillBasePts = new Point2D[points.length];
+
+         for(int i = 0; i < points.length; i++) {
+            double[] tuple = obj.getTuple(i).clone();
+            tuple[tuple.length - 1] = obj.getFillBase();
+            fillBasePts[i] = coord.getPosition(tuple);
+
+            if(isRect1(coord)) {
+               fillBasePts[i] = new Point2D.Double(coord.getMaxWidth() / 2, fillBasePts[i].getY());
+            }
+         }
+      }
    }
 
    /**
@@ -175,12 +190,130 @@ public class LineVO extends ElementVO {
          }
 
          paintLine(g, alpha, lineInfo);
+         paintSeriesFill(g, svg, elem);
       }
       finally {
          if(svg != null) {
             svg.endAnnotationGroup(g);
          }
       }
+   }
+
+   /**
+    * Paint the translucent series fill after the line, which stays its group's first path for the
+    * inline SVG hover; in the line's color, the order doesn't show.
+    */
+   private void paintSeriesFill(Graphics2D g, SVGSupport svg, LineElement elem) {
+      Shape shape = getSeriesFillShape();
+
+      if(shape == null) {
+         return;
+      }
+
+      Color color = lineInfo.getColor(0);
+      int alpha = (int) Math.round(elem.getSeriesFillAlpha() * 255);
+
+      if(svg != null) {
+         svg.beginAnnotationGroup(g, SVGSupport.ANNOTATION_LINE_FILL, null);
+      }
+
+      Graphics2D g2 = (Graphics2D) g.create();
+
+      try {
+         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+         g2.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), alpha));
+         g2.fill(shape);
+      }
+      finally {
+         g2.dispose();
+
+         if(svg != null) {
+            svg.endAnnotationGroup(g);
+         }
+      }
+   }
+
+   /**
+    * Get the shape of the series fill: one closed shape per unbroken run of the line, down to
+    * the fill base, or the polygon of a closed line. Null when the line has no fill.
+    */
+   Shape getSeriesFillShape() {
+      boolean closed = lineInfo.isClosed();
+
+      if(!((LineGeometry) getGeometry()).isSeriesFill() || !closed && fillBasePts == null) {
+         return null;
+      }
+
+      Point2D[] pts = getTransformedPoints();
+      Point2D[] base = closed ? null : getTransformedFillBasePoints();
+      // a line drawn segment by segment is straight
+      Type type = isSimpleLine(lineInfo) ? lineInfo.getType() : STRAIGHT;
+      boolean hor = GTool.isHorizontal(lineInfo.getScreenTransform());
+      // a null only joins the runs where the line is drawn solid across it
+      boolean joined = closed || lineInfo.isIgnoreNull() && lineInfo.getFillLineStyle() == 0;
+      Path2D path = new Path2D.Double();
+      boolean filled = false;
+      int start = -1;
+      int end = -1;
+      int count = 0;
+
+      for(int i = 0; i < pts.length; i++) {
+         if(isNaN(pts[i]) || base != null && isNaN(base[i])) {
+            if(!joined && count > 0) {
+               filled |= closeFillRun(path, pts, base, start, end, count);
+               count = 0;
+            }
+
+            continue;
+         }
+
+         if(count == 0) {
+            path.moveTo(pts[i].getX(), pts[i].getY());
+            start = i;
+         }
+         else {
+            lineTo(type, path, pts, i, pts[end], pts[i].getX(), pts[i].getY(), hor);
+         }
+
+         end = i;
+         count++;
+      }
+
+      if(count > 0) {
+         filled |= closeFillRun(path, pts, base, start, end, count);
+      }
+
+      return filled ? path : null;
+   }
+
+   // close a run back along the bases of its points, or close the polygon of a closed line
+   private static boolean closeFillRun(Path2D path, Point2D[] pts, Point2D[] base, int start,
+                                       int end, int count)
+   {
+      if(count < (base == null ? 3 : 2)) {
+         return false;
+      }
+
+      if(base != null) {
+         for(int i = end; i >= start; i--) {
+            if(!isNaN(pts[i]) && !isNaN(base[i])) {
+               path.lineTo(base[i].getX(), base[i].getY());
+            }
+         }
+      }
+
+      path.closePath();
+      return true;
+   }
+
+   private Point2D[] getTransformedFillBasePoints() {
+      Point2D[] pts = new Point2D[fillBasePts.length];
+
+      for(int i = 0; i < fillBasePts.length; i++) {
+         pts[i] = getScreenTransform().transform(fillBasePts[i], null);
+      }
+
+      return pts;
    }
 
    /**
@@ -856,6 +989,12 @@ public class LineVO extends ElementVO {
       for(int i = 0; i < points.length; i++) {
          points[i] = (Point2D) coord.transformShape(points[i]);
       }
+
+      if(fillBasePts != null) {
+         for(int i = 0; i < fillBasePts.length; i++) {
+            fillBasePts[i] = (Point2D) coord.transformShape(fillBasePts[i]);
+         }
+      }
    }
 
    /**
@@ -865,6 +1004,27 @@ public class LineVO extends ElementVO {
    @Override
    public Rectangle2D getBounds() {
       return lineInfo.getBounds();
+   }
+
+   /**
+    * Include the series fill, which reaches down to its base.
+    */
+   @Override
+   public Rectangle2D getPaintBounds() {
+      Rectangle2D bounds = super.getPaintBounds();
+
+      if(fillBasePts == null || !((LineGeometry) getGeometry()).isSeriesFill()) {
+         return bounds;
+      }
+
+      for(Point2D pt : getTransformedFillBasePoints()) {
+         if(!isNaN(pt)) {
+            Rectangle2D r = new Rectangle2D.Double(pt.getX(), pt.getY(), 0, 0);
+            bounds = bounds == null ? r : bounds.createUnion(r);
+         }
+      }
+
+      return bounds;
    }
 
    /**
@@ -1297,6 +1457,7 @@ public class LineVO extends ElementVO {
    private static final double MIN_WIDTH = 5;
    private static final double PREFERRED_WIDTH = 10;
    private Point2D[] points; // the line points
+   private Point2D[] fillBasePts; // the base of the series fill
    private VOText[] vtexts;
    private int[] pidxs;
    private boolean isClosed;

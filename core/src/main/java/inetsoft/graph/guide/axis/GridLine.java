@@ -17,11 +17,18 @@
  */
 package inetsoft.graph.guide.axis;
 
+import inetsoft.graph.EGraph;
+import inetsoft.graph.VGraph;
 import inetsoft.graph.Visualizable;
+import inetsoft.graph.coord.AbstractParallelCoord;
+import inetsoft.graph.coord.Coordinate;
+import inetsoft.graph.coord.PolarCoord;
 import inetsoft.graph.internal.GTool;
+import inetsoft.util.graphics.SVGSupport;
 
 import java.awt.*;
 import java.awt.geom.*;
+import java.util.Map;
 
 /**
  * This is the grid line on a coordinate.
@@ -111,15 +118,95 @@ public class GridLine extends Visualizable {
          g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
       }
 
+      SVGSupport svg = null;
+
+      // on whole device pixels, so the line doesn't blend over two rows
+      if(shp instanceof Line2D && isPixelSnap() && GTool.isVectorGraphics(g)) {
+         shp = snapToPixels((Line2D) shp, g.getTransform(), GTool.getLineWidth(style));
+         // marked for the browser, which snaps it again to its own device pixels
+         svg = SVGSupport.isSVGContext(g) ? SVGSupport.getInstance() : null;
+      }
+
       g.setColor(color);
       g.setStroke(GTool.getStroke(style));
-      GTool.drawLine(g, shp);
+
+      if(svg != null) {
+         svg.beginAnnotationGroup(g, SVGSupport.ANNOTATION_GRID, Map.of());
+      }
+
+      try {
+         GTool.drawLine(g, shp);
+      }
+      finally {
+         if(svg != null) {
+            svg.endAnnotationGroup(g);
+         }
+      }
+
       g.setStroke(ostroke);
       g.setColor(ocolor);
 
       if(facetGrid) {
          g.setClip(savedClip);
       }
+   }
+
+   /**
+    * Check whether the chart moves its grid lines onto device pixels. Polar and parallel lines
+    * join at their spokes, so they keep their positions.
+    */
+   private boolean isPixelSnap() {
+      VGraph vgraph = axis == null ? null : axis.vgraph;
+      EGraph egraph = vgraph == null ? null : vgraph.getEGraph();
+
+      if(egraph == null || !egraph.isGridLineSnap()) {
+         return false;
+      }
+
+      Coordinate coord = vgraph.getCoordinate();
+      return !(coord instanceof PolarCoord) && !(coord instanceof AbstractParallelCoord);
+   }
+
+   /**
+    * Move a horizontal or vertical line so the edges of its stroke fall on device pixel
+    * boundaries, e.g. a 1px line onto a pixel centre. Other lines are returned as they are.
+    * @param trans the transform from the line's space to the device.
+    * @param width the stroke width.
+    */
+   private static Line2D snapToPixels(Line2D line, AffineTransform trans, double width) {
+      Point2D p1 = trans.transform(line.getP1(), null);
+      Point2D p2 = trans.transform(line.getP2(), null);
+      // a thinner stroke snaps as a 1px one
+      double w = Math.max(width, 1) * Math.sqrt(Math.abs(trans.getDeterminant()));
+      double dx = Math.abs(p1.getX() - p2.getX());
+      double dy = Math.abs(p1.getY() - p2.getY());
+
+      if(dy < SNAP_EPSILON && dx >= SNAP_EPSILON) {
+         double y = snapCentre((p1.getY() + p2.getY()) / 2, w);
+         p1.setLocation(p1.getX(), y);
+         p2.setLocation(p2.getX(), y);
+      }
+      else if(dx < SNAP_EPSILON && dy >= SNAP_EPSILON) {
+         double x = snapCentre((p1.getX() + p2.getX()) / 2, w);
+         p1.setLocation(x, p1.getY());
+         p2.setLocation(x, p2.getY());
+      }
+      else {
+         return line;
+      }
+
+      try {
+         return new Line2D.Double(trans.inverseTransform(p1, null),
+                                  trans.inverseTransform(p2, null));
+      }
+      catch(NoninvertibleTransformException ex) {
+         return line;
+      }
+   }
+
+   // the centre that puts both stroke edges on pixel boundaries
+   private static double snapCentre(double v, double width) {
+      return Math.floor(v - width / 2 + 0.5) + width / 2;
    }
 
    /**
@@ -259,4 +346,5 @@ public class GridLine extends Visualizable {
    private int style;
    private boolean isGrid;
    private boolean facetGrid;
+   private static final double SNAP_EPSILON = 1e-6;
 }

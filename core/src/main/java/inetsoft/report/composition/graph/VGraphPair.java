@@ -24,6 +24,7 @@ import inetsoft.graph.data.*;
 import inetsoft.graph.element.*;
 import inetsoft.graph.geometry.ElementGeometry;
 import inetsoft.graph.guide.axis.Axis;
+import inetsoft.graph.guide.axis.DefaultAxis;
 import inetsoft.graph.guide.form.*;
 import inetsoft.graph.guide.legend.Legend;
 import inetsoft.graph.guide.legend.LegendGroup;
@@ -2685,13 +2686,56 @@ public class VGraphPair {
 
    /**
     * The paint context of the plot tile. The modern look leaves the axes to the axis tiles
-    * (a radar draws its own inside the plot); the classic look paints them in the plot tile too.
+    * (a radar draws its own inside the plot, and so does a panel join); the classic look paints
+    * them in the plot tile too.
     */
    private GraphPaintContext getPlotContext(VGraph vgraph) {
-      return modern ? getEVGraphContext(hasRadarCoord(vgraph), true) : getEVGraphContext(true);
+      return modern ? getEVGraphContext(hasRadarCoord(vgraph), true, getPanelJoinAxes(vgraph))
+         : getEVGraphContext(true);
+   }
+
+   /**
+    * The label-less bottom axes of the stacked panels above the lowest, where the panels meet.
+    */
+   private static Set<Axis> getPanelJoinAxes(VGraph vgraph) {
+      Set<Axis> axes = Collections.newSetFromMap(new IdentityHashMap<>());
+      addPanelJoinAxes(vgraph.getCoordinate(), axes);
+      return axes;
+   }
+
+   private static void addPanelJoinAxes(Coordinate coord, Set<Axis> axes) {
+      if(!(coord instanceof FacetCoord facet) || facet.getTileCoords() == null) {
+         return;
+      }
+
+      for(TileCoord[] row : facet.getTileCoords()) {
+         for(TileCoord tile : row) {
+            // panels from the bottom up
+            Coordinate[] panels = tile.getCoordinates();
+
+            for(int i = 0; i < panels.length; i++) {
+               if(panels[i] instanceof FacetCoord) {
+                  addPanelJoinAxes(panels[i], axes);
+               }
+               else if(i > 0 && facet.isVertical() && panels[i] instanceof RectCoord rect) {
+                  DefaultAxis axis = rect.getAxisAt(Coordinate.BOTTOM_AXIS);
+
+                  if(axis != null && !axis.isLabelVisible()) {
+                     axes.add(axis);
+                  }
+               }
+            }
+         }
+      }
    }
 
    private GraphPaintContext getEVGraphContext(boolean axes, boolean paintVOVisuals) {
+      return getEVGraphContext(axes, paintVOVisuals, Collections.emptySet());
+   }
+
+   private GraphPaintContext getEVGraphContext(boolean axes, boolean paintVOVisuals,
+                                               Set<Axis> joinAxes)
+   {
       if(!modern) {
          // classic: as before the modern tile guards, the tile shows what the whole graph has
          if(evgraph != null) {
@@ -2713,6 +2757,7 @@ public class VGraphPair {
             .paintLegends(false)
             .paintTitles(false)
             .paintAxes(axes)
+            .paintJoinAxes(joinAxes)
             .paintVOVisuals(paintVOVisuals)
             .paintBackground(paintVOVisuals)
             .build();
@@ -2724,6 +2769,7 @@ public class VGraphPair {
          return paintBuilder()
             .paintLegends(false)
             .paintAxes(axes)
+            .paintJoinAxes(joinAxes)
             .paintVOVisuals(paintVOVisuals)
             .build();
       }
