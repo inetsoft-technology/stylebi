@@ -5827,6 +5827,8 @@ public abstract class GraphGenerator {
       {
          treemap.setLevelStep(getLevelStepBase(treemap),
                               VSObjectChromeDefaults.cardComposite(vizContext));
+         // an icicle reads top-down, in its legend's order
+         treemap.setTopDown(treemap.getMapType() == TreemapElement.Type.ICICLE);
 
          // a ring label too long for its segment is cut and ends with an ellipsis
          if(treemap.getMapType() == TreemapElement.Type.SUNBURST) {
