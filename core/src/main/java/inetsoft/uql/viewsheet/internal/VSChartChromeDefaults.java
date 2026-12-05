@@ -58,6 +58,11 @@ public final class VSChartChromeDefaults {
       return ctx.dark ? LABEL_DARK : LABEL;
    }
 
+   /** Whether a colour is one a modern seed writes as the label colour, light or dark. */
+   public static boolean isModernLabelColor(Color color) {
+      return LABEL.equals(color) || LABEL_DARK.equals(color);
+   }
+
    /** Chrome title text color (axis titles, legend title) — slightly stronger than labels. */
    public static Color titleColor(VizContext ctx) {
       return ctx.dark ? TITLE_DARK : TITLE;
