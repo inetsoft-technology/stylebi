@@ -19,10 +19,14 @@ package inetsoft.graph.element;
 
 import com.inetsoft.build.tern.*;
 import inetsoft.graph.GGraph;
+import inetsoft.graph.aesthetic.CategoricalFrame;
+import inetsoft.graph.aesthetic.CompositeVisualFrame;
 import inetsoft.graph.aesthetic.VisualFrame;
 import inetsoft.graph.aesthetic.VisualModel;
 import inetsoft.graph.data.DataSet;
+import inetsoft.graph.data.SortedDataSet;
 import inetsoft.graph.geometry.SchemaGeometry;
+import inetsoft.graph.scale.CategoricalScale;
 import inetsoft.graph.scale.Scale;
 import inetsoft.graph.schema.SchemaPainter;
 
@@ -141,6 +145,22 @@ public class SchemaElement extends GraphElement {
    }
 
    /**
+    * Check whether the dodged marks of a category run in the order of their legend.
+    */
+   public boolean isSeriesInLegendOrder() {
+      return seriesInLegendOrder;
+   }
+
+   /**
+    * Set whether the dodged marks of a category run in the order of their legend. The rows are
+    * sorted by the aesthetic fields before the marks are created, so the order no longer depends
+    * on the order of the rows.
+    */
+   public void setSeriesInLegendOrder(boolean seriesInLegendOrder) {
+      this.seriesInLegendOrder = seriesInLegendOrder;
+   }
+
+   /**
     * Add a variable to be plotted using this element.
     * @param col the variable identifier.
     */
@@ -213,6 +233,9 @@ public class SchemaElement extends GraphElement {
     */
    @Override
    public void createGeometry(DataSet data, GGraph graph) {
+      SortedDataSet sdata = sortData(data, graph);
+      data = getSortedDataSetInRange(data, sdata);
+
       VisualModel vmodel = createVisualModel(data);
       int max = getEndRow(data);
 
@@ -229,12 +252,84 @@ public class SchemaElement extends GraphElement {
             }
 
             SchemaGeometry gobj = new SchemaGeometry(this, graph, vars, i, vmodel, tuple);
-            gobj.setSubRowIndex(i);
+            gobj.setSubRowIndex(sdata == null ? i : sdata.getBaseRow(i));
             gobj.setRowIndex(getRootRowIndex(data, i));
             gobj.setColIndex(getRootColIndex(data, vars[0]));
             graph.addGeometry(gobj);
          }
       }
+   }
+
+   /**
+    * Sort the rows by the aesthetic fields so the dodged marks of a category run in the order
+    * of their legend.
+    * @return the sorted dataset, or null if the series are not put in legend order.
+    */
+   @Override
+   public SortedDataSet sortData(DataSet data, GGraph graph) {
+      if(!seriesInLegendOrder) {
+         return null;
+      }
+
+      SortedDataSet sdata = null;
+      // the category itself is placed by its scale
+      Set<String> sorted = new HashSet<>(Arrays.asList(getDims()));
+      List<VisualFrame> frames = new ArrayList<>();
+
+      for(VisualFrame frame : getVisualFrames()) {
+         if(frame instanceof CompositeVisualFrame) {
+            CompositeVisualFrame cframe = (CompositeVisualFrame) frame;
+
+            for(int i = 0; i < cframe.getFrameCount(); i++) {
+               frames.add(cframe.getFrame(i));
+            }
+         }
+         else if(frame != null) {
+            frames.add(frame);
+         }
+      }
+
+      // categorical frames first, then any other frame on a dimension
+      frames.sort(Comparator.comparing((VisualFrame f) -> !(f instanceof CategoricalFrame)));
+
+      for(VisualFrame frame : frames) {
+         String field = frame.getField();
+
+         if(field == null || data.indexOfHeader(field) < 0 || data.isMeasure(field) ||
+            !sorted.add(field))
+         {
+            continue;
+         }
+
+         Comparator comp = getLegendOrder(frame, data.getComparator(field));
+
+         if(comp == null) {
+            continue;
+         }
+
+         if(sdata == null) {
+            sdata = createSortedDataSet(data, field);
+         }
+         else {
+            sdata.addSortColumn(field, false);
+         }
+
+         sdata.setComparator(field, comp);
+      }
+
+      return sdata;
+   }
+
+   // the order of a categorical frame's legend, else the field's own order
+   private static Comparator getLegendOrder(VisualFrame frame, Comparator dataOrder) {
+      Scale scale = frame.getScale();
+
+      if(frame instanceof CategoricalFrame && scale instanceof CategoricalScale) {
+         // a value missing from the legend sorts last
+         return (v1, v2) -> Double.compare(scale.map(v1), scale.map(v2));
+      }
+
+      return dataOrder;
    }
 
    /**
@@ -288,7 +383,8 @@ public class SchemaElement extends GraphElement {
          SchemaElement elem = (SchemaElement) obj;
          return schemas.equals(elem.schemas) && Objects.equals(painter, elem.painter) &&
             boxCornerRadius == elem.boxCornerRadius && boxWidthRule == elem.boxWidthRule &&
-            boxHeightFloor == elem.boxHeightFloor && widthFloor == elem.widthFloor;
+            boxHeightFloor == elem.boxHeightFloor && widthFloor == elem.widthFloor &&
+            seriesInLegendOrder == elem.seriesInLegendOrder;
       }
 
       return false;
@@ -300,5 +396,6 @@ public class SchemaElement extends GraphElement {
    private boolean boxWidthRule;
    private boolean boxHeightFloor;
    private boolean widthFloor;
+   private boolean seriesInLegendOrder;
    private static final long serialVersionUID = 1L;
 }

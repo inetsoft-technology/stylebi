@@ -1369,4 +1369,147 @@ describe("ChartInlineSvgDirective cross-tile dim", () => {
          expect(host.querySelectorAll(".inetsoft-bar").length).toBe(3);
       });
    });
+
+   describe("grid lines on device pixels", () => {
+      const GRID_SVG = `<svg><g class="inetsoft-grid"><g><line x1="26" y1="99" x2="375" y2="99"/>` +
+         `</g></g></svg>`;
+      const stubs: [object, string, PropertyDescriptor | undefined][] = [];
+
+      // saved the first time, restored or deleted after each test
+      function stub(target: object, name: string, value: unknown): void {
+         if(!stubs.some(([t, n]) => t === target && n === name)) {
+            stubs.push([target, name, Object.getOwnPropertyDescriptor(target, name)]);
+         }
+
+         Object.defineProperty(target, name, { value, configurable: true, writable: true });
+      }
+
+      // the media queries asked for, each with its change listeners
+      function stubMatchMedia(): { media: string, listeners: Set<() => void> }[] {
+         const queries: { media: string, listeners: Set<() => void> }[] = [];
+         stub(window, "matchMedia", (media: string) => {
+            const listeners = new Set<() => void>();
+            queries.push({ media, listeners });
+            return {
+               media,
+               addEventListener: (type: string, fn: () => void) => listeners.add(fn),
+               removeEventListener: (type: string, fn: () => void) => listeners.delete(fn)
+            };
+         });
+         return queries;
+      }
+
+      // a loaded tile whose grid line sits under a flipped plot transform
+      function inject(svg = GRID_SVG): { dir: ChartInlineSvgDirective, line: Element } {
+         const { dir, host } = makeDirective(svg);
+         const line = host.querySelector("line");
+
+         if(line) {
+            (line as any).getScreenCTM = () => ({ a: 1, b: 0, c: 0, d: -1, e: 32.5, f: 280.5 });
+         }
+
+         (dir as any).afterSvgInjected();
+         return { dir, line };
+      }
+
+      beforeEach(() => {
+         vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+         stub(window, "devicePixelRatio", 1.25);
+      });
+
+      afterEach(() => {
+         vi.useRealTimers();
+
+         for(const [target, name, desc] of stubs.reverse()) {
+            if(desc) {
+               Object.defineProperty(target, name, desc);
+            }
+            else {
+               delete (target as any)[name];
+            }
+         }
+
+         stubs.length = 0;
+      });
+
+      it("snaps the marked lines at the window's ratio, again when the host resizes", () => {
+         const observed: Element[] = [];
+         let resized: () => void = null;
+         stub(globalThis, "ResizeObserver", class {
+            constructor(callback: () => void) {
+               resized = callback;
+            }
+
+            observe(el: Element): void {
+               observed.push(el);
+            }
+
+            disconnect(): void {
+               resized = null;
+            }
+         });
+
+         const { dir, line } = inject();
+
+         // see grid-line-snap.spec.ts: 99 at 1.25 goes to 99.2, at 1.5 to 98.667
+         expect(parseFloat(line.getAttribute("y1"))).toBeCloseTo(99.2, 9);
+         expect(observed).toEqual([line.closest("div")]);
+
+         stub(window, "devicePixelRatio", 1.5);
+         resized();
+         vi.advanceTimersToNextFrame();
+         expect(parseFloat(line.getAttribute("y1"))).toBeCloseTo(98 + 2 / 3, 9);
+
+         dir.ngOnDestroy();
+         expect(resized).toBeNull();
+      });
+
+      it("snaps again from the server position when the ratio changes", () => {
+         const queries = stubMatchMedia();
+         const { dir, line } = inject();
+
+         expect(queries.map(q => q.media)).toEqual(["(resolution: 1.25dppx)"]);
+         expect(queries[0].listeners.size).toBe(1);
+
+         stub(window, "devicePixelRatio", 1.5);
+         queries[0].listeners.forEach(fn => fn());
+         vi.advanceTimersToNextFrame();
+
+         expect(parseFloat(line.getAttribute("y1"))).toBeCloseTo(98 + 2 / 3, 9);
+         expect(parseFloat(line.getAttribute("y2"))).toBeCloseTo(98 + 2 / 3, 9);
+         // the next change is watched from the new ratio
+         expect(queries.map(q => q.media)).toEqual(["(resolution: 1.25dppx)", "(resolution: 1.5dppx)"]);
+         expect(queries[0].listeners.size).toBe(0);
+         expect(queries[1].listeners.size).toBe(1);
+
+         dir.ngOnDestroy();
+         expect(queries[1].listeners.size).toBe(0);
+      });
+
+      it("snaps again on a window resize until destroyed", () => {
+         const { dir, line } = inject();
+
+         stub(window, "devicePixelRatio", 1.5);
+         window.dispatchEvent(new Event("resize"));
+         window.dispatchEvent(new Event("resize"));
+         vi.advanceTimersToNextFrame();
+         expect(parseFloat(line.getAttribute("y1"))).toBeCloseTo(98 + 2 / 3, 9);
+
+         dir.ngOnDestroy();
+         stub(window, "devicePixelRatio", 1.25);
+         window.dispatchEvent(new Event("resize"));
+         vi.advanceTimersToNextFrame();
+         expect(parseFloat(line.getAttribute("y1"))).toBeCloseTo(98 + 2 / 3, 9);
+      });
+
+      it("watches nothing for a plot without marked lines", () => {
+         const queries = stubMatchMedia();
+         const { dir, line } = inject(`<svg><g><line x1="26" y1="99" x2="375" y2="99"/></g></svg>`);
+
+         expect(line.getAttribute("y1")).toBe("99");
+         expect(queries).toEqual([]);
+         expect((dir as any).gridSnapArmed).toBe(false);
+         expect((dir as any).gridResizeObserver).toBeNull();
+      });
+   });
 });

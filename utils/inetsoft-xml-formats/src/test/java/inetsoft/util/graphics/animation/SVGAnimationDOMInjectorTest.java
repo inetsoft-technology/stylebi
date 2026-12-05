@@ -720,7 +720,8 @@ class SVGAnimationDOMInjectorTest {
    /**
     * Verifies that {@code inetsoft-line} annotation groups are reclassified to
     * {@code inetsoft-radar} and receive the spring-scale animation style.
-    * Also verifies that ghost-fill and hit-path elements are injected for fill="none" paths.
+    * Also verifies that only the hit path is injected for fill="none" paths: the line radar's
+    * fill is painted by the chart itself.
     */
    @Test
    void radar_lineGroupsReclassifiedAndAnimated() throws Exception {
@@ -746,16 +747,16 @@ class SVGAnimationDOMInjectorTest {
       assertTrue(g.getAttribute("style").contains("inetsoft-radar-grow"),
                  "radar group must receive the spring-scale animation");
 
-      // fill="none" path triggers ghost-fill (prepended) + outline hit band (appended) injection.
-      // Child count: ghost-fill path + original path + hit band = 3.
+      // fill="none" path gains only the outline hit band (appended), no fill of its own.
+      // Child count: original path + hit band = 2.
       int childCount = 0;
       Node child = g.getFirstChild();
       while(child != null) {
          if(child instanceof Element) childCount++;
          child = child.getNextSibling();
       }
-      assertEquals(3, childCount,
-                   "ghost-fill path and outline hit band must be injected for fill=none radar polygon");
+      assertEquals(2, childCount,
+                   "only the outline hit band must be injected for fill=none radar polygon");
 
       // Outline hit band is the last Element child: a transparent stroke tracing the polygon edge
       // (fill:none, pointer-events:stroke) so each series stays reachable regardless of overlap.
@@ -1561,10 +1562,11 @@ class SVGAnimationDOMInjectorTest {
    }
 
    /**
-    * Regular (non-step) lines must still produce a ghost fill when {@code data-step} is absent.
+    * A regular line gets no fill from the injector either: the chart paints a marked line's fill
+    * itself, so the animation adds no element.
     */
    @Test
-   void regularLine_ghostFillInjected() throws Exception {
+   void regularLine_noGhostFillInjected() throws Exception {
       Document doc = newDocument();
       Element svg = doc.getDocumentElement();
 
@@ -1583,8 +1585,128 @@ class SVGAnimationDOMInjectorTest {
 
       SVGAnimationDOMInjector.injectAnimation(svg, SVGSupport.ANIMATION_LINE);
 
-      assertTrue(countGhostFills(svg) > 0,
-         "a ghost-fill element must be inserted into the SVG root for a regular line");
+      assertEquals(1, svg.getElementsByTagNameNS("*", "path").getLength(),
+         "the injector must not add a fill path for a regular line");
+      assertEquals(0, countGhostFills(svg));
+   }
+
+   /**
+    * A line radar of several series gets no fill from the injector: each group keeps its own
+    * path plus the outline hit band.
+    */
+   @Test
+   void radar_noGhostFillForAnySeries() throws Exception {
+      Document doc = newDocument();
+      Element svg = doc.getDocumentElement();
+      List<Element> groups = new ArrayList<>();
+
+      for(String color : new String[] { "4,144,255", "255,90,53", "36,28,79" }) {
+         Element g = doc.createElementNS(SVGAnimationDOMInjector.SVG_NS, "g");
+         g.setAttribute("class", SVGSupport.ANNOTATION_LINE);
+         g.setAttribute("data-" + SVGSupport.ATTR_COLOR, color);
+         Element inner = doc.createElementNS(SVGAnimationDOMInjector.SVG_NS, "g");
+         Element path = doc.createElementNS(SVGAnimationDOMInjector.SVG_NS, "path");
+         path.setAttribute("d", "M 100 50 L 150 150 L 50 150 Z");
+         path.setAttribute("fill", "none");
+         inner.appendChild(path);
+         g.appendChild(inner);
+         svg.appendChild(g);
+         groups.add(g);
+      }
+
+      SVGAnimationDOMInjector.injectAnimation(svg, SVGSupport.ANIMATION_RADAR);
+
+      for(Element g : groups) {
+         NodeList paths = g.getElementsByTagNameNS("*", "path");
+         assertEquals(2, paths.getLength(), "the series path and its hit band only");
+
+         for(int i = 0; i < paths.getLength(); i++) {
+            assertFalse(((Element) paths.item(i)).getAttribute("fill").startsWith("rgba("),
+                        "no translucent fill may be injected");
+         }
+      }
+   }
+
+   /**
+    * The chart paints a marked line's series fill in a nested inetsoft-line-fill group after the
+    * line. The fill wipes in on its line's own delay, and the line stays the first path.
+    */
+   @Test
+   void lineFill_wipesInWithItsLine() throws Exception {
+      Document doc = newDocument();
+      Element svg = doc.getDocumentElement();
+
+      Element l0 = addLineSeries(doc, svg, "34,211,238", "0", "M0,50 L50,40 L100,30 L150,20");
+      Element l1 = addLineSeries(doc, svg, "167,139,250", "0", "M0,40 L50,30 L100,20 L150,10");
+      Element f0 = addLineFill(doc, l0, "M0,50 L50,40 L100,30 L150,20 L150,60 L0,60 Z");
+      Element f1 = addLineFill(doc, l1, "M0,40 L50,30 L100,20 L150,10 L150,60 L0,60 Z");
+
+      SVGAnimationDOMInjector.injectAnimation(svg, SVGSupport.ANIMATION_LINE);
+
+      for(Element[] pair : new Element[][] { { l0, f0 }, { l1, f1 } }) {
+         String lineStyle = firstDescendantPathOf(pair[0]).getAttribute("style");
+         String fillStyle = pair[1].getAttribute("style");
+
+         assertTrue(lineStyle.contains("inetsoft-line-draw"), "premise: the line path draws");
+         assertTrue(fillStyle.contains("inetsoft-line-wipe"), "the fill must wipe in");
+         assertTrue(fillStyle.startsWith("clip-path:inset(0 100% 0 0)"),
+                    "the fill must start hidden: " + fillStyle);
+         assertEquals(parseDelay(lineStyle), parseDelay(fillStyle), 0.001,
+                      "the fill must wipe in with its own line");
+      }
+
+      assertTrue(parseDelay(f1.getAttribute("style")) > parseDelay(f0.getAttribute("style")),
+                 "premise: the two series are staggered");
+      assertEquals(4, svg.getElementsByTagNameNS("*", "path").getLength(),
+                   "no path may be added");
+   }
+
+   /** A line radar's fill is inside its series group, so it grows with it and adds no layer. */
+   @Test
+   void radar_lineFillGrowsWithItsSeries() throws Exception {
+      Document doc = newDocument();
+      Element svg = doc.getDocumentElement();
+      Element g = addLineSeries(doc, svg, "4,144,255", "0", "M 100 50 L 150 150 L 50 150 Z");
+      Element fill = addLineFill(doc, g, "M 100 50 L 150 150 L 50 150 Z");
+
+      SVGAnimationDOMInjector.injectAnimation(svg, SVGSupport.ANIMATION_RADAR);
+
+      assertEquals(SVGSupport.ANNOTATION_RADAR, g.getAttribute("class"));
+      assertTrue(g.getAttribute("style").contains("inetsoft-radar-grow"),
+                 "the series group, fill included, grows from the center");
+      assertSame(g, fill.getParentNode(), "the fill stays in its series group");
+      assertFalse(fill.getAttribute("style").contains("animation"),
+                  "the fill needs no animation of its own");
+      // the line path, its hit band and the fill path
+      assertEquals(3, g.getElementsByTagNameNS("*", "path").getLength());
+   }
+
+   /** The fill dims with its series' group but must never become a hover or click target. */
+   @Test
+   void hoverCssKeepsTheLineFillOutOfHitTesting() throws Exception {
+      for(String hint : new String[] { SVGSupport.ANIMATION_LINE, SVGSupport.ANIMATION_RADAR,
+                                       SVGSupport.ANIMATION_LINE + ":" + SVGSupport.ANIMATION_FLAG_NOANIM })
+      {
+         Document doc = newDocument();
+         SVGAnimationDOMInjector.injectAnimation(doc.getDocumentElement(), hint);
+
+         assertTrue(allStyleContent(doc.getDocumentElement())
+                       .contains(".inetsoft-line-fill{pointer-events:none}"), hint);
+      }
+   }
+
+   /** Appends a chart-painted series fill (a nested group after the line) to a line group. */
+   private static Element addLineFill(Document doc, Element lineAnnot, String d) {
+      Element fill = doc.createElementNS(SVGAnimationDOMInjector.SVG_NS, "g");
+      fill.setAttribute("class", SVGSupport.ANNOTATION_LINE_FILL);
+      Element inner = doc.createElementNS(SVGAnimationDOMInjector.SVG_NS, "g");
+      inner.setAttribute("style", "fill:rgb(4,144,255); fill-opacity:0.0588; stroke:none;");
+      Element path = doc.createElementNS(SVGAnimationDOMInjector.SVG_NS, "path");
+      path.setAttribute("d", d);
+      inner.appendChild(path);
+      fill.appendChild(inner);
+      lineAnnot.appendChild(fill);
+      return fill;
    }
 
    // -------------------------------------------------------------------------

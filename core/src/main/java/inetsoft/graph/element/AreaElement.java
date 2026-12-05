@@ -182,6 +182,15 @@ public class AreaElement extends LineElement {
    }
 
    /**
+    * An area is filled already.
+    * @hidden
+    */
+   @Override
+   public boolean isSeriesFill() {
+      return false;
+   }
+
+   /**
     * Create the geometry object.
     */
    @Override

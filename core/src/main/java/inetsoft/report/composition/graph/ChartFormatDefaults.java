@@ -350,6 +350,8 @@ public final class ChartFormatDefaults {
                                parentParams, ctx);
          }
 
+         seedNodeLegends(chartInfo, desc, ctx, legendLayout, objFmt);
+
          LegendsDescriptor savedLegends = desc == null ? null : desc.getLegendsDescriptor();
          // the title follows the saved position, as seedLegendTitles does
          int savedLayout = savedLegends == null ?
@@ -416,6 +418,53 @@ public final class ChartFormatDefaults {
       }
 
       CSSChartStyles.apply(info.getChartDescriptor(), info.getVSChartInfo(), null, parentParams, VizContext.of(info));
+   }
+
+   // a relation chart's node legends, which getAestheticRefs leaves out
+   private static void seedNodeLegends(VSChartInfo chartInfo, ChartDescriptor desc, VizContext ctx,
+                                       int legendLayout, VSCompositeFormat objFmt)
+   {
+      LegendsDescriptor legends = desc == null ? null : desc.getLegendsDescriptor();
+
+      // an unflagged chart keeps what they hold, classic or modern
+      if(!(chartInfo instanceof RelationChartInfo relation) || legends == null ||
+         !legends.isSeededNodeLegend())
+      {
+         return;
+      }
+
+      Set<AestheticRef> reached = Collections.newSetFromMap(new IdentityHashMap<>());
+      reached.addAll(Arrays.asList(chartInfo.getAestheticRefs(false)));
+      reached.addAll(Arrays.asList(chartInfo.getAestheticRefs(true)));
+
+      for(AestheticRef ref : new AestheticRef[] { relation.getNodeColorField(),
+                                                  relation.getNodeSizeField() })
+      {
+         LegendDescriptor legend = ref == null || reached.contains(ref) ?
+            null : ref.getLegendDescriptor();
+
+         if(legend == null) {
+            continue;
+         }
+
+         if(ctx.modern) {
+            legend.initDefaultFormat(ctx, legendLayout);
+            copyDefaultFormat(legend.getContentTextFormat().getDefaultFormat(), objFmt);
+         }
+         // classic undoes only a modern seed
+         else if(holdsModernSeed(legend)) {
+            legend.initDefaultFormat();
+         }
+      }
+   }
+
+   // a fill no classic legend has, or a modern label colour
+   private static boolean holdsModernSeed(LegendDescriptor legend) {
+      TextFormat def = legend.getContentTextFormat().getDefaultFormat();
+      return !Objects.equals(VSChartChromeDefaults.legendFill(VizContext.LEGACY,
+                                                              LegendsDescriptor.RIGHT),
+                             def.getBackground()) ||
+         VSChartChromeDefaults.isModernLabelColor(def.getColor());
    }
 
    private static void applyColorFrameCSS(AestheticRef ref, ArrayList<CSSParameter> parentParams,
