@@ -320,9 +320,7 @@ class RadarWebTest {
       }
 
       for(Axis axis : axes) {
-         int z = axis instanceof PolarAxis ? GDefaults.AXIS_Z_INDEX : GDefaults.VO_Z_INDEX + 1;
-
-         assertEquals(z, axis.getZIndex(), axis.toString());
+         assertEquals(GDefaults.AXIS_Z_INDEX, axis.getZIndex(), axis.toString());
          assertTrue(axis.isLineAsGrid(), axis.toString());
          assertTrue(axis.isLineVisible(), axis.toString());
       }

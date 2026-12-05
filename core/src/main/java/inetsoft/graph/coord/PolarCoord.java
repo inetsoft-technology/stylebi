@@ -896,7 +896,8 @@ public class PolarCoord extends Coordinate {
          yaxis.layout(outerBounds);
          // axis inside the plot area could be completely covered by vo,
          // should make it visible
-         yaxis.setZIndex(GDefaults.VO_Z_INDEX + 1);
+         // on top on a modern web, whose spoke lines are grid lines
+         yaxis.setZIndex(modernWeb ? GDefaults.AXIS_Z_INDEX : GDefaults.VO_Z_INDEX + 1);
 
          //--bug #10925, set axisSize for radar chart/ filled radar chart axis.
          if(yaxis.getAxisSize() == 0) {
