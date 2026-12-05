@@ -99,6 +99,26 @@ class StaticColorPickTest {
       assertEquals(LEGACY_2, frame(dropped).getDefaultColor());
    }
 
+   // the shared pick still falls back to the X side; the Y-side rule belongs to the Y drop
+   @Test
+   void theChartPickStillCountsTheXMeasuresWhenYHasNone() {
+      DefaultVSChartInfo info = new DefaultVSChartInfo();
+      info.addXField(agg("x", MODERN_1, null));
+      VSChartAggregateRef dropped = agg("y", MODERN_1, null);
+
+      GraphUtil.fixStaticColorFrame(dropped, info, null, MODERN);
+      assertEquals(MODERN_2, frame(dropped).getDefaultColor());
+   }
+
+   // a Y measure saved on slot two beside an X measure still draws slot two
+   @Test
+   void aRenderKeepsALoneYMeasureOnItsStoredSlot() {
+      VSChartAggregateRef y = agg("y", MODERN_2, null);
+
+      GraphUtil.fixDuplicateColor(y, new ChartRef[] { y }, null, true, MODERN);
+      assertEquals(MODERN_2, frame(y).getDefaultColor());
+   }
+
    @Test
    void theWizardSeedsTheMarksPalette() {
       VSChartAggregateRef a = agg("a", LEGACY_1, null);
