@@ -3150,6 +3150,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       cinfo.setToolTip(null);
+      cinfo.clearRuntimeTooltipVisible();
       cinfo.clearCombinedTooltipValue();
       cinfo.clearTooltipRuntimeValues();
       cinfo.setRTAxisDescriptor(null);
