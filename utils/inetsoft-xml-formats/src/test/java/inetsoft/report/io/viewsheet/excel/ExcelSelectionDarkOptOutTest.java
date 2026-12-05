@@ -17,9 +17,16 @@
  */
 package inetsoft.report.io.viewsheet.excel;
 
+import inetsoft.test.BaseTestConfiguration;
+import inetsoft.test.ConfigurationContextInitializer;
+import inetsoft.test.SreeHome;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.internal.VSObjectChromeDefaults;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -58,6 +65,12 @@ import static org.junit.jupiter.api.Assertions.*;
  * resolve VizContext.of(info).dark themselves, exactly as before the extraction - nothing about
  * when or what is written changes.
  */
+// darkForegroundValue() resolves theme tokens through CSSDictionary, which needs Spring beans
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = BaseTestConfiguration.class,
+                      initializers = ConfigurationContextInitializer.class)
+@SreeHome
+@Tag("core")
 class ExcelSelectionDarkOptOutTest {
    @Test
    void aDarkContextSubstitutesTheLegacyNearBlackOntoAClone() {
