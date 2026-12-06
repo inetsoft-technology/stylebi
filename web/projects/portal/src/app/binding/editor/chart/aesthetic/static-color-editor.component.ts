@@ -38,6 +38,7 @@ export class StaticColorEditor {
    @Input() leftGroupButton: boolean = false;
    @Input() rightGroupButton: boolean = false;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
+   @Output() dialogOpened: EventEmitter<boolean> = new EventEmitter<boolean>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
 
    changeColor(ncolor: string) {
@@ -46,6 +47,12 @@ export class StaticColorEditor {
       if(this.dropdown) {
          this.dropdown.close();
       }
+   }
+
+   // The nested dropdown can close while a dialog opened from it is open (window resize), which
+   // loses the later dialogOpened(false); clear the state forwarded on every open and close.
+   nestedOpenChange() {
+      this.dialogOpened.emit(false);
    }
 
    getTooltip(index: number): string {

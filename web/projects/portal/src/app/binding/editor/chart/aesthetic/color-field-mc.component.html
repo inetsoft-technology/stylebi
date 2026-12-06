@@ -73,18 +73,20 @@
 </div>
 <ng-template #dropdownMenu>
   @if (editPaneId) {
-    <div class="dropdown-pane">
+    <div class="dropdown-pane" [class.dropdown-pane--behind-dialog]="dialogOpened">
       @if (frames) {
         @switch (editPaneId) {
           @case ('StaticColor') {
             <div>
-              <static-color-pane [(frame)]="frames[0]" (colorChanged)="openChanged(false)">
+              <static-color-pane [(frame)]="frames[0]" (colorChanged)="openChanged(false)"
+                (openDialog)="dialogOpened = $event">
               </static-color-pane>
             </div>
           }
           @case ('CombinedColor') {
             <div>
               <combined-color-pane [frameInfos]="framesMap" (apply)="openChanged($event)"
+                (openDialog)="dialogOpened = $event"
                 (colorChanged)="submitIfChanged()">
               </combined-color-pane>
             </div>
@@ -106,6 +108,7 @@
                 [vsId]="vsId"
                 [assemblyName]="assemblyName"
                 (onChangeColorFrame)="changeColorFrame($event)"
+                (openDialog)="dialogOpened = $event"
                 (apply)="openChanged($event)">
               </linear-color-pane>
             </div>

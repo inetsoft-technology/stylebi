@@ -28,6 +28,7 @@ import { StaticColorModel } from "../../../../common/data/visual-frame-model";
 export class StaticColorPane {
    @Input() frame: StaticColorModel;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
+   @Output() openDialog: EventEmitter<boolean> = new EventEmitter<boolean>();
 
    changeColor(color: string) {
       this.frame.changed = true;

@@ -98,6 +98,12 @@ describe("TableFieldmc — Pass 1: Interaction", () => {
    });
 
    describe("Group 3 — toggled [Risk 3]", () => {
+      // bindingServiceMock is shared across specs in a worker; do not leak objectType
+      const savedObjectType = bindingServiceMock.objectType;
+      afterEach(() => {
+         bindingServiceMock.objectType = savedObjectType;
+      });
+
       it("should call processChange when date comparison is not affected", async () => {
          const field = TestUtils.createMockBDimensionRef("state");
          const { comp } = await renderTableFieldmc({ field, fieldType: "groups" });

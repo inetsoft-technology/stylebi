@@ -31,7 +31,8 @@
           [grayedOutValues]="grayedOutValues"
           [aggregate]="aggregate"
           [formulaObjs]="formulaObjs"
-          (formulaChange)="changeFormulaValue()">
+          (formulaChange)="changeFormulaValue()"
+          (dialogOpen)="dialogOpen.emit($event)">
         </formula-option>
       </div>
     </div>
@@ -58,7 +59,8 @@
               [supportPercentageDirection]="true" [cube]="cube"
               [percentageDirection]="crosstabOption.percentageByValue"
               (onCalcChanged)="updateCalc($event)"
-              (expandedChange)="calculateExpanded = $event">
+              (expandedChange)="calculateExpanded = $event"
+              (dialogOpen)="dialogOpen.emit($event)">
             </calculate-pane>
           }
         </div>

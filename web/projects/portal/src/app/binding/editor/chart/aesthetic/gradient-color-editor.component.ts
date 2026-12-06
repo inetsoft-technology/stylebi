@@ -32,6 +32,7 @@ export class GradientColorEditor {
    @Input() frame: GradientColorModel;
    @Input() isDisabled: boolean;
    @Output() colorChanged: EventEmitter<any> = new EventEmitter<any>();
+   @Output() openDialog: EventEmitter<boolean> = new EventEmitter<boolean>();
 
    get fromColor() {
       return this.frame.fromColor != null ? this.frame.fromColor :

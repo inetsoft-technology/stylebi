@@ -32,7 +32,8 @@
         [aggrName]="frameInfos[idx].name"
         class="row" [class.shell-form-row--field]="vizShell" [class.form-row-float-label]="!vizShell"
         [(color)]="frameInfos[idx].frame.color"
-        (colorChanged)="changeColor($event, idx)">
+        (colorChanged)="changeColor($event, idx)"
+        (dialogOpened)="openDialog.emit($event)">
       </static-color-editor>
     }
   </div>

@@ -303,6 +303,10 @@ export class CalcDataPane {
    }
 
    toggled(event: any) {
+      // no dialog from the popup is left open once it opens or closes; a lost dialogOpen(false)
+      // would leave the veiled popup inert
+      this.dialogOpened = false;
+
       if(!event) {
          this.dropdown.toArray()[this.dropDownIndex].close();
          // make sure cell selection has been updated

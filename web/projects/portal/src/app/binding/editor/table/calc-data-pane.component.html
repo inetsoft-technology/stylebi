@@ -165,7 +165,7 @@
 }
 
 <ng-template #groupDropdown>
-  <div class="dropdown-pane">
+  <div class="dropdown-pane" [class.dropdown-pane--behind-dialog]="dialogOpened">
     <calc-group-option [cellBinding]="cellBinding" [runtimeId]="vsId" [assemblyName]="assemblyName"
       [sourceName]="bindingModel.source?.source" (apply)="toggled($event)"
       [field]="field" [aggregates]="getAggregates" (dialogOpen)="dialogOpened = $event"

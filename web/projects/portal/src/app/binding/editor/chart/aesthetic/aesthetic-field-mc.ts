@@ -391,6 +391,9 @@ export abstract class AestheticFieldMc implements OnInit, OnChanges {
 
    openChanged(open: boolean): void {
       this.dropdownOpen = open;
+      // a dialog from the popup cannot outlive it, and a lost dialogOpened(false) would leave the
+      // veiled popup inert
+      this.dialogOpened = false;
 
       if(open) {
          this.oframes = JSON.stringify(this.frames);

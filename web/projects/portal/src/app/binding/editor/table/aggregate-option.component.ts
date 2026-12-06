@@ -56,6 +56,8 @@ export class AggregateOption implements OnInit {
    percents: any[];
    private _aggregate: BAggregateRef;
    @Output() apply: EventEmitter<any> = new EventEmitter<any>();
+   // a dialog opened from the formula or calculate pane (true) or closed (false)
+   @Output() dialogOpen: EventEmitter<boolean> = new EventEmitter<boolean>();
 
    @Input()
    set aggregate(_aggregate: BAggregateRef) {

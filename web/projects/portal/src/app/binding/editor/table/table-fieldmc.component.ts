@@ -311,6 +311,9 @@ export class TableFieldmc extends FieldMC {
 
    public toggled(open: boolean): void {
       this.dropdownOpen = open;
+      // no dialog from the popup is left open once it opens or closes; a lost dialogOpen(false)
+      // would leave the veiled popup inert
+      this.dialogOpened = false;
 
       if(!open) {
          this.dropdown.close();

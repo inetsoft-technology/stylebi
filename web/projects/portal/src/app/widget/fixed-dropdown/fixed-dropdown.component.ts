@@ -74,6 +74,11 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    // Initially have opacity 0 to prevent showing the viewport repositioning.
    private opacity: number = 0;
    private resizeObserver: ResizeObserver;
+   // ngb-modal-window elements present when this dropdown opened; a modal not in this set was
+   // opened after the dropdown and is above it
+   private modalsAtOpen: Set<Element> = new Set();
+   // set on an Esc keydown while a dialog opened after this dropdown is present
+   private escDownWithDialogAbove: boolean = false;
 
    constructor(protected elementRef: ElementRef,
                protected renderer: Renderer2,
@@ -84,6 +89,18 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
    }
 
    ngOnInit() {
+      this.modalsAtOpen = new Set(this.document.querySelectorAll("ngb-modal-window"));
+
+      // Capture phase: BlockMouseDirective stops the event before the bubble phase. Assigned on
+      // every Esc keydown so a stale flag never survives to the next Esc.
+      const onKeydown = (e: KeyboardEvent) => {
+         if(e.key === "Escape" || e.key === "Esc") {
+            this.escDownWithDialogAbove = this.hasDialogAbove();
+         }
+      };
+      this.document.addEventListener("keydown", onKeydown, true);
+      this.listeners.push(() => this.document.removeEventListener("keydown", onKeydown, true));
+
       if(this.fitViewport) {
          const refit = () => this.reposition(true);
          const host: HTMLElement = this.elementRef.nativeElement;
@@ -335,7 +352,18 @@ export class FixedDropdownComponent implements OnInit, AfterViewInit, OnDestroy 
       }
    }
 
+   private hasDialogAbove(): boolean {
+      return Array.from(this.document.querySelectorAll("ngb-modal-window"))
+         .some(modal => !this.modalsAtOpen.has(modal));
+   }
+
    private closeFromOutsideEsc(event: KeyboardEvent) {
+      // Esc acts on the top layer only: a dialog opened after this dropdown owns this Esc
+      if(this.escDownWithDialogAbove) {
+         this.escDownWithDialogAbove = false;
+         return;
+      }
+
       if(this.closeOnEsc) {
          if(GuiTool.isVizShell()) {
             // One Esc closes one thing. A select list (it opted in with closeOnAncestorScroll)
