@@ -81,8 +81,10 @@ beforeEach(() => {
 // A failed check makes ModelService open its error dialog through the real NgbModal. Close it, or
 // its `modal-open` body class and overflow:hidden outlive the test and break unrelated spec files
 // that run later in the same worker.
-afterEach(() => {
+afterEach(async () => {
    TestBed.inject(NgbModal).dismissAll();
+   // let ng-bootstrap finish removing the window and backdrop before the fixture is torn down
+   await waitFor(() => expect(document.querySelector("ngb-modal-window, ngb-modal-backdrop")).toBeNull());
 });
 
 describe("ModernizeDialogComponent", () => {

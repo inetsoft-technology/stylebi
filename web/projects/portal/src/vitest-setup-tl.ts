@@ -125,9 +125,9 @@ afterEach(() => {
 // when the fixture is destroyed. Every later spec file in the worker then sees a "modal open"
 // (VSPane ignores Ctrl+A and Esc) and a body that hides overflow (VSImage's ancestor check walks
 // up to the body). Which files share a worker varies from run to run, so the failures were
-// intermittent. Remove what an open modal leaves, before and after each test.
+// intermittent. Clear what an open modal leaves on the body, before and after each test. Leave
+// the modal elements alone: ng-bootstrap removes them itself later and fails if they are gone.
 function clearLeakedModals() {
-   document.querySelectorAll("ngb-modal-window, ngb-modal-backdrop").forEach(e => e.remove());
    document.body.classList.remove("modal-open");
 
    for(const property of ["overflow", "padding-right"]) {
