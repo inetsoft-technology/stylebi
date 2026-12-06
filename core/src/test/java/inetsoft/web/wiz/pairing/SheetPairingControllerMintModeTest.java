@@ -91,7 +91,10 @@ class SheetPairingControllerMintModeTest {
       assertArrayEquals(new String[] { "code", "error" },
          java.util.Arrays.stream(SheetPairingController.MintResponse.class.getRecordComponents())
             .map(java.lang.reflect.RecordComponent::getName).toArray(String[]::new));
-      assertArrayEquals(new String[] { "runtimeId", "sheetType", "editorContext" },
+      // tabId and focusedRuntimeId (Bug #82242) only serve a COMPOSER mint: the page's own id and
+      // a sheet hint the server re-checks. Neither names a mode.
+      assertArrayEquals(new String[] { "runtimeId", "sheetType", "editorContext", "tabId",
+                                       "focusedRuntimeId" },
          java.util.Arrays.stream(SheetPairingController.MintRequest.class.getRecordComponents())
             .map(java.lang.reflect.RecordComponent::getName).toArray(String[]::new));
    }

@@ -17,4 +17,10 @@
  */
 package inetsoft.web.wiz.pairing;
 
-public enum SheetType { WORKSHEET, VIEWSHEET }
+/**
+ * What a pairing code or session is bound to. {@link #WORKSHEET} and {@link #VIEWSHEET} name one
+ * sheet runtime. {@link #COMPOSER} names a whole Composer browser tab (Bug #82242): it is bound to
+ * the tab's STOMP socket and owner, never to a runtime, and may only open, create and attach
+ * sheets, each of which then gets its own sheet session.
+ */
+public enum SheetType { WORKSHEET, VIEWSHEET, COMPOSER }

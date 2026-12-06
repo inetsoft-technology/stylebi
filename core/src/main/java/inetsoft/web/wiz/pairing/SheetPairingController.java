@@ -77,8 +77,20 @@ public class SheetPairingController {
     *
     * @param editorContext the script/formula location this session should be scoped to, or
     *                      {@code null} for a whole-sheet ("Connect to Claude" toolbar) mint
+    * @param tabId          {@link SheetType#COMPOSER} mints only (Bug #82242): the page's own
+    *                      random id, kept across a socket reconnect and new after a reload
+    * @param focusedRuntimeId {@link SheetType#COMPOSER} mints only: the sheet the user is looking
+    *                      at, if any; a hint the server checks (see
+    *                      {@link SheetPairingService#mintComposer})
     */
-   public record MintRequest(String runtimeId, SheetType sheetType, EditorContext editorContext) {}
+   public record MintRequest(String runtimeId, SheetType sheetType, EditorContext editorContext,
+                             String tabId, String focusedRuntimeId)
+   {
+      /** A mint from a page predating Composer pairing. */
+      public MintRequest(String runtimeId, SheetType sheetType, EditorContext editorContext) {
+         this(runtimeId, sheetType, editorContext, null, null);
+      }
+   }
 
    /** Returns whether the sheet-agent pairing feature is enabled. */
    @GetMapping("/api/wiz/pairing/feature")
@@ -160,6 +172,18 @@ public class SheetPairingController {
       }
       try {
          String sessionId = accessor.getSessionId();
+
+         // Bug #82242: the toolbar's link icon pairs the whole Composer tab, not a sheet.
+         if(req.sheetType() == SheetType.COMPOSER) {
+            if(req.editorContext() != null) {
+               return MintResponse.err("A Composer pairing is not scoped to a script location");
+            }
+
+            return MintResponse.ok(pairing.mintComposer(ownerKey(owner), sessionId,
+                                                        destinationUserName(owner), req.tabId(),
+                                                        req.focusedRuntimeId(), owner));
+         }
+
          return MintResponse.ok(pairing.mint(req.runtimeId(), ownerKey(owner), sessionId,
                                              destinationUserName(owner), req.sheetType(),
                                              req.editorContext()));
@@ -409,9 +433,19 @@ public class SheetPairingController {
    /**
     * Payload for the STOMP rebind.
     *
-    * @param runtimeId the runtime the sending page shows
+    * @param runtimeId the runtime the sending page shows, or {@link #COMPOSER_REBIND} for the
+    *                  Composer tab itself (Bug #82242)
+    * @param tabId     with {@link #COMPOSER_REBIND}: the page's own id it minted with
     */
-   public record RebindRequest(String runtimeId) {}
+   public record RebindRequest(String runtimeId, String tabId) {
+      /** A rebind from a page predating Composer pairing. */
+      public RebindRequest(String runtimeId) {
+         this(runtimeId, null);
+      }
+   }
+
+   /** The {@link RebindRequest#runtimeId} a Composer page sends to re-point its own pairing. */
+   public static final String COMPOSER_REBIND = "composer";
 
    /**
     * STOMP rebind -- sent by a page right after its websocket reconnected under a new session id,
@@ -428,6 +462,12 @@ public class SheetPairingController {
                                SimpMessageHeaderAccessor accessor)
    {
       if(req == null || req.runtimeId() == null) {
+         return;
+      }
+
+      if(COMPOSER_REBIND.equals(req.runtimeId())) {
+         joinService.rebindComposer(req.tabId(), user, accessor.getSessionId(),
+                                    destinationUserName(user));
          return;
       }
 

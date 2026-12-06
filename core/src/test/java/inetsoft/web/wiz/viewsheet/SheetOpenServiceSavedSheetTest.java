@@ -112,7 +112,7 @@ class SheetOpenServiceSavedSheetTest {
    }
 
    private void acting(SheetType type, String socket, EditorContext context) {
-      when(sheetSessions.resolve(eq("tok-acting"), eq(OWNER)))
+      when(sheetSessions.resolveActing(eq("tok-acting"), eq(OWNER)))
          .thenReturn(new JoinSession("tok-acting", "acting-rt", OWNER, type, 0L,
                                      SheetSessionService.TTL_MILLIS,
                                      JoinSession.ConnectionMode.PAIRED, socket, SOCKET_USER,
