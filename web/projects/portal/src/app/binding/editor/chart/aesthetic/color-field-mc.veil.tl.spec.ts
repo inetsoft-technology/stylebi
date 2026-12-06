@@ -39,6 +39,7 @@ import { TestUtils } from "../../../../common/test/test-utils";
 import { UIContextService } from "../../../../common/services/ui-context.service";
 import { ModelService } from "../../../../widget/services/model.service";
 import { ChartEditorService } from "../../../services/chart/chart-editor.service";
+import { FixedDropdownComponent } from "../../../../widget/fixed-dropdown/fixed-dropdown.component";
 import { FIELD_MC_PROVIDERS } from "./field-mc-test-helpers";
 import { ColorFieldMc } from "./color-field-mc.component";
 
@@ -162,9 +163,11 @@ describe("ColorFieldMc — Bug #83370 veil and flag reset", () => {
       fixture.detectChanges();
       expect(pane()!.classList.contains(VEIL)).toBe(true);
 
-      // closed by another route (window resize) while the dialog is open: the later
-      // dialogOpened(false) never arrives
-      window.dispatchEvent(new Event("resize"));
+      // closed by another route (the dropdown's own close, as a window resize triggers it)
+      // while the dialog is open: the later dialogOpened(false) never arrives. A real window
+      // resize event is not dispatched: it also reaches listeners that other spec files leave
+      // behind in the shared worker.
+      (debugOf("fixed-dropdown").componentInstance as FixedDropdownComponent).onClose.emit();
       await new Promise(resolve => setTimeout(resolve, 10));
       fixture.detectChanges();
       expect(pane()).toBeNull();
