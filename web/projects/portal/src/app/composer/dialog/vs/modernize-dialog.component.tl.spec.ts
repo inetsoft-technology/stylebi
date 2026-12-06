@@ -17,6 +17,8 @@
  */
 import { NO_ERRORS_SCHEMA, Input, Component } from "@angular/core";
 import { provideHttpClient } from "@angular/common/http";
+import { TestBed } from "@angular/core/testing";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
 import { fireEvent, render, screen, waitFor } from "@testing-library/angular";
 import { delay, http, HttpResponse } from "msw";
 import { tap } from "rxjs";
@@ -74,6 +76,13 @@ function type(value: string) {
 
 beforeEach(() => {
    checkResponse = { exists: false, permissionDenied: "", invalidName: "" };
+});
+
+// A failed check makes ModelService open its error dialog through the real NgbModal. Close it, or
+// its `modal-open` body class and overflow:hidden outlive the test and break unrelated spec files
+// that run later in the same worker.
+afterEach(() => {
+   TestBed.inject(NgbModal).dismissAll();
 });
 
 describe("ModernizeDialogComponent", () => {
