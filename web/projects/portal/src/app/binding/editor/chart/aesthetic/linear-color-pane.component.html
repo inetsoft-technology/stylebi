@@ -31,6 +31,7 @@
         </div>
         <div class="linear-pane__control">
           <gradient-color-editor [frame]="gmodel" (colorChanged)="syncColors()"
+            (openDialog)="openDialog.emit($event)"
             (click)="switchColorModel(gmodel.clazz)"
             [isDisabled]="frame.clazz !== gmodel.clazz">
           </gradient-color-editor>
@@ -193,6 +194,7 @@
         </div>
         <div class="col-4 color-strip-both">
           <gradient-color-editor [frame]="gmodel" (colorChanged)="syncColors()"
+            (openDialog)="openDialog.emit($event)"
             (click)="switchColorModel(gmodel.clazz)"
             [isDisabled]="frame.clazz !== gmodel.clazz">
           </gradient-color-editor>

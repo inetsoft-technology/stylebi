@@ -34,6 +34,7 @@ export class CombinedColorPane extends AbstractCombinedPane {
    }
 
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
+   @Output() openDialog: EventEmitter<boolean> = new EventEmitter<boolean>();
 
    changeColor(ncolor: string, idx: number) {
       if(this.frameInfos) {

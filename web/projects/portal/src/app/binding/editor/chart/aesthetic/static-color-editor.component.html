@@ -22,6 +22,7 @@
   class="btn btn-sm dropdown-toggle white-toggle" [class.col-auto]="aggrName"
   [class.left-group]="leftGroupButton" [class.right-group]="rightGroupButton"
   [fixedDropdown]="dropdownMenu" [title]="getTooltip(index)"
+  (openChange)="nestedOpenChange()"
   [autoClose]="false" [disabled]="isDisabled" type="button"
   [ngStyle]="{'background': isDisabled ? '#c0c0c0' : color}"
   [style.height]="leftGroupButton || rightGroupButton ? '25px' : null">
@@ -29,6 +30,7 @@
   [ngStyle]="{'color': isDisabled ? '#c0c0c0' : color}"></i>
 </button>
 <ng-template #dropdownMenu>
-  <color-field-pane [selectedColor]="color" (colorChanged)="changeColor($event);">
+  <color-field-pane [selectedColor]="color" (colorChanged)="changeColor($event);"
+    (dialogOpened)="dialogOpened.emit($event)">
 </color-field-pane>
 </ng-template>

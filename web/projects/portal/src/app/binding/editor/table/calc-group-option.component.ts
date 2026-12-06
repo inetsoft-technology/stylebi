@@ -179,7 +179,24 @@ export class CalcGroupOption implements OnInit, OnChanges {
       return this.order.option > 9 || this.isDatePart() || this.order.option == 0;
    }
 
+   // true from the first dialogOpen(true) of the manual-order flow until the matching false
+   private manualDialogActive = false;
+
+   // true is emitted immediately before each showDialog (also when already held); false only if a
+   // true was emitted
+   private setManualDialogActive(active: boolean): void {
+      if(active || this.manualDialogActive) {
+         this.manualDialogActive = active;
+         this.dialogOpen.emit(active);
+      }
+   }
+
    public openManualDialog(): void {
+      // ignore a second pencil click while a dialog of this flow is open
+      if(this.manualDialogActive) {
+         return;
+      }
+
       this.getVariables((vars) => {
          const url = "../api/vsdata/availableValues";
          const selected = this.tableModel.selectedRect;
@@ -191,12 +208,20 @@ export class CalcGroupOption implements OnInit, OnChanges {
          const event = new GetAvailableValuesEvent(this.field, vars);
 
          this.httpClient.put<any>(url, event, {params})
-            .subscribe(res => {
-               const dialog = ComponentTool.showDialog(this.dialogService, ManualOrderingDialog,
-                  (result: string[]) => this.cellBinding.order.manualOrder = result);
-               dialog.manualOrders = Tool.clone(this.getSortedManualOrders(res.list));
-               dialog.helpLinkKey = "CreatingFreehandSortandRank";
-               dialog.valueLabelList = res.list;
+            .subscribe({
+               next: res => {
+                  // held since the Variable dialog, if one came first
+                  this.setManualDialogActive(true);
+                  const dialog = ComponentTool.showDialog(this.dialogService, ManualOrderingDialog,
+                     (result: string[]) => {
+                        this.setManualDialogActive(false);
+                        this.cellBinding.order.manualOrder = result;
+                     }, {}, () => this.setManualDialogActive(false));
+                  dialog.manualOrders = Tool.clone(this.getSortedManualOrders(res.list));
+                  dialog.helpLinkKey = "CreatingFreehandSortandRank";
+                  dialog.valueLabelList = res.list;
+               },
+               error: () => this.setManualDialogActive(false)
             });
       });
    }
@@ -207,17 +232,22 @@ export class CalcGroupOption implements OnInit, OnChanges {
 
       // check if variables need to be set before getting the manual order list
       this.httpClient.get<VariableInfo[]>("../api/vsdata/check-variables", {params})
-         .subscribe(vars => {
-            if(!vars || vars.length == 0) {
-               onFinish(null);
-            }
-            else {
-               const dialog = ComponentTool.showDialog(this.dialogService, VariableInputDialog,
-                  (model: VariableInputDialogModel) => {
-                     onFinish(model.varInfos);
-                  });
-               dialog.model = <VariableInputDialogModel>{varInfos: vars};
-            }
+         .subscribe({
+            next: vars => {
+               if(!vars || vars.length == 0) {
+                  onFinish(null);
+               }
+               else {
+                  this.setManualDialogActive(true);
+                  const dialog = ComponentTool.showDialog(this.dialogService, VariableInputDialog,
+                     (model: VariableInputDialogModel) => {
+                        // true stays held across the commit, the request and the Manual dialog
+                        onFinish(model.varInfos);
+                     }, {}, () => this.setManualDialogActive(false));
+                  dialog.model = <VariableInputDialogModel>{varInfos: vars};
+               }
+            },
+            error: () => this.setManualDialogActive(false)
          });
    }
 

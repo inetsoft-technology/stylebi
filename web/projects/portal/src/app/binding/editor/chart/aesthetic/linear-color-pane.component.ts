@@ -40,6 +40,7 @@ export class LinearColorPane implements OnInit {
    @Input() assemblyName: string;
    @Output() onChangeColorFrame: EventEmitter<any> = new EventEmitter<any>();
    @Output() apply: EventEmitter<boolean> = new EventEmitter<boolean>();
+   @Output() openDialog: EventEmitter<boolean> = new EventEmitter<boolean>();
    originalFrame: V.ColorFrameModel;
 
    // org-level modern switch: with it off the pane keeps the main branch look

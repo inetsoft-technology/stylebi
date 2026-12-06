@@ -65,7 +65,8 @@
   [allRows]="isAllRows"></field-option>
 </ng-template>
 <ng-template #dropdownMenu>
-  <div class="dropdown-pane" [class.dropdown-pane--fit]="vizShell && fieldType === 'aggregates'">
+  <div class="dropdown-pane" [class.dropdown-pane--fit]="vizShell && fieldType === 'aggregates'"
+    [class.dropdown-pane--behind-dialog]="dialogOpened">
     @if (fieldType==='groups'||fieldType==='rows'||fieldType==='cols') {
       <group-option [field]="field" [fieldType]="fieldType"
         [dragIndex]="dragIndex" [vsId]="vsId" [variables]="variables"
@@ -78,7 +79,8 @@
       <aggregate-option [groupNum]="groupNum"
         [aggregate]="field" [vsId]="vsId" [variables]="variables"
         [availableFields]="bindingModel.availableFields"
-        (apply)="toggled($event)" [grayedOutValues]="grayedOutValues">
+        (apply)="toggled($event)" [grayedOutValues]="grayedOutValues"
+        (dialogOpen)="dialogOpened = $event">
       </aggregate-option>
     }
   </div>

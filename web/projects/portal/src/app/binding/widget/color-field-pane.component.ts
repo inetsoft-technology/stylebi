@@ -39,6 +39,7 @@ export class ColorFieldPane {
    @Input() palette: ColorPalette;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
    @Output() colorCleared: EventEmitter<string> = new EventEmitter<string>();
+   @Output() dialogOpened: EventEmitter<boolean> = new EventEmitter<boolean>();
 
    constructor(chartPaletteService: ChartPaletteService) {
       this.palette = chartPaletteService.chartPalette;

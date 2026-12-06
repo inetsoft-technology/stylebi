@@ -51,6 +51,7 @@
             <static-color-editor [(color)]="frameModel.colors[i]"
               [isDisabled]="frameModel.colorValueFrame"
               (colorChanged)="changeColor($event, i)" [index]="i"
+              (dialogOpened)="openDialog.emit($event)"
               [attr.data-test]="'sce' + i">
             </static-color-editor>
             <span class="color-pane__number" aria-hidden="true">{{i + 1}}</span>
@@ -72,6 +73,7 @@
                 <static-color-editor [(color)]="frameModel.colors[i]"
                   [isDisabled]="frameModel.colorValueFrame"
                   (colorChanged)="changeColor($event, i)" [index]="i"
+              (dialogOpened)="openDialog.emit($event)"
                   [attr.data-test]="'sce' + i">
                 </static-color-editor>
                 <span class="color-pane__number" aria-hidden="true">{{i + 1}}</span>
@@ -139,6 +141,7 @@
             <static-color-editor [(color)]="frameModel.colors[i]"
               [isDisabled]="frameModel.colorValueFrame"
               (colorChanged)="changeColor($event, i)" [index]="i"
+              (dialogOpened)="openDialog.emit($event)"
               [attr.data-test]="'sce' + i">
             </static-color-editor>
           </div>

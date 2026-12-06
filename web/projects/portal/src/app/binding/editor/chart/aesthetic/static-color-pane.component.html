@@ -18,7 +18,8 @@
 <div>
   @if (frame) {
     <color-field-pane [selectedColor]="frame.color" [clearEnabled]="frame.changed"
-      (colorChanged)="changeColor($event)" (colorCleared)="clearColor($event)">
+      (colorChanged)="changeColor($event)" (colorCleared)="clearColor($event)"
+      (dialogOpened)="openDialog.emit($event)">
   </color-field-pane>
 }
 </div>

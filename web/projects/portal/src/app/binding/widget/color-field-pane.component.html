@@ -16,5 +16,6 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <cp-color-pane [color]="selectedColor" (colorChanged)="selectColor($event)" [palette]="palette"
-               [clearEnabled]="clearEnabled" (colorCleared)="clearColor($event)">
+               [clearEnabled]="clearEnabled" (colorCleared)="clearColor($event)"
+               (dialogOpened)="dialogOpened.emit($event)">
 </cp-color-pane>
