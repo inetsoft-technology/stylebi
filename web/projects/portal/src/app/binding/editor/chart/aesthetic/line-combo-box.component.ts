@@ -24,7 +24,7 @@ import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-
 @Component({
     selector: "line-combo-box",
     templateUrl: "line-combo-box.component.html",
-    styleUrls: ["visual-combo-box-trigger.scss"],
+    styleUrls: ["visual-combo-box-trigger.scss", "shape-pane.scss"],
 
     imports: [FixedDropdownDirective, LineItem, StaticLinePane]
 })
@@ -35,12 +35,24 @@ export class LineComboBox {
    }
 
    @Input() index: number;
+   /** The aggregate name of a Combined row; names the slot when there is no number. */
+   @Input() aggrName: string;
    @Input() line: number;
    @Output() lineChanged: EventEmitter<number> = new EventEmitter<number>();
    open: boolean = false;
 
    changeLine(nline: number) {
       this.lineChanged.emit(nline);
+   }
+
+   /** "Line 2" in a Categorical pop-up, "Line Sum(Revenue)" in a Combined one. */
+   get ariaLabel(): string {
+      if(this.aggrName) {
+         return "_#(Line) " + this.aggrName;
+      }
+
+      return isNaN(Number(this.index)) || this.index == null ? "_#(Line)" :
+         "_#(Line) " + (this.index + 1);
    }
 
    getTooltip(): string {

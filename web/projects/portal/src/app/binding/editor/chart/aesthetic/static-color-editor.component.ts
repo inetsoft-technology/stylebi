@@ -37,6 +37,11 @@ export class StaticColorEditor {
    @Input() isDisabled: boolean = false;
    @Input() leftGroupButton: boolean = false;
    @Input() rightGroupButton: boolean = false;
+   /** The swatch is the fill alone, with no dropdown arrow (modern Colour Combined pop-up, Bug #83387). */
+   @Input() noArrow: boolean = false;
+   /** The nested picker is the wide chart-shelf picker (316 px, 32 x 24 cells); modern look only. */
+   @Input() shelfPicker: boolean = false;
+   open: boolean = false;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
    @Output() dialogOpened: EventEmitter<boolean> = new EventEmitter<boolean>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;

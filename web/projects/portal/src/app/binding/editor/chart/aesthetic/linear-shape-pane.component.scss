@@ -41,7 +41,8 @@
 }
 
 .lsp-root {
-  width: min(304px, calc(100vw - 44px));
+  // the width of the Categorical and Linear pop-ups (364 outer), Bug #83387
+  width: min(352px, calc(100vw - 44px));
   display: flex;
   flex-direction: column;
   gap: var(--inet-space-2);
@@ -52,7 +53,7 @@
   align-items: center;
   gap: var(--inet-space-4);
   box-sizing: border-box;
-  min-height: var(--inet-control-height-md);
+  height: 32px;
   margin: 0;
   padding: 0 var(--inet-space-4);
   border: 1px solid transparent;

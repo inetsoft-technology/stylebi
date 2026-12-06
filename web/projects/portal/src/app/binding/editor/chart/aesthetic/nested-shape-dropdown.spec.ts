@@ -104,25 +104,25 @@ describe("Edit Shape popup with nested texture/line combo boxes (Bug #78604)", (
       {
          name: "texture-combo-box",
          toggle: ".popup > texture-combo-box .dropdown-toggle",
-         option: ".texture-pane > div",
+         option: ".static-texture-pane .sp-cell",
          value: (h) => h.texture
       },
       {
          name: "line-combo-box",
          toggle: ".popup > line-combo-box .dropdown-toggle",
-         option: ".line-pane",
+         option: ".static-line-pane .sp-cell",
          value: (h) => h.line
       },
       {
          name: "combined-shape-pane static-texture-editor",
          toggle: ".combined-texture static-texture-editor .dropdown-toggle",
-         option: ".texture-pane > div",
+         option: ".static-texture-pane .sp-cell",
          value: (h) => h.textureFrames[0].frame.texture
       },
       {
          name: "combined-shape-pane static-line-editor",
          toggle: ".combined-line static-line-editor .dropdown-toggle",
-         option: ".line-pane",
+         option: ".static-line-pane .sp-cell",
          value: (h) => h.lineFrames[0].frame.line
       }
    ];

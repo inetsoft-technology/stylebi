@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { StaticTextureModel } from "../../../../common/data/visual-frame-model";
 import { ChartConfig } from "../../../../common/util/chart-config";
@@ -25,10 +26,15 @@ import { TextureItem } from "./texture-item.component";
 @Component({
     selector: "static-texture-pane",
     templateUrl: "static-texture-pane.component.html",
-    styleUrls: ["static-texture-pane.component.scss"],
+    styleUrls: ["shape-pane.scss", "static-texture-pane.component.scss"],
     imports: [TextureItem]
 })
 export class StaticTexturePane {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() texture: number;
    @Input() frameModel: StaticTextureModel;
    @Input() aggr: ChartAggregateRef;

@@ -26,3 +26,28 @@
 button.dropdown-toggle {
   border: 0;
 }
+
+// Bug #83387, modern Colour Combined pop-up: the fill alone, 27 x 24, no arrow. The 1 px border is
+// inside the box (the fill is painted under it), so the focus border does not change the size.
+button.dropdown-toggle.sce-flat {
+  box-sizing: border-box;
+  width: 27px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+
+  &::after {
+    display: none;
+  }
+
+  &:focus,
+  &:focus-visible,
+  &.sce-flat--open {
+    border-color: var(--inet-primary-color);
+    box-shadow: var(--inet-focus-ring);
+    outline: var(--inet-focus-ring-outline);
+  }
+}

@@ -52,3 +52,17 @@
     height: 1px;
   }
 }
+
+.llp-root {
+  width: min(352px, calc(100vw - 44px));
+}
+
+.llp-row {
+  display: flex;
+  align-items: center;
+  gap: var(--inet-space-4);
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 var(--inet-space-4);
+  color: var(--inet-text-color);
+}

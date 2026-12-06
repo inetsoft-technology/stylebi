@@ -16,7 +16,7 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 @if (!hidePane) {
-  <div class="color-picker-palette" blockMouse>
+  <div class="color-picker-palette" [class.color-picker-palette--shelf]="shelf && vizShell" blockMouse>
     <form class="form" novalidate>
       <div class="color-picker-toolbar">
         <button type="button" class="color-picker-swatch current-color-swatch"

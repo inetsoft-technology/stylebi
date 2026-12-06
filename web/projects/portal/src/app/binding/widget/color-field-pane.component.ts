@@ -37,6 +37,8 @@ export class ColorFieldPane {
    @Input() selectedColor: string = "#518db9";
    @Input() clearEnabled: boolean = false;
    @Input() palette: ColorPalette;
+   /** The wide chart-shelf picker (316 px, 32 x 24 cells), modern look only (Bug #83387). */
+   @Input() shelf: boolean = false;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
    @Output() colorCleared: EventEmitter<string> = new EventEmitter<string>();
    @Output() dialogOpened: EventEmitter<boolean> = new EventEmitter<boolean>();

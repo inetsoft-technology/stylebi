@@ -15,14 +15,19 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component } from "@angular/core";
 
 @Component({
     selector: "linear-line-pane",
     templateUrl: "linear-line-pane.component.html",
-    styleUrls: ["linear-line-pane.component.scss"],
+    styleUrls: ["shape-pane.scss", "linear-line-pane.component.scss"],
     standalone: true
 })
 
 export class LinearLinePane {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 }

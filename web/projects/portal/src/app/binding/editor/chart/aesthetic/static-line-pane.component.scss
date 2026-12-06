@@ -24,3 +24,25 @@
 .line-pane-container {
   background-color: var(--inet-dropdown-bg-color);
 }
+
+.static-line-pane {
+  width: min(304px, calc(100vw - 44px));
+}
+
+// two columns, filled row by row (Bug #83387)
+.slp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 32px;
+  gap: var(--inet-space-2);
+}
+
+.slp-row {
+  width: 100%;
+  padding: 0 var(--inet-space-4);
+}
+
+.slp-sample {
+  flex: 1 1 auto;
+  min-width: 0;
+}

@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { LineComboBox } from "./line-combo-box.component";
 
@@ -22,10 +23,15 @@ import { LineComboBox } from "./line-combo-box.component";
 @Component({
     selector: "static-line-editor",
     templateUrl: "static-line-editor.component.html",
-    styleUrls: ["combined-visual-pane.scss"],
+    styleUrls: ["combined-visual-pane.scss", "shape-pane.scss"],
     imports: [LineComboBox]
 })
 export class StaticLineEditor {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() aggrName: string;
    @Input() line: number;
    @Output() lineChanged = new EventEmitter<number>();

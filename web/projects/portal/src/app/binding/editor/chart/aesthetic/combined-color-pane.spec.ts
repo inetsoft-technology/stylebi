@@ -22,6 +22,8 @@ import { NgbModule } from "@ng-bootstrap/ng-bootstrap";
 import { StaticColorModel } from "../../../../common/data/visual-frame-model";
 import { CombinedColorPane } from "./combined-color-pane.component";
 import { StaticColorEditor } from "./static-color-editor.component";
+import { GradientColorEditor } from "./gradient-color-editor.component";
+import { HslColorEditor } from "./hsl-color-editor.component";
 
 describe("Combined Color Pane Unit Test", () => {
    let createMockStaticColorModel: (color: string) => StaticColorModel = (color: string) => {
@@ -92,5 +94,75 @@ describe("Combined Color Pane Unit Test", () => {
       combinedColorPane.reset();
       expect(frame.color).toEqual("#123456");
       expect(frame.changed).toBe(false);
+   });
+
+   // B2, B4 of #83387: the arrow goes only from the combined pane, in the modern look
+   describe("the swatch arrow", () => {
+      afterEach(() => document.body.classList.remove("viz-shell"));
+
+      function render(): HTMLElement {
+         fixture = TestBed.createComponent(CombinedColorPane);
+         fixture.componentInstance.frameInfos = [
+            { frame: createMockStaticColorModel("#d84d3f"), name: "Sum(a)" },
+            { frame: createMockStaticColorModel("#FFCC00"), name: "Sum(b)" }
+         ];
+         fixture.detectChanges();
+         return fixture.nativeElement;
+      }
+
+      it("should render the combined swatches as the fill alone in the modern look", () => {
+         document.body.classList.add("viz-shell");
+         const el = render();
+         const swatches = el.querySelectorAll("static-color-editor button.dropdown-toggle");
+         expect(swatches.length).toBe(2);
+
+         for(const b of Array.from(swatches)) {
+            expect(b.classList).toContain("sce-flat");
+            expect(b.querySelector(".tint-icon")).toBeNull();
+         }
+
+         expect(el.querySelector(".ccp-root")).not.toBeNull();
+         expect(el.querySelectorAll(".popup-editor__button").length).toBe(2);
+      });
+
+      it("should keep the arrow of the combined swatches in the classic look", () => {
+         const el = render();
+
+         for(const b of Array.from(el.querySelectorAll("static-color-editor button.dropdown-toggle"))) {
+            expect(b.classList).not.toContain("sce-flat");
+            expect(b.querySelector(".tint-icon")).not.toBeNull();
+         }
+
+         expect(el.querySelector(".ccp-root")).toBeNull();
+      });
+
+      it("should keep the arrow on a static color editor that does not opt in", () => {
+         document.body.classList.add("viz-shell");
+         const f = TestBed.createComponent(StaticColorEditor);
+         f.componentRef.setInput("color", "#d84d3f");
+         f.detectChanges();
+         expect(f.nativeElement.querySelector("button.dropdown-toggle .tint-icon")).not.toBeNull();
+         expect(f.nativeElement.querySelector("button.sce-flat")).toBeNull();
+      });
+
+      // B4: the Linear custom-ramp From and To swatches and the HSL swatch keep their arrow
+      it("should keep the arrow on the Linear gradient and HSL swatches", () => {
+         document.body.classList.add("viz-shell");
+         const g = TestBed.createComponent(GradientColorEditor);
+         g.componentRef.setInput("frame", { clazz: "inetsoft.web.binding.model.graph.aesthetic.GradientColorModel", fromColor: "#000000", toColor: "#ffffff" });
+         g.detectChanges();
+         const gs = g.nativeElement.querySelectorAll("static-color-editor button.dropdown-toggle");
+         expect(gs.length).toBe(2);
+
+         for(const b of Array.from<Element>(gs)) {
+            expect(b.querySelector(".tint-icon")).not.toBeNull();
+            expect(b.classList).not.toContain("sce-flat");
+         }
+
+         const h = TestBed.createComponent(HslColorEditor);
+         h.componentRef.setInput("frame", { clazz: "inetsoft.web.binding.model.graph.aesthetic.HSLColorModel", color: "#336699" });
+         h.detectChanges();
+         expect(h.nativeElement.querySelector("button.dropdown-toggle .tint-icon")).not.toBeNull();
+      });
    });
 });

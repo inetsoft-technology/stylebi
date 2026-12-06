@@ -15,15 +15,30 @@
   ~ You should have received a copy of the GNU Affero General Public License
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-<div class="dropdown-toggle"
-     [class.visual-combo-trigger--open]="open"
-     [fixedDropdown]="dropdownMenu"
-     [autoClose]="true"
-     (openChange)="open = $event">
-  <texture-item class="texture-combo" [texture]="texture"
-                [isLongerImage]="true" title="{{titleLabel}}">
-  </texture-item>
-</div>
+@if (vizShell) {
+  <button type="button" class="sp-btn dropdown-toggle"
+          [class.visual-combo-trigger--open]="open"
+          [fixedDropdown]="dropdownMenu"
+          [autoClose]="true"
+          title="{{titleLabel}}"
+          aria-haspopup="true" [attr.aria-expanded]="open"
+          [attr.aria-label]="ariaLabel"
+          (openChange)="open = $event">
+    <texture-item class="texture-combo" [texture]="texture"
+                  [isLongerImage]="true">
+    </texture-item>
+  </button>
+} @else {
+  <div class="dropdown-toggle"
+       [class.visual-combo-trigger--open]="open"
+       [fixedDropdown]="dropdownMenu"
+       [autoClose]="true"
+       (openChange)="open = $event">
+    <texture-item class="texture-combo" [texture]="texture"
+                  [isLongerImage]="true" title="{{titleLabel}}">
+    </texture-item>
+  </div>
+}
 <ng-template #dropdownMenu>
   <div class="dropdown-pane">
     <static-texture-pane [texture]="texture"

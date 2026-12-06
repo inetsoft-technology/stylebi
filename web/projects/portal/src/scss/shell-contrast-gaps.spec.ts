@@ -315,9 +315,9 @@ describe("dark shell: secondary text on a selected row (Bug #81984)", () => {
          "a button's pressed state, not a selected row",
       "app/binding/editor/chart/aesthetic/size-pane.scss: button.sp-btn.dropdown-toggle.szp-trigger.szp-trigger--open":
          "an open row button, not a selected row: its value and caret are --inet-text-color, never muted",
-      "app/binding/editor/chart/aesthetic/static-shape-pane.component.scss: .sp-cell:active":
+      "app/binding/editor/chart/aesthetic/shape-pane.scss: .sp-cell:active":
          "a tile's pressed state, not a selected row",
-      "app/binding/editor/chart/aesthetic/static-shape-pane.component.scss: .sp-cell--selected, .sp-cell--selected:hover, .sp-cell--selected:active":
+      "app/binding/editor/chart/aesthetic/shape-pane.scss: .sp-cell--selected, .sp-cell--selected:hover, .sp-cell--selected:active":
          "a shape glyph tile: it holds no secondary text",
       "app/composer/gui/ws/editor/ws-details-pane.component.scss: .bg-button-toggled":
          "a toggled toolbar button, not a row; its label is outside this fix's scope",

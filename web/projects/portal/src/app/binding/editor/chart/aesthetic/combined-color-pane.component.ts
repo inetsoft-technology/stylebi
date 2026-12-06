@@ -24,7 +24,7 @@ import { StaticColorEditor } from "./static-color-editor.component";
 @Component({
     selector: "combined-color-pane",
     templateUrl: "combined-color-pane.component.html",
-    styleUrls: ["combined-visual-pane.scss"],
+    styleUrls: ["combined-visual-pane.scss", "combined-color-pane.component.scss"],
     imports: [StaticColorEditor]
 })
 export class CombinedColorPane extends AbstractCombinedPane {

@@ -164,7 +164,7 @@ describe("ShapeFieldMc nested texture/line pick submit (Bug #78604)", () => {
          name: "categorical texture",
          binding: () => categoricalBinding(GraphTypes.CHART_BAR, categoricalTexture()),
          pane: "categorical-shape-pane", toggle: "texture-combo-box .dropdown-toggle",
-         option: ".texture-pane > div",
+         option: ".static-texture-pane .sp-cell",
          value: (b: any) => b.shapeField.frame.textures[0],
          // categorical pane submits only when the popup is applied or closed
          submitsOnPick: false
@@ -173,7 +173,7 @@ describe("ShapeFieldMc nested texture/line pick submit (Bug #78604)", () => {
          name: "categorical line",
          binding: () => categoricalBinding(GraphTypes.CHART_LINE, categoricalLine()),
          pane: "categorical-shape-pane", toggle: "line-combo-box .dropdown-toggle",
-         option: ".line-pane",
+         option: ".static-line-pane .sp-cell",
          value: (b: any) => b.shapeField.frame.lines[0],
          submitsOnPick: false
       },
@@ -181,7 +181,7 @@ describe("ShapeFieldMc nested texture/line pick submit (Bug #78604)", () => {
          name: "combined texture",
          binding: () => combinedBinding(GraphTypes.CHART_BAR),
          pane: "combined-shape-pane", toggle: "static-texture-editor .dropdown-toggle",
-         option: ".texture-pane > div",
+         option: ".static-texture-pane .sp-cell",
          value: (b: any) => b.yfields[0].textureFrame.texture,
          // combined pane submits each change right away (shapeChanged -> submitIfChanged)
          submitsOnPick: true
@@ -190,7 +190,7 @@ describe("ShapeFieldMc nested texture/line pick submit (Bug #78604)", () => {
          name: "combined line",
          binding: () => combinedBinding(GraphTypes.CHART_LINE),
          pane: "combined-shape-pane", toggle: "static-line-editor .dropdown-toggle",
-         option: ".line-pane",
+         option: ".static-line-pane .sp-cell",
          value: (b: any) => b.yfields[0].lineFrame.line,
          submitsOnPick: true
       }

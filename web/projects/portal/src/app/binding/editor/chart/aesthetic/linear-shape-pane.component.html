@@ -69,6 +69,12 @@
          <span class="lsp-cell"><i class="shape-horizontal-bar-icon transform-90"></i></span>
        </span>
      </label>
+  <div class="sp-footer">
+    <button type="button" class="btn btn-secondary" title="_#(Reset to Default)"
+      [disabled]="!changed" (click)="reset()">_#(Reset to Default)</button>
+    <button type="button" class="btn btn-primary" title="_#(Apply)"
+      (click)="applyClick()">_#(Apply)</button>
+  </div>
   </div>
 } @else {
   <div style="width:270px">

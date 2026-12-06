@@ -91,19 +91,82 @@
   border-top: 1px solid var(--inet-default-border-color);
 }
 
-// Shape slot trigger rendered by shape-combo-box
+// Slot trigger rendered by shape-combo-box, texture-combo-box and line-combo-box: a framed 30 x 30
+// tile with the value inside and no dropdown arrow (Bug #83387)
 button.sp-btn.dropdown-toggle {
   gap: 2px;
   padding: 0;
   color: var(--inet-text-muted-color);
 
   &::after {
-    margin: 0;
-    border-width: 4px 3px 0;
+    display: none;
   }
 
-  > shape-item {
+  > shape-item,
+  > texture-item,
+  > line-item {
     display: inline-flex;
+  }
+}
+
+// Static grid of the Shape and Texture pop-ups and the Line rows: 32 px cells with a 4 px gap
+.sp-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(24px, 32px));
+  grid-auto-rows: 32px;
+  gap: var(--inet-space-2);
+  justify-content: start;
+}
+
+// the Texture and Line pop-ups end in a 6 px blank band so that all three static pop-ups are
+// equally high; it is empty space, not an element
+.sp-grid--band {
+  margin-bottom: var(--inet-space-3);
+}
+
+.sp-cell {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--inet-radius-md);
+  background: transparent;
+  color: var(--inet-text-muted-color);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
+  }
+
+  &:active {
+    background-color: var(--inet-shell-selected-bg-color);
+    border-color: transparent;
+  }
+
+  &:focus-visible {
+    outline: var(--inet-focus-ring-outline);
+    box-shadow: var(--inet-focus-ring);
+  }
+
+  &--selected,
+  &--selected:hover,
+  &--selected:active {
+    background-color: var(--inet-shell-selected-bg-color);
+    border-color: var(--inet-text-muted-color);
+  }
+
+  ::ng-deep i {
+    font-size: 20px;
+  }
+
+  ::ng-deep img {
+    max-width: 20px;
+    max-height: 20px;
+    object-fit: contain;
   }
 }
 
