@@ -19,6 +19,15 @@
    width: 300px;
 }
 
+// Modern shell: the pane (.dropdown-pane--fit) is a capped flex column, but this host is display:block
+// by default, so the container below sat in a block and grew to its content instead of being capped.
+:host-context(.viz-shell) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 // Modern shell: the pane is capped to the viewport (.dropdown-pane--fit); the container scrolls as a
 // whole (nothing is pinned, there is no footer) and never sideways. With the Calculation section
 // expanded it keeps its scrollbar gutter, so nothing reflows when a scrollbar appears.
