@@ -23,6 +23,7 @@
         dropdownPlacement="bottom"
         [autoClose]="false"
         [closeOnOutsideClick]="true"
+        [closeOnAncestorScroll]="closeOnAncestorScroll"
         [disabled]="isDisabled"
         [attr.disabled]="isDisabled ? '' : null"
         [attr.id]="id"
@@ -36,7 +37,8 @@
         (openChange)="handleOpenChange($event)"
         (focus)="onTriggerFocus()"
         (blur)="onTriggerBlur()"
-        (keydown)="onTriggerKeydown($event)">
+        (keydown)="onTriggerKeydown($event)"
+        (keyup)="onTriggerKeyup($event)">
   <span class="custom-select-trigger__text">{{selectedLabel || placeholder}}</span>
   <i class="custom-select-trigger__icon dropdown-caret icon-color-default"
      [class.chevron-up-icon]="open"

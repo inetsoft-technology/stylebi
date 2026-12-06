@@ -21,9 +21,59 @@
 
 // With the organization's modern switch on: the same shell as the color dialogs, padding all round
 // and a footer with Cancel and Apply in place of the small Apply icon at the corner.
+// The host sits between the capped pane (a flex column) and the container: it passes the height
+// cap on, otherwise the container grows to its content and nothing scrolls.
+:host-context(.viz-shell) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 :host-context(.viz-shell) .popup-editor__container {
   box-sizing: border-box;
   padding: var(--inet-space-4, 12px);
+  // a flex column inside the pane (.dropdown-pane--fit, capped to the viewport): the body scrolls and
+  // the footer stays
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+// Everything above the footer. It scrolls when the pane is capped; with the Calculation section
+// expanded it keeps its scrollbar gutter, so nothing reflows when a scrollbar appears after a late
+// row. Only with the modern switch on: the main look has no scroll container here.
+:host-context(.viz-shell) .popup-editor__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+
+  > * {
+    min-width: 0;
+  }
+
+  &.popup-editor__body--gutter {
+    scrollbar-gutter: stable;
+  }
+}
+
+// a cue next to the scrollbar: an 8px shadow at the bottom edge while the end is out of view
+.popup-editor__shadow {
+  position: sticky;
+  bottom: 0;
+  height: 8px;
+  margin-top: -8px;
+  pointer-events: none;
+  visibility: hidden;
+  background: linear-gradient(to top,
+    color-mix(in srgb, var(--inet-shell-text-default) 12%, transparent), transparent);
+
+  &.popup-editor__shadow--visible {
+    visibility: visible;
+  }
 }
 
 .popup-editor__footer {
@@ -33,6 +83,7 @@
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--inet-default-border-color);
+  flex: 0 0 auto;
 }
 
 .field-row {

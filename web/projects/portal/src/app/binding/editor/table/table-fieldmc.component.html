@@ -42,7 +42,8 @@
       <button type="button" (openChange)="toggled($event)" [autoClose]="false"
         class="fieldEditIcon" [attr.aria-label]="titleText"
         [closeOnOutsideClick]="!dialogOpened"
-        [fixedDropdown]="dropdownMenu" [zIndex]="10000">
+        [fixedDropdown]="dropdownMenu" [zIndex]="10000"
+        [fitViewport]="vizShell && fieldType === 'aggregates'">
         <i class="icon-size-small btn-icon" aria-hidden="true"
           [class.dimension-setting-icon]="fieldClassType == 'Dimension'"
           [class.measure-setting-icon]="fieldClassType == 'Measure'"
@@ -64,7 +65,7 @@
   [allRows]="isAllRows"></field-option>
 </ng-template>
 <ng-template #dropdownMenu>
-  <div class="dropdown-pane">
+  <div class="dropdown-pane" [class.dropdown-pane--fit]="vizShell && fieldType === 'aggregates'">
     @if (fieldType==='groups'||fieldType==='rows'||fieldType==='cols') {
       <group-option [field]="field" [fieldType]="fieldType"
         [dragIndex]="dragIndex" [vsId]="vsId" [variables]="variables"

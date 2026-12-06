@@ -18,3 +18,47 @@
 .calc-combo {
   min-width: 150px;
 }
+
+// Modern shell: Edit toggles the Calculation section below the Trend row (it is rendered only then).
+// The toggle is the Edit button plus a trailing chevron in a 24 x 24 box (glyph 16 x 16): 24px wider
+// than the main look's button, which the Trend select gives up. Its height stays the button's.
+.calc-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.calc-toggle__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+
+  > i {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    line-height: 16px;
+  }
+}
+
+// The section is the same fields as the Calculation dialog in a subtle surface under the Trend row,
+// as wide as the row. The floating labels and the inputs read the section's surface, not the pane's.
+// The crosstab pane has no footer: it asks for 4px below the section (--calc-section-margin-bottom).
+.calc-section {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: var(--inet-space-5) 0 var(--calc-section-margin-bottom, 0);
+  padding: var(--inet-space-5);
+  border-radius: var(--inet-radius-lg);
+  background: var(--inet-shell-surface-subtle);
+  --inet-float-label-bg-color: var(--inet-shell-surface-subtle);
+  --inet-input-border-color: var(--inet-shell-border-strong);
+
+  &[hidden] {
+    display: none;
+  }
+}

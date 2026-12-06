@@ -19,7 +19,7 @@
 // TL (testing-library) test setup for the portal project. Starts the MSW server
 // lifecycle so all *.tl.spec.ts files in portal can intercept HTTP requests.
 import { getTestBed } from "@angular/core/testing";
-import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, vi } from "vitest";
 import { server } from "@test-mocks/server";
 
 // With isolate off, a worker runs about 140 TL files in one process. Its retained heap grew from
@@ -118,3 +118,22 @@ afterEach(() => {
 
    factoryDefs.clear();
 });
+
+// A real NgbModal that a test opens and never closes (for example the error dialog ModelService
+// opens for a failed request) stays in the shared document: NgbModalStack adds `modal-open` to
+// the body and ScrollBar sets overflow:hidden and a padding on it, and none of that is undone
+// when the fixture is destroyed. Every later spec file in the worker then sees a "modal open"
+// (VSPane ignores Ctrl+A and Esc) and a body that hides overflow (VSImage's ancestor check walks
+// up to the body). Which files share a worker varies from run to run, so the failures were
+// intermittent. Clear what an open modal leaves on the body, before and after each test. Leave
+// the modal elements alone: ng-bootstrap removes them itself later and fails if they are gone.
+function clearLeakedModals() {
+   document.body.classList.remove("modal-open");
+
+   for(const property of ["overflow", "padding-right"]) {
+      document.body.style.removeProperty(property);
+   }
+}
+
+beforeEach(clearLeakedModals);
+afterEach(clearLeakedModals);

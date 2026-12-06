@@ -15,19 +15,72 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="form-floating">
-  <div class="input-group">
-    <custom-select data-test="Trend and Comparison Dropdown"
-                   class="calc-combo"
-                   [options]="calculateSelectOptions"
-                   [(ngModel)]="calculateValue"
-                   [disabled]="!enabled">
-    </custom-select>
-    <button class="btn btn-default"
-      [disabled]="!aggregate.calculateInfo && !customCalc || !enabled"
-      (click)="openCalculateDialog()">
-      _#(Edit)
-    </button>
+@if (vizShell) {
+  <div class="form-floating">
+    <div class="input-group">
+      <custom-select #trendSelect data-test="Trend and Comparison Dropdown"
+                     class="calc-combo"
+                     [options]="calculateSelectOptions"
+                     [ngModel]="calculateValue"
+                     (ngModelChange)="onTrendChange($event)"
+                     [disabled]="!enabled">
+      </custom-select>
+      <button type="button" class="btn btn-default calc-toggle"
+        [disabled]="!aggregate.calculateInfo && !customCalc || !enabled"
+        [attr.aria-expanded]="expanded"
+        [attr.aria-controls]="sectionId"
+        (click)="toggleSection()">
+        _#(Edit)
+        <span class="calc-toggle__chevron" aria-hidden="true">
+          <i class="icon-color-default"
+             [class.chevron-up-icon]="expanded && enabled"
+             [class.chevron-down-icon]="!(expanded && enabled)"></i>
+        </span>
+      </button>
+    </div>
+    <label><span>_#(Trend and Comparison)</span></label>
   </div>
-  <label><span>_#(Trend and Comparison)</span></label>
-</div>
+  <div #sectionHost class="calc-section" [id]="sectionId" [hidden]="!expanded">
+    @if (everExpanded) {
+      <calculate-pane-dialog #section [inline]="true"
+        [calculator]="sectionSeed"
+        [aggreName]="getAggregateName()"
+        [crosstab]="isCrosstab"
+        [hasRow]="hasRow()"
+        [hasCol]="hasCol()"
+        [isVs]="isVs"
+        [runtimeId]="runtimeId"
+        [variables]="variables"
+        [assemblyName]="assemblyName"
+        [percentageDirection]="percentageDirection"
+        [supportPercentageDirection]="supportPercentageDirection"
+        [cube]="cube"
+        [percOfDims]="percOfDims"
+        [percOfLevels]="percOfLevels"
+        [valueOfDatas]="valueOfDatas"
+        [breakByDims]="breakByDims"
+        [movingDims]="movingDims"
+        [supportResetMap]="supportResetMap"
+        [resetOptsMap]="resetOptsMap"
+        (onEdit)="applyCalc($event)">
+      </calculate-pane-dialog>
+    }
+  </div>
+} @else {
+  <div class="form-floating">
+    <div class="input-group">
+      <custom-select data-test="Trend and Comparison Dropdown"
+                     class="calc-combo"
+                     [options]="calculateSelectOptions"
+                     [(ngModel)]="calculateValue"
+                     [disabled]="!enabled">
+      </custom-select>
+      <button class="btn btn-default"
+        [disabled]="!aggregate.calculateInfo && !customCalc || !enabled"
+        (click)="openCalculateDialog()">
+        _#(Edit)
+      </button>
+    </div>
+    <label><span>_#(Trend and Comparison)</span></label>
+  </div>
+}

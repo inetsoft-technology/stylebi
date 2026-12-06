@@ -366,3 +366,70 @@ describe("Aggregate Option Unit Test", () => {
    //    expect(TestUtils.toString(percentCombo.textContent.trim())).toEqual("None", "percent combobox is empty");
    // });
 });
+
+// #83368 (criteria 18, 19a, 23b, 7d): the crosstab Edit Measure pane
+describe("Aggregate Option [#83368 Calculation section]", () => {
+   let bindingService: any;
+
+   beforeEach(waitForAsync(() => {
+      bindingService = {
+         assemblyName: null,
+         objectType: "table",
+         bindingModel: { option: { percentageByValue: "1" }, source: null }
+      };
+      TestBed.configureTestingModule({
+         imports: [FormsModule, ReactiveFormsModule, NgbModule, DropDownTestModule, AggregateOption],
+         providers: [
+            { provide: UIContextService, useValue: { isAdhoc: vi.fn() } },
+            { provide: BindingService, useValue: bindingService }
+         ],
+         schemas: [NO_ERRORS_SCHEMA]
+      }).compileComponents();
+   }));
+
+   function create(): ComponentFixture<AggregateOption> {
+      const fixture = TestBed.createComponent(AggregateOption);
+      const aggr = TestUtils.createMockBAggregateRef("customer_id");
+      aggr.formula = AggregateFormula.SUM.formulaName;
+      fixture.componentInstance.aggregate = aggr;
+      fixture.componentInstance.groupNum = 1;
+      fixture.detectChanges();
+      return fixture;
+   }
+
+   it("should keep the scrollbar gutter class on the container while the section is expanded (19a)", () => {
+      const fixture = create();
+      const container: HTMLElement = fixture.nativeElement.querySelector(".popup-editor__container");
+      expect(container.classList.contains("popup-editor__container--gutter")).toBe(false);
+
+      fixture.componentInstance.calculateExpanded = true;
+      fixture.detectChanges();
+
+      expect(container.classList.contains("popup-editor__container--gutter")).toBe(true);
+   });
+
+   it("should hold the edit in the pane's aggregate and the percentage direction on each update (23b)", () => {
+      const fixture = create();
+      const comp = fixture.componentInstance;
+      bindingService.objectType = "crosstab";
+      const aggr: any = TestUtils.createMockBAggregateRef("sales");
+      aggr.calculateInfo = { classType: "PERCENT" };
+
+      comp.updateCalc({ aggr, percentageDirection: "2" });
+
+      expect(comp.aggregate).toBe(aggr);
+      expect(bindingService.bindingModel.option.percentageByValue).toBe("2");
+
+      // not a percent calculation: the direction is left alone
+      aggr.calculateInfo = { classType: "CHANGE" };
+      comp.updateCalc({ aggr, percentageDirection: "1" });
+      expect(bindingService.bindingModel.option.percentageByValue).toBe("2");
+   });
+
+   it("should have no footer: the crosstab pane keeps only the corner Apply icon (B3)", () => {
+      const fixture = create();
+
+      expect(fixture.nativeElement.querySelector(".popup-editor__footer")).toBeNull();
+      expect(fixture.nativeElement.querySelector(".popup-editor__button-group")).not.toBeNull();
+   });
+});

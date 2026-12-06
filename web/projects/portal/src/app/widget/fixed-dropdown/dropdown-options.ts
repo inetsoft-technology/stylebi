@@ -24,5 +24,12 @@ export interface DropdownOptions {
    autoClose?: boolean;
    closeOnOutsideClick?: boolean;
    closeOnWindowResize?: boolean;
+   // opt-in: close while open when an ancestor of the anchor scrolls (the anchor moves away from
+   // the menu); the menu's own scroll and unrelated elements are ignored
+   closeOnAncestorScroll?: boolean;
+   // opt-in: keep the pane inside the viewport (cap its height, shift it up on a user expand)
+   fitViewport?: boolean;
+   // the element the dropdown belongs to (the trigger); focus returns to it on a scroll close
+   anchor?: Element;
    zIndex?: number;
 }

@@ -35,6 +35,7 @@
         <button type="button" class="fieldEditIcon"
           (openChange)="openChange($event)" [fixedDropdown]="dropdownMenu"
           [disabled]="!isEnabled" [autoClose]="false" [zIndex]="10000"
+          [fitViewport]="vizShell && field.measure"
           [closeOnOutsideClick]="!dialogOpened"
           [attr.aria-label]="titleText"
           [attr.aria-disabled]="!isEnabled || null"
@@ -56,7 +57,8 @@
   }
 </div>
 <ng-template #dropdownMenu>
-  <div class="dropdown-pane" [class.dropdown-pane--behind-dialog]="dialogOpened">
+  <div class="dropdown-pane" [class.dropdown-pane--behind-dialog]="dialogOpened"
+    [class.dropdown-pane--fit]="vizShell && field.measure">
     @if (!field.measure) {
       <dimension-editor
         [bindingModel]="bindingModel"

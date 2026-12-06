@@ -51,6 +51,11 @@ export class DropdownStackService {
       return this.dropdowns[this.dropdowns.length - 1] == dropdown;
    }
 
+   // the dropdown on top, if any
+   public current(): FixedDropdownComponent {
+      return this.dropdowns[this.dropdowns.length - 1];
+   }
+
    public isDropdownOpened(): boolean {
       return this.dropdowns.length > 0;
    }
