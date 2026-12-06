@@ -36,20 +36,36 @@ import { of } from "rxjs";
 import { DateLevelExamplesService } from "../../../common/services/date-level-examples.service";
 import { TestUtils } from "../../../common/test/test-utils";
 import {
+   bindingServiceMock,
    createCrosstabModel,
    renderTableFieldmc,
 } from "./table-fieldmc.component.test-helpers";
 
 const VEIL = "dropdown-pane--behind-dialog";
 
-afterEach(() => vi.restoreAllMocks());
+// bindingServiceMock is shared by every spec in the worker, so set and restore objectType here
+// instead of relying on (or leaking) what another spec left behind
+const savedObjectType = bindingServiceMock.objectType;
+
+beforeEach(() => {
+   bindingServiceMock.objectType = "crosstab";
+});
+
+afterEach(() => {
+   bindingServiceMock.objectType = savedObjectType;
+   vi.restoreAllMocks();
+});
 
 async function openPopup(fieldType: string, field?: any) {
    // the popup content (group-option) loads date-level examples over HTTP when it is created
    vi.spyOn(DateLevelExamplesService.prototype, "loadDateLevelExamples")
       .mockReturnValue(of({ dateLevelExamples: {} } as any));
+   // the crosstab model is complete, the aggregate popup reads model.option.percentageByValue
+   const model = createCrosstabModel();
+   model.option = { percentageByValue: "1", rowTotalVisibleValue: "0",
+                    colTotalVisibleValue: "0", summarySideBySide: false } as any;
    const rendered = await renderTableFieldmc({
-      _model: createCrosstabModel(),
+      _model: model,
       field: field ?? TestUtils.createMockBDimensionRef("state"),
       fieldType,
    });
