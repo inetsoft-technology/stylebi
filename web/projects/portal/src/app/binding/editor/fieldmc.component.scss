@@ -113,9 +113,10 @@ button.fieldEditIcon {
     outline: none;
   }
 
-  // The icon font draws the dimension setting glyph about 1px above the middle of its box, as it
-  // does the f(x) glyph. The measure setting glyph is within half a pixel of the middle.
-  > i.dimension-setting-icon {
+  // The icon font draws the dimension and measure setting glyphs about 1px above the middle of
+  // their box, as it does the f(x) glyph (the measure glyph showed extra space at the bottom).
+  > i.dimension-setting-icon,
+  > i.measure-setting-icon {
     position: relative;
     top: 1px;
   }
