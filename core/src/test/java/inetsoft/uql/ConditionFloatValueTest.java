@@ -157,6 +157,90 @@ class ConditionFloatValueTest {
                     .evaluate(Double.MAX_VALUE));
    }
 
+   // round 3: the cached one of list must fit every cell that reuses it, whatever came first
+   @Test
+   void oneOfStringColumnNonNumericCellFirst() {
+      Condition cond = stringCondition(XCondition.ONE_OF, false, 0.15f);
+      assertFalse(cond.evaluate("N/A"));
+      assertTrue(cond.evaluate("0.15"));
+      assertFalse(cond.evaluate("N/A"));
+      assertTrue(cond.evaluate("0.15"));
+
+      Condition arr = stringCondition(XCondition.ONE_OF, false,
+                                      (Object) new Object[] { 0.15f, 0.3f });
+      assertFalse(arr.evaluate("N/A"));
+      assertTrue(arr.evaluate("0.15"));
+      assertTrue(arr.evaluate("0.3"));
+      assertFalse(arr.evaluate("0.2"));
+   }
+
+   @Test
+   void oneOfStringColumnNullThenNonNumericFirst() {
+      Condition cond = stringCondition(XCondition.ONE_OF, false, 0.15f);
+      assertFalse(cond.evaluate(null));
+      assertFalse(cond.evaluate("N/A"));
+      assertTrue(cond.evaluate("0.15"));
+   }
+
+   @Test
+   void oneOfDoubleColumnFloatCellFirst() {
+      Condition cond = condition(XCondition.ONE_OF, false, 0.15f);
+      assertTrue(cond.evaluate(0.15f));
+      assertTrue(cond.evaluate(0.15d));
+      assertTrue(cond.evaluate(new BigDecimal("0.15")));
+      assertTrue(cond.evaluate(0.15f));
+   }
+
+   @Test
+   void oneOfDoubleColumnNonNumericStringCellFirst() {
+      Condition cond = condition(XCondition.ONE_OF, false, 0.15f);
+      assertFalse(cond.evaluate("N/A"));
+      assertTrue(cond.evaluate(0.15d));
+   }
+
+   @Test
+   void oneOfFloatColumnDoubleCellFirst() {
+      Condition cond = condition(XSchema.FLOAT, XCondition.ONE_OF, false, 0.15f);
+      assertTrue(cond.evaluate(0.15d));
+      assertTrue(cond.evaluate(0.15f));
+      assertTrue(cond.evaluate(0.15d));
+   }
+
+   // the cells alternate between the two normalized forms of the list
+   @Test
+   void oneOfAlternatingCells() {
+      Condition cond = stringCondition(XCondition.ONE_OF, false, 0.15f, 0.3d);
+
+      for(int i = 0; i < 3; i++) {
+         assertFalse(cond.evaluate("N/A"));
+         assertTrue(cond.evaluate("0.15"));
+         assertTrue(cond.evaluate("0.3"));
+      }
+   }
+
+   // the value list is never rewritten by the cache (a multi-value variable round-trips)
+   @Test
+   void oneOfKeepsConditionValues() {
+      Object[] arr = { 0.15f, 0.3f };
+      Condition cond = stringCondition(XCondition.ONE_OF, false, (Object) arr);
+      cond.evaluate("N/A");
+      cond.evaluate("0.15");
+      assertSame(arr, cond.getValue(0));
+      assertArrayEquals(new Object[] { 0.15f, 0.3f }, arr);
+   }
+
+   // a clone with new values must not reuse the original's cached list
+   @Test
+   void oneOfCloneDoesNotReuseCache() {
+      Condition cond = stringCondition(XCondition.ONE_OF, false, 0.15f);
+      assertTrue(cond.evaluate("0.15"));
+      Condition copy = cond.clone();
+      copy.setValue(0, 0.3f);
+      assertTrue(copy.evaluate("0.3"));
+      assertFalse(copy.evaluate("0.15"));
+      assertTrue(cond.evaluate("0.15"));
+   }
+
    private static Condition condition(int op, boolean equal, Object... values) {
       return condition(XSchema.DOUBLE, op, equal, values);
    }
