@@ -49,6 +49,7 @@ public class TreemapVO extends ElementVO {
    public TreemapVO(Geometry gobj, Coordinate coord) {
       super(gobj);
 
+      this.coord = coord;
       TreemapGeometry obj = (TreemapGeometry) gobj;
       TreemapElement elem = (TreemapElement) obj.getElement();
 
@@ -256,6 +257,10 @@ public class TreemapVO extends ElementVO {
             }
             else if(elem.getMapType() == TreemapElement.Type.CIRCLE) {
                g2.setColor(Color.LIGHT_GRAY);
+            }
+            else if(elem.getSeamFallback() != null) {
+               // the colour painted behind the plot
+               g2.setColor(GTool.getSurfaceColor(coord, elem.getSeamFallback()));
             }
             else {
                g2.setColor(GDefaults.DEFAULT_LINE_COLOR.brighter());
@@ -654,6 +659,7 @@ public class TreemapVO extends ElementVO {
    private Shape shape;
    private VOText vtext;
    private TextSpec containerSpec;
+   private Coordinate coord;
 
    private static final Logger LOG = LoggerFactory.getLogger(TreemapVO.class);
 }
