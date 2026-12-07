@@ -344,6 +344,18 @@ public class OneDriveFileUtil {
       return header;
    }
 
+   /**
+    * Names a workbook that has more than one sheet and the sheets it has. Shared by every refusal
+    * of such a workbook so they all say the same thing.
+    */
+   static String describeMultiSheetWorkbook(String dataSourceName, String target,
+                                            String[] sheets)
+   {
+      return "Data source '" + dataSourceName + "' target '" + target +
+         "' is a workbook with " + sheets.length + " sheets (" +
+         String.join(", ", sheets) + ")";
+   }
+
    public static boolean isText(String filePath) {
       return filePath.endsWith(".csv") || filePath.endsWith(".txt");
    }
