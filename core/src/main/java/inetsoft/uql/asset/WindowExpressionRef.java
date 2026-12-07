@@ -454,12 +454,22 @@ public final class WindowExpressionRef extends ExpressionRef implements SQLExpre
     * all, and MySQL did not add it until 8.0.14 (StyleBI's supported floor is MySQL 8.0.0). A
     * {@code CASE WHEN} key plus a multi-key {@code ORDER BY} is ANSI-standard SQL and behaves
     * identically across Postgres, Oracle, SQL Server, and MySQL 8.0+.
+    * <p>
+    * The one exception is a {@code RANGE} frame with a {@code PRECEDING}/{@code FOLLOWING} value
+    * offset: SQL requires such a window to have exactly one ORDER BY key, because the offset is
+    * computed on that key's value (Postgres: "RANGE with offset PRECEDING/FOLLOWING requires
+    * exactly one ORDER BY column"; Oracle and MySQL enforce the same rule). The synthetic key is
+    * omitted there and NULL placement follows the database's default. The value offset itself
+    * already keeps NULL keys out of every non-NULL row's offset-bounded side; only the
+    * {@code UNBOUNDED} side of a mixed frame can reach them.
     */
    private String getOrderFragment() {
       if(orderBy == null || orderBy.isEmpty()) {
          return "";
       }
 
+      // one ORDER BY key only for a value-offset RANGE frame (wiz validation allows one column)
+      boolean nullsLastKey = !isRangeValueOffsetFrame();
       StringBuilder sb = new StringBuilder("ORDER BY ");
 
       for(int i = 0; i < orderBy.size(); i++) {
@@ -469,12 +479,29 @@ public final class WindowExpressionRef extends ExpressionRef implements SQLExpre
 
          SortRef sort = orderBy.get(i);
          String token = fieldToken(sort.getDataRef());
-         sb.append("CASE WHEN ").append(token).append(" IS NULL THEN 1 ELSE 0 END, ");
+
+         if(nullsLastKey) {
+            sb.append("CASE WHEN ").append(token).append(" IS NULL THEN 1 ELSE 0 END, ");
+         }
+
          sb.append(token);
          sb.append(sort.getOrder() == XConstants.SORT_ASC ? " ASC" : " DESC");
       }
 
       return sb.toString();
+   }
+
+   /**
+    * Check whether this is a {@code RANGE} frame with at least one {@code PRECEDING} or
+    * {@code FOLLOWING} value-offset bound, which SQL limits to a single ORDER BY key.
+    */
+   private boolean isRangeValueOffsetFrame() {
+      return frameStartBound != null && "RANGE".equals(getFrameMode()) &&
+         (isOffsetBound(frameStartBound) || isOffsetBound(frameEndBound));
+   }
+
+   private static boolean isOffsetBound(String bound) {
+      return "PRECEDING".equals(bound) || "FOLLOWING".equals(bound);
    }
 
    /**
