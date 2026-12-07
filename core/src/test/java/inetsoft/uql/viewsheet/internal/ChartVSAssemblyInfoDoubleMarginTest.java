@@ -239,6 +239,100 @@ class ChartVSAssemblyInfoDoubleMarginTest {
       assertTrue(((Number) hi.getValue(0)).doubleValue() > 5.5);
    }
 
+   // ---- a decimal with more digits than a double holds is selected by its exact value
+
+   private static final String[] LONG_DECIMALS = {
+      "0.12345678901234567891", "1.23456789012345678", "123456789012.345678",
+      "0.123456789012345678", "-0.12345678901234567891", "1.00000000000000000001",
+      "1.99999999999999999999", "7.10000000000000000001", "0.30000000000000000007",
+      "12345678901234567.8", "1.2345678901234567890123456789" };
+
+   @Test
+   void decimalOfMoreThanSeventeenDigitsIsTheExactDecimal() {
+      for(String dtype : new String[] { XSchema.DOUBLE, XSchema.DECIMAL }) {
+         for(String v : LONG_DECIMALS) {
+            Condition cond = decimalCondition(dtype, false, v);
+            BigDecimal exact = new BigDecimal(v);
+            assertEquals(XCondition.EQUAL_TO, cond.getOperation(), dtype + v);
+            assertEquals(1, cond.getValueCount(), dtype + v);
+            assertEquals(exact, cond.getValue(0), dtype + v);
+            assertTrue(cond.evaluate(exact), dtype + v);
+            assertTrue(cond.evaluate(new BigDecimal(v + "0")), dtype + v);
+
+            // the neighbours at the last digit of the text are not selected, a double cannot
+            // tell them apart (the double of the text is the same for all three)
+            BigDecimal step = BigDecimal.ONE.movePointLeft(exact.scale());
+            assertFalse(cond.evaluate(exact.add(step)), dtype + v + " up");
+            assertFalse(cond.evaluate(exact.subtract(step)), dtype + v + " down");
+         }
+      }
+   }
+
+   @Test
+   void decimalOfMeasureIsExactToo() {
+      Condition cond = decimalCondition(XSchema.DOUBLE, true, "0.12345678901234567891");
+      assertEquals(new BigDecimal("0.12345678901234567891"), cond.getValue(0));
+      assertEquals(XCondition.EQUAL_TO, cond.getOperation());
+   }
+
+   @Test
+   void seventeenDigitsAndFewerKeepTheDoublePath() {
+      // the double text of a double has at most 17 digits, these never became a BigDecimal
+      for(String v : new String[] { "0.12345678901234568", "1.2345678901234567",
+                                    "1.2345678901234567E11", "0.30000000000000004",
+                                    "2.5", "0.1", "123456.7891", "1.0000001", "1.9999999",
+                                    "0.1000000000000000000000" })
+      {
+         for(String dtype : new String[] { XSchema.DOUBLE, XSchema.DECIMAL }) {
+            Condition cond = decimalCondition(dtype, false, v);
+            double d = Double.parseDouble(v);
+            assertTrue(cond.evaluate(d), dtype + v);
+
+            // a fraction is bounded by the double of the text as before
+            if(d != Math.rint(d)) {
+               assertTrue(cond.getValue(0) instanceof Double, dtype + v);
+               assertEquals(d, ((Number) cond.getValue(0)).doubleValue(), dtype + v);
+            }
+         }
+      }
+   }
+
+   @Test
+   void longTextOfOtherTypesIsNotChanged() {
+      // an integer / string column is not a decimal
+      for(String dtype : new String[] { XSchema.STRING, XSchema.LONG }) {
+         ConditionList conds = conditions(dtype, VSSelection.NONE_RANGE, false, false,
+                                          "123456789012345678");
+         Condition cond = conds.getConditionItem(0).getCondition();
+         assertFalse(cond.getValue(0) instanceof BigDecimal, dtype);
+      }
+   }
+
+   @Test
+   void logicalRangeOfLongDecimalsIsExact() {
+      ConditionList conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE, false, false,
+                                       "0.12345678901234567891", "0.12345678901234567893");
+      assertEquals(new BigDecimal("0.12345678901234567891"),
+                   conds.getConditionItem(0).getCondition().getValue(0));
+      assertEquals(new BigDecimal("0.12345678901234567893"),
+                   conds.getConditionItem(2).getCondition().getValue(0));
+      assertTrue(evaluate(conds, new BigDecimal("0.12345678901234567892")));
+      assertFalse(evaluate(conds, new BigDecimal("0.12345678901234567890")));
+      assertFalse(evaluate(conds, new BigDecimal("0.12345678901234567894")));
+
+      // one value
+      conds = conditions(XSchema.DOUBLE, VSSelection.LOGICAL_RANGE, false, false,
+                         "0.12345678901234567891");
+      assertEquals(new BigDecimal("0.12345678901234567891"),
+                   conds.getConditionItem(0).getCondition().getValue(0));
+      assertFalse(evaluate(conds, new BigDecimal("0.12345678901234567892")));
+   }
+
+   private Condition decimalCondition(String dtype, boolean measure, String value) {
+      ConditionList conds = conditions(dtype, VSSelection.NONE_RANGE, measure, false, value);
+      return conds.getConditionItem(0).getCondition();
+   }
+
    private boolean evaluate(ConditionList conds, Object value) {
       boolean result = true;
 

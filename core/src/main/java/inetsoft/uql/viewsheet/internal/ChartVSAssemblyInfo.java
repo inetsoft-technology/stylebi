@@ -776,6 +776,16 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       // database such as PostgreSQL does not compare with a numeric column
       val = toDecimal(dtype, val);
 
+      // bug #83008: a number with more digits than a double holds is selected by its exact
+      // decimal, parsing it as a double (dtype double of a DECIMAL column) drops the digits
+      java.math.BigDecimal exact = toExactDecimal(dtype, pair.getFieldValue());
+      java.math.BigDecimal exact2 = toExactDecimal(dtype, pair.getFieldValue2());
+      boolean exactDecimal = exact != null || exact2 != null;
+
+      if(exact != null) {
+         val = exact;
+      }
+
       Object val2 = null;
 
       // val could be 'Others'
@@ -788,7 +798,8 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       if(pair.getFieldValue2() != null) {
-         val2 = toDecimal(dtype, pair.getFieldValue2().getObject(dtype));
+         val2 = exact2 != null ? exact2 :
+            toDecimal(dtype, pair.getFieldValue2().getObject(dtype));
       }
 
       boolean convertType = true;
@@ -821,7 +832,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       if(val == null || StringUtils.isEmpty(val) && !emptyString) {
          operation = XCondition.NULL;
       }
-      else if(isfloat) {
+      else if(isfloat && !exactDecimal) {
          operation = XCondition.BETWEEN;
 
          // use between for float number to account for rounding error
@@ -880,6 +891,34 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       return new ConditionItem(ref, cond, level);
+   }
+
+   // the most significant digits the text of a double has (Double.toString)
+   private static final int MAX_DOUBLE_DIGITS = 17;
+
+   /**
+    * Get the exact decimal of a number text that has more significant digits than a double holds
+    * (17), so that the digits are not lost by parsing it as a double (bug #83008). The text of a
+    * double or a float cell never has more digits, so only the text of a decimal cell qualifies.
+    * @param dtype the data type of the column.
+    * @param value the text of the selected value, may be null.
+    * @return the decimal, or null if the text is not such a number.
+    */
+   private static java.math.BigDecimal toExactDecimal(String dtype, VSValue value) {
+      if(value == null || value.getValue() == null ||
+         !XSchema.DOUBLE.equals(dtype) && !XSchema.DECIMAL.equals(dtype))
+      {
+         return null;
+      }
+
+      try {
+         java.math.BigDecimal decimal = new java.math.BigDecimal(value.getValue().trim());
+         return decimal.stripTrailingZeros().precision() > MAX_DOUBLE_DIGITS ? decimal : null;
+      }
+      catch(NumberFormatException ex) {
+         // not a number (e.g. Others)
+         return null;
+      }
    }
 
    /**
@@ -963,6 +1002,12 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
             String dtype = ref.getDataType();
             Object val = pair.getFieldValue().getObject(dtype);
+            java.math.BigDecimal exact = toExactDecimal(dtype, pair.getFieldValue());
+
+            // bug #83008, a number with more digits than a double holds is kept exact
+            if(exact != null) {
+               val = exact;
+            }
 
             // bug #83008, the bound of a float cell is the double that is exactly the float
             if(pair.isFloatData() && val instanceof Double) {
