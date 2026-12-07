@@ -25,6 +25,8 @@ import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
+import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.web.composer.tablestyle.TableStyleFormatModel;
 import inetsoft.web.composer.tablestyle.service.TableStyleService;
 import inetsoft.web.viewsheet.service.VSDialogService;
@@ -256,42 +258,47 @@ public class WizTableStyleController {
       String folder = request.folder() == null ? null : normalizeFolder(request.folder(), "folder");
       String internalFolder = toInternalFolder(folder);
       LibManager lib = libManagerProvider.getManager(principal);
-      List<String> missingFolders =
-         requireFoldersAllowed(lib, internalFolder, request.createFolders(), folder);
       String styleName = tableStyleService.getTableStyleLabel(internalFolder, request.name());
-      requirePermission(principal, styleName, ResourceAction.WRITE);
 
-      if(tableStyleService.contains(internalFolder, request.name())) {
-         throw new IllegalArgumentException(
-            "A table style named '" + request.name() + "' already exists" +
-            (folder != null && !folder.isEmpty() ? " in folder '" + folder + "'" : "") +
-            ". Use update_table_style to change it, or pick a different name/folder.");
-      }
+      return WizTableStyleAudit.audited(
+         principal, List.of(styleSpec(ActionRecord.ACTION_NAME_CREATE, styleName, false)),
+         scope -> {
+            List<String> missingFolders =
+               requireFoldersAllowed(lib, internalFolder, request.createFolders(), folder);
+            requirePermission(principal, styleName, ResourceAction.WRITE);
 
-      requireNameFree(lib, tableStyleService, styleName, request.name(), null);
-      requireRegistrable(lib, tableStyleService, missingFolders, null);
+            if(tableStyleService.contains(internalFolder, request.name())) {
+               throw new IllegalArgumentException(
+                  "A table style named '" + request.name() + "' already exists" +
+                  (folder != null && !folder.isEmpty() ? " in folder '" + folder + "'" : "") +
+                  ". Use update_table_style to change it, or pick a different name/folder.");
+            }
 
-      XTableStyle style = new XTableStyle(tableStyleService.getTableModel());
-      tableStyleService.initTableStyle(style);
-      style.setID(lib.getNextStyleID(request.name()));
-      style.setName(styleName);
-      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
-      long now = System.currentTimeMillis();
-      style.setCreated(now);
-      style.setCreatedBy(pId.getName());
-      style.setLastModified(now);
-      style.setLastModifiedBy(pId.getName());
+            requireNameFree(lib, tableStyleService, styleName, request.name(), null);
+            requireRegistrable(lib, tableStyleService, missingFolders, null);
 
-      if(request.format() != null) {
-         requireCompleteFormat(request.format());
-         request.format().updateTableStyle(style);
-      }
+            XTableStyle style = new XTableStyle(tableStyleService.getTableModel());
+            tableStyleService.initTableStyle(style);
+            style.setID(lib.getNextStyleID(request.name()));
+            style.setName(styleName);
+            IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
+            long now = System.currentTimeMillis();
+            style.setCreated(now);
+            style.setCreatedBy(pId.getName());
+            style.setLastModified(now);
+            style.setLastModifiedBy(pId.getName());
 
-      registerFolders(lib, principal, missingFolders);
-      lib.setTableStyle(style.getID(), style);
-      lib.save();
+            if(request.format() != null) {
+               requireCompleteFormat(request.format());
+               request.format().updateTableStyle(style);
+            }
 
-      return toDetail(style);
+            registerFolders(lib, principal, missingFolders);
+            lib.setTableStyle(style.getID(), style);
+            lib.save();
+
+            return toDetail(style);
+         });
    }
 
    @PutMapping("/{styleId}")
@@ -302,11 +309,11 @@ public class WizTableStyleController {
       LibManager lib = libManagerProvider.getManager(principal);
       XTableStyle style = requireExists(lib, styleId).clone();
       String oldFullName = style.getName();
-      requirePermission(principal, oldFullName, ResourceAction.WRITE);
-
-      if(request.format() != null) {
-         requireCompleteFormat(request.format());
-      }
+      String newFullName = oldFullName;
+      String newInternalFolder = internalFolderOf(oldFullName);
+      String folder = null;
+      boolean renamed = false;
+      boolean moved = false;
 
       if(request.name() != null || request.folder() != null) {
          if(request.name() != null && request.name().isBlank()) {
@@ -327,62 +334,98 @@ public class WizTableStyleController {
                "(e.g. 'User Defined/Sales').");
          }
 
-         String folder = request.folder() == null ? null : normalizeFolder(request.folder(), "folder");
-         String oldInternalFolder = internalFolderOf(oldFullName);
+         folder = request.folder() == null ? null : normalizeFolder(request.folder(), "folder");
          String newLeaf = request.name() != null ? request.name() : leafName(oldFullName);
-         String newInternalFolder = folder != null ?
-            toInternalFolder(folder) : oldInternalFolder;
-         String newFullName = newInternalFolder == null ?
-            newLeaf : newInternalFolder + LibManager.SEPARATOR + newLeaf;
 
-         if(!newFullName.equals(oldFullName)) {
+         if(folder != null) {
+            newInternalFolder = toInternalFolder(folder);
+         }
+
+         newFullName = newInternalFolder == null ?
+            newLeaf : newInternalFolder + LibManager.SEPARATOR + newLeaf;
+         renamed = !newLeaf.equals(leafName(oldFullName));
+         moved = !Objects.equals(newInternalFolder, internalFolderOf(oldFullName));
+      }
+
+      // One record per kind of change, as the Composer writes them: a rename, a move and an edit
+      // of the format are separate actions there.
+      List<WizTableStyleAudit.Spec> specs = new ArrayList<>();
+
+      if(renamed) {
+         specs.add(styleDeleteSpec(principal, ActionRecord.ACTION_NAME_RENAME, oldFullName, true));
+      }
+
+      if(moved) {
+         specs.add(styleDeleteSpec(principal, ActionRecord.ACTION_NAME_MOVE, oldFullName, true));
+      }
+
+      if(request.format() != null || specs.isEmpty()) {
+         specs.add(styleSpec(ActionRecord.ACTION_NAME_EDIT, newFullName, false));
+      }
+
+      String fFolder = folder;
+      String fNewFullName = newFullName;
+      String fNewInternalFolder = newInternalFolder;
+      String targetEntry = WizTableStyleAudit.styleName(principal, newFullName);
+
+      return WizTableStyleAudit.audited(principal, specs, scope -> {
+         scope.setTargetEntry(targetEntry);
+         requirePermission(principal, oldFullName, ResourceAction.WRITE);
+
+         if(request.format() != null) {
+            requireCompleteFormat(request.format());
+         }
+
+         if(!fNewFullName.equals(oldFullName)) {
+            String newLeaf = leafName(fNewFullName);
+
             // LibManager.renameTableStyle/TableStyleLogicalLibrary.rename do no duplicate-name
             // check themselves (that's a controller-layer responsibility in the composer flows
             // this mirrors -- see AssetEventUtil.isRenameDuplicate/isChangeDuplicate), so a
             // rename-to-an-existing-name would otherwise silently collide.
-            if(tableStyleService.contains(newInternalFolder, newLeaf)) {
+            if(tableStyleService.contains(fNewInternalFolder, newLeaf)) {
                throw new IllegalArgumentException(
                   "A table style named '" + newLeaf + "' already exists" +
-                  (newInternalFolder != null ?
-                     " in folder '" + toDisplayFolder(newInternalFolder) + "'" : "") +
+                  (fNewInternalFolder != null ?
+                     " in folder '" + toDisplayFolder(fNewInternalFolder) + "'" : "") +
                   ". Pick a different name/folder.");
             }
 
-            requireNameFree(lib, tableStyleService, newFullName, newLeaf, null);
-            requirePermission(principal, newFullName, ResourceAction.WRITE);
+            requireNameFree(lib, tableStyleService, fNewFullName, newLeaf, null);
+            requirePermission(principal, fNewFullName, ResourceAction.WRITE);
             List<String> missingFolders = List.of();
 
-            if(!Objects.equals(newInternalFolder, oldInternalFolder)) {
+            if(!Objects.equals(fNewInternalFolder, internalFolderOf(oldFullName))) {
                missingFolders = requireFoldersAllowed(
-                  lib, newInternalFolder, request.createFolders(), folder);
+                  lib, fNewInternalFolder, request.createFolders(), fFolder);
                requireRegistrable(lib, tableStyleService, missingFolders, oldFullName);
-               requireFolderWritePermission(principal, newInternalFolder);
+               requireFolderWritePermission(principal, fNewInternalFolder);
             }
 
             registerFolders(lib, principal, missingFolders);
 
-            lib.renameTableStyle(oldFullName, newFullName, styleId);
+            lib.renameTableStyle(oldFullName, fNewFullName, styleId);
 
             // Critical: lib.setTableStyle(style.getID(), style) below runs unconditionally and
             // persists THIS clone, not the stored entry renameTableStyle just mutated -- without
             // this, that call silently reverts the rename on every request.
-            style.setName(newFullName);
+            style.setName(fNewFullName);
          }
-      }
 
-      if(request.format() != null) {
-         requireCompleteFormat(request.format());
-         request.format().updateTableStyle(style);
-      }
+         if(request.format() != null) {
+            requireCompleteFormat(request.format());
+            request.format().updateTableStyle(style);
+         }
 
-      IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
-      style.setLastModified(System.currentTimeMillis());
-      style.setLastModifiedBy(pId.getName());
+         IdentityID pId = IdentityID.getIdentityIDFromKey(principal.getName());
+         style.setLastModified(System.currentTimeMillis());
+         style.setLastModifiedBy(pId.getName());
 
-      lib.setTableStyle(style.getID(), style);
-      lib.save();
+         lib.setTableStyle(style.getID(), style);
+         lib.save();
 
-      return toDetail(style);
+         return toDetail(style);
+      });
    }
 
    /**
@@ -396,9 +439,34 @@ public class WizTableStyleController {
    public void delete(@PathVariable String styleId, Principal principal) throws Exception {
       LibManager lib = libManagerProvider.getManager(principal);
       XTableStyle style = requireExists(lib, styleId);
-      requirePermission(principal, style.getName(), ResourceAction.DELETE);
-      lib.removeTableStyle(styleId);
-      lib.save();
+
+      WizTableStyleAudit.audited(
+         principal,
+         List.of(styleDeleteSpec(principal, ActionRecord.ACTION_NAME_DELETE, style.getName(), false)),
+         scope -> {
+            requirePermission(principal, style.getName(), ResourceAction.DELETE);
+            lib.removeTableStyle(styleId);
+            lib.save();
+            return null;
+         });
+   }
+
+   /** The record of a create or edit, named as {@code TableStyleController} names it. */
+   private WizTableStyleAudit.Spec styleSpec(String actionName, String fullName,
+                                             boolean carriesTarget)
+   {
+      return new WizTableStyleAudit.Spec(
+         actionName, tableStyleService.getObjectName(Tool.getTableStyleLabel(fullName)),
+         ActionRecord.OBJECT_TYPE_TABLE_STYLE, carriesTarget);
+   }
+
+   /** The record of a delete, rename or move, named as the Composer's asset controllers name it. */
+   private static WizTableStyleAudit.Spec styleDeleteSpec(Principal principal, String actionName,
+                                                          String fullName, boolean carriesTarget)
+   {
+      return new WizTableStyleAudit.Spec(
+         actionName, WizTableStyleAudit.styleName(principal, fullName),
+         ActionRecord.OBJECT_TYPE_TABLE_STYLE, carriesTarget);
    }
 
    /**

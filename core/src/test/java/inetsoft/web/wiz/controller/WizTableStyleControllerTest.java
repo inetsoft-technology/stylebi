@@ -24,13 +24,19 @@ import inetsoft.report.style.XTableStyle;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
+import inetsoft.sree.internal.SUtil;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.composer.tablestyle.TableStyleFormatModel;
 import inetsoft.web.composer.tablestyle.service.TableStyleService;
 import inetsoft.web.wiz.service.WizTableStylePreviewRenderer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 import java.security.Principal;
 import java.util.List;
@@ -879,6 +885,216 @@ class WizTableStyleControllerTest {
       style.setID(id);
       style.setName(name);
       return style;
+   }
+
+
+   private static Fixture auditFixture() {
+      Fixture fixture = new Fixture();
+      when(fixture.tableStyleService.getObjectName(anyString())).thenAnswer(
+         inv -> "TableStyle/" + inv.<String>getArgument(0).replace(LibManager.SEPARATOR, "/"));
+      when(fixture.lib.getTableStyle("1001")).thenReturn(fixture.existingStyle);
+      return fixture;
+   }
+
+   @Test
+   void create_writesACreateRecordNamedAsTheComposerNamesIt() throws Exception {
+      Fixture fixture = auditFixture();
+      registerFolders(fixture, "Bands");
+
+      List<ActionRecord> records = audited(() -> createIn(fixture, "Bands", null));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "create", "TableStyle/Bands/X", "table style", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void create_deniedAndDuplicateWriteAFailureRecordButABlankNameWritesNone() throws Exception {
+      Fixture denied = auditFixture();
+      when(denied.securityEngine.checkPermission(any(), any(ResourceType.class),
+                                                 nullable(String.class), eq(ResourceAction.WRITE)))
+         .thenReturn(false);
+      List<ActionRecord> deniedRecords = audited(() -> createIn(denied, null, null));
+      assertEquals(1, deniedRecords.size());
+      assertRecord(deniedRecords.get(0), "create", "TableStyle/X", "table style", ActionRecord.ACTION_STATUS_FAILURE);
+      assertTrue(deniedRecords.get(0).getActionError().contains("No WRITE permission"));
+
+      Fixture duplicate = auditFixture();
+      when(duplicate.tableStyleService.contains(null, "X")).thenReturn(true);
+      List<ActionRecord> duplicateRecords = audited(() -> createIn(duplicate, null, null));
+      assertEquals(1, duplicateRecords.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, duplicateRecords.get(0).getActionStatus());
+      assertTrue(duplicateRecords.get(0).getActionError().contains("already exists"));
+
+      Fixture blank = auditFixture();
+      assertEquals(0, audited(() -> blank.controller.create(
+         new WizTableStyleController.CreateTableStyleRequest(" ", null, null, null),
+         blank.principal)).size());
+   }
+
+   @Test
+   void create_anAuditFailureNeverReplacesTheOutcomeOfTheWrite() throws Exception {
+      Fixture fixture = auditFixture();
+      Audit audit = mock(Audit.class);
+      doThrow(new IllegalStateException("audit down")).when(audit)
+         .auditAction(any(ActionRecord.class), any());
+
+      try(MockedStatic<Audit> mocked = Mockito.mockStatic(Audit.class);
+          MockedStatic<SUtil> records = actionRecords())
+      {
+         mocked.when(Audit::getInstance).thenReturn(audit);
+         assertEquals("X", createIn(fixture, null, null).name());
+      }
+
+      verify(fixture.lib).save();
+   }
+
+   @Test
+   void update_aRenameWritesARenameRecordNamingTheTargetOnce() throws Exception {
+      Fixture fixture = auditFixture();
+
+      List<ActionRecord> records = audited(() -> fixture.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest("Renamed", null, null, null),
+         fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "rename", "Table Styles/User Defined/BorderedBands",
+                   "table style", ActionRecord.ACTION_STATUS_SUCCESS);
+      assertEquals("Target Entry: Table Styles/User Defined/Renamed", records.get(0).getActionError());
+   }
+
+   @Test
+   void update_aMoveAndARenameWithAFormatWriteOneRecordPerKindOfChange() throws Exception {
+      Fixture fixture = auditFixture();
+      TableStyleFormatModel format = new TableStyleFormatModel(fixture.existingStyle);
+
+      List<ActionRecord> records = audited(() -> fixture.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest("Renamed", "Sales", format, null),
+         fixture.principal));
+
+      assertEquals(List.of("rename", "move", "edit"),
+                   records.stream().map(ActionRecord::getActionName).toList());
+      assertEquals("Target Entry: Table Styles/Sales/Renamed", records.get(0).getActionError());
+      assertEquals("Target Entry: Table Styles/Sales/Renamed", records.get(1).getActionError());
+      assertRecord(records.get(2), "edit", "TableStyle/Sales/Renamed", "table style", ActionRecord.ACTION_STATUS_SUCCESS);
+      assertTrue(records.get(2).getActionError() == null || records.get(2).getActionError().isEmpty());
+   }
+
+   @Test
+   void update_aFormatOnlyChangeWritesAnEditRecord() throws Exception {
+      Fixture fixture = auditFixture();
+      TableStyleFormatModel format = new TableStyleFormatModel(fixture.existingStyle);
+
+      List<ActionRecord> records = audited(() -> fixture.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest(null, null, format, null),
+         fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "edit", "TableStyle/User Defined/BorderedBands",
+                   "table style", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void update_deniedAndCollidingWriteAFailureRecordButAnInvalidNameWritesNone() throws Exception {
+      Fixture denied = auditFixture();
+      when(denied.securityEngine.checkPermission(any(), any(ResourceType.class),
+                                                 nullable(String.class), eq(ResourceAction.WRITE)))
+         .thenReturn(false);
+      List<ActionRecord> deniedRecords = audited(() -> denied.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest("Renamed", null, null, null),
+         denied.principal));
+      assertEquals(1, deniedRecords.size());
+      assertRecord(deniedRecords.get(0), "rename", "Table Styles/User Defined/BorderedBands",
+                   "table style", ActionRecord.ACTION_STATUS_FAILURE);
+      assertTrue(deniedRecords.get(0).getActionError().contains("No WRITE permission"));
+      assertTrue(deniedRecords.get(0).getActionError()
+                    .endsWith("Target Entry: Table Styles/User Defined/Renamed"));
+
+      Fixture collide = auditFixture();
+      when(collide.tableStyleService.contains("User Defined", "Renamed")).thenReturn(true);
+      List<ActionRecord> collideRecords = audited(() -> collide.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest("Renamed", null, null, null),
+         collide.principal));
+      assertEquals(1, collideRecords.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, collideRecords.get(0).getActionStatus());
+
+      Fixture invalid = auditFixture();
+      assertEquals(0, audited(() -> invalid.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest("A~B", null, null, null),
+         invalid.principal)).size());
+      assertEquals(0, audited(() -> invalid.controller.update("missing",
+         new WizTableStyleController.UpdateTableStyleRequest("A", null, null, null),
+         invalid.principal)).size());
+   }
+
+   @Test
+   void delete_writesADeleteRecordAndADeniedDeleteWritesAFailureRecord() throws Exception {
+      Fixture fixture = auditFixture();
+
+      List<ActionRecord> records = audited(() -> fixture.controller.delete("1001", fixture.principal));
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "delete", "Table Styles/User Defined/BorderedBands",
+                   "table style", ActionRecord.ACTION_STATUS_SUCCESS);
+
+      Fixture denied = auditFixture();
+      when(denied.securityEngine.checkPermission(any(), any(ResourceType.class),
+                                                 nullable(String.class), eq(ResourceAction.DELETE)))
+         .thenReturn(false);
+      List<ActionRecord> deniedRecords = audited(() -> denied.controller.delete("1001", denied.principal));
+      assertEquals(1, deniedRecords.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, deniedRecords.get(0).getActionStatus());
+      verify(denied.lib, never()).removeTableStyle(anyString());
+
+      assertEquals(0, audited(() -> fixture.controller.delete("missing", fixture.principal)).size());
+   }
+
+   // ---- Bug #83316: every change is written to the Modification History ----
+
+   private static List<ActionRecord> audited(Executable call) {
+      Audit audit = mock(Audit.class);
+
+      try(MockedStatic<Audit> mocked = Mockito.mockStatic(Audit.class);
+          MockedStatic<SUtil> records = actionRecords())
+      {
+         mocked.when(Audit::getInstance).thenReturn(audit);
+
+         try {
+            call.execute();
+         }
+         catch(Throwable ignored) {
+            // the refusal itself is asserted by the caller, here only the records matter
+         }
+      }
+
+      ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(audit, atLeast(0)).auditAction(captor.capture(), any());
+      return captor.getAllValues();
+   }
+
+   /**
+    * {@code SUtil.getActionRecord} needs the server's Spring context (host name, current
+    * organization), which these controller tests do not start, so it builds a plain record here.
+    */
+   private static MockedStatic<SUtil> actionRecords() {
+      MockedStatic<SUtil> records = Mockito.mockStatic(SUtil.class, CALLS_REAL_METHODS);
+      records.when(() -> SUtil.getActionRecord(
+         any(Principal.class), any(), any(), any())).thenAnswer(inv -> {
+            ActionRecord record = new ActionRecord();
+            record.setActionName(inv.getArgument(1));
+            record.setObjectName(inv.getArgument(2));
+            record.setObjectType(inv.getArgument(3));
+            record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            return record;
+         });
+      return records;
+   }
+
+   private static void assertRecord(ActionRecord record, String action, String objectName,
+                                    String objectType, String status)
+   {
+      assertEquals(action, record.getActionName());
+      assertEquals(objectName, record.getObjectName());
+      assertEquals(objectType, record.getObjectType());
+      assertEquals(status, record.getActionStatus());
    }
 
    /** The controller with every collaborator mocked, and every permission granted by default. */
