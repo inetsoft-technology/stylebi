@@ -298,6 +298,35 @@ class NamedRangeRefGroupsTest {
       }
    }
 
+   // ---- bug #83266: clickhouse multiIf has no common type for text and a number ----
+
+   @Test
+   void clickhouseConvertsTheNumericBranchWithToString() {
+      for(String type : new String[] { XSchema.INTEGER, XSchema.LONG, XSchema.SHORT,
+                                       XSchema.BYTE, XSchema.FLOAT, XSchema.DOUBLE,
+                                       XSchema.DECIMAL, XSchema.BOOLEAN })
+      {
+         String sql = sqlFor("clickhouse", type);
+         assertTrue(sql.contains("ELSE toString(field['x']) END)"), type + ": " + sql);
+         assertTrue(sql.contains("THEN 'N57'"), type + ": " + sql);
+         assertFalse(sql.contains("CAST("), type + ": " + sql);
+      }
+   }
+
+   @Test
+   void clickhouseKeepsTheTextBranchOfOtherTypes() {
+      for(String type : new String[] { XSchema.STRING, XSchema.CHAR }) {
+         String sql = sqlFor("clickhouse", type);
+         assertTrue(sql.contains("ELSE field['x'] END)"), type + ": " + sql);
+         assertFalse(sql.contains("toString("), type + ": " + sql);
+      }
+
+      // a date column has no ELSE value
+      String sql = sqlFor("clickhouse", XSchema.DATE);
+      assertFalse(sql.contains("toString("), sql);
+      assertFalse(sql.contains("CAST("), sql);
+   }
+
    @Test
    void otherDialectsKeepTheirNumericExpression() {
       assertTrue(sqlFor("oracle", XSchema.INTEGER).contains("ELSE CONCAT(field['x'], '') END)"));
