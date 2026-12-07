@@ -309,7 +309,10 @@ public final class MVBuilder {
          if(infos[i + dcnt] != null &&
             "true".equals(infos[i + dcnt].getProperty("autoCreatedFormat")))
          {
-            path = desc.getCellDataPath(lens.getHeaderRowCount(), col);
+            // a table without a data row (e.g. a condition that leaves no rows) has no data
+            // path to read, and a filter throws for the row (Bug #83217)
+            path = lens.moreRows(lens.getHeaderRowCount())
+               ? desc.getCellDataPath(lens.getHeaderRowCount(), col) : null;
 
             if(path != null) {
                XMetaInfo xMetaInfo = desc.getXMetaInfo(path);
@@ -335,7 +338,10 @@ public final class MVBuilder {
 
             // if info is still null then get the path from the descriptor
             if(infos[i + dcnt] == null) {
-               path = desc.getCellDataPath(lens.getHeaderRowCount(), col);
+               // a table without a data row (e.g. a condition that leaves no rows) has no data
+               // path to read, and a filter throws for the row (Bug #83217)
+               path = lens.moreRows(lens.getHeaderRowCount())
+                  ? desc.getCellDataPath(lens.getHeaderRowCount(), col) : null;
 
                if(path != null) {
                   infos[i + dcnt] = desc.getXMetaInfo(path);
