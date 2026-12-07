@@ -4947,7 +4947,8 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             field.setSqlType(sqlType);
          }
 
-         XFilterNode node = createCondNode(cond, field, vars);
+         // the hook, not createCondNode, so an Oracle blank pair is honoured (#83180)
+         XFilterNode node = createItemNode(item, cond, field, vars);
          return new XFilterNodeItem(node, item.getLevel());
       }
 
@@ -5314,7 +5315,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             field.setSqlType(java.sql.Types.REAL);
          }
 
-         XFilterNode node = createCondNode(cond, field, vars);
+         XFilterNode node = createItemNode(item, cond, field, vars);
 
          return new XFilterNodeItem(node, item.getLevel());
       }

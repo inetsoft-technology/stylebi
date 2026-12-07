@@ -216,9 +216,24 @@ public class ConditionListHandler {
          field = dataRefToExpression(dref);
       }
 
-      XFilterNode condnode = oracleBlankPartners.contains(item) ?
-         createNoRowNode(field, cond.isNegated()) : createCondNode(cond, field, vars);
+      XFilterNode condnode = createItemNode(item, cond, field, vars);
       return new XFilterNodeItem(condnode, item.getLevel());
+   }
+
+   /**
+    * Create the filter node of a condition item on the field built for it. Subclasses that
+    * build the field their own way in createItem must call this, not createCondNode directly,
+    * so the "= ''" of an Oracle blank pair is pushed as never true (#82547, #83180).
+    * @param item the condition item, as it is in the list passed to createXFilterNode.
+    * @param cond the item's condition.
+    * @param field the expression of the item's attribute.
+    * @param vars variable values for the query.
+    */
+   protected XFilterNode createItemNode(ConditionItem item, Condition cond, XExpression field,
+                                        VariableTable vars)
+   {
+      return oracleBlankPartners.contains(item) ?
+         createNoRowNode(field, cond.isNegated()) : createCondNode(cond, field, vars);
    }
 
    /**
