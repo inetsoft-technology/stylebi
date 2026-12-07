@@ -1711,7 +1711,8 @@ public abstract class AssetQuery extends PreAssetQuery {
 
          if(!column.isExpression() ||
             (!groupedExpression && column.isVisible() && column.isProcessed() &&
-             AssetUtil.findColumn(base, column, true) >= 0))
+             AssetUtil.findColumn(base, column, true) >= 0) ||
+            isPushedDownSQLExpression(column, base))
          {
             continue;
          }
@@ -1842,6 +1843,25 @@ public abstract class AssetQuery extends PreAssetQuery {
       }
 
       return base;
+   }
+
+   /**
+    * A visible SQL expression column that is not in the base table after the group by was
+    * pushed down to the database (e.g. only the secondary column of a covariance) has no input
+    * left to be computed from, and its SQL text is not a script.
+    */
+   private boolean isPushedDownSQLExpression(ColumnRef column, TableLens base) {
+      if(!column.isExpression() || !column.isSQL() || !column.isVisible() || !gmerged) {
+         return false;
+      }
+
+      try {
+         return isSourceMergeable() && isMergePreferred() &&
+            AssetUtil.findColumn(base, column, true) < 0;
+      }
+      catch(Exception ex) {
+         return false;
+      }
    }
 
    private boolean isGroupedExpression(ColumnRef column) {
