@@ -34,6 +34,13 @@ public @interface Property {
    // display label for the property
    String label() default "";
 
+   /**
+    * Name of the property whose backing value this property also writes, for a second, scalar
+    * route to the same field. A request that supplies either of the two supplies both, so the
+    * pass that puts an omitted property back to its default must not reset the shared value.
+    */
+   String aliasOf() default "";
+
    // true if this value is a password
    boolean password() default false;
 

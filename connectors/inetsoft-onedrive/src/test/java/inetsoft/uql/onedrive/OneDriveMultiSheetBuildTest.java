@@ -144,6 +144,46 @@ class OneDriveMultiSheetBuildTest {
       assertTrue(ex.getMessage().contains("excelSheetName"), ex.getMessage());
    }
 
+   /** The exact edit_table sequence (WorksheetAgentController.editTabularTable) on a query. */
+   private static List<String> edit(OneDriveQuery query, Map<String, Object> queryParams)
+      throws Exception
+   {
+      TabularQuerySchema schema = new TabularSchemaExtractor().extract(query, query.getType());
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+      TabularQueryContractSupport.resetOmittedToDefaults(query, pmap, schema, queryParams);
+      TabularQueryContractSupport.applyQueryContract(query, pmap, schema, queryParams, "OneDrive");
+      TabularQueryContractSupport.resetOmittedDerivedDefaults(query, pmap, schema, queryParams);
+      // the controller drops the live query's cached columns before reloading
+      query.setColumns(null);
+      query.setOutputColumns(null);
+      query.loadOutputColumns(new VariableTable());
+      return Arrays.stream(query.getOutputColumns()).map(XTypeNode::getName).toList();
+   }
+
+   @Test
+   void editNamingASheetBuildsThatSheet() throws Exception {
+      List<String> sheet1 = build(query(MULTI),
+         Map.of("path", "Test/" + MULTI, "excelSheetName", "Sheet1"));
+      List<String> sheet2 = build(query(MULTI),
+         Map.of("path", "Test/" + MULTI, "excelSheetName", "Sheet2"));
+      assertEquals(List.of("First", "Second", "Third"), sheet2);
+
+      // a fresh query, and a live one that holds the other sheet, then the same sheet again
+      assertEquals(sheet2, edit(query(MULTI),
+         Map.of("path", "Test/" + MULTI, "excelSheetName", "Sheet2")));
+
+      OneDriveQuery live = query(MULTI);
+      build(live, Map.of("path", "Test/" + MULTI, "excelSheetName", "Sheet1"));
+      assertEquals(sheet2, edit(live, Map.of("path", "Test/" + MULTI, "excelSheetName", "Sheet2")));
+      assertEquals(sheet1, edit(live, Map.of("path", "Test/" + MULTI, "excelSheetName", "Sheet1")));
+      assertEquals(sheet1, edit(live, Map.of("path", "Test/" + MULTI, "excelSheetName", "Sheet1")));
+   }
+
+   @Test
+   void editWithoutASheetIsStillRefused() {
+      assertThrows(Exception.class, () -> edit(query(MULTI), Map.of("path", "Test/" + MULTI)));
+   }
+
    @Test
    void singleSheetWorkbookBuildsWithoutASheet() throws Exception {
       assertEquals(List.of("Name", "Amount"), build(query(SINGLE), Map.of("path", "Test/" + SINGLE)));

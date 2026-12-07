@@ -142,7 +142,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     * always applied AFTER {@code excelSheet}, for any query and any {@code @View} layout -- pinned
     * by {@code OneDriveQueryExcelSheetAliasPrecedenceTest}, not left as an assumption.
     */
-   @Property(label = "Sheet Name")
+   @Property(label = "Sheet Name", aliasOf = "excelSheet")
    public String getExcelSheetName() {
       return excelSheet;
    }

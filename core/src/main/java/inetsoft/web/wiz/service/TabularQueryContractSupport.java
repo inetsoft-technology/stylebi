@@ -438,7 +438,7 @@ public final class TabularQueryContractSupport {
          if(TabularSchemaExtractor.isCompositeType(type) && type != File.class) {
             clearCompositeValues(query, prop);
          }
-         else if(!queryParams.containsKey(param.getName())) {
+         else if(!isSupplied(param.getName(), pmap, queryParams)) {
             resetToDefault(query, defaultsFor(query, fresh, pmap, prop), prop);
          }
       }
@@ -465,7 +465,7 @@ public final class TabularQueryContractSupport {
          PropertyMeta prop = pmap.get(param.getName());
 
          if(prop == null || prop.getDescriptor().getWriteMethod() == null ||
-            queryParams.containsKey(param.getName()))
+            isSupplied(param.getName(), pmap, queryParams))
          {
             continue;
          }
@@ -481,6 +481,38 @@ public final class TabularQueryContractSupport {
 
          resetToDefault(query, defaultsFor(query, fresh, pmap, prop), prop);
       }
+   }
+
+   /**
+    * Whether the request supplies {@code name}, by its own key or through a property that shares
+    * its value ({@link inetsoft.uql.tabular.Property#aliasOf()}, in either direction).
+    */
+   private static boolean isSupplied(String name, Map<String, PropertyMeta> pmap,
+                                     Map<String, Object> queryParams)
+   {
+      if(queryParams.containsKey(name)) {
+         return true;
+      }
+
+      PropertyMeta own = pmap.get(name);
+
+      if(own != null && own.getProperty() != null && !own.getProperty().aliasOf().isEmpty() &&
+         queryParams.containsKey(own.getProperty().aliasOf()))
+      {
+         return true;
+      }
+
+      for(String supplied : queryParams.keySet()) {
+         PropertyMeta other = pmap.get(supplied);
+
+         if(other != null && other.getProperty() != null &&
+            name.equals(other.getProperty().aliasOf()))
+         {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
