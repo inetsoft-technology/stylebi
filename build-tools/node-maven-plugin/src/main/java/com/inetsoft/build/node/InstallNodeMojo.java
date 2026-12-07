@@ -55,8 +55,20 @@ public class InstallNodeMojo extends AbstractMojo {
    @Parameter(property = "installDirectory")
    private File installDirectory;
 
+   /**
+    * Whether to skip the installation, for a build that does not need the web resources, such
+    * as a PR validation build without changes to the web module.
+    */
+   @Parameter(property = "node.skip", defaultValue = "false")
+   private boolean skip;
+
    @Override
    public void execute() throws MojoFailureException {
+      if(skip) {
+         getLog().info("Skipping execution");
+         return;
+      }
+
       if(installDirectory == null) {
          installDirectory = workingDirectory;
       }
