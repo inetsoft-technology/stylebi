@@ -142,6 +142,11 @@ public final class XObjectColumn extends AbstractTableColumn {
    @Override
    public XTableColumn addObject(Object obj) {
       ensureCapacity();
+
+      if(normalizer != null) {
+         obj = normalizer.apply(obj);
+      }
+
       obj = tryCache(obj);
       arr[pos++] = obj;
 
@@ -171,6 +176,14 @@ public final class XObjectColumn extends AbstractTableColumn {
       }
 
       return null;
+   }
+
+   /**
+    * Set a function applied to every value before it is stored, so a block that was rebuilt from
+    * another column type holds the same value classes as the blocks that were not (bug #82378).
+    */
+   void setNormalizer(java.util.function.UnaryOperator<Object> normalizer) {
+      this.normalizer = normalizer;
    }
 
    private Object tryCache(Object obj) {
@@ -677,5 +690,6 @@ public final class XObjectColumn extends AbstractTableColumn {
    private boolean partial; // some values could not be written by copyToBuffer()
    private XObjectCache<Object> cache; // object cache
    private XTableColumnCreator creator; // column creator
+   private transient java.util.function.UnaryOperator<Object> normalizer; // value normalizer
    private static final Logger LOG = LoggerFactory.getLogger(XObjectColumn.class);
 }

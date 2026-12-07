@@ -16,22 +16,49 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { Component, EventEmitter, Input, Output } from "@angular/core";
-import { FormsModule } from "@angular/forms";
+import { XSchema } from "../../common/data/xschema";
 
 @Component({
     selector: "number-value-editor",
     templateUrl: "number-value-editor.component.html",
-    imports: [FormsModule]
+    imports: []
 })
 export class NumberValueEditor {
    @Input() type: string;
-   @Input() value: number;
+   @Input() value: number | string;
    @Input() min: number;
-   @Output() valueChange: EventEmitter<number> = new EventEmitter<number>();
+   @Output() valueChange: EventEmitter<number | string> = new EventEmitter<number | string>();
    @Output() addValue: EventEmitter<any> = new EventEmitter<any>();
 
+   onInput(event: Event): void {
+      const text = (event.target as HTMLInputElement).value;
+      this.value = NumberValueEditor.parseInput(text, this.type);
+      this.valueChange.emit(this.value);
+   }
+
+   /**
+    * Read the typed text. A number input read as a JS number rounds a whole number
+    * above 2^53 to a neighbour (9007199254740995 becomes 9007199254740996), so such a
+    * long or double value is kept as its text and parsed exactly by the server (bug #82378).
+    */
+   static parseInput(text: string, type: string): number | string {
+      if(text == null || text.trim() === "") {
+         return null;
+      }
+
+      const num = parseFloat(text);
+
+      if((type == XSchema.LONG || type == XSchema.DOUBLE) && /^[+-]?\d+$/.test(text.trim()) &&
+         !Number.isSafeInteger(num))
+      {
+         return text.trim();
+      }
+
+      return num;
+   }
+
    updateValue(): void {
-      if(this.min && this.value < this.min) {
+      if(this.min && Number(this.value) < this.min) {
          this.value = this.min;
          this.valueChange.emit(this.value);
       }

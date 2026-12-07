@@ -71,9 +71,10 @@ class XBDDoubleColumnTest {
       add(holder, new BigDecimal(TWO_53 + 1));
 
       assertNotSame(current, holder[0]);
-      assertEquals(0, new BigDecimal("5").compareTo((BigDecimal) holder[0].getObject(0)));
+      // the value the double blocks of the same column return
+      assertEquals(5.0, holder[0].getObject(0));
       assertNull(holder[0].getObject(1));
-      assertEquals(0, new BigDecimal("1.5").compareTo((BigDecimal) holder[0].getObject(2)));
+      assertEquals(1.5, holder[0].getObject(2));
       assertEquals(new BigDecimal(TWO_53 + 1), holder[0].getObject(3));
    }
 
@@ -103,7 +104,8 @@ class XBDDoubleColumnTest {
 
    @Test
    void rebuiltRowsKeepTheScaleOfTheColumn() {
-      // 5.00, 5.00, big, 5.00 must stay equal to each other, not 5.0 / 5.00
+      // 5.00, 5.00, big, 5.00 must stay equal to each other, and to the Double 5.0 a block
+      // without a big value returns (bug #82378: the crosstab split 5.00 into two headers)
       XTableColumn[] holder = { new XBDDoubleColumn((char) 4, (char) 20) };
       add(holder, new BigDecimal("5.00"));
       add(holder, new BigDecimal("5.00"));
@@ -112,6 +114,7 @@ class XBDDoubleColumnTest {
 
       assertEquals(holder[0].getObject(0), holder[0].getObject(1));
       assertEquals(holder[0].getObject(0), holder[0].getObject(3));
+      assertEquals(5.0, holder[0].getObject(3));
       assertEquals(new BigDecimal("9007199254740993.00"), holder[0].getObject(2));
    }
 
@@ -126,10 +129,65 @@ class XBDDoubleColumnTest {
    }
 
    @Test
-   void exactlyRepresentableBigValueStaysInTheDoubleColumn() {
-      // 2^60 is above 2^53 but a double holds it exactly
+   void exactlyRepresentableBigValueIsAnObjectToo() {
+      // 2^60 is above 2^53 and a double holds it exactly, but a double shows it as
+      // 1152921504606847000, and a block that holds its neighbour as an object would return
+      // another class for it, so it is exact everywhere
       XBDDoubleColumn column = new XBDDoubleColumn((char) 4, (char) 20);
-      assertNull(column.addObject(new BigDecimal(1L << 60)));
+      XTableColumn replacement = column.addObject(new BigDecimal(1L << 60));
+      assertNotNull(replacement);
+      assertEquals(new BigDecimal(1L << 60), replacement.getObject(0));
+   }
+
+   /**
+    * A value on both sides of the switch is one group key: the object block returns what a
+    * double block returns for it (a Double 2 and a BigDecimal 2.00 are different keys).
+    */
+   @Test
+   void switchedBlockReturnsTheSameKeysAsADoubleBlock() {
+      XBDDoubleColumn plain = new XBDDoubleColumn((char) 4, (char) 20);
+      XTableColumn[] holder = { new XBDDoubleColumn((char) 4, (char) 20) };
+
+      for(String v : new String[] { "0.00", "1.00", "2.00" }) {
+         assertNull(plain.addObject(new BigDecimal(v)));
+         add(holder, new BigDecimal(v));
+      }
+
+      add(holder, new BigDecimal("9007199254740993.00"));
+
+      // rows added after the switch too
+      for(String v : new String[] { "0.00", "1.00", "2.00" }) {
+         add(holder, new BigDecimal(v));
+      }
+
+      for(int i = 0; i < 3; i++) {
+         assertEquals(plain.getObject(i), holder[0].getObject(i));
+         assertEquals(plain.getObject(i), holder[0].getObject(4 + i));
+      }
+
+      assertEquals(new BigDecimal("9007199254740993.00"), holder[0].getObject(3));
+   }
+
+   @Test
+   void switchedWholeNumberBlockReturnsLongLikeADoubleBlock() {
+      XBDDoubleColumn plain = new XBDDoubleColumn((char) 4, (char) 20);
+      XBDDoubleColumn first = new XBDDoubleColumn((char) 4, (char) 20);
+      // a column the loader found to hold whole numbers only
+      plain.setLong(true);
+      first.setLong(true);
+      XTableColumn[] holder = { first };
+
+      for(String v : new String[] { "0", "7" }) {
+         assertNull(plain.addObject(new BigDecimal(v)));
+         add(holder, new BigDecimal(v));
+      }
+
+      add(holder, new BigDecimal(TWO_53 + 1));
+      add(holder, new BigDecimal("7"));
+
+      assertEquals(plain.getObject(1), holder[0].getObject(1));
+      assertEquals(plain.getObject(1), holder[0].getObject(3));
+      assertEquals(7L, holder[0].getObject(3));
    }
 
    @Test
@@ -147,6 +205,33 @@ class XBDDoubleColumnTest {
       assertCol(table);
    }
 
+   /**
+    * The worksheet crosstab over more than one block showed 2.00 twice, once from a block
+    * without a big value (Double) and once from the block with it (BigDecimal 2.00).
+    */
+   @Test
+   void sameValueIsOneKeyInEveryBlockOfATable() {
+      assumeTrue(XBDDoubleColumn.isRecommended());
+
+      XSwappableTable table = new XSwappableTable(2, true);
+      table.addRow(new Object[] { "V" });
+      String[] values = { "0.00", "1.00", "2.00", "0.00", "1.00", "2.00", "9007199254740993.00",
+                          "2.00", "1.00" };
+
+      for(String v : values) {
+         table.addRow(new Object[] { new BigDecimal(v) });
+      }
+
+      table.complete();
+      java.util.Set<Object> keys = new java.util.HashSet<>();
+
+      for(int i = 1; i <= values.length; i++) {
+         keys.add(table.getObject(i, 0));
+      }
+
+      assertEquals(4, keys.size(), keys.toString());
+   }
+
    private static void assertCol(XTable table) {
       for(int i = 1; i <= 6; i++) {
          assertEquals(0, new BigDecimal(i).compareTo(new BigDecimal(table.getObject(i, 0).toString())));
@@ -162,6 +247,12 @@ class XBDDoubleColumnTest {
       return column.getDouble(0);
    }
 
+   private static Object exact(BigDecimal bd) {
+      XTableColumn replacement = new XBDDoubleColumn((char) 2, (char) 2).addObject(bd);
+      assertNotNull(replacement);
+      return replacement.getObject(0);
+   }
+
    @Test
    void fractionalValueAbove2Pow53KeepsItsMagnitude() {
       BigDecimal bd = new BigDecimal("9007199254740992.8333");
@@ -171,17 +262,18 @@ class XBDDoubleColumnTest {
 
    @Test
    void integralValuesBeyondLongRangeAreNotWrapped() {
+      // above 2^53 a value is an exact object: it must not wrap through longValue() either
       BigDecimal p70 = new BigDecimal(java.math.BigInteger.ONE.shiftLeft(70));
-      assertEquals(Math.pow(2, 70), stored(p70));
-      assertEquals(-Math.pow(2, 70), stored(p70.negate()));
+      assertEquals(p70, exact(p70));
+      assertEquals(p70.negate(), exact(p70.negate()));
       // 2^63 needs 64 bits and used to wrap to Long.MIN_VALUE
       BigDecimal p63 = new BigDecimal(java.math.BigInteger.ONE.shiftLeft(63));
-      assertEquals(9.223372036854775808E18, stored(p63));
+      assertEquals(p63, exact(p63));
    }
 
    @Test
-   void longMinValueStaysOnTheFastPath() {
-      assertEquals(-9.223372036854775808E18, stored(new BigDecimal(Long.MIN_VALUE)));
+   void longMinValueIsExact() {
+      assertEquals(new BigDecimal(Long.MIN_VALUE), exact(new BigDecimal(Long.MIN_VALUE)));
    }
 
    @Test
