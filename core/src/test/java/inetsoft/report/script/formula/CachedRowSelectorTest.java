@@ -639,6 +639,53 @@ class CachedRowSelectorTest {
    }
 
    @Test
+   void theTextOfAWholeNumberAboveTwoToThe53FindsItsRowInADoubleColumn() {
+      // a literal lookup (data['Total@Region:9007199254740993']) holds the text; a double would
+      // round it to the key of its neighbour, while the row keeps its exact number
+      XTable decimals = typedTable(Double.class, new BigDecimal(9_007_199_254_740_993L),
+                                   new BigDecimal(9_007_199_254_741_101L),
+                                   new BigDecimal("1734567890123456789"), new BigDecimal("1.25"));
+
+      assertEquals(Set.of(1), matchingRows(decimals, "9007199254740993"));
+      assertEquals(Set.of(2), matchingRows(decimals, "9007199254741101"));
+      assertEquals(Set.of(3), matchingRows(decimals, "1734567890123456789"));
+      assertEquals(Set.of(4), matchingRows(decimals, "1.25"));
+
+      XTable longs = typedTable(Double.class, 9_007_199_254_740_993L, 1_734_567_890_123_456_789L,
+                                7L);
+
+      assertEquals(Set.of(1), matchingRows(longs, "9007199254740993"));
+      assertEquals(Set.of(2), matchingRows(longs, "1734567890123456789"));
+      assertEquals(Set.of(3), matchingRows(longs, "7"));
+   }
+
+   @Test
+   void theTextOfAValueTheColumnClassHoldsStillFindsItsRow() {
+      // text whose digits the converted number keeps, or that only differs beyond double
+      // precision, keys as before
+      XTable doubles = typedTable(Double.class, 0.1, new BigDecimal("0.10000000000000001"), 1.5,
+                                  new BigDecimal("1.2345678901234567"));
+
+      assertEquals(Set.of(1, 2), matchingRows(doubles, "0.1"));
+      assertEquals(Set.of(1, 2), matchingRows(doubles, "0.10000000000000001"));
+      assertEquals(Set.of(3), matchingRows(doubles, "1.50"));
+      assertEquals(Set.of(3), matchingRows(doubles, " 1.5 "));
+      assertEquals(Set.of(4), matchingRows(doubles, "1.2345678901234567"));
+
+      double a = -143075.8567777793;
+      XTable floats = typedTable(Float.class, a, a + 5e-9, 0.3f);
+
+      assertEquals(Set.of(1), matchingRows(floats, Double.toString(a)));
+      assertEquals(Set.of(2), matchingRows(floats, Double.toString(a + 5e-9)));
+      assertEquals(Set.of(3), matchingRows(floats, "0.3"));
+
+      XTable ints = typedTable(Integer.class, 1, 7, 1L + (1L << 32));
+
+      assertEquals(Set.of(2), matchingRows(ints, "7"));
+      assertEquals(Set.of(3), matchingRows(ints, Long.toString(1L + (1L << 32))));
+   }
+
+   @Test
    void longsAnIntegerColumnWouldWrapKeepTheirOwnRows() {
       XTable table = typedTable(Integer.class, 1L, 1L + (1L << 32), 7);
 
@@ -666,5 +713,13 @@ class CachedRowSelectorTest {
       assertTrue(CachedRowSelector.isExactConversion(Double.POSITIVE_INFINITY, "Infinity"));
       // not a number: the conversion is kept
       assertTrue(CachedRowSelector.isExactConversion(1000L, new java.util.Date(1000L)));
+      // widening conversions (checked without a BigDecimal)
+      assertTrue(CachedRowSelector.isExactConversion(0.3f, (double) 0.3f));
+      assertTrue(CachedRowSelector.isExactConversion(Float.NaN, Double.NaN));
+      assertTrue(CachedRowSelector.isExactConversion(Integer.MAX_VALUE, (long) Integer.MAX_VALUE));
+      assertTrue(CachedRowSelector.isExactConversion((short) -7, -7.0));
+      assertFalse(CachedRowSelector.isExactConversion(7, 7.5));
+      Double same = 1.25;
+      assertTrue(CachedRowSelector.isExactConversion(same, same));
    }
 }

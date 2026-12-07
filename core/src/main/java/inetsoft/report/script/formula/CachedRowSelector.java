@@ -150,7 +150,38 @@ class CachedRowSelector extends AbstractGroupRowSelector {
          return value;
       }
 
-      return value instanceof Number && !isExactConversion((Number) value, data) ? value : data;
+      if(data == value) {
+         return data;
+      }
+
+      if(value instanceof Number) {
+         return isExactConversion((Number) value, data) ? data : value;
+      }
+
+      // text converted to a number keys by its own digits when the number loses them, as a row
+      // holding that number keeps its exact value above (e.g. 9007199254740993 in a double column)
+      if(value instanceof String && data instanceof Number) {
+         BigDecimal text = parseDecimal((String) value);
+         BigDecimal number = decimalValue((Number) data);
+
+         if(text != null && number != null && text.compareTo(number) != 0) {
+            return text;
+         }
+      }
+
+      return data;
+   }
+
+   /**
+    * The exact value of a text, or null if it is not a plain number.
+    */
+   private static BigDecimal parseDecimal(String text) {
+      try {
+         return new BigDecimal(text.trim());
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
    }
 
    /**
@@ -160,6 +191,22 @@ class CachedRowSelector extends AbstractGroupRowSelector {
     * other class (a date, a boolean) is not judged and the conversion is kept.
     */
    static boolean isExactConversion(Number value, Object data) {
+      if(data == value) {
+         return true;
+      }
+
+      // per row hot path: a widening conversion is exact, no BigDecimal needed
+      if(value instanceof Float || value instanceof Integer || value instanceof Short ||
+         value instanceof Byte)
+      {
+         if(data instanceof Double) {
+            return Double.compare(value.doubleValue(), (Double) data) == 0;
+         }
+         else if(data instanceof Long && !(value instanceof Float)) {
+            return value.longValue() == (Long) data;
+         }
+      }
+
       if(data instanceof Number) {
          BigDecimal from = exactValue(value);
          BigDecimal to = exactValue((Number) data);

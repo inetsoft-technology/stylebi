@@ -3938,6 +3938,43 @@ class CalcTableVSAQueryPathAgreementTest {
             1.25 + i * 1e-15));
    }
 
+   /**
+    * Bug #82972, review: a literal lookup holds the text of the group value. In a double column
+    * of BigDecimal ids above 2^53 (a JDBC DECIMAL key), each row keeps its exact number, so the
+    * text must key by its own digits too, not by the double it rounds to.
+    */
+   @Test
+   void aLiteralLookupOfAWholeNumberAboveTwoToThe53FindsItsGroup() throws Exception {
+      Object[][] data = {
+         { "g", "v" },
+         { new BigDecimal("9007199254740993"), 1.0 },
+         // 995 and 997 are the same double
+         { new BigDecimal("9007199254740995"), 2.0 },
+         { new BigDecimal("9007199254740997"), 4.0 },
+         { new BigDecimal("1734567890123456789"), 8.0 },
+         { new BigDecimal("1.25"), 16.0 } };
+      String[] ids = { "9007199254740993", "9007199254740995", "9007199254740997",
+                       "1734567890123456789", "1.25" };
+      Scenario sc = new Scenario("literal lookup above 2^53",
+                                 new String[] { XSchema.DOUBLE, XSchema.DOUBLE }, data, ids.length,
+                                 false, l -> {
+         for(int i = 0; i < ids.length; i++) {
+            l.setCellBinding(1, i, new TableCellBinding(CellBinding.BIND_FORMULA,
+                                                        "sum(data['v@g:" + ids[i] + "'])"));
+         }
+      });
+
+      for(boolean script : new boolean[] { false, true }) {
+         List<Object> sums = new ArrayList<>();
+
+         for(Object cell : run(sc, script).get(1)) {
+            sums.add(numberOf(cell));
+         }
+
+         assertEquals(List.of(1.0, 2.0, 4.0, 8.0, 16.0), sums, script ? "script path" : "quick path");
+      }
+   }
+
    @Test
    void timestampGroupValuesOneMillisecondApartKeepTheirOwnRows() throws Exception {
       assertTypedGroupValues("timestamps 1 ms apart", XSchema.TIME_INSTANT,
