@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.serverfile;
 
+import inetsoft.report.composition.CSVInfo;
 import inetsoft.uql.*;
 import inetsoft.uql.path.XSelection;
 import inetsoft.uql.schema.XTypeNode;
@@ -113,79 +114,16 @@ public class ServerFileUtil {
    }
 
    /** How much of a file the encoding detector may read; it scans to the end on plain ASCII. */
-   static final int ENCODING_DETECT_BYTES = 64 * 1024;
+   static final int ENCODING_DETECT_BYTES = CSVInfo.ENCODING_DETECT_BYTES;
 
-   /**
-    * The spelling the readers compare against: any alias of UTF-8 (utf8, Utf8, utf-8, UTF-8, ...)
-    * becomes {@code UTF8}, the only literal {@code DelimitedFileReader} tests (to strip the BOM).
-    * Every other name is returned as given, an unknown one included.
-    */
+   /** See {@link CSVInfo#canonicalEncoding}. */
    static String canonicalEncoding(String encoding) {
-      try {
-         if(java.nio.charset.StandardCharsets.UTF_8.equals(java.nio.charset.Charset.forName(encoding))) {
-            return "UTF8";
-         }
-      }
-      catch(IllegalArgumentException ignore) {
-         // unsupported or illegal name: leave it for the reader to report
-      }
-
-      return encoding;
+      return CSVInfo.canonicalEncoding(encoding);
    }
 
-   /**
-    * Detects a text file's charset from its first {@link #ENCODING_DETECT_BYTES} bytes, using the
-    * same detector and name mapping as {@code CSVInfo.getFileEncode} (UTF-16 to Unicode, GB2312/
-    * GB18030 to GBK). An undetected file (pure ASCII, empty, unreadable) is {@code UTF8}.
-    */
+   /** See {@link CSVInfo#detectTextEncoding}. */
    static String detectEncoding(File file) {
-      if(file == null) {
-         return "UTF8";
-      }
-
-      org.mozilla.universalchardet.UniversalDetector detector =
-         new org.mozilla.universalchardet.UniversalDetector(null);
-
-      try(InputStream in = new FileInputStream(file)) {
-         byte[] buf = new byte[4096];
-         int total = 0;
-         int n;
-
-         while(total < ENCODING_DETECT_BYTES && !detector.isDone() &&
-            (n = in.read(buf, 0, Math.min(buf.length, ENCODING_DETECT_BYTES - total))) > 0)
-         {
-            detector.handleData(buf, 0, n);
-            total += n;
-         }
-
-         detector.dataEnd();
-         String encode = detector.getDetectedCharset();
-
-         if(encode == null) {
-            return "UTF8";
-         }
-         else if(encode.equalsIgnoreCase("UTF-8")) {
-            return canonicalEncoding(encode);
-         }
-         else if(encode.startsWith("UTF-16")) {
-            return "Unicode";
-         }
-         else if(encode.equals("GB2312") || encode.equals("GB18030")) {
-            return "GBK";
-         }
-         else if(!java.nio.charset.Charset.isSupported(encode)) {
-            return "UTF8";
-         }
-
-         return encode;
-      }
-      catch(Exception e) {
-         LOG.warn("Failed to detect the encoding of {}", file, e);
-         return "UTF8";
-      }
-      finally {
-         detector.reset();
-      }
+      return CSVInfo.detectTextEncoding(file);
    }
 
    /**
