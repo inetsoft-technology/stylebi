@@ -18,6 +18,7 @@
 package inetsoft.report.composition.graph;
 
 import inetsoft.graph.EGraph;
+import inetsoft.graph.GraphConstants;
 import inetsoft.graph.Plotter;
 import inetsoft.graph.VGraph;
 import inetsoft.graph.aesthetic.CategoricalFrame;
@@ -31,6 +32,7 @@ import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.data.SumDataSet;
 import inetsoft.graph.element.*;
 import inetsoft.graph.geometry.ElementGeometry;
+import inetsoft.graph.guide.form.GraphForm;
 import inetsoft.graph.internal.GTool;
 import inetsoft.graph.schema.CandlePainter;
 import inetsoft.graph.schema.StockPainter;
@@ -53,6 +55,8 @@ import inetsoft.uql.viewsheet.graph.aesthetic.LinearSizeFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.SizeFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.StaticSizeFrameWrapper;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSChartChromeDefaults;
+import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
@@ -766,6 +770,101 @@ class ModernMarkRulesTest {
       cinfo.setSizeField(size);
       cinfo.updateChartType(false);
       return new Chart(cinfo, rows);
+   }
+
+   @Test
+   void aMarkedCircularNetworkRingTakesTheGridlineColour() {
+      Map<VizMark, Color> gridlines = Map.of(VizMark.MODERN_LIGHT, new Color(0xD6D2C8),
+                                             VizMark.MODERN_DARK, new Color(0x4A484F));
+
+      for(Map.Entry<VizMark, Color> gridline : gridlines.entrySet()) {
+         VizMark mark = gridline.getKey();
+         List<GraphForm> rings = rings(laidOut(GraphTypes.CHART_CIRCULAR, mark, false));
+
+         assertEquals(1, rings.size(), "one ring, " + mark);
+         assertEquals(VSChartChromeDefaults.gridlineColor(VizContext.of(mark)),
+                      rings.get(0).getColor(), "the gridline colour, " + mark);
+         assertEquals(gridline.getValue(), rings.get(0).getColor(), mark.toString());
+         assertEquals(GraphConstants.MEDIUM_DASH, rings.get(0).getLine(), "the dash, " + mark);
+      }
+   }
+
+   @Test
+   void anUnmarkedCircularNetworkRingKeepsTheLightGrey() {
+      List<GraphForm> rings = rings(laidOut(GraphTypes.CHART_CIRCULAR, null, false));
+
+      assertEquals(1, rings.size(), "one ring");
+      assertEquals(Color.LIGHT_GRAY, rings.get(0).getColor());
+      assertEquals(GraphConstants.MEDIUM_DASH, rings.get(0).getLine(), "the dash");
+   }
+
+   @Test
+   void networkAndTreeHaveNoRing() {
+      for(int type : new int[] { GraphTypes.CHART_NETWORK, GraphTypes.CHART_TREE }) {
+         for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK, null }) {
+            assertTrue(rings(laidOut(type, mark, false)).isEmpty(),
+                       "chart type " + type + ", " + mark);
+         }
+      }
+   }
+
+   @Test
+   void aBrushedCircularNetworkRingTakesTheGridlineColour() {
+      Map<VizMark, Color> expected = new LinkedHashMap<>();
+      expected.put(VizMark.MODERN_LIGHT, new Color(0xD6D2C8));
+      expected.put(VizMark.MODERN_DARK, new Color(0x4A484F));
+      expected.put(null, Color.LIGHT_GRAY);
+
+      for(Map.Entry<VizMark, Color> ring : expected.entrySet()) {
+         EGraph graph = laidOut(GraphTypes.CHART_CIRCULAR, ring.getKey(), true);
+         List<RelationElement> elems = new ArrayList<>();
+
+         for(int i = 0; i < graph.getElementCount(); i++) {
+            if(graph.getElement(i) instanceof RelationElement elem) {
+               elems.add(elem);
+            }
+         }
+
+         String msg = String.valueOf(ring.getKey());
+         assertEquals(2, elems.size(), "premise: the all-data and the brushed element, " + msg);
+         assertTrue(elems.stream().anyMatch(e -> e.getHint("overlaid") != null),
+                    "premise: the all-data element, " + msg);
+         assertTrue(elems.stream().anyMatch(e -> e.getHint("overlay") != null),
+                    "premise: the brushed element, " + msg);
+
+         List<GraphForm> rings = rings(graph);
+         assertFalse(rings.isEmpty(), "a ring, " + msg);
+
+         for(GraphForm form : rings) {
+            assertEquals(ring.getValue(), form.getColor(), msg);
+            assertEquals(GraphConstants.MEDIUM_DASH, form.getLine(), "the dash, " + msg);
+         }
+      }
+   }
+
+   // a relation chart's graph after a plot; when brushed, the first row is the brushed data
+   private static EGraph laidOut(int chartType, VizMark mark, boolean brushed) {
+      Chart chart = relationChart(chartType);
+      Object[][] rows = brushed ? new Object[][] { chart.rows()[0], chart.rows()[1] } : null;
+      GraphGenerator gen = generator(chart, mark, rows);
+      EGraph graph = gen.createEGraph();
+
+      assertNotNull(Plotter.getPlotter(graph).plotAndLayout(gen.getData(), 0, 0, 400, 240),
+                    "premise: plotted");
+      return graph;
+   }
+
+   // the rings a relation element registered in the graph at layout
+   private static List<GraphForm> rings(EGraph graph) {
+      List<GraphForm> rings = new ArrayList<>();
+
+      for(int i = 0; i < graph.getFormCount(); i++) {
+         if(graph.getForm(i).getClass().getEnclosingClass() == RelationElement.class) {
+            rings.add(graph.getForm(i));
+         }
+      }
+
+      return rings;
    }
 
    @Test
