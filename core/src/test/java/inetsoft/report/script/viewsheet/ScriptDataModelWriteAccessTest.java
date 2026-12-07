@@ -107,6 +107,8 @@ class ScriptDataModelWriteAccessTest {
                 "dm.renamePartition('p', 'p2', null)");
       CALLS.put("XLogicalModel.addLogicalModel(XLogicalModel,boolean)",
                 lm + ".addLogicalModel(new LM('c2'), true)");
+      CALLS.put("XLogicalModel.addLogicalModel(XLogicalModel,boolean,boolean)",
+                lm + ".addLogicalModel(new LM('c2'), true, false)");
       CALLS.put("XLogicalModel.removeLogicalModel(String)", lm + ".removeLogicalModel('child')");
       CALLS.put("XLogicalModel.renameLogicalModel(String,XLogicalModel)",
                 lm + ".renameLogicalModel('child', new LM('c2'))");

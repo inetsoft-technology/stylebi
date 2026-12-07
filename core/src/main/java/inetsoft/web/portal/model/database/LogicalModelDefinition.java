@@ -76,6 +76,18 @@ public class LogicalModelDefinition {
       this.folder = folder;
    }
 
+   /**
+    * Gets the last modified time of the stored model when this definition was read, which
+    * is the baseline of a save. Null when the client does not take part in the stale check.
+    */
+   public Long getLastModified() {
+      return lastModified;
+   }
+
+   public void setLastModified(Long lastModified) {
+      this.lastModified = lastModified;
+   }
+
    private String name;
    private List<EntityModel> entities;
    private String partition;
@@ -83,4 +95,5 @@ public class LogicalModelDefinition {
    private String connection;
    private String parent;
    private String folder;
+   private Long lastModified;
 }
