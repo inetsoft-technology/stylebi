@@ -790,15 +790,10 @@ public abstract class VSAQuery {
       boolean drillThrough = detail && (XCube.SQLSERVER.equals(ctype) ||
                                         XCube.MONDRIAN.equals(ctype));
       ConditionList nconds = new ConditionList();
-      int indent = 0;
       Map<Integer, List<ConditionItem>> map = new HashMap<>();
 
       for(int i = 0; conds != null && i < conds.getSize(); i++) {
          HierarchyItem item = conds.getItem(i);
-
-         if(indent > 0) {
-            item.setLevel(item.getLevel() + indent);
-         }
 
          if(!(item instanceof ConditionItem)) {
             nconds.append(item);
@@ -850,70 +845,106 @@ public abstract class VSAQuery {
          boolean negated = cexpr.isNegated();
 
          if(grouped && cexpr.getOperation() == XCondition.ONE_OF) {
-            HashSet values = new HashSet<>();
+            // insertion order, so the emitted list is deterministic
+            Set<Object> values = new LinkedHashSet<>();
             String dtype = groups.getDataRef().getDataType();
+            boolean stringType = XSchema.STRING.equals(dtype);
+            boolean hasNull = false;
+            boolean hasBlank = false;
 
             for(int j = 0; j < cexpr.getValueCount(); j++) {
                Object val = cexpr.getValue(j);
                String nval = getGroupName(val);
                ConditionList agconds = groups.getGroupCondition(nval);
+               List<Object> members = new ArrayList<>();
 
                if(agconds != null && agconds.getSize() != 0) {
-                  if(negated) {
-                     agconds = (ConditionList) agconds.clone();
-                     agconds.negate();
-                  }
-
                   for(int k = 0; k < agconds.getSize(); k++) {
                      HierarchyItem gitem = agconds.getItem(k);
 
                      if(gitem instanceof ConditionItem) {
                         ConditionItem gcond = (ConditionItem) gitem;
-                        values.add(gcond.getCondition().getValue(0));
+                        members.add(gcond.getCondition().getValue(0));
                      }
                   }
                }
                else {
-                  if(val instanceof String && !XSchema.STRING.equals(dtype)) {
+                  if(val instanceof String && !stringType) {
                      val = Tool.getData(dtype, val);
                   }
 
-                  values.add(val);
+                  members.add(val);
                }
-            }
 
-            cexpr.removeAllValues();
-            int count = 0;
-            int lvl = citem.getLevel() + indent + 1;
-            boolean haveNull = false;
-
-            for(Object val : values) {
-               count++;
-
-               if(val == null) {
-                  haveNull = true;
-                  Condition ncond = new Condition(dtype);
-                  ncond.setOperation(XCondition.NULL);
-                  ncond.setNegated(negated);
-                  ConditionItem nitem = new ConditionItem(cref, ncond, lvl);
-                  nconds.append(nitem);
-
-                  if(count < values.size()) {
-                     nconds.append(new JunctionOperator(JunctionOperator.AND, lvl));
+               // keep null and the blank string out of the IN list. null becomes an
+               // IS NULL item, and '' its own = '' item right after it, so the pair stays
+               // visible to ConditionListHandler's Oracle blank-pair rewrite (#83180)
+               for(Object member : members) {
+                  if(member == null) {
+                     hasNull = true;
+                  }
+                  else if(stringType && "".equals(member)) {
+                     hasBlank = true;
+                  }
+                  else {
+                     values.add(member);
                   }
                }
-               else {
+            }
+
+            int parts = (values.isEmpty() ? 0 : 1) + (hasNull ? 1 : 0) + (hasBlank ? 1 : 0);
+
+            if(parts == 0) {
+               citem.setAttribute(cref);
+               nconds.append(item);
+               continue;
+            }
+
+            // a group value matches any of its members (OR), an excluded one none of
+            // them (AND). Nest the block one level down when it has several parts, as
+            // the single-value branch does, so it does not merge with the next item
+            int lvl = parts > 1 ? citem.getLevel() + 1 : citem.getLevel();
+            int junc = negated ? JunctionOperator.AND : JunctionOperator.OR;
+            boolean first = true;
+
+            if(!values.isEmpty()) {
+               cexpr.removeAllValues();
+
+               for(Object val : values) {
                   cexpr.addValue(val);
                }
-            }
 
-            if(haveNull || indent > 0) {
+               citem.setAttribute(cref);
                citem.setLevel(lvl);
-               indent++;
+               nconds.append(citem);
+               first = false;
             }
 
-            citem.setAttribute(cref);
-            nconds.append(item);
+            if(hasNull) {
+               if(!first) {
+                  nconds.append(new JunctionOperator(junc, lvl));
+               }
+
+               Condition ncond = new Condition(dtype);
+               ncond.setOperation(XCondition.NULL);
+               ncond.setNegated(negated);
+               nconds.append(new ConditionItem(cref, ncond, lvl));
+               first = false;
+            }
+
+            if(hasBlank) {
+               if(!first) {
+                  nconds.append(new JunctionOperator(junc, lvl));
+               }
+
+               // must be typed STRING, the Oracle blank-pair rule only matches string items
+               Condition bcond = new Condition(XSchema.STRING);
+               bcond.setOperation(XCondition.EQUAL_TO);
+               bcond.addValue("");
+               bcond.setNegated(negated);
+               nconds.append(new ConditionItem(cref, bcond, lvl));
+            }
+
             continue;
          }
 

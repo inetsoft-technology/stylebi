@@ -46,6 +46,7 @@ import java.io.PrintWriter;
 import java.io.Serializable;
 import java.util.List;
 import java.util.*;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 /**
@@ -192,10 +193,35 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * Get the zoom condition list.
     */
    public ConditionList getZoomConditionList(ColumnSelection cols) {
+      return getZoomConditionList(cols, null);
+   }
+
+   /**
+    * Get the zoom condition list.
+    * @param cols the specified column selection.
+    * @param replacer applied to the zoom and the exclude condition lists before the exclude
+    *                 list is negated, e.g. to replace named group names with their members.
+    *                 The exclude list must be negated on the member values: on a group name,
+    *                 the null-safe "or is null" that the negation adds would keep the null
+    *                 rows a group claims. Null for no replacement.
+    */
+   public ConditionList getZoomConditionList(ColumnSelection cols,
+                                             UnaryOperator<ConditionList> replacer)
+   {
       VSSelection zselection = getZoomSelection();
       VSSelection xselection = getExcludeSelection();
       ConditionList zconds = getConditionList(zselection, cols);
       ConditionList xconds = getConditionList(xselection, cols);
+
+      if(replacer != null) {
+         if(zconds != null && !zconds.isEmpty()) {
+            zconds = replacer.apply(zconds);
+         }
+
+         if(xconds != null && !xconds.isEmpty()) {
+            xconds = replacer.apply(xconds);
+         }
+      }
 
       if(zconds == null) {
          zconds = new ConditionList();

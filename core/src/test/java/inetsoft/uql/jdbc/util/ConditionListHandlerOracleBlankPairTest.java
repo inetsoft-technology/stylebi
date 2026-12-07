@@ -227,6 +227,43 @@ class ConditionListHandlerOracleBlankPairTest {
    }
 
    /**
+    * Bug #83179, #83180: excluding a chart's named group G = [abc, ''] negates G's members
+    * after they replace the group name (VSAQuery.replaceGroupValues nests them one level
+    * down), with ConditionUtil.negate, which adds "or v is null" to every negated item:
+    * (v != abc or v is null) and v is not null and (v != '' or v is null), at mixed levels. The
+    * "!= ''" is still paired with the "is not null" two items before it.
+    */
+   @Test
+   void namedGroupBlankMemberNegatedAfterExpansion() throws Exception {
+      Condition abc = new Condition(XSchema.STRING);
+      abc.setOperation(XCondition.EQUAL_TO);
+      abc.addValue("abc");
+      Condition isNull = new Condition(XSchema.STRING);
+      isNull.setOperation(XCondition.NULL);
+      Condition empty = new Condition(XSchema.STRING);
+      empty.setOperation(XCondition.EQUAL_TO);
+      empty.addValue("");
+
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(ref("v"), abc, 1));
+      list.append(new JunctionOperator(JunctionOperator.OR, 1));
+      list.append(new ConditionItem(ref("v"), isNull, 1));
+      list.append(new JunctionOperator(JunctionOperator.OR, 1));
+      list.append(new ConditionItem(ref("v"), empty, 1));
+
+      ConditionList negated = ConditionUtil.negate(list);
+      negated.validate();
+
+      Result r = generate(oracle(), negated);
+      assertTrue(r.text.contains("not (t.v IS NULL and t.v is not null)"), r.text);
+      assertEquals(List.of("abc"), r.binds, r.text);
+
+      for(JDBCDataSource ds : others()) {
+         assertTrue(generate(ds, negated).binds.contains(""), ds.getName());
+      }
+   }
+
+   /**
     * A composite range slider bound just above the null: (null, 'abc']. Its null bound is only
     * null (Bug #82974), so it makes no blank pair and Oracle gets no rewrite.
     */
