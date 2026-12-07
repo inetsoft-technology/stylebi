@@ -154,4 +154,88 @@ class WizScheduleEditorOptionsTest {
          check(List.of(), List.of(asked), List.of(), List.of(built), NONE, true));
       assertTrue(e.getMessage().contains("actions[0].email"), e.getMessage());
    }
+
+   // the From address is a server setting (mail.from.enabled), not a schedule option
+
+   private static final List<String> DEFAULTS = List.of("bob@example.com", "reports@example.com");
+
+   private static ScheduleActionModel mail(String from) {
+      return action().deliverEmailsEnabled(true).to("a@example.com").fromEmail(from).build();
+   }
+
+   private static void checkFrom(List<ScheduleActionModel> asked,
+                                 List<ScheduleActionModel> stored, boolean fromEnabled)
+      throws Exception
+   {
+      WizScheduleEditorOptions.requireFromKept(
+         asked, stored == null ? null : () -> stored, fromEnabled, () -> DEFAULTS);
+   }
+
+   @Test
+   void customFromIsRefusedWhileTheServerDoesNotAllowIt() {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+         checkFrom(List.of(mail("sender@example.com")), null, false));
+      assertTrue(e.getMessage().contains("actions[0].fromEmail"), e.getMessage());
+      assertTrue(e.getMessage().contains("mail.from.enabled"), e.getMessage());
+   }
+
+   @Test
+   void theSecondActionIsNamedByItsPosition() {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+         checkFrom(List.of(mail(null), mail("sender@example.com")), null, false));
+      assertTrue(e.getMessage().contains("actions[1].fromEmail"), e.getMessage());
+   }
+
+   @Test
+   void customFromIsAcceptedWhileTheServerAllowsIt() {
+      assertDoesNotThrow(() -> checkFrom(List.of(mail("sender@example.com")), null, true));
+   }
+
+   @Test
+   void blankAndDefaultSendersPassWhetherTypedWithSpacesOrInOtherCase() {
+      assertDoesNotThrow(() -> checkFrom(
+         List.of(mail(null), mail(""), mail("  "), mail("bob@example.com"),
+                 mail(" REPORTS@Example.com ")),
+         null, false));
+   }
+
+   @Test
+   void theFromAnActionAlreadyStoresPassesOnAnUpdate() {
+      ScheduleActionModel stored = mail("old@example.com");
+      assertDoesNotThrow(() -> checkFrom(List.of(mail("OLD@example.com")), List.of(stored), false));
+   }
+
+   @Test
+   void aDifferentCustomFromIsRefusedOnAnUpdate() {
+      ScheduleActionModel stored = mail("old@example.com");
+      assertThrows(IllegalArgumentException.class, () ->
+         checkFrom(List.of(mail("new@example.com")), List.of(stored), false));
+   }
+
+   @Test
+   void theStoredFromIsMatchedByPositionNotByAnyAction() {
+      ScheduleActionModel first = mail("one@example.com");
+      ScheduleActionModel second = mail("two@example.com");
+      assertThrows(IllegalArgumentException.class, () -> checkFrom(
+         List.of(mail("two@example.com"), mail("one@example.com")), List.of(first, second),
+         false));
+   }
+
+   @Test
+   void aFromOnAnActionWithoutEmailDeliveryIsIgnored() {
+      ScheduleActionModel noMail = action().deliverEmailsEnabled(false).fromEmail("x@example.com")
+         .build();
+      assertDoesNotThrow(() -> checkFrom(List.of(noMail), null, false));
+   }
+
+   @Test
+   void theStoredTaskIsOnlyReadForACustomAddress() {
+      boolean[] read = {false};
+      assertDoesNotThrow(() -> WizScheduleEditorOptions.requireFromKept(
+         List.of(mail(null), mail("bob@example.com")), () -> {
+            read[0] = true;
+            return List.of();
+         }, false, () -> DEFAULTS));
+      assertFalse(read[0]);
+   }
 }

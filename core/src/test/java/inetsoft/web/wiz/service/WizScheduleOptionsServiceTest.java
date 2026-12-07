@@ -20,6 +20,7 @@ package inetsoft.web.wiz.service;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.sree.SreeEnv;
 import inetsoft.sree.schedule.TimeRange;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
@@ -86,6 +87,7 @@ class WizScheduleOptionsServiceTest {
 
    private MockedStatic<XSessionService> sessionStatic;
    private MockedStatic<Catalog> catalogStatic;
+   private MockedStatic<SreeEnv> sreeEnvStatic;
    private final WizDashboardAccess access = mock(WizDashboardAccess.class);
    private final ScheduleTaskService tasks = mock(ScheduleTaskService.class);
    private final ScheduleService scheduleService = mock(ScheduleService.class);
@@ -106,6 +108,9 @@ class WizScheduleOptionsServiceTest {
       catalogStatic = mockStatic(Catalog.class);
       catalogStatic.when(() -> Catalog.getCatalog(any(Principal.class))).thenReturn(catalog);
       catalogStatic.when(Catalog::getCatalog).thenReturn(catalog);
+      sreeEnvStatic = mockStatic(SreeEnv.class);
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("mail.from.enabled", "false"))
+         .thenReturn("false");
       wiz = new SRPrincipal(BOB, new IdentityID[0], new String[0], ORG, 42L);
       wiz.setProperty("wiz", "true");
       when(tasks.getActionFeatures(any())).thenReturn(new ActionFeatures(true, true, true, true));
@@ -115,6 +120,7 @@ class WizScheduleOptionsServiceTest {
 
    @AfterEach
    void tearDown() {
+      sreeEnvStatic.close();
       catalogStatic.close();
       sessionStatic.close();
    }
@@ -175,9 +181,22 @@ class WizScheduleOptionsServiceTest {
       Map<String, Object> options = service.getOptions(
          null, null, List.of("permissions"), wiz);
 
-      assertEquals(new Permissions(false, true, false, true, false, true, true, false),
+      assertEquals(new Permissions(false, true, false, true, false, true, true, false, false),
                    section(options, "permissions"));
       assertEquals(List.of("permissions"), List.copyOf(options.keySet()));
+   }
+
+   @Test
+   void theFromEmailFlagFollowsTheServerSettingThatLetsAUserTypeAFromAddress() throws Exception {
+      Permissions off = section(
+         service.getOptions(null, null, List.of("permissions"), wiz), "permissions");
+      assertFalse(off.fromEmail());
+
+      sreeEnvStatic.when(() -> SreeEnv.getProperty("mail.from.enabled", "false"))
+         .thenReturn("true");
+      Permissions on = section(
+         service.getOptions(null, null, List.of("permissions"), wiz), "permissions");
+      assertTrue(on.fromEmail());
    }
 
    @Test

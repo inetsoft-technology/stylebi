@@ -565,21 +565,7 @@ public class ScheduleTaskService {
       }
 
       boolean showFrom = "true".equals(SreeEnv.getProperty("mail.from.enabled", "false"));
-      String[] emails = new String[0];
-
-      try {
-         emails = SUtil.getEmails(task.getOwner());
-      } catch(Exception e) {
-         // Do nothing
-      }
-
-      boolean useSelf = !"false".equals(SreeEnv.getProperty("em.mail.defaultEmailFromSelf"));
-      String userEmail = useSelf && emails.length > 0 ? emails[0] : null;
-      boolean smtp =
-         SMTPAuthType.forValue(SreeEnv.getProperty("mail.smtp.auth")) == SMTPAuthType.GOOGLE_AUTH ||
-         SMTPAuthType.forValue(SreeEnv.getProperty("mail.smtp.auth")) == SMTPAuthType.SMTP_AUTH;
-      String fromEmail = userEmail != null && !userEmail.isEmpty() && !smtp ?
-            userEmail : SreeEnv.getProperty("mail.from.address");
+      String fromEmail = defaultFromEmail(task.getOwner());
 
       boolean historyEnabled = "true".equalsIgnoreCase(SreeEnv.getProperty("mail.history.enabled"));
       ActionFeatures features = getActionFeatures(principal);
@@ -606,6 +592,29 @@ public class ScheduleTaskService {
          .fipsMode(PasswordEncryption.isFipsCompliant())
          .cloudSecrets(Tool.isCloudSecrets())
          .build();
+   }
+
+   /**
+    * The sender the Schedule tab shows, read-only, for an action of a task owned by
+    * {@code owner}: the owner's own address (unless {@code em.mail.defaultEmailFromSelf} is off or
+    * the server sends through an authenticated SMTP account), else {@code mail.from.address}.
+    */
+   public static String defaultFromEmail(IdentityID owner) {
+      String[] emails = new String[0];
+
+      try {
+         emails = SUtil.getEmails(owner);
+      } catch(Exception e) {
+         // Do nothing
+      }
+
+      boolean useSelf = !"false".equals(SreeEnv.getProperty("em.mail.defaultEmailFromSelf"));
+      String userEmail = useSelf && emails.length > 0 ? emails[0] : null;
+      boolean smtp =
+         SMTPAuthType.forValue(SreeEnv.getProperty("mail.smtp.auth")) == SMTPAuthType.GOOGLE_AUTH ||
+         SMTPAuthType.forValue(SreeEnv.getProperty("mail.smtp.auth")) == SMTPAuthType.SMTP_AUTH;
+      return userEmail != null && !userEmail.isEmpty() && !smtp ?
+         userEmail : SreeEnv.getProperty("mail.from.address");
    }
 
    public boolean isTaskEnabled(String name) {

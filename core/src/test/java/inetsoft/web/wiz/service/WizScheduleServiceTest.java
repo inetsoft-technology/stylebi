@@ -690,6 +690,81 @@ class WizScheduleServiceTest {
                                  eq(ScheduleTaskScope.OWN), eq(true));
    }
 
+   private ScheduleTaskEditorModel mailModel(Fixture f, String from) {
+      GeneralActionModel built = GeneralActionModel.builder().label("a")
+         .actionType("ViewsheetAction").deliverEmailsEnabled(true).to("a@example.com")
+         .fromEmail(from).build();
+      ViewsheetAction sheet = new ViewsheetAction();
+      sheet.setViewsheet(new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "Sales/Overview", null, ORG).toIdentifier());
+      f.itemOf.put(built, sheet);
+      return ScheduleTaskEditorModel.builder()
+         .taskName("mine")
+         .oldTaskName("")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .addConditions(f.conditionModelOf(TimeCondition.at(8, 0, 0)))
+         .addActions(built)
+         .build();
+   }
+
+   /** The From address is a server setting: while mail.from.enabled is off a custom one is refused. */
+   @Test
+   void anEditorSaveWithACustomFromIsRefusedWhileTheServerDoesNotAllowIt() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+         f.service.saveEditorModel(null, null, mailModel(f, "sender@example.com"), false,
+                                   f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("actions[0].fromEmail"), e.getMessage());
+      assertThrows(IllegalArgumentException.class, () ->
+         f.service.saveEditorModel("mine", null, mailModel(f, "sender@example.com"), true,
+                                   f.wiz, "u/"));
+      verify(f.tasks, never()).createTask(any(), any(), any(), any(), any(), eq(true));
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+   }
+
+   @Test
+   void anEditorSaveWithACustomFromIsStoredWhileTheServerAllowsIt() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.fromEnabled = true;
+      ScheduleTaskEditorModel model = mailModel(f, "sender@example.com");
+
+      f.service.saveEditorModel(null, null, model, true, f.wiz, "u/");
+
+      verify(f.tasks).createTask(eq(model), any(), eq("u/"), any(),
+                                 eq(ScheduleTaskScope.OWN), eq(true));
+   }
+
+   @Test
+   void anEditorSaveWithTheDefaultSenderPassesWhileTheServerDoesNotAllowACustomOne()
+      throws Exception
+   {
+      Fixture f = new Fixture(BOB);
+      ScheduleTaskEditorModel model = mailModel(f, "reports@x.com");
+
+      f.service.saveEditorModel(null, null, model, true, f.wiz, "u/");
+
+      verify(f.tasks).createTask(eq(model), any(), eq("u/"), any(),
+                                 eq(ScheduleTaskScope.OWN), eq(true));
+   }
+
+   @Test
+   void anEditorUpdateSentBackWithItsStoredFromPassesWhileTheServerDoesNotAllowOne()
+      throws Exception
+   {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+      ScheduleTaskEditorModel asRead = mailModel(f, "old@example.com");
+      when(f.tasks.getEditorModel(any(ScheduleTask.class), any())).thenReturn(asRead);
+
+      f.service.saveEditorModel("mine", null, asRead, false, f.wiz, "u/");
+
+      verify(f.tasks).validateTask(any(), eq("u/"), any(), eq(false),
+                                   eq(ScheduleTaskScope.OWN));
+   }
+
    /** Redmine #82615: a task created from an editor model goes into a folder the user reads. */
    @Test
    void anEditorCreateGoesIntoAFolderTheUserCanRead() throws Exception {
@@ -1912,7 +1987,18 @@ class WizScheduleServiceTest {
                return "bob@x.com";
             }
 
+            @Override
+            public boolean fromEmailEnabled() {
+               return fromEnabled;
+            }
+
+            @Override
+            public List<String> defaultSenders(IdentityID caller) {
+               return List.of("bob@x.com", "reports@x.com");
+            }
          });
+      /** The server setting mail.from.enabled. */
+      boolean fromEnabled;
       final SRPrincipal wiz;
 
       Fixture(IdentityID caller) {
