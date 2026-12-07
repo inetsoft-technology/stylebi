@@ -19,22 +19,24 @@ package inetsoft.uql.asset.internal;
 
 /*
  * The two folders Wiz chat writes its intermediate assets to (the per-turn worksheets and the
- * per-chart viewsheets) are ordinary global-scope folders. Chat must work for any user of the
- * org whatever the repository ACL says, and a user must only reach the assets they created.
+ * per-chart viewsheets). A chat asset is visible to its creator only, so for anything under the
+ * two roots the rule is authoritative: GRANT or DENY, never "ask the ACL".
  *
- * [root folder]        READ and WRITE (add a child) for any user, never DELETE (so it cannot be
- *                      deleted, renamed or moved through this grant)
- * [own direct child]   READ, WRITE, DELETE; the owner is the creator recorded on the STORED entry
- * [other's child]      nothing (falls through to the normal ACL)
- * [creator only on the passed entry, or not stored]  nothing
- * [same name, other org]  nothing
- * [nested / wrong type / wrong scope / other global folder]  nothing
+ * [root folder]        GRANT READ and WRITE (list, add a child) for any user; DENY DELETE/ADMIN
+ * [own direct child]   GRANT READ, WRITE, DELETE; owner = creator recorded on the STORED entry
+ * [other's child]      DENY (no ACL fallback, so no grant or admin role reaches it)
+ * [creator only on the passed entry, or not stored]  DENY
+ * [same name, other org]  DENY
+ * [nested folder or sheet, sheet of the other root's kind]  DENY
+ * [table/column under a managed worksheet]  null (reached through the sheet; ACL decides)
+ * [other scope, other global folder, lookalike prefix]  null (not managed)
  */
 
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.asset.internal.WizManagedAssetPermission.Decision;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -52,58 +54,56 @@ class WizManagedAssetPermissionTest {
    private static final IdentityID BOB = new IdentityID("bob", ORG);
    private static final Principal ALICE_P = principal(ALICE);
    private static final Principal BOB_P = principal(BOB);
+   private static final ResourceAction[] RWD =
+      { ResourceAction.READ, ResourceAction.WRITE, ResourceAction.DELETE };
 
    @Test
-   void rootFoldersAllowReadAndWriteButNotDelete() {
+   void rootFoldersGrantReadAndWriteAndDenyTheRest() {
       for(AssetEntry root : new AssetEntry[] { wsRoot(), vsRoot() }) {
-         assertTrue(isGranted(ALICE_P, root, ResourceAction.READ), root.toString());
-         assertTrue(isGranted(ALICE_P, root, ResourceAction.WRITE), root.toString());
-         assertFalse(isGranted(ALICE_P, root, ResourceAction.DELETE), root.toString());
-         assertFalse(isGranted(ALICE_P, root, ResourceAction.ADMIN), root.toString());
+         assertEquals(Decision.GRANT, decide(BOB_P, root, ResourceAction.READ), root.toString());
+         assertEquals(Decision.GRANT, decide(BOB_P, root, ResourceAction.WRITE), root.toString());
+         assertEquals(Decision.DENY, decide(BOB_P, root, ResourceAction.DELETE), root.toString());
+         assertEquals(Decision.DENY, decide(BOB_P, root, ResourceAction.ADMIN), root.toString());
       }
    }
 
    @Test
    void parentOfAManagedSheetIsTheGrantedRoot() {
       // setSheet checks WRITE on entry.getParent() when it adds a new sheet
-      assertTrue(isGranted(ALICE_P, ws(ALICE).getParent(), ResourceAction.WRITE));
-      assertTrue(isGranted(ALICE_P, vs(ALICE).getParent(), ResourceAction.WRITE));
+      assertEquals(Decision.GRANT, decide(ALICE_P, ws(ALICE).getParent(), ResourceAction.WRITE));
+      assertEquals(Decision.GRANT, decide(ALICE_P, vs(ALICE).getParent(), ResourceAction.WRITE));
    }
 
    @Test
-   void ownerHasReadWriteDeleteOnOwnSheets() {
+   void ownerIsGrantedReadWriteDelete() {
       for(AssetEntry entry : new AssetEntry[] { ws(ALICE), vs(ALICE) }) {
-         for(ResourceAction action : new ResourceAction[] {
-            ResourceAction.READ, ResourceAction.WRITE, ResourceAction.DELETE })
-         {
-            assertTrue(isGranted(ALICE_P, entry, action), action + " " + entry);
+         for(ResourceAction action : RWD) {
+            assertEquals(Decision.GRANT, decide(ALICE_P, entry, action), action + " " + entry);
          }
 
-         assertFalse(isGranted(ALICE_P, entry, ResourceAction.ADMIN), entry.toString());
+         assertEquals(Decision.DENY, decide(ALICE_P, entry, ResourceAction.ADMIN));
       }
    }
 
    @Test
-   void nonOwnerGetsNothingOnOthersSheets() {
+   void everyoneElseIsDenied() {
       for(AssetEntry entry : new AssetEntry[] { ws(ALICE), vs(ALICE) }) {
-         for(ResourceAction action : new ResourceAction[] {
-            ResourceAction.READ, ResourceAction.WRITE, ResourceAction.DELETE })
-         {
-            assertFalse(isGranted(BOB_P, entry, action), action + " " + entry);
+         for(ResourceAction action : RWD) {
+            assertEquals(Decision.DENY, decide(BOB_P, entry, action), action + " " + entry);
          }
       }
    }
 
    @Test
-   void sameNameInAnotherOrgIsNotTheOwner() {
+   void sameNameInAnotherOrgIsDenied() {
       Principal otherOrgAlice = principal(new IdentityID("alice", "other-org"));
-      assertFalse(isGranted(otherOrgAlice, vs(ALICE), ResourceAction.READ));
+      assertEquals(Decision.DENY, decide(otherOrgAlice, vs(ALICE), ResourceAction.READ));
    }
 
    @Test
-   void sheetWithoutRecordedCreatorIsNotGranted() {
-      assertFalse(isGranted(ALICE_P, vsOf(null, VISUALIZATION_ROOT_FOLDER_PATH + "/x"),
-                            ResourceAction.READ));
+   void sheetWithoutRecordedCreatorIsDenied() {
+      assertEquals(Decision.DENY, decide(ALICE_P, vsOf(null, VISUALIZATION_ROOT_FOLDER_PATH + "/x"),
+                                         ResourceAction.READ));
    }
 
    @Test
@@ -111,10 +111,10 @@ class WizManagedAssetPermissionTest {
       // a request may carry entry properties; only the stored copy's creator counts
       AssetEntry passed = vs(ALICE);
       AssetEntry stored = vs(BOB);
-      assertFalse(WizManagedAssetPermission.isGranted(ALICE_P, passed, ResourceAction.READ,
-                                                      () -> stored));
-      assertFalse(WizManagedAssetPermission.isGranted(ALICE_P, passed, ResourceAction.READ,
-                                                      () -> null));
+      assertEquals(Decision.DENY, WizManagedAssetPermission.decide(
+         ALICE_P, passed, ResourceAction.READ, () -> stored));
+      assertEquals(Decision.DENY, WizManagedAssetPermission.decide(
+         ALICE_P, passed, ResourceAction.READ, () -> null));
    }
 
    @Test
@@ -122,50 +122,70 @@ class WizManagedAssetPermissionTest {
       Supplier<AssetEntry> mustNotBeCalled = () -> {
          throw new AssertionError("stored entry looked up");
       };
-      assertTrue(WizManagedAssetPermission.isGranted(ALICE_P, vsRoot(), ResourceAction.WRITE,
-                                                     mustNotBeCalled));
-      assertFalse(WizManagedAssetPermission.isGranted(ALICE_P, vsOf(ALICE, "Sales/x"),
-                                                      ResourceAction.READ, mustNotBeCalled));
+      assertEquals(Decision.GRANT, WizManagedAssetPermission.decide(
+         ALICE_P, vsRoot(), ResourceAction.WRITE, mustNotBeCalled));
+      assertNull(WizManagedAssetPermission.decide(
+         ALICE_P, vsOf(ALICE, "Sales/x"), ResourceAction.READ, mustNotBeCalled));
    }
 
    @Test
-   void nestedPathsAndLookalikePrefixesAreNotGranted() {
-      assertFalse(isGranted(ALICE_P, vsOf(ALICE, VISUALIZATION_ROOT_FOLDER_PATH + "/a/b"),
-                            ResourceAction.READ));
-      assertFalse(isGranted(ALICE_P, vsOf(ALICE, VISUALIZATION_ROOT_FOLDER_PATH + "-evil/a"),
-                            ResourceAction.READ));
-      assertFalse(isGranted(ALICE_P, new AssetEntry(
+   void nestedFoldersAndSheetsAreDenied() {
+      assertEquals(Decision.DENY, decide(ALICE_P, vsOf(ALICE, VISUALIZATION_ROOT_FOLDER_PATH + "/a/b"),
+                                         ResourceAction.READ));
+      assertEquals(Decision.DENY, decide(ALICE_P, new AssetEntry(
          AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.REPOSITORY_FOLDER,
          VISUALIZATION_ROOT_FOLDER_PATH + "/sub", null, ORG), ResourceAction.WRITE));
    }
 
    @Test
-   void wrongTypeUnderARootIsNotGranted() {
-      // a viewsheet placed under the worksheet root, and a worksheet under the viewsheet root
-      assertFalse(isGranted(ALICE_P, created(new AssetEntry(
+   void sheetOfTheOtherRootsKindIsDenied() {
+      assertEquals(Decision.DENY, decide(ALICE_P, created(new AssetEntry(
          AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
          WORKSHEET_ROOT_FOLDER_PATH + "/x", null, ORG), ALICE), ResourceAction.READ));
-      assertFalse(isGranted(ALICE_P, created(new AssetEntry(
+      assertEquals(Decision.DENY, decide(ALICE_P, created(new AssetEntry(
          AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET,
          VISUALIZATION_ROOT_FOLDER_PATH + "/x", null, ORG), ALICE), ResourceAction.READ));
    }
 
    @Test
-   void otherScopesAndOtherFoldersAreNotGranted() {
-      assertFalse(isGranted(ALICE_P, created(new AssetEntry(
-         AssetRepository.USER_SCOPE, AssetEntry.Type.VIEWSHEET,
-         VISUALIZATION_ROOT_FOLDER_PATH + "/x", null, ORG), ALICE), ResourceAction.READ));
-      assertFalse(isGranted(ALICE_P, vsOf(ALICE, "Sales/x"), ResourceAction.READ));
-      assertFalse(isGranted(ALICE_P, new AssetEntry(
-         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.REPOSITORY_FOLDER, "/", null, ORG),
-                            ResourceAction.WRITE));
+   void worksheetTablesAndColumnsAreLeftToTheAcl() {
+      assertNull(decide(ALICE_P, new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.TABLE,
+         WORKSHEET_ROOT_FOLDER_PATH + "/3b1e2c4d/Query1", null, ORG), ResourceAction.READ));
    }
 
    @Test
-   void nullArgumentsAreNotGranted() {
-      assertFalse(isGranted(null, vs(ALICE), ResourceAction.READ));
-      assertFalse(isGranted(ALICE_P, null, ResourceAction.READ));
-      assertFalse(isGranted(ALICE_P, vs(ALICE), null));
+   void unmanagedEntriesAreLeftToTheAcl() {
+      assertNull(decide(ALICE_P, created(new AssetEntry(
+         AssetRepository.USER_SCOPE, AssetEntry.Type.VIEWSHEET,
+         VISUALIZATION_ROOT_FOLDER_PATH + "/x", ALICE, ORG), ALICE), ResourceAction.READ));
+      assertNull(decide(ALICE_P, vsOf(ALICE, "Sales/x"), ResourceAction.READ));
+      assertNull(decide(ALICE_P, vsOf(ALICE, VISUALIZATION_ROOT_FOLDER_PATH + "-evil/a"),
+                        ResourceAction.READ));
+      assertNull(decide(ALICE_P, new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.REPOSITORY_FOLDER, "/", null, ORG),
+                        ResourceAction.WRITE));
+   }
+
+   @Test
+   void noUserOrEntryIsLeftToTheCaller() {
+      assertNull(decide(null, vs(ALICE), ResourceAction.READ));
+      assertNull(decide(ALICE_P, null, ResourceAction.READ));
+   }
+
+   @Test
+   void isManagedCoversTheRootsAndEverythingUnderThem() {
+      assertTrue(WizManagedAssetPermission.isManaged(vsRoot()));
+      assertTrue(WizManagedAssetPermission.isManaged(wsRoot()));
+      assertTrue(WizManagedAssetPermission.isManaged(vs(ALICE)));
+      assertTrue(WizManagedAssetPermission.isManaged(ws(ALICE)));
+      assertTrue(WizManagedAssetPermission.isManaged(new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.TABLE,
+         WORKSHEET_ROOT_FOLDER_PATH + "/3b1e2c4d/Query1", null, ORG)));
+      assertFalse(WizManagedAssetPermission.isManaged(vsOf(ALICE, "Sales/x")));
+      assertFalse(WizManagedAssetPermission.isManaged(
+         vsOf(ALICE, VISUALIZATION_ROOT_FOLDER_PATH + "-evil/a")));
+      assertFalse(WizManagedAssetPermission.isManaged(null));
    }
 
    private static AssetEntry wsRoot() {
@@ -198,9 +218,9 @@ class WizManagedAssetPermissionTest {
       return entry;
    }
 
-   /** Checks with the entry itself standing in for the copy its parent folder stores. */
-   private static boolean isGranted(Principal user, AssetEntry entry, ResourceAction action) {
-      return WizManagedAssetPermission.isGranted(user, entry, action, () -> entry);
+   /** Decides with the entry itself standing in for the copy its parent folder stores. */
+   private static Decision decide(Principal user, AssetEntry entry, ResourceAction action) {
+      return WizManagedAssetPermission.decide(user, entry, action, () -> entry);
    }
 
    /** The rule only reads {@link Principal#getName()}, which is the identity key, as on SRPrincipal. */

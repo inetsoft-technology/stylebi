@@ -30,6 +30,7 @@ import inetsoft.sree.security.*;
 import inetsoft.sree.web.dashboard.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.WizManagedAssetPermission;
 import inetsoft.uql.asset.internal.AssetFolder;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.erm.*;
@@ -958,17 +959,40 @@ public class ContentRepositoryTreeService {
       throws Exception
    {
       final RepletRegistry registry = repletRegistryManager.getRegistry();
-      Map<AssetEntry, List<AssetEntry>> parentEntries = getParentAssetEntryMap();
+      // Wiz chat assets are visible to their creator only, administrators included, and this
+      // tree is built from storage keys without a permission check, so they are left out here
+      Map<AssetEntry, List<AssetEntry>> parentEntries =
+         withoutWizChatAssets(getParentAssetEntryMap());
 
-      // build tree from root nodes (repository/worksheet) plus wiz chat visualizations folder
+      // build tree from root nodes (repository/worksheet)
       return parentEntries.keySet().stream()
          .filter(entry -> entry.getScope() == AssetRepository.GLOBAL_SCOPE)
-         .filter(entry -> (entry.isRoot() &&
-                  (entry.isRepositoryFolder() || entry.isWorksheetFolder())) ||
-               WizVisualizationService.VISUALIZATION_ROOT_FOLDER_PATH.equals(entry.getPath()))
+         .filter(entry -> entry.isRoot() &&
+                  (entry.isRepositoryFolder() || entry.isWorksheetFolder()))
          .sorted(Comparator.comparing(AssetEntry::getType).reversed())
          .map(parent -> getSubTree(parent, parentEntries))
          .collect(Collectors.toList());
+   }
+
+   /**
+    * Drops the Wiz chat folders and everything under them, as parents and as children.
+    */
+   static Map<AssetEntry, List<AssetEntry>> withoutWizChatAssets(
+      Map<AssetEntry, List<AssetEntry>> parentEntries)
+   {
+      Map<AssetEntry, List<AssetEntry>> result = new HashMap<>();
+
+      for(Map.Entry<AssetEntry, List<AssetEntry>> e : parentEntries.entrySet()) {
+         if(WizManagedAssetPermission.isManaged(e.getKey())) {
+            continue;
+         }
+
+         result.put(e.getKey(), e.getValue().stream()
+            .filter(child -> !WizManagedAssetPermission.isManaged(child))
+            .collect(Collectors.toList()));
+      }
+
+      return result;
    }
 
    public Map<AssetEntry, List<AssetEntry>> getParentAssetEntryMap() throws Exception {

@@ -4098,6 +4098,19 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          return true;
       }
 
+      // Wiz chat's own worksheet and viewsheet folders: an asset there is visible to its creator
+      // only. Decided here, before every bypass and grant below (default-org global visibility,
+      // site admin, the repository ACL, and the wiz-principal bypass inside it), and final.
+      if(SecurityEngine.getSecurity().isSecurityEnabled()) {
+         WizManagedAssetPermission.Decision wizDecision = WizManagedAssetPermission.decide(
+            user, entry, permission,
+            () -> storedEntry != null ? storedEntry : findStoredEntry(entry));
+
+         if(wizDecision != null) {
+            return wizDecision == WizManagedAssetPermission.Decision.GRANT;
+         }
+      }
+
       //give permission if default org globally visible. Scope this bypass to viewsheet-type
       //entries only (VIEWSHEET/VIEWSHEET_SNAPSHOT): the "expose default org to all" feature shares
       //host-org viewsheets read-only, and dependent resources (worksheets, libraries, etc.) must
@@ -4126,16 +4139,6 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          !isSecurityOffAnonymousOwned(entry))
       {
          return false;
-      }
-
-      // Wiz chat's own worksheet and viewsheet folders: the owner of each asset reaches it
-      // whatever the repository ACL says. Only adds access; anything else falls through to the
-      // ACL below, so an administrator granted these folders still sees every user's assets.
-      if(WizManagedAssetPermission.isGranted(
-         user, entry, permission,
-         () -> storedEntry != null ? storedEntry : findStoredEntry(entry)))
-      {
-         return true;
       }
 
       ResourceType type = getAssetResourceType(entry);

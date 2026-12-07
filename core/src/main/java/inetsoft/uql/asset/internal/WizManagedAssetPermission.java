@@ -29,77 +29,115 @@ import java.util.function.Supplier;
 /**
  * Permission rule for the two global-scope folders Wiz chat writes its intermediate assets to:
  * the per-turn worksheets ({@link #WORKSHEET_ROOT_FOLDER_PATH}) and the per-chart viewsheets
- * ({@link #VISUALIZATION_ROOT_FOLDER_PATH}, shown read-only in EM as "Wiz Chats").
+ * ({@link #VISUALIZATION_ROOT_FOLDER_PATH}).
  *
- * <p>Chat must work for every user of the org whatever the repository ACL on these folders or
- * their ancestors says, so the rule is decided by ownership rather than by grants:
+ * <p>A chat asset is visible to the user who created it and to nobody else: not to another user,
+ * not to an org or site administrator, and not through any grant on these folders or their
+ * ancestors. For an entry under one of the two roots the rule is therefore authoritative, it
+ * answers {@link Decision#GRANT} or {@link Decision#DENY} and the repository ACL is never
+ * consulted:
  * <ul>
  *   <li>The root folder itself: READ and WRITE (WRITE is what adding a child checks) for any
- *       user. Never DELETE, so the folder cannot be deleted, renamed or moved through this
- *       grant (rename and move also check DELETE).</li>
+ *       user, so everyone can list it (seeing only their own children) and save into it. Never
+ *       DELETE, so the folder cannot be deleted, renamed or moved (rename and move also check
+ *       DELETE).</li>
  *   <li>A sheet directly under the root, of the type the root holds: READ, WRITE and DELETE for
- *       its owner only.</li>
+ *       its owner; everything else denied.</li>
+ *   <li>Any other folder or sheet under a root (nested, or of the other root's kind): denied.
+ *       Wiz never creates one.</li>
  * </ul>
+ * Entries outside the two roots, and entries under them that are neither a folder nor a sheet
+ * (a worksheet's tables and columns, reached through their sheet), get {@code null}: the ACL
+ * decides.
  *
  * <p>The owner is the creator the repository recorded when the sheet was first stored
  * ({@link AssetEntry#getCreatedUsername()} of the entry held by the parent folder). It is never
  * read from the entry a caller passes in: a global-scope {@link AssetEntry} carries no user (the
  * constructor drops it outside the user scope) and its properties may come from a request. The
  * recorded creator is a bare user name, so the caller must also be in the entry's org.
- *
- * <p>{@link #isGranted} only ever adds access. When it answers {@code false} the caller falls
- * through to the normal repository ACL, so an administrator granted the folder in EM still sees
- * every user's chat assets, and everyone else sees only their own.
  */
 public final class WizManagedAssetPermission {
    /** Folder of the worksheets Wiz chat builds, one per conversation turn. */
    public static final String WORKSHEET_ROOT_FOLDER_PATH =
       "worksheets-7a3f9c2e-8b5d-4f6a-b1c4-3e7d0a9f2b8c";
 
-   /** Folder of the viewsheets Wiz chat builds, one per chart ("Wiz Chats" in EM). */
+   /** Folder of the viewsheets Wiz chat builds, one per chart. */
    public static final String VISUALIZATION_ROOT_FOLDER_PATH =
       "visualizations-593bb4a4-fd6d-4178-b3f0-c89dad407f02";
+
+   /** The rule's answer for a managed entry. */
+   public enum Decision { GRANT, DENY }
 
    private WizManagedAssetPermission() {
    }
 
    /**
-    * Tells whether the rule grants {@code action} on {@code entry} to {@code user}.
+    * Tells whether {@code entry} is one of the two roots or anything under them, whatever its
+    * type. Used by listings that read storage directly, without a permission check, to leave
+    * chat assets out.
+    */
+   public static boolean isManaged(AssetEntry entry) {
+      if(entry == null || entry.getScope() != AssetRepository.GLOBAL_SCOPE ||
+         entry.getPath() == null)
+      {
+         return false;
+      }
+
+      String path = entry.getPath();
+      return isRootOrUnder(path, WORKSHEET_ROOT_FOLDER_PATH) ||
+         isRootOrUnder(path, VISUALIZATION_ROOT_FOLDER_PATH);
+   }
+
+   /**
+    * Decides {@code action} on {@code entry} for {@code user}.
     *
     * @param storedEntry looks up the entry as the repository stores it (in its parent folder),
     *                    or {@code null} if it is not stored. Called only for a managed sheet.
     *
-    * @return {@code true} if granted; {@code false} means "not decided here", not "refused".
+    * @return {@code null} if the entry is not managed (or there is no user to decide for), so
+    *         the ACL decides; otherwise the rule's final answer.
     */
-   public static boolean isGranted(Principal user, AssetEntry entry, ResourceAction action,
-                                   Supplier<AssetEntry> storedEntry)
+   public static Decision decide(Principal user, AssetEntry entry, ResourceAction action,
+                                 Supplier<AssetEntry> storedEntry)
    {
-      if(user == null || entry == null || action == null ||
-         entry.getScope() != AssetRepository.GLOBAL_SCOPE)
-      {
-         return false;
+      if(user == null || entry == null || entry.getScope() != AssetRepository.GLOBAL_SCOPE) {
+         return null;
       }
 
-      String root = rootFor(entry);
       String path = entry.getPath();
+      String root = path == null ? null :
+         isRootOrUnder(path, WORKSHEET_ROOT_FOLDER_PATH) ? WORKSHEET_ROOT_FOLDER_PATH :
+         isRootOrUnder(path, VISUALIZATION_ROOT_FOLDER_PATH) ? VISUALIZATION_ROOT_FOLDER_PATH :
+         null;
 
-      if(root == null || path == null) {
-         return false;
+      if(root == null) {
+         return null;
+      }
+
+      String typeRoot = rootFor(entry);
+
+      // a worksheet's tables and columns (and other non-folder, non-sheet entries) are reached
+      // through their sheet, which this rule already guards; the ACL keeps deciding those
+      if(typeRoot == null) {
+         return null;
+      }
+
+      // a folder or sheet of the other root's kind does not belong here
+      if(!root.equals(typeRoot)) {
+         return Decision.DENY;
       }
 
       if(path.equals(root)) {
          return isRootFolderType(entry) &&
-            (action == ResourceAction.READ || action == ResourceAction.WRITE);
+            (action == ResourceAction.READ || action == ResourceAction.WRITE) ?
+            Decision.GRANT : Decision.DENY;
       }
 
-      if(!isDirectChild(path, root) || !isSheetType(entry)) {
-         return false;
-      }
-
-      if(action != ResourceAction.READ && action != ResourceAction.WRITE &&
-         action != ResourceAction.DELETE)
+      if(!isDirectChild(path, root) || !isSheetType(entry) ||
+         (action != ResourceAction.READ && action != ResourceAction.WRITE &&
+          action != ResourceAction.DELETE))
       {
-         return false;
+         return Decision.DENY;
       }
 
       IdentityID caller = IdentityID.getIdentityIDFromKey(user.getName());
@@ -107,12 +145,13 @@ public final class WizManagedAssetPermission {
       if(caller == null || caller.getName() == null || caller.getOrgID() == null ||
          !caller.getOrgID().equalsIgnoreCase(entry.getOrgID()))
       {
-         return false;
+         return Decision.DENY;
       }
 
       AssetEntry stored = storedEntry == null ? null : storedEntry.get();
       String creator = stored == null ? null : stored.getCreatedUsername();
-      return creator != null && creator.equals(caller.getName());
+      return creator != null && creator.equals(caller.getName()) ?
+         Decision.GRANT : Decision.DENY;
    }
 
    /**
@@ -179,6 +218,10 @@ public final class WizManagedAssetPermission {
    private static boolean isSheetType(AssetEntry entry) {
       AssetEntry.Type type = entry.getType();
       return type == AssetEntry.Type.WORKSHEET || type == AssetEntry.Type.VIEWSHEET;
+   }
+
+   private static boolean isRootOrUnder(String path, String root) {
+      return path.equals(root) || path.startsWith(root + "/");
    }
 
    private static boolean isDirectChild(String path, String root) {

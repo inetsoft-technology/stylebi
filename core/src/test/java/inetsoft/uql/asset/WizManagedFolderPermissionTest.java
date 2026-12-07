@@ -18,20 +18,22 @@
 package inetsoft.uql.asset;
 
 /*
- * Wiz chat writes its intermediate worksheets and viewsheets into two global-scope folders.
- * Until now that only worked because every wiz-authenticated principal bypasses all permission
- * checks; an ordinary user with no grant on the global repository root could not create, open
- * or delete them. These folders now follow their own rule (WizManagedAssetPermission), applied
- * in AbstractAssetEngine.checkAssetPermission0, independent of the repository ACL.
- *
- * Principals here are plain SRPrincipals, NOT tagged "wiz", so nothing bypasses the check.
+ * Wiz chat writes its intermediate worksheets and viewsheets into two global-scope folders. A
+ * chat asset is visible to its creator only: the folders follow their own rule
+ * (WizManagedAssetPermission), decided first in AbstractAssetEngine.checkAssetPermission0 and
+ * final, so neither the repository ACL, nor an administrator role, nor the wiz-principal bypass
+ * reaches another user's asset.
  *
  * [ordinary user, no grants]   creates the root folder on first use, then saves, reopens,
  *                              overwrites and deletes their own chat worksheet and viewsheet
  * [another ordinary user]      refused READ/WRITE/DELETE on them, cannot delete them, and does
  *                              not see them when listing the folder
+ * [user granted the folders]   an explicit EM grant on both roots still reaches nothing of
+ *                              another user's (the same grant on an ordinary folder works: control)
+ * [site admin]                 refused too, and sees only their own when listing
+ * [wiz-tagged non-owner]       refused, although the same principal passes everywhere else
+ *                              (control: WRITE on the global root)
  * [same user, other folder]    still refused WRITE on an ordinary global folder   (control)
- * [site admin]                 still reaches every user's chat assets via the ACL (control)
  */
 
 import inetsoft.sree.SreeEnv;
@@ -40,6 +42,7 @@ import inetsoft.sree.security.support.SecurityTestDataBuilder;
 import inetsoft.test.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.internal.WizManagedAssetPermission;
+import inetsoft.uql.util.Identity;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.MessageException;
 import inetsoft.util.ThreadContext;
@@ -64,6 +67,8 @@ class WizManagedFolderPermissionTest {
    private static final String OWNER = "owner_wizfolder";
    private static final String OTHER = "other_wizfolder";
    private static final String SITE_ADMIN = "siteAdmin_wizfolder";
+   private static final String GRANTEE = "grantee_wizfolder";
+   private static final String GRANTED_FOLDER = "GrantedFolder_wizfolder";
    private static final ResourceAction[] ACTIONS =
       { ResourceAction.READ, ResourceAction.WRITE, ResourceAction.DELETE };
 
@@ -72,6 +77,7 @@ class WizManagedFolderPermissionTest {
    private SRPrincipal owner;
    private SRPrincipal other;
    private SRPrincipal siteAdmin;
+   private SRPrincipal grantee;
    private final List<AssetEntry> cleanup = new ArrayList<>();
    private String oldProvider;
    private Principal savedContextPrincipal;
@@ -93,6 +99,27 @@ class WizManagedFolderPermissionTest {
          .addUser(SITE_ADMIN, ORG, "password")
          .addSysAdminRole("siteAdmins_wizfolder", ORG)
          .addUserToRole(SITE_ADMIN, "siteAdmins_wizfolder", ORG)
+         .addUser(GRANTEE, ORG, "password");
+
+      for(String folder : new String[] {
+         WizManagedAssetPermission.VISUALIZATION_ROOT_FOLDER_PATH, GRANTED_FOLDER })
+      {
+         for(ResourceAction action : ACTIONS) {
+            builder.grantPermission(ResourceType.REPORT, folder, action, GRANTEE, Identity.USER,
+                                    ORG);
+         }
+
+         builder.markPermissionEdited(ResourceType.REPORT, folder, ORG);
+      }
+
+      for(ResourceAction action : ACTIONS) {
+         builder.grantPermission(ResourceType.ASSET,
+                                 WizManagedAssetPermission.WORKSHEET_ROOT_FOLDER_PATH, action,
+                                 GRANTEE, Identity.USER, ORG);
+      }
+
+      builder.markPermissionEdited(ResourceType.ASSET,
+                                   WizManagedAssetPermission.WORKSHEET_ROOT_FOLDER_PATH, ORG)
          .setup();
       assertTrue(SecurityEngine.getSecurity().isSecurityEnabled(), "test requires security on");
 
@@ -100,6 +127,7 @@ class WizManagedFolderPermissionTest {
       owner = builder.principalOf(OWNER, ORG);
       other = builder.principalOf(OTHER, ORG);
       siteAdmin = builder.principalOf(SITE_ADMIN, ORG);
+      grantee = builder.principalOf(GRANTEE, ORG);
       removeManagedRoots();
    }
 
@@ -173,19 +201,11 @@ class WizManagedFolderPermissionTest {
    void anotherUserDoesNotSeeSomeoneElsesChatAssetsInTheFolder() throws Exception {
       AssetEntry mine = save(other, managedVs(other), new Viewsheet());
       AssetEntry theirs = save(owner, managedVs(owner), new Viewsheet());
-      AssetEntry root = new AssetEntry(
-         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.REPOSITORY_FOLDER,
-         WizManagedAssetPermission.VISUALIZATION_ROOT_FOLDER_PATH, null, ORG);
+      List<String> listed = listVisualizations(other);
 
-      List<AssetEntry> listed = new ArrayList<>();
-      as(other, () -> listed.addAll(Arrays.asList(repository.getEntries(
-         root, other, ResourceAction.READ,
-         new AssetEntry.Selector(AssetEntry.Type.VIEWSHEET)))));
-
-      assertTrue(listed.stream().anyMatch(e -> e.getPath().equals(mine.getPath())),
-                 "the user must see their own chat viewsheet");
-      assertTrue(listed.stream().noneMatch(e -> e.getPath().equals(theirs.getPath())),
-                 "the user must not see another user's chat viewsheet");
+      assertTrue(listed.contains(mine.getPath()), "the user must see their own chat viewsheet");
+      assertFalse(listed.contains(theirs.getPath()),
+                  "the user must not see another user's chat viewsheet");
    }
 
    @Test
@@ -198,13 +218,71 @@ class WizManagedFolderPermissionTest {
    }
 
    @Test
-   void siteAdminStillReachesEveryUsersChatAssets() throws Exception {
+   void siteAdminIsRefusedOnSomeoneElsesChatAssets() throws Exception {
+      assertTrue(OrganizationManager.getInstance().isSiteAdmin(siteAdmin));
+      AssetEntry ws = save(owner, managedWs(owner), new Worksheet());
       AssetEntry vs = save(owner, managedVs(owner), new Viewsheet());
 
-      for(ResourceAction action : ACTIONS) {
-         as(siteAdmin, () -> assertDoesNotThrow(
-            () -> repository.checkAssetPermission(siteAdmin, vs, action)));
+      for(AssetEntry entry : new AssetEntry[] { ws, vs }) {
+         assertAll(Arrays.stream(ACTIONS)
+                      .map(action -> (Executable) () -> assertRefused(siteAdmin, entry, action)));
       }
+
+      AssetEntry own = save(siteAdmin, managedVs(siteAdmin), new Viewsheet());
+      List<String> listed = listVisualizations(siteAdmin);
+      assertTrue(listed.contains(own.getPath()), "the admin must see their own chat viewsheet");
+      assertFalse(listed.contains(vs.getPath()), "the admin must not see another user's");
+   }
+
+   @Test
+   void explicitGrantOnTheFoldersDoesNotReachSomeoneElsesChatAssets() throws Exception {
+      AssetEntry granted = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+                                          AssetEntry.Type.REPOSITORY_FOLDER, GRANTED_FOLDER,
+                                          null, ORG);
+      as(grantee, () -> assertDoesNotThrow(
+         () -> repository.checkAssetPermission(grantee, granted, ResourceAction.READ),
+         "the grant must work on an ordinary folder, or the refusals below prove nothing"));
+
+      AssetEntry ws = save(owner, managedWs(owner), new Worksheet());
+      AssetEntry vs = save(owner, managedVs(owner), new Viewsheet());
+
+      for(AssetEntry entry : new AssetEntry[] { ws, vs }) {
+         assertAll(Arrays.stream(ACTIONS)
+                      .map(action -> (Executable) () -> assertRefused(grantee, entry, action)));
+      }
+   }
+
+   @Test
+   void wizTaggedNonOwnerIsRefused() throws Exception {
+      SRPrincipal wizOther = builder.principalOf(OTHER, ORG);
+      wizOther.setProperty("wiz", "true");
+      AssetEntry globalRoot = new AssetEntry(AssetRepository.GLOBAL_SCOPE,
+                                             AssetEntry.Type.REPOSITORY_FOLDER, "/", null, ORG);
+      as(wizOther, () -> assertDoesNotThrow(
+         () -> repository.checkAssetPermission(wizOther, globalRoot, ResourceAction.WRITE),
+         "the wiz bypass must be in effect, or the refusals below prove nothing"));
+
+      AssetEntry ws = save(owner, managedWs(owner), new Worksheet());
+      AssetEntry vs = save(owner, managedVs(owner), new Viewsheet());
+
+      for(AssetEntry entry : new AssetEntry[] { ws, vs }) {
+         assertAll(Arrays.stream(ACTIONS)
+                      .map(action -> (Executable) () -> assertRefused(wizOther, entry, action)));
+         as(wizOther, () -> assertThrows(MessageException.class, () -> repository.getSheet(
+            entry, wizOther, true, AssetContent.ALL), "opening must be refused"));
+      }
+   }
+
+   private List<String> listVisualizations(SRPrincipal user) {
+      AssetEntry root = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.REPOSITORY_FOLDER,
+         WizManagedAssetPermission.VISUALIZATION_ROOT_FOLDER_PATH, null, ORG);
+      List<String> listed = new ArrayList<>();
+      as(user, () -> Arrays.stream(repository.getEntries(
+            root, user, ResourceAction.READ, new AssetEntry.Selector(AssetEntry.Type.VIEWSHEET)))
+         .map(AssetEntry::getPath)
+         .forEach(listed::add));
+      return listed;
    }
 
    private void runLifecycle(AssetEntry entry, AbstractSheet sheet) throws Exception {
