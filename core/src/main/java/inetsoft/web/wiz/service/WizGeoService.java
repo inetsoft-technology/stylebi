@@ -61,6 +61,10 @@ import inetsoft.util.Tool;
 import inetsoft.web.binding.handler.VSChartHandler;
 import inetsoft.web.viewsheet.controller.chart.VSChartMapService;
 import inetsoft.web.wiz.WizUtil;
+import inetsoft.web.wiz.binding.BindableColumns;
+import inetsoft.web.wiz.binding.BindableFieldsService;
+import inetsoft.web.wiz.binding.model.BindableTable;
+import inetsoft.web.wiz.binding.model.FieldRef;
 import inetsoft.web.wiz.model.GeoApplyRequest;
 import inetsoft.web.wiz.model.GeoApplyResponse;
 import inetsoft.web.wiz.model.GeoDetectRequest;
@@ -90,11 +94,44 @@ import java.util.*;
 @Service
 public class WizGeoService {
    public WizGeoService(ViewsheetService viewsheetService, VSChartHandler chartHandler,
-                        SecurityEngine securityEngine)
+                        SecurityEngine securityEngine, BindableFieldsService fieldsService)
    {
       this.viewsheetService = viewsheetService;
       this.chartHandler = chartHandler;
       this.securityEngine = securityEngine;
+      this.fieldsService = fieldsService;
+   }
+
+   /**
+    * Resolves {@code column} against the columns of the chart's source: a name that only differs
+    * by case becomes the real spelling, an unknown one is refused. Runs before any chart change so
+    * a typo cannot leave a bogus geographic column behind. Fails open when the column listing is
+    * unavailable.
+    *
+    * @param runtimeId the live runtime id ({@code rvs.getID()}), not the id the client sent, which
+    *                  may belong to a reaped runtime.
+    */
+   private String resolveSourceColumn(String runtimeId, String assembly, String column,
+                                      Principal user)
+   {
+      try {
+         List<BindableTable> tables = fieldsService.list(runtimeId, assembly, user);
+         List<FieldRef> canonical = BindableColumns.canonicalize(
+            tables, assembly, null,
+            List.of(new FieldRef(column, "dimension", null, null, null, null, null, null,
+                                 null, null, null, null, null, null)));
+         String resolved = canonical.get(0).column();
+         BindableColumns.requireGeoColumns(tables, assembly, List.of(resolved));
+         return resolved;
+      }
+      catch(IllegalArgumentException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         LOG.debug("Could not list bindable columns for {}; skipping the geo column check",
+                   assembly, e);
+         return column;
+      }
    }
 
    /**
@@ -123,6 +160,8 @@ public class WizGeoService {
       if(Tool.isEmptyString(refName)) {
          throw new IllegalArgumentException("column is required");
       }
+
+      refName = resolveSourceColumn(rvs.getID(), request.getAssemblyName(), refName, user);
 
       // 1. Mark the dimension geographic (adds a VSChartGeoRef to the design geo columns).
       chartHandler.changeGeographic(cinfo, refName, VSChartHandler.SET_GEOGRAPHIC, true);
@@ -247,6 +286,8 @@ public class WizGeoService {
       if(Tool.isEmptyString(refName)) {
          throw new IllegalArgumentException("column is required");
       }
+
+      refName = resolveSourceColumn(rvs.getID(), request.getAssemblyName(), refName, user);
 
       // Refresh runtime geo columns + data so the geo ref and its mapping are available.
       chartHandler.updateAllGeoColumns(box, vs, chart);
@@ -770,6 +811,7 @@ public class WizGeoService {
    private final ViewsheetService viewsheetService;
    private final VSChartHandler chartHandler;
    private final SecurityEngine securityEngine;
+   private final BindableFieldsService fieldsService;
 
    private static final Logger LOG = LoggerFactory.getLogger(WizGeoService.class);
 }

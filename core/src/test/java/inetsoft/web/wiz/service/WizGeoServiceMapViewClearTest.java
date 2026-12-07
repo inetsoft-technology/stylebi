@@ -128,7 +128,7 @@ class WizGeoServiceMapViewClearTest {
       when(chart.getChartDescriptor()).thenReturn(descriptor);
       when(descriptor.getPlotDescriptor()).thenReturn(plot);
 
-      service = new WizGeoService(vsService, chartHandler, securityEngine);
+      service = new WizGeoService(vsService, chartHandler, securityEngine, mock(inetsoft.web.wiz.binding.BindableFieldsService.class));
    }
 
    /** Test-side holder for set-view arguments. */
