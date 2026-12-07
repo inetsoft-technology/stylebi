@@ -38,6 +38,7 @@
     [style.height]="model.autoSize ? model.textHeight + 'px' : '100%'"
     [style.color]="model.color"
     [style.background-color]="model.background == '' ? 'white' :  model.background"
+    [class.component-input--no-fill]="!model.background"
     [style.word-wrap]="model.wordWrap"
     [style.text-decoration]="model.textDecoration"
     [style.word-break]="!model.wordWrap ? 'break-all' : null"

@@ -165,3 +165,11 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
 #{$canvas} .intro .intro-content i {
   --inet-icon-color: var(--inet-viz-text-dark);
 }
+
+// The in-place text editor: on a dark dashboard, an editor whose text has no fill of its own takes the dark viz
+// surface instead of the forced white, so its text stays readable. !important beats the editor's inline
+// background-color. Themed pages keep today's white, as the gate leaves the rule out; a text with an author
+// fill keeps it (the template marks only the no-fill case, with .component-input--no-fill).
+#{$canvas} auto-complete-text .component-input.component-input--no-fill {
+  background-color: var(--inet-viz-surface-dark) !important;
+}

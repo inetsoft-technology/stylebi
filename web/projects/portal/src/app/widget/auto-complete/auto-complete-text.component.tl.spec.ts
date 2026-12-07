@@ -23,13 +23,15 @@
  *   Group 1 [Risk 3] — showAutoComplete / matchSomeParameter: parameter prefix filtering
  *   Group 2 [Risk 3] — editorKeyDown: arrow/enter navigation when list is open
  *   Group 3 [Risk 2] — hideAutoList / changeText emit contract
+ *   Group 4 [Risk 2] — the no-fill mark the dark-dashboard rule reads (rendered)
  *
- * Direct instantiation — dropdown template not rendered; DOM-heavy paths stubbed.
+ * Groups 1-3: direct instantiation — dropdown template not rendered; DOM-heavy paths stubbed.
  *
  * Out of scope: initCursorPosition / getTextSize (require live Selection/Range APIs).
  */
 
 import { Renderer2 } from "@angular/core";
+import { render } from "@testing-library/angular";
 import { AutoCompleteModel } from "./auto-complete-model";
 import { AutoCompleteText } from "./auto-complete-text.component";
 import { FixedDropdownService } from "../fixed-dropdown/fixed-dropdown.service";
@@ -155,5 +157,28 @@ describe("AutoCompleteText — hide and commit [Group 3, Risk 2]", () => {
       expect(comp.model.text).toBe("new text");
       expect(emitSpy).toHaveBeenCalledWith("new text");
       expect(comp.focusIn).toBe(false);
+   });
+});
+
+// On a dark dashboard the composer gives an editor with no fill of its own the dark viz surface
+// (_composer-follow-dashboard.scss); the rule reads the class component-input--no-fill, so an author's fill is kept.
+describe("AutoCompleteText — the no-fill mark [Group 4, Risk 2]", () => {
+   const model = (background: string) => ({ parameters: [], text: "Text", background } as AutoCompleteModel);
+
+   it("nullBackgroundCountsAsNone", async () => {
+      const { container, rerender } = await render(AutoCompleteText, {
+         componentInputs: { model: model("") },
+         providers: [{ provide: FixedDropdownService, useValue: { open: vi.fn() } }],
+      });
+      const editor = () => container.querySelector(".component-input") as HTMLElement;
+      const noFill = () => editor().classList.contains("component-input--no-fill");
+      expect(editor(), "the editor").not.toBeNull();
+      expect(noFill(), "no fill: \"\"").toBe(true);
+
+      await rerender({ componentInputs: { model: model(null) }, partialUpdate: true });
+      expect(noFill(), "no fill: null").toBe(true);
+
+      await rerender({ componentInputs: { model: model("#FFF4CC") }, partialUpdate: true });
+      expect(noFill(), "an author's fill").toBe(false);
    });
 });
