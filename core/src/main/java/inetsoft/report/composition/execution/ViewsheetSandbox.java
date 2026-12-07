@@ -1186,53 +1186,51 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       VSAssembly vobj = !vs.containsAssembly(vassembly) ? null : vs.getAssembly(vassembly);
       Worksheet ws = assembly.getWorksheet();
 
-      if(assembly != null && vobj instanceof DynamicBindableVSAssembly) {
-         DynamicBindableVSAssembly dassembly = (DynamicBindableVSAssembly) vobj;
-         TableAssembly target = assembly;
+      // a mirror of a table in another worksheet reads a copy of that table in this worksheet
+      if(vs_flag && vobj instanceof DynamicBindableVSAssembly &&
+         assembly instanceof MirrorTableAssembly)
+      {
+         MirrorTableAssembly mirror = (MirrorTableAssembly) assembly;
+         Worksheet bws = mirror.getWorksheet();
+         TableAssembly target = (TableAssembly) bws.getAssembly(mirror.getAssemblyName());
 
-         // @by jasonshobe, bug1411032367385. The assembly could be a snapshot
-         // embedded table, so we need to check if it is a mirror first.
-         if(vs_flag && (assembly instanceof MirrorTableAssembly)) {
-            MirrorTableAssembly mirror = (MirrorTableAssembly) assembly;
-            String bname = mirror.getAssemblyName();
-            Worksheet bws = mirror.getWorksheet();
-            target = (TableAssembly) bws.getAssembly(bname);
-
-            if(ws != bws) {
-               target = (TableAssembly) target.clone();
-               ws.addAssembly(target);
-            }
-         }
-
-         if(!"true".equals(target.getProperty("vs.cond"))) {
-            ConditionList conds = dassembly.getPreConditionList();
-
-            if(conds != null && !conds.isEmpty()) {
-               ColumnSelection cols = target.getColumnSelection(false);
-               addConditionCalcToColumn(target, dassembly.getTableName(), conds);
-               conds = VSUtil.normalizeConditionList(cols, conds);
-               conds.replaceVariables(getInputValues());
-               ConditionListWrapper pwrapper =
-                  target.getPreRuntimeConditionList();
-
-               if(pwrapper != null && !pwrapper.isEmpty()) {
-                  List<ConditionList> list = new ArrayList<>();
-                  list.add(pwrapper.getConditionList());
-                  list.add(conds);
-                  conds = ConditionUtil.mergeConditionList(list, JunctionOperator.AND);
-               }
-
-               target.setPreRuntimeConditionList(conds);
-            }
-
-            appendDateComparisonConditions(vassembly, target);
-            target.setProperty("vs.cond", "true");
+         if(ws != bws) {
+            target = (TableAssembly) target.clone();
+            ws.addAssembly(target);
          }
       }
 
       TableAssembly ntable = copyBoundTable(assembly, nname);
       // keep Viewsheet.resetWS() off the copy the query runs on (77915)
       ntable.setProperty(Viewsheet.VS_BOUND_TABLE, "true");
+
+      // The pre conditions and the date comparison of the assembly go on the per-assembly copy.
+      // Writing them on the shared worksheet table made the first assembly that reached the
+      // table decide the conditions of every later assembly bound to it (83276).
+      if(vobj instanceof DynamicBindableVSAssembly) {
+         DynamicBindableVSAssembly dassembly = (DynamicBindableVSAssembly) vobj;
+         ConditionList conds = dassembly.getPreConditionList();
+
+         if(conds != null && !conds.isEmpty()) {
+            ColumnSelection cols = ntable.getColumnSelection(false);
+            addConditionCalcToColumn(ntable, dassembly.getTableName(), conds);
+            conds = VSUtil.normalizeConditionList(cols, conds);
+            conds.replaceVariables(getInputValues());
+            ConditionListWrapper pwrapper = ntable.getPreRuntimeConditionList();
+
+            if(pwrapper != null && !pwrapper.isEmpty()) {
+               List<ConditionList> list = new ArrayList<>();
+               list.add(pwrapper.getConditionList());
+               list.add(conds);
+               conds = ConditionUtil.mergeConditionList(list, JunctionOperator.AND);
+            }
+
+            ntable.setPreRuntimeConditionList(conds);
+         }
+
+         appendDateComparisonConditions(vassembly, ntable);
+      }
+
       ws.addAssembly(ntable);
       MVManager mgr = MVManager.getManager();
 

@@ -728,6 +728,16 @@ public abstract class VSAQuery {
       // assembly's own tip condition items (replaceGroupValues keeps the items), so copy the
       // items too (Bug #78446)
       conds = conds.clone();
+      // keep the pre conditions of the bound table (the assembly's own and its date comparison)
+      ConditionListWrapper existing = table.getPreRuntimeConditionList();
+
+      if(existing != null && !existing.isEmpty()) {
+         List<ConditionList> merged = new ArrayList<>();
+         merged.add(existing.getConditionList());
+         merged.add(conds);
+         conds = ConditionUtil.mergeConditionList(merged, JunctionOperator.AND);
+      }
+
       table.setPreRuntimeConditionList(conds);
       // add date range ref to column selection
       fixConditionList(conds, cols, true);
