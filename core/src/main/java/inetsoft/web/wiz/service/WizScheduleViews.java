@@ -142,12 +142,12 @@ public class WizScheduleViews {
       }
 
       ScheduleTaskMetaData meta = ScheduleManager.getTaskMetaData(task.getTaskId());
-      boolean editable = ownerIsYou || scheduleTaskService.canDeleteTask(task, real) ||
-         access.hasTaskWrite(real, task.getTaskId());
+      boolean canDelete = scheduleTaskService.canDeleteTask(task, real);
+      boolean editable = ownerIsYou || canDelete || access.hasTaskWrite(real, task.getTaskId());
 
       return new TaskView(meta.getTaskName(), owner == null ? null : owner.getName(), ownerIsYou,
                           ScheduleTaskFolderService.getTaskFolderPath(task), task.isEnabled(),
-                          task.getDescription(), editable, conditions, actions,
+                          task.getDescription(), editable, canDelete, conditions, actions,
                           status(task.getTaskId()), full ? options(task) : null, path, scope,
                           schedule,
                           first == null ? List.of() : WizScheduleService.split(first.getEmails()),

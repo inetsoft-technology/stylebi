@@ -576,6 +576,173 @@ class WizScheduleServiceTest {
    }
 
    /**
+    * Bug #83320: a task shared with the caller's group is read, saved and removed by name and
+    * owner, as the Schedule page allows; a bare name keeps meaning the caller's own task.
+    */
+   private ScheduleTask sharedWithBob(Fixture f) {
+      ScheduleTask theirs = task("theirs", ALICE);
+      f.store(theirs);
+      f.portalShows(theirs, true);
+      when(f.tasks.canDeleteTask(eq(theirs), any())).thenReturn(true);
+      return theirs;
+   }
+
+   @Test
+   void theEditorModelOfASharedTaskIsReadWithItsOwner() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask theirs = sharedWithBob(f);
+
+      assertNotNull(f.service.getEditorModel("theirs", "alice", f.wiz));
+      verify(f.tasks).getEditorModel(eq(theirs), any());
+
+      IllegalArgumentException bare = assertThrows(IllegalArgumentException.class,
+         () -> f.service.getEditorModel("theirs", f.wiz));
+      assertTrue(bare.getMessage().contains("'owner'"), bare.getMessage());
+   }
+
+   @Test
+   void aSharedTaskTheSettingKeepsFromTheCallerIsRefusedAndNamed() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask theirs = sharedWithBob(f);
+      when(f.tasks.canDeleteTask(eq(theirs), any())).thenReturn(false);
+      TaskRequest off = new TaskRequest(null, null, null, null, false, null, null, null, null,
+                                        null, null, null, null, null, null, null, null, null,
+                                        null, null);
+
+      SecurityException read = assertThrows(SecurityException.class,
+         () -> f.service.getEditorModel("theirs", "alice", f.wiz));
+      SecurityException update = assertThrows(SecurityException.class,
+         () -> f.service.update("theirs", "alice", off, f.wiz, "u/"));
+      SecurityException delete = assertThrows(SecurityException.class,
+         () -> f.service.delete("theirs", "alice", f.wiz));
+
+      for(SecurityException e : List.of(read, update, delete)) {
+         assertTrue(e.getMessage().contains("\"theirs\""), e.getMessage());
+      }
+
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+      verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
+   }
+
+   @Test
+   void aSharedTaskTheCallerCannotSeeIsNotFoundWithItsOwner() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask theirs = task("theirs", ALICE);
+      f.store(theirs);
+      f.portalShows(theirs, false);
+
+      assertThrows(IllegalArgumentException.class,
+                   () -> f.service.getEditorModel("theirs", "alice", f.wiz));
+      assertThrows(IllegalArgumentException.class,
+                   () -> f.service.delete("theirs", "alice", f.wiz));
+   }
+
+   @Test
+   void aSharedTaskIsSavedInThePermittedScopeAndKeepsItsOwner() throws Exception {
+      Fixture f = new Fixture(BOB);
+      sharedWithBob(f);
+      TaskRequest off = new TaskRequest(null, null, null, null, false, null, null, null, null,
+                                        null, null, null, null, null, null, null, null, null,
+                                        null, null);
+
+      f.service.update("theirs", "alice", off, f.wiz, "u/");
+
+      ArgumentCaptor<ScheduleTaskEditorModel> sent =
+         ArgumentCaptor.forClass(ScheduleTaskEditorModel.class);
+      verify(f.tasks).saveTask(sent.capture(), eq("u/"),
+                               argThat(p -> !SRPrincipal.isWizPrincipal(p)), eq(false),
+                               eq(ScheduleTaskScope.PERMITTED));
+      assertEquals("alice~;~org1:theirs", sent.getValue().oldTaskName());
+      // without it the save would resolve the name in bob's namespace and move the task
+      assertEquals("alice", sent.getValue().options().owner());
+      assertTrue(f.stored.containsKey("alice~;~org1:theirs"));
+      assertFalse(f.stored.containsKey("bob~;~org1:theirs"));
+   }
+
+   @Test
+   void anEditorSaveOfASharedTaskKeepsItsOwnerAndRefusesAnotherOne() throws Exception {
+      Fixture f = new Fixture(BOB);
+      sharedWithBob(f);
+      ScheduleTaskEditorModel noOwner = ScheduleTaskEditorModel.builder()
+         .taskName("theirs").oldTaskName("")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .build();
+      ScheduleTaskEditorModel stolen = ScheduleTaskEditorModel.builder().from(noOwner)
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).owner("bob").build())
+         .build();
+
+      f.service.saveEditorModel("theirs", "alice", null, noOwner, false, f.wiz, "u/");
+
+      ArgumentCaptor<ScheduleTaskEditorModel> sent =
+         ArgumentCaptor.forClass(ScheduleTaskEditorModel.class);
+      verify(f.tasks).validateTask(sent.capture(), eq("u/"), any(), eq(false),
+                                   eq(ScheduleTaskScope.PERMITTED));
+      assertEquals("alice", sent.getValue().options().owner());
+      assertEquals("alice~;~org1:theirs", sent.getValue().oldTaskName());
+
+      SecurityException e = assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel("theirs", "alice", null, stolen, true, f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("cannot be changed"), e.getMessage());
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+   }
+
+   @Test
+   void aSharedTaskIsRemovedWithItsOwnerAloneOrInABatch() throws Exception {
+      Fixture f = new Fixture(BOB);
+      sharedWithBob(f);
+      listed(f, task("A", BOB));
+
+      assertEquals("theirs", f.service.validateDelete("theirs", "alice", f.wiz).name());
+      f.service.delete("theirs", "alice", f.wiz);
+      verify(f.manager).removeScheduleTask("alice~;~org1:theirs", f.wiz, true);
+
+      List<String> removed = f.service.deleteTasks(
+         null, List.of(new WizScheduleService.TaskRef("A", null),
+                       new WizScheduleService.TaskRef("theirs", "alice")), f.wiz);
+
+      assertEquals(List.of("A", "theirs"), removed);
+      verify(f.manager).removeScheduleTask("bob~;~org1:A", f.wiz, true);
+      verify(f.manager, times(2)).removeScheduleTask("alice~;~org1:theirs", f.wiz, true);
+
+      IllegalArgumentException both = assertThrows(IllegalArgumentException.class,
+         () -> f.service.deleteTasks(List.of("A"),
+            List.of(new WizScheduleService.TaskRef("theirs", "alice")), f.wiz));
+      assertTrue(both.getMessage().contains("not both"), both.getMessage());
+   }
+
+   @Test
+   void aBatchNamesTheSharedTaskTheSettingKeepsFromTheCaller() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask theirs = sharedWithBob(f);
+      listed(f, task("A", BOB));
+      when(f.tasks.canDeleteTask(eq(theirs), any())).thenReturn(false);
+
+      SecurityException e = assertThrows(SecurityException.class, () -> f.service.deleteTasks(
+         null, List.of(new WizScheduleService.TaskRef("A", null),
+                       new WizScheduleService.TaskRef("theirs", "alice")), f.wiz));
+
+      assertTrue(e.getMessage().contains("\"theirs\""), e.getMessage());
+      verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
+   }
+
+   @Test
+   void changeableIsWhatTheWriteRoutesAcceptWhileEditableIsThePagesToggle() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask theirs = sharedWithBob(f);
+
+      assertTrue(f.service.get("theirs", "alice", f.wiz).changeable());
+
+      // the task Write right lets the page toggle the task, but the routes check canDeleteTask
+      when(f.tasks.canDeleteTask(eq(theirs), any())).thenReturn(false);
+      TaskView view = f.service.get("theirs", "alice", f.wiz);
+      assertTrue(view.editable());
+      assertFalse(view.changeable());
+      assertTrue(WizScheduleService.FEATURES.contains("task-owner-write"));
+   }
+
+   /**
     * Redmine #82615: an editor model is saved over the caller's own task of that name, whatever
     * task and organization the model names, in the scope of the caller's own tasks.
     */
