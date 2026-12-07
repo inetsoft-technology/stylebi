@@ -18,6 +18,8 @@
 package inetsoft.web.admin.ai;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.security.Organization;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.*;
 import inetsoft.web.admin.properties.PropertyChangeSideEffects;
@@ -37,6 +39,7 @@ class AdminChangeServiceTest {
    private MockedStatic<SreeEnv> sreeEnv;
    private MockedStatic<Audit> auditStatic;
    private MockedStatic<Tool> toolStatic;
+   private MockedStatic<SUtil> sutilStatic;
    private Audit audit;
    private AdminChangeService service;
 
@@ -47,11 +50,26 @@ class AdminChangeServiceTest {
       audit = mock(Audit.class);
       auditStatic.when(Audit::getInstance).thenReturn(audit);
       toolStatic.when(Tool::getHost).thenReturn("host-1");
+      // Building a real ActionRecord needs the security engine; this stands in for the factory
+      // and keeps the arguments the service passes, so the tests assert what it asked for.
+      sutilStatic = mockStatic(SUtil.class, withSettings().lenient());
+      sutilStatic.when(() -> SUtil.getUserName(any())).thenReturn("admin");
+      sutilStatic.when(() -> SUtil.getActionRecord(
+         any(String.class), any(String.class), any(String.class), any(String.class), any(),
+         any(), any(), anyBoolean())).thenAnswer(inv -> {
+            ActionRecord record = new ActionRecord();
+            record.setActionName(inv.getArgument(1));
+            record.setObjectName(inv.getArgument(2));
+            record.setObjectType(inv.getArgument(3));
+            record.setActionError(inv.getArgument(5));
+            record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            return record;
+         });
       service = new AdminChangeService(sideEffects);
    }
 
    @AfterEach void tearDown() {
-      sreeEnv.close(); auditStatic.close(); toolStatic.close();
+      sreeEnv.close(); auditStatic.close(); toolStatic.close(); sutilStatic.close();
       // Belt-and-braces: no test above this line sets it, but a fault-injection test failing
       // mid-assertion must never leave the JVM system property flag on for every test after it.
       System.clearProperty(FAULT_INJECTION_ENABLED_PROPERTY);
@@ -309,6 +327,86 @@ class AdminChangeServiceTest {
       inOrder.verify(sreeEnv, () -> SreeEnv.remove("max.rows"));
       inOrder.verify(sreeEnv, SreeEnv::save);
       inOrder.verify(sideEffects).applyPostRemoveSideEffects("max.rows");
+   }
+
+   private ActionRecord capturedActionRecord() {
+      ArgumentCaptor<ActionRecord> cap = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(audit).auditAction(cap.capture(), eq(principal));
+      return cap.getValue();
+   }
+
+   // Bug #83335: Enterprise Manager's All Properties page writes a Modification History row
+   // (properties / edit) through an @Audited controller method; a plugin write must write the
+   // same row.
+   @Test void writesTheModificationHistoryRowForAnEdit() throws Exception {
+      sreeEnv.when(() -> SreeEnv.getProperty("max.rows", false, false))
+             .thenReturn("100").thenReturn("500");
+      service.applyChange(req("max.rows", "500"), principal);
+
+      ActionRecord record = capturedActionRecord();
+      assertEquals(ActionRecord.OBJECT_TYPE_EMPROPERTY, record.getObjectType());
+      assertEquals(ActionRecord.ACTION_NAME_EDIT, record.getActionName());
+      assertEquals("max.rows", record.getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, record.getActionStatus());
+      assertEquals(Organization.getDefaultOrganizationID(), record.getResourceOrganization());
+      assertEquals(Organization.getDefaultOrganizationName(),
+                   record.getResourceOrganizationName());
+   }
+
+   @Test void writesADeleteRowForAReset() throws Exception {
+      sreeEnv.when(() -> SreeEnv.getProperty("max.rows", false, false))
+             .thenReturn("100").thenReturn(null);
+      service.applyChange(req("max.rows", null), principal);
+
+      ActionRecord record = capturedActionRecord();
+      assertEquals(ActionRecord.ACTION_NAME_DELETE, record.getActionName());
+      assertEquals("max.rows", record.getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, record.getActionStatus());
+   }
+
+   @Test void writesAFailureRowWithTheMessageWhenTheWriteFails() throws Exception {
+      sreeEnv.when(() -> SreeEnv.getProperty("max.rows", false, false))
+             .thenReturn("100").thenReturn("100");
+      sreeEnv.when(SreeEnv::save).thenThrow(new RuntimeException("disk full"));
+      service.applyChange(req("max.rows", "500"), principal);
+
+      ActionRecord record = capturedActionRecord();
+      assertEquals(ActionRecord.ACTION_NAME_EDIT, record.getActionName());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, record.getActionStatus());
+      assertEquals("disk full", record.getActionError());
+   }
+
+   @Test void writesAFailureRowWhenTheReadBackDoesNotMatch() throws Exception {
+      sreeEnv.when(() -> SreeEnv.getProperty("max.rows", false, false))
+             .thenReturn("100").thenReturn("100");
+      service.applyChange(req("max.rows", "500"), principal);
+
+      ActionRecord record = capturedActionRecord();
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, record.getActionStatus());
+      assertTrue(record.getActionError().contains("max.rows"));
+   }
+
+   @Test void recordsARollbackWriteAsAnEdit() throws Exception {
+      AdminChangeRequest r = req("max.rows", "100");
+      r.setAction(AdminChangeRecord.ACTION_ROLLBACK);
+      sreeEnv.when(() -> SreeEnv.getProperty("max.rows", false, false))
+             .thenReturn("500").thenReturn("100");
+      service.applyChange(r, principal);
+
+      ActionRecord record = capturedActionRecord();
+      assertEquals(ActionRecord.ACTION_NAME_EDIT, record.getActionName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, record.getActionStatus());
+   }
+
+   @Test void anAuditFailureDoesNotReplaceTheOutcome() throws Exception {
+      sreeEnv.when(() -> SreeEnv.getProperty("max.rows", false, false))
+             .thenReturn("100").thenReturn("500");
+      doThrow(new RuntimeException("audit down")).when(audit)
+         .auditAction(any(ActionRecord.class), any());
+
+      AdminChangeResult res = service.applyChange(req("max.rows", "500"), principal);
+
+      assertEquals(AdminChangeRecord.STATUS_VERIFIED, res.getStatus());
    }
 
    @Test void alwaysAuditsWhenSaveThrows() throws Exception {
@@ -569,6 +667,8 @@ class AdminChangeServiceTest {
       assertEquals(AdminChangeRecord.STATUS_FAILED, cap.getValue().getStatus());
       assertNull(cap.getValue().getBeforeValue());
       assertNull(cap.getValue().getAfterValue());
+      // Nothing was written to the property store, so there is no Modification History row.
+      verify(audit, never()).auditAction(any(ActionRecord.class), any());
    }
 
    @Test void aProbeOnlyFiresOnItsConfiguredAction() throws Exception {
