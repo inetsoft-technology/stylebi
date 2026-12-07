@@ -83,6 +83,8 @@ import inetsoft.util.MessageException;
 import inetsoft.util.TimedQueue;
 import inetsoft.util.Tool;
 import inetsoft.util.UserMessage;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.composer.ws.ConvertEmbeddedService;
 import inetsoft.web.composer.ws.LayoutGraphService;
 import inetsoft.web.composer.ws.WorksheetControllerService;
@@ -132,6 +134,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
 import java.nio.file.Files;
 import java.security.Principal;
+import java.sql.Timestamp;
 import java.util.*;
 import java.util.List;
 
@@ -3065,41 +3068,76 @@ public class WorksheetAgentController {
                                     user.getClass().getName() + ")");
       }
 
-      // Bug #79530: the engine's own WRITE checks are approved for a wiz principal; verify the
-      // user's real write permission before anything is written.
-      WizUtil.requireSaveWritePermission(worksheetService.getAssetRepository(), entry, xp,
-                                         "worksheet");
-
-      // Bug #81366: the Composer's in-place Save (SaveWorksheetService.checkMVMessage) refuses to
-      // save until the user confirms that materialized views built on this worksheet may need
-      // regenerating; this agent path never asked. Placed after the duplicate-name check so a
-      // single confirmed:true clears both.
-      if(!isSaveAs && !wasTemporary && !Boolean.TRUE.equals(body.confirmed())) {
-         String mvMessage = mvDependentsMessage(entry);
-
-         if(!mvMessage.isEmpty()) {
-            throw new PairingException(
-               "Saving worksheet '" + entry.getPath() + "' may leave materialized views out of " +
-               "date; an administrator may need to generate a new materialized view for the " +
-               "following assets:\n" + mvMessage + "\nShow this warning and the dependent assets to " +
-               "the user, and only if the user agrees to save anyway, call save_worksheet again " +
-               "with confirmed:true.");
-         }
-      }
-
-      // Bug #79733: WorksheetInfo is not serialized; the repository keeps alias/description
-      // only on the AssetEntry handed to setWorksheet(), so carry the session's values over.
-      copyInfoToEntry(rws.getWorksheet().getWorksheetInfo(), oldEntry, entry);
+      // Bug #83314: the Composer UI writes a Modification History row for a save
+      // (SaveWorksheetService / SaveWorksheetDialogService); the agent path wrote none. A save to
+      // a different entry (first save, Save As) is a create, a save of the session's own entry an
+      // edit. Refusals before this point and the MV confirmation prompt write no row.
+      ActionRecord actionRecord = new ActionRecord(
+         SUtil.getUserName(user),
+         entry != oldEntry ? ActionRecord.ACTION_NAME_CREATE : ActionRecord.ACTION_NAME_EDIT,
+         entry.getDescription(), AssetEventUtil.getObjectType(entry),
+         new Timestamp(System.currentTimeMillis()), ActionRecord.ACTION_STATUS_FAILURE, null);
+      boolean audited = true;
 
       try {
-         worksheetService.setWorksheet(rws.getWorksheet(), entry, xp, true, true);
-         rws.setEntry(entry);
-         rws.setEditable(true);
-         rws.setSavePoint(rws.getCurrent());
-         broadcast.broadcastSave(rws, runtimeId, user);
+         try {
+            // Bug #79530: the engine's own WRITE checks are approved for a wiz principal; verify
+            // the user's real write permission before anything is written.
+            WizUtil.requireSaveWritePermission(worksheetService.getAssetRepository(), entry, xp,
+                                               "worksheet");
+         }
+         catch(PairingException e) {
+            actionRecord.setActionError(e.getMessage());
+            throw e;
+         }
+
+         // Bug #81366: the Composer's in-place Save (SaveWorksheetService.checkMVMessage) refuses
+         // to save until the user confirms that materialized views built on this worksheet may
+         // need regenerating; this agent path never asked. Placed after the duplicate-name check
+         // so a single confirmed:true clears both.
+         if(!isSaveAs && !wasTemporary && !Boolean.TRUE.equals(body.confirmed())) {
+            String mvMessage = mvDependentsMessage(entry);
+
+            if(!mvMessage.isEmpty()) {
+               audited = false;
+               throw new PairingException(
+                  "Saving worksheet '" + entry.getPath() + "' may leave materialized views out " +
+                  "of date; an administrator may need to generate a new materialized view for " +
+                  "the following assets:\n" + mvMessage + "\nShow this warning and the " +
+                  "dependent assets to the user, and only if the user agrees to save anyway, " +
+                  "call save_worksheet again with confirmed:true.");
+            }
+         }
+
+         // Bug #79733: WorksheetInfo is not serialized; the repository keeps alias/description
+         // only on the AssetEntry handed to setWorksheet(), so carry the session's values over.
+         copyInfoToEntry(rws.getWorksheet().getWorksheetInfo(), oldEntry, entry);
+
+         try {
+            worksheetService.setWorksheet(rws.getWorksheet(), entry, xp, true, true);
+            actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            rws.setEntry(entry);
+            rws.setEditable(true);
+            rws.setSavePoint(rws.getCurrent());
+            broadcast.broadcastSave(rws, runtimeId, user);
+         }
+         catch(Exception e) {
+            if(!ActionRecord.ACTION_STATUS_SUCCESS.equals(actionRecord.getActionStatus())) {
+               actionRecord.setActionError(e.getMessage());
+            }
+
+            throw new PairingException("Failed to save worksheet: " + e.getMessage(), e);
+         }
       }
-      catch(Exception e) {
-         throw new PairingException("Failed to save worksheet: " + e.getMessage(), e);
+      finally {
+         if(audited) {
+            try {
+               Audit.getInstance().auditAction(actionRecord, user);
+            }
+            catch(Exception e) {
+               LOG.warn("Failed to audit worksheet save", e);
+            }
+         }
       }
 
       Map<String, Object> result = new LinkedHashMap<>();
