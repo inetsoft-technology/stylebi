@@ -988,11 +988,53 @@ public class ConditionListHandler {
       case Types.DOUBLE:
       case Types.FLOAT:
          break;
+      case Types.REAL:
+         return toRealValues(condValue);
       default:
          return condValue;
       }
 
       return toDecimalValues(condValue);
+   }
+
+   /**
+    * A Double that is the decimal text of a Float (the value of a REAL aggregate as read from the
+    * database and shown as text) is bound as that Float. PostgreSQL compares a double parameter
+    * with the widened real value, which differs from the typed decimal (bug #82976). Any other
+    * value is left alone.
+    */
+   private static Object toRealValues(Object condValue) {
+      if(condValue instanceof Object[] arr) {
+         Object[] converted = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            Object val = toRealValue(arr[i]);
+
+            if(val != arr[i]) {
+               if(converted == null) {
+                  converted = Arrays.copyOf(arr, arr.length, Object[].class);
+               }
+
+               converted[i] = val;
+            }
+         }
+
+         return converted == null ? condValue : converted;
+      }
+
+      return toRealValue(condValue);
+   }
+
+   private static Object toRealValue(Object value) {
+      if(value instanceof Double d && Double.isFinite(d)) {
+         float f = d.floatValue();
+
+         if(Double.valueOf(Float.toString(f)).equals(d)) {
+            return f;
+         }
+      }
+
+      return value;
    }
 
    private static Object toDecimalValues(Object condValue) {
