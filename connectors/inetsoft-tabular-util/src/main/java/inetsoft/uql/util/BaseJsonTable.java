@@ -262,6 +262,42 @@ abstract public class BaseJsonTable extends XTableNode {
          DateTime.parse(str, CoreTool.getDateTimeConfig(dmyOrder));
    }
 
+   // a time instant is the instant the text denotes (Bug #83250), as for JDBC, OData and Datagov:
+   // a text with a UTC offset is converted to it, a text without one is read in the server zone
+   private java.sql.Timestamp parseTimestamp(String str) {
+      if(str.contains("/")) {
+         return java.sql.Timestamp.valueOf(parseDateTime(str));
+      }
+
+      try {
+         Object parsed = DateTimeFormatter.ISO_DATE_TIME.parseBest(
+            str, java.time.ZonedDateTime::from, LocalDateTime::from);
+
+         if(parsed instanceof java.time.ZonedDateTime) {
+            return java.sql.Timestamp.from(((java.time.ZonedDateTime) parsed).toInstant());
+         }
+
+         return java.sql.Timestamp.valueOf((LocalDateTime) parsed);
+      }
+      catch(DateTimeParseException ex) {
+         return java.sql.Timestamp.valueOf(parseDateTime(str));
+      }
+   }
+
+   // parses a text the ISO formatter did not accept; an offset (Z, +0200) is converted to the
+   // instant, a text without one is read in the server zone
+   private java.sql.Timestamp parseOffsetFallback(String str) {
+      java.util.regex.Matcher matcher = OFFSET_PATTERN.matcher(str);
+
+      if(!matcher.matches()) {
+         return parseFlexible(str).toTimestamp();
+      }
+
+      java.time.ZoneOffset offset = java.time.ZoneOffset.of(matcher.group(2));
+      LocalDateTime wall = parseFlexible(matcher.group(1)).toTimestamp().toLocalDateTime();
+      return java.sql.Timestamp.from(wall.toInstant(offset));
+   }
+
    // removes the UTC offset (Z, +02:00, +0200, +02) that follows the time of a date-time text
    private static String stripOffset(String str) {
       return OFFSET_PATTERN.matcher(str).replaceFirst("$1");
@@ -349,7 +385,7 @@ abstract public class BaseJsonTable extends XTableNode {
             else if(XSchema.TIME_INSTANT.equals(type)) {
                try {
                   if(!isoDateFailed.contains(header + "|" + type)) {
-                     java.sql.Timestamp ts = java.sql.Timestamp.valueOf(parseDateTime(str));
+                     java.sql.Timestamp ts = parseTimestamp(str);
                      return inferred ? new RawTimestamp(ts, str) : ts;
                   }
                }
@@ -357,9 +393,7 @@ abstract public class BaseJsonTable extends XTableNode {
                   isoDateFailed.add(header + "|" + type);
                }
 
-               // like a date column, keep the wall clock as written instead of converting the
-               // offset to the server zone
-               java.sql.Timestamp ts = parseFlexible(stripOffset(str)).toTimestamp();
+               java.sql.Timestamp ts = parseOffsetFallback(str);
                return inferred ? new RawTimestamp(ts, str) : ts;
             }
             else if(XSchema.TIME.equals(type)) {
@@ -751,7 +785,7 @@ abstract public class BaseJsonTable extends XTableNode {
    private Map<String, String> resolvedColumnTypes;
 
    private static final java.util.regex.Pattern OFFSET_PATTERN = java.util.regex.Pattern.compile(
-      "^(.*\\d:\\d{2}(?::\\d{2}(?:[.,]\\d+)?)?)\\s*(?:Z|[+-]\\d{2}(?::?\\d{2})?)$");
+      "^(.*\\d:\\d{2}(?::\\d{2}(?:[.,]\\d+)?)?)\\s*(Z|[+-]\\d{2}(?::?\\d{2})?)$");
    private final static DateTimeFormatter US_DATE = DateTimeFormatter.ofPattern("MM/dd/yyyy");
    private final static DateTimeFormatter EUROPE_DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
    private final static DateTimeFormatter US_DATE_TIME = DateTimeFormatter.ofPattern("MM/dd/yyyy HH:mm:ss");
