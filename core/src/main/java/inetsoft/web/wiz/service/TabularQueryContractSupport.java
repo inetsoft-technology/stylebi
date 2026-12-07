@@ -253,7 +253,8 @@ public final class TabularQueryContractSupport {
             Object readBack = prop.getValue(query);
 
             if(!Objects.equals(text(readBack), text(coerced)) &&
-               !isBlankWriteNormalizedToDefault(query, prop, coerced, readBack))
+               !isBlankWriteNormalizedToDefault(query, prop, coerced, readBack) &&
+               !isInapplicableNow(query, name))
             {
                throw new IllegalStateException(
                   "Setting '" + name + "' to "+ describe(prop, coerced) + " appears to have " +
@@ -1068,6 +1069,17 @@ public final class TabularQueryContractSupport {
       }
 
       return s;
+   }
+
+   /**
+    * Whether the layout hides {@code name} given everything written so far. A hidden parameter's
+    * getter may legitimately report a value other than the one just stored (for example a getter
+    * that returns {@code field && otherProperty()}), so a read-back mismatch on it is the
+    * dependency rather than a failed write; {@link #warnInapplicable} still reports it. A
+    * parameter the layout shows keeps the strict check.
+    */
+   private static boolean isInapplicableNow(TabularQuery query, String name) {
+      return new TabularSchemaExtractor().findInapplicable(query, Set.of(name)).contains(name);
    }
 
    /**
