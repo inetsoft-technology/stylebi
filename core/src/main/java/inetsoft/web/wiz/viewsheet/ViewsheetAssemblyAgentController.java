@@ -17,6 +17,7 @@
  */
 package inetsoft.web.wiz.viewsheet;
 
+import inetsoft.report.composition.event.AssetEventUtil;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
@@ -67,6 +68,8 @@ import inetsoft.util.Catalog;
 import inetsoft.util.InvalidUserException;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.util.audit.AuditRecordUtils;
 import inetsoft.util.audit.BookmarkRecord;
 import inetsoft.util.gui.ObjectInfo;
@@ -3870,8 +3873,23 @@ public class ViewsheetAssemblyAgentController {
 
       Map<String, Object> result = new LinkedHashMap<>();
 
-      if(entry != oldEntry && ensureParentFolder(entry, WizUtil.saveCheckPrincipal(xp))) {
-         result.put("createdFolder", entry.getParent().getPath());
+      // Mirrors the Composer UI's audit: a named save (SaveViewsheetDialogService) records a
+      // create, success or failure; an in-place save (ComposerViewsheetService) records an edit
+      // only after it succeeds. Everything rejected above, the duplicate-name prompt and the
+      // write-permission check included, is UI pre-validation and writes no record.
+      boolean named = name != null && !name.isEmpty();
+      AssetEntry auditParent = entry.getParent();
+      String objectName =
+         (auditParent != null ? auditParent.getDescription() + "/" : "") + entry.getName();
+
+      try {
+         if(entry != oldEntry && ensureParentFolder(entry, WizUtil.saveCheckPrincipal(xp))) {
+            result.put("createdFolder", entry.getParent().getPath());
+         }
+      }
+      catch(PairingException e) {
+         auditSave(named, entry, objectName, xp, e.getMessage());
+         throw e;
       }
 
       try {
@@ -3923,9 +3941,11 @@ public class ViewsheetAssemblyAgentController {
          }
       }
       catch(Exception e) {
+         auditSave(named, entry, objectName, xp, e.getMessage());
          throw new PairingException("Failed to save viewsheet: " + e.getMessage(), e);
       }
 
+      auditSave(named, entry, objectName, xp, null);
       broadcast.broadcastSave(rvs, rvs.getID(), user);
 
       if(result.get("reloaded") != null && rvs.getSocketSessionId() != null) {
@@ -3933,6 +3953,29 @@ public class ViewsheetAssemblyAgentController {
       }
 
       return result;
+   }
+
+   /**
+    * Writes the save's audit record: a create (success or failure) for a named save, an edit for
+    * an in-place save that succeeded. A failed in-place save writes nothing, as in the UI.
+    */
+   private static void auditSave(boolean named, AssetEntry entry, String objectName,
+                                 XPrincipal xp, String error)
+   {
+      if(!named && error != null) {
+         return;
+      }
+
+      ActionRecord record = SUtil.getActionRecord(
+         xp, named ? ActionRecord.ACTION_NAME_CREATE : ActionRecord.ACTION_NAME_EDIT, objectName,
+         AssetEventUtil.getObjectType(entry));
+
+      if(error != null) {
+         record.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+         record.setActionError(error);
+      }
+
+      Audit.getInstance().auditAction(record, xp);
    }
 
    /**
