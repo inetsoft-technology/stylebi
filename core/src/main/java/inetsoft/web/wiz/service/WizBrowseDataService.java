@@ -151,7 +151,7 @@ public class WizBrowseDataService {
             List.of(new FieldRef(column, "dimension", null, null, null, null, null, null,
                                  null, null, null, null, null, null)));
          String resolved = canonical.get(0).column();
-         BindableColumns.requireGeoColumns(tables, assemblyName, List.of(resolved));
+         BindableColumns.requireSourceColumns(tables, assemblyName, List.of(resolved));
          return resolved;
       }
       catch(IllegalArgumentException e) {

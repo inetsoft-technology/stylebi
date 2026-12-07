@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
@@ -126,6 +127,8 @@ class WizBrowseDataServiceTest {
       IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
          () -> service.resolveColumn("live", "Chart1", "NO_SUCH_COL", mock(Principal.class)));
       assertTrue(e.getMessage().contains("NO_SUCH_COL"), e.getMessage());
+      assertTrue(e.getMessage().contains("Chart1"), e.getMessage());
+      assertFalse(e.getMessage().toLowerCase().contains("geo"), e.getMessage());
    }
 
    @Test
