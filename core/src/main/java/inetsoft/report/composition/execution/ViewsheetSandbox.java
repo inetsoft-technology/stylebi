@@ -1259,8 +1259,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
          // for on-demand MV
          catch(ConfirmException ex) {
-            // ignore for exporting
-            if(exportFormat == null) {
+            // ignore for exporting. The export format is not set during the pre-export refresh
+            // of the viewer export and is null for a snapshot export (#83262), so the refresh
+            // flag also counts.
+            if(exportFormat == null && !isExportRefresh()) {
                throw ex;
             }
          }
