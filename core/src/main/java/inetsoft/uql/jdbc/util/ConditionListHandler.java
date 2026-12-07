@@ -568,6 +568,15 @@ public class ConditionListHandler {
          return condnode;
       }
 
+      // Bug #83269: text that is not a number (e.g. abc from a text input variable) matches no
+      // row of a numeric column. It was bound as the default value 0, which matches the rows
+      // holding 0. Same as above: "col <> col", negated it matches every non-null row.
+      if(cond.isNonNumericComparison()) {
+         condnode = new XBinaryCondition(field, field, "<>");
+         condnode.setIsNot(cond.isNegated());
+         return condnode;
+      }
+
       // Bug #82476: an Oracle DATE holds a time of day, but a date condition compares by day in
       // memory, so push the same day ranges (no TRUNC(col), keep the index usable)
       XFilterNode dayRange = createOracleDayRangeNode(cond, field, vars, condOp);
@@ -582,12 +591,26 @@ public class ConditionListHandler {
          StringBuilder value = new StringBuilder();
          value.append('(');
 
+         int itemCount = 0;
+
          for(int j = 0; j < cond.getValueCount(); j++) {
-            if(j > 0) {
-               value.append(',');
+            // bug #83269: text that is not a number matches nothing, it is left out
+            if(cond.isNonNumericOneOfValue(values.get(j))) {
+               continue;
             }
 
             Object item = toBindValue(field, cond.getComparisonValue(j));
+
+            // an array whose values all are such text
+            if(item instanceof Object[] && ((Object[]) item).length == 0 &&
+               cond.getValueCount() > 1)
+            {
+               continue;
+            }
+
+            if(itemCount++ > 0) {
+               value.append(',');
+            }
 
             // a multi-value variable of Time values arrives as an array that VarSQL expands to
             // "?, ?", which the SQL Server driver binds as datetimes. Cast every element (bug

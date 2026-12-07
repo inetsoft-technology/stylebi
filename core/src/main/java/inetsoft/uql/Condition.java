@@ -347,6 +347,22 @@ public class Condition extends AbstractCondition {
    public Object getComparisonValue(int index) {
       Object val = getValue(index);
 
+      // bug #83269: text that is not a number matches nothing in a one of, it is not the 0
+      if(op == ONE_OF && val instanceof Object[] && ctype && isNumericComparisonType(type)) {
+         Object[] arr = (Object[]) val;
+         List<Object> list = new ArrayList<>();
+
+         for(Object elem : arr) {
+            if(!isNonNumericText(elem)) {
+               list.add(elem);
+            }
+         }
+
+         if(list.size() < arr.length) {
+            val = list.toArray();
+         }
+      }
+
       if(!ctype || op == DATE_IN || !isIntegralType(getType())) {
          return val;
       }
@@ -461,6 +477,115 @@ public class Condition extends AbstractCondition {
       }
       catch(NumberFormatException ex) {
          return false;
+      }
+   }
+
+   /**
+    * Check if this condition compares a numeric column with a value that can match no row
+    * because the value is text that is not a number (bug #83269): an equal to, less than,
+    * greater than or between value, or a one of whose values all are such text. The value is
+    * typically a String variable (e.g. from a text input). It must not become the default
+    * value 0 of the numeric type (getObject()), which would match the rows holding 0. As for
+    * a non-numeric like pattern (bug #82491), sql ("col <> col"), the mv and evaluate() all
+    * match no row, and the negated condition matches the non-null rows. Only the
+    * variable/parameter value path is covered; script and expression values (getObject()
+    * called from ConditionGroup.getScriptValue) keep their own coercion.
+    * @return <code>true</code> if no row of the numeric column can match.
+    */
+   public boolean isNonNumericComparison() {
+      if(!ctype || values.isEmpty() || !isNumericComparisonType(type)) {
+         return false;
+      }
+
+      switch(op) {
+      case EQUAL_TO:
+         return isNonNumericText(firstElement(values.get(0)));
+      case LESS_THAN:
+      case GREATER_THAN:
+         return !isSubQueryComparison() && isNonNumericText(firstElement(values.get(0)));
+      case BETWEEN:
+         return values.size() > 1 && (isNonNumericText(firstElement(values.get(0))) ||
+            isNonNumericText(firstElement(values.get(1))));
+      case ONE_OF:
+         int count = 0;
+
+         for(Object val : values) {
+            if(val instanceof Object[]) {
+               for(Object elem : (Object[]) val) {
+                  if(elem != null) {
+                     count++;
+
+                     if(!isNonNumericText(elem)) {
+                        return false;
+                     }
+                  }
+               }
+            }
+            else if(val != null) {
+               count++;
+
+               if(!isNonNumericText(val)) {
+                  return false;
+               }
+            }
+         }
+
+         return count > 0;
+      default:
+         return false;
+      }
+   }
+
+   /**
+    * Check if a value of a one of condition on a numeric column is text that is not a
+    * number. Such a value matches nothing and is left out of the list (bug #83269).
+    */
+   public boolean isNonNumericOneOfValue(Object val) {
+      return ctype && op == ONE_OF && isNumericComparisonType(type) && isNonNumericText(val);
+   }
+
+   private static Object firstElement(Object val) {
+      return val instanceof Object[] && ((Object[]) val).length > 0 ? ((Object[]) val)[0] : val;
+   }
+
+   private static boolean isNumericComparisonType(String type) {
+      return XSchema.isNumericType(type) || XSchema.DECIMAL.equals(type);
+   }
+
+   /**
+    * Check if the value is text that is not a number. A blank text (an unset variable) is
+    * not, it keeps its behavior.
+    */
+   private static boolean isNonNumericText(Object val) {
+      if(!(val instanceof String) || ((String) val).isBlank() || isVariable(val)) {
+         return false;
+      }
+
+      try {
+         Double.valueOf((String) val);
+         return false;
+      }
+      catch(NumberFormatException ex) {
+         return true;
+      }
+   }
+
+   /**
+    * Parse the text of a long value exactly (bug #83269). A comparison of a number with a
+    * string reads the text as a double, which rounds above 2^53. A text with a fractional
+    * part or a non-number is not parsed.
+    * @return the Long, a BigDecimal for a whole number out of the long range, or null.
+    */
+   private static Object parseLongValue(String str) {
+      if(!isPlainInteger(str)) {
+         return null;
+      }
+
+      try {
+         return Long.valueOf(str.trim());
+      }
+      catch(NumberFormatException ex) {
+         return new BigDecimal(str.trim());
       }
    }
 
@@ -742,6 +867,13 @@ public class Condition extends AbstractCondition {
          return value != null && isNegated();
       }
 
+      // Bug #83269: text that is not a number matches no row of a numeric column, in sync with
+      // sql and the mv. It is not compared as a string with the number (CoreTool.compare),
+      // which e.g. makes a less than match every row, and it is not parsed (Float.valueOf).
+      if(isNonNumericComparison()) {
+         return value != null && isNegated();
+      }
+
       if(op == ONE_OF) {
          // in sync with sql
          if(value == null) {
@@ -768,11 +900,15 @@ public class Condition extends AbstractCondition {
             for(Object obj : values) {
                if(obj instanceof Object[]) {
                   for(Object v : (Object[]) obj) {
+                     if(isNonNumericOneOfValue(v)) {
+                        continue;
+                     }
+
                      hasFloat = hasFloat || isFloatValue(v);
                      currentSortedValues.add(normalizeValue(v, value));
                   }
                }
-               else {
+               else if(!isNonNumericOneOfValue(obj)) {
                   hasFloat = hasFloat || isFloatValue(obj);
                   currentSortedValues.add(normalizeValue(obj, value));
                }
@@ -1928,6 +2064,18 @@ public class Condition extends AbstractCondition {
       else if(target instanceof Float && value instanceof String) {
          value = Float.valueOf(value.toString());
       }
+      // bug #83269: a decimal text is kept as the text (it is saved as typed), so read it exactly
+      // here, a double would equal the neighbours of a number above 2^53
+      else if(target instanceof Number && value instanceof String && ctype &&
+              XSchema.DECIMAL.equals(type))
+      {
+         try {
+            value = new BigDecimal(((String) value).trim());
+         }
+         catch(NumberFormatException ex) {
+            // blank, kept as text
+         }
+      }
       else if(value instanceof Float && target instanceof Number && !(target instanceof Float)) {
          value = toDecimalDouble((Float) value);
       }
@@ -2591,6 +2739,12 @@ public class Condition extends AbstractCondition {
             catch(Exception ex) {
                LOG.warn("Failed to parse double", ex);
             }
+         }
+         // bug #83269: an exact long, as the double above, so that 2^53 + 1 (a text input
+         // variable) does not equal 2^53 in memory. A fractional text stays a string (#82930)
+         else if(type.equals(XSchema.LONG)) {
+            Object lval = parseLongValue((String) val);
+            val = lval != null ? lval : val;
          }
       }
       else if(val instanceof UserVariable) {
