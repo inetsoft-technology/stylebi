@@ -262,6 +262,71 @@ public class JDBCHandler extends XHandler {
    }
 
    /**
+    * Get the value a Float is bound with, given the type the database reports for the
+    * parameter. A Float bound with setObject() is sent as REAL, which never equals the same
+    * decimal in a NUMERIC/DECIMAL/DOUBLE column (0.15f widens to 0.15000000596), so for those
+    * columns the decimal the user typed is bound instead (the rule of bug #82410). A REAL
+    * column keeps the Float (a REAL only matches a REAL on PostgreSQL, bug #82976). Any other,
+    * unknown or money type keeps the Float, as does a value that is not a Float.
+    *
+    * @param val       the value to bind.
+    * @param type      the parameter's java.sql.Types code.
+    * @param className the parameter's java class name, may be null.
+    */
+   static Object bindFloatByParameterType(Object val, int type, String className) {
+      if(!(val instanceof Float)) {
+         return val;
+      }
+
+      // PostgreSQL money reports DOUBLE, but is not comparable with a decimal
+      if(className != null && className.endsWith("PGmoney")) {
+         return val;
+      }
+
+      if(type == Types.DECIMAL || type == Types.NUMERIC || type == Types.DOUBLE ||
+         type == Types.FLOAT)
+      {
+         java.math.BigDecimal decimal = inetsoft.uql.Condition.getFloatDecimal((Float) val);
+         return decimal == null ? val : decimal;
+      }
+
+      return val;
+   }
+
+   /**
+    * Get the metadata of the parameters of a statement.
+    *
+    * @return the metadata, or null if the driver can not provide it.
+    */
+   private static ParameterMetaData getParameterMetaData(Statement stmt) {
+      try {
+         return ((PreparedStatement) stmt).getParameterMetaData();
+      }
+      catch(Throwable ex) {
+         LOG.debug("Parameter metadata is not available", ex);
+         return null;
+      }
+   }
+
+   /**
+    * Bind a Float by the type of its parameter; the metadata is looked up by the caller.
+    */
+   static Object bindFloat(Object val, ParameterMetaData meta, int idx) {
+      if(meta == null) {
+         return val;
+      }
+
+      try {
+         return bindFloatByParameterType(val, meta.getParameterType(idx),
+                                         meta.getParameterClassName(idx));
+      }
+      catch(Throwable ex) {
+         LOG.debug("Parameter type #{} is not available", idx, ex);
+         return val;
+      }
+   }
+
+   /**
     * Get the text a number is bound with on DB2 (the parameter is bound as a string).
     * <p>
     * {@link Tool#toString(Object)} tidies the binary round-off of a computed double (0.1 + 0.2
@@ -1019,6 +1084,8 @@ public class JDBCHandler extends XHandler {
                }
 
                int nullCount = 0;
+               ParameterMetaData paramMeta = null;
+               boolean paramMetaLoaded = false;
 
                // set the in and inout parameters
                for(int i = 0, paramIdx = 0; i < vars.size(); i++, paramIdx++) {
@@ -1136,8 +1203,20 @@ public class JDBCHandler extends XHandler {
                                  ((Boolean) val).booleanValue());
                            }
                            else {
+                              Object bindVal = val;
+
+                              // a Float is bound by the type of its column (bug #83221)
+                              if(!isproc && val instanceof Float) {
+                                 if(!paramMetaLoaded) {
+                                    paramMeta = getParameterMetaData(stmt);
+                                    paramMetaLoaded = true;
+                                 }
+
+                                 bindVal = bindFloat(val, paramMeta, inIdx);
+                              }
+
                               ((PreparedStatement) stmt).setObject(inIdx,
-                                 SQLTypes.convert(val, translations));
+                                 SQLTypes.convert(bindVal, translations));
                            }
                         }
                         catch(Exception ex) {
