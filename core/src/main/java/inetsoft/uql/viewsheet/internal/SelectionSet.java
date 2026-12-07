@@ -40,8 +40,12 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    public static Object normalize(Object obj) {
       // a float is widened through its shortest decimal form, so the item 0.1 selected on a
       // float column (Float 0.1f) is the same as the double 0.1 read from the database, instead
-      // of 0.10000000149011612 (83028)
-      if(obj instanceof Float && !((Float) obj).isNaN() && !((Float) obj).isInfinite()) {
+      // of 0.10000000149011612 (83028). A whole-number float keeps its exact widening (as
+      // Condition.getFloatDecimal does): its decimal form would round it (2147483648 ->
+      // 2.14748365E9) and no longer equal the double of the data.
+      if(obj instanceof Float && !((Float) obj).isNaN() && !((Float) obj).isInfinite() &&
+         ((Float) obj).floatValue() != Math.rint((Float) obj))
+      {
          obj = Double.valueOf(obj.toString());
       }
 
@@ -153,6 +157,19 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
       // before converting it to the type of the first value added
       if(super.contains(obj)) {
          return true;
+      }
+
+      // a double that is exactly a float value (1.0000001192092896) is also matched by the
+      // item of that float, which is stored in its decimal form (1.0000001) (83028)
+      if(obj instanceof Double) {
+         double dval = (Double) obj;
+         float fval = (float) dval;
+
+         if(!Double.isNaN(dval) && !Double.isInfinite(dval) && (double) fval == dval &&
+            fval != Math.rint(fval) && super.contains(normalize(fval)))
+         {
+            return true;
+         }
       }
 
       Class cls = obj == null ? null : obj.getClass();

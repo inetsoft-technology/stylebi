@@ -23,6 +23,8 @@ import com.fasterxml.jackson.databind.ser.std.StdSerializer;
 import inetsoft.util.Tool;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 
@@ -30,10 +32,16 @@ import java.text.SimpleDateFormat;
  * Field-level serializer for the values of the list input assemblies (combo box, radio button,
  * check box). A timestamp whose milliseconds are not zero is written with the milliseconds so
  * that items that differ only by the milliseconds stay distinguishable on the client (Bug
- * #83267). Every other value, including a timestamp with zero milliseconds, is written exactly
- * as the default serialization would write it.
+ * #83267). An integral number that a JavaScript double cannot hold exactly (a Long, BigInteger
+ * or whole BigDecimal whose magnitude is at least 2^53) is written as a string so that the
+ * client does not round it (Bug #83268). Every other value, including a timestamp with zero
+ * milliseconds and a number in the safe range, is written exactly as the default serialization
+ * would write it.
  */
 public class TimestampMillisSerializer extends StdSerializer<Object> {
+   // 2^53, the first integer a double cannot distinguish from its successor
+   private static final BigInteger UNSAFE_LIMIT = BigInteger.ONE.shiftLeft(53);
+
    public TimestampMillisSerializer() {
       super(Object.class);
    }
@@ -47,8 +55,42 @@ public class TimestampMillisSerializer extends StdSerializer<Object> {
          SimpleDateFormat fmt = Tool.createGregorianDateFormat("yyyy-MM-dd HH:mm:ss.SSS");
          gen.writeString(fmt.format((Timestamp) value));
       }
+      else if(isUnsafeIntegral(value)) {
+         gen.writeString(toBigInteger(value).toString());
+      }
       else {
          provider.defaultSerializeValue(value, gen);
       }
+   }
+
+   private static boolean isUnsafeIntegral(Object value) {
+      BigInteger big = toBigInteger(value);
+      return big != null && big.abs().compareTo(UNSAFE_LIMIT) >= 0;
+   }
+
+   /**
+    * Gets the integral value of a Long, BigInteger or whole BigDecimal.
+    *
+    * @return the value, or null for any other value.
+    */
+   private static BigInteger toBigInteger(Object value) {
+      if(value instanceof Long) {
+         return BigInteger.valueOf((Long) value);
+      }
+      else if(value instanceof BigInteger) {
+         return (BigInteger) value;
+      }
+      else if(value instanceof BigDecimal) {
+         BigDecimal dec = (BigDecimal) value;
+
+         try {
+            return dec.toBigIntegerExact();
+         }
+         catch(ArithmeticException ex) {
+            return null;
+         }
+      }
+
+      return null;
    }
 }

@@ -55,4 +55,30 @@ class SelectionSetFloatTest {
       assertTrue(set.contains(Float.NaN));
       assertEquals(SelectionSet.normalize(0.5f), SelectionSet.normalize(0.5d));
    }
+
+   @Test
+   void exactFloatDoubleValuesStillMatch() {
+      // DOUBLE values that are exactly a float value with more than 8 significant digits
+      for(double d : new double[] { 2147483648d, 4294967296d, 3.4028234663852886E38,
+                                    1.0000001192092896 })
+      {
+         SelectionSet set = new SelectionSet();
+         set.add((float) d);
+         assertTrue(set.contains(d), "Float selection of " + d);
+
+         SelectionSet dset = new SelectionSet();
+         dset.add(d);
+         assertTrue(dset.contains(d), "Double selection of " + d);
+      }
+   }
+
+   @Test
+   void neighbourOfExactFloatDoesNotMatch() {
+      SelectionSet set = new SelectionSet();
+      set.add(1.0000001f);
+      assertFalse(set.contains(1.0000002d));
+      SelectionSet big = new SelectionSet();
+      big.add(2147483648f);
+      assertFalse(big.contains(2147483650d));
+   }
 }

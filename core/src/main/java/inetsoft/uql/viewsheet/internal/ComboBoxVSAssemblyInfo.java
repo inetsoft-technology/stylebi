@@ -117,8 +117,11 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
          return;
       }
 
-      //If the type of the value changes, selectObject should be null
-      if(selectedObject != null && !Tool.equals(Tool.getDataType(selectedObject), getDataType())) {
+      //If the type of the value changes, selectObject should be null. The blank item "" has
+      //no typed value and is kept so that it can be matched below (Bug #83268).
+      if(selectedObject != null && !"".equals(selectedObject) &&
+         !Tool.equals(Tool.getDataType(selectedObject), getDataType()))
+      {
          selectedObject = null;
       }
 

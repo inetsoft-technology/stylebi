@@ -28,6 +28,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Point;
+import java.math.BigDecimal;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -517,5 +518,208 @@ class CachedRowSelectorTest {
          assertEquals(0, ((TableValueList) FormulaFunctions.rowList(
             t, "Idx@Region:nope", "distinct=false")).getValues().length);
       }
+   }
+
+   // ---- Bug #82972: a group value is converted to the class of its column before it is keyed.
+   // A conversion that loses digits must not give distinct values one key: a decimal column has
+   // the class String (whose text cuts a fraction at a run of six 0s or 9s), a double column
+   // narrows a BigDecimal above 2^53, a float column a Double, an integer column a Long.
+
+   /**
+    * Region/Total with the given Region values (Total = 1, 2, 4, ...), whose Region column
+    * reports the given class, as the script path's table does for the schema type.
+    */
+   private static XTable typedTable(Class<?> type, Object... regions) {
+      Object[][] data = new Object[regions.length + 1][];
+      data[0] = new Object[] { "Region", "Total" };
+
+      for(int i = 0; i < regions.length; i++) {
+         data[i + 1] = new Object[] { regions[i], (double) (1 << i) };
+      }
+
+      return new DefaultTableLens(data) {
+         @Override
+         public Class<?> getColType(int col) {
+            return col == 0 ? type : Double.class;
+         }
+      };
+   }
+
+   @Test
+   void numbersAStringColumnWouldPrintAlikeKeepTheirOwnRows() {
+      BigDecimal a = new BigDecimal("1.25");
+      BigDecimal b = new BigDecimal("1.250000000000001");
+      BigDecimal c = new BigDecimal("12.50000001");
+      BigDecimal d = new BigDecimal("12.50000002");
+      BigDecimal e = new BigDecimal("1.39999991");
+      BigDecimal f = new BigDecimal("1.39999992");
+      XTable table = typedTable(String.class, a, b, c, d, e, f);
+
+      assertEquals(Set.of(1), matchingRows(table, a));
+      assertEquals(Set.of(2), matchingRows(table, b));
+      assertEquals(Set.of(3), matchingRows(table, c));
+      assertEquals(Set.of(4), matchingRows(table, d));
+      assertEquals(Set.of(5), matchingRows(table, e));
+      assertEquals(Set.of(6), matchingRows(table, f));
+   }
+
+   @Test
+   void aStringColumnStillMatchesTheTextOfACleanNumber() {
+      // text cells looked up with a number, and number cells looked up with their text
+      XTable text = typedTable(String.class, "1.5", "0.1", "2", "x");
+
+      assertEquals(Set.of(1), matchingRows(text, 1.5));
+      assertEquals(Set.of(2), matchingRows(text, 0.1));
+      assertEquals(Set.of(3), matchingRows(text, 2));
+      assertEquals(Set.of(3), matchingRows(text, 2.0));
+
+      XTable numbers = typedTable(String.class, new BigDecimal("1.5"), 0.1, 2);
+
+      assertEquals(Set.of(1), matchingRows(numbers, "1.5"));
+      assertEquals(Set.of(2), matchingRows(numbers, "0.1"));
+      assertEquals(Set.of(3), matchingRows(numbers, "2"));
+   }
+
+   @Test
+   void bigDecimalsADoubleColumnWouldRoundKeepTheirOwnRows() {
+      BigDecimal a = new BigDecimal(9_007_199_254_740_993L);
+      BigDecimal b = new BigDecimal(9_007_199_254_740_995L);
+      // 995 and 997 are the same double
+      BigDecimal c = new BigDecimal(9_007_199_254_740_997L);
+      BigDecimal d = new BigDecimal("1.25");
+      XTable table = typedTable(Double.class, a, b, c, d);
+
+      assertEquals(Set.of(1), matchingRows(table, a));
+      assertEquals(Set.of(2), matchingRows(table, b));
+      assertEquals(Set.of(3), matchingRows(table, c));
+      assertEquals(Set.of(4), matchingRows(table, d));
+      // a value a double holds still matches as a double
+      assertEquals(Set.of(4), matchingRows(table, 1.25));
+   }
+
+   @Test
+   void doublesAFloatColumnWouldNarrowKeepTheirOwnRows() {
+      double a = -143075.8567777793;
+      double b = a + 5e-9;
+      XTable table = typedTable(Float.class, a, b, 0.3f);
+
+      assertEquals(Set.of(1), matchingRows(table, a));
+      assertEquals(Set.of(2), matchingRows(table, b));
+      // a float widened to a double (a script number) still finds the float
+      assertEquals(Set.of(3), matchingRows(table, (double) 0.3f));
+      assertEquals(Set.of(3), matchingRows(table, 0.3f));
+   }
+
+   @Test
+   void aDecimalColumnFindsAGroupByANumberOrItsText() {
+      // a script looks a group up with a JS number (a Double) or with the typed text
+      BigDecimal a = new BigDecimal("12.50000001");
+      BigDecimal b = new BigDecimal("12.50000002");
+      XTable table = typedTable(String.class, a, b, new BigDecimal("12.5"));
+
+      assertEquals(Set.of(1), matchingRows(table, 12.50000001));
+      assertEquals(Set.of(2), matchingRows(table, 12.50000002));
+      assertEquals(Set.of(3), matchingRows(table, 12.5));
+      assertEquals(Set.of(1), matchingRows(table, "12.50000001"));
+      assertEquals(Set.of(2), matchingRows(table, "12.50000002"));
+      assertEquals(Set.of(3), matchingRows(table, "12.5"));
+   }
+
+   @Test
+   void longsADoubleColumnWouldRoundKeepTheirOwnRows() {
+      // 9007199254740995 and 9007199254740997 are the same double
+      XTable table = typedTable(Double.class, 9_007_199_254_740_993L, 9_007_199_254_740_995L,
+                                9_007_199_254_740_997L, 7L);
+
+      assertEquals(Set.of(1), matchingRows(table, 9_007_199_254_740_993L));
+      assertEquals(Set.of(2), matchingRows(table, 9_007_199_254_740_995L));
+      assertEquals(Set.of(3), matchingRows(table, 9_007_199_254_740_997L));
+      assertEquals(Set.of(4), matchingRows(table, 7L));
+      assertEquals(Set.of(4), matchingRows(table, 7.0));
+   }
+
+   @Test
+   void theTextOfAWholeNumberAboveTwoToThe53FindsItsRowInADoubleColumn() {
+      // a literal lookup (data['Total@Region:9007199254740993']) holds the text; a double would
+      // round it to the key of its neighbour, while the row keeps its exact number
+      XTable decimals = typedTable(Double.class, new BigDecimal(9_007_199_254_740_993L),
+                                   new BigDecimal(9_007_199_254_741_101L),
+                                   new BigDecimal("1734567890123456789"), new BigDecimal("1.25"));
+
+      assertEquals(Set.of(1), matchingRows(decimals, "9007199254740993"));
+      assertEquals(Set.of(2), matchingRows(decimals, "9007199254741101"));
+      assertEquals(Set.of(3), matchingRows(decimals, "1734567890123456789"));
+      assertEquals(Set.of(4), matchingRows(decimals, "1.25"));
+
+      XTable longs = typedTable(Double.class, 9_007_199_254_740_993L, 1_734_567_890_123_456_789L,
+                                7L);
+
+      assertEquals(Set.of(1), matchingRows(longs, "9007199254740993"));
+      assertEquals(Set.of(2), matchingRows(longs, "1734567890123456789"));
+      assertEquals(Set.of(3), matchingRows(longs, "7"));
+   }
+
+   @Test
+   void theTextOfAValueTheColumnClassHoldsStillFindsItsRow() {
+      // text whose digits the converted number keeps, or that only differs beyond double
+      // precision, keys as before
+      XTable doubles = typedTable(Double.class, 0.1, new BigDecimal("0.10000000000000001"), 1.5,
+                                  new BigDecimal("1.2345678901234567"));
+
+      assertEquals(Set.of(1, 2), matchingRows(doubles, "0.1"));
+      assertEquals(Set.of(1, 2), matchingRows(doubles, "0.10000000000000001"));
+      assertEquals(Set.of(3), matchingRows(doubles, "1.50"));
+      assertEquals(Set.of(3), matchingRows(doubles, " 1.5 "));
+      assertEquals(Set.of(4), matchingRows(doubles, "1.2345678901234567"));
+
+      double a = -143075.8567777793;
+      XTable floats = typedTable(Float.class, a, a + 5e-9, 0.3f);
+
+      assertEquals(Set.of(1), matchingRows(floats, Double.toString(a)));
+      assertEquals(Set.of(2), matchingRows(floats, Double.toString(a + 5e-9)));
+      assertEquals(Set.of(3), matchingRows(floats, "0.3"));
+
+      XTable ints = typedTable(Integer.class, 1, 7, 1L + (1L << 32));
+
+      assertEquals(Set.of(2), matchingRows(ints, "7"));
+      assertEquals(Set.of(3), matchingRows(ints, Long.toString(1L + (1L << 32))));
+   }
+
+   @Test
+   void longsAnIntegerColumnWouldWrapKeepTheirOwnRows() {
+      XTable table = typedTable(Integer.class, 1L, 1L + (1L << 32), 7);
+
+      assertEquals(Set.of(1), matchingRows(table, 1L));
+      assertEquals(Set.of(2), matchingRows(table, 1L + (1L << 32)));
+      assertEquals(Set.of(1), matchingRows(table, 1));
+      assertEquals(Set.of(3), matchingRows(table, 7L));
+      // text is still converted to the column's class
+      assertEquals(Set.of(3), matchingRows(table, "7"));
+   }
+
+   @Test
+   void isExactConversionComparesTheValueOfTheNumber() {
+      assertTrue(CachedRowSelector.isExactConversion(1.25, "1.25"));
+      assertTrue(CachedRowSelector.isExactConversion(0.1, "0.1"));
+      assertFalse(CachedRowSelector.isExactConversion(new BigDecimal("1.250000000000001"), "1.25"));
+      assertFalse(CachedRowSelector.isExactConversion(0.1 + 0.2, "0.3"));
+      assertTrue(CachedRowSelector.isExactConversion(new BigDecimal("1.25"), 1.25));
+      assertFalse(CachedRowSelector.isExactConversion(new BigDecimal(9_007_199_254_740_993L),
+                                                      9_007_199_254_740_992.0));
+      assertTrue(CachedRowSelector.isExactConversion((double) 0.3f, 0.3f));
+      assertFalse(CachedRowSelector.isExactConversion(0.3, 0.3f));
+      assertFalse(CachedRowSelector.isExactConversion(1L + (1L << 32), 1));
+      assertTrue(CachedRowSelector.isExactConversion(Double.NaN, Float.NaN));
+      assertTrue(CachedRowSelector.isExactConversion(Double.POSITIVE_INFINITY, "Infinity"));
+      // not a number: the conversion is kept
+      assertTrue(CachedRowSelector.isExactConversion(1000L, new java.util.Date(1000L)));
+      // widening conversions (checked without a BigDecimal)
+      assertTrue(CachedRowSelector.isExactConversion(0.3f, (double) 0.3f));
+      assertTrue(CachedRowSelector.isExactConversion(Float.NaN, Double.NaN));
+      assertTrue(CachedRowSelector.isExactConversion(Integer.MAX_VALUE, (long) Integer.MAX_VALUE));
+      assertTrue(CachedRowSelector.isExactConversion((short) -7, -7.0));
+      assertFalse(CachedRowSelector.isExactConversion(7, 7.5));
+      Double same = 1.25;
+      assertTrue(CachedRowSelector.isExactConversion(same, same));
    }
 }
