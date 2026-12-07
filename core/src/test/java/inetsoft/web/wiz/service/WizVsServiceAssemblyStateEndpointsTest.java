@@ -35,6 +35,7 @@ import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
+import inetsoft.uql.viewsheet.graph.VSChartInfo;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonInfo;
 import inetsoft.uql.viewsheet.internal.DateComparisonInterval;
@@ -179,6 +180,9 @@ class WizVsServiceAssemblyStateEndpointsTest {
       when(defined.getInterval()).thenReturn(mock(DateComparisonInterval.class));
       when(defined.getComparisonOption()).thenReturn(1);
       when(info.getDateComparisonInfo()).thenReturn(defined);
+      VSChartInfo chartInfo = mock(VSChartInfo.class);
+      when(chartInfo.isAppliedDateComparison()).thenReturn(true);
+      when(info.getVSChartInfo()).thenReturn(chartInfo);
       VSAssembly assembly = mock(VSAssembly.class);
       when(assembly.getName()).thenReturn("vs_1");
       when(assembly.getVSAssemblyInfo()).thenReturn(info);
@@ -240,6 +244,45 @@ class WizVsServiceAssemblyStateEndpointsTest {
       assertEquals("vs_1", result.getAssemblyName());
       verify(h.info()).setDateComparisonInfo(any());
       verify(h.vs(), never()).removeAssembly(anyString());
+   }
+
+   @Test
+   void anInertComparisonIsRejectedAndTheInPlaceChartKeepsItsPreviousComparison() throws Exception {
+      DateComparisonHarness h = dateComparisonHarness();
+      when(h.info().getVSChartInfo().isAppliedDateComparison()).thenReturn(false);
+      DateComparisonInfo previous = h.info().getDateComparisonInfo();
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> h.service().applyDateComparison(dateComparisonRequest(), null));
+
+      assertTrue(e.getMessage().contains("no date field to compare over"));
+      assertTrue(e.getMessage().contains("'vs_1'"));
+      verify(h.info()).setDateComparisonInfo(previous);
+      verify(h.service(), never()).fillAssemblyState(
+         any(RuntimeViewsheet.class), any(VSAssembly.class), any(), any());
+   }
+
+   @Test
+   void anInertComparisonOnACopyRemovesTheCopyAndRestoresThePrimaryFlag() throws Exception {
+      DateComparisonHarness h = dateComparisonHarness();
+      ChartVSAssemblyInfo copyInfo = mock(ChartVSAssemblyInfo.class);
+      VSChartInfo copyChartInfo = mock(VSChartInfo.class);
+      when(copyChartInfo.isAppliedDateComparison()).thenReturn(false);
+      when(copyInfo.getVSChartInfo()).thenReturn(copyChartInfo);
+      VSAssembly copy = mock(VSAssembly.class);
+      when(copy.getName()).thenReturn("vs_1_copy");
+      when(copy.getVSAssemblyInfo()).thenReturn(copyInfo);
+      doReturn(copy).when(h.service()).duplicatePrimaryAssembly(any(), any());
+      ApplyDateComparisonModel request = dateComparisonRequest();
+      request.setCopy(true);
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> h.service().applyDateComparison(request, null));
+
+      assertTrue(e.getMessage().contains("'vs_1'"));
+      verify(h.vs()).removeAssembly("vs_1_copy");
+      verify(h.assembly()).setPrimary(true);
+      verify(h.info(), never()).setDateComparisonInfo(any());
    }
 
    // ---- highlight ----
