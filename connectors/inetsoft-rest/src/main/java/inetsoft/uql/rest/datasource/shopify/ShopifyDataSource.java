@@ -190,6 +190,9 @@ public class ShopifyDataSource extends AbstractGraphQLDataSource<ShopifyDataSour
 
    static String TYPE = "shopify";
    private String shop = "{shop}";
-   private String apiVersion = "2020-04";
-   private String scope = "read_products read_customers read_draft_orders read_orders read_price_rules";
+   // Shopify retires each Admin API version after about 12 months; 2026-10 is supported until
+   // 2027-10-16, so this default has to be advanced before then. read_discounts replaces the
+   // read_price_rules scope, which the price rules API removed.
+   private String apiVersion = "2026-10";
+   private String scope = "read_products read_customers read_draft_orders read_orders read_discounts";
 }
