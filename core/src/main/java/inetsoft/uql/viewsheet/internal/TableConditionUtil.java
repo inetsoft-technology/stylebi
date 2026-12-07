@@ -944,13 +944,22 @@ public class TableConditionUtil {
          cond0.setConvertingType(false);
          cond0.setOperation(Condition.NULL);
          cond0.setNegated(hasNull);
-         int level = lens instanceof CrossFilter && ((CrossFilter) lens).getRowHeaderCount() > 1 ? 1 : 0;
-         VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond0), 0);
-         conds.append(new JunctionOperator(hasNull ? JunctionOperator.AND : JunctionOperator.OR, level));
          values.remove(null);
-
          values.forEach(cond::addValue);
-         conds.append(new ConditionItem(column, cond, 0));
+
+         if(hasNull) {
+            // not blank and not one of the shown values: a plain AND chain
+            VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond0), 0);
+            conds.append(new JunctionOperator(JunctionOperator.AND, 0));
+         }
+         else {
+            // blank or not one of the shown values, kept as one group so the AND with the
+            // conditions of the outer groups applies to both parts (Bug #83219)
+            VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond0), 1);
+            conds.append(new JunctionOperator(JunctionOperator.OR, 1));
+         }
+
+         conds.append(new ConditionItem(column, cond, hasNull ? 0 : 1));
          conds.append(new JunctionOperator(JunctionOperator.AND, 0));
       }
    }

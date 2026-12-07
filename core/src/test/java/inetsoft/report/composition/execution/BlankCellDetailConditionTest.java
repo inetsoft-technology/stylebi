@@ -139,6 +139,47 @@ class BlankCellDetailConditionTest {
       assertOthers(true, 2, List.of(4), List.of(8));
    }
 
+   /**
+    * Inner row header, top 2 in each g: A shows abc and def only, so its Others stands for the
+    * blank rows of A; the not-in part must not leak the rows of B (Bug #83219).
+    */
+   @Test
+   void othersOfAnInnerRowHeaderWithoutTheBlankShown() throws Exception {
+      List<Object[]> rows = List.of(
+         new Object[] { 1, "A", "abc", 30 },
+         new Object[] { 2, "A", "def", 20 },
+         new Object[] { 3, "A", "", 1 },
+         new Object[] { 4, "A", null, 1 },
+         new Object[] { 5, "B", "xyz", 31 },
+         new Object[] { 6, "B", "", 50 },
+         new Object[] { 7, "B", null, 60 },
+         new Object[] { 8, "B", "uvw", 1 });
+      sheet = fixture.openRuntime(NAMES, TYPES, rows);
+      VSDimensionRef v = dim("v");
+      v.setRankingOptionValue(XCondition.TOP_N + "");
+      v.setRankingNValue("2");
+      v.setRankingColValue("m");
+      v.setGroupOthersValue("true");
+      CrosstabVSAssembly crosstab = add(sheet, "C3", new VSDimensionRef[] { dim("g"), v },
+                                        new VSDimensionRef[0], agg("m", AggregateFormula.SUM));
+      crosstab.getVSCrosstabInfo().setRowTotalVisibleValue("false");
+      TableLens lens = data(sheet, "C3");
+      List<Integer> others = headerRows(lens, 1, null, OTHERS::equals);
+      assertEquals(2, others.size(), "Others rows: " + grid(lens));
+      List<List<Integer>> expected = List.of(List.of(3, 4), List.of(8));
+
+      for(int i = 0; i < others.size(); i++) {
+         int row = others.get(i);
+         ConditionList conds = new ConditionList();
+         TableConditionUtil.createCrosstabConditions(
+            crosstab, conds, crosstab.getVSCrosstabInfo().getRuntimeRowHeaders(), row, lens,
+            false, null, 0, lens.getDescriptor().getCellDataPath(row, 1), false);
+         conds.trim();
+         assertEquals(expected.get(i), ids(conds, rows),
+                      "Others at row " + row + ": " + conds + "; crosstab " + grid(lens));
+      }
+   }
+
    private void assertOthers(boolean inner, int topN, List<Integer>... expected) throws Exception {
       VSDimensionRef v = dim("v");
       v.setRankingOptionValue(XCondition.TOP_N + "");
@@ -302,6 +343,10 @@ class BlankCellDetailConditionTest {
 
    /** The ids of the rows the condition matches, evaluated in memory. */
    private static List<Integer> ids(ConditionList conds) {
+      return ids(conds, ROWS);
+   }
+
+   private static List<Integer> ids(ConditionList conds, List<Object[]> data) {
       assertNotNull(conds);
       assertFalse(conds.isEmpty(), "no condition");
 
@@ -313,7 +358,7 @@ class BlankCellDetailConditionTest {
       ConditionGroup group = new ConditionGroup(conds, COLUMNS);
       List<Integer> ids = new ArrayList<>();
 
-      for(Object[] row : ROWS) {
+      for(Object[] row : data) {
          if(group.evaluate(row)) {
             ids.add((Integer) row[0]);
          }
