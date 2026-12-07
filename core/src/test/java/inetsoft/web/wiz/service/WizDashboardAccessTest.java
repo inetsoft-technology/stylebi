@@ -71,7 +71,7 @@ class WizDashboardAccessTest {
          () -> f.access.requireToolbarAction(f.wiz, "Email"));
       assertTrue(e.getMessage().contains("Email"));
       assertFalse(f.access.hasToolbarAction(f.wiz, "ExportExpandComponents"));
-      assertFalse(SRPrincipal.isWizPrincipal(f.lastChecked[0]));
+      assertSame(f.wiz, f.lastChecked[0]);
    }
 
    @Test
@@ -91,7 +91,7 @@ class WizDashboardAccessTest {
 
       // one of the two rights is enough to refuse
       Fixture tabOnly = new Fixture(true);
-      doAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)))
+      doReturn(false)
          .when(tabOnly.engine).checkPermission(any(), eq(ResourceType.SCHEDULER), anyString(),
                                                any(ResourceAction.class));
       assertThrows(SecurityException.class, () -> tabOnly.access.requireScheduleAccess(tabOnly.wiz));
@@ -123,11 +123,7 @@ class WizDashboardAccessTest {
       when(f.repository.containsEntry(any(AssetEntry.class))).thenReturn(true);
       // the repository approves a wiz principal and refuses the real user, as the strategy does
       doAnswer(inv -> {
-         if(!SRPrincipal.isWizPrincipal(inv.getArgument(0))) {
-            throw new inetsoft.sree.security.SecurityException("no read");
-         }
-
-         return null;
+         throw new inetsoft.sree.security.SecurityException("no read");
       }).when(f.repository).checkAssetPermission(any(Principal.class), any(AssetEntry.class),
                                                   any(ResourceAction.class));
 
@@ -211,7 +207,7 @@ class WizDashboardAccessTest {
                                         any(ResourceAction.class)))
                .thenAnswer(inv -> {
                   lastChecked[0] = inv.getArgument(0);
-                  return SRPrincipal.isWizPrincipal(inv.getArgument(0)) || realUserAllowed;
+                  return realUserAllowed;
                });
          }
          catch(Exception e) {

@@ -227,7 +227,18 @@ final class WsServiceHelper {
       String path = WORKSHEET_ROOT_FOLDER_PATH + "/" + UUID.randomUUID();
       AssetEntry entry = new AssetEntry(
          AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, path, pId);
-      viewsheetService.setWorksheet(worksheet, entry, user, true, true);
+      // a conversation's worksheet is reachable by the user who creates it and nobody else; the
+      // permission goes in first, so the worksheet never exists without it
+      inetsoft.uql.viewsheet.internal.WizUtil.grantCreatorOnly(entry, user);
+
+      try {
+         viewsheetService.setWorksheet(worksheet, entry, user, true, true);
+      }
+      catch(Exception | Error e) {
+         inetsoft.uql.viewsheet.internal.WizUtil.revokeCreatorOnly(entry);
+         throw e;
+      }
+
       return entry;
    }
 

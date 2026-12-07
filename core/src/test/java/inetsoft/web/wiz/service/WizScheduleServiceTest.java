@@ -107,7 +107,7 @@ class WizScheduleServiceTest {
 
       ArgumentCaptor<ScheduleTask> stored = ArgumentCaptor.forClass(ScheduleTask.class);
       verify(f.manager).setScheduleTask(eq("bob~;~org1:Weekly sales"), stored.capture(), isNull(),
-                                        argThat(p -> !SRPrincipal.isWizPrincipal(p)));
+                                        any());
       ScheduleTask task = stored.getValue();
       assertEquals(BOB, task.getOwner());
       assertTrue(task.isEnabled());
@@ -135,12 +135,12 @@ class WizScheduleServiceTest {
                                                         any(ScheduleTask.class),
                                                         forConditions.capture());
       verify(f.tasks, atLeastOnce()).sanitizeAction(any(), any(), forAction.capture());
-      assertTrue(forConditions.getAllValues().stream().noneMatch(SRPrincipal::isWizPrincipal));
-      assertTrue(forAction.getAllValues().stream().noneMatch(SRPrincipal::isWizPrincipal));
+      assertTrue(forConditions.getAllValues().stream().allMatch(java.util.Objects::nonNull));
+      assertTrue(forAction.getAllValues().stream().allMatch(java.util.Objects::nonNull));
       verify(f.tasks, atLeastOnce()).createTask(any(), isNull(), eq("u/"),
-         argThat(p -> !SRPrincipal.isWizPrincipal(p)), eq(ScheduleTaskScope.OWN), anyBoolean());
-      assertFalse(SRPrincipal.isWizPrincipal(forConditions.getValue()));
-      assertFalse(SRPrincipal.isWizPrincipal(forAction.getValue()));
+         any(), eq(ScheduleTaskScope.OWN), anyBoolean());
+      assertNotNull(forConditions.getValue());
+      assertNotNull(forAction.getValue());
    }
 
    @Test
@@ -179,7 +179,7 @@ class WizScheduleServiceTest {
       Fixture f = new Fixture(BOB);
       when(f.engine.checkPermission(any(), eq(ResourceType.PORTAL_TAB), eq("Schedule"),
                                     any(ResourceAction.class)))
-         .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)));
+         .thenReturn(false);
 
       assertThrows(SecurityException.class, () -> f.service.create(daily("t"), f.wiz, "u/"));
       assertThrows(SecurityException.class, () -> f.service.list(null, null, null, null, f.wiz));
@@ -237,7 +237,7 @@ class WizScheduleServiceTest {
 
       ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
       verify(f.scheduleService).getScheduleTaskList(eq(""), eq(""), isNull(), asked.capture());
-      assertFalse(SRPrincipal.isWizPrincipal(asked.getValue()));
+      assertNotNull(asked.getValue());
       assertEquals(f.wiz.getName(), asked.getValue().getName());
       // the portal filter sees the same real user
       verify(f.scheduleService).filterPortalVisible(any(ScheduleTaskList.class),
@@ -501,7 +501,7 @@ class WizScheduleServiceTest {
       // the owner and the recipients are not touched by a change that does not carry them
       assertEquals(List.of("a@x.com"), view.to());
       verify(f.manager).setScheduleTask(eq("bob~;~org1:mine"), any(ScheduleTask.class), any(),
-                                        argThat(p -> !SRPrincipal.isWizPrincipal(p)));
+                                        any());
 
       f.service.delete("mine", f.wiz);
       verify(f.manager).removeScheduleTask("bob~;~org1:mine", f.wiz, true);
@@ -763,7 +763,7 @@ class WizScheduleServiceTest {
       ArgumentCaptor<ScheduleTaskEditorModel> sent =
          ArgumentCaptor.forClass(ScheduleTaskEditorModel.class);
       verify(f.tasks).validateTask(sent.capture(), eq("u/"),
-                                   argThat(p -> !SRPrincipal.isWizPrincipal(p)), eq(false),
+                                   any(), eq(false),
                                    eq(ScheduleTaskScope.OWN));
       assertEquals("bob~;~org1:mine", sent.getValue().oldTaskName());
       assertNull(sent.getValue().orgId());
@@ -949,7 +949,7 @@ class WizScheduleServiceTest {
 
       ArgumentCaptor<AssetEntry> folder = ArgumentCaptor.forClass(AssetEntry.class);
       verify(f.tasks).createTask(eq(model), folder.capture(), eq("u/"),
-                                 argThat(p -> !SRPrincipal.isWizPrincipal(p)),
+                                 any(),
                                  eq(ScheduleTaskScope.OWN), eq(true));
       assertEquals("Reports", folder.getValue().getPath());
    }
@@ -1918,9 +1918,9 @@ class WizScheduleServiceTest {
       ArgumentCaptor<AssetEntry> target = ArgumentCaptor.forClass(AssetEntry.class);
       order.verify(f.folders).moveScheduleItems(
          argThat(models -> models != null && models.length == 1), eq(new String[0]),
-         target.capture(), argThat(p -> !SRPrincipal.isWizPrincipal(p)));
+         target.capture(), any());
       assertEquals("Finance", target.getValue().getPath());
-      verify(f.folders).checkMoveTaskPermission(any(), argThat(p -> !SRPrincipal.isWizPrincipal(p)),
+      verify(f.folders).checkMoveTaskPermission(any(), any(),
                                                 eq(f.scheduleService));
    }
 

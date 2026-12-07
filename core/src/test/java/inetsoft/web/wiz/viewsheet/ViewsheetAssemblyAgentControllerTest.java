@@ -38,7 +38,6 @@ import inetsoft.sree.security.SRPrincipal;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.sree.security.SecurityProvider;
 import inetsoft.sree.security.User;
-import inetsoft.sree.security.WizDelegatingCheckPermissionStrategy;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.uql.asset.AssetContent;
 import inetsoft.uql.asset.AssetEntry;
@@ -6788,9 +6787,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
    /**
     * Bug #79486: Share Bookmark / Share to All are evaluated against the real user's grants even
-    * though every plugin request carries a wiz-tagged principal. The engine here routes through a
-    * real {@link WizDelegatingCheckPermissionStrategy}, so a check that still passed the wiz-tagged
-    * principal would be approved unconditionally and these tests would fail.
+    * though every plugin request carries a wiz-tagged principal.
     */
    @Nested
    class WizPrincipalSharePermission {
@@ -6921,18 +6918,6 @@ class ViewsheetAssemblyAgentControllerTest {
             anyBoolean(), anyBoolean(), any());
       }
 
-      @Test
-      void otherPermissionsKeepTheWizBypass() throws Exception {
-         CheckPermissionStrategy delegate = deny("ShareBookmark");
-         WizDelegatingCheckPermissionStrategy strategy =
-            new WizDelegatingCheckPermissionStrategy(delegate);
-
-         // OpenBookmark is not carved out; Bookmark is, at the controller's call site (#81326)
-         assertTrue(strategy.checkPermission(wizUser(true), ResourceType.VIEWSHEET_ACTION,
-                                             "OpenBookmark", ResourceAction.READ));
-         verifyNoInteractions(delegate);
-      }
-
       private SRPrincipal wizUser(boolean withRoles) {
          IdentityID id = IdentityID.getIdentityIDFromKey("admin");
          IdentityID[] roles = withRoles ? new IdentityID[] {new IdentityID("Everyone", id.orgID)}
@@ -6969,8 +6954,7 @@ class ViewsheetAssemblyAgentControllerTest {
       private SecurityEngine engine(CheckPermissionStrategy delegate, boolean providerKnowsUser)
          throws Exception
       {
-         WizDelegatingCheckPermissionStrategy strategy =
-            new WizDelegatingCheckPermissionStrategy(delegate);
+         CheckPermissionStrategy strategy = delegate;
          SecurityEngine engine = mock(SecurityEngine.class);
          when(engine.checkPermission(any(), any(), nullable(String.class), any()))
             .thenAnswer(inv -> strategy.checkPermission(inv.getArgument(0), inv.getArgument(1),
@@ -7038,8 +7022,7 @@ class ViewsheetAssemblyAgentControllerTest {
          lenient().when(org.getOrganizationID()).thenReturn(ORG);
          lenient().when(provider.getOrganization(anyString())).thenReturn(org);
 
-         WizDelegatingCheckPermissionStrategy strategy = new WizDelegatingCheckPermissionStrategy(
-            new inetsoft.sree.security.DefaultCheckPermissionStrategy(provider));
+         CheckPermissionStrategy strategy = new inetsoft.sree.security.DefaultCheckPermissionStrategy(provider);
          engine = mock(SecurityEngine.class);
          when(engine.checkPermission(any(), any(), nullable(String.class), any()))
             .thenAnswer(inv -> strategy.checkPermission(inv.getArgument(0), inv.getArgument(1),
@@ -8719,7 +8702,7 @@ class ViewsheetAssemblyAgentControllerTest {
       }
 
       @Test
-      void checkRunsOnANonWizCopyThatSkipsTheLoginCheckAndKeepsTheRoles() throws Exception {
+      void checkRunsOnTheRequestPrincipal() throws Exception {
          stored("D");
          ViewsheetAssemblyAgentController controller = controller(saved("D"));
 
@@ -8727,13 +8710,8 @@ class ViewsheetAssemblyAgentControllerTest {
 
          ArgumentCaptor<Principal> checked = ArgumentCaptor.forClass(Principal.class);
          verify(repo).checkAssetPermission(checked.capture(), any(), eq(ResourceAction.WRITE));
-         SRPrincipal real = (SRPrincipal) checked.getValue();
-         assertFalse(SRPrincipal.isWizPrincipal(real));
-         assertTrue(real.isIgnoreLogin());
-         assertEquals(wiz.getName(), real.getName());
-         assertArrayEquals(wiz.getRoles(), real.getRoles());
-         // the original stays tagged, and the write itself still runs as it
-         assertTrue(SRPrincipal.isWizPrincipal(wiz));
+         // the check and the write both run as the request principal, with its real roles
+         assertSame(wiz, checked.getValue());
          verify(viewsheetService).setViewsheet(any(), any(), same(wiz), eq(true), eq(true));
       }
 

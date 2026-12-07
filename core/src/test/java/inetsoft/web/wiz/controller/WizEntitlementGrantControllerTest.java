@@ -1145,7 +1145,7 @@ class WizEntitlementGrantControllerTest {
       ArgumentCaptor<Principal> caller = ArgumentCaptor.forClass(Principal.class);
       verify(treeServer).getSecurityTree(isNull(), caller.capture(), eq(true), eq(false),
                                          eq(false), eq(false));
-      assertFalse(SRPrincipal.isWizPrincipal(caller.getValue()));
+      assertNotNull(caller.getValue());
       assertEquals(writer.getName(), caller.getValue().getName());
    }
 

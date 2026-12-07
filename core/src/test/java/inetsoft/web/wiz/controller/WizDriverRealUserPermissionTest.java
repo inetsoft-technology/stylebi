@@ -26,7 +26,6 @@ import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SRPrincipal;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.sree.security.SecurityProvider;
-import inetsoft.sree.security.WizDelegatingCheckPermissionStrategy;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
@@ -72,9 +71,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 
 /**
  * The driver wizard and the data source dependency check of a plugin (wiz-tagged) request are
- * evaluated for the real user. Uses the real SecurityEngine and the real
- * WizDelegatingCheckPermissionStrategy over a delegate that grants role "roleX" everything, so a
- * wiz-tagged principal without roleX is approved only if a check runs on the tagged principal.
+ * evaluated for the real user. Uses the real SecurityEngine over a delegate that grants role "roleX" everything, so a
+ * wiz-tagged principal without roleX is refused.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class },
@@ -98,8 +96,7 @@ class WizDriverRealUserPermissionTest {
          SRPrincipal p = inv.getArgument(0);
          return Arrays.asList(p.getRoles()).contains(ROLE_X);
       });
-      WizDelegatingCheckPermissionStrategy strategy =
-         new WizDelegatingCheckPermissionStrategy(delegate);
+      CheckPermissionStrategy strategy = delegate;
       SecurityProvider provider = mock(SecurityProvider.class);
       when(provider.checkPermission(any(), any(), any(), any())).thenAnswer(inv ->
          strategy.checkPermission(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2),
@@ -136,9 +133,9 @@ class WizDriverRealUserPermissionTest {
    void everyDriverEndpoint_wizPrincipalWithoutUploadDrivers_isRefused() throws Exception {
       SRPrincipal none = wiz("nogrant", 1L);
 
-      // the bypass: the engine itself approves the tagged principal
-      assertTrue(engine.checkPermission(none, ResourceType.UPLOAD_DRIVERS, "*",
-                                        ResourceAction.ACCESS));
+      // the tag grants nothing: the engine itself refuses the principal
+      assertFalse(engine.checkPermission(none, ResourceType.UPLOAD_DRIVERS, "*",
+                                         ResourceAction.ACCESS));
 
       mvc.perform(as(get(BASE + "/plugins"), none)).andExpect(status().isForbidden());
       mvc.perform(as(post(BASE + "/upload/maven").contentType(MediaType.APPLICATION_JSON)

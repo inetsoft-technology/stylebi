@@ -36,6 +36,8 @@ import org.springframework.stereotype.Service;
 import java.io.*;
 import java.security.Principal;
 import java.util.*;
+import inetsoft.web.wiz.security.SSOTokenService;
+import inetsoft.web.wiz.security.WizTokenDenylist;
 import java.util.concurrent.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -554,6 +556,13 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
     * @param principal it represents an entity
     */
    private void logout(Principal principal) {
+      // A principal that counts as logged in only by its tag (a verified wiz token) or by
+      // ignoreLogin was never registered as a login. Its client info carries the session id of the
+      // user's real browser session, so letting it through would end that session.
+      if(isLoginByTagOnly(principal)) {
+         return;
+      }
+
       if((principal instanceof SRPrincipal) && isLogin(principal)) {
          synchronized(this) {
             removeLoggedInUser(((SRPrincipal) principal).getUser());
@@ -1162,7 +1171,7 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
       throws SRSecurityException
    {
       if(isSecurityEnabled()) {
-         if(!isLogin(principal)) {
+         if(!isLogin(principal) || isLoginByTagOnly(principal)) {
             String user = (principal == null) ?
                "This user" :
                IdentityID.getIdentityIDFromKey(principal.getName()).getLabel();
@@ -1560,6 +1569,16 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
    }
 
    /**
+    * Whether {@code principal} passes {@link #isLogin} only because of its wiz tag or
+    * ignoreLogin, not because it is a registered login. Such a principal is trusted for the
+    * requests it authenticated, but it cannot end the user's login or change the user's password.
+    */
+   private boolean isLoginByTagOnly(Principal principal) {
+      return principal instanceof SRPrincipal sr &&
+         (sr.isIgnoreLogin() || SRPrincipal.isWizPrincipal(sr));
+   }
+
+   /**
     * Check whether this user has logged in or not.
     */
    private boolean isLogin(Principal principal) {
@@ -1765,7 +1784,24 @@ public class SecurityEngine implements MessageListener, AutoCloseable {
 
    @EventListener(SessionLoggedOutEvent.class)
    public void loggedOut(SessionLoggedOutEvent event) {
-      logout(event.getPrincipal());
+      Principal principal = event.getPrincipal();
+
+      // The wiz tokens issued to this browser session stop working with it
+      // (the token's clientSession claim is the browser session of the principal's client info,
+      // not XPrincipal.getSessionID(), which is generated separately)
+      if(principal instanceof SRPrincipal sr && !isLoginByTagOnly(principal) &&
+         sr.getUser() != null && sr.getUser().getSession() != null)
+      {
+         try {
+            WizTokenDenylist.revokeSession(sr.getUser().getSession(), System.currentTimeMillis() +
+               TimeUnit.HOURS.toMillis(SSOTokenService.SSO_TOKEN_EXPIRATION_HOURS));
+         }
+         catch(RuntimeException e) {
+            LOG.warn("Failed to revoke the wiz tokens of a logged out session", e);
+         }
+      }
+
+      logout(principal);
    }
 
    @Override

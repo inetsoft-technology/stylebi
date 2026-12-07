@@ -1390,9 +1390,8 @@ public class ViewsheetAssemblyAgentController {
     * (Redmine #81326). The native Viewer refuses to create or overwrite a bookmark for a user
     * without the {@code Bookmark} action permission, in
     * {@link VSBookmarkService#checkAddBookmark} -- the only place that permission is checked on
-    * the server. That check is handed this controller's wiz-tagged principal, which
-    * {@code WizDelegatingCheckPermissionStrategy} approves unconditionally, so it is repeated
-    * here on the real user's grants, before anything is written. Opening, listing, deleting and
+    * the server. That check is repeated here on the request principal's grants, before
+    * anything is written. Opening, listing, deleting and
     * renaming bookmarks stay unchecked, as in the Viewer.
     */
    private void requireBookmarkPermission(Principal user, String tool) throws SecurityException {
@@ -1406,15 +1405,12 @@ public class ViewsheetAssemblyAgentController {
    /**
     * Evaluates a user-facing viewsheet action ({@code Bookmark}, {@code ShareBookmark},
     * {@code ShareToAll}) against the real user's grants. Every request on this controller
-    * carries a wiz-tagged principal, which {@code WizDelegatingCheckPermissionStrategy} approves
-    * unconditionally (Redmine #76630); Redmine #79486 and #81326 carve these resources out of
-    * that bypass, so the check runs on a copy of the principal with the wiz tag removed (same
-    * name, roles, groups and organization).
+    * carries a wiz principal with the user's real roles, groups and organization.
     */
    private boolean hasActionPermission(Principal user, String resource)
       throws SecurityException
    {
-      return securityEngine.checkPermission(WizUtil.nonWizCopy(user), ResourceType.VIEWSHEET_ACTION,
+      return securityEngine.checkPermission(user, ResourceType.VIEWSHEET_ACTION,
                                             resource, ResourceAction.READ);
    }
 
@@ -1709,7 +1705,7 @@ public class ViewsheetAssemblyAgentController {
       // ExportExpandComponents toolbar actions are evaluated on a copy without the wiz tag (and
       // without the login check, which a toolbar action would otherwise fail). The copy is only
       // used for these checks; the export itself keeps running as the wiz principal.
-      Principal permissionUser = WizUtil.toolbarCheckPrincipal(user);
+      Principal permissionUser = user;
 
       if(!securityEngine.checkPermission(permissionUser, ResourceType.VIEWSHEET_TOOLBAR_ACTION,
                                          "Export", ResourceAction.READ))
@@ -3865,9 +3861,8 @@ public class ViewsheetAssemblyAgentController {
          }
       }
 
-      // Bug #79530: WizDelegatingCheckPermissionStrategy approves the engine's own WRITE checks
-      // for a wiz principal, so the user's real write permission is verified here, before
-      // ensureParentFolder creates anything and before setViewsheet writes.
+      // Bug #79530: verify the user's write permission here, before ensureParentFolder creates
+      // anything and before setViewsheet writes.
       WizUtil.requireSaveWritePermission(viewsheetService.getAssetRepository(), entry, xp,
                                          "viewsheet");
 
@@ -3883,7 +3878,7 @@ public class ViewsheetAssemblyAgentController {
          (auditParent != null ? auditParent.getDescription() + "/" : "") + entry.getName();
 
       try {
-         if(entry != oldEntry && ensureParentFolder(entry, WizUtil.saveCheckPrincipal(xp))) {
+         if(entry != oldEntry && ensureParentFolder(entry, xp)) {
             result.put("createdFolder", entry.getParent().getPath());
          }
       }

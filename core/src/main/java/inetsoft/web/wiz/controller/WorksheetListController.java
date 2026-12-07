@@ -53,13 +53,11 @@ public class WorksheetListController {
 
    /**
     * Lists every worksheet the caller may READ. wiz-services also uses it as its worksheet ACL, so
-    * the listing and its permission walk run as the real user
-    * ({@link SRPrincipal#withoutWizBypass}): with the wiz-tagged principal every check passes and
-    * every worksheet would be listed for everyone.
+    * the listing and its permission walk run on the request principal.
     */
    @GetMapping(value = "/v1/worksheets", produces = MediaType.APPLICATION_JSON_VALUE)
    public List<WorksheetListEntry> listWorksheets(Principal principal) throws Exception {
-      Principal reader = SRPrincipal.withoutWizBypass(principal);
+      Principal reader = principal;
       return SheetListSupport.list(worksheetService.getWorksheets(reader).getSheets(), reader,
                                    assetRepository, WorksheetListEntry::new);
    }
