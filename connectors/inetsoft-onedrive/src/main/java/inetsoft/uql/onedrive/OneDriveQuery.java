@@ -107,7 +107,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     */
    public void setExcelSheet(String excelSheet) {
       this.excelSheet = excelSheet;
-      this.excelSheetDefaulted = false;
+      clearDefaultedFlagWhenNamed(excelSheet);
 
       try {
          this.loadColumns();
@@ -157,7 +157,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     */
    public void setExcelSheetName(String excelSheetName) {
       this.excelSheet = excelSheetName;
-      this.excelSheetDefaulted = false;
+      clearDefaultedFlagWhenNamed(excelSheetName);
    }
 
    /**
@@ -345,13 +345,15 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     * query is filled; {@code excelSheetName} is the key a caller can write to name the sheet.
     */
    public String getAmbiguousSheetRefusal() {
-      if(!excelSheetDefaulted || path == null || temp == null || !temp.exists()) {
+      if(path == null || temp == null || !temp.exists()) {
          return null;
       }
 
+      // Pins a blank sheet to the first one and sets excelSheetDefaulted, so this does not depend on
+      // an earlier read of the sheet list having done it.
       String[] sheets = getExcelSheetNames();
 
-      if(sheets == null || sheets.length <= 1) {
+      if(!excelSheetDefaulted || sheets == null || sheets.length <= 1) {
          return null;
       }
 
@@ -359,6 +361,13 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
       return OneDriveFileUtil.describeMultiSheetWorkbook(
          ds == null ? null : ds.getName(), path, sheets) +
          "; name the sheet to use with queryParams.excelSheetName.";
+   }
+
+   /** A blank value names no sheet, so it must not end the "only defaulted" state. */
+   private void clearDefaultedFlagWhenNamed(String sheet) {
+      if(sheet != null && !sheet.isBlank()) {
+         excelSheetDefaulted = false;
+      }
    }
 
    public File getTempFile() {
@@ -401,7 +410,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
             }
          }
 
-         if(this.excelSheet == null || this.excelSheet.isEmpty()) {
+         if(this.excelSheet == null || this.excelSheet.isBlank()) {
             this.excelSheet = sheets[0];
             this.excelSheetDefaulted = true;
          }

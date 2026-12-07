@@ -36,6 +36,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.io.InputStream;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -45,8 +46,9 @@ import static org.mockito.Mockito.*;
 /**
  * The query-params build path (add_table / edit_table / the worksheet-table probe) writes a
  * OneDrive query through {@code TabularQueryContractSupport.applyQueryContract} and then loads its
- * output columns. A multi-sheet workbook with no sheet named must be refused at that load, naming
- * the sheets and the {@code excelSheetName} key, instead of silently binding to the first sheet.
+ * output columns. A multi-sheet workbook with no sheet named (absent, empty or blank) must be
+ * refused by {@code applyQueryContract}, naming the sheets and the {@code excelSheetName} key,
+ * instead of silently binding to the first sheet.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(
@@ -106,6 +108,40 @@ class OneDriveMultiSheetBuildTest {
       assertFalse(sheet1.isEmpty());
       assertFalse(sheet2.isEmpty());
       assertNotEquals(sheet1, sheet2, "each sheet has its own headers");
+   }
+
+   @Test
+   void aBlankSheetNameIsNoSheetNameInEitherParameterOrder() {
+      for(String blank : new String[] { "", " " }) {
+         Map<String, Object> pathFirst = new LinkedHashMap<>();
+         pathFirst.put("path", "Test/" + MULTI);
+         pathFirst.put("excelSheetName", blank);
+         Map<String, Object> sheetFirst = new LinkedHashMap<>();
+         sheetFirst.put("excelSheetName", blank);
+         sheetFirst.put("path", "Test/" + MULTI);
+
+         for(Map<String, Object> queryParams : List.of(pathFirst, sheetFirst)) {
+            Exception ex = assertThrows(Exception.class,
+               () -> build(query(MULTI), queryParams), "'" + blank + "' " + queryParams.keySet());
+            assertTrue(ex.getMessage().contains("excelSheetName"), ex.getMessage());
+         }
+      }
+   }
+
+   /** What edit_table does: omitted params go back to their defaults, then the request is applied. */
+   @Test
+   void restatingAPathOnlyEditOfANamedSheetIsRefused() throws Exception {
+      OneDriveQuery query = query(MULTI);
+      build(query, Map.of("path", "Test/" + MULTI, "excelSheetName", "Sheet2"));
+
+      Map<String, Object> restated = Map.of("path", "Test/" + MULTI);
+      TabularQuerySchema schema = new TabularSchemaExtractor().extract(query, query.getType());
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(query.getClass());
+      TabularQueryContractSupport.resetOmittedToDefaults(query, pmap, schema, restated);
+
+      Exception ex = assertThrows(Exception.class, () ->
+         TabularQueryContractSupport.applyQueryContract(query, pmap, schema, restated, "OneDrive"));
+      assertTrue(ex.getMessage().contains("excelSheetName"), ex.getMessage());
    }
 
    @Test
