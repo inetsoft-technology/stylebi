@@ -2546,4 +2546,175 @@ class AdminScheduleGatewayTest {
       assertTrue(ex.getMessage().contains("actionIndex is required"), ex.getMessage());
       assertFalse(ex.getMessage().contains(ZIP_PW));
    }
+
+   // Bug #83074, a stored value the API DTO cannot represent must not hide the whole action
+
+   private inetsoft.sree.schedule.ViewsheetAction lenientAction() {
+      inetsoft.sree.schedule.ViewsheetAction internal = new inetsoft.sree.schedule.ViewsheetAction();
+      internal.setViewsheet("1^128^__NULL__^Examples/Census^host-org");
+      internal.setBookmarks(new String[] { "(Home)" });
+      internal.setBookmarkUsers(new IdentityID[] { callerOwner });
+      return internal;
+   }
+
+   private List<Object> readLenient(inetsoft.sree.schedule.ViewsheetAction internal,
+                                    List<ActionIssueView> issues)
+      throws Exception
+   {
+      inetsoft.sree.schedule.ScheduleTask task = new inetsoft.sree.schedule.ScheduleTask("t83074");
+      task.addAction(internal);
+      when(repository.getScheduleTask("t83074")).thenReturn(task);
+      when(repository.checkPermission(user, ResourceType.SCHEDULE_TASK, "t83074",
+                                      ResourceAction.READ)).thenReturn(true);
+      return gateway.getTaskActionsLenient("t83074", null, user, issues);
+   }
+
+   @Test
+   void getTaskActionsLenient_snapshotSaveFormatIsSkippedAndTheActionKept() throws Exception {
+      inetsoft.sree.schedule.ViewsheetAction internal = lenientAction();
+      internal.setFilePath(2, new ServerPathInfo("/pdf", null, null));
+      internal.setFilePath(3, new ServerPathInfo("/snap", null, null));
+      List<ActionIssueView> issues = new java.util.ArrayList<>();
+
+      List<Object> actions = readLenient(internal, issues);
+
+      ViewsheetAction dto = assertInstanceOf(ViewsheetAction.class, actions.get(0));
+      assertEquals(1, dto.getSaveToServerFilePaths().size());
+      assertEquals(ViewsheetAction.Format.PDF, dto.getSaveToServerFilePaths().get(0).getFormat());
+      assertEquals(1, issues.size());
+      assertEquals(0, issues.get(0).actionIndex());
+      assertEquals("saveFormat", issues.get(0).kind());
+      assertEquals(3, issues.get(0).formatId());
+      assertTrue(issues.get(0).message().contains("not re-sendable"));
+      assertFalse(issues.get(0).message().contains("/snap"));
+      // the stored action is not touched
+      assertEquals("/snap", internal.getFilePath(3));
+   }
+
+   @Test
+   void getTaskActionsLenient_idAboveTableAndNegativeDoNotThrow() throws Exception {
+      inetsoft.sree.schedule.ViewsheetAction internal = lenientAction();
+      internal.setFilePath(2, new ServerPathInfo("/pdf", null, null));
+      internal.setFilePath(9, new ServerPathInfo("/nine", null, null));
+      internal.setFilePath(-1, new ServerPathInfo("/neg", null, null));
+      List<ActionIssueView> issues = new java.util.ArrayList<>();
+
+      List<Object> actions = readLenient(internal, issues);
+
+      ViewsheetAction dto = assertInstanceOf(ViewsheetAction.class, actions.get(0));
+      assertEquals(1, dto.getSaveToServerFilePaths().size());
+      assertEquals(2, issues.size());
+      assertTrue(issues.stream().allMatch(i -> "saveFormat".equals(i.kind())));
+      assertEquals(java.util.Set.of(9, -1),
+                   issues.stream().map(ActionIssueView::formatId)
+                      .collect(java.util.stream.Collectors.toSet()));
+   }
+
+   @Test
+   void getTaskActionsLenient_unknownEmailFormatIsSkipped() throws Exception {
+      inetsoft.sree.schedule.ViewsheetAction internal = lenientAction();
+      internal.setFileFormat("Snapshot");
+      List<ActionIssueView> issues = new java.util.ArrayList<>();
+
+      List<Object> actions = readLenient(internal, issues);
+
+      ViewsheetAction dto = assertInstanceOf(ViewsheetAction.class, actions.get(0));
+      assertNull(dto.getFormat());
+      assertEquals(1, issues.size());
+      assertEquals("emailFormat", issues.get(0).kind());
+      assertEquals("Snapshot", issues.get(0).value());
+      assertNull(issues.get(0).formatId());
+   }
+
+   @Test
+   void getTaskActionsLenient_actionWithoutBookmarksDoesNotThrow() throws Exception {
+      inetsoft.sree.schedule.ViewsheetAction internal = new inetsoft.sree.schedule.ViewsheetAction();
+      internal.setViewsheet("1^128^__NULL__^Examples/Census^host-org");
+      List<ActionIssueView> issues = new java.util.ArrayList<>();
+
+      List<Object> actions = readLenient(internal, issues);
+
+      assertInstanceOf(ViewsheetAction.class, actions.get(0));
+      assertTrue(issues.isEmpty());
+   }
+
+   @Test
+   void getTaskActionsLenient_validActionHasNoIssuesAndNoActionIssuesKey() throws Exception {
+      inetsoft.sree.schedule.ViewsheetAction internal = lenientAction();
+      internal.setFilePath(2, new ServerPathInfo("/pdf", null, null));
+      internal.setFilePath(5, new ServerPathInfo("/html", null, null));
+      internal.setFileFormat("PDF");
+      List<ActionIssueView> issues = new java.util.ArrayList<>();
+
+      List<Object> actions = readLenient(internal, issues);
+
+      assertTrue(issues.isEmpty());
+      ViewsheetAction dto = assertInstanceOf(ViewsheetAction.class, actions.get(0));
+      assertEquals(2, dto.getSaveToServerFilePaths().size());
+
+      com.fasterxml.jackson.databind.ObjectMapper mapper =
+         new com.fasterxml.jackson.databind.ObjectMapper();
+      mapper.configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS,
+                       false);
+      ScheduleTaskView view = new ScheduleTaskView("t83074", "/", null, null,
+                                                   List.of(), actions, null, issues);
+      assertFalse(mapper.valueToTree(view).has("actionIssues"));
+
+      ScheduleTaskView withIssue = new ScheduleTaskView(
+         "t83074", "/", null, null, List.of(), actions, null,
+         List.of(new ActionIssueView(0, "saveFormat", 3, null, "m")));
+      assertTrue(mapper.valueToTree(withIssue).has("actionIssues"));
+   }
+
+   @Test
+   void strictConstructorStillThrowsForSnapshotSaveFormat() {
+      inetsoft.sree.schedule.ViewsheetAction internal = lenientAction();
+      internal.setFilePath(3, new ServerPathInfo("/snap", null, null));
+
+      assertThrows(IllegalArgumentException.class, () -> new ViewsheetAction(internal));
+   }
+
+   @Test
+   void lenientAndStrictProduceIdenticalOutputForEveryValidSaveFormat() {
+      com.fasterxml.jackson.databind.ObjectMapper mapper =
+         new com.fasterxml.jackson.databind.ObjectMapper();
+      mapper.configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS,
+                       false);
+
+      for(int id = 0; id <= 6; id++) {
+         if(id == 3) {
+            continue; // Snapshot has no API format
+         }
+
+         inetsoft.sree.schedule.ViewsheetAction internal = lenientAction();
+         internal.setFilePath(id, new ServerPathInfo("/p" + id, null, null));
+         List<ViewsheetAction.SkippedFormat> skipped = new java.util.ArrayList<>();
+
+         assertEquals(mapper.valueToTree(new ViewsheetAction(internal)),
+                      mapper.valueToTree(ViewsheetAction.lenient(internal, skipped)),
+                      "format id " + id);
+         assertTrue(skipped.isEmpty(), "format id " + id);
+      }
+   }
+
+   @Test
+   void getTaskActionsLenient_issueActionIndexNamesTheAffectedAction() throws Exception {
+      inetsoft.sree.schedule.ViewsheetAction first = lenientAction();
+      first.setFilePath(2, new ServerPathInfo("/pdf", null, null));
+      inetsoft.sree.schedule.ViewsheetAction second = lenientAction();
+      second.setFilePath(3, new ServerPathInfo("/snap", null, null));
+      inetsoft.sree.schedule.ScheduleTask task = new inetsoft.sree.schedule.ScheduleTask("t83074");
+      task.addAction(first);
+      task.addAction(second);
+      when(repository.getScheduleTask("t83074")).thenReturn(task);
+      when(repository.checkPermission(user, ResourceType.SCHEDULE_TASK, "t83074",
+                                      ResourceAction.READ)).thenReturn(true);
+      List<ActionIssueView> issues = new java.util.ArrayList<>();
+
+      List<Object> actions = gateway.getTaskActionsLenient("t83074", null, user, issues);
+
+      assertEquals(2, actions.size());
+      assertEquals(1, issues.size());
+      assertEquals(1, issues.get(0).actionIndex());
+   }
 }

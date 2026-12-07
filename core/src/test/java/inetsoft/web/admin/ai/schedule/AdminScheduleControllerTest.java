@@ -122,7 +122,8 @@ class AdminScheduleControllerTest {
       when(scheduleGateway.getScheduleTask(taskId, null, principal)).thenReturn(task);
       when(scheduleGateway.getScheduleTaskPath(taskId, principal)).thenReturn("A/B");
       when(scheduleGateway.getTaskConditionsLenient(taskId, null, principal)).thenReturn(conditions);
-      when(scheduleGateway.getTaskActionsLenient(taskId, null, principal)).thenReturn(actions);
+      when(scheduleGateway.getTaskActionsLenient(eq(taskId), isNull(), eq(principal), anyList()))
+         .thenReturn(actions);
 
       ScheduleTaskView result = controller.getTask(taskId, principal);
 

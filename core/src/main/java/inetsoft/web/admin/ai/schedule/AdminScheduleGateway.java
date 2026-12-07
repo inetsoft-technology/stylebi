@@ -963,19 +963,58 @@ public class AdminScheduleGateway {
    public List<Object> getTaskActionsLenient(String taskId, String organizationid, Principal user)
       throws Exception
    {
+      return getTaskActionsLenient(taskId, organizationid, user, new ArrayList<>());
+   }
+
+   /**
+    * Like {@link #getTaskActionsLenient(String, String, Principal)}, and a viewsheet action whose
+    * stored Save to Disk or email formats the API cannot represent is still returned, without
+    * those entries, instead of as a placeholder. Each skipped entry is added to {@code issues}.
+    * The stored task is not modified.
+    */
+   public List<Object> getTaskActionsLenient(String taskId, String organizationid, Principal user,
+                                             List<ActionIssueView> issues)
+      throws Exception
+   {
       inetsoft.sree.schedule.ScheduleTask task = getTask(taskId, user);
       List<Object> list = new ArrayList<>();
 
-      task.getActionStream().forEach(a -> {
+      for(int i = 0; i < task.getActionCount(); i++) {
+         inetsoft.sree.schedule.ScheduleAction a = task.getAction(i);
+
          try {
-            list.add(convertAction(a));
+            if(a instanceof inetsoft.sree.schedule.ViewsheetAction) {
+               List<ViewsheetAction.SkippedFormat> skipped = new ArrayList<>();
+               list.add(ViewsheetAction.lenient((inetsoft.sree.schedule.ViewsheetAction) a, skipped));
+
+               for(ViewsheetAction.SkippedFormat entry : skipped) {
+                  issues.add(toIssue(i, entry));
+               }
+            }
+            else {
+               list.add(convertAction(a));
+            }
          }
          catch(IllegalArgumentException e) {
             list.add(new UnsupportedScheduleItem(a.getClass().getName()));
          }
-      });
+      }
 
       return list;
+   }
+
+   private static ActionIssueView toIssue(int actionIndex, ViewsheetAction.SkippedFormat entry) {
+      if(ViewsheetAction.SkippedFormat.SAVE_FORMAT.equals(entry.kind())) {
+         return new ActionIssueView(actionIndex, entry.kind(), entry.formatId(), null,
+            "Save to Disk format id " + entry.formatId() + " is not a format the API can " +
+            "represent (and the scheduler cannot run it). It is left out of this action; it is " +
+            "not re-sendable, and re-sending the action drops it.");
+      }
+
+      return new ActionIssueView(actionIndex, entry.kind(), null, entry.value(),
+         "Email file format \"" + entry.value() + "\" is not a format the API can represent. " +
+         "format is left empty on this action; it is not re-sendable, and re-sending the " +
+         "action drops it.");
    }
 
    /**
