@@ -875,6 +875,27 @@ class WizVisualizationServiceTest {
    }
 
    @Test
+   void renameRejectsNonexistentIdentifierNamingIt() throws Exception {
+      AssetRepository assetRepository = mock(AssetRepository.class);
+      WizVisualizationService service = createService(mock(ViewsheetService.class), assetRepository);
+
+      AssetEntry ghost = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+         WizVisualizationService.VISUALIZATION_COMPONENTS_FOLDER_PATH + "/ghost-0000", null);
+      String identifier = ghost.toIdentifier();
+      when(assetRepository.containsEntry(any(AssetEntry.class))).thenReturn(false);
+
+      IllegalArgumentException e = assertThrows(
+         IllegalArgumentException.class,
+         () -> service.renameVisualization(
+            new WizVisualizationRenameRequest(identifier, "New Name"), mock(Principal.class)));
+
+      assertTrue(e.getMessage().contains(identifier), e.getMessage());
+      verify(assetRepository, never()).changeSheet(
+         any(AssetEntry.class), any(AssetEntry.class), any(Principal.class), anyBoolean());
+   }
+
+   @Test
    void renameSetsAliasAndPersistsAnAliasOnlyChangeSheet() throws Exception {
       AssetRepository assetRepository = mock(AssetRepository.class);
       WizVisualizationService service = createService(mock(ViewsheetService.class), assetRepository);
@@ -884,6 +905,7 @@ class WizVisualizationServiceTest {
          WizVisualizationService.VISUALIZATION_COMPONENTS_FOLDER_PATH + "/vs1", null);
       String identifier = inside.toIdentifier();
       Principal principal = mock(Principal.class);
+      when(assetRepository.containsEntry(any(AssetEntry.class))).thenReturn(true);
 
       WizVisualizationRenameResult result = service.renameVisualization(
          new WizVisualizationRenameRequest(identifier, "  New Name  "), principal);
