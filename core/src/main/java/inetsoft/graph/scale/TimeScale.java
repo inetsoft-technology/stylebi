@@ -779,8 +779,10 @@ public class TimeScale extends Scale {
       Format fmt = getAxisSpec().getTextSpec().getFormat();
 
       if(fmt instanceof DateFormat && type >= 0 && type < Calendar.ZONE_OFFSET) {
-         Calendar now = new GregorianCalendar();
-         Calendar next = new GregorianCalendar();
+         // use a fixed reference (start of a year) instead of the current time, so the
+         // result does not depend on the wall clock (e.g. 23:30 + 1 hour is the next day)
+         Calendar now = new GregorianCalendar(2001, Calendar.JANUARY, 1);
+         Calendar next = new GregorianCalendar(2001, Calendar.JANUARY, 1);
          next.add(type, 1);
 
          if(fmt.format(now.getTime()).equals(fmt.format(next.getTime()))) {

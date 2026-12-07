@@ -182,6 +182,27 @@ class TimeScaleTest {
       assertEquals("2025-01-06", fmt1.format(new Date(date(2025, Calendar.JANUARY, 6, 0, 0, 0))));
    }
 
+   // Bug #83046: the decision must not depend on the wall clock (23:30 + 1 hour is the next day,
+   // and on the last day of a month + 1 day is the next month).
+   @Test
+   void higherIntervalDecisionIsIndependentOfTheWallClock() {
+      assertFalse(isUniform(TimeScale.HOUR, "yyyy-MM-dd"),
+         "hourly data formatted as a date collapses to one label per day");
+      assertFalse(isUniform(TimeScale.DAY, "yyyy-MM"),
+         "daily data formatted as a month collapses to one label per month");
+      assertTrue(isUniform(TimeScale.DAY, "yyyy-MM-dd"),
+         "daily data formatted as a date keeps one label per tick");
+      assertTrue(isUniform(TimeScale.HOUR, "yyyy-MM-dd HH"),
+         "hourly data formatted with the hour keeps one label per tick");
+   }
+
+   private static boolean isUniform(int type, String pattern) {
+      TimeScale scale = new TimeScale(new Date(JAN_1_2024), new Date(MAR_31_2024));
+      scale.setType(type);
+      scale.getAxisSpec().getTextSpec().setFormat(new SimpleDateFormat(pattern));
+      return scale.isUniformInterval();
+   }
+
    private static Format getDefaultLabelFormat() {
       TimeScale scale = new TimeScale("start");
       scale.init(new DefaultDataSet(new Object[][] {
