@@ -212,8 +212,36 @@ class ExportAdmissionTest {
       // the heap reading never changes, so nothing beyond the limit may get in
       assertFalse(awaitActiveAbove(a, 10, 300));
       assertEquals(10, a.getActiveCount());
-      hs[0].release.countDown();
-      assertTrue(awaitActiveAbove(a, 9, 2000) || a.getActiveCount() == 10);
+      Holder first = null;
+
+      for(Holder h : hs) {
+         if(h.acquired.getCount() == 0) {
+            first = h;
+            break;
+         }
+      }
+
+      first.release.countDown();
+      assertNull(first.f.get(2, TimeUnit.SECONDS));
+      // one slot freed, so exactly one waiter is admitted and the count is back at 10
+      long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+      int admitted = 0;
+
+      while(admitted < 11 && System.nanoTime() < end) {
+         admitted = 0;
+
+         for(Holder h : hs) {
+            if(h.acquired.getCount() == 0) {
+               admitted++;
+            }
+         }
+
+         Thread.onSpinWait();
+      }
+
+      assertEquals(11, admitted);
+      assertEquals(10, a.getActiveCount());
+      assertFalse(awaitActiveAbove(a, 10, 300));
 
       for(Holder h : hs) {
          h.release.countDown();
@@ -234,6 +262,32 @@ class ExportAdmissionTest {
       for(Holder h : hs) {
          assertTrue(h.acquired.await(2, TimeUnit.SECONDS));
       }
+
+      for(Holder h : hs) {
+         h.release.countDown();
+      }
+   }
+
+   @Test
+   void reserveCapLetsLargeHeapAdmitManyExports() throws Exception {
+      Probe probe = new Probe() {
+         public long maxBytes() { return 32L * 1024 * 1024 * 1024; }
+      };
+      probe.used.set(2L * 1024 * 1024 * 1024);
+      // fraction 0.05 alone would charge 1.6 GB per export and admit at most 17; the 256 MB
+      // cap allows (0.9 * 32 GB - 2 GB) / 256 MB = 107 exports
+      ExportAdmission a = new ExportAdmission(2, 0, 0.9, 0.05, 256L * 1024 * 1024, probe, 20);
+      Holder[] hs = new Holder[40];
+
+      for(int i = 0; i < hs.length; i++) {
+         hs[i] = new Holder(a);
+      }
+
+      for(Holder h : hs) {
+         assertTrue(h.acquired.await(5, TimeUnit.SECONDS));
+      }
+
+      assertEquals(40, a.getActiveCount());
 
       for(Holder h : hs) {
          h.release.countDown();

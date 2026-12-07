@@ -49,13 +49,20 @@ import java.util.concurrent.locks.ReentrantLock;
  * allocated yet is what bounds a burst of actions that all arrive at once while the heap is
  * still low: with the defaults a JVM admits at most about (threshold - baseline) / reserve
  * exports at a time, whatever its heap size, and a large steady-state heap with no pressure
- * from exports is not throttled below that bound. An optional hard cap bounds the number of
+ * from exports is not throttled below that bound. The reserve per export is
+ * {@code min(reserve * max, reserveCap)}: the cap keeps a large heap from charging a
+ * disproportionate amount per export (32 GB * 0.05 would be 1.6 GB), so the bound grows with
+ * the heap instead of staying near 18. {@code live} already contains what admitted exports
+ * have allocated and the reserve is charged for them as well, so the gate is deliberately
+ * conservative once exports are running; it only errs towards fewer concurrent exports. An optional hard cap bounds the number of
  * concurrent exports. A thread that already holds a permit is not made to wait again, so
  * nested use cannot deadlock on itself.
  * <p>
  * Properties: {@code schedule.export.min.concurrent} (default 2),
  * {@code schedule.export.heap.threshold} (default 0.9),
- * {@code schedule.export.heap.reserve} (default 0.05, fraction of the maximum heap) and
+ * {@code schedule.export.heap.reserve} (default 0.05, fraction of the maximum heap),
+ * {@code schedule.export.heap.reserve.max} (default 268435456, bytes, upper bound of the
+ * reserve per export) and
  * {@code schedule.export.max.concurrent} (default 0, unlimited).
  */
 public final class ExportAdmission {
@@ -71,6 +78,13 @@ public final class ExportAdmission {
    ExportAdmission(int floor, int hardCap, double threshold, double reserve, HeapProbe probe,
                    long recheckMillis)
    {
+      this(floor, hardCap, threshold, reserve, Long.MAX_VALUE, probe, recheckMillis);
+   }
+
+   ExportAdmission(int floor, int hardCap, double threshold, double reserve, long reserveCap,
+                   HeapProbe probe, long recheckMillis)
+   {
+      this.reserveCap = Math.max(0, reserveCap);
       this.floor = Math.max(1, floor);
       this.hardCap = hardCap > 0 ? Math.max(hardCap, this.floor) : 0;
       this.threshold = threshold;
@@ -155,7 +169,13 @@ public final class ExportAdmission {
       }
 
       long max = probe.maxBytes();
-      return max <= 0 || probe.usedBytes() + active * reserve * max <= threshold * max;
+
+      if(max <= 0) {
+         return true;
+      }
+
+      double perExport = Math.min(reserve * max, reserveCap);
+      return probe.usedBytes() + active * perExport <= threshold * max;
    }
 
    private void release() {
@@ -247,7 +267,9 @@ public final class ExportAdmission {
          reserve = 0.05;
       }
 
-      return new ExportAdmission(floor, cap, threshold, reserve, new RuntimeProbe(), 1000);
+      long reserveCap = longProperty("schedule.export.heap.reserve.max", 256L * 1024 * 1024);
+      return new ExportAdmission(floor, cap, threshold, reserve, reserveCap, new RuntimeProbe(),
+                                 1000);
    }
 
    private static String property(String name, String def) {
@@ -264,6 +286,15 @@ public final class ExportAdmission {
    private static int intProperty(String name, int def) {
       try {
          return Integer.parseInt(property(name, String.valueOf(def)).trim());
+      }
+      catch(NumberFormatException e) {
+         return def;
+      }
+   }
+
+   private static long longProperty(String name, long def) {
+      try {
+         return Long.parseLong(property(name, String.valueOf(def)).trim());
       }
       catch(NumberFormatException e) {
          return def;
@@ -289,6 +320,7 @@ public final class ExportAdmission {
    private final int hardCap;
    private final double threshold;
    private final double reserve;
+   private final long reserveCap;
    private final HeapProbe probe;
    private final long recheckNanos;
    private final ReentrantLock lock = new ReentrantLock(true);
