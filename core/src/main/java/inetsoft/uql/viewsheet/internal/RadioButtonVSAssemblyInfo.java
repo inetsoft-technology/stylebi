@@ -255,14 +255,12 @@ public class RadioButtonVSAssemblyInfo extends ListInputVSAssemblyInfo
 
       boolean contained = false;
 
-      for(int i = 0; i < values.length; i++) {
-         Object value = Tool.getData(getDataType(), values[i]);
+      int index = findSelectedIndex(selectedObject, values,
+                                    v -> getInputData(getDataType(), v));
 
-         if(isSelectedObjectEqual(selectedObject, value)) {
-            selectedObject = values[i];
-            contained = true;
-            break;
-         }
+      if(index >= 0) {
+         selectedObject = values[index];
+         contained = true;
       }
 
       // don't clear selected value if values are set through script (45582).

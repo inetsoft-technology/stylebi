@@ -226,13 +226,11 @@ public class CheckBoxVSAssemblyInfo extends ListInputVSAssemblyInfo
 
       for(int i = 0; i < selectedObjects.length; i++) {
          boolean contained = false;
+         int index = findSelectedIndex(selectedObjects[i], values, null);
 
-         for(int j = 0; j < values.length; j++) {
-            if(isSelectedObjectEqual(selectedObjects[i], values[j])) {
-               selectedObjects[i] = values[j];
-               contained = true;
-               break;
-            }
+         if(index >= 0) {
+            selectedObjects[i] = values[index];
+            contained = true;
          }
 
          if(contained) {

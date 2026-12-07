@@ -2871,7 +2871,8 @@ public class VSInputService {
          firstValue = convertWallClockDate(type, firstValue);
       }
 
-      Object obj = firstValue == null ? null : Tool.getData(type, firstValue);
+      Object obj = firstValue == null ? null :
+         ListInputVSAssemblyInfo.getInputData(type, firstValue);
 
       if(values !=null && values.length > 0 && obj == null && type.equals(CoreTool.BOOLEAN) && values[0].equals("")) {
          obj = "";
@@ -2891,7 +2892,7 @@ public class VSInputService {
 
          if(values != null) {
             for(int i = 0; i < values.length; i++) {
-               objs[i] = Tool.getData(type, values[i]);
+               objs[i] = ListInputVSAssemblyInfo.getInputData(type, values[i]);
             }
          }
 

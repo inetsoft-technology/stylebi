@@ -829,6 +829,15 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          return null;
       }
 
+      // exact match first so that items with the same text but different values (e.g.
+      // timestamps differing only by the milliseconds) keep their own label (Bug #83267)
+      for(int i = 0; i < values.length; i++) {
+         if(Tool.equals(values[i], obj) && !indexs.get(i)) {
+            indexs.set(i);
+            return labels[i];
+         }
+      }
+
       for(int i = 0; i < values.length; i++) {
          if(isSelectedObjectEqual(values[i], obj) && !indexs.get(i)) {
             indexs.set(i);
@@ -890,6 +899,75 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
     */
    public abstract void validate();
 
+   /**
+    * Find the index of the value that matches the selected object. An exact match is preferred
+    * over the text match so that values that have the same text but are not equal (e.g.
+    * timestamps that differ only by the milliseconds) are not collapsed into the first one.
+    *
+    * @param selected the selected object.
+    * @param values   the candidate values.
+    * @param convert  converts a candidate value before the comparison, null for none.
+    *
+    * @return the index of the matching value, or -1 if none matches.
+    */
+   protected int findSelectedIndex(Object selected, Object[] values,
+                                   java.util.function.UnaryOperator<Object> convert)
+   {
+      for(int i = 0; i < values.length; i++) {
+         if(selected != null && Tool.equals(selected, convert == null ? values[i] :
+            convert.apply(values[i])))
+         {
+            return i;
+         }
+      }
+
+      for(int i = 0; i < values.length; i++) {
+         if(isSelectedObjectEqual(selected, convert == null ? values[i] :
+            convert.apply(values[i])))
+         {
+            return i;
+         }
+      }
+
+      return -1;
+   }
+
+   /**
+    * Check if the selected object is the default value. A timestamp with milliseconds only
+    * matches a default value that carries the same milliseconds.
+    */
+   protected boolean isDefaultValueEqual(Object selected, String defaultValue) {
+      if(selected instanceof java.sql.Timestamp && defaultValue != null &&
+         ((java.sql.Timestamp) selected).getTime() % 1000 != 0)
+      {
+         return Tool.equals(selected, getInputData(Tool.TIME_INSTANT, defaultValue));
+      }
+
+      return isSelectedObjectEqual(selected, defaultValue);
+   }
+
+   /**
+    * Get a typed value from the string sent by the client. A time instant string with
+    * milliseconds ("yyyy-MM-dd HH:mm:ss.SSS") keeps the milliseconds, which the default time
+    * instant parsing drops. Everything else is handled by {@link Tool#getData(String, Object)}.
+    */
+   public static Object getInputData(String type, Object val) {
+      if(Tool.TIME_INSTANT.equals(type) && val instanceof String &&
+         TIMESTAMP_MILLIS_PATTERN.matcher((String) val).matches())
+      {
+         try {
+            return new java.sql.Timestamp(
+               Tool.createGregorianDateFormat("yyyy-MM-dd HH:mm:ss.SSS").parse((String) val)
+                  .getTime());
+         }
+         catch(java.text.ParseException ignore) {
+            // fall back to the default parsing
+         }
+      }
+
+      return Tool.getData(type, val);
+   }
+
    protected boolean isSelectedObjectEqual(Object selectedObject, Object value) {
       if(Tool.equals(selectedObject, value)) {
          return true;
@@ -906,6 +984,9 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          Tool.toString(value);
       return Tool.equals(selStr, valStr);
    }
+
+   private static final java.util.regex.Pattern TIMESTAMP_MILLIS_PATTERN =
+      java.util.regex.Pattern.compile("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}");
 
    // input data
    private int stype;
