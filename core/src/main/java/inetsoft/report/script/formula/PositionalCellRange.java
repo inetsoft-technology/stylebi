@@ -252,14 +252,17 @@ public class PositionalCellRange extends CellRange {
 
    /**
     * Shift a bound if it is at or after the position. A * bound and a relative (negative)
-    * bound, which moves with the formula cell, are left unchanged.
+    * bound, which moves with the formula cell, are left unchanged. An absolute bound is
+    * never shifted below 0, because a negative index would turn it into a relative bound.
     */
    private static int adjustBound(int bound, int pos, int diff) {
+      // pos is the moved cell's position (-1 from CellInfoHandler, so every bound shifts).
+      // an insert-aware delete at the range start would need pos < bound instead of <=.
       if(bound < 0 || bound == Integer.MAX_VALUE || pos > bound) {
          return bound;
       }
 
-      return bound + diff;
+      return Math.max(0, bound + diff);
    }
 
    /**

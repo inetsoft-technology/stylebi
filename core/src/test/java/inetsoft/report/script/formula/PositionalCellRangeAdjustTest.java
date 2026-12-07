@@ -70,7 +70,10 @@ class PositionalCellRangeAdjustTest {
       // the composer passes -1 to move the whole range with a pasted cell
       "'[2,1]:[5,3]', -1, -1, 2, 1, '[4,2]:[7,4]'",
       // reversed bounds keep their order
-      "'[5,3]:[2,1]', 3, 0, 1, 0, '[6,3]:[2,1]'" })
+      "'[5,3]:[2,1]', 3, 0, 1, 0, '[6,3]:[2,1]'",
+      // an absolute bound moved above row or column 0 stays absolute at 0
+      "'[0,1]:[3,1]', -1, -1, -1, 0, '[0,1]:[2,1]'",
+      "'[2,0]:[5,2]', -1, -1, 0, -1, '[2,0]:[5,1]'" })
    void aParsedRangeKeepsItsBoundsWhenARowOrColumnIsInserted(String range, int row, int col,
                                                             int rdiff, int cdiff,
                                                             String expected)
