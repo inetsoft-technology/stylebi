@@ -29,7 +29,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@Tag("core")
+@Tag("slow")
 class UpgradableReadWriteLockTest {
    @Test
    void writeLockRestoredAfterUnlockAll() {

@@ -52,7 +52,7 @@ import static org.mockito.Mockito.*;
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class VSAQueryCalcFieldConcurrencyTest {
    @BeforeEach
    void setUp() throws Exception {

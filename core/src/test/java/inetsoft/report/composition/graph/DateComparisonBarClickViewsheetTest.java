@@ -79,7 +79,7 @@ import static org.mockito.Mockito.*;
                                   DcInMemoryViewsheetFixture.Config.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class DateComparisonBarClickViewsheetTest {
    private final DcInMemoryViewsheetFixture dcFixture = new DcInMemoryViewsheetFixture();
 

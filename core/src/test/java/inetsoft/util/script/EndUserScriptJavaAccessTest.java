@@ -64,7 +64,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @ContextConfiguration(classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome(importResources = "/inetsoft/report/script/viewsheet/ViewsheetScopeTest.vso")
-@Tag("core")
+@Tag("slow")
 @Tag("integration")
 class EndUserScriptJavaAccessTest {
    @RegisterExtension

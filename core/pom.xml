@@ -36,7 +36,7 @@
     <maven.build.timestamp.format>yyyyMMddHHmm</maven.build.timestamp.format>
     <!--
       JUnit 5 tag expression for the tests surefire runs in this module. Tags in use
-      under src/test: core (under 10 s), slow (10 s or more), integration, known-bug,
+      under src/test: core (under 5 s), slow (5 s or more on a hosted PR runner), integration, known-bug,
       known-deadlock, plus the environment tags docker, cluster and database, which are
       added next to core or slow and do not change which tests run.
       Select other tags with -Dsurefire.groups=<expr>, e.g. -Dsurefire.groups=slow or

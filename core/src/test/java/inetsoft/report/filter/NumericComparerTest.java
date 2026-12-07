@@ -29,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * Tests for {@link NumericComparer#compare(Object, Object)}.
  */
-@Tag("core")
+@Tag("slow")
 class NumericComparerTest {
    private final NumericComparer comparer = new NumericComparer();
 

@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assertions.*;
    classes = BaseTestConfiguration.class, initializers = ConfigurationContextInitializer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class SecurityEngineReloadTest {
    @BeforeEach
    void startWithSecurityDisabled() {

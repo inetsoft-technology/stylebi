@@ -50,7 +50,7 @@ import static org.junit.jupiter.api.Assertions.*;
                        initializers = ConfigurationContextInitializer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome(importResources = { "EmbeddedVS1.zip" })
-@Tag("core")
+@Tag("slow")
 @Tag("integration")
 public class ListInputStateTest {
    private static final int SIZE = 20000;

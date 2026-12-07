@@ -65,7 +65,7 @@ import static org.mockito.Mockito.*;
                                   DataSourceRegistryRootLockTest.RegistryConfig.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class DataSourceRegistryRootLockTest {
    @Configuration
    static class RegistryConfig {
