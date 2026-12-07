@@ -1106,15 +1106,18 @@ public class DefaultAxis extends Axis {
       }
 
       for(int i = 0; i < vlabels.length; i++) {
-         if(!isMinTickVisible() && i == 0 ||
+         boolean hiddenByTick = !isMinTickVisible() && i == 0 ||
             !isMaxTickVisible() && i == vlabels.length - 1 ||
-            skip > 0 && i % skip != 0 && i < vlabels.length - 1)
-         {
+            skip > 0 && i % skip != 0 && i < vlabels.length - 1;
+
+         if(hiddenByTick) {
             vlabels[i].setZIndex(-1);
             updateAnchor(vlabels, i);
          }
 
-         if(vlabels[i].getZIndex() < 0) {
+         // an empty or null label is not painted (zIndex -1) but still needs a slot so
+         // the tick can be selected, unless it is hidden for another reason
+         if(vlabels[i].getZIndex() < 0 && !(isBlankLabel(vlabels[i]) && !hiddenByTick)) {
             continue;
          }
 
@@ -1313,7 +1316,9 @@ public class DefaultAxis extends Axis {
       // move labels inside bounds
       for(int i = 0; i < vlabels.length; i++) {
          // make sure the first is within the bounds
-         if((i == 0 || i == ticks.length - 1) && ticks.length > 1) {
+         if((i == 0 || i == ticks.length - 1) && ticks.length > 1 &&
+            !isBlankLabel(vlabels[i]))
+         {
             double rotation = vlabels[i].getTextSpec().getRotation();
             Point2D lpos = line.getTickPosition(tlocs[i], 0);
             Point2D opos2;
@@ -1374,9 +1379,14 @@ public class DefaultAxis extends Axis {
    /**
     * If axis in middle, flip the position of labels overlapping vos.
     */
+   private static boolean isBlankLabel(VLabel label) {
+      Object lbl = label.getLabel();
+      return lbl == null || "".equals(lbl);
+   }
+
    private void moveOverlappedLabels() {
       for(int i = 0; i < vlabels.length; i++) {
-         if(isOverlapVO(vlabels[i])) {
+         if(!isBlankLabel(vlabels[i]) && isOverlapVO(vlabels[i])) {
             Point2D pos = vlabels[i].getPosition();
 
             flipLabel(vlabels[i]);
@@ -1754,11 +1764,17 @@ public class DefaultAxis extends Axis {
          double[] tlocs = getTickLocations(null);
          Point2D lpos = line.getTickPosition(tlocs[0], 0);
          Point2D opos2 = line.getTickPosition(tlocs[1], 0);
-         moveInside(vlabels[0], vlabels, bounds, lpos, opos2);
+
+         if(!isBlankLabel(vlabels[0])) {
+            moveInside(vlabels[0], vlabels, bounds, lpos, opos2);
+         }
 
          lpos = line.getTickPosition(tlocs[tlocs.length - 1], 0);
          opos2 = line.getTickPosition(tlocs[tlocs.length - 2], 0);
-         moveInside(vlabels[vlabels.length - 1], vlabels, bounds, lpos, opos2);
+
+         if(!isBlankLabel(vlabels[vlabels.length - 1])) {
+            moveInside(vlabels[vlabels.length - 1], vlabels, bounds, lpos, opos2);
+         }
       }
    }
 

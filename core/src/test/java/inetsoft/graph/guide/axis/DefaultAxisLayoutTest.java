@@ -155,6 +155,71 @@ class DefaultAxisLayoutTest {
       return list;
    }
 
+   // ---------------------------------------------------------------- blank labels (83158)
+
+   private static void assertBlankSelectable(AffineTransform transform, double size) {
+      DefaultAxis axis = axis(cat("abc", "", null, "xyz"), transform, size);
+      layout(axis);
+      VLabel[] labels = axis.getLabels();
+      assertEquals(4, labels.length);
+
+      for(int i : new int[] { 1, 2 }) {
+         assertFalse(labels[i].getBounds().isEmpty(), "blank label " + i + " has a slot");
+         assertTrue(labels[i].getZIndex() < 0, "blank label " + i + " is not painted");
+      }
+
+      for(int i : new int[] { 0, 3 }) {
+         assertFalse(labels[i].getBounds().isEmpty());
+         assertTrue(labels[i].getZIndex() >= 0);
+      }
+
+      assertEquals(2, visible(axis).size());
+   }
+
+   @Test
+   @DisplayName("horizontal categorical axis: empty and null labels get a slot but stay unpainted")
+   void blankLabelsHorizontal() {
+      assertBlankSelectable(hz(), 40);
+   }
+
+   @Test
+   @DisplayName("vertical categorical axis: empty and null labels get a slot but stay unpainted")
+   void blankLabelsVertical() {
+      assertBlankSelectable(vt(), 60);
+   }
+
+   @Test
+   @DisplayName("blank label hidden by a hidden max tick still has no slot")
+   void blankLabelHiddenByTickHasNoSlot() {
+      DefaultAxis axis = axis(cat("abc", "xyz", ""), hz(), 40);
+      axis.setMaxTickVisible(false);
+      layout(axis);
+      VLabel[] labels = axis.getLabels();
+      assertTrue(labels[2].getBounds().isEmpty());
+      assertTrue(labels[2].getZIndex() < 0);
+   }
+
+   @Test
+   @DisplayName("blank label in the middle does not change the positions of text labels")
+   void blankNeighborKeepsTextLabelPositions() {
+      DefaultAxis axis = axis(cat("abc", "", "xyz"), hz(), 40);
+      layout(axis);
+      VLabel[] labels = axis.getLabels();
+      assertEquals(1000 / 6.0, labels[0].getBounds().getCenterX(), 1);
+      assertEquals(500, labels[1].getBounds().getCenterX(), 1);
+      assertEquals(1000 * 5 / 6.0, labels[2].getBounds().getCenterX(), 1);
+   }
+
+   @Test
+   @DisplayName("blank first and last labels are not moved by moveInside")
+   void blankEndLabelsNotMoved() {
+      DefaultAxis axis = axis(cat("", "abc", null), hz(), 40);
+      layout(axis);
+      VLabel[] labels = axis.getLabels();
+      assertEquals(1000 / 6.0, labels[0].getBounds().getCenterX(), 1);
+      assertEquals(1000 * 5 / 6.0, labels[2].getBounds().getCenterX(), 1);
+   }
+
    // ---------------------------------------------------------------- label placement
 
    @Test
