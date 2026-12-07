@@ -18,6 +18,7 @@
 package inetsoft.web.wiz;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
+import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.uql.asset.InvalidDependencyException;
 import inetsoft.util.Catalog;
 import inetsoft.util.InvalidUserException;
@@ -254,6 +255,26 @@ public class WizControllerErrorHandler {
                   "it has been replaced. Ask the user for a fresh pairing code and connect again. " +
                   "Reads may still succeed on this session; writes will not.");
       return new ResponseEntity<>(payload, null, HttpStatus.CONFLICT);
+   }
+
+   /**
+    * A runtime id that no longer (or never did) exist. The stock message ("Sheet [..] has
+    * expired") reached the caller as the generic "StyleBI-side bug ... retrying will fail the same
+    * way" 500, which hides that the fix is on the caller's side: reopen the viewsheet.
+    */
+   @ExceptionHandler(ExpiredSheetException.class)
+   public ResponseEntity<Map<String, String>> handleExpiredSheet(ExpiredSheetException e) {
+      LOG.warn("Runtime sheet not found: {}", e.getMessage());
+
+      Map<String, String> payload = new HashMap<>();
+      payload.put("error", expiredSheetMessage(e));
+      return new ResponseEntity<>(payload, null, HttpStatus.NOT_FOUND);
+   }
+
+   /** The caller-facing text for {@link #handleExpiredSheet}; shared with controllers that catch. */
+   public static String expiredSheetMessage(ExpiredSheetException e) {
+      return "Runtime viewsheet '" + e.getId() + "' does not exist or has expired. Reopen or " +
+         "recreate the viewsheet and retry with the new runtimeId.";
    }
 
    /**

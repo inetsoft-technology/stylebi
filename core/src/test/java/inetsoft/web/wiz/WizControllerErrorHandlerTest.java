@@ -130,6 +130,17 @@ class WizControllerErrorHandlerTest {
          .andExpect(content().string(containsString("pairing code")));
    }
 
+   /** An unknown/expired runtime id is a 404 naming the runtime, not the generic StyleBI-bug 500. */
+   @Test
+   void expiredSheetExceptionMapsToNotFoundNamingTheRuntime() throws Exception {
+      String content = mvc.perform(get("/wiz-test/throw").param("type", "expiredsheet"))
+         .andExpect(status().isNotFound())
+         .andReturn().getResponse().getContentAsString();
+
+      assertTrue(content.contains("ghost-runtime-1"), content);
+      assertFalse(content.contains("StyleBI-side bug"), content);
+   }
+
    /**
     * A capability that is declared but not wired up must say so, not 500. Without this the
     * refusal added to set_column_labels would reach the caller as an opaque server error, which
@@ -439,6 +450,10 @@ class WizControllerErrorHandlerTest {
          if("unsupported-op".equals(type)) {
             throw new UnsupportedOperationException(
                "Renaming column headers is not supported yet.");
+         }
+
+         if("expiredsheet".equals(type)) {
+            throw new inetsoft.report.composition.ExpiredSheetException("ghost-runtime-1", null);
          }
 
          if("invaliduser".equals(type)) {

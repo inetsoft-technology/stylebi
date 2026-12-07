@@ -18,12 +18,14 @@
 
 package inetsoft.web.wiz.controller;
 
+import inetsoft.web.wiz.WizControllerErrorHandler;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.service.UnsatisfiableBindingException;
 import inetsoft.web.wiz.service.WizAutoBindingService;
 import inetsoft.web.wiz.service.WizGeoService;
 import inetsoft.web.wiz.service.WizHyperlinkService;
 import inetsoft.web.wiz.service.WizVsService;
+import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.util.InvalidUserException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -245,6 +247,12 @@ public class WizViewsheetController {
       }
       catch(IllegalArgumentException e) {
          return ResponseEntity.badRequest().body(Map.of("error", nullToEmpty(e.getMessage())));
+      }
+      // Same reason as the denial case below: the advice never sees what this method swallows.
+      catch(ExpiredSheetException e) {
+         LOG.warn("Runtime sheet not found ({}): {}", action, e.getMessage());
+         return ResponseEntity.status(HttpStatus.NOT_FOUND)
+            .body(Map.of("error", WizControllerErrorHandler.expiredSheetMessage(e)));
       }
       // Denials, not faults. WizControllerErrorHandler already maps both of these to 403 for the wiz
       // package — but an @ControllerAdvice only sees what LEAVES the controller method, and the
