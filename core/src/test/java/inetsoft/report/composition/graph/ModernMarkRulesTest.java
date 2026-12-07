@@ -262,6 +262,83 @@ class ModernMarkRulesTest {
    }
 
    @Test
+   void aMarkedMekkoSeparatorFallsBackToTheCardOnBothBrushingLayers() {
+      Map<VizMark, Color> cards = Map.of(VizMark.MODERN_LIGHT, new Color(0xECEBE9),
+                                         VizMark.MODERN_DARK, new Color(0x313034));
+
+      for(Map.Entry<VizMark, Color> card : cards.entrySet()) {
+         List<MekkoElement> elems = brushedMekkos(card.getKey());
+         String msg = card.getKey().toString();
+
+         assertEquals(2, elems.size(), "premise: the all-data and the brushed element, " + msg);
+         assertTrue(elems.stream().anyMatch(e -> e.getHint("overlaid") != null),
+                    "premise: the all-data element, " + msg);
+         assertTrue(elems.stream().anyMatch(e -> e.getHint("overlay") != null),
+                    "premise: the brushed element, " + msg);
+
+         for(MekkoElement elem : elems) {
+            assertEquals(card.getValue(), elem.getSeparatorFallback(), msg);
+            assertNull(elem.getBorderColor(), "no border colour is written, " + msg);
+         }
+      }
+   }
+
+   @Test
+   void aMarkedMekkoWithoutBrushingHasTheSeparatorFallback() {
+      List<MekkoElement> light = mekkos(measureChart(GraphTypes.CHART_MEKKO), VizMark.MODERN_LIGHT);
+      List<MekkoElement> dark = mekkos(measureChart(GraphTypes.CHART_MEKKO), VizMark.MODERN_DARK);
+
+      assertEquals(1, light.size(), "premise: one light mekko element");
+      assertEquals(1, dark.size(), "premise: one dark mekko element");
+      assertEquals(new Color(0xECEBE9), light.get(0).getSeparatorFallback(), "light");
+      assertEquals(new Color(0x313034), dark.get(0).getSeparatorFallback(), "dark");
+      assertNull(light.get(0).getBorderColor(), "light border colour");
+      assertNull(dark.get(0).getBorderColor(), "dark border colour");
+   }
+
+   @Test
+   void aClassicMekkoHasNoSeparatorFallback() {
+      List<MekkoElement> elems = brushedMekkos(null);
+
+      assertEquals(2, elems.size(), "premise: both brushing layers");
+      elems.forEach(e -> assertNull(e.getSeparatorFallback()));
+   }
+
+   @Test
+   void aReportMekkoHasNoSeparatorFallback() {
+      Chart chart = measureChart(GraphTypes.CHART_MEKKO);
+      EGraph graph = GraphGenerator.getGenerator(
+         chart.info(), new ChartDescriptor(), null, null, new DefaultDataSet(chart.rows()),
+         new VariableTable(), XSourceInfo.NONE, null).createEGraph();
+      List<MekkoElement> elems = new ArrayList<>();
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         if(graph.getElement(i) instanceof MekkoElement elem) {
+            elems.add(elem);
+         }
+      }
+
+      assertEquals(1, elems.size(), "premise: one mekko element");
+      assertNull(elems.get(0).getSeparatorFallback());
+   }
+
+   // the chart's rows are the all-data, the first two the brushed data
+   private static List<MekkoElement> brushedMekkos(VizMark mark) {
+      Chart chart = measureChart(GraphTypes.CHART_MEKKO);
+      Object[][] brushed = { chart.rows()[0], chart.rows()[1] };
+      EGraph graph = generator(chart, mark, brushed).createEGraph();
+      List<MekkoElement> elems = new ArrayList<>();
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         if(graph.getElement(i) instanceof MekkoElement elem) {
+            elems.add(elem);
+         }
+      }
+
+      return elems;
+   }
+
+   @Test
    void markedElementsUseContrastInk() {
       List<IntervalElement> marked = intervals(measureChart(GraphTypes.CHART_BAR),
                                                VizMark.MODERN_LIGHT);
