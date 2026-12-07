@@ -31,6 +31,9 @@
   // the line-end snap ring's outline (editable-object-container): the whole shorthand, so a themed page
   // falls back to the old green outline as one value
   --inet-composer-drop-snap: 2px solid var(--inet-composer-overlay-stroke);
+  // the snap guides' one palette colour (the rule pair below); the colour is a preference and lives only
+  // here, so a swap is this value alone
+  --inet-composer-snap-guide: #3E7FC4;
 }
 
 // The move handles' glyph (an icon font) draws in var(--inet-icon-color), set on the icon class in
@@ -51,6 +54,19 @@
 :root:where(:not(.custom-theme)) .composer-selection-box {
   box-shadow: inset 0 0 0 1px var(--inet-composer-overlay-stroke), inset 0 0 0 2px var(--inet-composer-overlay-halo) !important;
   background-color: rgba(18, 60, 68, 0.06) !important;
+}
+
+// The snap guides (the lines drawn while an object is dragged in the dashboard and layout panes, both inside
+// .vs-pane) take one palette colour, readable on light and dark dashboards. The colour is a single token,
+// --inet-composer-snap-guide above, so it can be changed in one place. The rules set the colour alone: the
+// 2px width and style stay with _themeable.scss's .bt-selected and .bl-selected (0,1,0), which this pair
+// (0,3,1) out-ranks. Themed pages keep today's look, as the gate leaves the pair out.
+:root:where(:not(.custom-theme)) div.vs-pane .bt-selected {
+  border-top-color: var(--inet-composer-snap-guide, var(--inet-selected-item-bg-color));
+}
+
+:root:where(:not(.custom-theme)) div.vs-pane .bl-selected {
+  border-left-color: var(--inet-composer-snap-guide, var(--inet-selected-item-bg-color));
 }
 
 // The chart drop region (the rectangle drawn on a canvas while a field is dragged over a chart) is
