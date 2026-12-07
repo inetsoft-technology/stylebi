@@ -21,6 +21,8 @@ export interface TitleFormatPaneModel {
    title: string;
    currentTitle: string;
    rotationRadioGroupModel: RotationRadioGroupModel;
+   // true for the y and y2 title row of a modern chart, which is never rotated
+   rotationHidden: boolean;
    labelGap: number;
    labelGapFollowsDefault?: boolean;
 }

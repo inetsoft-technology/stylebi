@@ -41,6 +41,8 @@ export interface SetChartAreasCommand {
    facets: Facet[];
    legendsBounds: Rectangle;
    contentBounds: Rectangle;
+   titleLane?: boolean;
+   titleLaneHeight?: number;
    legendOption: LegendOption;
    stringDictionary?: string[];
    changedByScript?: boolean;

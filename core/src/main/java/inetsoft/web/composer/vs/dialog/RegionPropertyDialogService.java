@@ -23,6 +23,7 @@ import inetsoft.cluster.*;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.GraphGenerator;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.composition.region.ChartArea;
 import inetsoft.report.composition.region.TitleArea;
@@ -266,8 +267,9 @@ public class RegionPropertyDialogService {
       String oldTitle = titleArea == null ? "" :
          (String) titleArea.getChartAreaInfo().getProperty("titlename");
 
-      return new TitleFormatDialogModel(titleDesc, oldTitle,
-                                        VizContext.of(chartAssemblyInfo));
+      return new TitleFormatDialogModel(
+         titleDesc, oldTitle, VizContext.of(chartAssemblyInfo), axisType,
+         GraphGenerator.isLaneChart(chartAssemblyInfo.getVSChartInfo()));
    }
 
    @ClusterWriteMethod
@@ -294,7 +296,8 @@ public class RegionPropertyDialogService {
 
       ChartDescriptor descriptor = chartAssemblyInfo.getChartDescriptor();
       TitleDescriptor titleDesc = regionHandler.getTitleDescriptor(descriptor, axisType);
-      value.updateTitleProperties(titleDesc, VizContext.of(chartAssemblyInfo));
+      value.updateTitleProperties(titleDesc, VizContext.of(chartAssemblyInfo), axisType,
+                                  GraphGenerator.isLaneChart(chartAssemblyInfo.getVSChartInfo()));
 
       this.vsObjectPropertyService.editObjectProperty(
          rvs, chartAssemblyInfo, objectId, objectId, linkUri, principal, commandDispatcher);

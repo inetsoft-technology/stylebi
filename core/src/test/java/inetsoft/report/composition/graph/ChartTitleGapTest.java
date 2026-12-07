@@ -83,6 +83,27 @@ class ChartTitleGapTest {
       assertEquals(0, VGraphPair.titleGap(info(bar(), null, 12, true)));
    }
 
+   // Bug #83488: the minimum gap above the y title row, 0 wherever there is no band to share
+   @Test
+   void theLaneGapIsTheConstantWhereTheRowSharesTheBand() {
+      assertEquals(inetsoft.graph.VGraph.LANE_TITLE_MIN_GAP,
+                   VGraphPair.titleLaneTopGap(info(bar(), VizMark.MODERN_LIGHT, 12, true)), 0);
+      // author padding 0 has no inset, but the minimum gap must still hold
+      assertEquals(inetsoft.graph.VGraph.LANE_TITLE_MIN_GAP,
+                   VGraphPair.titleLaneTopGap(info(bar(), VizMark.MODERN_LIGHT, 0, true)), 0);
+      assertEquals(0, VGraphPair.titleGap(info(bar(), VizMark.MODERN_LIGHT, 0, true)));
+   }
+
+   @Test
+   void theLaneGapIsZeroWithoutABand() {
+      VSMapInfo contour = new VSMapInfo();
+      contour.setRTChartType(GraphTypes.CHART_MAP_CONTOUR);
+
+      assertEquals(0, VGraphPair.titleLaneTopGap(info(bar(), VizMark.MODERN_LIGHT, 12, false)), 0);
+      assertEquals(0, VGraphPair.titleLaneTopGap(info(bar(), null, 12, true)), 0);
+      assertEquals(0, VGraphPair.titleLaneTopGap(info(contour, VizMark.MODERN_LIGHT, 12, true)), 0);
+   }
+
    private static VSChartInfo bar() {
       VSChartInfo cinfo = new DefaultVSChartInfo();
       cinfo.setChartType(GraphTypes.CHART_BAR);

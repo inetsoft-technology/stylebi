@@ -330,6 +330,8 @@ export namespace VSUtil {
       newModel.facets = oldModel.facets;
       newModel.legendsBounds = oldModel.legendsBounds;
       newModel.contentBounds = oldModel.contentBounds;
+      newModel.titleLane = oldModel.titleLane;
+      newModel.titleLaneHeight = oldModel.titleLaneHeight;
       newModel.legendOption = oldModel.legendOption;
       // chartSelection will hold the old info at this point, which will be updated when
       // SetChartAreascommand is processed and updated with new information.

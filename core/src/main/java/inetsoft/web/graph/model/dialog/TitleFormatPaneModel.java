@@ -60,12 +60,21 @@ public class TitleFormatPaneModel implements Serializable {
       this.labelGapFollowsDefault = labelGapFollowsDefault;
    }
 
+   public boolean isRotationHidden() {
+      return rotationHidden;
+   }
+
+   public void setRotationHidden(boolean rotationHidden) {
+      this.rotationHidden = rotationHidden;
+   }
+
    @Override
    public String toString() {
       return "TitleFormatPaneModel{" +
          "title='" + title + '\'' +
          ", otitle='" + otitle + '\'' +
          ", rotationRadioGroupModel=" + rotationRadioGroupModel +
+         ", rotationHidden=" + rotationHidden +
          ", labelGap=" + labelGap +
          ", labelGapFollowsDefault=" + labelGapFollowsDefault +
          '}';
@@ -74,6 +83,7 @@ public class TitleFormatPaneModel implements Serializable {
    private String title;
    private String otitle;
    private RotationRadioGroupModel rotationRadioGroupModel;
+   private boolean rotationHidden;
    private int labelGap;
    private Boolean labelGapFollowsDefault;
 }

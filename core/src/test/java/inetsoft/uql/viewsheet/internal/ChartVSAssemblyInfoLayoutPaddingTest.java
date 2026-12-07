@@ -54,6 +54,9 @@ class ChartVSAssemblyInfoLayoutPaddingTest {
    @Test
    void aMarkedChartWithAHiddenTitleGetsExtraTopSpace() {
       ChartVSAssemblyInfo info = newChart(VizMark.MODERN_LIGHT, false);
+      // no y or y2 title row, which would own the space above the plot
+      info.getChartDescriptor().getTitlesDescriptor().getYTitleDescriptor().setVisible(false);
+      info.getChartDescriptor().getTitlesDescriptor().getY2TitleDescriptor().setVisible(false);
 
       Insets layout = info.getLayoutPadding();
 
@@ -61,6 +64,29 @@ class ChartVSAssemblyInfoLayoutPaddingTest {
                    "only the top grows, and by the label overhang");
       assertEquals(new Insets(4, 5, 6, 7), info.getPadding(),
                    "the stored padding is what the dialog shows, so it must not change");
+   }
+
+   // Bug #83488: a y title row owns the space above the plot, so no extra space is added
+   @Test
+   void aMarkedChartWithAYTitleLaneGetsNoExtraTopSpace() {
+      ChartVSAssemblyInfo info = newChart(VizMark.MODERN_LIGHT, false);
+      info.getChartDescriptor().getTitlesDescriptor().getYTitleDescriptor().setVisible(true);
+      info.getChartDescriptor().getTitlesDescriptor().getY2TitleDescriptor().setVisible(false);
+
+      assertEquals(new Insets(4, 5, 6, 7), info.getLayoutPadding());
+
+      // the y2 title alone also makes a row
+      info.getChartDescriptor().getTitlesDescriptor().getYTitleDescriptor().setVisible(false);
+      info.getChartDescriptor().getTitlesDescriptor().getY2TitleDescriptor().setVisible(true);
+      assertEquals(new Insets(4, 5, 6, 7), info.getLayoutPadding());
+   }
+
+   @Test
+   void anUnmarkedChartWithAYTitleKeepsItsPadding() {
+      ChartVSAssemblyInfo info = newChart(null, false);
+      info.getChartDescriptor().getTitlesDescriptor().getYTitleDescriptor().setVisible(true);
+
+      assertEquals(new Insets(4, 5, 6, 7), info.getLayoutPadding());
    }
 
    @Test

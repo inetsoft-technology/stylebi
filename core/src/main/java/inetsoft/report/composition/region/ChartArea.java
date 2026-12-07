@@ -1224,6 +1224,20 @@ public class ChartArea extends DefaultArea {
    }
 
    /**
+    * Check if the y and y2 titles are laid out as a row above the plot.
+    */
+   public boolean isTitleLane() {
+      return evgraph.isYTitleLane();
+   }
+
+   /**
+    * Get the height of the row of y titles inside the content bounds.
+    */
+   public double getTitleLaneNet() {
+      return evgraph.getTitleLaneNet();
+   }
+
+   /**
     * Check if the chart is changed by script (element, data, etc).
     */
    public boolean isChangedByScript() {

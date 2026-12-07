@@ -729,8 +729,12 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       let axisBounds = this.chartObject.layoutBounds;
       let vertical = false;
 
+      // a row of y titles takes the top of the content bounds (y is down), so the bottom axis
+      // can only be dragged up to the row's lower edge; the top axis limit is the content bottom
+      const laneNet = this.model.titleLaneHeight || 0;
+
       if(areaName == "bottom_x_axis") {
-         min = this.model.contentBounds.y + 1;
+         min = this.model.contentBounds.y + 1 + laneNet;
          max = axisBounds.y + axisBounds.height + 2;
       }
       else if(areaName == "top_x_axis") {

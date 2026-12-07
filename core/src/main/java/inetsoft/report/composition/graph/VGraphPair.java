@@ -274,17 +274,25 @@ public class VGraphPair {
     * The space kept between a visible title lane and the plot of a marked chart.
     */
    static int titleGap(ChartVSAssemblyInfo ainfo) {
+      return hasTitleBand(ainfo) ? ainfo.getPadding().top : 0;
+   }
+
+   /**
+    * The least distance between the graph top and the row of y titles when the row shares the
+    * space under a visible chart title, 0 when there is no such space.
+    */
+   static double titleLaneTopGap(ChartVSAssemblyInfo ainfo) {
+      return hasTitleBand(ainfo) ? VGraph.LANE_TITLE_MIN_GAP : 0;
+   }
+
+   // check if a marked chart with a visible title keeps a band between the title and the plot
+   private static boolean hasTitleBand(ChartVSAssemblyInfo ainfo) {
       if(!VizContext.of(ainfo).modern || !ainfo.isTitleVisible()) {
-         return 0;
+         return false;
       }
 
       VSChartInfo cinfo = ainfo.getVSChartInfo();
-
-      if(cinfo != null && GraphTypes.isMapContour(cinfo.getRTChartType())) {
-         return 0;
-      }
-
-      return ainfo.getPadding().top;
+      return !(cinfo != null && GraphTypes.isMapContour(cinfo.getRTChartType()));
    }
 
    /**
@@ -745,9 +753,12 @@ public class VGraphPair {
 
       int gap = titleGap(ainfo);
       egraph.setTopInset(gap);
+      double laneGap = titleLaneTopGap(ainfo);
+      egraph.setYTitleLaneTopGap(laneGap);
 
       if(egraph2 != null) {
          egraph2.setTopInset(gap);
+         egraph2.setYTitleLaneTopGap(laneGap);
       }
 
       // get size

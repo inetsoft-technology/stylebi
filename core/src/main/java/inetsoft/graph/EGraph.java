@@ -407,6 +407,56 @@ public class EGraph implements Cloneable, Serializable {
    }
 
    /**
+    * Check whether the y and y2 titles are laid out as a horizontal row above the plot
+    * instead of a rotated strip beside it (honoured only by rectangular, non-2.5D coordinates).
+    * @hidden
+    */
+   public boolean isYTitleLane() {
+      return yTitleLane;
+   }
+
+   /**
+    * Set whether the y and y2 titles are laid out as a horizontal row above the plot.
+    * @hidden
+    */
+   public void setYTitleLane(boolean yTitleLane) {
+      this.yTitleLane = yTitleLane;
+   }
+
+   /**
+    * Get the gap in pixels between the y and y2 titles of a row above the plot.
+    * @hidden
+    */
+   public int getYTitleLaneGap() {
+      return yTitleLaneGap;
+   }
+
+   /**
+    * Set the gap in pixels between the y and y2 titles of a row above the plot.
+    * @hidden
+    */
+   public void setYTitleLaneGap(int yTitleLaneGap) {
+      this.yTitleLaneGap = yTitleLaneGap;
+   }
+
+   /**
+    * Get the minimum gap in pixels between the graph top and the top of the y title row
+    * when the row may share the top inset band, 0 otherwise.
+    * @hidden
+    */
+   public double getYTitleLaneTopGap() {
+      return yTitleLaneTopGap;
+   }
+
+   /**
+    * Set the minimum gap in pixels between the graph top and the top of the y title row.
+    * @hidden
+    */
+   public void setYTitleLaneTopGap(double yTitleLaneTopGap) {
+      this.yTitleLaneTopGap = yTitleLaneTopGap;
+   }
+
+   /**
     * Check whether horizontal and vertical grid lines and zero lines drawn as vector graphics
     * are moved onto device pixel centres, so a 1px line covers one pixel row instead of two.
     * @hidden
@@ -756,6 +806,9 @@ public class EGraph implements Cloneable, Serializable {
       legendOpaque = false;
       legendModernSpacing = false;
       topInset = 0;
+      yTitleLane = false;
+      yTitleLaneGap = 0;
+      yTitleLaneTopGap = 0;
       gridLineSnap = false;
       xTitleSpec = new TitleSpec();
       yTitleSpec = new TitleSpec();
@@ -867,6 +920,9 @@ public class EGraph implements Cloneable, Serializable {
    private boolean legendOpaque;
    private boolean legendModernSpacing;
    private double topInset;
+   private boolean yTitleLane;
+   private int yTitleLaneGap;
+   private double yTitleLaneTopGap;
    private boolean gridLineSnap;
    private TitleSpec xTitleSpec;
    private TitleSpec yTitleSpec;

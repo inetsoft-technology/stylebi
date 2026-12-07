@@ -214,6 +214,13 @@ public final class VSChartChromeDefaults {
    // gap scale per density, px; compact is the shipped value. Each legend value is 2 under its
    // total because VGraph adds a fixed 2.
 
+   /**
+    * The gap between the y and y2 titles when they share the row above the plot.
+    */
+   public static int titleLaneGap(VizContext ctx) {
+      return axisLabelGapForMode(ctx.density);
+   }
+
    /** Axis label distance for a density mode; unrecognized modes fall back to dense. */
    static int axisLabelGapForMode(String mode) {
       switch(mode) {

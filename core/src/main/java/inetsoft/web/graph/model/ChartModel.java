@@ -46,6 +46,8 @@ public interface ChartModel {
    public ArrayList<String> getStringDictionary();
    public ArrayList<RegionMeta> getRegionMetaDictionary();
    public RectangularShape getContentBounds();
+   public boolean isTitleLane();
+   public double getTitleLaneHeight();
    public boolean isChangedByScript();
    public boolean isHasLegend();
    public void setGenTime(long genTime);
@@ -65,6 +67,8 @@ public interface ChartModel {
    public void setLegendOption(int legendOption);
    public void setStringDictionary(ArrayList<String> stringDictionary);
    public void setContentBounds(RectangularShape contentBounds);
+   public void setTitleLane(boolean titleLane);
+   public void setTitleLaneHeight(double titleLaneHeight);
    public void setInvalid(boolean invalid);
    public void setChangedByScript(boolean invalid);
    public void setHasLegend(boolean hasLegend);

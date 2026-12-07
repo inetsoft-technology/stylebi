@@ -191,6 +191,8 @@ export function makeModel(overrides: Partial<ChartModel> = {}): ChartModel {
       showValues: false, genTime: 1, hasFlyovers: false, flyOnClick: false,
       dataTipOnClick: false, invalid: false, changedByScript: false, noData: false,
       contentBounds: new Rectangle(0, 0, 400, 300),
+      titleLane: false,
+      titleLaneHeight: 0,
    }, overrides) as unknown as ChartModel;
 }
 

@@ -51,6 +51,15 @@ public abstract class SetChartAreasCommand implements ViewsheetCommand {
    public abstract RectangularShape legendsBounds();
    @Nullable
    public abstract RectangularShape contentBounds();
+   @Value.Default
+   public boolean titleLane() {
+      return false;
+   }
+
+   @Value.Default
+   public double titleLaneHeight() {
+      return 0;
+   }
    public abstract int legendOption();
    public abstract double initialWidthRatio();
    public abstract double initialHeightRatio();
