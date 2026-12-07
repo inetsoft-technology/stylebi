@@ -30,6 +30,7 @@ import inetsoft.uql.asset.DependencyHandler;
 import inetsoft.uql.asset.sync.DependencyTransformer;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
+import org.mockito.MockedConstruction;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -39,6 +40,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.security.Principal;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -456,10 +458,10 @@ class ScriptLibraryControllerTest {
    }
 
    /** Constructs ActionRecords as mocks that track the arguments and setters, writes go to records. */
-   static org.mockito.MockedConstruction<ActionRecord> trackRecords(
+   static MockedConstruction<ActionRecord> trackRecords(
       Audit audit, List<Rec> records)
    {
-      Map<ActionRecord, Rec> state = new java.util.IdentityHashMap<>();
+      Map<ActionRecord, Rec> state = new IdentityHashMap<>();
       doAnswer(i -> records.add(new Rec(List.of("", "", "", "", "", "", "")).copy(
          state.get(i.<ActionRecord>getArgument(0))))).when(audit).auditAction(any(), any());
       return mockConstruction(ActionRecord.class, (m, ctx) -> {
@@ -520,7 +522,7 @@ class ScriptLibraryControllerTest {
    }
 
    @Test
-   void create_thatFailsWritesAFailureRecord() throws Exception {
+   void create_ofADuplicateNameWritesNoRecord() throws Exception {
       Fixture fixture = new Fixture();
       when(fixture.principal.getName()).thenReturn("alice");
       when(fixture.lib.getScript("helper")).thenReturn(FN_1);
@@ -528,9 +530,7 @@ class ScriptLibraryControllerTest {
       List<Rec> records = audited(() -> fixture.controller.create(
          createRequest("helper", FN_1), fixture.principal));
 
-      assertEquals(1, records.size());
-      assertRecord(records.get(0), "create", "Script Function/helper", ActionRecord.ACTION_STATUS_FAILURE);
-      assertTrue(records.get(0).error.contains("already exists"));
+      assertTrue(records.isEmpty());
    }
 
    @Test
@@ -611,7 +611,7 @@ class ScriptLibraryControllerTest {
    }
 
    @Test
-   void rename_thatFailsWritesAFailureRecord() throws Exception {
+   void rename_ontoAnExistingNameWritesNoRecord() throws Exception {
       Fixture fixture = new Fixture();
       when(fixture.principal.getName()).thenReturn("alice");
       when(fixture.lib.getScript("oldFn")).thenReturn("function oldFn(x) { return x; }");
@@ -621,8 +621,23 @@ class ScriptLibraryControllerTest {
          "oldFn", new ScriptLibraryController.RenameScriptLibraryFunctionRequest("existingFn"),
          fixture.principal));
 
+      assertTrue(records.isEmpty());
+   }
+
+   @Test
+   void rename_whoseSaveThrowsWritesAFailureRecord() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      fixture.stubRenamableScript("oldFn", "function oldFn(x) { return x; }");
+      doThrow(new IllegalStateException("disk full")).when(fixture.lib).save();
+
+      List<Rec> records = audited(() -> fixture.controller.rename(
+         "oldFn", new ScriptLibraryController.RenameScriptLibraryFunctionRequest("newFn"),
+         fixture.principal));
+
       assertEquals(1, records.size());
       assertRecord(records.get(0), "rename", "Scripts/oldFn", ActionRecord.ACTION_STATUS_FAILURE);
+      assertTrue(records.get(0).error.contains("disk full"));
    }
 
    @Test

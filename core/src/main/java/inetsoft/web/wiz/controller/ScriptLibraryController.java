@@ -174,6 +174,11 @@ public class ScriptLibraryController {
          ScriptLibraryAudit.succeed(record, "");
          return result;
       }
+      catch(RefusedBeforeMutationException e) {
+         // the UI's dialog refuses a duplicate name before saving and writes no record
+         record = null;
+         throw e;
+      }
       catch(Exception e) {
          ScriptLibraryAudit.fail(record, e);
          throw e;
@@ -192,7 +197,7 @@ public class ScriptLibraryController {
       LibManager lib = libManagerProvider.getManager(principal);
 
       if(lib.getScript(name) != null) {
-         throw new IllegalArgumentException(
+         throw new RefusedBeforeMutationException(
             "A script library function named '" + name + "' already exists. Use " +
             "update_script_library_function to change it, or pick a different name.");
       }
@@ -292,6 +297,11 @@ public class ScriptLibraryController {
             record, "Target Entry: " + ScriptLibraryAudit.scriptObject(newName));
          return result;
       }
+      catch(RefusedBeforeMutationException e) {
+         // the UI returns a duplicate-name message before its audit try and writes no record
+         record = null;
+         throw e;
+      }
       catch(Exception e) {
          ScriptLibraryAudit.fail(record, e);
          throw e;
@@ -311,7 +321,7 @@ public class ScriptLibraryController {
       requireExists(lib, name);
 
       if(lib.getScript(newName) != null) {
-         throw new IllegalArgumentException(
+         throw new RefusedBeforeMutationException(
             "A script library function named '" + newName + "' already exists. Choose a " +
             "different name, or delete_script_library_function('" + newName + "') first.");
       }
@@ -372,7 +382,7 @@ public class ScriptLibraryController {
          ScriptLibraryAudit.succeed(record, "");
          return result;
       }
-      catch(DependentsRefusedException e) {
+      catch(RefusedBeforeMutationException e) {
          // the UI shows only a confirm prompt here and writes no record
          record = null;
          throw e;
@@ -386,8 +396,9 @@ public class ScriptLibraryController {
       }
    }
 
-   private static final class DependentsRefusedException extends IllegalArgumentException {
-      DependentsRefusedException(String message) {
+   /** A refusal the UI makes before auditing, so no record is written. */
+   private static final class RefusedBeforeMutationException extends IllegalArgumentException {
+      RefusedBeforeMutationException(String message) {
          super(message);
       }
    }
@@ -409,7 +420,7 @@ public class ScriptLibraryController {
                names.add(dep instanceof AssetEntry entry ? entry.getDescription() : dep.toString());
             }
 
-            throw new DependentsRefusedException(
+            throw new RefusedBeforeMutationException(
                "Script library function '" + name + "' is used by: " + String.join(", ", names) +
                ". Deleting it would break those. Pass force=true to delete anyway.");
          }
