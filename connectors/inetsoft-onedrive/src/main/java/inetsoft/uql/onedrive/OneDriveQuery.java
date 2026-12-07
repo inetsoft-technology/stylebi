@@ -191,7 +191,9 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
          initDelimiter();
       }
 
-      return delimiter;
+      // Until the file is downloaded nothing can be detected and no fallback is stored (see
+      // initDelimiter), so a later read, after the download, still detects the real delimiter.
+      return this.delimiter == null || this.delimiter.isEmpty() ? "," : this.delimiter;
    }
 
    /**
@@ -516,12 +518,17 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
             dlimit = csvInfo.getDelimiter() + "";
          }
 
-         if(!dlimit.equals("\t")) {
+         // A detected tab is kept as the delimiter; readers that check isTab() first still
+         // honor the explicit flag, and the others read the tab from here.
+         if(!dlimit.isEmpty()) {
             this.delimiter = dlimit;
          }
       }
 
-      if(this.delimiter == null || this.delimiter.isEmpty()) {
+      // Store the comma fallback only once a file was downloaded and detection had its chance,
+      // never because nothing was downloaded yet. Reflective property reads, such as the schema
+      // extractor's, reach this method before the path is even set and before the download.
+      if((this.delimiter == null || this.delimiter.isEmpty()) && temp != null) {
          this.delimiter = ",";
       }
    }
