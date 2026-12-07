@@ -737,8 +737,8 @@ public final class SelectionUpTransformer extends AbstractTransformer {
     * the missing column to it, so the mv query fails with "Dimension not found" (82492).
     * @return the list without those items, or the original list if nothing is removed.
     */
-   private ConditionListWrapper removeMissingColumnConditions(TableAssembly tbl,
-                                                              ConditionListWrapper wrapper)
+   static ConditionListWrapper removeMissingColumnConditions(TableAssembly tbl,
+                                                             ConditionListWrapper wrapper)
    {
       // validateConditionList doesn't validate these tables either
       if(isEmptyFilter(wrapper) || "true".equals(tbl.getProperty("selection.down")) ||
