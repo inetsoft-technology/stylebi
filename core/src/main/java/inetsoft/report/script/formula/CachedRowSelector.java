@@ -22,6 +22,8 @@ import inetsoft.uql.XTable;
 import inetsoft.util.*;
 import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.*;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -134,10 +136,91 @@ class CachedRowSelector extends AbstractGroupRowSelector {
       currGroup = groupmap.get(tuple);
    }
 
+   /**
+    * The group key of a value: the value converted to the class of its column, except a number
+    * the conversion would change. A decimal column has the class String, whose text cuts a
+    * fraction at a run of six 0s or 9s, and a narrower number class rounds or wraps; distinct
+    * group values would then share one key (Bug #82972). The number itself keys by its exact
+    * value (TupleValues). Both the rows and the looked-up value go through here, so they agree.
+    */
    private Object getData(Object value, int gcolumn) {
       Object data = CoreTool.getData(table.getColType(gcolumn), value);
 
-      return value != null && data == null ? value : data;
+      if(value != null && data == null) {
+         return value;
+      }
+
+      return value instanceof Number && !isExactConversion((Number) value, data) ? value : data;
+   }
+
+   /**
+    * Check if a number converted to another class keeps its value. A converted number is
+    * compared by its exact (binary) value, so a float widened to a double still converts to the
+    * float. Text is compared with the number's own digits, so 0.1 still converts to "0.1". Any
+    * other class (a date, a boolean) is not judged and the conversion is kept.
+    */
+   static boolean isExactConversion(Number value, Object data) {
+      if(data instanceof Number) {
+         BigDecimal from = exactValue(value);
+         BigDecimal to = exactValue((Number) data);
+
+         if(from == null || to == null) {
+            return Double.compare(value.doubleValue(), ((Number) data).doubleValue()) == 0;
+         }
+
+         return from.compareTo(to) == 0;
+      }
+      else if(data instanceof String) {
+         BigDecimal from = decimalValue(value);
+
+         if(from == null) {
+            return true;
+         }
+
+         try {
+            return from.compareTo(new BigDecimal(((String) data).trim())) == 0;
+         }
+         catch(NumberFormatException ex) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /**
+    * The exact value of a number, or null for NaN, infinity or an unknown number class.
+    */
+   private static BigDecimal exactValue(Number value) {
+      if(value instanceof Double || value instanceof Float) {
+         double d = value.doubleValue();
+         return Double.isFinite(d) ? new BigDecimal(d) : null;
+      }
+
+      return decimalValue(value);
+   }
+
+   /**
+    * The value of a number as its own digits (0.1 for the double 0.1), or null for NaN,
+    * infinity or an unknown number class.
+    */
+   private static BigDecimal decimalValue(Number value) {
+      if(value instanceof BigDecimal) {
+         return (BigDecimal) value;
+      }
+      else if(value instanceof BigInteger) {
+         return new BigDecimal((BigInteger) value);
+      }
+      else if(value instanceof Long || value instanceof Integer || value instanceof Short ||
+         value instanceof Byte)
+      {
+         return BigDecimal.valueOf(value.longValue());
+      }
+      else if(value instanceof Double || value instanceof Float) {
+         return Double.isFinite(value.doubleValue()) ? new BigDecimal(value.toString()) : null;
+      }
+
+      return null;
    }
 
    /**

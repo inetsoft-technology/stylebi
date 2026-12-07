@@ -185,7 +185,6 @@ class CalcTableVSAQueryPathAgreementTest {
     * the last one, the script path gives every one the sum of all of them (Bug #82972).
     */
    @Test
-   @Disabled("Bug #82972: near-equal double group values share one cell value")
    void nearEqualDoubleGroupsKeepTheirOwnValueWithColumns() throws Exception {
       quickPathAndScriptPathGiveTheSameCells(nearEqualDoubleGroups("T3b Cat in the columns", true));
    }
@@ -3890,7 +3889,6 @@ class CalcTableVSAQueryPathAgreementTest {
    // that differ after the 12th digit). Each group must keep its own rows on both paths.
 
    @Test
-   @Disabled("Bug #82972: almost equal numeric group values are merged on both paths")
    void almostEqualNumericGroupValuesKeepTheirOwnRows() throws Exception {
       // double: relative difference about 3.5e-14; float: one ulp; decimal: the 15th digit
       assertTypedGroupValues("near-equal double", XSchema.DOUBLE,
@@ -3907,6 +3905,37 @@ class CalcTableVSAQueryPathAgreementTest {
       assertTypedGroupValues("near-equal decimal", XSchema.DECIMAL,
                              i -> new BigDecimal("1.25").add(new BigDecimal("0.000000000000001")
                                                                 .multiply(BigDecimal.valueOf(i))));
+   }
+
+   /**
+    * Bug #82972, script path: the cached lookup converted a group value to the class of its column
+    * before keying it, and the conversion can lose digits. A decimal column has the class String,
+    * whose text cuts a fraction at a run of six 0s or 9s; a double column narrows a BigDecimal (a
+    * JDBC DECIMAL key) above 2^53, a float column narrows a Double, an integer column wraps a
+    * Long. Distinct groups then shared one key and every one showed the sum of all of them.
+    */
+   @ParameterizedTest(name = "{0}")
+   @MethodSource("lossyGroupKeyConversions")
+   void groupValuesALossyConversionWouldMergeKeepTheirOwnRows(
+      String name, String type, IntFunction<Object> value) throws Exception
+   {
+      assertTypedGroupValues(name, type, value, "plain", "valdesc");
+   }
+
+   static Stream<Arguments> lossyGroupKeyConversions() {
+      return Stream.of(
+         Arguments.of("decimal 12.5 + i*1e-8", XSchema.DECIMAL, (IntFunction<Object>) i ->
+            new BigDecimal("12.5").add(new BigDecimal("0.00000001").multiply(BigDecimal.valueOf(i)))),
+         Arguments.of("decimal with 999999", XSchema.DECIMAL, (IntFunction<Object>) i ->
+            new BigDecimal("1.39999991").add(new BigDecimal("0.00000001").multiply(BigDecimal.valueOf(i)))),
+         Arguments.of("double column, BigDecimal above 2^53", XSchema.DOUBLE, (IntFunction<Object>) i ->
+            new BigDecimal(9_007_199_254_740_993L + 2L * i)),
+         Arguments.of("float column, Double values", XSchema.FLOAT, (IntFunction<Object>) i ->
+            -143075.8567777793 + i * 5e-9),
+         Arguments.of("integer column, Long beyond int", XSchema.INTEGER, (IntFunction<Object>) i ->
+            1L + i * (1L << 32)),
+         Arguments.of("string column, Double values", XSchema.STRING, (IntFunction<Object>) i ->
+            1.25 + i * 1e-15));
    }
 
    @Test
@@ -4166,13 +4195,6 @@ class CalcTableVSAQueryPathAgreementTest {
 
    private static final int RANDOM_TYPED_SEEDS = 6;
 
-   /**
-    * Group values below this magnitude are left out of the random sweep: values that differ by
-    * less than about 1e-13 in absolute terms are merged into one group, however different they are
-    * in relative terms (Bug #82972, found by the random sweep with -4.1e-14 and -1.5e-21).
-    */
-   private static final double TINY_GROUP_VALUE = 1e-6;
-
    private static IntFunction<Object> randomGroupValues(String type, long seed) {
       Random r = new Random(seed * 7919 + type.hashCode());
       Object[] values = new Object[GROUP_ROWS.length];
@@ -4240,35 +4262,15 @@ class CalcTableVSAQueryPathAgreementTest {
             default -> Long.MIN_VALUE + r.nextInt(100000);
          };
       case XSchema.DOUBLE: {
-         double d;
-
-         do {
-            d = (r.nextBoolean() ? 1 : -1) * r.nextDouble() * Math.pow(10, r.nextInt(40) - 20);
-         }
-         while(Math.abs(d) < TINY_GROUP_VALUE);   // see tinyDoubleGroupValuesKeepTheirOwnRows
-
-         return d;
+         // tiny values included: -4.1e-14 and -1.5e-21 were one group (Bug #82972)
+         return (r.nextBoolean() ? 1 : -1) * r.nextDouble() * Math.pow(10, r.nextInt(40) - 20);
       }
       case XSchema.FLOAT: {
-         float f;
-
-         do {
-            f = (r.nextBoolean() ? 1 : -1) * r.nextFloat() * (float) Math.pow(10, r.nextInt(20) - 10);
-         }
-         while(Math.abs(f) < TINY_GROUP_VALUE);
-
-         return f;
+         return (r.nextBoolean() ? 1 : -1) * r.nextFloat() * (float) Math.pow(10, r.nextInt(20) - 10);
       }
       case XSchema.DECIMAL: {
-         BigDecimal b;
-
-         do {
-            b = new BigDecimal(r.nextInt(1_000_000_000)).movePointLeft(r.nextInt(11))
-               .multiply(BigDecimal.valueOf(r.nextBoolean() ? 1 : -1));
-         }
-         while(b.abs().doubleValue() < TINY_GROUP_VALUE);
-
-         return b;
+         return new BigDecimal(r.nextInt(1_000_000_000)).movePointLeft(r.nextInt(11))
+            .multiply(BigDecimal.valueOf(r.nextBoolean() ? 1 : -1));
       }
       case XSchema.DATE:
          return Date.valueOf(LocalDate.ofEpochDay(r.nextInt(47000)));
@@ -4300,7 +4302,6 @@ class CalcTableVSAQueryPathAgreementTest {
     * one.
     */
    @Test
-   @Disabled("Bug #82972: tiny double group values (below about 1e-13 apart) are merged")
    void tinyDoubleGroupValuesKeepTheirOwnRows() throws Exception {
       double[] v = { -4.6621357831675637E8, 2.0671390739830097E14, 8.781486273971337E-13,
                      -0.009079864222432718, -1.5486494504513725E-21, -4.139497677507954E-14 };
