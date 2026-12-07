@@ -198,9 +198,10 @@ const BADGE_HOST = ".viz-modern:not([data-type=VSRectangle]):not([data-type=VSOv
 const CANVAS_BADGES = `${CANVAS} ${BADGE_HOST}${SKIP_INNER}`;
 const editorObject = (x: string) => `${BINDING_EDITOR} ${x}`;
 const lineRule = (fragment: string) => `${CANVAS} ${fragment}`;
-// the editor with no fill of its own takes the dark surface; the template marks that case
-const TEXT_EDITOR = `${CANVAS} auto-complete-text .component-input.component-input--no-fill`;
+// the editor with no fill of its own and light text takes the dark surface; the template marks both cases
+const TEXT_EDITOR = `${CANVAS} auto-complete-text .component-input.component-input--no-fill.component-input--light-text`;
 const NO_FILL = `[class.component-input--no-fill]="!model.background"`;
+const LIGHT_TEXT = `[class.component-input--light-text]="lightText"`;
 const isCanvasObject = (s: string) => s.startsWith(`${CANVAS} .viz-modern`) && /^[ :]/.test(s.slice(`${CANVAS} .viz-modern`.length));
 const isEditor = (s: string) => s.startsWith(`${BINDING_EDITOR} `);
 const isLine = (s: string) => s.startsWith(`${CANVAS} `) && !isCanvasObject(s);
@@ -1017,7 +1018,7 @@ describe("composer follows the dashboard", () => {
       expect(selectors.length, "the partial has an editor rule").toBeGreaterThan(0);
 
       for(const selector of selectors) {
-         expect(selector.endsWith(".component-input.component-input--no-fill"), `${selector}: needs the no-fill mark`)
+         expect(hasClass(subject(selector), "component-input--no-fill"), `${selector}: needs the no-fill mark`)
             .toBe(true);
       }
 
@@ -1028,5 +1029,28 @@ describe("composer follows the dashboard", () => {
       expect(html.split(NO_FILL), "bound once in the file").toHaveLength(2);
       expect(tag, "the inline fill binding is unchanged")
          .toContain(`[style.background-color]="model.background == '' ? 'white' :  model.background"`);
+   });
+
+   // dark text keeps the white box: the rule reaches only an editor the template also marks as having light text
+   // (#000000 on #252428 would be about 1.36:1, under 1.4.3 text 4.5:1, where on white it is 21:1)
+   it("darkTextKeepsTheWhiteBox", () => {
+      const selectors = rules(compile(PARTIAL)).flatMap(r => r.selectors).filter(s => s.includes("auto-complete-text"));
+      expect(selectors.length, "the partial has an editor rule").toBeGreaterThan(0);
+
+      // an editor with no fill but dark text carries only these classes; every class the rule's subject needs must
+      // be among them for the rule to reach it
+      const darkTextEditor = ["component-input", "component-input--no-fill"];
+
+      for(const selector of selectors) {
+         const needed = subject(selector).match(/\.[\w-]+/g)?.map(c => c.slice(1)) ?? [];
+         expect(needed, `${selector}: needs the light-text mark`).toContain("component-input--light-text");
+         expect(needed.every(c => darkTextEditor.includes(c)), `${selector}: does not reach a dark-text editor`)
+            .toBe(false);
+      }
+
+      const html = read(AUTO_TEXT_HTML);
+      const tag = html.match(/<div class="component-input"[^>]*>/)?.[0];
+      expect(tag, "the editor carries the light-text mark").toContain(LIGHT_TEXT);
+      expect(html.split(LIGHT_TEXT), "bound once in the file").toHaveLength(2);
    });
 });

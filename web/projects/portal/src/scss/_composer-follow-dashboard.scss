@@ -27,7 +27,10 @@
 // the object in the binding editor, as two separate rules with the same declarations, so a browser that
 // rejects one selector keeps the other. On the canvas it skips an object inside an embedded-object container
 // that is classic or light: an inner object changes only if every enclosing container is modern and dark.
-// A line rule needs the pane class alone (a line draws no surface of its own).
+// A line rule needs the pane class alone (a line draws no surface of its own). So does the in-place text
+// editor: it is a composer edit affordance drawn over whatever lies beneath, not modern card chrome, so it is
+// not scoped by .viz-modern; it follows the pane's dark surface, which keys on the dashboard's own background
+// (a classic dashboard with a dark background included).
 $canvas: ":root:where(:not(.custom-theme)) .vs-pane.composer-surface--dark";
 $editor: ":root:where(:not(.custom-theme)) .binding-editor .object-view .viz-dark";
 $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
@@ -166,10 +169,13 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
   --inet-icon-color: var(--inet-viz-text-dark);
 }
 
-// The in-place text editor: on a dark dashboard, an editor whose text has no fill of its own takes the dark viz
-// surface instead of the forced white, so its text stays readable. !important beats the editor's inline
-// background-color. Themed pages keep today's white, as the gate leaves the rule out; a text with an author
-// fill keeps it (the template marks only the no-fill case, with .component-input--no-fill).
-#{$canvas} auto-complete-text .component-input.component-input--no-fill {
+// The in-place text editor: on a dark dashboard, an editor whose text has no fill of its own and light text
+// takes the dark viz surface instead of the forced white, so its text stays readable. !important beats the
+// editor's inline background-color. Themed pages keep today's white, as the gate leaves the rule out; a text
+// with an author fill keeps it (the template marks only the no-fill case, with .component-input--no-fill).
+// Dark text keeps the white box: the template marks light text, with .component-input--light-text, when its
+// colour reads better on the dark surface than on white (#000000 would be about 1.36:1 on it, under 1.4.3
+// text 4.5:1, against 21:1 on white). Not scoped by .viz-modern: see the prefixes above.
+#{$canvas} auto-complete-text .component-input.component-input--no-fill.component-input--light-text {
   background-color: var(--inet-viz-surface-dark) !important;
 }

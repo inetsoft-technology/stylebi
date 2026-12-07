@@ -34,7 +34,15 @@ import { FixedDropdownService } from "../fixed-dropdown/fixed-dropdown.service";
 import { DropdownOptions } from "../fixed-dropdown/dropdown-options";
 import { DropdownRef } from "../fixed-dropdown/fixed-dropdown-ref";
 import { DefaultFocusDirective } from "../directive/default-focus.directive";
+import { TinyColor } from "@ctrl/tinycolor";
 
+// On a dark dashboard the composer gives a no-fill editor the dark viz surface (--inet-viz-surface-dark, #252428)
+// instead of white, but only for light text (_composer-follow-dashboard.scss). Text of relative luminance L has
+// contrast 1.05 / (L + 0.05) on white and (L + 0.05) / (Ld + 0.05) on the dark surface (luminance Ld, about 0.0181).
+// They are equal at L = sqrt(1.05 * (Ld + 0.05)) - 0.05, about 0.217: above it the text reads better on the dark
+// surface, below it on white.
+const DARK_SURFACE_LUMINANCE = new TinyColor("#252428").getLuminance();
+const LIGHT_TEXT_CROSSOVER = Math.sqrt(1.05 * (DARK_SURFACE_LUMINANCE + 0.05)) - 0.05;
 
 @Component({
     selector: "auto-complete-text",
@@ -69,6 +77,16 @@ export class AutoCompleteText implements OnInit {
    private autoComplete: Element;
 
    constructor(private renderer: Renderer2, private dropdownService: FixedDropdownService) {
+   }
+
+   /**
+    * True when the editor's text colour reads better on the dark surface than on white, which marks the editor
+    * with component-input--light-text. A text with no colour of its own (or one that is not a valid colour) counts
+    * as light, which keeps the dark surface for an inherited colour.
+    */
+   get lightText(): boolean {
+      const color = new TinyColor(this.model?.color ?? "");
+      return !color.isValid || color.getLuminance() > LIGHT_TEXT_CROSSOVER;
    }
 
    ngOnInit(): void {
