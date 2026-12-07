@@ -66,12 +66,19 @@ public class NpmMojo extends AbstractMojo {
    @Parameter(property = "skipTests", defaultValue = "false")
    private Boolean skipTests;
 
+   /**
+    * Whether to skip every Node execution, for a build that does not need the web resources,
+    * such as a PR validation build without changes to the web module.
+    */
+   @Parameter(property = "node.skip", defaultValue = "false")
+   private boolean skip;
+
    @Component
    private MojoExecution execution;
 
    @Override
    public void execute() throws MojoFailureException {
-      if(skipTestPhase()) {
+      if(skip || skipTestPhase()) {
          getLog().info("Skipping execution");
          return;
       }
