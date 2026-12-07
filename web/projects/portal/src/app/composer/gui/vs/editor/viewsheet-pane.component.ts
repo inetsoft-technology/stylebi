@@ -69,6 +69,7 @@ import { ComponentTool } from "../../../../common/util/component-tool";
 import { DataPathConstants } from "../../../../common/util/data-path-constants";
 import { GuiTool } from "../../../../common/util/gui-tool";
 import {
+   isDarkGuideLine,
    SnapGridColorCache,
    snapGridBackgroundImage,
    snapGridDotColor,
@@ -554,6 +555,10 @@ export class VSPane extends CommandProcessor implements OnInit, OnDestroy, After
       }
 
       return style;
+   }
+
+   get isDarkSurface(): boolean {
+      return isDarkGuideLine(this.guideLineColor);
    }
 
    getBackgroundImage(snapGrid: number) {

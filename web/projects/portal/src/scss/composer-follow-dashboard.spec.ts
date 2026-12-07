@@ -151,7 +151,11 @@ const OVERLAY = join(__dirname, "_composer-overlay.scss");
 const GLOBAL = join(src, "global.scss");
 const EDITOR = join(app, "composer/gui/vs/editor");
 const PANE_HTML = join(EDITOR, "viewsheet-pane.component.html");
-const BINDING = `[class.composer-surface--dark]="guideLineColor === '#ffffff'"`;
+const PANE_TS = join(EDITOR, "viewsheet-pane.component.ts");
+const BINDING = `[class.composer-surface--dark]="isDarkSurface"`;
+const SNAP_GRID_STYLE = join(app, "composer/gui/vs/snap-grid-style.ts");
+// GuiTool.getContrastColor's light return; only snap-grid-style.ts compares against it
+const LIGHT_GUIDE_LITERALS = [`'#ffffff'`, `"#ffffff"`];
 
 const PARTIAL = join(__dirname, "_composer-follow-dashboard.scss");
 const EDITABLE = join(EDITOR, "editable-object-container.component.scss");
@@ -483,6 +487,8 @@ describe("composer follows the dashboard", () => {
       expect(tag, "the opening tag of #vsPane").toBeDefined();
       expect(tag, "the pane class is bound on #vsPane").toContain(BINDING);
       expect(html.split(BINDING), "bound once in the file").toHaveLength(2);
+      expect(read(PANE_TS), "the pane's getter goes through the one predicate")
+         .toMatch(/get isDarkSurface\(\): boolean \{\s*return isDarkGuideLine\(this\.guideLineColor\);\s*\}/);
       expect(read(join(app, "composer/gui/vs/layouts/layout-pane.component.html")), "the layout pane is inside .vs-pane")
          .not.toContain("composer-surface--dark");
    });
@@ -492,6 +498,18 @@ describe("composer follows the dashboard", () => {
       const uses = texts.filter(([, text]) => text.includes("composer-surface--dark")).map(([f]) => f);
       expect(uses, "composer-surface--dark appears in one template").toEqual([PANE_HTML]);
       expect(read(PANE_HTML).split("composer-surface--dark"), "once").toHaveLength(2);
+
+      for(const f of [PANE_HTML, PANE_TS]) {
+         for(const literal of LIGHT_GUIDE_LITERALS) {
+            expect(read(f), `${f}: no ${literal} comparison`).not.toContain(literal);
+         }
+      }
+
+      const snapGridStyle = read(SNAP_GRID_STYLE);
+      expect(LIGHT_GUIDE_LITERALS.map(l => snapGridStyle.split(l).length - 1).reduce((a, n) => a + n, 0),
+         "the literal occurs once, in the predicate").toBe(1);
+      expect(snapGridStyle, "the predicate compares it")
+         .toMatch(/export function isDarkGuideLine\(guideLineColor: string\): boolean \{\s*return guideLineColor === "#ffffff";\s*\}/);
 
       for(const [f, text] of texts) {
          expect(text, `${f}: no line class`).not.toContain("line-icons-position--viz-dark");

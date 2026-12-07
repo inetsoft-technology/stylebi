@@ -61,8 +61,13 @@ export class SnapGridColorCache {
    }
 }
 
+// GuiTool.getContrastColor returns #ffffff, a light guide line, on a dark background.
+export function isDarkGuideLine(guideLineColor: string): boolean {
+   return guideLineColor === "#ffffff";
+}
+
 export function snapGridDotColor(colors: SnapGridColors, guideLineColor: string): string {
-   return guideLineColor === "#ffffff" ? colors.dark : colors.light;
+   return isDarkGuideLine(guideLineColor) ? colors.dark : colors.light;
 }
 
 export function snapGridBackgroundImage(snapGrid: number, dotColor: string): string {
