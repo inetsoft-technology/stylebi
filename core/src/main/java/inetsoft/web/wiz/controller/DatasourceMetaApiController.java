@@ -22,6 +22,7 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.*;
+import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.web.composer.model.*;
 import inetsoft.web.portal.controller.database.DataSourceService;
@@ -64,6 +65,10 @@ public class DatasourceMetaApiController {
     * <p>
     * READ is checked as the real user ({@link SRPrincipal#withoutWizBypass}): with the wiz-tagged
     * principal every check passes and this would list every data source for everyone.
+    * <p>
+    * Each entry also carries {@code physicalTableAccess} ("true"/"false"): always "true" for a
+    * non-JDBC source, and for a JDBC source whether the same real user holds the global Physical
+    * Table ACCESS permission. It does not change which entries are listed.
     */
    @GetMapping(value = "/v1/datasources", produces = MediaType.APPLICATION_JSON_VALUE)
    public List<Map<String, String>> listDatasources(Principal principal) throws Exception {
@@ -83,6 +88,7 @@ public class DatasourceMetaApiController {
             entry.put("type", ds != null ? ds.getType() : "unknown");
             // a data source that can not be loaded has no id to give
             entry.put("id", ds != null ? ensureDataSourceId(name) : null);
+            entry.put("physicalTableAccess", Boolean.toString(physicalTableAccess(name, ds, reader)));
             result.add(entry);
          }
          catch(Exception e) {
@@ -91,6 +97,21 @@ public class DatasourceMetaApiController {
       }
 
       return result;
+   }
+
+   private boolean physicalTableAccess(String name, XDataSource ds, Principal reader) {
+      if(!(ds instanceof JDBCDataSource)) {
+         return true;
+      }
+
+      try {
+         return dataSourceService.checkPhysicalTableAccess(reader);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to check Physical Table access for data source {}: {}",
+                  name, e.getMessage());
+         return false;
+      }
    }
 
    private static String ensureDataSourceId(String name) {
