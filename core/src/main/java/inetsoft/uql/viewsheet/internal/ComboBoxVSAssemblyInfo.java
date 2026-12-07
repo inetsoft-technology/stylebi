@@ -144,15 +144,18 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
       boolean contained = false;
       boolean containedDefault =false;
 
-      for(int i = 0; i < values.length; i++) {
-         if(isSelectedObjectEqual(selectedObject, values[i])) {
-            selectedObject = values[i];
-            contained = true;
-            break;
-         }
+      int index = findSelectedIndex(selectedObject, values, null);
 
-         if(isSelectedObjectEqual(defaultValue, values[i])) {
-            containedDefault = true;
+      if(index >= 0) {
+         selectedObject = values[index];
+         contained = true;
+      }
+      else {
+         for(int i = 0; i < values.length; i++) {
+            if(isDefaultValueEqual(values[i], defaultValue)) {
+               containedDefault = true;
+               break;
+            }
          }
       }
 
@@ -178,7 +181,7 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
          return VSAssembly.NONE_CHANGED;
       }
 
-      if(isSelectedObjectEqual(obj, defaultValue)) {
+      if(isDefaultValueEqual(obj, defaultValue)) {
          this.selectedObject = null;
          return VSAssembly.NONE_CHANGED;
       }
