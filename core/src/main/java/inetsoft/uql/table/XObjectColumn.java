@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import java.awt.*;
 import java.io.*;
 import java.nio.ByteBuffer;
+import java.util.function.UnaryOperator;
 
 /**
  * XObjectColumn, maintains the meta information and data of one object column.
@@ -182,7 +183,7 @@ public final class XObjectColumn extends AbstractTableColumn {
     * Set a function applied to every value before it is stored, so a block that was rebuilt from
     * another column type holds the same value classes as the blocks that were not (bug #82378).
     */
-   void setNormalizer(java.util.function.UnaryOperator<Object> normalizer) {
+   void setNormalizer(UnaryOperator<Object> normalizer) {
       this.normalizer = normalizer;
    }
 
@@ -690,6 +691,6 @@ public final class XObjectColumn extends AbstractTableColumn {
    private boolean partial; // some values could not be written by copyToBuffer()
    private XObjectCache<Object> cache; // object cache
    private XTableColumnCreator creator; // column creator
-   private transient java.util.function.UnaryOperator<Object> normalizer; // value normalizer
+   private transient UnaryOperator<Object> normalizer; // value normalizer
    private static final Logger LOG = LoggerFactory.getLogger(XObjectColumn.class);
 }

@@ -20,6 +20,7 @@
  * NumberValueEditor - bug #82378: a whole number above 2^53 must not be rounded by
  * reading the number input as a JS number.
  */
+import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { XSchema } from "../../common/data/xschema";
 import { NumberValueEditor } from "./number-value-editor.component";
 
@@ -48,5 +49,57 @@ describe("NumberValueEditor", () => {
 
    it("reads empty text as null", () => {
       expect(NumberValueEditor.parseInput("", XSchema.DOUBLE)).toBeNull();
+   });
+
+   describe("DOM wiring", () => {
+      let fixture: ComponentFixture<NumberValueEditor>;
+      let input: HTMLInputElement;
+
+      function create(value: number | string): void {
+         TestBed.configureTestingModule({ imports: [NumberValueEditor] });
+         fixture = TestBed.createComponent(NumberValueEditor);
+         fixture.componentRef.setInput("type", XSchema.DOUBLE);
+         fixture.componentRef.setInput("value", value);
+         fixture.detectChanges();
+         input = fixture.nativeElement.querySelector("input");
+      }
+
+      // Mimic a parent that binds the emitted value back through [(value)].
+      function type(text: string): void {
+         input.value = text;
+         input.dispatchEvent(new Event("input"));
+         fixture.componentRef.setInput("value", fixture.componentInstance.value);
+         fixture.detectChanges();
+      }
+
+      it("shows the initial value", () => {
+         create(5);
+         expect(input.value).toBe("5");
+      });
+
+      it("does not wipe intermediate text typed over a filled field", () => {
+         create(5);
+         // a number input reports unparsable text such as "-" as "", like a browser does
+         input.value = "-";
+         input.dispatchEvent(new Event("input"));
+         fixture.componentRef.setInput("value", fixture.componentInstance.value);
+         fixture.detectChanges();
+         expect(fixture.componentInstance.value).toBeNull();
+         expect(input.value).toBe("");
+      });
+
+      it("keeps typed text when the emitted value is echoed back", () => {
+         create(5);
+         type("12");
+         expect(input.value).toBe("12");
+         expect(fixture.componentInstance.value).toBe(12);
+      });
+
+      it("writes a value that changes from outside", () => {
+         create(5);
+         fixture.componentRef.setInput("value", 7);
+         fixture.detectChanges();
+         expect(input.value).toBe("7");
+      });
    });
 });

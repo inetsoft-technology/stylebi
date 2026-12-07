@@ -245,17 +245,16 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
             return bd;
          }
 
-         if(bd.scale() != 0) {
-            lflag = false;
-         }
-
          double val = toDouble(bd);
 
-         // a long that does not fit would saturate, keep the double
-         return lflag && Math.abs(val) < 9.2e18 ? (Object) (long) val : (Object) val;
+         // The flag is fixed when the column is rebuilt, the rows already stored follow it. A
+         // whole value then stays a long even after a fractional one arrives, so 7 never
+         // becomes both 7L and 7.0. A long that does not fit would saturate, keep the double.
+         boolean whole = bd.stripTrailingZeros().scale() <= 0;
+         return lflag && whole && Math.abs(val) < 9.2e18 ? (Object) (long) val : (Object) val;
       }
 
-      private boolean lflag;
+      private final boolean lflag;
    }
 
    /**

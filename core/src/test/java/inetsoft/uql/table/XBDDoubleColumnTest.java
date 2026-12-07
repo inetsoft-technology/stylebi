@@ -191,6 +191,23 @@ class XBDDoubleColumnTest {
    }
 
    @Test
+   void wholeValueStaysOneKeyAfterAFractionalValueArrivesInARebuiltColumn() {
+      XBDDoubleColumn first = new XBDDoubleColumn((char) 4, (char) 20);
+      first.setLong(true);
+      XTableColumn[] holder = { first };
+      add(holder, new BigDecimal("7"));
+      add(holder, new BigDecimal(TWO_53 + 1));
+      add(holder, new BigDecimal("1.5"));
+      add(holder, new BigDecimal("7"));
+      add(holder, new BigDecimal("7.00"));
+
+      assertEquals(7L, holder[0].getObject(0));
+      assertEquals(7L, holder[0].getObject(3));
+      assertEquals(7L, holder[0].getObject(4));
+      assertEquals(1.5, holder[0].getObject(2));
+   }
+
+   @Test
    void tableKeepsExactValuesAndOtherRowsAcrossAnObjectColumn() {
       assumeTrue(XBDDoubleColumn.isRecommended());
 
