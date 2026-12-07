@@ -52,8 +52,13 @@ final class VSChartTypeDefaults {
    static boolean axisTitleVisible(ResolvedChartType t, String axis) {
       int type = t.type();
 
-      if(GraphTypes.isPoint(type) || GraphTypes.isScatteredContour(type) ||
-         GraphTypes.isPareto(type) || GraphTypes.isMekko(type))
+      // a point chart names its axes only as a scatter, a measure on each
+      if(GraphTypes.isPoint(type)) {
+         return t.measureOnX() && t.measureOnY();
+      }
+
+      if(GraphTypes.isScatteredContour(type) || GraphTypes.isPareto(type) ||
+         GraphTypes.isMekko(type))
       {
          return true;
       }

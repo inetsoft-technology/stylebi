@@ -321,7 +321,8 @@ Ruled by the owner on 2026-11-06. Each overrides the decision named. The older d
 **S1-2 title rules.**
 - Seed `false` by chart type in `seedChromeDefaults` and on type change.
 - **Titles stay on:**
-  - point and scatter contour, both axes
+  - point with a measure on each axis (a scatter), both axes; with a dimension on either axis both are off (D162)
+  - scatter contour, both axes
   - pareto and marimekko, both axes
   - box plot, Y only
 - **Titles are off on every other type,** including:
@@ -1187,7 +1188,7 @@ Each of these is a claim in the bundle that the code reading did not confirm. Th
 
 ## 10. Decisions
 
-"Owner" means ruled by the owner on 2026-11-06, on 2026-11-11 from D28 on, on 2026-11-12 from D44 on, on 2026-11-16 from D69 on, on 2026-11-17 from D94 on, on 2026-11-18 from D116 on, on 2026-11-19 for D148 to D150, or on 2026-11-23 for D160. "Design" means settled while writing this spec, while amending S3 for D32 to D42, while amending S4 for D51 to D62, while amending S5 for D83 to D85 and D87 to D90, while amending S6 for D100 to D107, while amending S7 for D122 to D129, and D131 from its build, while amending S8 for D136 to D147, or while amending S2 for D151 to D159.
+"Owner" means ruled by the owner on 2026-11-06, on 2026-11-11 from D28 on, on 2026-11-12 from D44 on, on 2026-11-16 from D69 on, on 2026-11-17 from D94 on, on 2026-11-18 from D116 on, on 2026-11-19 for D148 to D150, on 2026-11-23 for D160, or on 2026-12-07 for D162. "Design" means settled while writing this spec, while amending S3 for D32 to D42, while amending S4 for D51 to D62, while amending S5 for D83 to D85 and D87 to D90, while amending S6 for D100 to D107, while amending S7 for D122 to D129, and D131 from its build, while amending S8 for D136 to D147, or while amending S2 for D151 to D159.
 
 S8 numbered its rows D129 to D145 while it was built. They are D132 to D148 here, because S7 merged first and its rows took D129 to D131. The S8 plans and live-check notes use the old numbers.
 
@@ -1356,6 +1357,7 @@ S2b-2 numbered its rows D150 to D160 while it was built. They are D149 to D159 h
 | D159 | A funnel split into panels takes funnel order from the stages' totals over all rows (S2-12) | Design, from the builder check |
 | D160 | A funnel or waterfall value fits when its label box clears the mark by 3px above and below (the bundle's 18px at 10px) and runs at most 1px past each side: box width ≤ mark width + 2 and box height + 6 ≤ mark height. The glyphs can run about half a pixel past a bar ("1520" on the 8-item card), and on a funnel stage, which tapers inside its box, they can touch the sloped sides. This replaces D140's 3px side margin, which hid every value on the default 400×240 card, whose bars are about 20px wide while the labels are 11 to 22px. D132 was ruled on a premise that left that margin out (S8 research question Q1). On the canonical 8-item waterfall at 400×240 the values on bars tall enough for them now show (1520, -410, -260, 230 and the Total); at 300×180 and at 20 items none do. The funnel shares the rule, so a narrow stage can show its value: the 8-stage funnel at 400×240 shows all 8 and the 5-stage funnel at 300×180 all 5 (S8-3) | Owner, 2026-11-23 |
 | D161 | A plain point of a marked map (no Color or Size field, no author plot alpha) draws opaque, like a plain point chart's (bug 83033), so this supersedes the "maps unchanged" of #83033 / PR #9212. The rule cannot run at `initElement`, where a map element's frame is still the map's `GeoColorFrame`, so `MapGenerator.createEGraph0` runs `GraphGenerator.opaqueIfPlainPoint` on every element right after the 2.6 `fixColorFrame` loop, on the final frame (highlight and brush composites unwrapped to the element's own frame), and not on a contour map. It is an engine default, not a stored value: a marked map redraws opaque with no migration, a classic map, a chart after Revert and a report-engine chart keep 0.8, and an author's plot alpha keeps winning. The map legend key is solid too (`MapGenerator.fixGraphProperties` sets `setLegendOpaque` for a marked, non-contour, non-web map with a point layer; a web map keeps its legend to match its 0.7 polygons). Bug 83169. |
+| D162 | A point chart shows its axis titles only with a measure on each axis, a scatter. With a dimension (or a discrete measure, or nothing) on either axis both titles are off, as on bar and line: the category labels name that axis and the one measure needs no title. This narrows C6's "point" to the case its own reason names, two axes that carry different measures. Scatter contour, pareto, marimekko and box plot are unchanged. The default follows the binding through the S0-6 re-seed, whose key holds the measure flags, so moving a measure onto or off X applies the new default. An author's toggle and a typed title still win. A saved chart follows the rule too, without a migration: the viewer re-runs the seed on every state restore (`VizModernizeUtil.reseedRestored`), so a saved point chart with a dimension on X loses titles it showed only by default, while the Composer keeps the stored values until the type or binding changes. Titles the author set stay everywhere. The classic look is unchanged (S1-2). Bug 83473 | Owner, 2026-12-07 |
 
 ## 11. Testing
 
