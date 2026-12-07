@@ -48,7 +48,7 @@
       <div class="color-pane__swatches">
         @for (i of baseIndices; track i) {
           <div class="color-pane__cell">
-            <static-color-editor [(color)]="frameModel.colors[i]"
+            <static-color-editor [(color)]="frameModel.colors[i]" [shelfPicker]="true"
               [isDisabled]="frameModel.colorValueFrame"
               (colorChanged)="changeColor($event, i)" [index]="i"
               (dialogOpened)="openDialog.emit($event)"
@@ -70,7 +70,7 @@
           <div class="color-pane__swatches color-pane__swatches--more">
             @for (i of moreIndices; track i) {
               <div class="color-pane__cell">
-                <static-color-editor [(color)]="frameModel.colors[i]"
+                <static-color-editor [(color)]="frameModel.colors[i]" [shelfPicker]="true"
                   [isDisabled]="frameModel.colorValueFrame"
                   (colorChanged)="changeColor($event, i)" [index]="i"
               (dialogOpened)="openDialog.emit($event)"
@@ -138,7 +138,7 @@
         <!--display eight color editors-->
         @for (i of currentViewIndices; track i) {
           <div class="ms-1 me-1">
-            <static-color-editor [(color)]="frameModel.colors[i]"
+            <static-color-editor [(color)]="frameModel.colors[i]" [shelfPicker]="true"
               [isDisabled]="frameModel.colorValueFrame"
               (colorChanged)="changeColor($event, i)" [index]="i"
               (dialogOpened)="openDialog.emit($event)"

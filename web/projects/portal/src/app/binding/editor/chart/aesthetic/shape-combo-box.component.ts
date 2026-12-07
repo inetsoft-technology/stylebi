@@ -36,6 +36,8 @@ export class ShapeComboBox implements OnChanges {
 
    @Input() shapeStr: string;
    @Input() index: number;
+   /** The aggregate name of a Combined row; names the slot when there is no number. */
+   @Input() aggrName: string;
    @Output() shapeChanged: EventEmitter<string> = new EventEmitter<string>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
    open: boolean = false;
@@ -53,6 +55,15 @@ export class ShapeComboBox implements OnChanges {
       if(this.dropdown) {
          this.dropdown.close();
       }
+   }
+
+   /** "Shape 2" in a Categorical pop-up, "Shape Sum(Revenue)" in a Combined one. */
+   get ariaLabel(): string {
+      if(this.aggrName) {
+         return "_#(Shape) " + this.aggrName;
+      }
+
+      return this.index != null ? "_#(Shape) " + (this.index + 1) : "_#(Shape)";
    }
 
    getTitle() {

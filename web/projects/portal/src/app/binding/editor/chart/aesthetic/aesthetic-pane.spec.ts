@@ -737,8 +737,10 @@ describe("Aesthetic Pane Unit Test", () => {
       expect(fixture.nativeElement.querySelectorAll(".size_field_id size-cell").length).toEqual(0);
    });
 
-   //Bug #21320
+   // Bug #21320, and G2 of #83387: with the organization switch off a Linear Shape row click still closes
+   // the pop-up and applies
    it("shape pane should be auto closed", () => new Promise<void>((done) => {
+      document.body.classList.remove("viz-shell");
       let shapefield = TestUtils.createMockAestheticInfo();
       shapefield.frame = Object.assign({
          clazz: "inetsoft.web.binding.model.graph.aesthetic.FillShapeModel",
@@ -777,6 +779,61 @@ describe("Aesthetic Pane Unit Test", () => {
             expect(openChanged).toHaveBeenCalledWith(false);
 
             done();
+         });
+      });
+   }));
+
+   // E1 of #83387: with the organization switch on a Linear Shape row click only selects; Apply
+   // commits and closes
+   it("modern linear shape pane stays open on a row click and Apply closes it", () => new Promise<void>((done) => {
+      let shapefield = TestUtils.createMockAestheticInfo();
+      shapefield.frame = Object.assign({
+         clazz: "inetsoft.web.binding.model.graph.aesthetic.FillShapeModel",
+      }, TestUtils.createMockVisualFrameModel());
+      shapefield.dataInfo = createMockChartAggregateRef("id2");
+      bindingModel.shapeField = shapefield;
+      bindingModel.yfields = [createMockChartAggregateRef("id")];
+      bindingModel.xfields = [TestUtils.createMockChartDimensionRef("state")];
+      bindingModel.chartType = GraphTypes.CHART_POINT;
+      bindingModel.rtchartType = GraphTypes.CHART_POINT;
+
+      fixture = TestBed.createComponent(AestheticPane);
+      aestheticPane = <AestheticPane>fixture.componentInstance;
+      aestheticPane.bindingModel = bindingModel;
+      aestheticPane.chartModel = TestUtils.createMockVSChartModel("chart1");
+      aestheticPane.assemblyName = "Chart1";
+      aestheticPane.objectType = "chart";
+      fixture.detectChanges();
+
+      let shapeFieldMc: ShapeFieldMc = fixture.debugElement.query(By.directive(ShapeFieldMc)).componentInstance;
+      let openChanged = vi.spyOn(shapeFieldMc, "openChanged");
+      fixture.detectChanges();
+
+      let shapeEditIcon: HTMLElement = fixture.debugElement.query(By.css(".shape_field_id .visual-cell-container .visual-cell")).nativeElement;
+      shapeEditIcon.click();
+      fixture.detectChanges();
+
+      fixture.whenStable().then(() => {
+         let fixedDropdown = document.getElementsByTagName("fixed-dropdown")[0];
+         let shapeItem: any = fixedDropdown.querySelectorAll("linear-shape-pane input[type=radio]")[1];
+         shapeItem.checked = "true";
+         shapeItem.dispatchEvent(new Event("change"));
+         fixture.detectChanges();
+
+         fixture.whenStable().then(() => {
+            expect(openChanged).not.toHaveBeenCalledWith(false);
+            expect(document.getElementsByTagName("fixed-dropdown").length).toBe(1);
+            expect(fixedDropdown.querySelectorAll("linear-shape-pane .sp-footer button").length).toBe(2);
+
+            const apply = fixedDropdown.querySelector<HTMLElement>(
+               "linear-shape-pane .sp-footer .btn-primary");
+            apply.click();
+            fixture.detectChanges();
+
+            fixture.whenStable().then(() => {
+               expect(openChanged).toHaveBeenCalledWith(false);
+               done();
+            });
          });
       });
    }));

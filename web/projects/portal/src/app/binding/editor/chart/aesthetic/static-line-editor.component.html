@@ -16,8 +16,8 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 @if (aggrName) {
-  <div class="col text-style">{{aggrName}}</div>
+  <div class="col text-style" [class.sp-aggr-name]="vizShell" [attr.title]="vizShell ? aggrName : null">{{aggrName}}</div>
 }
 <div [class.col-auto]="aggrName">
-  <line-combo-box [(line)]="line" (lineChanged)="changeLine($event)"></line-combo-box>
+  <line-combo-box [aggrName]="aggrName" [(line)]="line" (lineChanged)="changeLine($event)"></line-combo-box>
 </div>

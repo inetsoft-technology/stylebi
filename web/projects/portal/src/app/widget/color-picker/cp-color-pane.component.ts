@@ -46,6 +46,9 @@ export class ColorPane implements OnInit {
    @Input() recent: RecentColorPalette = null;
    @Input() showRecentColors: boolean = true;
    @Input() clearEnabled: boolean = false;
+   // the chart binding editor's picker: 316 px wide with 32 x 24 cells in the modern look (Bug #83387);
+   // every other picker keeps its 19 x 19 swatches
+   @Input() shelf: boolean = false;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
    // clear and use default (default color emitted)
    @Output() colorCleared: EventEmitter<string> = new EventEmitter<string>();

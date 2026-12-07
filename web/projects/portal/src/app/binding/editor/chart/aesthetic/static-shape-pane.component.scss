@@ -23,70 +23,13 @@
   display: flex;
   align-items: center;
   gap: var(--inet-space-4);
+  // below the grid, 12 px under its last row (Bug #83387)
+  margin-top: var(--inet-space-5);
 }
 
 .sp-range {
   font-size: 12px;
   color: var(--inet-text-muted-color);
-}
-
-.sp-toolbar__add {
-  margin-left: auto;
-}
-
-.sp-grid {
-  display: grid;
-  grid-template-columns: repeat(8, minmax(24px, 32px));
-  grid-template-rows: repeat(2, 32px);
-  gap: var(--inet-space-2);
-  justify-content: start;
-  margin-top: var(--inet-space-5);
-}
-
-.sp-cell {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: var(--inet-radius-md);
-  background: transparent;
-  color: var(--inet-text-muted-color);
-  cursor: pointer;
-
-  &:hover {
-    background-color: var(--inet-ui-neutral-hover-bg-color);
-  }
-
-  &:active {
-    background-color: var(--inet-shell-selected-bg-color);
-    border-color: transparent;
-  }
-
-  &:focus-visible {
-    outline: var(--inet-focus-ring-outline);
-    box-shadow: var(--inet-focus-ring);
-  }
-
-  &--selected,
-  &--selected:hover,
-  &--selected:active {
-    background-color: var(--inet-shell-selected-bg-color);
-    border-color: var(--inet-text-muted-color);
-  }
-
-  ::ng-deep i {
-    font-size: 20px;
-  }
-
-  ::ng-deep img {
-    max-width: 20px;
-    max-height: 20px;
-    object-fit: contain;
-  }
 }
 
 // The main branch's layout, with the organization's modern switch off (the .sp-* rules above are

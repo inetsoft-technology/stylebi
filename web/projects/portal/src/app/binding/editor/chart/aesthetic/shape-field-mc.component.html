@@ -107,7 +107,10 @@
             }
             @case ('LinearShape') {
               <div>
-                <linear-shape-pane [(frameModel)]="frames[0]" (frameModelChange)="openChanged(false)">
+                <!-- modern look: a row click only selects; Apply, Esc or a click outside commit -->
+                <linear-shape-pane [(frameModel)]="frames[0]"
+                  (frameModelChange)="!vizShell && openChanged(false)"
+                  (apply)="openChanged(false)">
                 </linear-shape-pane>
               </div>
             }
@@ -132,7 +135,8 @@
             }
             @case ('LinearTexture') {
               <div>
-                <linear-texture-pane [(frameModel)]="frames[0]"></linear-texture-pane>
+                <linear-texture-pane [(frameModel)]="frames[0]" (apply)="openChanged(false)">
+                </linear-texture-pane>
               </div>
             }
           }

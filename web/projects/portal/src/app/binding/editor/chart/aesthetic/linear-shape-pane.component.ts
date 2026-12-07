@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { GuiTool } from "../../../../common/util/gui-tool";
-import { Component, Input, Output, EventEmitter } from "@angular/core";
+import { Component, Input, Output, EventEmitter, OnInit } from "@angular/core";
 import { ShapeFrameModel, FillShapeModel, TriangleShapeModel, PolygonShapeModel,
          OrientationShapeModel } from "../../../../common/data/visual-frame-model";
 import { FormsModule } from "@angular/forms";
@@ -24,10 +24,10 @@ import { FormsModule } from "@angular/forms";
 @Component({
     selector: "linear-shape-pane",
     templateUrl: "linear-shape-pane.component.html",
-    styleUrls: ["linear-shape-pane.component.scss"],
+    styleUrls: ["shape-pane.scss", "linear-shape-pane.component.scss"],
     imports: [FormsModule]
 })
-export class LinearShapePane {
+export class LinearShapePane implements OnInit {
    // org-level modern switch: with it off the pane keeps the main branch look
    get vizShell(): boolean {
       return GuiTool.isVizShell();
@@ -35,6 +35,31 @@ export class LinearShapePane {
 
    @Input() frameModel: ShapeFrameModel;
    @Output() frameModelChange: EventEmitter<any> = new EventEmitter<any>();
+   /** Modern look: the footer's Apply; the choice is confirmed and the pop-up may close. */
+   @Output() apply: EventEmitter<any> = new EventEmitter<any>();
+
+   // the choice as it was when the pop-up opened, which Reset to Default restores (Bug #83387)
+   private initialClazz: string;
+
+   ngOnInit(): void {
+      this.initialClazz = this.frameModel?.clazz;
+   }
+
+   /** The choice differs from the one at open. */
+   get changed(): boolean {
+      return !!this.frameModel && this.frameModel.clazz != this.initialClazz;
+   }
+
+   reset(): void {
+      if(this.changed) {
+         this.frameModel.clazz = this.initialClazz;
+         this.frameModelChange.emit(this.frameModel);
+      }
+   }
+
+   applyClick(): void {
+      this.apply.emit(this.frameModel);
+   }
 
    get fillClazz(): string {
       return (new FillShapeModel()).clazz;

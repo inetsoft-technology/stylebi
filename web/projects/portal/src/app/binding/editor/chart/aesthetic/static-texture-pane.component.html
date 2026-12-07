@@ -15,11 +15,29 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="texture-pane m-2">
-  @for (t of textures; track t; let i = $index) {
-    <div (click)="selectTexture(t)"
-      [class.bd-gray]="isSelectTexture(t)">
-      <texture-item [texture]="t"></texture-item>
+@if (vizShell) {
+  <!-- Bug #83387: the frame, cell and selection of the Shape pop-up: 21 cells, 8 to a row, then a
+       6 px blank band -->
+  <div class="static-texture-pane sp-root">
+    <div class="sp-grid sp-grid--band">
+      @for (t of textures; track t; let i = $index) {
+        <button type="button" class="sp-cell"
+          [class.sp-cell--selected]="isSelectTexture(t)"
+          [attr.aria-pressed]="isSelectTexture(t) ? 'true' : 'false'"
+          [attr.aria-label]="'_#(Texture) ' + (i + 1)"
+          (click)="selectTexture(t)">
+          <texture-item [texture]="t"></texture-item>
+        </button>
+      }
     </div>
-  }
-</div>
+  </div>
+} @else {
+  <div class="texture-pane m-2">
+    @for (t of textures; track t; let i = $index) {
+      <div (click)="selectTexture(t)"
+        [class.bd-gray]="isSelectTexture(t)">
+        <texture-item [texture]="t"></texture-item>
+      </div>
+    }
+  </div>
+}

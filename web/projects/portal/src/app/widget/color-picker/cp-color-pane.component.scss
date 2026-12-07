@@ -113,3 +113,22 @@
 .color-picker-selected {
   box-shadow: none;
 }
+
+// Bug #83387, the chart binding editor's picker, modern look only (set by color-field-pane): 316 px
+// outer in a .dropdown-pane (300 px here plus its 2 px margins, 6 px of pane border and padding on each
+// side), 8 columns of 32 x 24 cells with a 4 px gap. Not for the pickers of the dialogs.
+.color-picker-palette--shelf {
+  width: 300px;
+  max-width: calc(100vw - 48px);
+
+  .color-picker-palette-row > table {
+    // the cells' 2 px padding is the gap; the outer 2 px lie outside the content box
+    margin: 0 -2px;
+  }
+
+  .color-picker-swatch:not(.current-color-swatch) {
+    display: block;
+    width: 32px;
+    height: 24px;
+  }
+}

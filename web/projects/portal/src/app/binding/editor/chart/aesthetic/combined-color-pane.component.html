@@ -15,7 +15,7 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="popup-editor__container">
+<div class="popup-editor__container" [class.ccp-root]="vizShell">
   <div class="popup-editor__button-group">
     <button class="popup-editor__button btn" title="_#(Reset to Default)"
       (click)="reset()">
@@ -29,7 +29,7 @@
   <div class="container">
     @for (idx of aggrsNum; track idx) {
       <static-color-editor
-        [aggrName]="frameInfos[idx].name"
+        [aggrName]="frameInfos[idx].name" [noArrow]="vizShell" [shelfPicker]="true"
         class="row" [class.shell-form-row--field]="vizShell" [class.form-row-float-label]="!vizShell"
         [(color)]="frameInfos[idx].frame.color"
         (colorChanged)="changeColor($event, idx)"

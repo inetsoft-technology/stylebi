@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, Output, EventEmitter, ViewChild } from "@angular/core";
 import { ColorFieldPane } from "../../../widget/color-field-pane.component";
 import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
@@ -31,12 +32,22 @@ import { NgStyle } from "@angular/common";
 ]
 })
 export class StaticColorEditor {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() aggrName: string;
    @Input() color: string;
    @Input() index: number;
    @Input() isDisabled: boolean = false;
    @Input() leftGroupButton: boolean = false;
    @Input() rightGroupButton: boolean = false;
+   /** The swatch is the fill alone, with no dropdown arrow (modern Colour Combined pop-up, Bug #83387). */
+   @Input() noArrow: boolean = false;
+   /** The nested picker is the wide chart-shelf picker (316 px, 32 x 24 cells); modern look only. */
+   @Input() shelfPicker: boolean = false;
+   open: boolean = false;
    @Output() colorChanged: EventEmitter<string> = new EventEmitter<string>();
    @Output() dialogOpened: EventEmitter<boolean> = new EventEmitter<boolean>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;

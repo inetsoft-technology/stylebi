@@ -15,63 +15,100 @@
   ~ You should have received a copy of the GNU Affero General Public License
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-<div style="width:300px">
-  <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
-       [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
-    <div class="col-5">
-      <div class="form-check">
-        <input type="radio" class="form-check-input" name="ltgroup" id="leftTilt"
-             value="{{leftTiltModel.clazz}}" [checked]="frameModel.clazz==leftTiltModel.clazz"
-             [(ngModel)]="frameModel.clazz" />
-        <label class="form-check-label" for="leftTilt">
-          _#(Left Tilt)
-        </label>
+@if (vizShell) {
+  <!-- Bug #83387: one frame with the Linear Shape pop-up: 32 px rows, then Reset to Default and Apply.
+       The strips are the diagonal images the server draws. -->
+  <div class="sp-root lsp-root">
+    <label class="lsp-row" [class.lsp-row--checked]="frameModel.clazz == leftTiltModel.clazz">
+      <input type="radio" class="form-check-input" name="ltgroup" id="leftTilt"
+           value="{{leftTiltModel.clazz}}" [(ngModel)]="frameModel.clazz"/>
+      <span class="lsp-label">_#(Left Tilt)</span>
+      <img class="ltp-strip" src="assets/left_texture.png" alt=""/>
+    </label>
+    <label class="lsp-row" [class.lsp-row--checked]="frameModel.clazz == rightTiltModel.clazz">
+      <input type="radio" class="form-check-input" name="ltgroup" id="rightTilt"
+           value="{{rightTiltModel.clazz}}" [(ngModel)]="frameModel.clazz"/>
+      <span class="lsp-label">_#(Right Tilt)</span>
+      <img class="ltp-strip" src="assets/right_texture.png" alt=""/>
+    </label>
+    <label class="lsp-row" [class.lsp-row--checked]="frameModel.clazz == gridModel.clazz">
+      <input type="radio" class="form-check-input" name="ltgroup" id="grid"
+           value="{{gridModel.clazz}}" [(ngModel)]="frameModel.clazz"/>
+      <span class="lsp-label">_#(Grid)</span>
+      <img class="ltp-strip" src="assets/grid.png" alt=""/>
+    </label>
+    <label class="lsp-row" [class.lsp-row--checked]="frameModel.clazz == orientationModel.clazz">
+      <input type="radio" class="form-check-input" name="ltgroup" id="orientation"
+           value="{{orientationModel.clazz}}" [(ngModel)]="frameModel.clazz"/>
+      <span class="lsp-label">_#(Orientation)</span>
+      <img class="ltp-strip" src="assets/orientation.png" alt=""/>
+    </label>
+  <div class="sp-footer">
+    <button type="button" class="btn btn-secondary" title="_#(Reset to Default)"
+      [disabled]="!changed" (click)="reset()">_#(Reset to Default)</button>
+    <button type="button" class="btn btn-primary" title="_#(Apply)"
+      (click)="applyClick()">_#(Apply)</button>
+  </div>
+  </div>
+} @else {
+  <div style="width:300px">
+    <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
+         [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
+      <div class="col-5">
+        <div class="form-check">
+          <input type="radio" class="form-check-input" name="ltgroup" id="leftTilt"
+               value="{{leftTiltModel.clazz}}" [checked]="frameModel.clazz==leftTiltModel.clazz"
+               [(ngModel)]="frameModel.clazz" />
+          <label class="form-check-label" for="leftTilt">
+            _#(Left Tilt)
+          </label>
+        </div>
       </div>
-    </div>
-    <div class="col-auto"><img src="assets/left_texture.png"/></div>
-   </div>
-   <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
-       [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
-     <div class="col-5">
-       <div class="form-check">
-         <input type="radio" class="form-check-input" name="ltgroup" id="rightTilt"
-              value="{{rightTiltModel.clazz}}"
-              [checked]="frameModel.clazz==rightTiltModel.clazz"
-              [(ngModel)]="frameModel.clazz"/>
-         <label class="form-check-label" for="rightTilt">
-           _#(Right Tilt)
-         </label>
-       </div>
+      <div class="col-auto"><img src="assets/left_texture.png"/></div>
      </div>
-     <div class="col-auto"><img src="assets/right_texture.png"/></div>
-   </div>
-   <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
-       [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
-     <div class="col-5">
-       <div class="form-check">
-         <input type="radio" class="form-check-input" name="ltgroup" id="grid"
-              value="{{gridModel.clazz}}" [checked]="frameModel.clazz==gridModel.clazz"
-              [(ngModel)]="frameModel.clazz"/>
-         <label class="form-check-label" for="grid">
-           _#(Grid)
-         </label>
+     <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
+         [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
+       <div class="col-5">
+         <div class="form-check">
+           <input type="radio" class="form-check-input" name="ltgroup" id="rightTilt"
+                value="{{rightTiltModel.clazz}}"
+                [checked]="frameModel.clazz==rightTiltModel.clazz"
+                [(ngModel)]="frameModel.clazz"/>
+           <label class="form-check-label" for="rightTilt">
+             _#(Right Tilt)
+           </label>
+         </div>
        </div>
+       <div class="col-auto"><img src="assets/right_texture.png"/></div>
      </div>
-     <div class="col-auto"><img src="assets/grid.png"/></div>
-   </div>
-   <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
-       [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
-     <div class="col-5">
-       <div class="form-check">
-         <input type="radio" class="form-check-input" name="ltgroup" id="orientation"
-              value="{{orientationModel.clazz}}"
-              [checked]="frameModel.clazz==orientationModel.clazz"
-              [(ngModel)]="frameModel.clazz"/>
-         <label class="form-check-label" for="orientation">
-           _#(Orientation)
-         </label>
+     <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
+         [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
+       <div class="col-5">
+         <div class="form-check">
+           <input type="radio" class="form-check-input" name="ltgroup" id="grid"
+                value="{{gridModel.clazz}}" [checked]="frameModel.clazz==gridModel.clazz"
+                [(ngModel)]="frameModel.clazz"/>
+           <label class="form-check-label" for="grid">
+             _#(Grid)
+           </label>
+         </div>
        </div>
+       <div class="col-auto"><img src="assets/grid.png"/></div>
      </div>
-     <div class="col-auto"><img src="assets/orientation.png"/></div>
-   </div>
-</div>
+     <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
+         [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
+       <div class="col-5">
+         <div class="form-check">
+           <input type="radio" class="form-check-input" name="ltgroup" id="orientation"
+                value="{{orientationModel.clazz}}"
+                [checked]="frameModel.clazz==orientationModel.clazz"
+                [(ngModel)]="frameModel.clazz"/>
+           <label class="form-check-label" for="orientation">
+             _#(Orientation)
+           </label>
+         </div>
+       </div>
+       <div class="col-auto"><img src="assets/orientation.png"/></div>
+     </div>
+  </div>
+}

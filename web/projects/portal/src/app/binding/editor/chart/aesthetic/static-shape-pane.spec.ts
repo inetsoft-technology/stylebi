@@ -200,4 +200,42 @@ describe("Static Shape Pane Unit Test", () => {
          expect(clear()).not.toBeNull();
       });
    });
+
+   // C1 of #83387: the extras row is below the grid, in the order previous, range, next, add, eraser
+   it("should put the extras row below the grid, each control an icon-only 30 px button", () => {
+      fixture = TestBed.createComponent(StaticShapePane);
+      shapePane = <StaticShapePane>fixture.componentInstance;
+      fixture.componentRef.setInput("nilSupported", true);
+      fixture.detectChanges();
+
+      const root: HTMLElement = fixture.nativeElement.querySelector(".sp-root");
+      expect(root.children[0].classList).toContain("sp-grid");
+      expect(root.children[1].classList).toContain("sp-toolbar");
+
+      const toolbar = root.children[1];
+      const labels = Array.from<HTMLElement>(toolbar.querySelectorAll("button"))
+         .map(b => b.getAttribute("aria-label"));
+      expect(labels).toEqual(["_#(Previous)", "_#(Next)", "_#(Add Shape)", "_#(Clear)"]);
+      expect(Array.from(toolbar.children).map(e => e.tagName.toLowerCase() + (e.classList.contains("sp-range") ? ".range" : "")))
+         .toEqual(["button", "span.range", "button", "button", "input", "button"]);
+
+      for(const b of Array.from<HTMLElement>(toolbar.querySelectorAll("button"))) {
+         expect(b.getAttribute("title")).toBe(b.getAttribute("aria-label"));
+      }
+   });
+
+   it("should omit the eraser where clearing is not allowed", () => {
+      fixture = TestBed.createComponent(StaticShapePane);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector(".eraser-icon")).toBeNull();
+   });
+
+   it("should keep the main layout, with the toolbar on top, when the switch is off", () => {
+      document.body.classList.remove("viz-shell");
+      fixture = TestBed.createComponent(StaticShapePane);
+      fixture.detectChanges();
+      const root: HTMLElement = fixture.nativeElement.querySelector(".static-shape-pane");
+      expect(root.children[0].classList).toContain("toolbar-row");
+      expect(root.querySelector(".sp-grid")).toBeNull();
+   });
 });

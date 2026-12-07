@@ -17,12 +17,12 @@
   -->
 <div>
    @if (vizShell) {
-      <button type="button" class="sp-btn dropdown-toggle"
+      <button type="button" class="sp-btn dropdown-toggle sp-slot-trigger"
          [fixedDropdown]="dropdownMenu" [autoClose]="false"
          [class.visual-combo-trigger--open]="open"
          title="{{titleLabel}}"
          aria-haspopup="true" [attr.aria-expanded]="open"
-         [attr.aria-label]="index != null ? '_#(Shape) ' + (index + 1) : '_#(Shape)'"
+         [attr.aria-label]="ariaLabel"
          (openChange)="open = $event">
          <shape-item [shapeStr]="shapeStr" [isBiggerImage]="true"></shape-item>
       </button>

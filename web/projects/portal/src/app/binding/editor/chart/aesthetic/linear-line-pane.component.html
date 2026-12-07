@@ -15,13 +15,25 @@
   ~ You should have received a copy of the GNU Affero General Public License
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-<div style="width:230px">
-  <div class="row">
-    <div class="col-2">
-      <span>_#(Dash):</span>
-    </div>
-    <div class="col-auto shape-line-container">
-      <div class="shape-line-dash"></div>
+@if (vizShell) {
+  <!-- Bug #83387: one row in the frame of the other Linear pop-ups; nothing to choose, no footer -->
+  <div class="sp-root llp-root">
+    <div class="llp-row">
+      <span class="llp-label">_#(Dash):</span>
+      <div class="shape-line-container">
+        <div class="shape-line-dash"></div>
+      </div>
     </div>
   </div>
-</div>
+} @else {
+  <div style="width:230px">
+    <div class="row">
+      <div class="col-2">
+        <span>_#(Dash):</span>
+      </div>
+      <div class="col-auto shape-line-container">
+        <div class="shape-line-dash"></div>
+      </div>
+    </div>
+  </div>
+}

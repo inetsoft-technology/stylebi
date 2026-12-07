@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, Output, EventEmitter } from "@angular/core";
 import { TextureComboBox } from "./texture-combo-box.component";
 
@@ -22,11 +23,16 @@ import { TextureComboBox } from "./texture-combo-box.component";
 @Component({
     selector: "static-texture-editor",
     templateUrl: "static-texture-editor.component.html",
-    styleUrls: ["combined-visual-pane.scss"],
+    styleUrls: ["combined-visual-pane.scss", "shape-pane.scss"],
     imports: [TextureComboBox]
 })
 
 export class StaticTextureEditor {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() aggrName: string;
    @Input() texture: number;
    @Output() textureChanged: EventEmitter<number> = new EventEmitter<number>();

@@ -16,23 +16,28 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { GuiTool } from "../../../../common/util/gui-tool";
-import { Component, Input } from "@angular/core";
+import { Component, EventEmitter, Input, OnInit, Output } from "@angular/core";
 import { StaticTextureModel } from "../../../../common/data/visual-frame-model";
 import * as Visual from "../../../../common/data/visual-frame-model";
 import { FormsModule } from "@angular/forms";
 @Component({
     selector: "linear-texture-pane",
     templateUrl: "linear-texture-pane.component.html",
+    styleUrls: ["shape-pane.scss", "linear-shape-pane.component.scss", "linear-texture-pane.component.scss"],
     imports: [FormsModule]
 })
 
-export class LinearTexturePane {
+export class LinearTexturePane implements OnInit {
    // org-level modern switch: with it off the pane keeps the main branch look
    get vizShell(): boolean {
       return GuiTool.isVizShell();
    }
 
    @Input() frameModel: Visual.TextureFrameModel;
+   /** Modern look: the footer's Apply; the choice is confirmed and the pop-up may close. */
+   @Output() apply: EventEmitter<any> = new EventEmitter<any>();
+   // the choice as it was when the pop-up opened, which Reset to Default restores (Bug #83387)
+   private initialClazz: string;
    leftTiltModel: Visual.LeftTiltTextureModel;
    rightTiltModel: Visual.RightTiltTextureModel;
    gridModel: Visual.GridTextureModel;
@@ -40,6 +45,25 @@ export class LinearTexturePane {
 
    constructor() {
       this.initOption();
+   }
+
+   ngOnInit(): void {
+      this.initialClazz = this.frameModel?.clazz;
+   }
+
+   /** The choice differs from the one at open. */
+   get changed(): boolean {
+      return !!this.frameModel && this.frameModel.clazz != this.initialClazz;
+   }
+
+   reset(): void {
+      if(this.changed) {
+         this.frameModel.clazz = this.initialClazz;
+      }
+   }
+
+   applyClick(): void {
+      this.apply.emit(this.frameModel);
    }
 
    initOption() {

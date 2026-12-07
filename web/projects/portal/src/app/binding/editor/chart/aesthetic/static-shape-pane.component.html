@@ -17,6 +17,21 @@
 -->
 @if (vizShell) {
   <div class="static-shape-pane sp-root" blockMouse>
+    <div class="sp-grid">
+      @for (i of currentViewIndices; track $index) {
+        @if (shapes[i]) {
+          <button type="button" class="sp-cell"
+            [class.sp-cell--selected]="shapes[i] == shapeStr"
+            [attr.aria-pressed]="shapes[i] == shapeStr ? 'true' : 'false'"
+            [attr.title]="isBuiltin(i) ? null : shapes[i]"
+            [attr.aria-label]="isBuiltin(i) ? '_#(Shape) ' + (i + 1) : shapes[i]"
+            (click)="selectShape(shapes[i])">
+            <shape-item [shapeStr]="shapes[i]"></shape-item>
+          </button>
+        }
+      }
+    </div>
+
     <div class="sp-toolbar">
       <button type="button" class="sp-btn" title="_#(Previous)" aria-label="_#(Previous)"
         [disabled]="!previousEnabled" (click)="showPrevious()">
@@ -39,21 +54,6 @@
           (click)="clearShape()">
           <i class="eraser-icon icon-size-small" aria-hidden="true"></i>
         </button>
-      }
-    </div>
-
-    <div class="sp-grid">
-      @for (i of currentViewIndices; track $index) {
-        @if (shapes[i]) {
-          <button type="button" class="sp-cell"
-            [class.sp-cell--selected]="shapes[i] == shapeStr"
-            [attr.aria-pressed]="shapes[i] == shapeStr ? 'true' : 'false'"
-            [attr.title]="isBuiltin(i) ? null : shapes[i]"
-            [attr.aria-label]="isBuiltin(i) ? '_#(Shape) ' + (i + 1) : shapes[i]"
-            (click)="selectShape(shapes[i])">
-            <shape-item [shapeStr]="shapes[i]"></shape-item>
-          </button>
-        }
       }
     </div>
   </div>

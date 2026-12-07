@@ -20,6 +20,8 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { FormsModule } from "@angular/forms";
 import { LinearShapePane } from "./linear-shape-pane.component";
 import { CombinedShapePane } from "./combined-shape-pane.component";
+import { LinearTexturePane } from "./linear-texture-pane.component";
+import { LinearLinePane } from "./linear-line-pane.component";
 
 describe("Shape pop-up chrome", () => {
    beforeEach(() => document.body.classList.add("viz-shell"));
@@ -63,6 +65,101 @@ describe("Shape pop-up chrome", () => {
          const rows = fixture.nativeElement.querySelectorAll(".lsp-row");
          expect(rows[0].classList).toContain("lsp-row--checked");
          expect(fixture.nativeElement.querySelectorAll(".lsp-row--checked").length).toBe(1);
+      });
+   });
+
+   // E1, E2 of #83387: a row click only selects; Reset to Default restores the choice at open
+   describe("Linear shape pane footer", () => {
+      let fixture: ComponentFixture<LinearShapePane>;
+      const fill = "inetsoft.web.binding.model.graph.aesthetic.FillShapeModel";
+
+      beforeEach(() => {
+         TestBed.configureTestingModule({ imports: [FormsModule, LinearShapePane] });
+         fixture = TestBed.createComponent(LinearShapePane);
+         fixture.componentInstance.frameModel = <any> { clazz: fill };
+         fixture.detectChanges();
+      });
+
+      const buttons = () => fixture.nativeElement.querySelectorAll(".sp-footer button");
+
+      it("should show Reset to Default and Apply, with Reset disabled at open", () => {
+         expect(buttons().length).toBe(2);
+         expect(buttons()[0].textContent.trim()).toBe("_#(Reset to Default)");
+         expect(buttons()[1].textContent.trim()).toBe("_#(Apply)");
+         expect(buttons()[0].disabled).toBe(true);
+         expect(buttons()[1].disabled).toBe(false);
+      });
+
+      it("should enable Reset after another row, and restore the choice and disable it again", () => {
+         fixture.componentInstance.changeFrame(fixture.componentInstance.polygonClazz);
+         fixture.detectChanges();
+         expect(buttons()[0].disabled).toBe(false);
+
+         buttons()[0].click();
+         fixture.detectChanges();
+         expect(fixture.componentInstance.frameModel.clazz).toBe(fill);
+         expect(buttons()[0].disabled).toBe(true);
+      });
+
+      it("should emit apply once when Apply is clicked", () => {
+         const applied: any[] = [];
+         fixture.componentInstance.apply.subscribe(v => applied.push(v));
+         buttons()[1].click();
+         expect(applied.length).toBe(1);
+      });
+
+      it("should have no footer and no modern rows in the classic look", () => {
+         document.body.classList.remove("viz-shell");
+         const f = TestBed.createComponent(LinearShapePane);
+         f.componentInstance.frameModel = <any> { clazz: fill };
+         f.detectChanges();
+         expect(f.nativeElement.querySelector(".sp-footer")).toBeNull();
+         expect(f.nativeElement.querySelector(".lsp-row")).toBeNull();
+      });
+   });
+
+   describe("Linear texture pane footer", () => {
+      let fixture: ComponentFixture<LinearTexturePane>;
+
+      beforeEach(() => {
+         TestBed.configureTestingModule({ imports: [FormsModule, LinearTexturePane] });
+         fixture = TestBed.createComponent(LinearTexturePane);
+         fixture.componentInstance.frameModel = <any> {
+            clazz: fixture.componentInstance.leftTiltModel.clazz
+         };
+         fixture.detectChanges();
+      });
+
+      it("should render four radio rows with the diagonal strips and a footer", () => {
+         expect(fixture.nativeElement.querySelectorAll("label.lsp-row input[type=radio]").length)
+            .toBe(4);
+         expect(fixture.nativeElement.querySelector("img.ltp-strip").getAttribute("src"))
+            .toBe("assets/left_texture.png");
+         expect(fixture.nativeElement.querySelectorAll(".sp-footer button").length).toBe(2);
+      });
+
+      it("should restore the choice at open on Reset to Default", () => {
+         const reset = fixture.nativeElement.querySelector(".sp-footer .btn-secondary");
+         expect(reset.disabled).toBe(true);
+         fixture.componentInstance.frameModel.clazz = fixture.componentInstance.gridModel.clazz;
+         fixture.detectChanges();
+         expect(reset.disabled).toBe(false);
+         reset.click();
+         fixture.detectChanges();
+         expect(fixture.componentInstance.frameModel.clazz)
+            .toBe(fixture.componentInstance.leftTiltModel.clazz);
+         expect(reset.disabled).toBe(true);
+      });
+   });
+
+   describe("Linear line pane", () => {
+      it("should be one Dash row with no footer", () => {
+         TestBed.configureTestingModule({ imports: [LinearLinePane] });
+         const f = TestBed.createComponent(LinearLinePane);
+         f.detectChanges();
+         expect(f.nativeElement.querySelectorAll(".llp-row").length).toBe(1);
+         expect(f.nativeElement.querySelector(".llp-label").textContent.trim()).toBe("_#(Dash):");
+         expect(f.nativeElement.querySelector(".sp-footer")).toBeNull();
       });
    });
 

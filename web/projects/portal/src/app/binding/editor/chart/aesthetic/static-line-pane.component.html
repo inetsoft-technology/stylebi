@@ -15,11 +15,29 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="line-pane-container">
-  @for (l of lines; track l; let i = $index) {
-    <div (click)="selectLine(l)" class="line-pane hover-bg-primary-selectable"
-      [class.selected]="l == selectedLine">
-      <div [class]="'line-display ' + lineStyleCssClasses[l]"></div>
+@if (vizShell) {
+  <!-- Bug #83387: the frame, cell and selection of the Shape pop-up: two columns filled row by
+       row, then a 6 px blank band -->
+  <div class="static-line-pane sp-root">
+    <div class="slp-grid sp-grid--band">
+      @for (l of lines; track l; let i = $index) {
+        <button type="button" class="sp-cell slp-row"
+          [class.sp-cell--selected]="l == selectedLine"
+          [attr.aria-pressed]="l == selectedLine ? 'true' : 'false'"
+          [attr.aria-label]="'_#(Line) ' + (i + 1)"
+          (click)="selectLine(l)">
+          <div [class]="'line-display slp-sample ' + lineStyleCssClasses[l]"></div>
+        </button>
+      }
     </div>
-  }
-</div>
+  </div>
+} @else {
+  <div class="line-pane-container">
+    @for (l of lines; track l; let i = $index) {
+      <div (click)="selectLine(l)" class="line-pane hover-bg-primary-selectable"
+        [class.selected]="l == selectedLine">
+        <div [class]="'line-display ' + lineStyleCssClasses[l]"></div>
+      </div>
+    }
+  </div>
+}

@@ -15,15 +15,36 @@
   ~ You should have received a copy of the GNU Affero General Public License
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
-<div class="dropdown-toggle"
-     [class.visual-combo-trigger--open]="open"
-     [fixedDropdown]="dropdownMenu"
-     [autoClose]="true"
-     dropdownPlacement="bottom"
-     (openChange)="open = $event">
-  <line-item [line]="line" [title]="getTooltip()"></line-item>
-</div>
+@if (vizShell) {
+  <button type="button" class="sp-btn dropdown-toggle sp-slot-trigger"
+          [class.visual-combo-trigger--open]="open"
+          [fixedDropdown]="dropdownMenu"
+          [autoClose]="true"
+          dropdownPlacement="bottom"
+          title="{{getTooltip()}}"
+          aria-haspopup="true" [attr.aria-expanded]="open"
+          [attr.aria-label]="ariaLabel"
+          (openChange)="open = $event">
+    <line-item [line]="line"></line-item>
+  </button>
+} @else {
+  <div class="dropdown-toggle"
+       [class.visual-combo-trigger--open]="open"
+       [fixedDropdown]="dropdownMenu"
+       [autoClose]="true"
+       dropdownPlacement="bottom"
+       (openChange)="open = $event">
+    <line-item [line]="line" [title]="getTooltip()"></line-item>
+  </div>
+}
 <ng-template #dropdownMenu>
-  <static-line-pane [line]="line" (lineChanged)="changeLine($event)">
-  </static-line-pane>
+  @if (vizShell) {
+    <div class="dropdown-pane">
+      <static-line-pane [line]="line" (lineChanged)="changeLine($event)">
+      </static-line-pane>
+    </div>
+  } @else {
+    <static-line-pane [line]="line" (lineChanged)="changeLine($event)">
+    </static-line-pane>
+  }
 </ng-template>

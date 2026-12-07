@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../../../common/util/gui-tool";
 import { Component, Input, Output, EventEmitter } from "@angular/core";
 import { ChartConfig } from "../../../../common/util/chart-config";
 import { StaticLineModel } from "../../../../common/data/visual-frame-model";
@@ -24,10 +25,15 @@ import { StyleConstants } from "../../../../common/util/style-constants";
 @Component({
     selector: "static-line-pane",
     templateUrl: "static-line-pane.component.html",
-    styleUrls: ["static-line-pane.component.scss"],
+    styleUrls: ["shape-pane.scss", "static-line-pane.component.scss"],
     imports: []
 })
 export class StaticLinePane {
+   // org-level modern switch: with it off the pane keeps the main branch look
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
    @Input() line: number;
    @Input() frameModel: StaticLineModel;
    @Output() lineChanged: EventEmitter<number> = new EventEmitter<number>();
