@@ -211,10 +211,10 @@ describe("AutoCompleteText — the light-text mark [Group 5, Risk 2]", () => {
          ["#FFFFFF", true, "white (luminance 1)"],
          // no colour of its own: the editor inherits the shell text #35342F, 1.24:1 on #252428 (under 1.4.3 text
          // 4.5:1) against 12.47:1 on white, so it keeps the white box
-         ["", false, "no colour of its own: inherits the dark shell text"],
-         [null, false, "null: inherits the dark shell text"],
-         [undefined, false, "undefined: inherits the dark shell text"],
-         ["not-a-colour", false, "not a valid colour: inherits the dark shell text"],
+         ["", false, "no colour of its own: inherits the shell text #35342F"],
+         [null, false, "null: inherits the shell text #35342F"],
+         [undefined, false, "undefined: inherits the shell text #35342F"],
+         ["not-a-colour", false, "not a valid colour: inherits the shell text #35342F"],
       ];
 
       for(const [color, expected, why] of cases) {
