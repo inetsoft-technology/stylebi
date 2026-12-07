@@ -113,7 +113,7 @@ class AggregateBigintWideningTest {
       AggregateRef cnt = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.COUNT_ALL);
       assertEquals("SUM((t.v) + CAST(0 AS BIGINT))", sum.getExpression(helper("sql server"), XSchema.INTEGER));
       assertEquals("SUM((t.v) + CAST(0 AS BIGINT))", sum.getExpression(helper("db2"), XSchema.SHORT));
-      assertEquals("AVG((t.v) + CAST(0 AS BIGINT))", avg.getExpression(helper("derby"), XSchema.BYTE));
+      assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper("derby"), XSchema.BYTE));
       assertEquals("SUM(t.v)", sum.getExpression(helper("informix"), XSchema.INTEGER));
       assertEquals("SUM(t.v)", sum.getExpression(helper("sybase"), XSchema.INTEGER));
       assertEquals("SUM(t.v)", sum.getExpression(helper("h2"), XSchema.INTEGER));
@@ -160,7 +160,7 @@ class AggregateBigintWideningTest {
       for(String db : new String[] { "sql server", "db2", "derby" }) {
          for(String type : new String[] { XSchema.INTEGER, XSchema.SHORT, XSchema.BYTE }) {
             assertEquals("SUM((t.v) + CAST(0 AS BIGINT))", sum.getExpression(helper(db), type));
-            assertEquals("AVG((t.v) + CAST(0 AS BIGINT))", avg.getExpression(helper(db), type));
+            assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper(db), type));
          }
 
          assertEquals("SUM(t.v)", sum.getExpression(helper(db), XSchema.DOUBLE));
@@ -184,7 +184,7 @@ class AggregateBigintWideningTest {
                       agg + " desc",
                    generated);
 
-      String avg = "AVG((t.v * 2 + t.s) + CAST(0 AS BIGINT))";
+      String avg = "AVG((t.v * 2 + t.s) + CAST(0 AS FLOAT))";
       generated = regenerate(aggregateSql(db, avg, null, true, true));
       assertEquals("select " + avg + ", t.k from t group by t.k having " + avg + " > 0 order by " +
                       avg + " desc",
@@ -245,10 +245,87 @@ class AggregateBigintWideningTest {
    @ValueSource(strings = { "sql server", "db2", "derby" })
    void quotedColumnRoundTripsOnEveryHelper(String db) {
       for(String formula : new String[] { "SUM", "AVG" }) {
-         String agg = formula + "((t.\"MixedCase\") + CAST(0 AS BIGINT))";
+         String zero = "SUM".equals(formula) ? "BIGINT" : "FLOAT";
+         String agg = formula + "((t.\"MixedCase\") + CAST(0 AS " + zero + "))";
          String generated = regenerate(aggregateSql(db, agg, "MixedCase", true, true));
          assertEquals(3, countOf(generated, agg), db + ": " + generated);
       }
+   }
+
+   /**
+    * Bug #83222, the pushed AVG of an integral column returns the fraction: the operand is
+    * widened by a FLOAT zero, a SUM stays BIGINT, and the Derby text of a SHORT column
+    * returns the fraction when executed.
+    */
+   @Test
+   void averageIsWidenedToFloat() throws Exception {
+      AggregateRef avg = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.AVG);
+      AggregateRef sum = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.SUM);
+
+      for(String db : new String[] { "sql server", "db2" }) {
+         assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper(db), XSchema.INTEGER));
+         assertEquals("SUM((t.v) + CAST(0 AS BIGINT))", sum.getExpression(helper(db), XSchema.INTEGER));
+      }
+
+      assertEquals("CAST(0 AS FLOAT)", AggregateRef.getWideningLiteral(AggregateFormula.AVG));
+      assertEquals("CAST(0 AS BIGINT)", AggregateRef.getWideningLiteral(AggregateFormula.SUM));
+
+      stmt.execute("create table a (s smallint)");
+
+      try {
+         stmt.execute("insert into a values (1), (2)");
+         String agg = avg.getExpression(helper("derby"), XSchema.SHORT).replace("t.v", "a.s");
+         String sql = "select " + agg + " from a";
+
+         try(ResultSet rs = stmt.executeQuery(sql)) {
+            assertTrue(rs.next(), sql);
+            assertEquals(1.5, rs.getDouble(1), 0.0001, sql);
+         }
+      }
+      finally {
+         stmt.execute("drop table a");
+      }
+   }
+
+   /**
+    * With formula.avg.keep.type the integral average is intended and the BIGINT text is kept.
+    * The property is read once when the formula is created, so the flag is set directly.
+    */
+   @Test
+   void keepTypeKeepsBigintAverage() throws Exception {
+      java.lang.reflect.Field field = AggregateFormula.AVG.getClass().getDeclaredField("keepType");
+      field.setAccessible(true);
+      boolean old = field.getBoolean(AggregateFormula.AVG);
+      AggregateRef avg = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.AVG);
+
+      try {
+         field.setBoolean(AggregateFormula.AVG, true);
+         assertEquals("CAST(0 AS BIGINT)", AggregateRef.getWideningLiteral(AggregateFormula.AVG));
+         assertEquals("AVG((t.v) + CAST(0 AS BIGINT))", avg.getExpression(helper("sql server"), XSchema.INTEGER));
+         assertEquals("AVG((t.v) + CAST(0 AS BIGINT))", avg.getExpression(helper("db2"), XSchema.INTEGER));
+      }
+      finally {
+         field.setBoolean(AggregateFormula.AVG, old);
+      }
+
+      assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper("db2"), XSchema.INTEGER));
+   }
+
+   /**
+    * The AVG text of a very long quoted column is repaired and widened again by FLOAT, not
+    * BIGINT; the BIGINT text of an older save is still repaired.
+    */
+   @ParameterizedTest
+   @ValueSource(strings = { "sql server", "db2", "derby" })
+   void floatWidenedAverageRoundTrips(String db) {
+      String agg = "AVG((t.\"MixedCase\") + CAST(0 AS FLOAT))";
+      String generated = regenerate(aggregateSql(db, agg, "MixedCase", true, true));
+      assertEquals(3, countOf(generated, agg), db + ": " + generated);
+      assertFalse(generated.toLowerCase().contains("bigint"), generated);
+
+      String old = "AVG((t.\"MixedCase\") + CAST(0 AS BIGINT))";
+      generated = regenerate(aggregateSql(db, old, "MixedCase", true, true));
+      assertEquals(3, countOf(generated, old), db + ": " + generated);
    }
 
    /**

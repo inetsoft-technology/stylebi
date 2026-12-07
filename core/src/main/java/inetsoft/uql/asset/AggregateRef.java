@@ -158,7 +158,22 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
       }
 
       String col = helper.getColumnString(ref);
-      return formula.getExpression("(" + col + ") + CAST(0 AS BIGINT)", null, helper);
+      return formula.getExpression("(" + col + ") + " + getWideningLiteral(formula), null,
+                                   helper);
+   }
+
+   /**
+    * Get the zero that is added to the operand of a widened aggregate. SUM is widened to BIGINT
+    * to avoid the overflow. AVG of an integral type returns that integral type on these
+    * databases and drops the fraction (Bug #83222), so AVG is widened to FLOAT, which returns
+    * the fraction like the average StyleBI computes itself. DECIMAL(p, 0) does not help: DB2
+    * keeps the scale of the operand. If the average keeps the type of the input
+    * (formula.avg.keep.type) an integral average is intended and the BIGINT is kept.
+    * @param formula the aggregate formula.
+    */
+   public static String getWideningLiteral(AggregateFormula formula) {
+      return formula == AggregateFormula.AVG && AggregateFormula.AVG.getDataType() != null ?
+         "CAST(0 AS FLOAT)" : "CAST(0 AS BIGINT)";
    }
 
    /**

@@ -210,7 +210,7 @@ class Bug82569ExpressionAggregateTest {
       assertAggregate("CAST(1.5 AS DECIMAL(5,2))", XSchema.SHORT, AggregateFormula.SUM, 52.5,
                       "SUM((CAST(1.5 AS DECIMAL(5,2))) + CAST(0 AS BIGINT))");
       assertAggregate("CAST(1.5 AS DECIMAL(5,2))", XSchema.SHORT, AggregateFormula.AVG, 1.5,
-                      "AVG((CAST(1.5 AS DECIMAL(5,2))) + CAST(0 AS BIGINT))");
+                      "AVG((CAST(1.5 AS DECIMAL(5,2))) + CAST(0 AS FLOAT))");
    }
 
    @Test
@@ -218,7 +218,7 @@ class Bug82569ExpressionAggregateTest {
       assertAggregate("CAST(1.5 AS DECIMAL(5,2))", XSchema.BYTE, AggregateFormula.SUM, 52.5,
                       "SUM((CAST(1.5 AS DECIMAL(5,2))) + CAST(0 AS BIGINT))");
       assertAggregate("CAST(1.5 AS DECIMAL(5,2))", XSchema.BYTE, AggregateFormula.AVG, 1.5,
-                      "AVG((CAST(1.5 AS DECIMAL(5,2))) + CAST(0 AS BIGINT))");
+                      "AVG((CAST(1.5 AS DECIMAL(5,2))) + CAST(0 AS FLOAT))");
    }
 
    /** The control that always worked: declared Double is not widened. */
@@ -339,7 +339,9 @@ class Bug82569ExpressionAggregateTest {
          return;
       }
 
-      assertTrue(SENT.stream().anyMatch(s -> s.contains("+ CAST(0 AS BIGINT))")), SENT.toString());
+      // an AVG is widened by a FLOAT zero, a SUM by a BIGINT zero (Bug #83222)
+      String widen = formula == AggregateFormula.AVG ? "+ CAST(0 AS FLOAT))" : "+ CAST(0 AS BIGINT))";
+      assertTrue(SENT.stream().anyMatch(s -> s.contains(widen)), SENT.toString());
    }
 
    /** Group and Aggregate shows only the aggregate column. */
