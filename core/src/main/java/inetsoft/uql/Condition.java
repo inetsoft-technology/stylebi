@@ -753,40 +753,45 @@ public class Condition extends AbstractCondition {
             return false;
          }
 
-         List<Object> currentSortedValues = sortedValues;
-
+         String valueType = Tool.getDataType(value);
+         boolean sameType = Tool.equals(valueType, type);
+         SortedValues cache = sortedValues;
          // optimization, avoid iterative search. (54486)
-         if(sortedValues == null || !Tool.equals(Tool.getDataType(value), type)) {
+         // the list is normalized against the cell, so it is reused only for cells that
+         // normalize the values the same way (bug #82410)
+         List<Object> currentSortedValues = sameType && cache != null ? cache.get(value) : null;
+
+         if(currentSortedValues == null) {
             currentSortedValues = new ArrayList<>();
+            boolean hasFloat = false;
 
             for(Object obj : values) {
                if(obj instanceof Object[]) {
                   for(Object v : (Object[]) obj) {
+                     hasFloat = hasFloat || isFloatValue(v);
                      currentSortedValues.add(normalizeValue(v, value));
                   }
                }
                else {
+                  hasFloat = hasFloat || isFloatValue(obj);
                   currentSortedValues.add(normalizeValue(obj, value));
                }
             }
 
             Collections.sort(currentSortedValues, comp);
 
-            if(value != null && !"".equals(value)) {
-               sortedValues = currentSortedValues;
+            // a list built for a cell of another type is not reused for the column's cells
+            if(sameType && !"".equals(value)) {
+               sortedValues = SortedValues.with(cache, hasFloat, value, currentSortedValues);
             }
          }
-         else {
-            currentSortedValues = sortedValues;
-         }
 
-         String valueType = Tool.getDataType(value);
-
-         if(!Tool.equals(valueType, type) && sortedValues != null &&
-            sortedValues.size() > 0 && !Tool.equals(Tool.getDataType(sortedValues.get(0)), valueType))
+         if(!sameType && currentSortedValues.size() > 0 &&
+            !Tool.equals(Tool.getDataType(currentSortedValues.get(0)), valueType))
          {
             final Object currentValue = value;
-            result = sortedValues.stream().anyMatch(sv -> comp.compare(currentValue, sv) == 0);
+            result = currentSortedValues.stream()
+               .anyMatch(sv -> comp.compare(currentValue, sv) == 0);
          }
          else {
             result = Collections.binarySearch(currentSortedValues, value, comp) >= 0;
@@ -2387,6 +2392,8 @@ public class Condition extends AbstractCondition {
          Condition cond = (Condition) super.clone();
          cond.values = Tool.deepCloneCollection(values);
          cond.strictMatchNull = strictMatchNull;
+         // the clone may get other values, so it builds its own one of list
+         cond.sortedValues = null;
 
          return cond;
       }
@@ -2644,6 +2651,75 @@ public class Condition extends AbstractCondition {
    }
 
    /**
+    * Check if a one of value is a Float, whose normalized form depends on the cell
+    * (see normalizeValue).
+    */
+   private static boolean isFloatValue(Object value) {
+      if(value instanceof Object[] arr) {
+         value = arr.length > 0 ? arr[0] : null;
+      }
+
+      return value instanceof Float;
+   }
+
+   /**
+    * Check if normalizeValue reads a Float value as its decimal for this cell. It must
+    * follow the Float branches of normalizeValue.
+    */
+   private static boolean isDecimalFloatTarget(Object target) {
+      return target instanceof Number && !(target instanceof Float) ||
+         target instanceof String && NumberUtils.isCreatable((String) target);
+   }
+
+   /**
+    * The sorted one of values normalized against the cells of the condition's type. A list
+    * with a Float value is normalized in one of two ways depending on the cell (the Float
+    * itself, or its decimal for a non-Float number or a numeric string), so it keeps one list
+    * per way and the cells can alternate without rebuilding it. Immutable, so a clone or a
+    * concurrent evaluation never sees a list changing under it.
+    */
+   private static final class SortedValues {
+      private SortedValues(boolean byTarget, List<Object> raw, List<Object> decimal) {
+         this.byTarget = byTarget;
+         this.raw = raw;
+         this.decimal = decimal;
+      }
+
+      /**
+       * Get the list for the cell, or null if it is not built yet.
+       */
+      List<Object> get(Object target) {
+         if(!byTarget) {
+            return raw;
+         }
+
+         return isDecimalFloatTarget(target) ? decimal : raw;
+      }
+
+      /**
+       * Get a cache holding the list built for the cell, plus the other list of the old
+       * cache if there is one.
+       */
+      static SortedValues with(SortedValues old, boolean byTarget, Object target,
+                               List<Object> list)
+      {
+         if(!byTarget) {
+            return new SortedValues(false, list, null);
+         }
+
+         boolean keep = old != null && old.byTarget;
+
+         return isDecimalFloatTarget(target) ?
+            new SortedValues(true, keep ? old.raw : null, list) :
+            new SortedValues(true, list, keep ? old.decimal : null);
+      }
+
+      private final boolean byTarget;
+      private final List<Object> raw;
+      private final List<Object> decimal;
+   }
+
+   /**
     * Check if this condition must be evaluated in memory and never be merged into the
     * query sent to the database (Bug #82975). It is a runtime-only marker (not written to
     * XML, not part of equals), copied by clone().
@@ -2681,7 +2757,7 @@ public class Condition extends AbstractCondition {
    // It seems unlikely to get a problem here, but if a ConcurrentModification
    // Exception occurs, we will need a read/write lock.
    private List<Object> values = new ArrayList<>();
-   private List<Object> sortedValues;
+   private transient SortedValues sortedValues;
    private boolean ignoreNullValue = true;
    private boolean strictMatchNull = true;
    private transient boolean ctype;
