@@ -217,8 +217,16 @@ class ViewsheetAssemblyAgentControllerSaveFolderTest {
       // Bug #80043 Finding 2: a folder must not be created at a path a different kind of asset
       // (e.g. a dashboard) already occupies.
       try(MockedStatic<AutoSaveUtils> autoSave = mockStatic(AutoSaveUtils.class);
-          MockedStatic<SUtil> sUtil = mockStatic(SUtil.class))
+          MockedStatic<SUtil> sUtil = mockStatic(SUtil.class);
+          MockedStatic<inetsoft.util.audit.Audit> audit =
+             mockStatic(inetsoft.util.audit.Audit.class))
       {
+         audit.when(inetsoft.util.audit.Audit::getInstance)
+            .thenReturn(mock(inetsoft.util.audit.Audit.class));
+         sUtil.when(() -> SUtil.getActionRecord(any(java.security.Principal.class), anyString(),
+                                                anyString(), anyString()))
+            .thenAnswer(inv -> SaveAuditStubs.record(inv.getArgument(0), inv.getArgument(1),
+                                                     inv.getArgument(2), inv.getArgument(3)));
          sUtil.when(() -> SUtil.isDuplicatedRepositoryPath(anyString(), any())).thenReturn(true);
 
          PairingException e = assertThrows(PairingException.class, () -> controller.save("tok",
@@ -237,8 +245,16 @@ class ViewsheetAssemblyAgentControllerSaveFolderTest {
       // started, and the ancestor-walk's folder-typed containsEntry can't see a wrong-typed
       // asset sitting at that intermediate segment.
       try(MockedStatic<AutoSaveUtils> autoSave = mockStatic(AutoSaveUtils.class);
-          MockedStatic<SUtil> sUtil = mockStatic(SUtil.class))
+          MockedStatic<SUtil> sUtil = mockStatic(SUtil.class);
+          MockedStatic<inetsoft.util.audit.Audit> audit =
+             mockStatic(inetsoft.util.audit.Audit.class))
       {
+         audit.when(inetsoft.util.audit.Audit::getInstance)
+            .thenReturn(mock(inetsoft.util.audit.Audit.class));
+         sUtil.when(() -> SUtil.getActionRecord(any(java.security.Principal.class), anyString(),
+                                                anyString(), anyString()))
+            .thenAnswer(inv -> SaveAuditStubs.record(inv.getArgument(0), inv.getArgument(1),
+                                                     inv.getArgument(2), inv.getArgument(3)));
          sUtil.when(() -> SUtil.isDuplicatedRepositoryPath(eq("Dup-X"), any())).thenReturn(true);
 
          PairingException e = assertThrows(PairingException.class, () -> controller.save("tok",

@@ -67,6 +67,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
@@ -1784,6 +1785,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * save must build a {@code GLOBAL_SCOPE} {@link AssetEntry} and persist under it, mirroring
     * {@code WorksheetAgentController.save()}'s already-working Save-As.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameOnATemporaryEntrySavesAsANewGlobalAsset() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1828,6 +1830,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * whenever that entry was still {@code TEMPORARY_SCOPE} -- this agent path never did, leaving
     * an orphaned draft file behind on every first save.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveOutOfTemporaryScopeDeletesTheOldEntrysAutosaveDraft() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1860,6 +1863,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
    /** Companion negative case: an ordinary re-save of an already-permanent entry must not touch
     *  the autosave draft -- there is no first-save transition to clean up after. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveOnAnAlreadyPermanentEntryDoesNotDeleteAnAutosaveDraft() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1912,6 +1916,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** A plain save on an already-saved viewsheet (no name) must keep saving in-place. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithoutNameOnAnAlreadySavedEntrySavesInPlace() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1947,6 +1952,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * is chosen separately there via {@code selectFolder()}). Only the leaf segment is validated
     * for banned characters/start character; the path separator itself must not be refused.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveAcceptsALegalFolderPath() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2047,6 +2053,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** A name starting with a letter/digit is accepted -- companion positive case. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveAcceptsANameStartingWithALetterOrDigit() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2112,6 +2119,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** The same collision proceeds once confirmOverwrite:true is passed. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameCollidingButConfirmOverwriteTrueProceeds() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2140,6 +2148,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** No collision (the common case) must not be refused. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameNotCollidingSavesWithoutConfirmation() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2173,6 +2182,7 @@ class ViewsheetAssemblyAgentControllerTest {
    // ---------------------------------------------------------------------------
 
    /** A successful save must flush any pending rename to dependent assets. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveCallsRenameDependencyCascade() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2207,6 +2217,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * renameDep never touches) is reloaded from the just-healed copy and the caller is told so;
     * write-then-renameDep order is unchanged.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReloadsRuntimeFromStorageWhenAPendingRenameWasApplied78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2252,6 +2263,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** R3-1: a just-saved runtime reloads even if its layouts compare unequal to the stored copy. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReloadsEvenWhenLayoutsCompareUnequal78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2297,6 +2309,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** Bug #78662: a failed reload after save must not fail the save; it is reported as a warning. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReportsWarningWhenTheReloadFailsAfterAPendingRename78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2330,6 +2343,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** Bug #78662: a save with nothing pending leaves the runtime alone, as before. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveDoesNotReloadRuntimeWhenNoRenameWasPending78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -8627,6 +8641,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * READ-only user. The save pre-check repeats them on a copy of the principal without the tag.
     */
    @Nested
+   @ExtendWith(SaveAuditStubs.class)
    class SaveWritePermission79530 {
       private org.mockito.MockedStatic<XSessionService> sessionService;
       private AssetRepository repo;
