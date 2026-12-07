@@ -68,6 +68,21 @@ class JDBCHandlerDb2NumberStringTest {
    }
 
    @Test
+   void decimalOfMoreThanSeventeenDigitsIsBoundExactly() {
+      // bug #83008: digits beyond a double's 17 (also a run of 0 / 9 in them) are values
+      for(String v : new String[] { "0.12345678901234567891", "1.23456789012345678",
+                                    "123456789012.345678", "-0.12345678901234567891",
+                                    "1.00000000000000000001", "1.99999999999999999999",
+                                    "7.10000000000000000001", "0.30000000000000000007",
+                                    "0.1234567890123456789999999", "1.000000000000000000000001",
+                                    "12345678901234567.8" })
+      {
+         assertEquals(new BigDecimal(v), new BigDecimal(JDBCHandler.db2NumberString(
+            new BigDecimal(v))), v);
+      }
+   }
+
+   @Test
    void floatIsBoundByItsShortestText() {
       assertEquals(new BigDecimal("1.9999999"),
                    new BigDecimal(JDBCHandler.db2NumberString(Float.valueOf(1.9999999f))));

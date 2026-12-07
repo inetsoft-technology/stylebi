@@ -306,6 +306,12 @@ public class JDBCHandler extends XHandler {
             return exact.toPlainString();
          }
 
+         // a decimal is exact data, not round-off: the digits beyond the 17 of a double (the
+         // tidy text drops them, or a run of 0/9 in them) are values (bug #83008)
+         if(val instanceof java.math.BigDecimal && exact.precision() > 17) {
+            return exact.toPlainString();
+         }
+
          // round-off: the tidy text is the same number to within a few ulps
          if(exact.subtract(tidyValue).abs().compareTo(
             exact.abs().multiply(new java.math.BigDecimal("1E-12"))) <= 0)
