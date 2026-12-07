@@ -488,6 +488,16 @@ public class SQLTypes {
    }
 
    /**
+    * Convert a SQL type to a XSchema type, given the database type name reported by the
+    * driver. The default ignores the type name; a database whose type name changes the
+    * schema type (e.g. MySQL unsigned integers) overrides this.
+    */
+   public String convertToXType(int sqltype, String tname) {
+      return convertToXType(sqltype);
+   }
+
+
+   /**
     * Fix sql type according to type name.
     */
    public int fixSQLType(int sqltype, String tname) {

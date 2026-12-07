@@ -3107,8 +3107,17 @@ public class JDBCHandler extends XHandler {
             String name = meta.getColumnName(i + 1);
             String alias = meta.getColumnLabel(i + 1);
             int type = meta.getColumnType(i + 1);
+            String tname = null;
+
+            try {
+               tname = meta.getColumnTypeName(i + 1);
+            }
+            catch(SQLException ex) {
+               // type name not supported, fall back to the type code only
+            }
+
             XTypeNode node =
-               XSchema.createPrimitiveType(stypes.convertToXType(type));
+               XSchema.createPrimitiveType(stypes.convertToXType(type, tname));
 
             if(alias != null) {
                name = alias;

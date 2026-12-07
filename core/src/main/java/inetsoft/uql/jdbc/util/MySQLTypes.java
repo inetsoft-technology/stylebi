@@ -20,6 +20,7 @@ package inetsoft.uql.jdbc.util;
 import inetsoft.uql.XNode;
 import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.jdbc.SQLHelper;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.table.*;
 import inetsoft.uql.util.XUtil;
@@ -227,6 +228,22 @@ public final class MySQLTypes extends SQLTypes {
       }
 
       return super.createTypeNode(name, sqltype, tname);
+   }
+
+   /**
+    * Declare BIGINT UNSIGNED as double and INT UNSIGNED as long, matching the runtime values
+    * and {@link #createTypeNode(String, int, String)}.
+    */
+   @Override
+   public String convertToXType(int sqltype, String tname) {
+      if(isUnsignedBigint(sqltype, tname)) {
+         return XSchema.DOUBLE;
+      }
+      else if(isUnsignedInt(sqltype, tname)) {
+         return XSchema.LONG;
+      }
+
+      return super.convertToXType(sqltype, tname);
    }
 
    /**
