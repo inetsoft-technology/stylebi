@@ -2800,8 +2800,51 @@ public class RuntimeViewsheet extends RuntimeSheet {
          return false;
       }
 
+      // An export swaps a clone into this runtime and restores the original at the end, so an
+      // agent write still in flight would land on the original or the clone unpredictably. The
+      // write side increments before it checks the flag and this side sets the flag before it
+      // checks the counter, so at least one of the two always sees the other.
+      if(activeWrites.get() > 0) {
+         exporting.set(false);
+         return false;
+      }
+
       setProperty("__EXPORTING__", "true");
       return true;
+   }
+
+   /**
+    * Whether an export of this runtime viewsheet is in progress. While it is, the runtime's
+    * viewsheet is the export's working clone and an edit made to it is discarded when the
+    * export restores the original.
+    */
+   public boolean isExporting() {
+      return exporting.get();
+   }
+
+   /**
+    * Registers an agent write to this runtime viewsheet unless an export is in progress.
+    *
+    * @return <tt>true</tt> if an export is in progress and the write must be refused (nothing is
+    *         registered), <tt>false</tt> if the write may proceed and the caller must call
+    *         {@link #endWrite()} when done.
+    */
+   public boolean rejectWriteDuringExport() {
+      activeWrites.incrementAndGet();
+
+      if(exporting.get()) {
+         activeWrites.decrementAndGet();
+         return true;
+      }
+
+      return false;
+   }
+
+   /**
+    * Releases a write registered by {@link #rejectWriteDuringExport()}.
+    */
+   public void endWrite() {
+      activeWrites.decrementAndGet();
    }
 
    /**
@@ -3159,6 +3202,8 @@ public class RuntimeViewsheet extends RuntimeSheet {
    // node-local, not part of the saved state: an export only runs on the node that owns
    // the runtime viewsheet, so a restored copy starts with no export in progress
    private final transient AtomicBoolean exporting = new AtomicBoolean();
+   private final transient java.util.concurrent.atomic.AtomicInteger activeWrites =
+      new java.util.concurrent.atomic.AtomicInteger();
    private int layoutPoint = -1;
    private VSTemporaryInfo temporaryInfo;
    private boolean wizardViewsheet = false;

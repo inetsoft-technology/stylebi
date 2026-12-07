@@ -121,7 +121,14 @@ public class ScriptImageService {
     *        is a whole-viewsheet image instead — the caller should surface this to the user so
     *        they understand why the image shows more than just the assembly they asked for.
     */
-   public record ChartImage(byte[] pngBytes, boolean isPng, int width, int height, String note) {}
+   public record ChartImage(byte[] pngBytes, boolean isPng, int width, int height, String note,
+                            int naturalWidth, int naturalHeight, double scale)
+   {
+      /** An image returned at its natural size (scale 1). */
+      public ChartImage(byte[] pngBytes, boolean isPng, int width, int height, String note) {
+         this(pngBytes, isPng, width, height, note, width, height, 1.0);
+      }
+   }
 
    /**
     * @throws RenderNotReadyException if the graph hasn't finished computing after
@@ -341,7 +348,7 @@ public class ScriptImageService {
       ChartImage whole = getViewsheetImage(rvs, width, height, principal);
       String fallbackNote = whole.note() != null ? note + " " + whole.note() : note;
       return new ChartImage(whole.pngBytes(), whole.isPng(), whole.width(), whole.height(),
-         fallbackNote);
+         fallbackNote, whole.naturalWidth(), whole.naturalHeight(), whole.scale());
    }
 
    /**
@@ -427,9 +434,32 @@ public class ScriptImageService {
       BufferedImage scaled = scaleToFit(full, w, h);
       byte[] encoded = encodePng(scaled, "the viewsheet");
       Viewsheet vs = rvs.getViewsheet();
-      String note = joinNotes(dropdownSelectionListNote(vs), submitAssemblyNote(vs));
+      String note = joinNotes(scaleNote(full, scaled),
+                              joinNotes(dropdownSelectionListNote(vs), submitAssemblyNote(vs)));
 
-      return new ChartImage(encoded, true, scaled.getWidth(), scaled.getHeight(), note);
+      return new ChartImage(encoded, true, scaled.getWidth(), scaled.getHeight(), note,
+                            full.getWidth(), full.getHeight(), scale(full, scaled));
+   }
+
+   /** The factor the image was shrunk by to fit the requested box; 1 when it was not. */
+   static double scale(BufferedImage full, BufferedImage scaled) {
+      return full.getWidth() <= 0 ? 1.0 : (double) scaled.getWidth() / full.getWidth();
+   }
+
+   /**
+    * Says so when the image was shrunk, since a shrunk whole-sheet image can no longer be read at
+    * the size it was drawn (small text, thin lines) and nothing in the picture itself shows it.
+    */
+   static String scaleNote(BufferedImage full, BufferedImage scaled) {
+      if(scaled.getWidth() >= full.getWidth() && scaled.getHeight() >= full.getHeight()) {
+         return null;
+      }
+
+      return "The viewsheet is " + full.getWidth() + "x" + full.getHeight() + " px and was " +
+         "scaled down by " + String.format(java.util.Locale.ROOT, "%.2f", scale(full, scaled)) +
+         " to " + scaled.getWidth() + "x" + scaled.getHeight() + " to fit the requested size, so " +
+         "small text may be unreadable. Pass width/height up to " + MAX_DIMENSION +
+         " for a larger image.";
    }
 
    /**

@@ -1,0 +1,98 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.internal.j2d;
+
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.font.TextAttribute;
+import java.text.AttributedString;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntPredicate;
+
+/**
+ * Draws text that contains characters the font has no glyph for (Bug #82612). Java2D never
+ * substitutes glyphs for a physical font, so such a character comes out as the missing-glyph box
+ * even when another installed font has it; only a logical font (Dialog) falls back through the
+ * platform's font configuration. The characters the font cannot display are therefore drawn in
+ * the logical Dialog font of the same style and size, and everything else keeps the original font.
+ *
+ * <p>Text width is still measured with the original font, so a fallback glyph of a different
+ * width can overlap or leave a small gap. At least one installed font must contain the glyphs
+ * for the platform's Dialog fallback to find.</p>
+ */
+final class GlyphFallback {
+   private GlyphFallback() {
+   }
+
+   /**
+    * Draws {@code str}; text the font can fully display takes the plain {@code drawString} path.
+    */
+   static void drawString(Graphics2D g, String str, float x, float y) {
+      Font font = g.getFont();
+
+      if(str == null || str.isEmpty() || font == null || font.canDisplayUpTo(str) == -1) {
+         g.drawString(str, x, y);
+         return;
+      }
+
+      g.drawString(attributed(str, font, font::canDisplay).getIterator(), x, y);
+   }
+
+   /** The text with the undisplayable runs set in the logical fallback font. */
+   static AttributedString attributed(String str, Font font, IntPredicate canDisplay) {
+      AttributedString result = new AttributedString(str);
+      result.addAttribute(TextAttribute.FONT, font);
+      Font fallback = new Font(Font.DIALOG, font.getStyle(), font.getSize());
+
+      for(int[] run : missingRuns(str, canDisplay)) {
+         result.addAttribute(TextAttribute.FONT, fallback, run[0], run[1]);
+      }
+
+      return result;
+   }
+
+   /** The {@code [start, end)} char ranges of the code points {@code canDisplay} rejects. */
+   static List<int[]> missingRuns(String str, IntPredicate canDisplay) {
+      List<int[]> runs = new ArrayList<>();
+      int start = -1;
+      int i = 0;
+
+      while(i < str.length()) {
+         int cp = str.codePointAt(i);
+         int next = i + Character.charCount(cp);
+         boolean missing = !canDisplay.test(cp);
+
+         if(missing && start < 0) {
+            start = i;
+         }
+         else if(!missing && start >= 0) {
+            runs.add(new int[] { start, i });
+            start = -1;
+         }
+
+         i = next;
+      }
+
+      if(start >= 0) {
+         runs.add(new int[] { start, str.length() });
+      }
+
+      return runs;
+   }
+}
