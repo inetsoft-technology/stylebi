@@ -399,6 +399,106 @@ class ChartChromeTypeSeedTest {
    }
 
    @Test
+   void aPointChartWithCategoriesOnXHidesBothTitles() {
+      gateOn();
+      ChartVSAssemblyInfo info = categoryPoint();
+
+      for(String axis : AXES) {
+         TitleDescriptor title = title(info.getChartDescriptor(), axis);
+         assertFalse(title.isVisible(), axis);
+         assertFalse(title.hasVisibleUserValue(), axis);
+      }
+   }
+
+   @Test
+   void aClassicPointChartWithCategoriesOnXShowsBothTitles() {
+      gateOff();
+      ChartVSAssemblyInfo info = categoryPoint();
+
+      for(String axis : AXES) {
+         assertTrue(title(info.getChartDescriptor(), axis).isVisible(), axis);
+      }
+   }
+
+   @Test
+   void pointTitlesFollowWhatIsOnX() {
+      gateOn();
+      ChartVSAssemblyInfo info = categoryPoint();
+
+      setX(info, agg("w"));
+      info.reseedIfResolvedTypeChanged();
+
+      for(String axis : AXES) {
+         assertTrue(title(info.getChartDescriptor(), axis).isVisible(), "measure on x, " + axis);
+      }
+
+      setX(info, dim("state"));
+      info.reseedIfResolvedTypeChanged();
+
+      for(String axis : AXES) {
+         assertFalse(title(info.getChartDescriptor(), axis).isVisible(),
+                     "dimension on x again, " + axis);
+      }
+   }
+
+   @Test
+   void aTitleTheAuthorShowedOnACategoryPointSurvivesABindingChange() {
+      gateOn();
+      ChartVSAssemblyInfo info = categoryPoint();
+      TitleDescriptor y = title(info.getChartDescriptor(), "y");
+      assertFalse(y.isVisible(), "premise: the seed hid it");
+      y.setVisible(true);
+
+      setX(info, agg("w"));
+      info.reseedIfResolvedTypeChanged();
+      setX(info, dim("state"));
+      info.reseedIfResolvedTypeChanged();
+
+      assertTrue(y.isVisible());
+      assertFalse(title(info.getChartDescriptor(), "x").isVisible(), "the other title follows");
+   }
+
+   @Test
+   void aComposerReopenKeepsTheTitlesASavedCategoryPointShowed() throws Exception {
+      gateOn();
+      ChartVSAssemblyInfo info = categoryPoint();
+
+      // as a build that showed point titles for any binding saved them
+      for(String axis : AXES) {
+         title(info.getChartDescriptor(), axis).setVisible(true, CompositeValue.Type.DEFAULT);
+      }
+
+      ChartVSAssemblyInfo loaded = parseInfo(writeXml(info));
+      assertNotNull(loaded.getVizMark(), "premise: the chart is marked");
+      loaded.reseedIfResolvedTypeChanged();
+
+      for(String axis : AXES) {
+         assertTrue(title(loaded.getChartDescriptor(), axis).isVisible(), axis);
+      }
+   }
+
+   @Test
+   void aRestoreAppliesThePointRuleToASavedCategoryPoint() throws Exception {
+      gateOn();
+      ChartVSAssemblyInfo info = categoryPoint();
+
+      // as a build that showed point titles for any binding saved them
+      for(String axis : AXES) {
+         title(info.getChartDescriptor(), axis).setVisible(true, CompositeValue.Type.DEFAULT);
+      }
+
+      title(info.getChartDescriptor(), "y").setVisible(true);
+      ChartVSAssemblyInfo loaded = parseInfo(writeXml(info));
+      assertNotNull(loaded.getVizMark(), "premise: the chart is marked");
+
+      // what the viewer's state restore runs
+      VizModernizeUtil.reseedAfterRestore(loaded);
+
+      assertFalse(title(loaded.getChartDescriptor(), "x").isVisible(), "a default title follows");
+      assertTrue(title(loaded.getChartDescriptor(), "y").isVisible(), "the author's title stays");
+   }
+
+   @Test
    void modernizeThenRevertRestoresEveryTitle() {
       gateOff();
       ChartVSAssemblyInfo info = newChart();
@@ -900,6 +1000,21 @@ class ChartChromeTypeSeedTest {
       bind(info, GraphTypes.CHART_POINT, refs(agg("w")), refs(agg("v")));
       seed(info);
       return info;
+   }
+
+   // a seeded point chart, a dimension on X by a measure on Y
+   private ChartVSAssemblyInfo categoryPoint() {
+      ChartVSAssemblyInfo info = newChart();
+      bind(info, GraphTypes.CHART_POINT, refs(dim("state")), refs(agg("v")));
+      seed(info);
+      return info;
+   }
+
+   // the only X field becomes the given one
+   private static void setX(ChartVSAssemblyInfo info, ChartRef ref) {
+      VSChartInfo cinfo = info.getVSChartInfo();
+      cinfo.removeXField(0);
+      cinfo.addXField(ref);
    }
 
    // the X measure becomes a dimension, so the resolved type changes

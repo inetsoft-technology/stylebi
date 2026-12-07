@@ -95,8 +95,7 @@ class VSChartTypeDefaultsTest {
    void axisTitlesFollowTheType() {
       String[] axes = { "x", "x2", "y", "y2" };
       int[] everyAxis = {
-         GraphTypes.CHART_POINT, GraphTypes.CHART_POINT_STACK, GraphTypes.CHART_SCATTER_CONTOUR,
-         GraphTypes.CHART_PARETO, GraphTypes.CHART_MEKKO
+         GraphTypes.CHART_SCATTER_CONTOUR, GraphTypes.CHART_PARETO, GraphTypes.CHART_MEKKO
       };
 
       for(int t : everyAxis) {
@@ -136,6 +135,24 @@ class VSChartTypeDefaultsTest {
                         "vertical " + axis + " of " + t);
             assertFalse(VSChartTypeDefaults.axisTitleVisible(rt(t, true, false), axis),
                         "horizontal " + axis + " of " + t);
+         }
+      }
+   }
+
+   @Test
+   void pointTitlesNeedAMeasureOnEachAxis() {
+      String[] axes = { "x", "x2", "y", "y2" };
+
+      for(int t : new int[] { GraphTypes.CHART_POINT, GraphTypes.CHART_POINT_STACK }) {
+         for(String axis : axes) {
+            assertTrue(VSChartTypeDefaults.axisTitleVisible(rt(t, true, true), axis),
+                       "scatter " + axis + " of " + t);
+            assertFalse(VSChartTypeDefaults.axisTitleVisible(rt(t, false, true), axis),
+                        "categories on x, " + axis + " of " + t);
+            assertFalse(VSChartTypeDefaults.axisTitleVisible(rt(t, true, false), axis),
+                        "categories on y, " + axis + " of " + t);
+            assertFalse(VSChartTypeDefaults.axisTitleVisible(rt(t, false, false), axis),
+                        "no measure, " + axis + " of " + t);
          }
       }
    }
