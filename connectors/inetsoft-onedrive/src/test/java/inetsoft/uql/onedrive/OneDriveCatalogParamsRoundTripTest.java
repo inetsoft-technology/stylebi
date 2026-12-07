@@ -118,4 +118,75 @@ class OneDriveCatalogParamsRoundTripTest {
       assertEquals(List.of("id", "name", "amount"), columnsB);
       assertNotEquals(columnsA, columnsB);
    }
+
+   private static List<String> columnNames(OneDriveQuery query) {
+      return List.of(query.getColumns()).stream().map(ColumnDefinition::getName).toList();
+   }
+
+   private static List<String> describedNames(String path, String fixture) throws Exception {
+      OneDriveDataSource ds = OneDriveTestSupport.fakeDataSource("OneDrive Test");
+      return OneDriveCatalog.describeDataset(ds, path, d -> spyReading(fixture)).columns().stream()
+         .map(TabularColumn::name).toList();
+   }
+
+   /**
+    * The reading options describe used travel in the params, so a table built from them has the
+    * described columns. The keys must be real bean properties of the query.
+    */
+   @Test
+   void semicolonFileParamsCarryTheDelimiterAndBuildTheDescribedColumns() throws Exception {
+      assertTrue(TabularUtil.getPropertyMap(OneDriveQuery.class).keySet()
+                    .containsAll(List.of(OneDriveCatalog.PARAM_DELIMITER, OneDriveCatalog.PARAM_TAB)));
+
+      Map<String, String> params = describeParams("Test/TestSemicolon.txt", "TestSemicolon.txt");
+      assertEquals(";", params.get(OneDriveCatalog.PARAM_DELIMITER));
+      assertFalse(params.containsKey(OneDriveCatalog.PARAM_TAB));
+
+      List<String> described = describedNames("Test/TestSemicolon.txt", "TestSemicolon.txt");
+      assertEquals(List.of("OrderID", "Country", "Product", "Amount"), described);
+
+      OneDriveQuery built = spyReading("TestSemicolon.txt");
+      apply(built, Map.copyOf(params));
+      assertEquals(described, columnNames(built));
+   }
+
+   @Test
+   void tabFileIsDescribedWithItsColumnsAndParamsBuildThem() throws Exception {
+      Map<String, String> params = describeParams("Test/TestTab.txt", "TestTab.txt");
+      assertEquals("true", params.get(OneDriveCatalog.PARAM_TAB));
+      assertFalse(params.containsKey(OneDriveCatalog.PARAM_DELIMITER));
+
+      List<String> described = describedNames("Test/TestTab.txt", "TestTab.txt");
+      assertEquals(List.of("MoveID", "SKU", "Direction", "Units", "Comment"), described);
+
+      OneDriveQuery built = spyReading("TestTab.txt");
+      apply(built, Map.copyOf(params));
+      assertEquals(described, columnNames(built));
+   }
+
+   /** The comma file keeps working and echoes its comma. */
+   @Test
+   void commaFileEchoesItsDelimiterAndBuildsTheDescribedColumns() throws Exception {
+      Map<String, String> params = describeParams("Test/TestCSV2.csv", "TestCSV2.csv");
+      assertEquals(",", params.get(OneDriveCatalog.PARAM_DELIMITER));
+
+      OneDriveQuery built = spyReading("TestCSV2.csv");
+      apply(built, Map.copyOf(params));
+      assertEquals(List.of("id", "name", "amount"), columnNames(built));
+   }
+
+   /**
+    * A query built from the path alone is first read by the schema extractor, before anything is
+    * downloaded; the delimiter must still be detected once the file is there.
+    */
+   @Test
+   void delimiterIsDetectedAfterTheDownloadWhenTheExtractorReadItFirst() throws Exception {
+      OneDriveQuery semicolon = spyReading("TestSemicolon.txt");
+      apply(semicolon, Map.of(OneDriveCatalog.PARAM_PATH, "Test/TestSemicolon.txt"));
+      assertEquals(4, columnNames(semicolon).size());
+
+      OneDriveQuery tab = spyReading("TestTab.txt");
+      apply(tab, Map.of(OneDriveCatalog.PARAM_PATH, "Test/TestTab.txt"));
+      assertEquals(5, columnNames(tab).size());
+   }
 }
