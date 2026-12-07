@@ -472,6 +472,8 @@ class MVManagerVPMIdentityTest {
       doReturn("mv" + (++defCount) + "-" + System.nanoTime()).when(def).getName();
       doReturn(1L).when(def).getLastUpdateTime();
       doReturn(List.of()).when(def).getColumns();
+      // no MV file, the range of the columns decides (bug #82941)
+      doReturn(null).when(def).getStoredMV();
       return def;
    }
 
