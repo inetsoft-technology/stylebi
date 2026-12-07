@@ -43,8 +43,9 @@ import java.util.function.Function;
  *    <li>not a workbook (.csv/.txt): columns from the declared text header.
  *    <li>exactly one sheet: columns from that sheet; {@code params} pins the sheet's REAL name
  *        under the {@link #PARAM_EXCEL_SHEET_NAME} alias (see {@link OneDriveQuery#getExcelSheetName}
- *        -- {@code excelSheet} itself cannot be written through {@code applyQueryContract} today,
- *        because its {@code tagsMethod} rejects any value on a query with nothing downloaded yet).
+ *        -- {@code excelSheet} accepts the same value through {@code applyQueryContract}, because
+ *        its {@code tagsMethod} answers only a blank placeholder on a query with nothing
+ *        downloaded yet and the contract does not check a value against such a list).
  *    <li>two or more sheets: THROWS a named error listing the sheet count and names, rather than
  *        silently binding to the first one. OneDrive has no {@code checkExcelAmbiguity}-equivalent
  *        guard the way {@code java.io.File}-typed properties do (that guard is unreachable for a
