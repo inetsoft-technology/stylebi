@@ -37,13 +37,12 @@ button.dropdown-toggle.sce-flat {
   min-height: 24px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 0.25rem;
+  border-radius: var(--inet-radius-lg);
 
   &::after {
     display: none;
   }
 
-  &:focus,
   &:focus-visible,
   &.sce-flat--open {
     border-color: var(--inet-primary-color);

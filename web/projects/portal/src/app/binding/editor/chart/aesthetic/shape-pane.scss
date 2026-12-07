@@ -91,13 +91,26 @@
   border-top: 1px solid var(--inet-default-border-color);
 }
 
-// Slot trigger rendered by shape-combo-box, texture-combo-box and line-combo-box: a framed 30 x 30
-// tile with the value inside and no dropdown arrow (Bug #83387)
+// Shape slot trigger rendered by shape-combo-box
 button.sp-btn.dropdown-toggle {
   gap: 2px;
   padding: 0;
   color: var(--inet-text-muted-color);
 
+  &::after {
+    margin: 0;
+    border-width: 4px 3px 0;
+  }
+
+  > shape-item {
+    display: inline-flex;
+  }
+}
+
+// The Shape, Texture and Line slot triggers (the combo boxes set .sp-slot-trigger in the modern look
+// only): a framed 30 x 30 tile with the value inside and no dropdown arrow (Bug #83387). Other
+// buttons that share this file, such as the Size row button, keep their caret.
+button.sp-btn.dropdown-toggle.sp-slot-trigger {
   &::after {
     display: none;
   }

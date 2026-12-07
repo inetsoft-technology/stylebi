@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { readFileSync } from "fs";
+import { join } from "path";
 import { LineComboBox } from "./line-combo-box.component";
 import { ShapeComboBox } from "./shape-combo-box.component";
 import { StaticLinePane } from "./static-line-pane.component";
@@ -122,6 +124,39 @@ describe("Shape slot triggers and static panes (Bug #83387)", () => {
          const l = create<StaticLinePane>(StaticLinePane, { line: 0 });
          expect(l.nativeElement.querySelectorAll(".line-pane").length).toBe(5);
          expect(l.nativeElement.querySelector(".sp-cell")).toBeNull();
+      });
+   });
+
+   // R1 of the review: shape-pane.scss is shared (the Size row button imports it): the arrow goes only
+   // from the slot triggers that carry .sp-slot-trigger
+   describe("arrow removal is scoped to the slot triggers", () => {
+      const css = readFileSync(join(__dirname, "shape-pane.scss"), "utf-8").replace(/\r\n/g, "\n");
+      const block = (sel: string) => {
+         const i = css.indexOf("\n" + sel + " {");
+         expect(i).toBeGreaterThanOrEqual(0);
+         return css.slice(i, css.indexOf("\n}\n", i));
+      };
+
+      it("should keep the caret on a plain button.sp-btn.dropdown-toggle (Size row button)", () => {
+         const generic = block("button.sp-btn.dropdown-toggle");
+         expect(generic).toMatch(/border-width: 4px 3px 0;/);
+         expect(generic).not.toMatch(/display:\s*none/);
+      });
+
+      it("should hide the arrow only under .sp-slot-trigger", () => {
+         expect(block("button.sp-btn.dropdown-toggle.sp-slot-trigger")).toMatch(/&::after \{\s*display: none;/);
+      });
+
+      it("should set .sp-slot-trigger on the modern Shape, Texture and Line slots only", () => {
+         document.body.classList.add("viz-shell");
+         const t = create<TextureComboBox>(TextureComboBox, { texture: 1 });
+         const l = create<LineComboBox>(LineComboBox, { line: 1 });
+         const sh = create<ShapeComboBox>(ShapeComboBox, { shapeStr: "909" });
+
+         for(const f of [t, l, sh]) {
+            expect(f.nativeElement.querySelector("button.dropdown-toggle").classList)
+               .toContain("sp-slot-trigger");
+         }
       });
    });
 });
