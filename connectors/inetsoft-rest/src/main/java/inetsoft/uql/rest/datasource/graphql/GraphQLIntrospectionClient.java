@@ -254,8 +254,10 @@ final class GraphQLIntrospectionClient {
    /**
     * The fixed introspection query. {@code queryType { name }} locates the root Query type among
     * {@code types} (nothing guarantees it is literally named {@code "Query"}). {@code args { name
-    * }} on every field is read for pagination-argument detection (names only -- no query ever
-    * needs to construct an argument VALUE at introspection time). The {@code ofType} chain is 6
+    * defaultValue type { kind } }} on every field is read for pagination-argument detection (the
+    * names) and for the required-argument rule (an argument is required when its outermost type
+    * kind is {@code NON_NULL} and it has no {@code defaultValue}; no query ever needs to construct
+    * an argument VALUE at introspection time). The {@code ofType} chain is 6
     * levels deep (see {@code GraphQLCatalog}'s {@code MAX_UNWRAP_DEPTH}) -- real schemas rarely
     * exceed 2-3 wrapper levels; a field wrapped deeper unwraps to an unrecognized kind/name and is
     * treated as an unresolved type, never a crash. {@code includeDeprecated: true} because a
@@ -275,7 +277,7 @@ final class GraphQLIntrospectionClient {
             fields(includeDeprecated: true) {
               name
               description
-              args { name }
+              args { name defaultValue type { kind } }
               type {
                 kind
                 name
