@@ -930,7 +930,18 @@ public class ConditionListHandler {
          return widenFloats(condValue);
       }
 
+      // Bug #82976: PostgreSQL compares a double parameter with the widened real of a REAL
+      // aggregate, so the Double of the selection list never matches; bind the Float it is the text of.
+      if(field != null && field.isSqlTypeSet() && field.getSqlType() == Types.REAL && isPostgreSql()) {
+         return toRealValues(condValue);
+      }
+
       return toDecimalValue(field, condValue);
+   }
+
+   private boolean isPostgreSql() {
+      return sql != null && sql.getDataSource() != null &&
+         sql.getDataSource().getDatabaseType() == JDBCDataSource.JDBC_POSTGRESQL;
    }
 
    private boolean isDb2() {
@@ -988,8 +999,6 @@ public class ConditionListHandler {
       case Types.DOUBLE:
       case Types.FLOAT:
          break;
-      case Types.REAL:
-         return toRealValues(condValue);
       default:
          return condValue;
       }

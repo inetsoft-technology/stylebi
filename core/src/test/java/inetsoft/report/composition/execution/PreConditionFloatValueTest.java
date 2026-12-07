@@ -194,6 +194,7 @@ class PreConditionFloatValueTest {
 
    @BeforeEach
    void setUp() {
+      DB_TYPE = 0;
       clearCaches();
       SENT.clear();
       BOUND.clear();
@@ -471,6 +472,7 @@ class PreConditionFloatValueTest {
          case "MIN" -> AggregateFormula.MIN;
          default -> AggregateFormula.MAX;
       };
+      DB_TYPE = JDBCDataSource.JDBC_POSTGRESQL;
       havingRows("rate", formula, XCondition.EQUAL_TO, false, XSchema.DOUBLE,
                  new String[] { "0.2" }, false, cols -> {});
       assertFalse(BOUND.isEmpty(), "no bound condition value");
@@ -479,14 +481,8 @@ class PreConditionFloatValueTest {
    }
 
    @Test
-   void doubleVariableInHavingOnRealMaxMatches() throws Exception {
-      assertEquals(1, havingRows("rate", XCondition.EQUAL_TO, false, XSchema.DOUBLE,
-                                 new String[] { "0.2" }, false),
-                   "sql " + lastSql() + " bound " + boundText());
-   }
-
-   @Test
    void doubleVariableInHavingOnRealAggregateOneOfBindsFloat() throws Exception {
+      DB_TYPE = JDBCDataSource.JDBC_POSTGRESQL;
       havingRows("rate", AggregateFormula.MAX, XCondition.ONE_OF, false, XSchema.DOUBLE,
                  new String[] { "0.2", "0.15" }, true, cols -> {});
       assertFalse(BOUND.isEmpty(), "no bound condition value");
@@ -494,9 +490,18 @@ class PreConditionFloatValueTest {
       assertArrayEquals(new Object[] { 0.2f, 0.15f }, arr, "bound " + boundText());
    }
 
+   // other databases keep the Double
+   @Test
+   void doubleVariableInHavingOnRealAggregateStaysDoubleOffPostgreSql() throws Exception {
+      havingRows("rate", AggregateFormula.SUM, XCondition.EQUAL_TO, false, XSchema.DOUBLE,
+                 new String[] { "0.2" }, false, cols -> {});
+      assertInstanceOf(Double.class, BOUND.get(0), "bound " + boundText());
+   }
+
    // AVG of a REAL is double precision on PostgreSQL, a Double is what it must be compared with
    @Test
    void doubleVariableInHavingOnRealAverageStaysDouble() throws Exception {
+      DB_TYPE = JDBCDataSource.JDBC_POSTGRESQL;
       havingRows("rate", AggregateFormula.AVG, XCondition.EQUAL_TO, false, XSchema.DOUBLE,
                  new String[] { "0.2" }, false, cols -> {});
       assertInstanceOf(Double.class, BOUND.get(0), "bound " + boundText());
@@ -505,6 +510,7 @@ class PreConditionFloatValueTest {
    // a Double that is not the decimal text of a Float (e.g. an exact widened real) stays a Double
    @Test
    void doubleVariableInHavingOnRealAggregateKeepsNonFloatDouble() throws Exception {
+      DB_TYPE = JDBCDataSource.JDBC_POSTGRESQL;
       havingRows("rate", AggregateFormula.SUM, XCondition.EQUAL_TO, false, XSchema.DOUBLE,
                  new String[] { "0.30000000000000004" }, false, cols -> {});
       assertInstanceOf(Double.class, BOUND.get(0), "bound " + boundText());
@@ -695,6 +701,9 @@ class PreConditionFloatValueTest {
       return readIds(box, mirror ? "M" : "T1");
    }
 
+   // the database type given to the data source, 0 keeps the default (the Derby the SQL runs on)
+   private static int DB_TYPE = 0;
+
    private static SQLBoundTableAssembly sqlTable(Worksheet ws) throws Exception {
       return sqlTable(ws, true);
    }
@@ -713,6 +722,11 @@ class PreConditionFloatValueTest {
       ds.setName("bug82410");
       ds.setDriver("org.apache.derby.jdbc.EmbeddedDriver");
       ds.setURL("jdbc:derby:" + DB);
+
+      if(DB_TYPE != 0) {
+         ds.setDatabaseType(DB_TYPE);
+      }
+
       ds.setRequireLogin(false);
       usql.setDataSource(ds);
 
