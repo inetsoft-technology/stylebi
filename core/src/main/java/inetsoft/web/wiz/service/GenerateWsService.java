@@ -1378,9 +1378,10 @@ public class GenerateWsService {
    private final ObjectMapper objectMapper;
    private final SecurityEngine securityEngine;
 
-   // UUID suffix prevents name collision with user-created folders.
+   // UUID suffix prevents name collision with user-created folders. Its permission rule lives
+   // with the path in WizManagedAssetPermission.
    public static final String WORKSHEET_ROOT_FOLDER_PATH =
-      "worksheets-7a3f9c2e-8b5d-4f6a-b1c4-3e7d0a9f2b8c";
+      inetsoft.uql.asset.internal.WizManagedAssetPermission.WORKSHEET_ROOT_FOLDER_PATH;
 
    // Saved visualization worksheets — parallel to VISUALIZATION_COMPONENTS_FOLDER_PATH.
    public static final String WORKSHEET_COMPONENTS_FOLDER_PATH =

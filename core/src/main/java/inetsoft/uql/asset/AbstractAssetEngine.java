@@ -30,6 +30,7 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.internal.AssetFolder;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.asset.internal.WizManagedAssetPermission;
 import inetsoft.uql.asset.sync.*;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.jdbc.JDBCDataSource;
@@ -414,7 +415,9 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          for(AssetEntry childEntry : entries) {
             AssetEntry.Type type = childEntry.getType();
 
-            if(selector.matchesExactly(type) && checkAssetPermission0(user, childEntry, permission)) {
+            if(selector.matchesExactly(type) &&
+               checkAssetPermission0(user, childEntry, permission, false, childEntry))
+            {
                try {
                   if(!oneoff) {
                      if(childEntry.isVSSnapshot()) {
@@ -3911,6 +3914,22 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
     * @return the parent folder content of the asset.
     */
    @SuppressWarnings("WeakerAccess")
+   /**
+    * Gets {@code entry} as its parent folder stores it, with the metadata the repository recorded
+    * (creator, dates), or {@code null} if it is not stored or cannot be read.
+    */
+   private AssetEntry findStoredEntry(AssetEntry entry) {
+      try {
+         IndexedStorage storage = getStorage(entry);
+         AssetFolder pfolder = storage == null ? null : getParentFolder(entry, storage);
+         return pfolder == null ? null : pfolder.getEntry(entry);
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to read the stored entry of {}", entry, ex);
+         return null;
+      }
+   }
+
    protected AssetFolder getParentFolder(AssetEntry entry, IndexedStorage storage) {
       if(entry.isRoot()) {
          MessageException ex = new MessageException(catalog.getString(
@@ -4060,6 +4079,21 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
                                          ResourceAction permission, boolean checkUserAsset)
       throws Exception
    {
+      return checkAssetPermission0(user, entry, permission, checkUserAsset, null);
+   }
+
+   /**
+    * Check asset permission internally.
+    *
+    * @param storedEntry {@code entry} as read from its parent folder in storage, when the caller
+    *                    already has it (a folder listing), or {@code null} to look it up when
+    *                    needed. Only the stored copy's metadata is trusted.
+    */
+   private boolean checkAssetPermission0(Principal user, AssetEntry entry,
+                                         ResourceAction permission, boolean checkUserAsset,
+                                         AssetEntry storedEntry)
+      throws Exception
+   {
       if(IGNORE_PERM.get() != null && IGNORE_PERM.get()) {
          return true;
       }
@@ -4092,6 +4126,16 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          !isSecurityOffAnonymousOwned(entry))
       {
          return false;
+      }
+
+      // Wiz chat's own worksheet and viewsheet folders: the owner of each asset reaches it
+      // whatever the repository ACL says. Only adds access; anything else falls through to the
+      // ACL below, so an administrator granted these folders still sees every user's assets.
+      if(WizManagedAssetPermission.isGranted(
+         user, entry, permission,
+         () -> storedEntry != null ? storedEntry : findStoredEntry(entry)))
+      {
+         return true;
       }
 
       ResourceType type = getAssetResourceType(entry);

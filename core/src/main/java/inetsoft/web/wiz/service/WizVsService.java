@@ -51,6 +51,7 @@ import inetsoft.sree.security.SecurityEngine;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.WizManagedAssetPermission;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.*;
@@ -4275,22 +4276,9 @@ public class WizVsService {
             AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.REPOSITORY_FOLDER,
             WizVisualizationService.VISUALIZATION_ROOT_FOLDER_PATH, null);
 
-         try {
-            if(!engine.containsEntry(folder)) {
-               engine.addFolder(folder, user);
-            }
-         }
-         catch(Exception e) {
-            // Folder may have been created concurrently; proceed if it now exists.
-            if(!engine.containsEntry(folder)) {
-               throw e;
-            }
-
-            // Folder exists now, but log the original exception in case it was a different error
-            // (e.g., permissions issue that succeeded on retry or a transient failure).
-            LOG.debug("Exception during folder creation (folder now exists, proceeding): {}",
-                      e.getMessage());
-         }
+         // created without a permission check: an ordinary user has no WRITE on the global
+         // root. A folder created concurrently is accepted.
+         WizManagedAssetPermission.ensureRootFolder(engine, folder, user);
 
          String uuid = UUID.randomUUID().toString();
          String path = WizVisualizationService.VISUALIZATION_ROOT_FOLDER_PATH + "/" + uuid;

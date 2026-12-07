@@ -23,6 +23,7 @@ import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.WizManagedAssetPermission;
 import inetsoft.uql.erm.*;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.ws.LayoutGraphService;
@@ -212,16 +213,8 @@ final class WsServiceHelper {
       AssetEntry folder = new AssetEntry(
          AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.FOLDER, WORKSHEET_ROOT_FOLDER_PATH, null);
 
-      if(!repo.containsEntry(folder)) {
-         try {
-            repo.addFolder(folder, user);
-         }
-         catch(Exception e) {
-            if(!repo.containsEntry(folder)) {
-               throw e;
-            }
-         }
-      }
+      // created without a permission check: an ordinary user has no WRITE on the global root
+      WizManagedAssetPermission.ensureRootFolder(repo, folder, user);
 
       IdentityID pId = IdentityID.getIdentityIDFromKey(user.getName());
       String path = WORKSHEET_ROOT_FOLDER_PATH + "/" + UUID.randomUUID();
