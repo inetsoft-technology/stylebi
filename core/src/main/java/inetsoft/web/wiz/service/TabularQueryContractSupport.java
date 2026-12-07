@@ -256,13 +256,10 @@ public final class TabularQueryContractSupport {
                !isBlankWriteNormalizedToDefault(query, prop, coerced, readBack) &&
                !isInapplicableNow(query, name))
             {
-               throw new IllegalStateException(
-                  "Setting '" + name + "' to "+ describe(prop, coerced) + " appears to have " +
-                  "had no effect: reading it back returned " + describe(prop, readBack) +
-                  " instead. Either '" + name + "' is derived from another property rather " +
-                  "than directly settable on this connector (check GET .../query-schema for a " +
-                  "property this one depends on), or the write failed silently. See the server " +
-                  "log.");
+               // A value the connector reads back differently is a request it will not accept
+               // as asked, so the caller must be told why: IllegalArgumentException is what the
+               // error handler passes through; any other type becomes the generic server error.
+               throw new IllegalArgumentException(readBackMismatchMessage(prop, name, coerced, readBack));
             }
          }
 
@@ -1111,6 +1108,35 @@ public final class TabularQueryContractSupport {
 
       return s;
    }
+
+   /**
+    * The refusal for a write the connector reads back differently. It names the parameter, the
+    * value asked for and the value held, and, when the parameter {@code dependsOn} others, those
+    * parameters: a getter derived from them (for example {@code unpivotData || firstRowHeader})
+    * is why the asked-for value cannot take effect.
+    */
+   private static String readBackMismatchMessage(PropertyMeta prop, String name, Object wanted,
+                                                 Object readBack)
+   {
+      StringBuilder msg = new StringBuilder();
+      msg.append("Setting '").append(name).append("' to ").append(describe(prop, wanted))
+         .append(" is refused: reading it back returned ").append(describe(prop, readBack))
+         .append(" instead.");
+      String[] dependsOn = prop.getDependsOn();
+
+      if(dependsOn != null && dependsOn.length > 0) {
+         msg.append(" Its value is forced by ")
+            .append(String.join(", ", dependsOn))
+            .append(" and cannot be set independently; change that setting or omit '")
+            .append(name).append("'.");
+      }
+      else {
+         msg.append(" '").append(name).append("' is not directly settable on this connector.");
+      }
+
+      return msg.toString();
+   }
+
 
    /**
     * Whether the layout hides {@code name} given everything written so far. A hidden parameter's
