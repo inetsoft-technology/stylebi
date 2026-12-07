@@ -85,6 +85,14 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    }
 
    /**
+    * Check if the value is a whole number above 2^53 that a double cannot hold, which is kept
+    * as an exact key and must not be converted to the type of the other values (83027).
+    */
+   public static boolean isExactLargeIntegral(Object obj) {
+      return normalizeLargeIntegral(obj) != null;
+   }
+
+   /**
     * Get the exact key of a Long/BigInteger/BigDecimal whole number that a double cannot hold.
     * @return a stripped BigDecimal for such a value, or null if the value normalizes as before.
     */

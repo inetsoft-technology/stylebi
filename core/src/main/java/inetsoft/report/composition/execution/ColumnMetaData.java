@@ -20,6 +20,7 @@ package inetsoft.report.composition.execution;
 import inetsoft.report.internal.Util;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.internal.SelectionMap;
+import inetsoft.uql.viewsheet.internal.SelectionSet;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -104,6 +105,13 @@ class ColumnMetaData implements Cloneable, Serializable {
 
          if(mixedType) {
             // don't perform type conversion for mixed type
+         }
+         else if(fval != null && !val.getClass().equals(fval.getClass()) &&
+            isExactMix(fval, val))
+         {
+            // a double column keeps a whole number above 2^53 as an exact BigDecimal next to
+            // the Doubles, converting it to the type of the first value would merge 2^53+1
+            // into 2^53 (83027)
          }
          else if(fval != null && !val.getClass().equals(fval.getClass())) {
             String ntype = Tool.getDataType(val);
@@ -196,6 +204,14 @@ class ColumnMetaData implements Cloneable, Serializable {
    }
 
    /**
+    * Check if one of two numbers of different types is an exact whole number above 2^53.
+    */
+   private static boolean isExactMix(Object fval, Object val) {
+      return fval instanceof Number && val instanceof Number &&
+         (SelectionSet.isExactLargeIntegral(val) || SelectionSet.isExactLargeIntegral(fval));
+   }
+
+   /**
     * Get the index of the value in the column value list.
     */
    public int getValueIndex(Object val) {
@@ -216,7 +232,9 @@ class ColumnMetaData implements Cloneable, Serializable {
          }
       }
 
-      if(val != null && fval != null && !val.getClass().equals(fval.getClass())) {
+      if(val != null && fval != null && !val.getClass().equals(fval.getClass()) &&
+         !SelectionSet.isExactLargeIntegral(val))
+      {
          val = Tool.getData(dataType, val);
       }
 

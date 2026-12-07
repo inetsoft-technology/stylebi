@@ -34,6 +34,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
+import java.math.BigDecimal;
 import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
@@ -487,6 +488,21 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
       }
       else {
          value = svalue.getOriginalLabel();
+      }
+
+      // a whole number above 2^53 of a double column keeps its exact value, so the item
+      // 2^53+1 is not labelled 2^53 (83027)
+      if(value != null && XSchema.DOUBLE.equals(dtype)) {
+         try {
+            Object exact = Condition.parseDoubleValue(value.trim());
+
+            if(exact instanceof BigDecimal) {
+               return exact;
+            }
+         }
+         catch(NumberFormatException ignore) {
+            // not a plain number, convert it as before
+         }
       }
 
       return Tool.getData(dtype, value, true);

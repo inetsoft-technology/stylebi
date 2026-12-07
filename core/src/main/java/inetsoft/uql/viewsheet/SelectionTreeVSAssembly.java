@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet;
 
 import inetsoft.uql.*;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.CoreTool;
@@ -649,6 +650,23 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
    }
 
    /**
+    * Convert the value of a selected node to the data type of its column. A whole number above
+    * 2^53 of a double column keeps its exact value, so its neighbours are not selected (83027).
+    */
+   private static Object getSelectedData(String dtype, String vstr) {
+      if(vstr != null && XSchema.DOUBLE.equals(dtype)) {
+         try {
+            return Condition.parseDoubleValue(vstr.trim());
+         }
+         catch(NumberFormatException ignore) {
+            // not a plain number, convert it as before
+         }
+      }
+
+      return Tool.getData(dtype, vstr, true);
+   }
+
+   /**
     * Get the condition list of a selection value.
     *
     * @param sval the specified selection value.
@@ -666,7 +684,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
       if(ref != null) {
          String vstr = sval.getValue();
          String dtype = ref.getDataType();
-         Object obj = Tool.getData(dtype, vstr, true);
+         Object obj = getSelectedData(dtype, vstr);
          conds = VSUtil.createSelectionCondition(ref, obj);
       }
 
@@ -731,7 +749,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
 
          String vstr = val.getValue();
          String dtype = ref.getDataType();
-         Object obj = Tool.getData(dtype, vstr, true);
+         Object obj = getSelectedData(dtype, vstr);
          list.add(obj);
       }
 
@@ -806,7 +824,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
 
       for(SelectionValue val : vals) {
          String vstr = val.getValue();
-         Object obj = Tool.getData(dtype, vstr, true);
+         Object obj = getSelectedData(dtype, vstr);
 
          list.add(obj);
       }
@@ -844,7 +862,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
 
          String vstr = val.getValue();
          String dtype = ref.getDataType();
-         Object obj = Tool.getData(dtype, vstr, true);
+         Object obj = getSelectedData(dtype, vstr);
          list.add(obj);
       }
 
