@@ -2087,7 +2087,7 @@
     },
     {
       "name": "Contact lists",
-      "pageType": 2,
+      "pageType": 8,
       "suffix": "/contacts/v1/lists",
       "lookups": [
         {
@@ -2254,7 +2254,7 @@
     },
     {
       "name": "Static Contact Lists",
-      "pageType": 2,
+      "pageType": 8,
       "suffix": "/contacts/v1/lists/static",
       "description": "Only the static lists -- fixed membership, added explicitly.",
       "responseSchema": {
@@ -2303,7 +2303,7 @@
     },
     {
       "name": "Dynamic Contact Lists (Active Lists)",
-      "pageType": 2,
+      "pageType": 8,
       "suffix": "/contacts/v1/lists/dynamic",
       "description": "Only the dynamic lists -- membership defined by filters and re-evaluated continuously. THE DISTINCTION MATTERS: a dynamic list's size changes on its own, so a membership count is a moment in time rather than a stable figure, and its filters state the business's own definition of the segment.",
       "responseSchema": {
