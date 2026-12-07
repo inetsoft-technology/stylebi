@@ -19,7 +19,6 @@
 package inetsoft.report.script.formula;
 
 import inetsoft.test.*;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -42,7 +41,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
 @Tag("core")
-@Disabled("Bug #83137: adjustIndex of a parsed positional range resets it to [0,0]:[0,0]")
 class PositionalCellRangeAdjustTest {
    /**
     * adjustIndex(row, col, rdiff, cdiff): a row or a column is inserted (diff 1) or deleted (-1)
@@ -63,7 +61,16 @@ class PositionalCellRangeAdjustTest {
       "'[2,1]:[5,3]', 0, 2, 0, 1, '[2,1]:[5,4]'",
       "'[2,1]:[5,3]', 0, 0, 0, 1, '[2,2]:[5,4]'",
       // a * bound stays a *
-      "'[2,1]:[*,3]', 3, 0, 1, 0, '[2,1]:[*,3]'" })
+      "'[2,1]:[*,3]', 3, 0, 1, 0, '[2,1]:[*,3]'",
+      // relative (negative) bounds move with the formula cell and stay as they are
+      "'[-2,1]:[-1,3]', -1, -1, 1, 1, '[-2,2]:[-1,4]'",
+      "'[-4,1]:[5,3]', 3, 0, 1, 0, '[-4,1]:[6,3]'",
+      // a named column stays, the rows are still adjusted
+      "'[2,state]:[5,state]', 3, 0, 1, 0, '[2,state]:[6,state]'",
+      // the composer passes -1 to move the whole range with a pasted cell
+      "'[2,1]:[5,3]', -1, -1, 2, 1, '[4,2]:[7,4]'",
+      // reversed bounds keep their order
+      "'[5,3]:[2,1]', 3, 0, 1, 0, '[6,3]:[2,1]'" })
    void aParsedRangeKeepsItsBoundsWhenARowOrColumnIsInserted(String range, int row, int col,
                                                             int rdiff, int cdiff,
                                                             String expected)
