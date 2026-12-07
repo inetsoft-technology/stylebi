@@ -30,6 +30,7 @@ import inetsoft.sree.security.*;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.AssemblyInfo;
 import inetsoft.uql.asset.sync.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.VSBookmark.DefaultBookmark;
@@ -2118,11 +2119,88 @@ public class RuntimeViewsheet extends RuntimeSheet {
       int current = getCurrent();
 
       if(current >= 0 && current < points.size()) {
+         Map<String, AssemblyInfo> loaded = loadedSelectionInfos();
          restoreCheckpoint0(current, false);
+         reattachSelectionData(loaded);
          return true;
       }
 
       return false;
+   }
+
+   /**
+    * The infos of the selection lists and trees of the live sheet that hold loaded data, by
+    * assembly name. A checkpoint is stored without that data
+    * ({@link Viewsheet#prepareCheckpoint()}), so restoring one leaves every selection list and
+    * tree empty and unselected until something reloads them; a caller that undoes a refused
+    * call must not take the user's filter data with it.
+    */
+   private Map<String, AssemblyInfo> loadedSelectionInfos() {
+      Map<String, AssemblyInfo> loaded = new HashMap<>();
+      Viewsheet vs = getViewsheet();
+
+      if(vs == null) {
+         return loaded;
+      }
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         AssemblyInfo info = assembly.getInfo();
+
+         if(info instanceof SelectionListVSAssemblyInfo list && list.getSelectionList() != null ||
+            info instanceof SelectionTreeVSAssemblyInfo tree &&
+               tree.getCompositeSelectionValue() != null)
+         {
+            loaded.put(assembly.getName(), info);
+         }
+      }
+
+      return loaded;
+   }
+
+   /**
+    * Puts the loaded selection data taken before a restore back on the restored sheet's
+    * assemblies, for each one whose binding the restore did not change. An assembly whose
+    * binding differs (the refused call had already edited it) keeps no data, because the old data
+    * belongs to the edit that was undone; it loads again from its restored binding.
+    */
+   private void reattachSelectionData(Map<String, AssemblyInfo> loaded) {
+      Viewsheet vs = getViewsheet();
+
+      if(vs == null || loaded.isEmpty()) {
+         return;
+      }
+
+      for(Assembly assembly : vs.getAssemblies()) {
+         AssemblyInfo before = loaded.get(assembly.getName());
+         AssemblyInfo info = assembly.getInfo();
+
+         if(before instanceof SelectionListVSAssemblyInfo oldList &&
+            info instanceof SelectionListVSAssemblyInfo newList)
+         {
+            if(newList.getSelectionList() == null && sameSelectionBinding(oldList, newList)) {
+               newList.setSelectionList(oldList.getSelectionList());
+            }
+         }
+         else if(before instanceof SelectionTreeVSAssemblyInfo oldTree &&
+            info instanceof SelectionTreeVSAssemblyInfo newTree)
+         {
+            if(newTree.getCompositeSelectionValue() == null &&
+               sameSelectionBinding(oldTree, newTree) && oldTree.getMode() == newTree.getMode() &&
+               Objects.equals(oldTree.getIDValue(), newTree.getIDValue()) &&
+               Objects.equals(oldTree.getParentIDValue(), newTree.getParentIDValue()) &&
+               Objects.equals(oldTree.getLabelValue(), newTree.getLabelValue()))
+            {
+               newTree.setCompositeSelectionValue(oldTree.getCompositeSelectionValue());
+            }
+         }
+      }
+   }
+
+   private static boolean sameSelectionBinding(SelectionVSAssemblyInfo a,
+                                               SelectionVSAssemblyInfo b)
+   {
+      return Objects.equals(a.getTableName(), b.getTableName()) &&
+         Arrays.equals(a.getDataRefs(), b.getDataRefs());
    }
 
    /**
