@@ -83,9 +83,7 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
                     query.setRunCompleted(true);
                 }
 
-                doLookups(query, json);
-
-                final Object selectedData = selectData(json, query.getValidJsonPath(), transformer);
+                final Object selectedData = selectResponse(json);
                 table.loadStreamed(selectedData);
             }
 
@@ -98,6 +96,17 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
         }
 
         return table;
+    }
+
+    /**
+     * Runs the lookups of a response and applies the query's JSON path to it. A runtime whose
+     * responses can carry their own error report (GraphQL) overrides this to read it.
+     *
+     * @return the data the table is loaded with.
+     */
+    protected Object selectResponse(Object json) throws Exception {
+        doLookups(query, json);
+        return selectData(json, query.getValidJsonPath(), transformer);
     }
 
     /**

@@ -19,6 +19,7 @@
 package inetsoft.test;
 
 import inetsoft.uql.rest.*;
+import inetsoft.uql.rest.datasource.graphql.GraphQLQueryRunner;
 import inetsoft.uql.rest.datasource.graphql.GraphQLRuntime;
 import inetsoft.uql.rest.json.*;
 import inetsoft.uql.rest.json.lookup.LookupService;
@@ -182,7 +183,7 @@ public class ScriptedHttpHandler implements IHttpHandler {
       protected QueryRunner getQueryRunner(AbstractRestQuery q) {
          JsonTransformer transformer = new JsonTransformer();
          JsonRestDataIteratorStrategyFactory factory = newFactory(transformer, handler);
-         return new RestJsonQueryRunner((RestJsonQuery) q, factory, new LookupService(), transformer);
+         return new GraphQLQueryRunner((RestJsonQuery) q, factory, new LookupService(), transformer);
       }
 
       private final IHttpHandler handler;
