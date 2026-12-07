@@ -19,6 +19,7 @@ package inetsoft.web.wiz.service;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.sree.SreeEnv;
 import inetsoft.sree.schedule.TimeRange;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
@@ -196,7 +197,9 @@ public class WizScheduleOptionsService {
                              // adding a folder to the root and moving anything into it need the
                              // Write right on the root, the check the folder tool makes
                              scheduleTaskFolderService.checkFolderPermission(
-                                "/", real, ResourceAction.WRITE));
+                                "/", real, ResourceAction.WRITE),
+                             // the Schedule page types a From address only when the server allows it
+                             "true".equals(SreeEnv.getProperty("mail.from.enabled", "false")));
    }
 
    private Object timeRanges(Principal real) {
@@ -463,10 +466,15 @@ public class WizScheduleOptionsService {
    public record Unavailable(boolean available, String reason) {
    }
 
+   /**
+    * What the caller may set. {@code fromEmail} is true when the server lets a user type the
+    * From address of an email action ({@code mail.from.enabled}); otherwise the Schedule page
+    * shows it read-only and a request that sets one is refused.
+    */
    public record Permissions(boolean startTime, boolean timeRange, boolean emailDelivery,
                              boolean saveToDisk, boolean notificationEmail,
                              boolean expandComponents, boolean canCreateInRoot,
-                             boolean canWriteRoot)
+                             boolean canWriteRoot, boolean fromEmail)
    {
    }
 

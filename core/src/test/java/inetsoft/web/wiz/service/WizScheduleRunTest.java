@@ -152,6 +152,16 @@ class WizScheduleRunTest {
             public String sender(IdentityID caller) {
                return "bob@x.com";
             }
+
+            @Override
+            public boolean fromEmailEnabled() {
+               return false;
+            }
+
+            @Override
+            public java.util.List<String> defaultSenders(IdentityID caller) {
+               return java.util.List.of("bob@x.com");
+            }
          });
 
       when(manager.getScheduleTasks(any(Principal.class))).thenReturn(new Vector<>());

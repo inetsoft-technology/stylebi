@@ -24,6 +24,7 @@ import inetsoft.web.viewsheet.model.dialog.schedule.TimeConditionModel;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Bug #83140, the check that the Schedule tab's editor save did not silently drop what the user
@@ -72,6 +73,68 @@ final class WizScheduleEditorOptions {
             }
          }
       }
+   }
+
+   /**
+    * Refuses a From address on an email action while the server does not let a user type one
+    * ({@code mail.from.enabled} off). The Schedule page shows the field read-only and the save
+    * stores whatever the request carries, so the request is refused instead, naming the field.
+    * A value the Schedule page would send anyway passes: blank, one of {@code defaults} (the sender
+    * the page shows or the save would store), or what the action at the same position already
+    * stores, so a task read back from the editor is accepted unchanged.
+    *
+    * @param stored   reads the actions of the stored task on an update, null on a create.
+    * @param defaults the senders the page would give; both are read only for a custom address.
+    */
+   static void requireFromKept(List<ScheduleActionModel> asked,
+                               StoredActions stored, boolean fromEnabled,
+                               Supplier<List<String>> defaults)
+      throws Exception
+   {
+      if(fromEnabled) {
+         return;
+      }
+
+      for(int i = 0; i < asked.size(); i++) {
+         if(!(asked.get(i) instanceof GeneralActionModel want) || !emailOn(want)) {
+            continue;
+         }
+
+         String from = normalize(want.fromEmail());
+
+         if(from.isEmpty() || defaults.get().stream().anyMatch(d -> from.equals(normalize(d)))) {
+            continue;
+         }
+
+         List<ScheduleActionModel> have = stored == null ? null : stored.actions();
+
+         if(have != null && i < have.size() &&
+            have.get(i) instanceof GeneralActionModel same &&
+            from.equals(normalize(same.fromEmail())))
+         {
+            continue;
+         }
+
+         throw new IllegalArgumentException(
+            "'actions[" + i + "].fromEmail' cannot be set: the server setting " +
+            "mail.from.enabled is off, so the Schedule page shows the sender read-only and does " +
+            "not let a user choose it. Leave 'fromEmail' out to use the default sender.");
+      }
+   }
+
+   /** Reads the actions of the stored task, in the order of the editor model. */
+   @FunctionalInterface
+   interface StoredActions {
+      List<ScheduleActionModel> actions() throws Exception;
+   }
+
+   private static boolean emailOn(GeneralActionModel action) {
+      return Boolean.TRUE.equals(action.deliverEmailsEnabled()) ||
+         action.to() != null && !action.to().isBlank();
+   }
+
+   private static String normalize(String address) {
+      return address == null ? "" : address.trim().toLowerCase(java.util.Locale.ROOT);
    }
 
    private static void requireTimesKept(List<ScheduleConditionModel> asked,

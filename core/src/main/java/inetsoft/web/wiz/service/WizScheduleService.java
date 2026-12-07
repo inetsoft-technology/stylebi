@@ -127,6 +127,17 @@ public class WizScheduleService {
          }
 
          @Override
+         public boolean fromEmailEnabled() {
+            return "true".equals(SreeEnv.getProperty("mail.from.enabled", "false"));
+         }
+
+         @Override
+         public List<String> defaultSenders(IdentityID caller) {
+            return List.of(Objects.toString(defaultSender(caller), ""),
+                           Objects.toString(ScheduleTaskService.defaultFromEmail(caller), ""));
+         }
+
+         @Override
          public WizScheduleOptionsService.DashboardLists dashboardLists(
             AssetEntry entry, Principal user) throws Exception
          {
@@ -158,6 +169,12 @@ public class WizScheduleService {
 
       /** The sender a new email action gets. */
       String sender(IdentityID caller);
+
+      /** Whether the server lets a user type the From address of an email action. */
+      boolean fromEmailEnabled();
+
+      /** The From addresses the Schedule tab itself would give an action of {@code caller}. */
+      List<String> defaultSenders(IdentityID caller);
 
       /**
        * The highlights and table assemblies a dashboard offers an alert and a CSV export; the
@@ -818,7 +835,7 @@ public class WizScheduleService {
          // and only then stored
          ScheduleTask built = refused(() -> scheduleTaskService.createTask(
             model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, false));
-         requireOptionsKept(model, built, real);
+         requireOptionsKept(model, built, null, real);
          task = !store ? built : refused(() -> scheduleTaskService.createTask(
             model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, true));
       }
@@ -831,7 +848,7 @@ public class WizScheduleService {
 
          ScheduleTask built = refused(() -> scheduleTaskService.validateTask(
             bound, linkUri, real, false, ScheduleTaskScope.OWN));
-         requireOptionsKept(model, built, real);
+         requireOptionsKept(model, built, stored, real);
 
          if(store) {
             ScheduleTaskDialogModel saved = refused(() -> scheduleTaskService.saveTask(
@@ -851,9 +868,16 @@ public class WizScheduleService {
     * letting the save's sanitizer drop it (Bug #83140).
     */
    private void requireOptionsKept(ScheduleTaskEditorModel asked, ScheduleTask built,
-                                   Principal real)
+                                   ScheduleTask stored, Principal real)
       throws Exception
    {
+      // the From address is a server setting, not a user option, so it is checked first and is
+      // not skipped when the user holds every option
+      IdentityID owner = WizDashboardAccess.caller(real);
+      WizScheduleEditorOptions.requireFromKept(
+         asked.actions(),
+         stored == null ? null : () -> scheduleTaskService.getEditorModel(stored, real).actions(),
+         environment.fromEmailEnabled(), () -> environment.defaultSenders(owner));
       ScheduleTaskService.ActionFeatures features = scheduleTaskService.getActionFeatures(real);
       boolean startTime = scheduleTaskService.isStartTimeEnabled(real);
 

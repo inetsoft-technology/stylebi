@@ -965,6 +965,16 @@ class WizScheduleConditionsTest {
             }
 
             @Override
+            public boolean fromEmailEnabled() {
+               return false;
+            }
+
+            @Override
+            public List<String> defaultSenders(IdentityID caller) {
+               return List.of("bob@x.com");
+            }
+
+            @Override
             public WizScheduleOptionsService.DashboardLists dashboardLists(
                AssetEntry entry, Principal user) throws Exception
             {
