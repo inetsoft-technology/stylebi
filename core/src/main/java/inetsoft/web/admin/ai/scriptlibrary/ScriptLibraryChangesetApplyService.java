@@ -219,18 +219,33 @@ public class ScriptLibraryChangesetApplyService {
 
       String description = original.getDescription() == null ? "" : original.getDescription();
       String text = original.getText() == null ? "" : original.getText();
+      ActionRecord record = ScriptLibraryAudit.begin(
+         user, ActionRecord.ACTION_NAME_CREATE, ScriptLibraryAudit.functionObject(name));
       mutationEntered.set(true);
-      boolean verified = lib.runAtomically(() -> {
-         lib.setScript(name, text);
+      boolean verified;
 
-         if(!description.isEmpty()) {
-            lib.setScriptComment(name, description);
-         }
+      try {
+         verified = lib.runAtomically(() -> {
+            lib.setScript(name, text);
 
-         lib.save();
-         return lib.getScript(name) != null;
-      });
-      DependencyHandler.getInstance().updateScriptDependencies(null, text, scriptEntry(name));
+            if(!description.isEmpty()) {
+               lib.setScriptComment(name, description);
+            }
+
+            lib.save();
+            return lib.getScript(name) != null;
+         });
+         DependencyHandler.getInstance().updateScriptDependencies(null, text, scriptEntry(name));
+         finishAudit(record, verified, "", "script library entry not found after create");
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, user);
+      }
+
       String after = verified ? ScriptLibraryChangePlanService.project(name, description, text) : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new ScriptLibraryApplyOutcome(key, null, after, status,
@@ -269,24 +284,42 @@ public class ScriptLibraryChangesetApplyService {
       String oldText = lib.getScript(name);
       String newText = ScriptLibraryChangePlanService.renamedText(name, newName, oldText);
       boolean rewritten = !Objects.equals(oldText, newText);
+      // named from the old name, captured before the rename runs
+      ActionRecord record = ScriptLibraryAudit.begin(
+         user, ActionRecord.ACTION_NAME_RENAME, ScriptLibraryAudit.scriptObject(name));
       mutationEntered.set(true);
-      lib.runAtomically(() -> {
-         lib.renameScript(name, newName);
-         lib.save();
-         return null;
-      });
+      boolean verified;
 
-      if(permission != null) {
-         scriptLibraryService.securityEngine.removePermission(ResourceType.SCRIPT, name);
-         scriptLibraryService.securityEngine.setPermission(ResourceType.SCRIPT, newName, permission);
+      try {
+         lib.runAtomically(() -> {
+            lib.renameScript(name, newName);
+            lib.save();
+            return null;
+         });
+
+         if(permission != null) {
+            scriptLibraryService.securityEngine.removePermission(ResourceType.SCRIPT, name);
+            scriptLibraryService.securityEngine.setPermission(
+               ResourceType.SCRIPT, newName, permission);
+         }
+         else if(displaced != null) {
+            AbstractAssetEngine.removePermissionBestEffort(
+               scriptLibraryService.securityEngine, ResourceType.SCRIPT, newName);
+         }
+
+         verified = !scriptLibraryService.exists(name, user) &&
+            scriptLibraryService.exists(newName, user);
+         finishAudit(record, verified, "Target Entry: " + ScriptLibraryAudit.scriptObject(newName),
+                     "script library entry not found under the new name after rename");
       }
-      else if(displaced != null) {
-         AbstractAssetEngine.removePermissionBestEffort(
-            scriptLibraryService.securityEngine, ResourceType.SCRIPT, newName);
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, user);
       }
 
-      boolean verified = !scriptLibraryService.exists(name, user) &&
-         scriptLibraryService.exists(newName, user);
       String after = verified ?
          ScriptLibraryChangePlanService.project(newName, entry.description(), newText) : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
@@ -311,12 +344,27 @@ public class ScriptLibraryChangesetApplyService {
       String name = original.getName();
       ScriptLibraryEntryDetail entry = scriptLibraryService.requireEntry(name, user);
       String before = ScriptLibraryChangePlanService.project(entry);
+      ActionRecord record = ScriptLibraryAudit.begin(
+         user, ActionRecord.ACTION_NAME_EDIT, ScriptLibraryAudit.functionObject(name));
       mutationEntered.set(true);
-      boolean verified = lib.runAtomically(() -> {
-         lib.setScriptComment(name, original.getDescription());
-         lib.save();
-         return Tool.equals(lib.getScriptComment(name), original.getDescription());
-      });
+      boolean verified;
+
+      try {
+         verified = lib.runAtomically(() -> {
+            lib.setScriptComment(name, original.getDescription());
+            lib.save();
+            return Tool.equals(lib.getScriptComment(name), original.getDescription());
+         });
+         finishAudit(record, verified, "", "description did not change after update");
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, user);
+      }
+
       String after = verified ?
          ScriptLibraryChangePlanService.project(name, original.getDescription(), entry.text()) : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
@@ -352,14 +400,30 @@ public class ScriptLibraryChangesetApplyService {
       String before = ScriptLibraryChangePlanService.project(entry);
       // captured before any mutation, so a failure here leaves nothing changed
       Permission permission = scriptLibraryService.securityEngine.getPermission(ResourceType.SCRIPT, name);
+      ActionRecord record = ScriptLibraryAudit.begin(
+         user, ActionRecord.ACTION_NAME_DELETE, ScriptLibraryAudit.scriptObject(name));
       mutationEntered.set(true);
-      // drop the function's edges to its callees so they are not refused as "used by" a deleted one
-      DependencyHandler.getInstance().updateScriptDependencies(entry.text(), null, scriptEntry(name));
-      boolean verified = lib.runAtomically(() -> {
-         lib.removeScript(name);
-         lib.save();
-         return lib.getScript(name) == null;
-      });
+      boolean verified;
+
+      try {
+         // drop the function's edges to its callees so they are not refused as "used by" a deleted one
+         DependencyHandler.getInstance().updateScriptDependencies(
+            entry.text(), null, scriptEntry(name));
+         verified = lib.runAtomically(() -> {
+            lib.removeScript(name);
+            lib.save();
+            return lib.getScript(name) == null;
+         });
+         finishAudit(record, verified, "", "script library entry still present after delete");
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, user);
+      }
+
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       String advisory = dependents.isEmpty() ? null :
          "still used by: " + String.join(", ", dependents) + " -- those will break while this " +
@@ -509,6 +573,17 @@ public class ScriptLibraryChangesetApplyService {
       catch(Exception auditFailure) {
          LOG.error("Failed to write script library admin change audit record for transaction {}",
                    txId, auditFailure);
+      }
+   }
+
+   private static void finishAudit(ActionRecord record, boolean verified, String target,
+                                   String failure)
+   {
+      if(verified) {
+         ScriptLibraryAudit.succeed(record, target);
+      }
+      else {
+         ScriptLibraryAudit.fail(record, new IllegalStateException(failure));
       }
    }
 

@@ -28,6 +28,8 @@ import inetsoft.uql.asset.AssetObject;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.DependencyHandler;
 import inetsoft.uql.asset.sync.DependencyTransformer;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -35,6 +37,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -421,6 +424,283 @@ class ScriptLibraryControllerTest {
       verify(fixture.lib, never()).setScript(anyString(), anyString());
       assertEquals("function newFn(x) { return x * 2; }", fixture.lib.getScript("newFn"));
       verify(fixture.lib).save();
+   }
+
+   /*
+    * Bug #83315: the Script Library plugin writes made no ActionRecord, so Modification History
+    * showed nothing for them while the Composer UI writes one.
+    */
+
+   /** What the product audit saw: the constructor arguments plus later status/error setters. */
+   static final class Rec {
+      Rec(List<?> a) {
+         user = (String) a.get(0);
+         action = (String) a.get(1);
+         object = (String) a.get(2);
+         type = (String) a.get(3);
+         status = (String) a.get(5);
+         error = (String) a.get(6);
+      }
+
+      Rec copy(Rec o) {
+         user = o.user;
+         action = o.action;
+         object = o.object;
+         type = o.type;
+         status = o.status;
+         error = o.error;
+         return this;
+      }
+
+      String user, action, object, type, status, error;
+   }
+
+   /** Constructs ActionRecords as mocks that track the arguments and setters, writes go to records. */
+   static org.mockito.MockedConstruction<ActionRecord> trackRecords(
+      Audit audit, List<Rec> records)
+   {
+      Map<ActionRecord, Rec> state = new java.util.IdentityHashMap<>();
+      doAnswer(i -> records.add(new Rec(List.of("", "", "", "", "", "", "")).copy(
+         state.get(i.<ActionRecord>getArgument(0))))).when(audit).auditAction(any(), any());
+      return mockConstruction(ActionRecord.class, (m, ctx) -> {
+         Rec r = new Rec(ctx.arguments());
+         state.put(m, r);
+         doAnswer(i -> { r.status = i.getArgument(0); return null; }).when(m).setActionStatus(anyString());
+         doAnswer(i -> { r.error = i.getArgument(0); return null; }).when(m).setActionError(anyString());
+      });
+   }
+
+   private interface Call {
+      void run() throws Exception;
+   }
+
+   /** Runs the call with Audit mocked; returns the records written (the call's exception is swallowed). */
+   private static List<Rec> audited(Call call) {
+      List<Rec> records = new ArrayList<>();
+      Audit audit = mock(Audit.class);
+
+      try(var ctor = trackRecords(audit, records);
+          MockedStatic<Audit> auditStatic = mockStatic(Audit.class);
+          MockedStatic<DependencyHandler> handler = mockStatic(DependencyHandler.class);
+          MockedStatic<DependencyTransformer> dep = mockStatic(DependencyTransformer.class))
+      {
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+         handler.when(DependencyHandler::getInstance).thenReturn(mock(DependencyHandler.class));
+         dep.when(() -> DependencyTransformer.getDependencies(anyString()))
+            .thenReturn(List.of());
+
+         try {
+            call.run();
+         }
+         catch(Exception ignored) {
+         }
+      }
+
+      return records;
+   }
+
+   private static void assertRecord(Rec r, String action, String object, String status) {
+      assertEquals(action, r.action);
+      assertEquals(object, r.object);
+      assertEquals("script", r.type);
+      assertEquals(status, r.status);
+      assertEquals("alice", r.user);
+   }
+
+   @Test
+   void create_writesACreateRecordNamedScriptFunction() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+
+      List<Rec> records = audited(() -> fixture.controller.create(
+         createRequest("helper", FN_1), fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "create", "Script Function/helper", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void create_thatFailsWritesAFailureRecord() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      when(fixture.lib.getScript("helper")).thenReturn(FN_1);
+
+      List<Rec> records = audited(() -> fixture.controller.create(
+         createRequest("helper", FN_1), fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "create", "Script Function/helper", ActionRecord.ACTION_STATUS_FAILURE);
+      assertTrue(records.get(0).error.contains("already exists"));
+   }
+
+   @Test
+   void create_withPermissionDeniedWritesAFailureRecord() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      fixture.deny("helper", ResourceAction.WRITE);
+
+      List<Rec> records = audited(() -> fixture.controller.create(
+         createRequest("helper", FN_1), fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "create", "Script Function/helper", ActionRecord.ACTION_STATUS_FAILURE);
+   }
+
+   @Test
+   void create_withBlankNameOrTextWritesNoRecord() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+
+      assertTrue(audited(() -> fixture.controller.create(
+         createRequest("  ", FN_1), fixture.principal)).isEmpty());
+      assertTrue(audited(() -> fixture.controller.create(
+         createRequest("helper", " "), fixture.principal)).isEmpty());
+   }
+
+   @Test
+   void update_writesAnEditRecordNamedScriptFunction() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      when(fixture.lib.getScript("helper")).thenReturn(FN_1);
+
+      List<Rec> records = audited(() -> fixture.controller.update(
+         "helper", new ScriptLibraryController.UpdateScriptLibraryFunctionRequest(FN_2, null),
+         fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "edit", "Script Function/helper", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void update_ofAMissingFunctionWritesAFailureRecord() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+
+      List<Rec> records = audited(() -> fixture.controller.update(
+         "helper", new ScriptLibraryController.UpdateScriptLibraryFunctionRequest(FN_2, null),
+         fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "edit", "Script Function/helper", ActionRecord.ACTION_STATUS_FAILURE);
+   }
+
+   @Test
+   void update_withBlankTextWritesNoRecord() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      when(fixture.lib.getScript("helper")).thenReturn(FN_1);
+
+      assertTrue(audited(() -> fixture.controller.update(
+         "helper", new ScriptLibraryController.UpdateScriptLibraryFunctionRequest(" ", null),
+         fixture.principal)).isEmpty());
+   }
+
+   @Test
+   void rename_writesARenameRecordNamedFromTheOldName() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      fixture.stubRenamableScript("oldFn", "function oldFn(x) { return x; }");
+
+      List<Rec> records = audited(() -> fixture.controller.rename(
+         "oldFn", new ScriptLibraryController.RenameScriptLibraryFunctionRequest("newFn"),
+         fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "rename", "Scripts/oldFn", ActionRecord.ACTION_STATUS_SUCCESS);
+      assertTrue(records.get(0).error.contains("Scripts/newFn"));
+   }
+
+   @Test
+   void rename_thatFailsWritesAFailureRecord() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      when(fixture.lib.getScript("oldFn")).thenReturn("function oldFn(x) { return x; }");
+      when(fixture.lib.getScript("existingFn")).thenReturn("function existingFn(x) { return x; }");
+
+      List<Rec> records = audited(() -> fixture.controller.rename(
+         "oldFn", new ScriptLibraryController.RenameScriptLibraryFunctionRequest("existingFn"),
+         fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "rename", "Scripts/oldFn", ActionRecord.ACTION_STATUS_FAILURE);
+   }
+
+   @Test
+   void rename_withBlankNewNameWritesNoRecord() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+
+      assertTrue(audited(() -> fixture.controller.rename(
+         "oldFn", new ScriptLibraryController.RenameScriptLibraryFunctionRequest(" "),
+         fixture.principal)).isEmpty());
+   }
+
+   @Test
+   void delete_writesADeleteRecordNamedScripts() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      fixture.stubRemovableScript("helper", FN_1);
+
+      List<Rec> records = audited(() -> fixture.controller.delete(
+         "helper", false, fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "delete", "Scripts/helper", ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void delete_withPermissionDeniedWritesAFailureRecord() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      fixture.deny("helper", ResourceAction.DELETE);
+
+      List<Rec> records = audited(() -> fixture.controller.delete(
+         "helper", false, fixture.principal));
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), "delete", "Scripts/helper", ActionRecord.ACTION_STATUS_FAILURE);
+   }
+
+   @Test
+   void delete_refusedForDependentsWritesNoRecord() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      fixture.stubRemovableScript("helper", FN_1);
+      List<Rec> records = new ArrayList<>();
+      Audit audit = mock(Audit.class);
+
+      try(var ctor = trackRecords(audit, records);
+          MockedStatic<Audit> auditStatic = mockStatic(Audit.class);
+          MockedStatic<DependencyTransformer> dep = mockStatic(DependencyTransformer.class))
+      {
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+         dep.when(() -> DependencyTransformer.getDependencies(anyString()))
+            .thenReturn(List.of(mock(AssetObject.class)));
+
+         assertThrows(IllegalArgumentException.class,
+                      () -> fixture.controller.delete("helper", false, fixture.principal));
+      }
+
+      assertTrue(records.isEmpty());
+      verify(fixture.lib, never()).removeScript(anyString());
+   }
+
+   @Test
+   void anAuditFailureDoesNotBreakTheWrite() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.principal.getName()).thenReturn("alice");
+      Audit audit = mock(Audit.class);
+      doThrow(new RuntimeException("audit down")).when(audit).auditAction(any(), any());
+
+      try(var ctor = mockConstruction(ActionRecord.class);
+          MockedStatic<Audit> auditStatic = mockStatic(Audit.class);
+          MockedStatic<DependencyHandler> handler = mockStatic(DependencyHandler.class))
+      {
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+         handler.when(DependencyHandler::getInstance).thenReturn(mock(DependencyHandler.class));
+
+         assertNotNull(fixture.controller.create(createRequest("helper", FN_1), fixture.principal));
+      }
    }
 
    private static ScriptLibraryController.CreateScriptLibraryFunctionRequest createRequest(

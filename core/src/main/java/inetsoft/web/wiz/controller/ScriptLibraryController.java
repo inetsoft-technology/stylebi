@@ -29,6 +29,8 @@ import inetsoft.uql.asset.AssetObject;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.DependencyHandler;
 import inetsoft.uql.asset.sync.DependencyTransformer;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.web.admin.ai.scriptlibrary.ScriptLibraryAudit;
 import inetsoft.web.admin.ai.scriptlibrary.ScriptLibraryValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -164,6 +166,27 @@ public class ScriptLibraryController {
          throw new IllegalArgumentException("create_script_library_function requires 'text'.");
       }
 
+      ActionRecord record = ScriptLibraryAudit.begin(
+         principal, ActionRecord.ACTION_NAME_CREATE, ScriptLibraryAudit.functionObject(name));
+
+      try {
+         ScriptLibraryFunctionDetail result = doCreate(request, principal);
+         ScriptLibraryAudit.succeed(record, "");
+         return result;
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, principal);
+      }
+   }
+
+   private ScriptLibraryFunctionDetail doCreate(CreateScriptLibraryFunctionRequest request,
+                                                Principal principal) throws Exception
+   {
+      String name = request.name();
       requireValidName("name", name);
       requirePermission(principal, name, ResourceAction.WRITE);
       LibManager lib = libManagerProvider.getManager(principal);
@@ -192,12 +215,37 @@ public class ScriptLibraryController {
                                              @RequestBody UpdateScriptLibraryFunctionRequest request,
                                              Principal principal) throws Exception
    {
+      if(request.text() == null || request.text().isBlank()) {
+         // permission and existence first, as before, so the arg check reveals nothing
+         requirePermission(principal, name, ResourceAction.WRITE);
+         requireExists(libManagerProvider.getManager(principal), name);
+         throw new IllegalArgumentException("update_script_library_function requires 'text'.");
+      }
+
+      ActionRecord record = ScriptLibraryAudit.begin(
+         principal, ActionRecord.ACTION_NAME_EDIT, ScriptLibraryAudit.functionObject(name));
+
+      try {
+         ScriptLibraryFunctionDetail result = doUpdate(name, request, principal);
+         ScriptLibraryAudit.succeed(record, "");
+         return result;
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, principal);
+      }
+   }
+
+   private ScriptLibraryFunctionDetail doUpdate(String name,
+                                                UpdateScriptLibraryFunctionRequest request,
+                                                Principal principal) throws Exception
+   {
       requirePermission(principal, name, ResourceAction.WRITE);
       LibManager lib = libManagerProvider.getManager(principal);
       requireExists(lib, name);
-      if(request.text() == null || request.text().isBlank()) {
-         throw new IllegalArgumentException("update_script_library_function requires 'text'.");
-      }
 
       String oldText = lib.getScript(name);
       String newText = request.text();
@@ -234,6 +282,28 @@ public class ScriptLibraryController {
          throw new IllegalArgumentException("rename_script_library_function requires 'newName'.");
       }
 
+      // named from the old name, before the rename runs
+      ActionRecord record = ScriptLibraryAudit.begin(
+         principal, ActionRecord.ACTION_NAME_RENAME, ScriptLibraryAudit.scriptObject(name));
+
+      try {
+         ScriptLibraryFunctionDetail result = doRename(name, newName, principal);
+         ScriptLibraryAudit.succeed(
+            record, "Target Entry: " + ScriptLibraryAudit.scriptObject(newName));
+         return result;
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, principal);
+      }
+   }
+
+   private ScriptLibraryFunctionDetail doRename(String name, String newName, Principal principal)
+      throws Exception
+   {
       requireValidName("newName", newName);
       requirePermission(principal, name, ResourceAction.WRITE);
       requirePermission(principal, newName, ResourceAction.WRITE);
@@ -294,6 +364,37 @@ public class ScriptLibraryController {
       @RequestParam(required = false, defaultValue = "false") boolean force,
       Principal principal) throws Exception
    {
+      ActionRecord record = ScriptLibraryAudit.begin(
+         principal, ActionRecord.ACTION_NAME_DELETE, ScriptLibraryAudit.scriptObject(name));
+
+      try {
+         DeleteScriptLibraryFunctionResult result = doDelete(name, force, principal);
+         ScriptLibraryAudit.succeed(record, "");
+         return result;
+      }
+      catch(DependentsRefusedException e) {
+         // the UI shows only a confirm prompt here and writes no record
+         record = null;
+         throw e;
+      }
+      catch(Exception e) {
+         ScriptLibraryAudit.fail(record, e);
+         throw e;
+      }
+      finally {
+         ScriptLibraryAudit.write(record, principal);
+      }
+   }
+
+   private static final class DependentsRefusedException extends IllegalArgumentException {
+      DependentsRefusedException(String message) {
+         super(message);
+      }
+   }
+
+   private DeleteScriptLibraryFunctionResult doDelete(String name, boolean force,
+                                                      Principal principal) throws Exception
+   {
       requirePermission(principal, name, ResourceAction.DELETE);
       LibManager lib = libManagerProvider.getManager(principal);
       requireExists(lib, name);
@@ -308,7 +409,7 @@ public class ScriptLibraryController {
                names.add(dep instanceof AssetEntry entry ? entry.getDescription() : dep.toString());
             }
 
-            throw new IllegalArgumentException(
+            throw new DependentsRefusedException(
                "Script library function '" + name + "' is used by: " + String.join(", ", names) +
                ". Deleting it would break those. Pass force=true to delete anyway.");
          }
