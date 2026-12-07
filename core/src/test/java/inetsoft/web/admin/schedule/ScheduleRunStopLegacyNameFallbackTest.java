@@ -53,7 +53,7 @@ import static org.mockito.Mockito.*;
                       initializers = ConfigurationContextInitializer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class ScheduleRunStopLegacyNameFallbackTest {
    private static final String ORG_A = "fbOrgA";
    private static final String ORG_B = "fbOrgB";

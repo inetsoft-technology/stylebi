@@ -61,7 +61,7 @@ import static org.mockito.Mockito.*;
                                  MVManagerFindRuntimeMVTest.StorageConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class MVManagerFindRuntimeMVTest {
    /**
     * The storage the manager's map of definitions is kept in (the lookups are stubbed), and the

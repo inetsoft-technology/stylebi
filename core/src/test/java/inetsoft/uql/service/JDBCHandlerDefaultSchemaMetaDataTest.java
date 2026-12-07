@@ -68,7 +68,7 @@ import static org.mockito.Mockito.*;
                                   JDBCHandlerDefaultSchemaMetaDataTest.JdbcConfig.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class JDBCHandlerDefaultSchemaMetaDataTest {
    private static final AtomicBoolean DOWN = new AtomicBoolean(false);
    private static final AtomicReference<String> LOGIN = new AtomicReference<>();

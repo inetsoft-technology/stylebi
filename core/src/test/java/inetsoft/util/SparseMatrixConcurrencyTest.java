@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * stored in these tests encodes its own cell, so any non-NULL value that isn't the cell's own is a
  * wrong-cell read.
  */
-@Tag("core")
+@Tag("slow")
 class SparseMatrixConcurrencyTest {
    /**
     * One bucket ({@code new SparseMatrix(3)}, columns that are multiples of 3), anchor cells set

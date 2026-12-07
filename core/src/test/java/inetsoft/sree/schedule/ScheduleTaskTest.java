@@ -86,7 +86,7 @@ import static org.mockito.Mockito.*;
                       initializers = ConfigurationContextInitializer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 public class ScheduleTaskTest {
    private ScheduleTask scheduleTask;
    // the SecurityEngine is the shared Spring spy that background threads also use, so it is never

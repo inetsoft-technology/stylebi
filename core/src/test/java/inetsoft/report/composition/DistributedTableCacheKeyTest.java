@@ -40,7 +40,7 @@ import java.io.StringWriter;
 @ContextConfiguration(classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class }, initializers = ConfigurationContextInitializer.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome(importResources = { "EmbeddedVS1.zip", "ExpRefVS.zip" })
-@Tag("core")
+@Tag("slow")
 @Tag("integration")
 public class DistributedTableCacheKeyTest {
    @Test

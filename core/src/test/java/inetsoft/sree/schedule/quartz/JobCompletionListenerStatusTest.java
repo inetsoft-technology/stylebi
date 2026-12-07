@@ -50,7 +50,7 @@ import static org.mockito.Mockito.*;
  * and the dependants that are triggered. The listener is called directly with a context built
  * from the run's data, on {@link SchedulerTestHarness}'s in-memory status storage and real Quartz.
  */
-@Tag("core")
+@Tag("slow")
 class JobCompletionListenerStatusTest {
    private SchedulerTestHarness harness;
    private JobCompletionListener listener;
