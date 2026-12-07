@@ -32,9 +32,11 @@ ENV JAVA_DEBUG_OPTS=''
 ENV JAVA_OPTS='-server $JAVA_MEMORY_OPTS $JAVA_GC_OPTS $JAVA_CODECACHE_OPTS $JAVA_LOCALE_OPTS $JAVA_NETWORK_OPTS $JAVA_DEBUG_OPTS -Djava.io.tmpdir=/var/lib/inetsoft/temp -Dinetsoft.log.dir=/var/lib/inetsoft/logs -Dinetsoft.metadata.dir=/var/lib/inetsoft/metadata'
 ENV JAVA_CLASSPATH=''
 
+# fonts-noto-cjk supplies Han/Kana/Hangul glyphs; without it server-side rendering (PDF/image export,
+# chart text) draws Chinese/Japanese/Korean text as empty boxes (#82840).
 RUN apt-get update \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends fonts-dejavu \
-  fonts-liberation2 fonts-croscore fonts-freefont-ttf fonts-roboto gettext-base fontconfig \
+  fonts-liberation2 fonts-croscore fonts-freefont-ttf fonts-roboto fonts-noto-cjk gettext-base fontconfig \
   && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
   && rm -rf /var/cache/apt/* \
   && rm -rf /var/lib/apt/lists/* \
