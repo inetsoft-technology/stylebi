@@ -5544,7 +5544,7 @@
     },
     {
       "name": "Associated Deals",
-      "pageType": 6,
+      "pageType": 7,
       "suffix": "/deals/v1/deal/associated/{Object Type:CONTACT|COMPANY}/{Object ID}/paged?properties={Properties?}&propertiesWithHistory={Properties With History?}&includeAssociations={Associations?:true|false}",
       "description": "The deals associated with one contact, company or other object. Requires the object type and id.",
       "responseSchema": {
@@ -6382,7 +6382,7 @@
     },
     {
       "name": "Engagements",
-      "pageType": 6,
+      "pageType": 7,
       "suffix": "/engagements/v1/engagements/paged",
       "description": "THE ACTIVITY TABLE -- notes, calls, emails, meetings and tasks are all engagements, distinguished by a type field, each with its own metadata shape and the contacts, companies and deals it is associated with. Paged. Sales activity, meeting counts and call logging all come from here, and the per-type metadata means one parsing rule does not fit all of them.",
       "responseSchema": {
@@ -7102,7 +7102,7 @@
     },
     {
       "name": "Line Items",
-      "pageType": 6,
+      "pageType": 7,
       "suffix": "/crm-objects/v1/objects/line_items/paged?properties={Properties?}&propertiesWithHistory={Properties With History?}",
       "description": "The line items on deals -- the products actually sold and at what price. Paged. A deal carries a single amount; what makes it up is only here, so product-level revenue analysis depends on this table.",
       "responseSchema": {
@@ -7662,7 +7662,7 @@
     },
     {
       "name": "Products",
-      "pageType": 6,
+      "pageType": 7,
       "suffix": "/crm-objects/v1/objects/products/paged?properties={Properties?}&propertiesWithHistory={Properties With History?:true|false}",
       "description": "The product catalogue, paged. Part of the crm-objects model.",
       "responseSchema": {
