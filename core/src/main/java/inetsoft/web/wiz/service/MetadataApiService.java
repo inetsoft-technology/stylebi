@@ -101,12 +101,52 @@ public class MetadataApiService {
                                    false, false, false,
                                    false, false,
                                    true, true, event, principal);
-      TreeNodeModel filteredTree = filterWizTree(result.treeNodeModel());
+      TreeNodeModel filteredTree = markPhysicalTableAccess(
+         filterWizTree(result.treeNodeModel()), principal, new Boolean[1]);
 
       return LoadAssetTreeNodesValidator.builder()
          .treeNodeModel(filteredTree)
          .parameters(result.parameters())
          .build();
+   }
+
+   /**
+    * Sets {@code physicalTableAccess} on every JDBC data source node, so the annotation picker can
+    * grey out a source whose tables the user may not use. The permission is global, so it is
+    * checked at most once per call ({@code checked} is a one-slot cache).
+    */
+   private TreeNodeModel markPhysicalTableAccess(TreeNodeModel node, Principal principal,
+                                                 Boolean[] checked)
+   {
+      if(node == null) {
+         return null;
+      }
+
+      TreeNodeModel.Builder builder = TreeNodeModel.builder().from(node);
+      builder.children(new ArrayList<>());
+
+      for(TreeNodeModel child : node.children()) {
+         builder.addChildren(markPhysicalTableAccess(child, principal, checked));
+      }
+
+      if(node.data() instanceof AssetEntry entry &&
+         entry.getType() == AssetEntry.Type.DATA_SOURCE &&
+         dataSourceService.getDataSource(entry.getPath()) instanceof JDBCDataSource)
+      {
+         if(checked[0] == null) {
+            try {
+               checked[0] = dataSourceService.checkPhysicalTableAccess(principal);
+            }
+            catch(Exception e) {
+               log.warn("Failed to check Physical Table access: {}", e.getMessage());
+               checked[0] = false;
+            }
+         }
+
+         builder.physicalTableAccess(checked[0]);
+      }
+
+      return builder.build();
    }
 
    public OsiDataset getMetaData(GetDatabaseTableMetaRequest data, Principal principal) throws Exception {

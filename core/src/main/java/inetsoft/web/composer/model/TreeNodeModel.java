@@ -85,6 +85,13 @@ public interface TreeNodeModel extends Comparable<TreeNodeModel> {
 
    @Nullable Boolean defaultOrgAsset();
 
+   /**
+    * Whether the requesting user may use physical tables of this JDBC data source node. Only the
+    * wiz annotation tree sets it, and only on JDBC data source nodes; {@code null} (and therefore
+    * absent from the JSON) everywhere else.
+    */
+   @Nullable Boolean physicalTableAccess();
+
    @Value.Default
    default boolean expired() {return false;}
 

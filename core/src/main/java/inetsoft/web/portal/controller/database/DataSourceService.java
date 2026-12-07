@@ -87,6 +87,18 @@ public class DataSourceService {
    }
 
    /**
+    * Whether the user holds the global Physical Table ACCESS permission (resource name
+    * {@code "*"}). It is evaluated for the real user: a wiz-tagged principal is stripped of its
+    * bypass first, since the engine approves every check made with it.
+    *
+    * @param principal the requesting user.
+    */
+   public boolean checkPhysicalTableAccess(Principal principal) throws SecurityException {
+      return WizUtil.checkPermission(securityEngine, SRPrincipal.withoutWizBypass(principal),
+                                     ResourceType.PHYSICAL_TABLE, "*", ResourceAction.ACCESS);
+   }
+
+   /**
     * Determines if the current user has the specified permission on the physical view.
     * @param databasePath the database path.
     * @param folder       the data model folder.
