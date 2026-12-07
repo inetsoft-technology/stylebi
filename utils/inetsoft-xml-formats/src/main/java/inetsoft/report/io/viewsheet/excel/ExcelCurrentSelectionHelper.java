@@ -66,7 +66,7 @@ public class ExcelCurrentSelectionHelper extends VSCurrentSelectionHelper {
       }
 
       String title = Tool.localize(info.getTitle());
-      RichTextString hrText = PoiExcelVSUtil.createRichTextString(book, Tool.convertHTMLSymbol(title));
+      RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book, Tool.convertHTMLSymbol(title));
       Font font = PoiExcelVSUtil.getPOIFont(format, book, true);
       hrText.applyFont(font);
 
