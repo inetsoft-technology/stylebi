@@ -177,6 +177,16 @@ final class GraphQLCatalog {
          return FieldAnalysis.columnsOnly(List.of());
       }
 
+      String requiredArg = requiredArgument(field);
+
+      if(requiredArg != null) {
+         // A field that needs an argument cannot be selected as written in a query, so a column
+         // (or relationship) built from it would make every query for the described columns
+         // fail at the source.
+         return FieldAnalysis.withClause(List.of(), fieldName + " -> dropped: requires argument '" +
+            requiredArg + "'");
+      }
+
       Unwrapped u = unwrap(field.path("type"));
       String fieldDescription = emptyToNull(field.path("description").asText(null));
 
@@ -360,6 +370,14 @@ final class GraphQLCatalog {
             continue;
          }
 
+         String innerRequiredArg = requiredArgument(inner);
+
+         if(innerRequiredArg != null) {
+            LOG.debug("Dropping field '{}.{}' on value object '{}' -- it requires argument '{}'",
+               fieldName, innerName, valueTypeName, innerRequiredArg);
+            continue;
+         }
+
          Unwrapped iu = unwrap(inner.path("type"));
          String innerDescription = emptyToNull(inner.path("description").asText(null));
 
@@ -387,12 +405,38 @@ final class GraphQLCatalog {
       return result;
    }
 
+   /**
+    * Returns the name of the first argument of {@code field} that a query must supply -- its
+    * outermost type kind is {@code NON_NULL} and it has no {@code defaultValue} (GraphQL spec:
+    * only then must the caller pass it) -- or {@code null} when the field can be selected without
+    * arguments. A server that omits {@code type} or {@code defaultValue} from the introspection
+    * answer leaves the argument "not required", so one non-conforming server cannot empty a
+    * whole catalog.
+    */
+   static String requiredArgument(JsonNode field) {
+      for(JsonNode arg : field.path("args")) {
+         boolean nonNull = "NON_NULL".equals(arg.path("type").path("kind").asText(null));
+         boolean hasDefault = !arg.path("defaultValue").isMissingNode() &&
+            !arg.path("defaultValue").isNull();
+
+         if(nonNull && !hasDefault) {
+            return arg.path("name").asText("?");
+         }
+      }
+
+      return null;
+   }
+
    private static String findToOneBackReference(String childTypeName, String parentTypeName,
                                                  SchemaIndex index)
    {
       JsonNode childType = index.typesByName.get(childTypeName);
 
       for(JsonNode field : fieldsOf(childType)) {
+         if(requiredArgument(field) != null) {
+            continue;
+         }
+
          Unwrapped u = unwrap(field.path("type"));
 
          if("OBJECT".equals(u.kind()) && !u.isList() && parentTypeName.equals(u.name())) {
@@ -411,6 +455,10 @@ final class GraphQLCatalog {
       JsonNode type = index.typesByName.get(typeName);
 
       for(JsonNode field : fieldsOf(type)) {
+         if(requiredArgument(field) != null) {
+            continue;
+         }
+
          Unwrapped u = unwrap(field.path("type"));
 
          if("SCALAR".equals(u.kind()) && "ID".equals(u.name())) {
