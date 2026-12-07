@@ -144,6 +144,22 @@ class MVActionInexactMVTest {
       assertNull(findMV("APPEND2"), "the earlier blocks still hold rounded long values");
    }
 
+   @Test
+   void aSubMVBuiltByMVActionWithALongMeasureBeyond2Pow53IsNotUsed() throws Exception {
+      // getSubMV (sub MV of a mirror or child table) applies the same check
+      sub = true;
+      MVDef small = createByMVAction("SUBSMALL", 1L, P53 - 1);
+      createByMVAction("SUBBIG", P53 - 1, P53 + 1, P53 + 3);
+      MVManager mgr = MVManager.getManager();
+      AssetEntry entry = AssetEntry.createAssetEntry(VS_ID);
+
+      MVDef found = mgr.getSubMV(entry, "SUBSMALL", null, null);
+      assertNotNull(found, "a sub MV with exact long values is used");
+      assertEquals(small.getName(), found.getName());
+      assertNull(mgr.getSubMV(entry, "SUBBIG", null, null),
+                 "a sub MV with rounded long values is not used");
+   }
+
    /**
     * Create the MV the way MVAction does it for EM, the API and schedule tasks: the def is
     * added, MVAction clones it, fills the clone from storage and builds it, then persists the
@@ -153,6 +169,7 @@ class MVActionInexactMVTest {
    private MVDef createByMVAction(String table, Long... values) throws Exception {
       MVManager mgr = MVManager.getManager();
       MVDef def = newDef(table);
+      set(def, "sub", sub);
       def.setSuccess(false);
       mgr.add(def, false);
       names.add(def.getName());
@@ -272,6 +289,7 @@ class MVActionInexactMVTest {
    private static final String VS_ID = "1^128^__NULL__^vs1^host-org";
    private static final String WS_ID = "1^2^__NULL__^ws1^host-org";
    private final List<String> names = new ArrayList<>();
+   private boolean sub;
    private Principal oldPrincipal;
    private Principal oldContextPrincipal;
 }
