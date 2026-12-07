@@ -97,6 +97,80 @@ public class CSVInfo implements inetsoft.util.XMLSerializable {
       return encode;
    }
 
+   /** How much of a file {@link #detectTextEncoding} reads; the detector scans to the end on ASCII. */
+   public static final int ENCODING_DETECT_BYTES = 64 * 1024;
+
+   /**
+    * The spelling the delimited-file readers compare against: any alias of UTF-8 (utf8, utf-8,
+    * UTF-8, ...) becomes {@code UTF8}, the only literal {@code DelimitedFileReader} tests to strip
+    * a BOM. Every other name, an unknown one included, is returned as given.
+    */
+   public static String canonicalEncoding(String encoding) {
+      try {
+         if(java.nio.charset.StandardCharsets.UTF_8.equals(
+            java.nio.charset.Charset.forName(encoding)))
+         {
+            return "UTF8";
+         }
+      }
+      catch(IllegalArgumentException ignore) {
+         // unsupported or illegal name: leave it for the reader to report
+      }
+
+      return encoding;
+   }
+
+   /**
+    * Detects a text file's charset from its first {@link #ENCODING_DETECT_BYTES} bytes, with the
+    * same name mapping as {@link #getFileEncode} (UTF-16 to Unicode, GB2312/GB18030 to GBK).
+    * Unlike it, an undetected file (pure ASCII, empty, unreadable) or an unsupported charset is
+    * {@code UTF8} rather than the JVM default, and UTF-8 is spelled {@code UTF8}.
+    */
+   public static String detectTextEncoding(File file) {
+      if(file == null) {
+         return "UTF8";
+      }
+
+      UniversalDetector detector = new UniversalDetector(null);
+
+      try(InputStream in = new FileInputStream(file)) {
+         byte[] buf = new byte[4096];
+         int total = 0;
+         int n;
+
+         while(total < ENCODING_DETECT_BYTES && !detector.isDone() &&
+            (n = in.read(buf, 0, Math.min(buf.length, ENCODING_DETECT_BYTES - total))) > 0)
+         {
+            detector.handleData(buf, 0, n);
+            total += n;
+         }
+
+         detector.dataEnd();
+         String encode = detector.getDetectedCharset();
+
+         if(encode == null) {
+            return "UTF8";
+         }
+         else if(encode.equalsIgnoreCase("UTF-8")) {
+            return canonicalEncoding(encode);
+         }
+         else if(encode.startsWith("UTF-16")) {
+            return "Unicode";
+         }
+         else if(encode.equals("GB2312") || encode.equals("GB18030")) {
+            return "GBK";
+         }
+         else if(!java.nio.charset.Charset.isSupported(encode)) {
+            return "UTF8";
+         }
+
+         return encode;
+      }
+      catch(Exception e) {
+         return "UTF8";
+      }
+   }
+
    /**
     * Get system's encoding, default is "UTF-8".
     */

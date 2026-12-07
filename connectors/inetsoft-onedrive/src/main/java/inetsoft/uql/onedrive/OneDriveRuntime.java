@@ -105,7 +105,7 @@ public class OneDriveRuntime extends TabularRuntime implements TabularCatalogPro
                   delimiter = oneDriveQuery.getDelimiter();
                }
 
-               header = OneDriveFileUtil.getTextHeader(file, oneDriveQuery.getPath(), oneDriveQuery.getEncoding(),
+               header = OneDriveFileUtil.getTextHeader(file, oneDriveQuery.getPath(), oneDriveQuery.resolveEncoding(),
                                                      delimiter, oneDriveQuery.isRemoveQuotation(), oneDriveQuery.isFirstRowHeader());
             }
 

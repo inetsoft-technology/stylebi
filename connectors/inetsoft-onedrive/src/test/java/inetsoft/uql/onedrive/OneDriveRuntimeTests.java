@@ -101,6 +101,27 @@ public class OneDriveRuntimeTests {
    }
 
    @Test
+   void shouldReadGbkTextWithUnsetEncoding() throws Exception {
+      byte[] gbk = "供应商编号,供应商名称\nS001,北京华通贸易有限公司\n"
+         .getBytes(java.nio.charset.Charset.forName("GBK"));
+      OneDriveQuery query = spy(new OneDriveQuery());
+      query.setDataSource(dataSource);
+      query.setName("OneDrive Test Query");
+      query.setPath("Test/gbk.csv");
+      doAnswer((invocation) -> new java.io.ByteArrayInputStream(gbk)).when(query).getFile();
+      XNodeTableLens table = getTable(query);
+
+      try {
+         Object[][] actual = getData(table);
+         assertEquals("供应商名称", actual[0][1]);
+         assertEquals("北京华通贸易有限公司", actual[1][1]);
+      }
+      finally {
+         table.dispose();
+      }
+   }
+
+   @Test
    void shouldReadExcel() throws Exception {
       Object[][] expected = readExpected("shouldReadExcel.expected.json");
 

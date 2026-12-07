@@ -89,6 +89,8 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    @SuppressWarnings("unused")
    public void setPath(String path) {
       this.path = path;
+      detectedEncoding = null;
+      detectedFrom = null;
    }
 
    /**
@@ -177,6 +179,31 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     */
    public void setEncoding(String encoding) {
       this.encoding = encoding;
+   }
+
+   /**
+    * The charset to read the downloaded text file with: the explicit {@link #getEncoding()} if set,
+    * else the one detected from the file, else {@code UTF8}. Deliberately not {@link #getEncoding()}
+    * itself, which is a persisted, user-visible property that a catalog-built query leaves unset.
+    * The detection is cached per downloaded temp file, so a re-download is detected again.
+    */
+   String resolveEncoding() {
+      if(encoding != null && !encoding.isEmpty()) {
+         return CSVInfo.canonicalEncoding(encoding);
+      }
+
+      File file = temp;
+
+      if(file == null) {
+         return "UTF8";
+      }
+
+      if(detectedEncoding == null || !file.equals(detectedFrom)) {
+         detectedEncoding = CSVInfo.detectTextEncoding(file);
+         detectedFrom = file;
+      }
+
+      return detectedEncoding;
    }
 
    /**
@@ -685,6 +712,9 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    // true while excelSheet only holds the first sheet getExcelSheetNames() defaulted it to
    private transient boolean excelSheetDefaulted = false;
    private String encoding;
+   // cache of resolveEncoding(), valid for the temp file it was detected from
+   private transient String detectedEncoding;
+   private transient File detectedFrom;
    private String delimiter;
    private boolean tab = false;
    private boolean unpivotData = false;
