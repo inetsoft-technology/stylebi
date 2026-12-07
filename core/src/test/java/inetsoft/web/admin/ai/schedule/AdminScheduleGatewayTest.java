@@ -2673,4 +2673,48 @@ class AdminScheduleGatewayTest {
 
       assertThrows(IllegalArgumentException.class, () -> new ViewsheetAction(internal));
    }
+
+   @Test
+   void lenientAndStrictProduceIdenticalOutputForEveryValidSaveFormat() {
+      com.fasterxml.jackson.databind.ObjectMapper mapper =
+         new com.fasterxml.jackson.databind.ObjectMapper();
+      mapper.configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS,
+                       false);
+
+      for(int id = 0; id <= 6; id++) {
+         if(id == 3) {
+            continue; // Snapshot has no API format
+         }
+
+         inetsoft.sree.schedule.ViewsheetAction internal = lenientAction();
+         internal.setFilePath(id, new ServerPathInfo("/p" + id, null, null));
+         List<ViewsheetAction.SkippedFormat> skipped = new java.util.ArrayList<>();
+
+         assertEquals(mapper.valueToTree(new ViewsheetAction(internal)),
+                      mapper.valueToTree(ViewsheetAction.lenient(internal, skipped)),
+                      "format id " + id);
+         assertTrue(skipped.isEmpty(), "format id " + id);
+      }
+   }
+
+   @Test
+   void getTaskActionsLenient_issueActionIndexNamesTheAffectedAction() throws Exception {
+      inetsoft.sree.schedule.ViewsheetAction first = lenientAction();
+      first.setFilePath(2, new ServerPathInfo("/pdf", null, null));
+      inetsoft.sree.schedule.ViewsheetAction second = lenientAction();
+      second.setFilePath(3, new ServerPathInfo("/snap", null, null));
+      inetsoft.sree.schedule.ScheduleTask task = new inetsoft.sree.schedule.ScheduleTask("t83074");
+      task.addAction(first);
+      task.addAction(second);
+      when(repository.getScheduleTask("t83074")).thenReturn(task);
+      when(repository.checkPermission(user, ResourceType.SCHEDULE_TASK, "t83074",
+                                      ResourceAction.READ)).thenReturn(true);
+      List<ActionIssueView> issues = new java.util.ArrayList<>();
+
+      List<Object> actions = gateway.getTaskActionsLenient("t83074", null, user, issues);
+
+      assertEquals(2, actions.size());
+      assertEquals(1, issues.size());
+      assertEquals(1, issues.get(0).actionIndex());
+   }
 }
