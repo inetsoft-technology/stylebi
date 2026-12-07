@@ -172,6 +172,12 @@ class SelectionListTimeMillisTest {
       assertEquals(XConstants.SECOND_DATE_GROUP, dim.getDateLevel());
       assertNotEquals(XConstants.SECOND_OF_MINUTE_DATE_GROUP, dim.getDateLevel());
 
+      // Bug #83220: a TIMESTAMP column is grouped to the second too
+      ColumnRef ts = new ColumnRef(new AttributeRef(null, COL));
+      ts.setDataType(XSchema.TIME_INSTANT);
+      assertEquals(XConstants.SECOND_DATE_GROUP,
+                   AbstractSelectionVSAQuery.createMeasureDimensionRef(ts).getDateLevel());
+
       ColumnRef str = new ColumnRef(new AttributeRef(null, COL));
       str.setDataType(XSchema.STRING);
       assertEquals(XConstants.NONE_DATE_GROUP,
