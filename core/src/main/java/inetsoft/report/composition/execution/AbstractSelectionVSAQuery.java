@@ -902,7 +902,9 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
       vsDimensionRef.setDataRef(ref);
       vsDimensionRef.setGroupColumnValue(ref.getName());
       vsDimensionRef.setDataType(ref.getDataType());
-      vsDimensionRef.setDateLevel(XSchema.TIME.equals(ref.getDataType()) ?
+      // a TIME_INSTANT item is one second as well (see SelectionSet.normalize)
+      vsDimensionRef.setDateLevel(XSchema.TIME.equals(ref.getDataType()) ||
+                                     XSchema.TIME_INSTANT.equals(ref.getDataType()) ?
                                      DateRangeRef.SECOND_INTERVAL : DateRangeRef.NONE);
       return vsDimensionRef;
    }
