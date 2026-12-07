@@ -5266,9 +5266,32 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          DataRef secondary = aggregate.getSecondaryColumn();
          field.setFloatAsDecimal(isFloatAsDecimal(aggregate.getDataRef()) &&
                                     (secondary == null || isFloatAsDecimal(secondary)));
+
+         // Bug #82976: PostgreSQL types SUM, MIN and MAX of a REAL column as real, and compares
+         // a double parameter with the widened real, so the Double of the selection list never
+         // matches. Mark the field REAL so the Double is bound as the Float it is the text of.
+         // AVG is not marked, PostgreSQL returns it as double precision.
+         if(isRealAggregate(aggregate)) {
+            field.setSqlType(java.sql.Types.REAL);
+         }
+
          XFilterNode node = createCondNode(cond, field, vars);
 
          return new XFilterNodeItem(node, item.getLevel());
+      }
+
+      private boolean isRealAggregate(AggregateRef aggregate) {
+         AggregateFormula formula = aggregate.getFormula();
+
+         if(!AggregateFormula.SUM.equals(formula) && !AggregateFormula.MIN.equals(formula) &&
+            !AggregateFormula.MAX.equals(formula))
+         {
+            return false;
+         }
+
+         DataRef base = getBaseAttribute(aggregate.getDataRef());
+         return base instanceof AttributeRef && ((AttributeRef) base).isSqlTypeSet() &&
+            ((AttributeRef) base).getSqlType() == java.sql.Types.REAL;
       }
 
       /**

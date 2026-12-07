@@ -930,7 +930,18 @@ public class ConditionListHandler {
          return widenFloats(condValue);
       }
 
+      // Bug #82976: PostgreSQL compares a double parameter with the widened real of a REAL
+      // aggregate, so the Double of the selection list never matches; bind the Float it is the text of.
+      if(field != null && field.isSqlTypeSet() && field.getSqlType() == Types.REAL && isPostgreSql()) {
+         return toRealValues(condValue);
+      }
+
       return toDecimalValue(field, condValue);
+   }
+
+   private boolean isPostgreSql() {
+      return sql != null && sql.getDataSource() != null &&
+         sql.getDataSource().getDatabaseType() == JDBCDataSource.JDBC_POSTGRESQL;
    }
 
    private boolean isDb2() {
@@ -993,6 +1004,46 @@ public class ConditionListHandler {
       }
 
       return toDecimalValues(condValue);
+   }
+
+   /**
+    * A Double that is the decimal text of a Float (the value of a REAL aggregate as read from the
+    * database and shown as text) is bound as that Float. PostgreSQL compares a double parameter
+    * with the widened real value, which differs from the typed decimal (bug #82976). Any other
+    * value is left alone.
+    */
+   private static Object toRealValues(Object condValue) {
+      if(condValue instanceof Object[] arr) {
+         Object[] converted = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            Object val = toRealValue(arr[i]);
+
+            if(val != arr[i]) {
+               if(converted == null) {
+                  converted = Arrays.copyOf(arr, arr.length, Object[].class);
+               }
+
+               converted[i] = val;
+            }
+         }
+
+         return converted == null ? condValue : converted;
+      }
+
+      return toRealValue(condValue);
+   }
+
+   private static Object toRealValue(Object value) {
+      if(value instanceof Double d && Double.isFinite(d)) {
+         float f = d.floatValue();
+
+         if(Double.valueOf(Float.toString(f)).equals(d)) {
+            return f;
+         }
+      }
+
+      return value;
    }
 
    private static Object toDecimalValues(Object condValue) {
