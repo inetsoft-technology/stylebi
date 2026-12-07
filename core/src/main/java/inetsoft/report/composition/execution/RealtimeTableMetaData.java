@@ -1270,12 +1270,90 @@ public class RealtimeTableMetaData extends TableMetaData {
             cmetas[i] = (ColumnMetaData) cmeta.clone();
          }
 
-         lastRow = new int[columns.length];
+         initRows();
+      }
+
+      /**
+       * Collect the distinct value-index combinations of the columns, in the order of their
+       * first tuple. The table is always wrapped in a DistinctTableLens, which sorts its rows;
+       * feeding it one row per combination instead of every tuple gives the same output (the
+       * stable distinct sort keeps the first row of each equal group) without sorting all
+       * the tuples (bug #82540).
+       */
+      private void initRows() {
+         int ncol = columns.length;
+         int tcnt = tuples.size();
+         int[] row = new int[ncol];
+         int[] data = new int[ncol * 64];
+         int[] slots = new int[128]; // distinct row number + 1, 0 is empty
+         int cnt = 0;
+
+         for(int r = 0, fidx = 0; r < tcnt; fidx++) {
+            Object[] fragment = tuples.getFragment(fidx);
+
+            for(int k = 0; k < fragment.length && r < tcnt; r++, k++) {
+               ((RowTuple) fragment[k]).populateRow(row, idxmap);
+               int mask = slots.length - 1;
+               int pos = hashRow(row, 0, ncol) & mask;
+               boolean found = false;
+
+               while(slots[pos] != 0) {
+                  if(Arrays.equals(data, (slots[pos] - 1) * ncol, slots[pos] * ncol,
+                                   row, 0, ncol))
+                  {
+                     found = true;
+                     break;
+                  }
+
+                  pos = (pos + 1) & mask;
+               }
+
+               if(found) {
+                  continue;
+               }
+
+               if((cnt + 1) * ncol > data.length) {
+                  data = Arrays.copyOf(data, data.length * 2);
+               }
+
+               System.arraycopy(row, 0, data, cnt * ncol, ncol);
+               slots[pos] = ++cnt;
+
+               // keep the load factor at most 1/2
+               if(cnt * 2 > slots.length) {
+                  slots = new int[slots.length * 2];
+                  mask = slots.length - 1;
+
+                  for(int i = 0; i < cnt; i++) {
+                     int p = hashRow(data, i * ncol, ncol) & mask;
+
+                     while(slots[p] != 0) {
+                        p = (p + 1) & mask;
+                     }
+
+                     slots[p] = i + 1;
+                  }
+               }
+            }
+         }
+
+         rows = Arrays.copyOf(data, cnt * ncol);
+         rowCount = cnt;
+      }
+
+      private int hashRow(int[] arr, int from, int len) {
+         int h = 1;
+
+         for(int i = from; i < from + len; i++) {
+            h = 31 * h + arr[i];
+         }
+
+         return it.unimi.dsi.fastutil.HashCommon.mix(h);
       }
 
       @Override
       public int getRowCount() {
-         return tuples.size() + 1;
+         return rowCount + 1;
       }
 
       @Override
@@ -1294,14 +1372,7 @@ public class RealtimeTableMetaData extends TableMetaData {
             return columns[c];
          }
 
-         if(r != lastR) {
-            RowTuple tuple = tuples.get(r - 1);
-
-            lastR = r;
-            tuple.populateRow(lastRow, idxmap);
-         }
-
-         return cmetas[c].getValue(lastRow[c]);
+         return cmetas[c].getValue(rows[(r - 1) * columns.length + c]);
       }
 
       @Override
@@ -1357,8 +1428,9 @@ public class RealtimeTableMetaData extends TableMetaData {
       private Comparator[] comps;
       private ColumnMetaData[] cmetas;
       private int[] idxmap;
-      private int[] lastRow;
-      private int lastR = -1;
+      // value indexes of the distinct rows, columns.length per row
+      private int[] rows;
+      private int rowCount;
       private transient TableDataDescriptor descriptor;
    }
 

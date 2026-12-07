@@ -56,6 +56,90 @@ public class RealtimeTableMetaDataTest {
                                                    RealtimeTableMetaData.ColumnsTable.class));
    }
 
+   /**
+    * Bug #82540: the distinct table of a multi-column selection (a selection tree) must not
+    * feed every tuple to the distinct sort. The column table under the distinct lens holds one
+    * row per value combination, and the distinct output (rows, order and value classes) is the
+    * same as sorting all the tuples, for strings with case variants, null/"", numbers and dates.
+    */
+   @Test
+   public void testMultiColumnTableDedupesTuplesBeforeDistinct() throws Exception {
+      String[] regions = { "North", "north", "South", "SOUTH", null, "", "East", " East" };
+      Integer[] qtys = { 1, 2, 10, null, 2 };
+      java.sql.Date[] dates = { java.sql.Date.valueOf("2024-01-02"), null,
+                                java.sql.Date.valueOf("2023-12-31"),
+                                java.sql.Date.valueOf("2024-06-15") };
+      int n = 5000;
+      Random random = new Random(82540);
+      DefaultTableLens data = new DefaultTableLens(n + 1, 4);
+      DefaultTableLens all = new DefaultTableLens(n + 1, 3);
+      Set<List<Object>> combos = new HashSet<>();
+      String[] headers = { "R", "Q", "D", "ID" };
+
+      for(int c = 0; c < headers.length; c++) {
+         data.setObject(0, c, headers[c]);
+
+         if(c < 3) {
+            all.setObject(0, c, headers[c]);
+         }
+      }
+
+      data.setHeaderRowCount(1);
+      all.setHeaderRowCount(1);
+
+      for(int r = 1; r <= n; r++) {
+         Object[] row = { regions[random.nextInt(regions.length)],
+                          qtys[random.nextInt(qtys.length)],
+                          dates[random.nextInt(dates.length)] };
+
+         for(int c = 0; c < row.length; c++) {
+            data.setObject(r, c, row[c]);
+            // the meta data stores "" as null
+            all.setObject(r, c, "".equals(row[c]) ? null : row[c]);
+         }
+
+         data.setObject(r, 3, r);
+         combos.add(Arrays.asList(all.getObject(r, 0), all.getObject(r, 1), all.getObject(r, 2)));
+      }
+
+      RealtimeTableMetaData md = new RealtimeTableMetaData("test");
+      md.process(data, headers, new ArrayList<>());
+
+      // the distinct sort of every tuple, as the tree got it before the fix
+      XTable expected = new inetsoft.report.lens.DistinctTableLens(all);
+      XTable tree = md.getColumnTable("tree", new DataRef[]{
+         new AttributeRef(null, "R"), new AttributeRef(null, "Q"), new AttributeRef(null, "D") });
+      XTable columnTable = md.getColumnTable("tree", new String[]{ "R", "Q", "D" });
+
+      for(XTable table : new XTable[]{ tree, columnTable }) {
+         assertSameRows(expected, table);
+         RealtimeTableMetaData.ColumnsTable columns = (RealtimeTableMetaData.ColumnsTable)
+            Util.getNestedTable(table, RealtimeTableMetaData.ColumnsTable.class);
+         Assertions.assertNotNull(columns);
+         Assertions.assertEquals(combos.size() + 1, columns.getRowCount(),
+                                 "one column table row per distinct tuple");
+      }
+   }
+
+   private static void assertSameRows(XTable expected, XTable actual) {
+      int r = 0;
+
+      for(; expected.moreRows(r); r++) {
+         Assertions.assertTrue(actual.moreRows(r), "missing row " + r);
+
+         for(int c = 0; c < expected.getColCount(); c++) {
+            Object e = expected.getObject(r, c);
+            Object a = actual.getObject(r, c);
+            Assertions.assertEquals(e, a, "row " + r + " col " + c);
+            Assertions.assertEquals(e == null ? null : e.getClass(),
+                                    a == null ? null : a.getClass(), "row " + r + " col " + c);
+         }
+      }
+
+      Assertions.assertFalse(actual.moreRows(r), "extra row " + r);
+      Assertions.assertTrue(r > 10, "expected many distinct rows, got " + r);
+   }
+
    // X, Y: a/1, a/2, b/3 and the "Sum(Y)" measure column
    private static DefaultTableLens createTable() {
       Object[][] rows = { { "a", 1 }, { "a", 2 }, { "b", 3 } };
