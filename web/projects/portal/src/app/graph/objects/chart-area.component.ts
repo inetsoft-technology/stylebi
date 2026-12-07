@@ -537,14 +537,20 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       else if(payload.isShift &&
               (Tool.isEquals(this.model.chartSelection.chartObject, payload.chartObject)))
       {
-         const from = this.model.chartSelection.chartObject.regions.indexOf(
-            this.model.chartSelection.regions[0]);
-         const to = this.model.chartSelection.chartObject.regions.indexOf(payload.regions[0]);
-         this.model.chartSelection.regions = [];
+         const objRegions = this.model.chartSelection.chartObject.regions;
+         const from = objRegions.indexOf(this.model.chartSelection.regions[0]);
+         const to = objRegions.indexOf(payload.regions[0]);
 
-         for(let i = Math.min(from, to); i <= Math.max(from, to); i++) {
-            this.model.chartSelection.regions.push(
-               this.model.chartSelection.chartObject.regions[i]);
+         // a range needs both ends resolved, otherwise regions[-1] (undefined) would be
+         // added to the selection (83160). If no anchor can be resolved, select the
+         // clicked region as a plain click does. If the click hit no selectable region,
+         // keep the current selection.
+         if(from >= 0 && to >= 0) {
+            this.model.chartSelection.regions = objRegions.slice(
+               Math.min(from, to), Math.max(from, to) + 1);
+         }
+         else if(payload.regions.length > 0) {
+            this.model.chartSelection.regions = payload.regions;
          }
       }
       else {
