@@ -21,6 +21,10 @@ import inetsoft.sree.SreeEnv;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryPoolMXBean;
+import java.lang.management.MemoryType;
+import java.lang.management.MemoryUsage;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.TimeUnit;
@@ -37,13 +41,21 @@ import java.util.concurrent.locks.ReentrantLock;
  * batch action that runs child tasks, share it.
  * <p>
  * Fewer than {@code floor} exports are always admitted, so progress is guaranteed. Above
- * the floor an export waits, in arrival order, until the used heap is at or below
- * {@code threshold} of the maximum heap or a running export finishes. An optional hard cap
- * bounds the number of concurrent exports. A thread that already holds a permit is not made
- * to wait again, so nested use cannot deadlock on itself.
+ * the floor an export waits, in arrival order, until
+ * {@code live + active * reserve <= threshold * max}, or a running export finishes. {@code live}
+ * is the heap in use after the last collection, {@code reserve} is the heap an export is
+ * assumed to grow to (a fraction of the maximum heap) and {@code active} is the number of
+ * exports already admitted. Charging the reserve for exports that were admitted but have not
+ * allocated yet is what bounds a burst of actions that all arrive at once while the heap is
+ * still low: with the defaults a JVM admits at most about (threshold - baseline) / reserve
+ * exports at a time, whatever its heap size, and a large steady-state heap with no pressure
+ * from exports is not throttled below that bound. An optional hard cap bounds the number of
+ * concurrent exports. A thread that already holds a permit is not made to wait again, so
+ * nested use cannot deadlock on itself.
  * <p>
  * Properties: {@code schedule.export.min.concurrent} (default 2),
- * {@code schedule.export.heap.threshold} (default 0.7) and
+ * {@code schedule.export.heap.threshold} (default 0.9),
+ * {@code schedule.export.heap.reserve} (default 0.05, fraction of the maximum heap) and
  * {@code schedule.export.max.concurrent} (default 0, unlimited).
  */
 public final class ExportAdmission {
@@ -54,18 +66,15 @@ public final class ExportAdmission {
       long usedBytes();
 
       long maxBytes();
-
-      /**
-       * Ask for a collection so that garbage is not mistaken for live data.
-       */
-      default void requestGc() {
-      }
    }
 
-   ExportAdmission(int floor, int hardCap, double threshold, HeapProbe probe, long recheckMillis) {
+   ExportAdmission(int floor, int hardCap, double threshold, double reserve, HeapProbe probe,
+                   long recheckMillis)
+   {
       this.floor = Math.max(1, floor);
       this.hardCap = hardCap > 0 ? Math.max(hardCap, this.floor) : 0;
       this.threshold = threshold;
+      this.reserve = Math.max(0, reserve);
       this.probe = probe;
       this.recheckNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(1, recheckMillis));
    }
@@ -145,24 +154,8 @@ public final class ExportAdmission {
          return true;
       }
 
-      if(overThreshold()) {
-         long now = System.nanoTime();
-
-         if(now - lastGc >= GC_INTERVAL_NANOS || lastGc == 0) {
-            lastGc = now;
-            probe.requestGc();
-            return !overThreshold();
-         }
-
-         return false;
-      }
-
-      return true;
-   }
-
-   private boolean overThreshold() {
       long max = probe.maxBytes();
-      return max > 0 && probe.usedBytes() > threshold * max;
+      return max <= 0 || probe.usedBytes() + active * reserve * max <= threshold * max;
    }
 
    private void release() {
@@ -199,8 +192,35 @@ public final class ExportAdmission {
    }
 
    private static final class RuntimeProbe implements HeapProbe {
+      /**
+       * The heap in use after the last collection of each heap pool where the JVM reports
+       * it, which is close to live data. Falls back to the current use.
+       */
       @Override
       public long usedBytes() {
+         long total = 0;
+         boolean found = false;
+
+         try {
+            for(MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
+               if(pool.getType() == MemoryType.HEAP && pool.isCollectionUsageThresholdSupported()) {
+                  MemoryUsage usage = pool.getCollectionUsage();
+
+                  if(usage != null) {
+                     total += usage.getUsed();
+                     found = true;
+                  }
+               }
+            }
+         }
+         catch(RuntimeException ignore) {
+            found = false;
+         }
+
+         if(found && total > 0) {
+            return total;
+         }
+
          Runtime rt = Runtime.getRuntime();
          return rt.totalMemory() - rt.freeMemory();
       }
@@ -210,29 +230,24 @@ public final class ExportAdmission {
          long max = Runtime.getRuntime().maxMemory();
          return max == Long.MAX_VALUE ? 0 : max;
       }
-
-      @Override
-      public void requestGc() {
-         System.gc();
-      }
    }
 
    private static ExportAdmission create() {
       int floor = intProperty("schedule.export.min.concurrent", 2);
       int cap = intProperty("schedule.export.max.concurrent", 0);
-      double threshold = 0.7;
-
-      try {
-         threshold = Double.parseDouble(property("schedule.export.heap.threshold", "0.7").trim());
-      }
-      catch(NumberFormatException ignore) {
-      }
+      double threshold = doubleProperty("schedule.export.heap.threshold", 0.9);
 
       if(threshold <= 0 || threshold > 1) {
-         threshold = 0.7;
+         threshold = 0.9;
       }
 
-      return new ExportAdmission(floor, cap, threshold, new RuntimeProbe(), 1000);
+      double reserve = doubleProperty("schedule.export.heap.reserve", 0.05);
+
+      if(reserve < 0 || reserve > 1) {
+         reserve = 0.05;
+      }
+
+      return new ExportAdmission(floor, cap, threshold, reserve, new RuntimeProbe(), 1000);
    }
 
    private static String property(String name, String def) {
@@ -255,7 +270,15 @@ public final class ExportAdmission {
       }
    }
 
-   private static final long GC_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(5);
+   private static double doubleProperty(String name, double def) {
+      try {
+         return Double.parseDouble(property(name, String.valueOf(def)).trim());
+      }
+      catch(NumberFormatException e) {
+         return def;
+      }
+   }
+
    private static final Logger LOG = LoggerFactory.getLogger(ExportAdmission.class);
 
    private static final class Holder {
@@ -265,6 +288,7 @@ public final class ExportAdmission {
    private final int floor;
    private final int hardCap;
    private final double threshold;
+   private final double reserve;
    private final HeapProbe probe;
    private final long recheckNanos;
    private final ReentrantLock lock = new ReentrantLock(true);
@@ -273,5 +297,4 @@ public final class ExportAdmission {
    private final ThreadLocal<Permit> held = new ThreadLocal<>();
    private final AtomicBoolean throttled = new AtomicBoolean();
    private int active;
-   private long lastGc;
 }

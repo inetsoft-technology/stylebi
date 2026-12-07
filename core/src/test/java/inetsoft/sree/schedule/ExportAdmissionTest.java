@@ -31,16 +31,12 @@ import static org.junit.jupiter.api.Assertions.*;
 class ExportAdmissionTest {
    static class Probe implements ExportAdmission.HeapProbe {
       final AtomicLong used = new AtomicLong();
-      final AtomicLong gcs = new AtomicLong();
 
       public long usedBytes() { return used.get(); }
       public long maxBytes() { return 1000; }
-      public void requestGc() { gcs.incrementAndGet(); }
    }
 
    private final ExecutorService pool = Executors.newCachedThreadPool();
-
-
 
    /** Holder that acquires on its own thread and releases on request. */
    private class Holder {
@@ -62,7 +58,7 @@ class ExportAdmissionTest {
    void floorAlwaysAdmittedEvenUnderPressure() throws Exception {
       Probe probe = new Probe();
       probe.used.set(990);
-      ExportAdmission a = new ExportAdmission(2, 0, 0.7, probe, 20);
+      ExportAdmission a = new ExportAdmission(2, 0, 0.7, 0, probe, 20);
       Holder h1 = new Holder(a);
       Holder h2 = new Holder(a);
       assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
@@ -75,7 +71,7 @@ class ExportAdmissionTest {
    void blockedAboveFloorUnderPressureAndReleasedWhenHolderExits() throws Exception {
       Probe probe = new Probe();
       probe.used.set(990);
-      ExportAdmission a = new ExportAdmission(1, 0, 0.7, probe, 20);
+      ExportAdmission a = new ExportAdmission(1, 0, 0.7, 0, probe, 20);
       Holder h1 = new Holder(a);
       assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
       Holder h2 = new Holder(a);
@@ -89,12 +85,11 @@ class ExportAdmissionTest {
    void releasedWhenPressureDrops() throws Exception {
       Probe probe = new Probe();
       probe.used.set(990);
-      ExportAdmission a = new ExportAdmission(1, 0, 0.7, probe, 20);
+      ExportAdmission a = new ExportAdmission(1, 0, 0.7, 0, probe, 20);
       Holder h1 = new Holder(a);
       assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
       Holder h2 = new Holder(a);
       assertFalse(h2.acquired.await(200, TimeUnit.MILLISECONDS));
-      assertTrue(probe.gcs.get() >= 1);
       probe.used.set(100);
       assertTrue(h2.acquired.await(2, TimeUnit.SECONDS));
       h1.release.countDown();
@@ -105,7 +100,7 @@ class ExportAdmissionTest {
    void admittedAboveFloorWhenHeapIsFine() throws Exception {
       Probe probe = new Probe();
       probe.used.set(100);
-      ExportAdmission a = new ExportAdmission(1, 0, 0.7, probe, 20);
+      ExportAdmission a = new ExportAdmission(1, 0, 0.7, 0, probe, 20);
       Holder h1 = new Holder(a);
       Holder h2 = new Holder(a);
       Holder h3 = new Holder(a);
@@ -120,7 +115,7 @@ class ExportAdmissionTest {
    @Test
    void hardCapBoundsConcurrencyEvenWithFreeHeap() throws Exception {
       Probe probe = new Probe();
-      ExportAdmission a = new ExportAdmission(1, 2, 0.7, probe, 20);
+      ExportAdmission a = new ExportAdmission(1, 2, 0.7, 0, probe, 20);
       Holder h1 = new Holder(a);
       Holder h2 = new Holder(a);
       assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
@@ -137,7 +132,7 @@ class ExportAdmissionTest {
    void reentrantOnSameThread() throws Exception {
       Probe probe = new Probe();
       probe.used.set(990);
-      ExportAdmission a = new ExportAdmission(1, 1, 0.7, probe, 20);
+      ExportAdmission a = new ExportAdmission(1, 1, 0.7, 0, probe, 20);
       Future<Integer> f = pool.submit(() -> {
          try(ExportAdmission.Permit p1 = a.acquire(); ExportAdmission.Permit p2 = a.acquire()) {
             return a.getActiveCount();
@@ -151,7 +146,7 @@ class ExportAdmissionTest {
    void interruptionWhileWaitingLeavesQueueUsable() throws Exception {
       Probe probe = new Probe();
       probe.used.set(990);
-      ExportAdmission a = new ExportAdmission(1, 0, 0.7, probe, 20);
+      ExportAdmission a = new ExportAdmission(1, 0, 0.7, 0, probe, 20);
       Holder h1 = new Holder(a);
       assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
       CountDownLatch started = new CountDownLatch(1);
@@ -179,7 +174,7 @@ class ExportAdmissionTest {
    void waitersAreAdmittedInArrivalOrder() throws Exception {
       Probe probe = new Probe();
       probe.used.set(990);
-      ExportAdmission a = new ExportAdmission(1, 0, 0.7, probe, 20);
+      ExportAdmission a = new ExportAdmission(1, 0, 0.7, 0, probe, 20);
       Holder h1 = new Holder(a);
       assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
       Holder h2 = new Holder(a);
@@ -192,5 +187,70 @@ class ExportAdmissionTest {
       h2.release.countDown();
       assertTrue(h3.acquired.await(2, TimeUnit.SECONDS));
       h3.release.countDown();
+   }
+
+   @Test
+   void burstAtLowHeapIsBoundedByReserve() throws Exception {
+      Probe probe = new Probe();
+      probe.used.set(0);
+      // max 1000, threshold 0.9, reserve 10% per export: admitted while active * 100 <= 900,
+      // so 10 exports in total
+      ExportAdmission a = new ExportAdmission(2, 0, 0.9, 0.1, probe, 20);
+      Holder[] hs = new Holder[25];
+
+      for(int i = 0; i < hs.length; i++) {
+         hs[i] = new Holder(a);
+      }
+
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+
+      while(a.getActiveCount() < 10 && System.nanoTime() < deadline) {
+         Thread.onSpinWait();
+      }
+
+      assertEquals(10, a.getActiveCount());
+      // the heap reading never changes, so nothing beyond the limit may get in
+      assertFalse(awaitActiveAbove(a, 10, 300));
+      assertEquals(10, a.getActiveCount());
+      hs[0].release.countDown();
+      assertTrue(awaitActiveAbove(a, 9, 2000) || a.getActiveCount() == 10);
+
+      for(Holder h : hs) {
+         h.release.countDown();
+      }
+   }
+
+   @Test
+   void largeSteadyStateHeapIsNotThrottledBelowReserveLimit() throws Exception {
+      Probe probe = new Probe();
+      probe.used.set(500); // 50% of max held by unrelated data
+      ExportAdmission a = new ExportAdmission(2, 0, 0.9, 0.05, probe, 20);
+      Holder[] hs = new Holder[8];
+
+      for(int i = 0; i < hs.length; i++) {
+         hs[i] = new Holder(a);
+      }
+
+      for(Holder h : hs) {
+         assertTrue(h.acquired.await(2, TimeUnit.SECONDS));
+      }
+
+      for(Holder h : hs) {
+         h.release.countDown();
+      }
+   }
+
+   private static boolean awaitActiveAbove(ExportAdmission a, int n, long millis) {
+      long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+
+      while(System.nanoTime() < deadline) {
+         if(a.getActiveCount() > n) {
+            return true;
+         }
+
+         Thread.onSpinWait();
+      }
+
+      return false;
    }
 }
