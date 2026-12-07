@@ -311,7 +311,7 @@
    <sqlfunc type="sql server" function="year" command="convert(datetime,rtrim(str(datepart(year,{0})))+''-01-01 00:00:00'', 120)"/>
    <sqlfunc type="sql server" function="quarter" command="convert(datetime,rtrim(str(datepart(year,{0})))+''-''+ltrim(str(datepart(quarter,{0})*3-2))+''-01 00:00:00'', 120)"/>
    <sqlfunc type="sql server" function="month" command="convert(datetime,str(datepart(year,{0}))+''-''+ltrim(str(datepart(month,{0})))+''-01 00:00:00'', 120)"/>
-   <sqlfunc type="sql server" function="week" command="convert(datetime,CONVERT(varchar(19), CONVERT(varchar(10), {0} - datepart (dw, {0}) + 1, 25) + '' 00:00:00'', 120), 120)"/>
+   <sqlfunc type="sql server" function="week" command="convert(datetime,CONVERT(varchar(19), CONVERT(varchar(10), dateadd(day, 1 - datepart(dw, {0}), {0}), 25) + '' 00:00:00'', 120), 120)"/>
    <sqlfunc type="sql server" function="day" command="convert(datetime,ltrim(str(datepart(year,{0})))+''-''+ltrim(str(datepart(month,{0})))+''-''+ltrim(str(datepart(day,{0})))+'' 00:00:00'', 120)"/>
    <sqlfunc type="sql server" function="hour" command="convert(datetime,ltrim(str(datepart(year,{0})))+''-''+ltrim(str(datepart(month,{0})))+''-''+ltrim(str(datepart(day,{0})))+'' ''+ltrim(str(datepart(hour,{0})))+'':00:00'', 120)"/>
    <sqlfunc type="sql server" function="minute" command="convert(datetime,ltrim(str(datepart(year,{0})))+''-''+ltrim(str(datepart(month,{0})))+''-''+ltrim(str(datepart(day,{0})))+'' ''+ltrim(str(datepart(hour,{0})))+'':''+ltrim(str(datepart(minute,{0})))+'':00'', 120)"/>
