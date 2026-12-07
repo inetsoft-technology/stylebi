@@ -163,3 +163,5 @@ Before reporting an issue, please check first if a similar issue already exists.
 * [Advanced Configuration](./community-examples/advanced-configuration.md)
 * [InetSoft Website](http://www.inetsoft.com/)
 * [@InetSoftTech on Twitter](https://x.com/InetSoftTech)
+
+<!-- temporary: PR #9384 Java-only mode check -->
