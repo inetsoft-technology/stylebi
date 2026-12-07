@@ -242,7 +242,7 @@ class MVManagerFindRuntimeMVTest {
       when(data.isRegistered(entry.toIdentifier())).thenReturn(true);
       when(inexact.getMetaData()).thenReturn(data);
       when(inexact.getBoundTable()).thenReturn("Orders");
-      when(inexact.hasInexactNumericRange()).thenReturn(true);
+      when(inexact.hasInexactNumericData()).thenReturn(true);
       doAnswer(inv -> Arrays.stream(new MVDef[] { inexact })
          .filter(((MVManager.MVFilter) inv.getArgument(1))::accept).toArray(MVDef[]::new))
          .when(manager).list(eq(false), any(MVManager.MVFilter.class));

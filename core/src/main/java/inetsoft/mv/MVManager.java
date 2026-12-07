@@ -762,7 +762,7 @@ public final class MVManager implements MessageListener {
     * 2^53 is not used, the table is queried live instead (bug #82941).
     */
    private static boolean isExactMV(MVDef def, String sheetId, String tname) {
-      if(def.hasInexactNumericRange()) {
+      if(def.hasInexactNumericData()) {
          // logged once per MV, the lookup runs on every query of the table
          if(INEXACT_MV_LOGGED.add(def.getName())) {
             LOG.info("Materialized view {} is not used, it holds numeric values of 2^53 or " +
@@ -789,7 +789,7 @@ public final class MVManager implements MessageListener {
 
       return list(false, def -> !def.isWSMV() && def.getMetaData() != null &&
          def.getMetaData().isRegistered(vsId) && Tool.equals(tname, def.getBoundTable()) &&
-         def.hasInexactNumericRange()).length > 0;
+         def.hasInexactNumericData()).length > 0;
    }
 
    /**
