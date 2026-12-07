@@ -646,6 +646,17 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
          return "CAST(" + field + " AS VARCHAR)";
       }
 
+      // bug #83266: clickhouse multiIf has no common supertype for a String and a number, so
+      // the numeric ELSE branch must be text (error 386, NO_COMMON_TYPE). toString is used rather
+      // than CAST(.. AS String), which fails on the NULLs of a Nullable column (error 349), and
+      // rather than concat(x, ''), which is rejected for integer arguments (ILLEGAL_COLUMN).
+      if("clickhouse".equals(dbType) &&
+         (XSchema.isNumericType(getBaseDataType()) || XSchema.DECIMAL.equals(getBaseDataType()) ||
+          XSchema.BOOLEAN.equals(getBaseDataType())))
+      {
+         return "toString(" + field + ")";
+      }
+
       if(!XSchema.isNumericType(getBaseDataType())) {
          return field;
       }
