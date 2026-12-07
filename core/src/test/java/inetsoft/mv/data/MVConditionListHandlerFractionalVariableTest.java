@@ -157,7 +157,8 @@ class MVConditionListHandlerFractionalVariableTest {
          Object[] arr = (Object[]) cond.getComparisonValue(0);
          assertEquals(2.5, arr[0], type);
          assertEquals("2", arr[1], type);
-         assertEquals("abc", arr[2], type);
+         // bug #83269: text that is not a number matches nothing, it is left out
+         assertEquals(2, arr.length, type);
       }
    }
 
