@@ -2878,6 +2878,15 @@ public class VSInputService {
          obj = "";
       }
 
+      // the blank item of a combo box list is "", which has no typed value, keep it so that
+      // validate selects the blank item instead of the first item (Bug #83268). A radio button
+      // keeps its blank item as null, which already matches.
+      if(obj == null && "".equals(firstValue) &&
+         info instanceof ComboBoxVSAssemblyInfo cbi && !cbi.isCalendar())
+      {
+         obj = "";
+      }
+
       int hint0;
 
       if(info instanceof SliderVSAssemblyInfo) {
