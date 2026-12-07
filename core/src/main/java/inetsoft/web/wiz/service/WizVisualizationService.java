@@ -593,6 +593,14 @@ public class WizVisualizationService {
          throw new SecurityException(e.getMessage());
       }
 
+      // changeSheet fails an absent entry with a MessageException the controller reports as a
+      // generic 500; name the identifier instead. Checked after the permission check so existence
+      // is not disclosed to callers without WRITE access.
+      if(!assetRepository.containsEntry(entry)) {
+         throw new IllegalArgumentException(
+            "No saved visualization with identifier: " + request.identifier());
+      }
+
       entry.setAlias(displayName);
       entry.setProperty("displayName", displayName);
       assetRepository.changeSheet(entry, entry, principal, true);
