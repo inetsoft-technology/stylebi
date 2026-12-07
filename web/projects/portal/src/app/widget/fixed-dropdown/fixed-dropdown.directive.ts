@@ -15,6 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
+import { GuiTool } from "../../common/util/gui-tool";
 import {
    ChangeDetectorRef,
    Directive,
@@ -219,7 +220,18 @@ export class FixedDropdownDirective implements OnDestroy {
 
       switch(this.dropdownPlacement) {
       case "mouse":
-         position = {x: event.clientX, y: event.clientY};
+         // A click made from the keyboard (Enter or Space on a button) has no pointer position
+         // (detail 0, clientX/Y 0): anchor it under the element instead of the page's corner.
+         // Modern look only (Bug #83387).
+         if(GuiTool.isVizShell() && event && event.detail === 0 && !event.clientX &&
+            !event.clientY)
+         {
+            position = {x: box.left, y: box.bottom};
+         }
+         else {
+            position = {x: event.clientX, y: event.clientY};
+         }
+
          break;
       case "bottom":
          position = {x: box.left, y: box.bottom};

@@ -33,7 +33,17 @@
   }
 </button>
 <ng-template #dropdownMenu>
-  <color-field-pane [selectedColor]="color" [shelf]="shelfPicker" (colorChanged)="changeColor($event);"
-    (dialogOpened)="dialogOpened.emit($event)">
-</color-field-pane>
+  @if (shelfPicker && vizShell) {
+    <!-- Bug #83387: the nested picker of the chart shelf has the same frame as the other
+         pop-ups, so it is 316 px wide like the static picker -->
+    <div class="dropdown-pane">
+      <color-field-pane [selectedColor]="color" [shelf]="true" (colorChanged)="changeColor($event);"
+        (dialogOpened)="dialogOpened.emit($event)">
+      </color-field-pane>
+    </div>
+  } @else {
+    <color-field-pane [selectedColor]="color" [shelf]="shelfPicker" (colorChanged)="changeColor($event);"
+      (dialogOpened)="dialogOpened.emit($event)">
+    </color-field-pane>
+  }
 </ng-template>

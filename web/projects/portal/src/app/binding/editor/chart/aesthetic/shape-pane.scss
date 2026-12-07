@@ -107,6 +107,12 @@ button.sp-btn.dropdown-toggle {
   > line-item {
     display: inline-flex;
   }
+
+  > shape-item ::ng-deep i,
+  > texture-item ::ng-deep i,
+  > line-item ::ng-deep i {
+    color: var(--inet-text-muted-color);
+  }
 }
 
 // Static grid of the Shape and Texture pop-ups and the Line rows: 32 px cells with a 4 px gap
@@ -159,8 +165,11 @@ button.sp-btn.dropdown-toggle {
     border-color: var(--inet-text-muted-color);
   }
 
+  // the icon font sets its own (icon) colour, which is lighter than the muted text colour:
+  // the picture takes the muted token, 6.52:1 on the pop-up surface (Bug #83387, F2)
   ::ng-deep i {
     font-size: 20px;
+    color: var(--inet-text-muted-color);
   }
 
   ::ng-deep img {
