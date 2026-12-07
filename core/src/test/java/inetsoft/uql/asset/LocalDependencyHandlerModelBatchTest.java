@@ -112,7 +112,7 @@ class LocalDependencyHandlerModelBatchTest {
       }
 
       Mockito.verify(xdm, Mockito.times(1))
-         .addLogicalModel(Mockito.any(XLogicalModel.class), Mockito.eq(true));
+         .addLogicalModel(Mockito.any(XLogicalModel.class), Mockito.eq(false));
       Mockito.verify(xrep, Mockito.times(1)).updateDataModel(Mockito.any());
       // read once when first touched and once by the flush, not once per asset
       Mockito.verify(xdm, Mockito.atMost(3)).getLogicalModel("m");

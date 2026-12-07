@@ -311,7 +311,8 @@ public class LocalDependencyHandler implements DependencyHandler {
 
       if(logical != null) {
          updateAttributesDependency(logical, columns, entry, add, cache);
-         xdm.addLogicalModel(logical, true);
+         // dependency bookkeeping, the model itself is not modified
+         xdm.addLogicalModel(logical, false);
          xrep.updateDataModel(xdm.clone());
       }
    }
@@ -1083,7 +1084,7 @@ public class LocalDependencyHandler implements DependencyHandler {
             XLogicalModel extended = logical.getLogicalModel(extendName);
 
             if(extended != null && renameOuterDependency(extended, oentry, nentry)) {
-               logical.addLogicalModel(extended, false);
+               logical.addLogicalModel(extended, false, false);
                changed = true;
             }
          }
@@ -1428,10 +1429,11 @@ public class LocalDependencyHandler implements DependencyHandler {
 
             if(logical.getConnection() != null || logical.getBaseModel() != null) {
                 assert logicalModel != null;
-                logicalModel.addLogicalModel(logical, false);
+                logicalModel.addLogicalModel(logical, false, false);
             }
             else {
-               xdm.addLogicalModel(logical, true);
+               // dependency bookkeeping, the model itself is not modified
+               xdm.addLogicalModel(logical, false);
             }
 
             xrep.updateDataModel(xdm.clone());
@@ -1577,10 +1579,11 @@ public class LocalDependencyHandler implements DependencyHandler {
                XLogicalModel logical = read.model;
 
                if(logical.getConnection() != null || logical.getBaseModel() != null) {
-                  xdm.getLogicalModel(work.source).addLogicalModel(logical, false);
+                  xdm.getLogicalModel(work.source).addLogicalModel(logical, false, false);
                }
                else {
-                  xdm.addLogicalModel(logical, true);
+                  // dependency bookkeeping, the model itself is not modified
+                  xdm.addLogicalModel(logical, false);
                }
 
                changed = true;
