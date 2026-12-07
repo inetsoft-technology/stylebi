@@ -33,13 +33,14 @@ jobs:
       # The merge commit of a pull_request run differs from its first parent by exactly the PR's
       # changes. Java module dependencies are not worth working out, so any file outside web/
       # builds every Java module. The files below feed both builds; when the diff cannot be
-      # read, everything is built.
+      # read, everything is built. --no-renames lists both paths of a moved file, so a file moved
+      # out of web/ still counts as a web change.
       - name: Choose what to build
         id: scope
         run: |
           java=false
           web=false
-          if changed=$(git diff --name-only HEAD^1 HEAD) && [ -n "$changed" ]; then
+          if changed=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$changed" ]; then
             while IFS= read -r f; do
               case "$f" in
                 web/*) web=true ;;
