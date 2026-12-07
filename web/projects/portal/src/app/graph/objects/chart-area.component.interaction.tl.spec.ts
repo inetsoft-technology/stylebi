@@ -451,6 +451,35 @@ describe("ChartArea — selectRegion", () => {
       expect(comp.model.chartSelection.regions).toEqual([regions[0], regions[1], regions[2]]);
    });
 
+   // Bug #83160: shift+click on axis space with no selectable tick emits regions: [].
+   it("should keep the selection on shift+click when the clicked position has no region", () => {
+      const { comp } = createComponent();
+      comp.chartObjectRef = [] as any;
+      const regions = [makeRegion({ rowIdx: 0 }), makeRegion({ rowIdx: 1 }), makeRegion({ rowIdx: 2 })];
+      const chartObject = makeChartObject("bottom_x_axis", { regions });
+      comp.model.chartSelection = { chartObject, regions: [regions[1]] };
+      const payload = basePayload({ chartObject, regions: [], isShift: true });
+
+      expect(() => comp.selectRegion(payload)).not.toThrow();
+      expect(comp.model.chartSelection.regions).toEqual([regions[1]]);
+   });
+
+   // Bug #83160: the anchor (first selected region) is not one of the chartObject's regions.
+   it("should select only the clicked region on shift+click when there is no resolvable anchor", () => {
+      const { comp } = createComponent();
+      comp.chartObjectRef = [] as any;
+      const regions = [makeRegion({ rowIdx: 0 }), makeRegion({ rowIdx: 1 }), makeRegion({ rowIdx: 2 })];
+      const chartObject = makeChartObject("bottom_x_axis", { regions });
+
+      for(const anchorRegions of [[], [makeRegion({ rowIdx: 9 })]]) {
+         comp.model.chartSelection = { chartObject, regions: anchorRegions };
+         const payload = basePayload({ chartObject, regions: [regions[2]], isShift: true });
+
+         expect(() => comp.selectRegion(payload)).not.toThrow();
+         expect(comp.model.chartSelection.regions).toEqual([regions[2]]);
+      }
+   });
+
    it("should expand the selection to all points on the same line for radar charts", () => {
       const { comp } = createComponent({ model: makeModel({ chartType: GraphTypes.CHART_RADAR }) });
       comp.chartObjectRef = [] as any;
