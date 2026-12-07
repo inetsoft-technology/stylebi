@@ -80,6 +80,8 @@ final class OneDriveCatalog {
    /** The bean-property names {@code describeDataset}'s {@code params} map is keyed by. */
    static final String PARAM_PATH = "path";
    static final String PARAM_EXCEL_SHEET_NAME = "excelSheetName";
+   static final String PARAM_DELIMITER = "delimiter";
+   static final String PARAM_TAB = "tab";
 
    /**
     * = wiz's {@code MAX_ANNOTATABLE_FILES}, the bound the flip from the file pipeline to this SPI
@@ -224,6 +226,19 @@ final class OneDriveCatalog {
          }
 
          params.put(PARAM_EXCEL_SHEET_NAME, sheets[0]);
+      }
+      else if(OneDriveFileUtil.isText(path)) {
+         // Echo the reading option describe itself used (detected from the downloaded file). A
+         // query built from the path alone has not downloaded anything yet and would otherwise
+         // read the file with the default comma.
+         String delimiter = query.getDelimiter();
+
+         if(query.isTab() || "\t".equals(delimiter)) {
+            params.put(PARAM_TAB, "true");
+         }
+         else {
+            params.put(PARAM_DELIMITER, delimiter);
+         }
       }
 
       List<TabularColumn> columns = toTabularColumns(ds, datasetId, columnDefs);
