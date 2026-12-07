@@ -20,6 +20,8 @@ package inetsoft.web.admin.ai.schedule;
 import inetsoft.web.api.schedule.ScheduleTask;
 import inetsoft.web.api.schedule.UnsupportedScheduleItem;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 /**
@@ -53,6 +55,15 @@ public class ScheduleTaskView {
                            List<Object> conditions, List<Object> actions,
                            List<EmailZipPasswordView> emailZipPasswords)
    {
+      this(taskId, path, timeZone, task, conditions, actions, emailZipPasswords, null);
+   }
+
+   public ScheduleTaskView(String taskId, String path, String timeZone, ScheduleTask task,
+                           List<Object> conditions, List<Object> actions,
+                           List<EmailZipPasswordView> emailZipPasswords,
+                           List<ActionIssueView> actionIssues)
+   {
+      this.actionIssues = actionIssues == null ? List.of() : actionIssues;
       this.emailZipPasswords = emailZipPasswords == null ? List.of() : emailZipPasswords;
       this.timeZone = timeZone;
       this.taskId = taskId;
@@ -99,6 +110,17 @@ public class ScheduleTaskView {
       return emailZipPasswords;
    }
 
+   /**
+    * Stored formats of viewsheet actions that the read could not represent and left out of the
+    * action (a Save to Disk format id or an email format the API has no value for). Absent when
+    * there are none. Not on the public {@link ScheduleTask} DTO.
+    */
+   @JsonInclude(JsonInclude.Include.NON_EMPTY)
+   public List<ActionIssueView> getActionIssues() {
+      return actionIssues;
+   }
+
+   private final List<ActionIssueView> actionIssues;
    private final List<EmailZipPasswordView> emailZipPasswords;
    private final String taskId;
    private final String path;

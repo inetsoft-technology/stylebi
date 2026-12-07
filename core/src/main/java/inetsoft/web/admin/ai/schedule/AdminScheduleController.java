@@ -88,13 +88,15 @@ public class AdminScheduleController {
       throws Exception
    {
       requireSiteAdmin(user);
+      List<ActionIssueView> actionIssues = new ArrayList<>();
       return new ScheduleTaskView(taskId,
          scheduleGateway.getScheduleTaskPath(taskId, user),
          scheduleGateway.getScheduleTaskTimeZone(taskId, user),
          scheduleGateway.getScheduleTask(taskId, null, user),
          scheduleGateway.getTaskConditionsLenient(taskId, null, user),
-         scheduleGateway.getTaskActionsLenient(taskId, null, user),
-         scheduleGateway.getScheduleTaskEmailZipPasswords(taskId, user));
+         scheduleGateway.getTaskActionsLenient(taskId, null, user, actionIssues),
+         scheduleGateway.getScheduleTaskEmailZipPasswords(taskId, user),
+         actionIssues);
    }
 
    /**
