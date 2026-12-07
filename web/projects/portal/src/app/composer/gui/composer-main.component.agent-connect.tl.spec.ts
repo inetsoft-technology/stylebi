@@ -42,10 +42,9 @@ afterEach(() => {
    localStorage.clear();
 });
 
-function addSheet(comp: any, id: number, agentConnected = false): Viewsheet {
+function addSheet(comp: any, id: number): Viewsheet {
    const vs = new Viewsheet();
    vs.localId = id;
-   vs.agentConnected = agentConnected;
    comp.sheets.push(vs);
    return vs;
 }
@@ -58,7 +57,7 @@ describe("ComposerMainComponent — Composer-level agent state (Bug #82242)", ()
 
    it("does not derive the toolbar's connected state from open sheets", async () => {
       const { fixture, comp } = await renderComponent();
-      addSheet(comp, 101, true);
+      addSheet(comp, 101);
       fixture.detectChanges();
       const toolbarEl = fixture.nativeElement.querySelector("composer-toolbar");
       expect(toolbarEl.composerAgentConnected).toBe(false);

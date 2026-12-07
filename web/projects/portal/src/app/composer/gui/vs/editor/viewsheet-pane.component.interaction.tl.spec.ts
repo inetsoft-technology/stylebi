@@ -445,35 +445,21 @@ describe("VSPane — processSaveSheetCommand", () => {
    });
 });
 
-// ---------------------------------------------------------------------------
-// Group 5b: processSetAgentActiveCommand [Risk 2]
+// Group 5b: SetAgentActiveCommand is ignored [Risk 2]
 // ---------------------------------------------------------------------------
 
-describe("VSPane — processSetAgentActiveCommand", () => {
+describe("VSPane -- SetAgentActiveCommand (Bug #82242)", () => {
 
-   // Regression-sensitive: SheetTabSelectorComponent reads vs.agentConnected/
-   // vs.agentOwnerLabel directly off this Sheet instance for the tab-bar indicator.
-   it("should set vs.agentConnected and vs.agentOwnerLabel when active", async () => {
+   // The pairing belongs to the whole Composer tab, so a late per-sheet command must not mark
+   // the sheet itself.
+   it("should not record per-sheet agent state", async () => {
       const mocks = makeMocks();
       const { comp } = await renderComponent(mocks);
-      comp.vs.agentConnected = false;
 
       mocks.dispatchCommand("SetAgentActiveCommand", { active: true, ownerLabel: "alice" });
 
-      expect(comp.vs.agentConnected).toBe(true);
-      expect(comp.vs.agentOwnerLabel).toBe("alice");
-   });
-
-   it("should clear both fields when inactive, even if an ownerLabel is present", async () => {
-      const mocks = makeMocks();
-      const { comp } = await renderComponent(mocks);
-      comp.vs.agentConnected = true;
-      comp.vs.agentOwnerLabel = "alice";
-
-      mocks.dispatchCommand("SetAgentActiveCommand", { active: false, ownerLabel: "alice" });
-
-      expect(comp.vs.agentConnected).toBe(false);
-      expect(comp.vs.agentOwnerLabel).toBeUndefined();
+      expect((comp.vs as any).agentConnected).toBeUndefined();
+      expect((comp.vs as any).agentOwnerLabel).toBeUndefined();
    });
 });
 

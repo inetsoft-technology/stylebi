@@ -66,18 +66,18 @@ describe("ComposerMainComponent.applyCloseRuntimeOnTabClose", () => {
       expect(ws.closeOnServer).toBe(true);
    });
 
-   it("viewsheet, flag true, agentActive false: still applied (independent of agentActive)", async () => {
+   it("viewsheet, flag true, still applied", async () => {
       const vs = new Viewsheet();
       const comp = await setup(vs);
       comp.applyCloseRuntimeOnTabClose(
-         cmd({ viewsheet: true, closeRuntimeOnTabClose: true, agentActive: false }));
+         cmd({ viewsheet: true, closeRuntimeOnTabClose: true }));
       expect(vs.closeOnServer).toBe(true);
    });
 
    it("flag false (open_base_worksheet): tab does not own the runtime", async () => {
       const ws = new Worksheet();
       const comp = await setup(ws);
-      comp.applyCloseRuntimeOnTabClose(cmd({ closeRuntimeOnTabClose: false, agentActive: true }));
+      comp.applyCloseRuntimeOnTabClose(cmd({ closeRuntimeOnTabClose: false }));
       expect(ws.closeOnServer).toBe(false);
    });
 
