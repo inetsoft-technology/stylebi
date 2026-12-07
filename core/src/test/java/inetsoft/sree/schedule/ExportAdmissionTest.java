@@ -294,6 +294,13 @@ class ExportAdmissionTest {
       }
    }
 
+   @Test
+   void nonPositiveReserveCapFallsBackToDefault() {
+      assertEquals(256L, ExportAdmission.positiveOrDefault(0, 256L));
+      assertEquals(256L, ExportAdmission.positiveOrDefault(-5, 256L));
+      assertEquals(10L, ExportAdmission.positiveOrDefault(10, 256L));
+   }
+
    private static boolean awaitActiveAbove(ExportAdmission a, int n, long millis) {
       long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
 

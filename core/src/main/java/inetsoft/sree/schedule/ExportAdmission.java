@@ -48,13 +48,14 @@ import java.util.concurrent.locks.ReentrantLock;
  * exports already admitted. Charging the reserve for exports that were admitted but have not
  * allocated yet is what bounds a burst of actions that all arrive at once while the heap is
  * still low: with the defaults a JVM admits at most about (threshold - baseline) / reserve
- * exports at a time, whatever its heap size, and a large steady-state heap with no pressure
- * from exports is not throttled below that bound. The reserve per export is
+ * exports at a time on heaps up to about 5 GB. The reserve per export is
  * {@code min(reserve * max, reserveCap)}: the cap keeps a large heap from charging a
- * disproportionate amount per export (32 GB * 0.05 would be 1.6 GB), so the bound grows with
- * the heap instead of staying near 18. {@code live} already contains what admitted exports
- * have allocated and the reserve is charged for them as well, so the gate is deliberately
- * conservative once exports are running; it only errs towards fewer concurrent exports. An optional hard cap bounds the number of
+ * disproportionate amount per export (32 GB * 0.05 would be 1.6 GB), so on larger heaps the
+ * bound grows with the heap (about 107 exports on 32 GB with a 2 GB baseline) instead of
+ * staying near 18. {@code live} already contains what admitted exports have allocated and
+ * the reserve is charged for them as well, so the gate is deliberately conservative once
+ * exports are running; it only errs towards fewer concurrent exports. An optional hard cap
+ * bounds the number of
  * concurrent exports. A thread that already holds a permit is not made to wait again, so
  * nested use cannot deadlock on itself.
  * <p>
@@ -267,7 +268,8 @@ public final class ExportAdmission {
          reserve = 0.05;
       }
 
-      long reserveCap = longProperty("schedule.export.heap.reserve.max", 256L * 1024 * 1024);
+      long reserveCap = positiveOrDefault(
+         longProperty("schedule.export.heap.reserve.max", DEFAULT_RESERVE_CAP), DEFAULT_RESERVE_CAP);
       return new ExportAdmission(floor, cap, threshold, reserve, reserveCap, new RuntimeProbe(),
                                  1000);
    }
@@ -291,6 +293,16 @@ public final class ExportAdmission {
          return def;
       }
    }
+
+   /**
+    * Returns the value if it is positive, otherwise the default, so that a zero or negative
+    * setting cannot silently disable the reserve.
+    */
+   static long positiveOrDefault(long value, long def) {
+      return value > 0 ? value : def;
+   }
+
+   private static final long DEFAULT_RESERVE_CAP = 256L * 1024 * 1024;
 
    private static long longProperty(String name, long def) {
       try {
