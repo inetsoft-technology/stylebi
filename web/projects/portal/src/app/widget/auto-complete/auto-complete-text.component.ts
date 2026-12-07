@@ -81,12 +81,13 @@ export class AutoCompleteText implements OnInit {
 
    /**
     * True when the editor's text colour reads better on the dark surface than on white, which marks the editor
-    * with component-input--light-text. A text with no colour of its own (or one that is not a valid colour) counts
-    * as light, which keeps the dark surface for an inherited colour.
+    * with component-input--light-text. A text with no colour of its own (or one that is not a valid colour) is not
+    * light: its editor inherits the shell text colour #35342F, which is 1.24:1 on the dark surface (under 1.4.3 text
+    * 4.5:1) against 12.47:1 on white, so it keeps the white box.
     */
    get lightText(): boolean {
       const color = new TinyColor(this.model?.color ?? "");
-      return !color.isValid || color.getLuminance() > LIGHT_TEXT_CROSSOVER;
+      return color.isValid && color.getLuminance() > LIGHT_TEXT_CROSSOVER;
    }
 
    ngOnInit(): void {

@@ -175,7 +175,9 @@ $skip-inner: ":not(.vs-object-parent-container:not(.viz-modern.viz-dark) *)";
 // with an author fill keeps it (the template marks only the no-fill case, with .component-input--no-fill).
 // Dark text keeps the white box: the template marks light text, with .component-input--light-text, when its
 // colour reads better on the dark surface than on white (#000000 would be about 1.36:1 on it, under 1.4.3
-// text 4.5:1, against 21:1 on white). Not scoped by .viz-modern: see the prefixes above.
+// text 4.5:1, against 21:1 on white). A text with no colour of its own is not marked: its editor inherits the
+// shell text #35342F, 1.24:1 on the dark surface (under 1.4.3 text 4.5:1) against 12.47:1 on white.
+// Not scoped by .viz-modern: see the prefixes above.
 #{$canvas} auto-complete-text .component-input.component-input--no-fill.component-input--light-text {
   background-color: var(--inet-viz-surface-dark) !important;
 }
