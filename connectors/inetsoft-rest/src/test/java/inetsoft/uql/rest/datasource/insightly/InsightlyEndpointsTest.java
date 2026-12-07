@@ -27,7 +27,7 @@ import java.io.InputStream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Offline checks that the Insightly v3.0 endpoint suffixes only use routes the API serves.
+ * Offline checks that the Insightly v3.0 endpoint suffixes only use routes the API serves (Custom Field is the one deliberate v3.1 route).
  */
 class InsightlyEndpointsTest {
    @Test
@@ -38,9 +38,11 @@ class InsightlyEndpointsTest {
    }
 
    @Test
-   void customFieldUsesSearchRouteNotObjectRoute() throws IOException {
+   void customFieldUsesV31SearchRoute() throws IOException {
       String suffix = suffixOf("Custom Field");
-      assertEquals("/v3.0/CustomFields/Search?field_name={Field Name}", suffix);
+      // v3.0 has no by-name route: /CustomFields/{x} reads x as an object name, so Search?field_name=
+      // is an empty 200. Only the v3.1 per-object Search route returns the definition.
+      assertEquals("/v3.1/CustomFields/{Object Name}/Search?fieldName={Field Name}", suffix);
    }
 
    private String suffixOf(String name) throws IOException {
