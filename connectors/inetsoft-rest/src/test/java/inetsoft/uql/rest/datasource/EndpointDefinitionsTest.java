@@ -282,6 +282,51 @@ class EndpointDefinitionsTest {
    }
 
    @Test
+   void noTwoHubSpotEndpointsShareAPathExceptTheKnownAliases() throws Exception {
+      // a copied path under a different name is what made HubSpot's Associated Engagements call
+      // the email event service (#83271)
+      Set<String> aliases = Set.of(
+         "HubSpotQuery/Events Data=HubSpotQuery/Events",
+         "HubSpotQuery/Contact Profile=HubSpotQuery/Contact By User Token");
+      List<String> problems = new ArrayList<>();
+
+      for(Class<?> type : List.of(inetsoft.uql.rest.datasource.hubspot.HubSpotQuery.class)) {
+         EndpointJsonQuery<?> query = newQuery(type);
+         Map<String, String> byPath = new HashMap<>();
+
+         for(Map.Entry<String, ? extends EndpointJsonQuery.Endpoint> e :
+            query.getEndpointMap().entrySet())
+         {
+            String suffix = e.getValue().getSuffix();
+
+            if(suffix == null) {
+               continue;
+            }
+
+            int q = suffix.indexOf('?');
+            String path = q < 0 ? suffix : suffix.substring(0, q);
+            String where = type.getSimpleName() + "/" + e.getKey();
+            String first = byPath.putIfAbsent(path, where);
+
+            if(first != null && !aliases.contains(first + "=" + where) &&
+               !aliases.contains(where + "=" + first))
+            {
+               problems.add(first + " and " + where + " share the path " + path);
+            }
+         }
+      }
+
+      assertNoProblems(problems);
+   }
+
+   @Test
+   void hubSpotAssociatedEngagementsCallsTheEngagementsPath() throws Exception {
+      EndpointJsonQuery<?> query = newQuery(inetsoft.uql.rest.datasource.hubspot.HubSpotQuery.class);
+      String suffix = query.getEndpointMap().get("Associated Engagements").getSuffix();
+      assertTrue(suffix.startsWith("/engagements/v1/engagements/associated/"), suffix);
+   }
+
+   @Test
    void aMissingRequiredParameterIsRejectedAndAMissingOptionalOneIsOmitted() throws Exception {
       List<String> problems = new ArrayList<>();
 

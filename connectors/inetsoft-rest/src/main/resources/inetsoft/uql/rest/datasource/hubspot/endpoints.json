@@ -6236,7 +6236,7 @@
       "name": "Email Event",
       "pageType": 0,
       "suffix": "/email/public/v1/events/{Event Creation Timestamp}/{Event ID}",
-      "description": "One email event by its creation timestamp and id. NOTE the connector also carries this same path under the name Associated Engagements.",
+      "description": "One email event by its creation timestamp and id.",
       "responseSchema": {
         "id": "string",
         "created": "double",
@@ -6553,77 +6553,23 @@
     },
     {
       "name": "Associated Engagements",
-      "pageType": 0,
-      "suffix": "/email/public/v1/events/{Event Creation Timestamp}/{Event ID}",
-      "description": "The same path as Email Event; the connector carries it under a second name.",
+      "pageType": 7,
+      "suffix": "/engagements/v1/engagements/associated/{Object Type:contact|company|deal}/{Object ID}/paged",
+      "description": "The engagements associated with one contact, company or deal. Object ID is the contact vid, companyId or dealId. Deprecated by HubSpot in favour of the CRM Associations API.",
       "responseSchema": {
-        "appId": "double",
-        "appName": "string",
-        "attempt": "double",
-        "browser": {
-          "name": "string",
-          "family": "string",
-          "producer": "string",
-          "producerUrl": "string",
-          "type": "string",
-          "url": "string",
-          "version": [
-            "string"
-          ]
-        },
-        "bounced": "boolean",
-        "category": "string",
-        "causedBy": {
-          "created": "double",
-          "id": "string"
-        },
-        "cc": [
-          "string"
+        "results": [
+          {
+            "engagement": {
+              "id": "double",
+              "portalId": "double",
+              "active": "boolean",
+              "type": "string",
+              "timestamp": "double"
+            }
+          }
         ],
-        "created": "double",
-        "deviceType": "string",
-        "dropMessage": "string",
-        "dropReason": "string",
-        "duration": "double",
-        "emailCampaignId": "double",
-        "emailCampaignGroupId": "double",
-        "filteredEvent": "boolean",
-        "from": "string",
-        "id": "string",
-        "ipAddress": "string",
-        "location": {
-          "city": "string",
-          "country": "string",
-          "state": "string"
-        },
-        "obsoletedBy": {
-          "created": "double",
-          "id": "string"
-        },
-        "portalId": "double",
-        "recipient": "string",
-        "replyTo": [
-          "string"
-        ],
-        "response": "string",
-        "sentBy": {
-          "created": "double",
-          "id": "string"
-        },
-        "smtpId": "string",
-        "source": "string",
-        "sourceId": "string",
-        "status": "string",
-        "subject": "string",
-        "suppressedMessage": "string",
-        "suppressedReason": "string",
-        "type": "string",
-        "url": "string",
-        "userAgent": "string",
-        "bcc": [
-          "string"
-        ],
-        "linkId": "double"
+        "hasMore": "boolean",
+        "offset": "double"
       }
     },
     {
@@ -7177,8 +7123,8 @@
     {
       "name": "Line items Change Log",
       "pageType": 0,
-      "suffix": "/crm-objects/v1/change-log/line_items?timestamp={Timestamp?}&changeType={Change Type?:SUBSCRIPTION_STATUS|PORTAL_STATUS|SUBSCRIPTION_SPAM_REPORT|PORTAL_SPAM_REPORT|PORTAL_BOUNCE}&objectId={Object ID}",
-      "description": "The change history of line items since a point.",
+      "suffix": "/crm-objects/v1/change-log/line_items?timestamp={Timestamp?}&changeType={Change Type?:CREATED|CHANGED}&objectId={Object ID?}",
+      "description": "The change history of line items since a point. Returns up to 1000 changes from the last 24 hours, oldest first. Timestamp, Change Type and Object ID are the last record already pulled, used together to resume after it; they are not filters.",
       "responseSchema": [
         {
           "portalId": "double",
@@ -7737,8 +7683,8 @@
     {
       "name": "ProductsChange Log",
       "pageType": 0,
-      "suffix": "/crm-objects/v1/change-log/products?timestamp={Timestamp?}&changeType={Change Type?:SUBSCRIPTION_STATUS|PORTAL_STATUS|SUBSCRIPTION_SPAM_REPORT|PORTAL_SPAM_REPORT|PORTAL_BOUNCE}&objectId={Object ID}",
-      "description": "The change history of products since a point.",
+      "suffix": "/crm-objects/v1/change-log/products?timestamp={Timestamp?}&changeType={Change Type?:CREATED|CHANGED}&objectId={Object ID?}",
+      "description": "The change history of products since a point. Returns up to 1000 changes from the last 24 hours, oldest first. Timestamp, Change Type and Object ID are the last record already pulled, used together to resume after it; they are not filters.",
       "responseSchema": [
         {
           "portalId": "double",
@@ -7963,8 +7909,8 @@
     {
       "name": "Tickets Change Log",
       "pageType": 0,
-      "suffix": "/crm-objects/v1/change-log/tickets?timestamp={Timestamp?}&changeType={Change Type?:SUBSCRIPTION_STATUS|PORTAL_STATUS|SUBSCRIPTION_SPAM_REPORT|PORTAL_SPAM_REPORT|PORTAL_BOUNCE}&objectId={Object ID}",
-      "description": "The change history of tickets since a point. The incremental-sync feed, and the only record of what a ticket's earlier values were.",
+      "suffix": "/crm-objects/v1/change-log/tickets?timestamp={Timestamp?}&changeType={Change Type?:CREATED|CHANGED}&objectId={Object ID?}",
+      "description": "The change history of tickets since a point. The incremental-sync feed, and the only record of what a ticket's earlier values were. Returns up to 1000 changes from the last 24 hours, oldest first. Timestamp, Change Type and Object ID are the last record already pulled, used together to resume after it; they are not filters.",
       "responseSchema": [
         {
           "portalId": "double",
