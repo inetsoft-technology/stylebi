@@ -828,6 +828,13 @@ public class ChartArea extends DefaultArea {
          Integer r = rows.get(field);
          int row = r == null ? 0 : r;
          int col = data.indexOfHeader(field);
+         boolean textHit = axis[i].isThinnedByTextBox();
+
+         // thin as the paint will, so a hidden label takes no hit
+         if(textHit) {
+            axis[i].prepareLabels();
+         }
+
          labels = axis[i].getLabels();
 
          for(int j = 0; j < labels.length; j++) {
@@ -874,6 +881,10 @@ public class ChartArea extends DefaultArea {
                alinks.toArray(new Hyperlink.Ref[0]), linkURI);
             dArea.setRow(row);
             dArea.setCol(col);
+
+            if(textHit) {
+               dArea.setHitBox(axis[i].getLabelHitBox(vlbl));
+            }
 
             Shape shape = dArea.getRegion().getBounds();
             dArea.setHyperlinkExists(hyper != null);
