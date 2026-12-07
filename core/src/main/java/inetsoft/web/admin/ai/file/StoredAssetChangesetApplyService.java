@@ -24,6 +24,7 @@ import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.ai.AdminBackupService;
 import inetsoft.web.admin.ai.AdminChangesetApplyService;
+import inetsoft.web.admin.ai.DataSpaceAudit;
 import inetsoft.web.admin.ai.PlanChange;
 import inetsoft.web.admin.ai.ResolvedPlan;
 import inetsoft.web.admin.ai.RollbackFailure;
@@ -227,8 +228,23 @@ public class StoredAssetChangesetApplyService {
       }
 
       mutationEntered.set(true);
-      dataSpace.makeDirectory(entry.path());
-      boolean verified = dataSpace.exists(null, entry.path()) && dataSpace.isDirectory(entry.path());
+      ActionRecord actionRecord = DataSpaceAudit.begin(
+         user, ActionRecord.ACTION_NAME_CREATE, entry.path(), ActionRecord.OBJECT_TYPE_FOLDER);
+      boolean verified;
+
+      try {
+         dataSpace.makeDirectory(entry.path());
+         verified = dataSpace.exists(null, entry.path()) && dataSpace.isDirectory(entry.path());
+         auditOutcome(actionRecord, verified, "folder was not present after create");
+      }
+      catch(Throwable e) {
+         DataSpaceAudit.fail(actionRecord, e);
+         throw e;
+      }
+      finally {
+         DataSpaceAudit.write(actionRecord, user);
+      }
+
       String after = verified ? "exists=true (folder)" : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new StoredAssetApplyOutcome(entry.path(), before, after, status,
@@ -250,11 +266,28 @@ public class StoredAssetChangesetApplyService {
       String before = entry.planChange().currentValue();
       byte[] bytes = entry.content().getBytes(StandardCharsets.UTF_8);
       mutationEntered.set(true);
-      dataSpace.withOutputStream(null, entry.path(),
-         out -> Tool.fileCopy(new ByteArrayInputStream(bytes), out));
-      contentSettingsService.updateFolder(entry.path());
-      boolean verified = dataSpace.exists(null, entry.path()) &&
-         dataSpace.getFileLength(null, entry.path()) == bytes.length;
+      // EM records a new file as create and a content edit as edit
+      ActionRecord actionRecord = DataSpaceAudit.begin(
+         user, entry.pureCreate() ? ActionRecord.ACTION_NAME_CREATE : ActionRecord.ACTION_NAME_EDIT,
+         entry.path(), ActionRecord.OBJECT_TYPE_FILE);
+      boolean verified;
+
+      try {
+         dataSpace.withOutputStream(null, entry.path(),
+            out -> Tool.fileCopy(new ByteArrayInputStream(bytes), out));
+         contentSettingsService.updateFolder(entry.path());
+         verified = dataSpace.exists(null, entry.path()) &&
+            dataSpace.getFileLength(null, entry.path()) == bytes.length;
+         auditOutcome(actionRecord, verified, "file did not read back the written size");
+      }
+      catch(Throwable e) {
+         DataSpaceAudit.fail(actionRecord, e);
+         throw e;
+      }
+      finally {
+         DataSpaceAudit.write(actionRecord, user);
+      }
+
       String after = verified ? "exists=true;size=" + bytes.length : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new StoredAssetApplyOutcome(entry.path(), before, after, status,
@@ -275,7 +308,22 @@ public class StoredAssetChangesetApplyService {
    {
       String before = entry.planChange().currentValue();
       mutationEntered.set(true);
-      boolean success = dataSpace.rename(entry.path(), entry.newPath());
+      boolean folder = StoredAssetChangeRequest.UNIT_FOLDER.equals(entry.unitType());
+      ActionRecord actionRecord = renameActionRecord(user, folder, entry.path(), entry.newPath());
+      boolean success;
+
+      try {
+         success = dataSpace.rename(entry.path(), entry.newPath());
+         auditOutcome(actionRecord, success, "rename did not succeed");
+      }
+      catch(Throwable e) {
+         DataSpaceAudit.fail(actionRecord, e);
+         throw e;
+      }
+      finally {
+         DataSpaceAudit.write(actionRecord, user);
+      }
+
       String after = success ? entry.newPath() : null;
       String status = success ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new StoredAssetApplyOutcome(entry.path(), before, after, status,
@@ -287,7 +335,7 @@ public class StoredAssetChangesetApplyService {
 
       if(success) {
          contentSettingsService.onFileRenamed(entry.path(), entry.newPath());
-         undoable.add(Undo.renamed(entry.newPath(), entry.path()));
+         undoable.add(Undo.renamed(entry.newPath(), entry.path(), folder));
       }
    }
 
@@ -327,6 +375,7 @@ public class StoredAssetChangesetApplyService {
       for(int i = undoable.size() - 1; i >= 0; i--) {
          Undo undo = undoable.get(i);
          String key = undo.originalPath != null ? undo.originalPath : undo.path;
+         ActionRecord actionRecord = rollbackActionRecord(undo, user);
 
          try {
             switch(undo.kind) {
@@ -345,16 +394,68 @@ public class StoredAssetChangesetApplyService {
                   break;
             }
 
+            DataSpaceAudit.succeed(actionRecord);
             writeAudit(txId, task, key, ActionRecord.OBJECT_TYPE_FILE,
                       AdminChangeRecord.ACTION_ROLLBACK, null, null, AdminChangeRecord.STATUS_VERIFIED,
                       backupRef, reviewOutcome, user);
          }
          catch(Exception e) {
+            DataSpaceAudit.fail(actionRecord, e);
             failures.add(new RollbackFailure(key, messageOf(e)));
+         }
+         finally {
+            DataSpaceAudit.write(actionRecord, user);
          }
       }
 
       return failures;
+   }
+
+   /**
+    * The record EM writes for a rename: a folder is Folder/rename on the NEW path, a file is
+    * File/edit on the OLD path (DataSpaceFolderSettingsController / DataSpaceFileSettingsController),
+    * both with the new name as the error text.
+    */
+   private static ActionRecord renameActionRecord(Principal user, boolean folder, String oldPath,
+                                                  String newPath)
+   {
+      ActionRecord record = folder
+         ? DataSpaceAudit.begin(user, ActionRecord.ACTION_NAME_RENAME, newPath,
+                                ActionRecord.OBJECT_TYPE_FOLDER)
+         : DataSpaceAudit.begin(user, ActionRecord.ACTION_NAME_EDIT, oldPath,
+                                ActionRecord.OBJECT_TYPE_FILE);
+      DataSpaceAudit.setError(record, DataSpaceAudit.renameError(newPath));
+      return record;
+   }
+
+   /** The record for undoing one applied change; the undo is a real data space write. */
+   private static ActionRecord rollbackActionRecord(Undo undo, Principal user) {
+      switch(undo.kind) {
+      case CREATED_FOLDER:
+         return DataSpaceAudit.begin(user, ActionRecord.ACTION_NAME_DELETE, undo.path,
+                                     ActionRecord.OBJECT_TYPE_FOLDER);
+      case WROTE_NEW:
+         return DataSpaceAudit.begin(user, ActionRecord.ACTION_NAME_DELETE, undo.path,
+                                     ActionRecord.OBJECT_TYPE_FILE);
+      case OVERWROTE_TEXT:
+         return DataSpaceAudit.begin(user, ActionRecord.ACTION_NAME_EDIT, undo.path,
+                                     ActionRecord.OBJECT_TYPE_FILE);
+      case DELETED_FILE:
+         return DataSpaceAudit.begin(user, ActionRecord.ACTION_NAME_CREATE, undo.path,
+                                     ActionRecord.OBJECT_TYPE_FILE);
+      default:
+         // undo.path is the renamed path, undo.originalPath the name to go back to
+         return renameActionRecord(user, undo.folder, undo.path, undo.originalPath);
+      }
+   }
+
+   private static void auditOutcome(ActionRecord record, boolean verified, String error) {
+      if(verified) {
+         DataSpaceAudit.succeed(record);
+      }
+      else {
+         DataSpaceAudit.fail(record, error);
+      }
    }
 
    private void writeAudit(String txId, String task, String key, String objectType,
@@ -415,8 +516,10 @@ public class StoredAssetChangesetApplyService {
          return new Undo(Kind.DELETED_FILE, path, null, priorText);
       }
 
-      static Undo renamed(String newPath, String originalPath) {
-         return new Undo(Kind.RENAMED, newPath, originalPath, null);
+      static Undo renamed(String newPath, String originalPath, boolean folder) {
+         Undo undo = new Undo(Kind.RENAMED, newPath, originalPath, null);
+         undo.folder = folder;
+         return undo;
       }
 
       private Undo(Kind kind, String path, String originalPath, String priorText) {
@@ -430,6 +533,7 @@ public class StoredAssetChangesetApplyService {
       final String path;
       final String originalPath;
       final String priorText;
+      boolean folder;
    }
 
    private static final Logger LOG = LoggerFactory.getLogger(StoredAssetChangesetApplyService.class);
