@@ -21,6 +21,8 @@ import org.apache.ignite.configuration.IgniteConfiguration;
 import org.apache.ignite.spi.discovery.tcp.TcpDiscoverySpi;
 import org.apache.ignite.spi.discovery.tcp.ipfinder.TcpDiscoveryIpFinder;
 
+import java.io.IOException;
+import java.net.ServerSocket;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -62,5 +64,30 @@ public class IgniteClusterTestUtils {
     */
    public static IgniteCluster getIgniteCluster(IgniteConfiguration config) {
       return new IgniteCluster(config);
+   }
+
+   /**
+    * Reserves free ports that differ from each other: each socket stays open until all ports are
+    * taken. Bind them before reserving the next node's, or the OS can hand one out again.
+    */
+   public static int[] freePorts(int count) throws IOException {
+      ServerSocket[] sockets = new ServerSocket[count];
+      int[] ports = new int[count];
+
+      try {
+         for(int i = 0; i < count; i++) {
+            sockets[i] = new ServerSocket(0);
+            ports[i] = sockets[i].getLocalPort();
+         }
+      }
+      finally {
+         for(ServerSocket socket : sockets) {
+            if(socket != null) {
+               socket.close();
+            }
+         }
+      }
+
+      return ports;
    }
 }
