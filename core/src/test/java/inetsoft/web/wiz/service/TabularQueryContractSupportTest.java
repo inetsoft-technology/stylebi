@@ -560,7 +560,7 @@ class TabularQueryContractSupportTest {
       // "endpoint" supplied alongside "suffix" -- otherwise required-param enforcement (added
       // since) reports the missing "endpoint" first, which is correct but not what this test
       // isolates (the silent no-op on "suffix").
-      IllegalStateException ex = assertThrows(IllegalStateException.class,
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> apply(query, params("endpoint", "Repos", "suffix", "/v1/widgets/{id}")));
       assertTrue(ex.getMessage().contains("suffix"), ex.getMessage());
    }
@@ -913,7 +913,7 @@ class TabularQueryContractSupportTest {
       FakeBlankNormalizingQuery query = new FakeBlankNormalizingQuery();
       query.presetStuck("custom");
 
-      IllegalStateException ex = assertThrows(IllegalStateException.class,
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> apply(query, params("stuck", "")));
       assertTrue(ex.getMessage().contains("stuck"), ex.getMessage());
    }
@@ -922,8 +922,34 @@ class TabularQueryContractSupportTest {
    void aNonBlankWriteThatDoesNotStickStillFails() {
       FakeBlankNormalizingQuery query = new FakeBlankNormalizingQuery();
 
-      assertThrows(IllegalStateException.class,
+      assertThrows(IllegalArgumentException.class,
          () -> apply(query, params("stuck", "wanted")));
+   }
+
+   @Test
+   void aDerivedGetterThatOverridesTheWriteIsRefusedNamingBothParameters() {
+      FakeUnpivotDerivedQuery query = new FakeUnpivotDerivedQuery();
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> apply(query, params("unpivotData", "true", "firstRowHeader", "false")));
+      assertTrue(ex.getMessage().contains("firstRowHeader"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("unpivotData"), ex.getMessage());
+   }
+
+   @Test
+   void aDerivedGetterAgreeingWithTheWriteIsAccepted() throws Exception {
+      FakeUnpivotDerivedQuery query = new FakeUnpivotDerivedQuery();
+
+      apply(query, params("unpivotData", "true", "firstRowHeader", "true"));
+      assertTrue(query.isFirstRowHeader());
+   }
+
+   @Test
+   void aDerivedGetterIsFreeWhenTheControllingParameterIsOff() throws Exception {
+      FakeUnpivotDerivedQuery query = new FakeUnpivotDerivedQuery();
+
+      apply(query, params("unpivotData", "false", "firstRowHeader", "false"));
+      assertFalse(query.isFirstRowHeader());
    }
 
    @Test
