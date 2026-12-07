@@ -916,13 +916,17 @@ public class WizScheduleService {
                                    ScheduleTask stored, Principal real)
       throws Exception
    {
-      // the From address is a server setting, not a user option, so it is checked first and is
-      // not skipped when the user holds every option
+      // the From address and the secrets store are server settings, not user options, so they
+      // are checked first and are not skipped when the user holds every option
       IdentityID owner = WizDashboardAccess.caller(real);
+      WizScheduleEditorOptions.StoredActions storedActions = stored == null ? null :
+         () -> scheduleTaskService.getEditorModel(stored, real).actions();
       WizScheduleEditorOptions.requireFromKept(
-         asked.actions(),
-         stored == null ? null : () -> scheduleTaskService.getEditorModel(stored, real).actions(),
+         asked.actions(), storedActions,
          environment.fromEmailEnabled(), () -> environment.defaultSenders(owner));
+      // Bug #83331: a secret id needs a secrets store, which a server with local secrets lacks
+      WizScheduleEditorOptions.requireSecretsKept(
+         asked.actions(), storedActions, Tool.isCloudSecrets());
       ScheduleTaskService.ActionFeatures features = scheduleTaskService.getActionFeatures(real);
       boolean startTime = scheduleTaskService.isStartTimeEnabled(real);
 
@@ -1571,7 +1575,7 @@ public class WizScheduleService {
                            WizScheduleActions.field(i, "bookmarks"));
          }
 
-         String password = applyEmail(action, spec.email(), same, ambiguous[i], i);
+         String password = applyEmail(action, spec.email(), same, ambiguous[i], i, secrets);
          WizScheduleDelivery.Lists lists = new WizScheduleDelivery.Lists(
             () -> environment.dashboardLists(entry, user));
          WizScheduleDelivery.SaveFiles saveFiles = spec.saveToDisk() == null ? null :
@@ -1755,7 +1759,7 @@ public class WizScheduleService {
     * model, null to keep the model's (the stored one is a placeholder the save resolves).
     */
    private String applyEmail(ViewsheetAction action, EmailSpec email, boolean same,
-                             boolean ambiguous, int index)
+                             boolean ambiguous, int index, boolean secrets)
    {
       if(email == null) {
          return null;
@@ -1826,12 +1830,16 @@ public class WizScheduleService {
          action.setCompressFile(email.bundledAsZip());
       }
 
-      return applyZipSecret(action, email, same, ambiguous, prefix);
+      return applyZipSecret(action, email, same, ambiguous, prefix, secrets);
    }
 
-   /** The zip password or secret id of an entry, refused when the attachment is not zipped. */
-   private static String applyZipSecret(ViewsheetAction action, EmailSpec email, boolean same,
-                                        boolean ambiguous, String prefix)
+   /**
+    * The zip password or secret id of an entry, refused when the attachment is not zipped, or when
+    * an id is given while the server keeps no secrets store (Bug #83331) unless the stored action
+    * already holds that id.
+    */
+   static String applyZipSecret(ViewsheetAction action, EmailSpec email, boolean same,
+                                boolean ambiguous, String prefix, boolean secrets)
    {
       boolean secret = email.secretId() != null && !email.secretId().isBlank();
       boolean password = email.password() != null;
@@ -1854,8 +1862,16 @@ public class WizScheduleService {
       }
 
       if(secret) {
+         String id = email.secretId().trim();
+
+         if(!secrets && !(same && action.isUseCredential() && id.equals(action.getSecretId()))) {
+            throw new IllegalArgumentException(
+               "'" + prefix + ".secretId' is not available: this server does not store " +
+               "secrets; give '" + prefix + ".password'.");
+         }
+
          action.setUseCredential(true);
-         action.setSecretId(email.secretId().trim());
+         action.setSecretId(id);
          return null;
       }
 

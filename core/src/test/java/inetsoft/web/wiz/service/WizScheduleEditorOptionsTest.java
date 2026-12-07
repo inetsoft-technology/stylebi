@@ -238,4 +238,140 @@ class WizScheduleEditorOptionsTest {
          }, false, () -> DEFAULTS));
       assertFalse(read[0]);
    }
+
+   // Bug #83331, a secret id needs a secrets store; a server with local secrets has none
+
+   private static ScheduleActionModel zip(Boolean useCredential, String secretId, String password) {
+      return action().deliverEmailsEnabled(true).to("a@example.com").bundledAsZip(true)
+         .useCredential(useCredential).secretId(secretId).password(password).build();
+   }
+
+   private static ServerPathInfoModel path(String path, boolean credential, String secretId) {
+      ServerPathInfoModel.Builder b = ServerPathInfoModel.builder().path(path)
+         .useCredential(credential);
+      return secretId == null ? b.build() : b.secretId(secretId).build();
+   }
+
+   private static ScheduleActionModel files(ServerPathInfoModel... infos) {
+      GeneralActionModel.Builder b = action().saveToServerEnabled(true);
+
+      for(ServerPathInfoModel info : infos) {
+         b.addServerFilePaths(info);
+      }
+
+      return b.build();
+   }
+
+   private static void checkSecrets(List<ScheduleActionModel> asked,
+                                    List<ScheduleActionModel> stored, boolean cloud)
+      throws Exception
+   {
+      WizScheduleEditorOptions.requireSecretsKept(
+         asked, stored == null ? null : () -> stored, cloud);
+   }
+
+   @Test
+   void aZipSecretIdIsRefusedWhileTheServerKeepsNoSecrets() {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+         checkSecrets(List.of(zip(true, "probe-secret-id", null)), null, false));
+      assertTrue(e.getMessage().contains("actions[0].secretId"), e.getMessage());
+      assertTrue(e.getMessage().contains("password"), e.getMessage());
+   }
+
+   @Test
+   void aZipSecretIdIsRefusedOnAnUpdateToo() {
+      ScheduleActionModel stored = zip(false, null, "pw");
+      assertThrows(IllegalArgumentException.class, () ->
+         checkSecrets(List.of(zip(true, "probe-secret-id", null)), List.of(stored), false));
+   }
+
+   @Test
+   void theSecondActionIsNamedByItsPositionForASecretId() {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+         checkSecrets(List.of(zip(false, null, "pw"), zip(true, "x", null)), null, false));
+      assertTrue(e.getMessage().contains("actions[1].secretId"), e.getMessage());
+   }
+
+   @Test
+   void theFlagIsCheckedWhetherOrNotTheAttachmentIsZipped() {
+      ScheduleActionModel notZipped = action().deliverEmailsEnabled(true).to("a@example.com")
+         .bundledAsZip(false).useCredential(true).secretId("x").build();
+      assertThrows(IllegalArgumentException.class, () ->
+         checkSecrets(List.of(notZipped), null, false));
+   }
+
+   @Test
+   void aZipSecretIdIsAcceptedWhileTheServerHasASecretsStore() {
+      assertDoesNotThrow(() -> checkSecrets(
+         List.of(zip(true, "probe-secret-id", null),
+                 files(path("sftp://h/x", true, "disk-secret"))), null, true));
+   }
+
+   @Test
+   void aZipPasswordAndNoCredentialPassWhileTheServerKeepsNoSecrets() {
+      assertDoesNotThrow(() -> checkSecrets(
+         List.of(zip(false, null, "pw"), zip(null, null, "pw"), zip(false, "ignored", "pw"),
+                 files(path("sftp://h/x", false, null))), null, false));
+   }
+
+   @Test
+   void theSecretIdAnActionAlreadyStoresPassesOnAnUpdate() {
+      ScheduleActionModel stored = zip(true, " old-id ", null);
+      assertDoesNotThrow(() -> checkSecrets(
+         List.of(zip(true, "old-id", null)), List.of(stored), false));
+   }
+
+   @Test
+   void aDifferentSecretIdIsRefusedOnAnUpdate() {
+      ScheduleActionModel stored = zip(true, "old-id", null);
+      assertThrows(IllegalArgumentException.class, () -> checkSecrets(
+         List.of(zip(true, "new-id", null)), List.of(stored), false));
+   }
+
+   @Test
+   void theStoredZipSecretIsMatchedByPositionNotByAnyAction() {
+      ScheduleActionModel first = zip(true, "one", null);
+      ScheduleActionModel second = zip(false, null, "pw");
+      assertThrows(IllegalArgumentException.class, () -> checkSecrets(
+         List.of(zip(false, null, "pw"), zip(true, "one", null)), List.of(first, second), false));
+   }
+
+   @Test
+   void aSaveToDiskSecretIdIsRefusedNamingTheEntry() {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+         checkSecrets(List.of(zip(false, null, "pw"),
+                              files(path("/tmp/a", false, null),
+                                    path("sftp://h/x", true, "disk-secret"))), null, false));
+      assertTrue(e.getMessage().contains("actions[1].serverFilePaths[1].secretId"),
+                 e.getMessage());
+      assertTrue(e.getMessage().contains("username"), e.getMessage());
+   }
+
+   @Test
+   void aSaveToDiskSecretIdTheActionAlreadyStoresPassesWhateverItsOrder() {
+      ScheduleActionModel stored = files(path("sftp://h/y", true, "other"),
+                                         path("sftp://h/x", true, "disk-secret"));
+      assertDoesNotThrow(() -> checkSecrets(
+         List.of(files(path("sftp://h/x", true, "disk-secret"))), List.of(stored), false));
+   }
+
+   @Test
+   void aSaveToDiskSecretIdForAnotherPathOrIdIsRefusedOnAnUpdate() {
+      ScheduleActionModel stored = files(path("sftp://h/x", true, "disk-secret"));
+      assertThrows(IllegalArgumentException.class, () -> checkSecrets(
+         List.of(files(path("sftp://h/z", true, "disk-secret"))), List.of(stored), false));
+      assertThrows(IllegalArgumentException.class, () -> checkSecrets(
+         List.of(files(path("sftp://h/x", true, "another"))), List.of(stored), false));
+   }
+
+   @Test
+   void theStoredTaskIsOnlyReadForASecret() {
+      boolean[] read = {false};
+      assertDoesNotThrow(() -> WizScheduleEditorOptions.requireSecretsKept(
+         List.of(zip(false, null, "pw")), () -> {
+            read[0] = true;
+            return List.of();
+         }, false));
+      assertFalse(read[0]);
+   }
 }
