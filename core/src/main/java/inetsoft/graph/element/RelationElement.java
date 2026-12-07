@@ -1344,6 +1344,23 @@ public class RelationElement extends GraphElement {
       return boxInk;
    }
 
+   /**
+    * Set the card colour the box behind a label outside its node falls back to. The box takes the
+    * colour painted behind the plot, or this card colour where the plot paints none, opaque.
+    * @param card the card colour, null for a white box at 0.8.
+    */
+   public void setLabelBoxFallback(Color card) {
+      this.labelBoxFallback = card;
+   }
+
+   /**
+    * Get the card colour the box behind a label outside its node falls back to, null for a white
+    * box at 0.8.
+    */
+   public Color getLabelBoxFallback() {
+      return labelBoxFallback;
+   }
+
    @Override
    public boolean equalsContent(Object obj) {
       if(!super.equalsContent(obj)) {
@@ -1366,6 +1383,7 @@ public class RelationElement extends GraphElement {
             boxTintAlpha == elem.boxTintAlpha &&
             Objects.equals(boxTintBackdrop, elem.boxTintBackdrop) &&
             Objects.equals(boxInk, elem.boxInk) &&
+            Objects.equals(labelBoxFallback, elem.labelBoxFallback) &&
             Objects.equals(nodeColors, elem.nodeColors) &&
             Objects.equals(nodeSizes, elem.nodeSizes) &&
             Objects.equals(layoutSize, elem.layoutSize) &&
@@ -1410,6 +1428,7 @@ public class RelationElement extends GraphElement {
    private double boxTintAlpha = 0;
    private Color boxTintBackdrop;
    private Color boxInk;
+   private Color labelBoxFallback;
    // derived; populated by mxLayout, not part of element identity
    private transient Point2D layoutCenter;
    private transient double layoutRadius;

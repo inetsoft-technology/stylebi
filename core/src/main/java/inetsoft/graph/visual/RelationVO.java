@@ -79,7 +79,15 @@ public class RelationVO extends ElementVO {
 
             // avoid edge line strikes through labels.
             if(!elem.isLabelInside() && vtext.getTextSpec().getBackground() == null) {
-               vtext.getTextSpec().setBackground(new Color(1, 1, 1, 0.8f));
+               if(elem.getLabelBoxFallback() != null) {
+                  // the colour painted behind the plot, opaque, in a copy of the shared spec
+                  TextSpec spec = vtext.getTextSpec().clone();
+                  spec.setBackground(GTool.getSurfaceColor(coord, elem.getLabelBoxFallback()));
+                  vtext.setTextSpec(spec);
+               }
+               else {
+                  vtext.getTextSpec().setBackground(new Color(1, 1, 1, 0.8f));
+               }
             }
 
             vtext.setWrapping(true);

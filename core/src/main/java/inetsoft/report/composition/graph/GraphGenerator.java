@@ -1798,7 +1798,8 @@ public abstract class GraphGenerator {
                                       RelationElement elem)
    {
       // set background so line doesn't cut across text label.
-      if(textSpec.getBackground() == null && !elem.isLabelInside()) {
+      // a marked chart's box is resolved when the label is drawn
+      if(!vizContext.modern && textSpec.getBackground() == null && !elem.isLabelInside()) {
          textSpec.setBackground(GTool.applyAlpha(plotdesc.getBackground(), 0.8));
       }
    }
@@ -5832,6 +5833,8 @@ public abstract class GraphGenerator {
          // an author's plot resize keeps today's layout
          relation.setPlotFit(!info.isWidthResized() && !info.isHeightResized());
          relation.setLabelLimit(ModernLabelRule.LIMIT_PX);
+         // an outside label's box takes the colour behind the plot instead of white at 0.8
+         relation.setLabelBoxFallback(VSObjectChromeDefaults.cardComposite(vizContext));
       }
       else if(elem instanceof TreemapElement treemap) {
          TreemapElement.Type mapType = treemap.getMapType();
