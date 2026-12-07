@@ -511,6 +511,8 @@ public class ViewsheetAction extends AbstractAction implements ViewsheetSupport 
       ScheduleViewsheetService vsService = ScheduleViewsheetService.getInstance();
       String id = null;
       Principal oldPrincipal = ThreadContext.getContextPrincipal();
+      // Bug #83251, hold the runtime viewsheet only while heap allows it
+      ExportAdmission.Permit admission = ExportAdmission.getInstance().acquire();
 
       try {
          // @by stephenwebster, For Bug #9554
@@ -531,9 +533,14 @@ public class ViewsheetAction extends AbstractAction implements ViewsheetSupport 
                       closeId, id, this.id, principal);
          }
 
-         closeViewsheet(closeId, principal, vsService);
-         this.id = null; // Clear instance field after closing
-         ThreadContext.setContextPrincipal(oldPrincipal);
+         try {
+            closeViewsheet(closeId, principal, vsService);
+         }
+         finally {
+            this.id = null; // Clear instance field after closing
+            ThreadContext.setContextPrincipal(oldPrincipal);
+            admission.close();
+         }
       }
    }
 

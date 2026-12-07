@@ -1,0 +1,196 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.sree.schedule;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Tag("core")
+@Timeout(30)
+class ExportAdmissionTest {
+   static class Probe implements ExportAdmission.HeapProbe {
+      final AtomicLong used = new AtomicLong();
+      final AtomicLong gcs = new AtomicLong();
+
+      public long usedBytes() { return used.get(); }
+      public long maxBytes() { return 1000; }
+      public void requestGc() { gcs.incrementAndGet(); }
+   }
+
+   private final ExecutorService pool = Executors.newCachedThreadPool();
+
+
+
+   /** Holder that acquires on its own thread and releases on request. */
+   private class Holder {
+      Holder(ExportAdmission a) {
+         f = pool.submit(() -> {
+            try(ExportAdmission.Permit p = a.acquire()) {
+               acquired.countDown();
+               release.await();
+            }
+            return null;
+         });
+      }
+      final CountDownLatch acquired = new CountDownLatch(1);
+      final CountDownLatch release = new CountDownLatch(1);
+      final Future<Object> f;
+   }
+
+   @Test
+   void floorAlwaysAdmittedEvenUnderPressure() throws Exception {
+      Probe probe = new Probe();
+      probe.used.set(990);
+      ExportAdmission a = new ExportAdmission(2, 0, 0.7, probe, 20);
+      Holder h1 = new Holder(a);
+      Holder h2 = new Holder(a);
+      assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
+      assertTrue(h2.acquired.await(2, TimeUnit.SECONDS));
+      h1.release.countDown();
+      h2.release.countDown();
+   }
+
+   @Test
+   void blockedAboveFloorUnderPressureAndReleasedWhenHolderExits() throws Exception {
+      Probe probe = new Probe();
+      probe.used.set(990);
+      ExportAdmission a = new ExportAdmission(1, 0, 0.7, probe, 20);
+      Holder h1 = new Holder(a);
+      assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
+      Holder h2 = new Holder(a);
+      assertFalse(h2.acquired.await(300, TimeUnit.MILLISECONDS));
+      h1.release.countDown();
+      assertTrue(h2.acquired.await(2, TimeUnit.SECONDS));
+      h2.release.countDown();
+   }
+
+   @Test
+   void releasedWhenPressureDrops() throws Exception {
+      Probe probe = new Probe();
+      probe.used.set(990);
+      ExportAdmission a = new ExportAdmission(1, 0, 0.7, probe, 20);
+      Holder h1 = new Holder(a);
+      assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
+      Holder h2 = new Holder(a);
+      assertFalse(h2.acquired.await(200, TimeUnit.MILLISECONDS));
+      assertTrue(probe.gcs.get() >= 1);
+      probe.used.set(100);
+      assertTrue(h2.acquired.await(2, TimeUnit.SECONDS));
+      h1.release.countDown();
+      h2.release.countDown();
+   }
+
+   @Test
+   void admittedAboveFloorWhenHeapIsFine() throws Exception {
+      Probe probe = new Probe();
+      probe.used.set(100);
+      ExportAdmission a = new ExportAdmission(1, 0, 0.7, probe, 20);
+      Holder h1 = new Holder(a);
+      Holder h2 = new Holder(a);
+      Holder h3 = new Holder(a);
+      assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
+      assertTrue(h2.acquired.await(2, TimeUnit.SECONDS));
+      assertTrue(h3.acquired.await(2, TimeUnit.SECONDS));
+      h1.release.countDown();
+      h2.release.countDown();
+      h3.release.countDown();
+   }
+
+   @Test
+   void hardCapBoundsConcurrencyEvenWithFreeHeap() throws Exception {
+      Probe probe = new Probe();
+      ExportAdmission a = new ExportAdmission(1, 2, 0.7, probe, 20);
+      Holder h1 = new Holder(a);
+      Holder h2 = new Holder(a);
+      assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
+      assertTrue(h2.acquired.await(2, TimeUnit.SECONDS));
+      Holder h3 = new Holder(a);
+      assertFalse(h3.acquired.await(300, TimeUnit.MILLISECONDS));
+      h1.release.countDown();
+      assertTrue(h3.acquired.await(2, TimeUnit.SECONDS));
+      h2.release.countDown();
+      h3.release.countDown();
+   }
+
+   @Test
+   void reentrantOnSameThread() throws Exception {
+      Probe probe = new Probe();
+      probe.used.set(990);
+      ExportAdmission a = new ExportAdmission(1, 1, 0.7, probe, 20);
+      Future<Integer> f = pool.submit(() -> {
+         try(ExportAdmission.Permit p1 = a.acquire(); ExportAdmission.Permit p2 = a.acquire()) {
+            return a.getActiveCount();
+         }
+      });
+      assertEquals(1, f.get(2, TimeUnit.SECONDS));
+      assertEquals(0, a.getActiveCount());
+   }
+
+   @Test
+   void interruptionWhileWaitingLeavesQueueUsable() throws Exception {
+      Probe probe = new Probe();
+      probe.used.set(990);
+      ExportAdmission a = new ExportAdmission(1, 0, 0.7, probe, 20);
+      Holder h1 = new Holder(a);
+      assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
+      CountDownLatch started = new CountDownLatch(1);
+      Future<Boolean> f = pool.submit(() -> {
+         started.countDown();
+         try {
+            a.acquire();
+            return false;
+         }
+         catch(InterruptedException e) {
+            return true;
+         }
+      });
+      started.await();
+      Thread.sleep(100);
+      f.cancel(true);
+      Thread.sleep(100);
+      h1.release.countDown();
+      Holder h3 = new Holder(a);
+      assertTrue(h3.acquired.await(2, TimeUnit.SECONDS));
+      h3.release.countDown();
+   }
+
+   @Test
+   void waitersAreAdmittedInArrivalOrder() throws Exception {
+      Probe probe = new Probe();
+      probe.used.set(990);
+      ExportAdmission a = new ExportAdmission(1, 0, 0.7, probe, 20);
+      Holder h1 = new Holder(a);
+      assertTrue(h1.acquired.await(2, TimeUnit.SECONDS));
+      Holder h2 = new Holder(a);
+      Thread.sleep(100);
+      Holder h3 = new Holder(a);
+      Thread.sleep(100);
+      h1.release.countDown();
+      assertTrue(h2.acquired.await(2, TimeUnit.SECONDS));
+      assertFalse(h3.acquired.await(200, TimeUnit.MILLISECONDS));
+      h2.release.countDown();
+      assertTrue(h3.acquired.await(2, TimeUnit.SECONDS));
+      h3.release.countDown();
+   }
+}
