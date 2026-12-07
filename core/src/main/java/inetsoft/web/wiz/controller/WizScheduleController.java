@@ -116,10 +116,12 @@ public class WizScheduleController {
    }
 
    @PutMapping(value = "/tasks/{name}", produces = MediaType.APPLICATION_JSON_VALUE)
-   public TaskView update(@PathVariable("name") String name, @RequestBody TaskRequest request,
+   public TaskView update(@PathVariable("name") String name,
+                          @RequestParam(value = "owner", required = false) String owner,
+                          @RequestBody TaskRequest request,
                           Principal principal, @LinkUri String linkUri) throws Exception
    {
-      return service.update(name, request, principal, linkUri);
+      return service.update(name, owner, request, principal, linkUri);
    }
 
    /** What the matching create would store; refuses what it would refuse, stores nothing. */
@@ -133,26 +135,31 @@ public class WizScheduleController {
    /** What the matching update would store; refuses what it would refuse, stores nothing. */
    @PutMapping(value = "/tasks/{name}/validate", produces = MediaType.APPLICATION_JSON_VALUE)
    public TaskView validateUpdate(@PathVariable("name") String name,
+                                  @RequestParam(value = "owner", required = false) String owner,
                                   @RequestBody TaskRequest request, Principal principal,
                                   @LinkUri String linkUri) throws Exception
    {
-      return service.validateUpdate(name, request, principal, linkUri);
+      return service.validateUpdate(name, owner, request, principal, linkUri);
    }
 
    /** The task the matching delete would remove; refuses what it would refuse, removes nothing. */
    @GetMapping(value = "/tasks/{name}/validate-delete",
                produces = MediaType.APPLICATION_JSON_VALUE)
-   public TaskView validateDelete(@PathVariable("name") String name, Principal principal)
+   public TaskView validateDelete(@PathVariable("name") String name,
+                                  @RequestParam(value = "owner", required = false) String owner,
+                                  Principal principal)
       throws Exception
    {
-      return service.validateDelete(name, principal);
+      return service.validateDelete(name, owner, principal);
    }
 
    @DeleteMapping(value = "/tasks/{name}", produces = MediaType.APPLICATION_JSON_VALUE)
-   public Map<String, Object> delete(@PathVariable("name") String name, Principal principal)
+   public Map<String, Object> delete(@PathVariable("name") String name,
+                                     @RequestParam(value = "owner", required = false) String owner,
+                                     Principal principal)
       throws Exception
    {
-      service.delete(name, principal);
+      service.delete(name, owner, principal);
       return Map.of("deleted", true, "name", name);
    }
 
@@ -165,7 +172,8 @@ public class WizScheduleController {
                                              Principal principal)
       throws Exception
    {
-      return service.validateDeleteTasks(request == null ? null : request.names(), principal);
+      return service.validateDeleteTasks(request == null ? null : request.names(),
+                                         request == null ? null : request.tasks(), principal);
    }
 
    /** Deletes several of the caller's own tasks, all or none. */
@@ -175,6 +183,7 @@ public class WizScheduleController {
       throws Exception
    {
       List<String> deleted = service.deleteTasks(request == null ? null : request.names(),
+                                                 request == null ? null : request.tasks(),
                                                  principal);
       return Map.of("deleted", true, "names", deleted);
    }
@@ -233,9 +242,12 @@ public class WizScheduleController {
       return folders.apply(request, principal);
    }
 
-   /** The names of the tasks to delete together. */
+   /**
+    * The tasks to delete together: {@code names} for the caller's own tasks, or {@code tasks}
+    * ({name, owner} each) when any is a task of another owner (Bug #83320); not both.
+    */
    @JsonIgnoreProperties(ignoreUnknown = false)
-   public record DeleteTasksRequest(List<String> names) {
+   public record DeleteTasksRequest(List<String> names, List<WizScheduleService.TaskRef> tasks) {
    }
 
    /**
@@ -245,31 +257,36 @@ public class WizScheduleController {
     */
    @GetMapping(value = "/tasks/{name}/editor", produces = MediaType.APPLICATION_JSON_VALUE)
    public ScheduleTaskEditorModel getEditorModel(@PathVariable("name") String name,
+                                                 @RequestParam(value = "owner", required = false)
+                                                 String owner,
                                                  Principal principal)
       throws Exception
    {
-      return service.getEditorModel(name, principal);
+      return service.getEditorModel(name, owner, principal);
    }
 
    /** Saves the editor model over one of the caller's own tasks, as the Schedule tab does. */
    @PutMapping(value = "/tasks/{name}/editor", produces = MediaType.APPLICATION_JSON_VALUE)
    public TaskView saveEditorModel(@PathVariable("name") String name,
+                                   @RequestParam(value = "owner", required = false) String owner,
                                    @RequestBody ScheduleTaskEditorModel model,
                                    Principal principal, @LinkUri String linkUri)
       throws Exception
    {
-      return service.saveEditorModel(name, null, model, true, principal, linkUri);
+      return service.saveEditorModel(name, owner, null, model, true, principal, linkUri);
    }
 
    /** What the matching editor save would store; refuses what it would refuse, stores nothing. */
    @PutMapping(value = "/tasks/{name}/editor/validate",
                produces = MediaType.APPLICATION_JSON_VALUE)
    public TaskView validateEditorModel(@PathVariable("name") String name,
+                                       @RequestParam(value = "owner", required = false)
+                                       String owner,
                                        @RequestBody ScheduleTaskEditorModel model,
                                        Principal principal, @LinkUri String linkUri)
       throws Exception
    {
-      return service.saveEditorModel(name, null, model, false, principal, linkUri);
+      return service.saveEditorModel(name, owner, null, model, false, principal, linkUri);
    }
 
    /** Creates a task of the caller from an editor model, in a task folder they can read. */
