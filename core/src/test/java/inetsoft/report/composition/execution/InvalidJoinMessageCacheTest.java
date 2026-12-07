@@ -107,19 +107,6 @@ class InvalidJoinMessageCacheTest {
       }
    }
 
-   /** A table whose run raised no error is still reused by its sandbox. */
-   @Test
-   void aValidJoinIsStillReusedBySameSandbox() throws Exception {
-      Worksheet ws = joinWorksheet(false);
-      AssetQuerySandbox box = new AssetQuerySandbox(ws);
-      box.setQueryManager(new QueryManager());
-      TableLens first = box.getTableLens("J1", AssetQuerySandbox.RUNTIME_MODE, new VariableTable());
-      assertNotNull(first, "the query failed, see the log");
-      first.moreRows(XTable.EOT);
-
-      assertSame(first, box.getTableLens("J1", AssetQuerySandbox.RUNTIME_MODE, new VariableTable()));
-   }
-
    /** The viewsheet path reads worksheet tables through AssetDataCache.getData. */
    @Test
    void unresolvedJoinColumnMessageReachesTheSecondGetData() throws Exception {

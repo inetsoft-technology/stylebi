@@ -1388,7 +1388,6 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
          table2, mode, this, false, touchTime, true, false);
 
       TableLens base;
-      long errorCount = CoreTool.getErrorMessageCount();
 
       try {
          VariableTable vars2;
@@ -1467,12 +1466,7 @@ public class AssetQuerySandbox implements Serializable, Cloneable, ActionListene
          chash = table.getColumnSelection(pub).hashCode();
       }
 
-      // a result that came with an error message is not cached: a cache hit does not replay the
-      // message, so a later read of the table would show the result without the reason
-      // (bug #81091, as in AssetDataCache and AssetQuery)
-      if(CoreTool.getErrorMessageCount() == errorCount) {
-         putTableLens0(name, mode, table.isAggregate(), base, chash);
-      }
+      putTableLens0(name, mode, table.isAggregate(), base, chash);
 
       return base;
    }
