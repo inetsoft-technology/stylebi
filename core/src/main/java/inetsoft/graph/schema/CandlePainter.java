@@ -46,6 +46,7 @@ public class CandlePainter extends SchemaPainter {
    @Override
    public void init(SchemaGeometry geometry, Coordinate coord) {
       this.geometry = geometry;
+      this.coord = coord;
       double[] tuple = geometry.getTuple();
       double[] vars = geometry.getVarTuple();
       boolean hasX = coord instanceof RectCoord && ((RectCoord) coord).getXScale() != null;
@@ -162,7 +163,11 @@ public class CandlePainter extends SchemaPainter {
             g.draw(new GeneralPath(getShape(i)));
          }
          else {
-            g.setColor(Color.white);
+            Color card = geometry.getElement() instanceof SchemaElement elem ?
+               elem.getMaskFallback() : null;
+
+            // the colour painted behind the plot instead of white
+            g.setColor(card != null ? GTool.getSurfaceColor(coord, card) : Color.white);
             g.fill(getShape(i));
             g.setColor(color);
 
@@ -234,5 +239,7 @@ public class CandlePainter extends SchemaPainter {
    private boolean negative = false;
    // the body's natural width in chart units
    private double bodyWidth;
+   // the coordinate the candle is drawn in
+   private Coordinate coord;
    private static final long serialVersionUID = 1L;
 }

@@ -17,7 +17,10 @@
  */
 package inetsoft.graph.schema;
 
+import inetsoft.graph.BackgroundPainter;
+import inetsoft.graph.PlotSpec;
 import inetsoft.graph.aesthetic.*;
+import inetsoft.graph.coord.RectCoord;
 import inetsoft.graph.schema.SchemaTestSupport.Fixture;
 import inetsoft.graph.schema.SchemaTestSupport.Mapping;
 import org.junit.jupiter.api.DisplayName;
@@ -37,10 +40,12 @@ import java.awt.*;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Line2D;
 import java.awt.image.BufferedImage;
+import java.util.function.Consumer;
 
 import static inetsoft.graph.schema.SchemaTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Candle painter geometry: the wick joins high and low, the body spans open and close, and the
@@ -195,6 +200,110 @@ class CandlePainterTest {
       painter.init(f.geometry, f.coord);
 
       assertEquals(Color.WHITE.getRGB(), paint(f).getRGB(50, 50));
+   }
+
+   // -------------------------------------------------------------------------- body mask
+
+   private static final Color LIGHT_CARD = new Color(0xECEBE9);
+   private static final Color DARK_CARD = new Color(0x313034);
+   private static final Color LIGHT_PLOT = new Color(0xF3EFE6);
+   private static final Color DARK_PLOT = new Color(0x26303A);
+
+   // body x 35-65, y 40-60, outline on its edges; the wick runs down x 50 from y 20 to 80
+   private static Fixture masked(Color fallback, Consumer<PlotSpec> spec, double close,
+                                 double open)
+   {
+      Fixture f = fixture(new CandlePainter(), true, Mapping.PIXEL, 100, 80, close, open, 20);
+      PlotSpec plot = new PlotSpec();
+      spec.accept(plot);
+      when(f.coord.getPlotSpec()).thenReturn(plot);
+      f.element.setMaskFallback(fallback);
+      return f;
+   }
+
+   private static Fixture rising(Color fallback, Consumer<PlotSpec> spec) {
+      return masked(fallback, spec, 60, 40);
+   }
+
+   // inside the body, on and off the wick column
+   private static void assertBody(Color expected, Fixture f, String msg) {
+      BufferedImage img = paint(f);
+
+      assertEquals(Color.GREEN.getRGB(), img.getRGB(50, 30), "premise: the wick, " + msg);
+      assertEquals(hex(expected.getRGB()), hex(img.getRGB(50, 50)), "on the wick, " + msg);
+      assertEquals(hex(expected.getRGB()), hex(img.getRGB(40, 45)), "off the wick, " + msg);
+   }
+
+   private static String hex(int argb) {
+      return String.format("#%06X", argb & 0xFFFFFF);
+   }
+
+   @Test
+   @DisplayName("with no plot colour the rising body is the card")
+   void risingBodyIsTheCard() {
+      assertBody(LIGHT_CARD, rising(LIGHT_CARD, spec -> {}), "light");
+      assertBody(DARK_CARD, rising(DARK_CARD, spec -> {}), "dark");
+   }
+
+   @Test
+   @DisplayName("a painted plot colour is the rising body")
+   void risingBodyIsThePlotColour() {
+      assertBody(LIGHT_PLOT, rising(LIGHT_CARD, spec -> spec.setBackground(LIGHT_PLOT)), "light");
+      assertBody(DARK_PLOT, rising(DARK_CARD, spec -> spec.setBackground(DARK_PLOT)), "dark");
+   }
+
+   @Test
+   @DisplayName("a plot alpha replaces the colour's alpha, then the colour is flattened over the card")
+   void plotAlphaIsFlattenedOverTheCard() {
+      assertBody(new Color(0x2C3037), rising(DARK_CARD, spec -> {
+         spec.setBackground(DARK_PLOT);
+         spec.setAlpha(0.5);
+      }), "dark, alpha 0.5");
+      assertBody(new Color(0xEEECE8), rising(LIGHT_CARD, spec -> {
+         spec.setBackground(LIGHT_PLOT);
+         spec.setAlpha(0.3);
+      }), "light, alpha 0.3");
+      assertBody(new Color(0x2C3037), rising(DARK_CARD,
+         spec -> spec.setBackground(new Color(0x26, 0x30, 0x3A, 127))), "dark, translucent colour");
+   }
+
+   @Test
+   @DisplayName("a plot background image or painter gives the card")
+   void imageOrPainterGivesTheCard() {
+      assertBody(DARK_CARD, rising(DARK_CARD, spec -> {
+         spec.setBackground(DARK_PLOT);
+         spec.setBackgroundImage(new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB));
+      }), "image");
+      assertBody(LIGHT_CARD, rising(LIGHT_CARD, spec -> {
+         spec.setBackground(LIGHT_PLOT);
+         spec.setBackgroundPainter(mock(BackgroundPainter.class));
+      }), "painter");
+   }
+
+   @Test
+   @DisplayName("the mask follows a plot colour on the coordinate's parent")
+   void maskWalksUpToTheParentCoordinate() {
+      Fixture f = rising(DARK_CARD, spec -> {});
+      RectCoord parent = new RectCoord();
+      parent.getPlotSpec().setBackground(DARK_PLOT);
+      when(f.coord.getParentCoordinate()).thenReturn(parent);
+
+      assertBody(DARK_PLOT, f, "parent colour");
+   }
+
+   @Test
+   @DisplayName("a falling body stays solid over the mask")
+   void fallingBodyIsSolid() {
+      Fixture f = masked(DARK_CARD, spec -> spec.setBackground(DARK_PLOT), 40, 60);
+
+      assertBody(Color.GREEN, f, "falling");
+   }
+
+   @Test
+   @DisplayName("with no mask fallback the rising body stays white")
+   void noFallbackKeepsWhite() {
+      assertBody(Color.WHITE, rising(null, spec -> {}), "no plot colour");
+      assertBody(Color.WHITE, rising(null, spec -> spec.setBackground(DARK_PLOT)), "plot colour");
    }
 
    // ------------------------------------------------------------------------------- others
