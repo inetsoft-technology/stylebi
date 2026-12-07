@@ -61,6 +61,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Color;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
 import java.awt.geom.Rectangle2D;
@@ -764,6 +765,104 @@ class ModernMarkRulesTest {
       cinfo.setRTTargetField(target);
       cinfo.setSizeField(size);
       cinfo.updateChartType(false);
+      return new Chart(cinfo, rows);
+   }
+
+   @Test
+   void aMarkedHierarchySeamFallsBackToTheCardOnBothBrushingLayers() {
+      Map<VizMark, Color> cards = Map.of(VizMark.MODERN_LIGHT, new Color(0xECEBE9),
+                                         VizMark.MODERN_DARK, new Color(0x313034));
+
+      for(int type : SEAM_TYPES) {
+         for(Map.Entry<VizMark, Color> card : cards.entrySet()) {
+            List<TreemapElement> elems = treemaps(hierarchyChart(type), card.getKey(), true);
+            String msg = "chart type " + type + ", " + card.getKey();
+
+            assertEquals(2, elems.size(), "premise: the all-data and the brushed element, " + msg);
+            assertTrue(elems.stream().anyMatch(e -> e.getHint("overlaid") != null),
+                       "premise: the all-data element, " + msg);
+            assertTrue(elems.stream().anyMatch(e -> e.getHint("overlay") != null),
+                       "premise: the brushed element, " + msg);
+
+            for(TreemapElement elem : elems) {
+               assertEquals(card.getValue(), elem.getSeamFallback(), msg);
+               assertNull(elem.getBorderColor(), "no border colour is written, " + msg);
+            }
+         }
+      }
+   }
+
+   @Test
+   void aMarkedHierarchyWithoutBrushingHasTheSeamFallback() {
+      for(int type : SEAM_TYPES) {
+         List<TreemapElement> elems = treemaps(hierarchyChart(type), VizMark.MODERN_DARK, false);
+
+         assertEquals(1, elems.size(), "premise: one element, chart type " + type);
+         assertEquals(new Color(0x313034), elems.get(0).getSeamFallback(), "chart type " + type);
+         assertNull(elems.get(0).getBorderColor(), "chart type " + type);
+      }
+   }
+
+   @Test
+   void aClassicHierarchyHasNoSeamFallback() {
+      for(int type : SEAM_TYPES) {
+         List<TreemapElement> elems = treemaps(hierarchyChart(type), null, true);
+
+         assertEquals(2, elems.size(), "premise: both brushing layers, chart type " + type);
+         elems.forEach(e -> assertNull(e.getSeamFallback(), "chart type " + type));
+      }
+   }
+
+   @Test
+   void aMarkedCirclePackingHasNoSeamFallback() {
+      List<TreemapElement> elems = treemaps(hierarchyChart(GraphTypes.CHART_CIRCLE_PACKING),
+                                            VizMark.MODERN_LIGHT, true);
+
+      assertFalse(elems.isEmpty(), "premise: circle packing elements");
+      elems.forEach(e -> assertEquals(TreemapElement.Type.CIRCLE, e.getMapType(), "premise"));
+      elems.forEach(e -> assertNull(e.getSeamFallback()));
+   }
+
+   private static final int[] SEAM_TYPES = {
+      GraphTypes.CHART_TREEMAP, GraphTypes.CHART_SUNBURST, GraphTypes.CHART_ICICLE };
+
+   // with brushing, the first data row is the brushed data
+   private static List<TreemapElement> treemaps(Chart chart, VizMark mark, boolean brushed) {
+      Object[][] rows = brushed ? new Object[][] { chart.rows()[0], chart.rows()[1] } : null;
+      EGraph graph = generator(chart, mark, rows).createEGraph();
+      List<TreemapElement> elems = new ArrayList<>();
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         if(graph.getElement(i) instanceof TreemapElement elem) {
+            elems.add(elem);
+         }
+      }
+
+      return elems;
+   }
+
+   // Division then Department in the tree, sized by Sum(Total)
+   private static Chart hierarchyChart(int chartType) {
+      VSChartAggregateRef total = agg("Total", "Sum");
+      VSAestheticRef size = new VSAestheticRef();
+      size.setDataRef(total);
+      size.setRTDataRef(total);
+      size.setVisualFrameWrapper(new LinearSizeFrameWrapper());
+      VSChartInfo cinfo = new DefaultVSChartInfo();
+      cinfo.setChartType(chartType);
+      cinfo.setRTChartType(chartType);
+      cinfo.addGroupField(dim("Division"));
+      cinfo.addGroupField(dim("Department"));
+      cinfo.setSizeField(size);
+      cinfo.updateChartType(false);
+      Object[][] rows = {
+         { "Division", "Department", GraphUtil.getName(total) },
+         { "East", "Sales", 100.0 },
+         { "East", "Support", 200.0 },
+         { "West", "Sales", 300.0 },
+         { "West", "Support", 150.0 },
+      };
+
       return new Chart(cinfo, rows);
    }
 

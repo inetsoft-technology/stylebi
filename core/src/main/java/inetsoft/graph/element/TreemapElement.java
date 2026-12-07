@@ -300,6 +300,22 @@ public class TreemapElement extends GraphElement {
    }
 
    /**
+    * Set the card colour a seam without a border colour falls back to. The seam takes the colour
+    * painted behind the plot, or this card colour where the plot paints none.
+    * @param card the card colour, null to draw the seams white.
+    */
+   public void setSeamFallback(Color card) {
+      this.seamFallback = card;
+   }
+
+   /**
+    * Get the card colour a seam without a border colour falls back to, null for white seams.
+    */
+   public Color getSeamFallback() {
+      return seamFallback;
+   }
+
+   /**
     * Check if an icicle lays out each level from the top, the first value at the top.
     */
    public boolean isTopDown() {
@@ -673,7 +689,8 @@ public class TreemapElement extends GraphElement {
       return treeDims.equals(elem.treeDims) && algorithm.equals(elem.algorithm) &&
          mapType.equals(elem.mapType) && backgrounds.equals(elem.backgrounds) &&
          orientation.equals(elem.orientation) && levelStepBase == elem.levelStepBase &&
-         Objects.equals(levelStepCard, elem.levelStepCard) && topDown == elem.topDown;
+         Objects.equals(levelStepCard, elem.levelStepCard) && topDown == elem.topDown &&
+         Objects.equals(seamFallback, elem.seamFallback);
    }
 
    @Override
@@ -696,6 +713,7 @@ public class TreemapElement extends GraphElement {
    private Map<Integer, Color> borderColors = new HashMap<>();
    private int levelStepBase = -1;
    private Color levelStepCard;
+   private Color seamFallback;
    private boolean topDown;
 
    private static final long serialVersionUID = 1L;

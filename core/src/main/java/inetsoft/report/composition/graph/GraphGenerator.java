@@ -5829,17 +5829,23 @@ public abstract class GraphGenerator {
          relation.setPlotFit(!info.isWidthResized() && !info.isHeightResized());
          relation.setLabelLimit(ModernLabelRule.LIMIT_PX);
       }
-      else if(elem instanceof TreemapElement treemap &&
-              (treemap.getMapType() == TreemapElement.Type.SUNBURST ||
-               treemap.getMapType() == TreemapElement.Type.ICICLE))
-      {
-         treemap.setLevelStep(getLevelStepBase(treemap),
-                              VSObjectChromeDefaults.cardComposite(vizContext));
-         // an icicle reads top-down, in its legend's order
-         treemap.setTopDown(treemap.getMapType() == TreemapElement.Type.ICICLE);
+      else if(elem instanceof TreemapElement treemap) {
+         TreemapElement.Type mapType = treemap.getMapType();
+
+         // seams and frame take the colour behind the plot instead of white
+         if(mapType != TreemapElement.Type.CIRCLE) {
+            treemap.setSeamFallback(VSObjectChromeDefaults.cardComposite(vizContext));
+         }
+
+         if(mapType == TreemapElement.Type.SUNBURST || mapType == TreemapElement.Type.ICICLE) {
+            treemap.setLevelStep(getLevelStepBase(treemap),
+                                 VSObjectChromeDefaults.cardComposite(vizContext));
+            // an icicle reads top-down, in its legend's order
+            treemap.setTopDown(mapType == TreemapElement.Type.ICICLE);
+         }
 
          // a ring label too long for its segment is cut and ends with an ellipsis
-         if(treemap.getMapType() == TreemapElement.Type.SUNBURST) {
+         if(mapType == TreemapElement.Type.SUNBURST) {
             treemap.setHint(CircularVOText.HINT_ELLIPSIS, "true");
          }
       }

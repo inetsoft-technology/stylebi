@@ -26,6 +26,7 @@ import inetsoft.graph.visual.*;
 import inetsoft.uql.util.XUtil;
 import inetsoft.util.Catalog;
 import inetsoft.util.CoreTool;
+import inetsoft.util.ObjectWrapper;
 import inetsoft.util.graphics.SVGSupport;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import net.jafama.FastMath;
@@ -1415,6 +1416,59 @@ public final class GTool {
       }
 
       return new Color(clr.getRed(), clr.getGreen(), clr.getBlue(), (int) (alpha * 255));
+   }
+
+   /**
+    * Get the opaque colour painted behind a plot. The nearest plot spec that paints something,
+    * from the coordinate up through its parents, decides, checked in the order the plot paints
+    * it. A background painter or image gives the card colour; a colour gets the spec alpha the
+    * way the plot applies it and is flattened over the card colour. Bands are ignored.
+    * @param coord the coordinate a mark is drawn in, may be null.
+    * @param card the opaque card colour under the plot.
+    * @return the plot colour, or the card colour if no plot spec paints one.
+    */
+   public static Color getSurfaceColor(Coordinate coord, Color card) {
+      for(Coordinate c = coord; c != null; c = c.getParentCoordinate()) {
+         PlotSpec spec = c.getPlotSpec();
+
+         if(spec == null) {
+            continue;
+         }
+
+         Image img = spec.getBackgroundImage();
+
+         if(img instanceof ObjectWrapper) {
+            img = (Image) ((ObjectWrapper) img).unwrap();
+         }
+
+         if(spec.getBackgroundPainter() != null || img != null) {
+            return card;
+         }
+
+         Color clr = spec.getBackground();
+
+         if(clr != null) {
+            if(spec.getAlpha() < 1) {
+               clr = applyAlpha(clr, spec.getAlpha());
+            }
+
+            return flattenOver(clr, card);
+         }
+      }
+
+      return card;
+   }
+
+   // a translucent colour over an opaque backdrop, rounded per channel
+   private static Color flattenOver(Color clr, Color backdrop) {
+      if(clr.getAlpha() == 255 || backdrop == null) {
+         return clr;
+      }
+
+      float a = clr.getAlpha() / 255f;
+      return new Color(Math.round(backdrop.getRed() * (1 - a) + clr.getRed() * a),
+                       Math.round(backdrop.getGreen() * (1 - a) + clr.getGreen() * a),
+                       Math.round(backdrop.getBlue() * (1 - a) + clr.getBlue() * a));
    }
 
    /**
