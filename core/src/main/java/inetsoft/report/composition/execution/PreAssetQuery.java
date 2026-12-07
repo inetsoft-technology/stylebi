@@ -4966,7 +4966,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
                subsql, XExpression.SUBQUERY);
 
             if(subexp == null) {
-               return super.createCondNode(cond, field, vars);
+               return super.createCondNode(evalPatternScriptValue(cond), field, vars);
             }
 
             XFilterNode condnode;
@@ -5010,6 +5010,45 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             // ignore the node
             return new XBinaryCondition(field, field, "=");
          }
+      }
+
+      /**
+       * Evaluate the JavaScript value of a like, starting with or contains condition on a
+       * numeric column before the node is created (bug #82491). The always-false check of a
+       * pattern that is not a number (e.g. '2%') looks at the value, and an unevaluated
+       * expression was only run when the LIKE literal was written, so the database got a
+       * real LIKE. The result goes into a copy of the condition, never into the shared
+       * worksheet condition, and the copy holds the result, so the script runs once. A script
+       * error is thrown to the caller, as from getExpression().
+       * @return the copy holding the script result, or the condition itself.
+       */
+      private Condition evalPatternScriptValue(Condition cond) {
+         int op = cond.getOperation();
+
+         if(op != XCondition.LIKE && op != XCondition.STARTING_WITH &&
+            op != XCondition.CONTAINS || !XSchema.isNumericType(cond.getType()) ||
+            cond.getValueCount() != 1 || !(cond.getValue(0) instanceof ExpressionValue eval) ||
+            !ExpressionValue.JAVASCRIPT.equals(eval.getType()))
+         {
+            return cond;
+         }
+
+         String exp = eval.getExpression();
+         Object val;
+
+         // the same scope as getExpression()
+         if(box.isScriptPoolMode()) {
+            VariableTable vtable = box.getVariableTable();
+            vtable = vtable == null ? new VariableTable() : vtable;
+            val = execScriptExpression(exp, cond, box, box.getScope().queryView(vtable, mode));
+         }
+         else {
+            val = execScriptExpression(exp, cond, box.getVariableTable(), box);
+         }
+
+         Condition copy = cond.clone();
+         copy.setValue(0, val);
+         return copy;
       }
 
       /**
