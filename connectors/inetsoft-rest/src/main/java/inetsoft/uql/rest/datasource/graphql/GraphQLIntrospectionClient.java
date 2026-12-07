@@ -159,7 +159,7 @@ final class GraphQLIntrospectionClient {
             // Not JSON -- root stays null, handled below alongside the empty-body case.
          }
 
-         String errorMessages = root == null ? null : extractErrorMessages(root.path("errors"));
+         String errorMessages = root == null ? null : GraphQLErrors.extractErrorMessages(root.path("errors"));
          JsonNode schema = root == null ? null : root.path("data").path("__schema");
          boolean schemaUsable = schema != null && !schema.isMissingNode() && !schema.isNull();
 
@@ -211,29 +211,6 @@ final class GraphQLIntrospectionClient {
       // No "variables" key: the introspection query takes no arguments, so omitting it is the
       // simpler of two spec-legal choices (over sending "variables": null).
       return MAPPER.writeValueAsString(Map.of("query", INTROSPECTION_QUERY));
-   }
-
-   /**
-    * @return a semicolon-joined rendering of every message in a GraphQL {@code errors} array, or
-    *         {@code null} if {@code errorsNode} isn't a non-empty array (no errors reported, or
-    *         the body wasn't shaped like a GraphQL response at all).
-    */
-   private static String extractErrorMessages(JsonNode errorsNode) {
-      if(errorsNode == null || !errorsNode.isArray() || errorsNode.isEmpty()) {
-         return null;
-      }
-
-      StringBuilder messages = new StringBuilder();
-
-      for(JsonNode error : errorsNode) {
-         if(messages.length() > 0) {
-            messages.append("; ");
-         }
-
-         messages.append(error.path("message").asText("(no message)"));
-      }
-
-      return messages.toString();
    }
 
    private static String rootMessage(Throwable t) {
