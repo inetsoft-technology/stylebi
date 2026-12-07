@@ -611,6 +611,34 @@ class CachedRowSelectorTest {
    }
 
    @Test
+   void aDecimalColumnFindsAGroupByANumberOrItsText() {
+      // a script looks a group up with a JS number (a Double) or with the typed text
+      BigDecimal a = new BigDecimal("12.50000001");
+      BigDecimal b = new BigDecimal("12.50000002");
+      XTable table = typedTable(String.class, a, b, new BigDecimal("12.5"));
+
+      assertEquals(Set.of(1), matchingRows(table, 12.50000001));
+      assertEquals(Set.of(2), matchingRows(table, 12.50000002));
+      assertEquals(Set.of(3), matchingRows(table, 12.5));
+      assertEquals(Set.of(1), matchingRows(table, "12.50000001"));
+      assertEquals(Set.of(2), matchingRows(table, "12.50000002"));
+      assertEquals(Set.of(3), matchingRows(table, "12.5"));
+   }
+
+   @Test
+   void longsADoubleColumnWouldRoundKeepTheirOwnRows() {
+      // 9007199254740995 and 9007199254740997 are the same double
+      XTable table = typedTable(Double.class, 9_007_199_254_740_993L, 9_007_199_254_740_995L,
+                                9_007_199_254_740_997L, 7L);
+
+      assertEquals(Set.of(1), matchingRows(table, 9_007_199_254_740_993L));
+      assertEquals(Set.of(2), matchingRows(table, 9_007_199_254_740_995L));
+      assertEquals(Set.of(3), matchingRows(table, 9_007_199_254_740_997L));
+      assertEquals(Set.of(4), matchingRows(table, 7L));
+      assertEquals(Set.of(4), matchingRows(table, 7.0));
+   }
+
+   @Test
    void longsAnIntegerColumnWouldWrapKeepTheirOwnRows() {
       XTable table = typedTable(Integer.class, 1L, 1L + (1L << 32), 7);
 
