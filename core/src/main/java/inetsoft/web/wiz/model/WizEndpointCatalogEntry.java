@@ -27,16 +27,26 @@ import java.util.List;
  *
  * <p>{@code paged} is boxed rather than primitive because several connectors write it as the STRING
  * {@code "true"} and others omit it entirely; Jackson coerces the string, and the box lets "absent"
- * stay distinguishable from "false".</p>
+ * stay distinguishable from "false". As parsed it is only the JSON flag, which is not the
+ * connector's pagination switch: {@code EndpointCatalogReader#readWithConnectorPaging} replaces it
+ * with the connector's own {@code isPaged()} answer for the endpoint.</p>
  *
  * <p>Unknown properties are ignored on purpose, and the reverse of what the connector's own loader
  * requires. Fifteen connectors declare extra endpoint properties of their own — {@code pageType},
- * {@code post}, {@code bodyTemplate}, {@code pageLimit}, {@code pagePath},
- * {@code pageRequiredParameter}, {@code paginationPath}, {@code freePageLimit}, {@code url} — none
- * of which this model needs. Binding strictly would take those connectors' catalogues to zero.</p>
+ * {@code pageLimit}, {@code pagePath}, {@code pageRequiredParameter}, {@code paginationPath},
+ * {@code freePageLimit}, {@code url} — none of which this model needs. Binding strictly would take
+ * those connectors' catalogues to zero. {@code post} and {@code bodyTemplate} are the exceptions
+ * this model does carry, see below.</p>
  *
  * @param description what the endpoint is for. Null for the entries nobody has described yet, and
  *                    for the ones deliberately left blank because the vendor has withdrawn them.
+ * @param post        whether the endpoint is called with POST. Boxed for the same reason as
+ *                    {@code paged}: written as a boolean by some connectors, the string
+ *                    {@code "true"} by others, and absent (GET) on most.
+ * @param bodyTemplate the request body the connector fills in for a POST endpoint when the caller
+ *                    supplies none (its dialog's template button). Null when the catalogue ships
+ *                    none, in which case a POST endpoint needs a caller-supplied
+ *                    {@code requestBody}.
  * @param responseSchema the response structure the connector's maintainer declared for this
  *                       endpoint, straight out of {@code endpoints.json}. Null means the endpoint
  *                       has not been curated, which is equivalent to not having declared one.
@@ -57,6 +67,13 @@ public record WizEndpointCatalogEntry(
    String suffix,
    Boolean paged,
    List<WizEndpointLookup> lookups,
-   Object responseSchema)
+   Object responseSchema,
+   Boolean post,
+   String bodyTemplate)
 {
+   /** @return a copy of this entry with {@code paged} replaced. */
+   public WizEndpointCatalogEntry withPaged(Boolean paged) {
+      return new WizEndpointCatalogEntry(
+         name, description, suffix, paged, lookups, responseSchema, post, bodyTemplate);
+   }
 }

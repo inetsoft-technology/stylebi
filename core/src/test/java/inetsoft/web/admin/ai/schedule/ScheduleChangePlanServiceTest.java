@@ -66,11 +66,16 @@ class ScheduleChangePlanServiceTest {
       service = new ScheduleChangePlanService(scheduleGateway, scheduleManager);
       tool = mockStatic(Tool.class, withSettings().strictness(Strictness.LENIENT)
          .defaultAnswer(Answers.CALLS_REAL_METHODS));
+      tool.when(() -> Tool.decryptPassword(anyString())).thenAnswer(inv -> {
+         String value = inv.getArgument(0);
+         return value.startsWith("TKN:") ? value.substring(4) : value;
+      });
       tool.when(() -> Tool.encryptPassword(anyString()))
          .thenAnswer(inv -> "TKN:" + inv.getArgument(0));
       orgStatic = mockStatic(OrganizationManager.class, withSettings().lenient());
       orgStatic.when(OrganizationManager::getInstance).thenReturn(orgManager);
       lenient().when(orgManager.getCurrentOrgID(user)).thenReturn("host-org");
+      lenient().when(orgManager.getCurrentOrgID()).thenReturn("host-org");
    }
 
    @AfterEach void tearDown() {
@@ -98,13 +103,14 @@ class ScheduleChangePlanServiceTest {
 
    @Test void resolveThrowsOnUnrecognizedVerb() throws Exception {
       ScheduleChangeRequest change = new ScheduleChangeRequest();
-      change.setVerb("update");
+      change.setVerb("rename");
       change.setTaskId("t1");
       ScheduleChangePlanRequest req = request("task", List.of(change));
 
       IllegalArgumentException ex =
          assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
       assertTrue(ex.getMessage().contains("verb"));
+      assertTrue(ex.getMessage().contains("update"));
    }
 
    @Test void resolveThrowsOnDuplicateTaskId() throws Exception {
@@ -308,7 +314,7 @@ class ScheduleChangePlanServiceTest {
       doThrow(new inetsoft.web.security.auth.UnauthorizedAccessException(
          "Unauthorized access to viewsheet X"))
          .when(scheduleGateway).checkAddScheduleTaskSavable(any(), anyBoolean(), anyBoolean(),
-            anyLong(), anyLong(), any(), any(), any(), any(), any(), any(), eq(user));
+            anyLong(), anyLong(), any(), any(), any(), any(), any(), any(), any(), eq(user));
 
       IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> service.resolve(request("task", List.of(createChange(spec))), user));
@@ -745,6 +751,21 @@ class ScheduleChangePlanServiceTest {
       assertFalse(shown.contains("ignored"), shown);
    }
 
+   // bug #83024, the plan is built without a link, so two resolves of one email/notify request
+   // must give the same hash (apply re-resolves and compares it)
+   @Test void emailAndNotifyViewsheetPlanHashIsStableAcrossResolves() throws Exception {
+      inetsoft.web.api.schedule.ViewsheetAction action = vsAction();
+      action.setNotifies(List.of("ops@example.com"));
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(action));
+
+      ResolvedPlan first = resolveCreateOf(spec);
+      ResolvedPlan second = resolveCreateOf(spec);
+
+      assertEquals(first.planHash(), second.planHash());
+      assertTrue(first.changes().get(0).proposedValue().contains("qa@example.com"));
+   }
+
    @Test void notifyFlagsWithoutNotifiesAreShownAsIgnored() throws Exception {
       inetsoft.web.api.schedule.ViewsheetAction action = vsAction();
       action.setNotifyIfFailed(true);
@@ -973,6 +994,110 @@ class ScheduleChangePlanServiceTest {
       assertEquals(1, resolveCreateOf(spec).changes().size());
    }
 
+   // Bug #83173: a CSV table selection must name tables the viewsheet offers
+   private static final String SHEET_83173 = "1^128^__NULL__^Examples/Sales Summary^host-org";
+
+   private inetsoft.web.api.schedule.ViewsheetAction csvAction(boolean email, String... names) {
+      inetsoft.web.api.schedule.ViewsheetAction action = vsAction();
+      CSVConfig config = new CSVConfig();
+      config.setSelectedAssemblies(List.of(names));
+
+      if(email) {
+         action.setEmailCSVConfig(config);
+      }
+      else {
+         action.setSaveToServerCsvConfig(config);
+      }
+
+      return action;
+   }
+
+   private String csvRefusal(inetsoft.web.api.schedule.ViewsheetAction action) {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(action));
+      lenient().when(scheduleGateway.dashboardTableNames(SHEET_83173, user))
+         .thenReturn(List.of("TableView1", "Embedded.Crosstab1"));
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> resolveCreateOf(spec));
+      return ex.getMessage();
+   }
+
+   @Test void unknownEmailCsvTableIsRefused() {
+      String msg = csvRefusal(csvAction(true, "NoSuchTable"));
+      assertTrue(msg.startsWith(
+         "changes[0].spec.actions[0].emailCSVConfig.selectedAssemblies[0]: \"NoSuchTable\""), msg);
+      assertTrue(msg.contains("[TableView1, Embedded.Crosstab1]"), msg);
+   }
+
+   @Test void unknownSaveToServerCsvTableIsRefused() {
+      String msg = csvRefusal(csvAction(false, "NoSuchTable"));
+      assertTrue(msg.startsWith(
+         "changes[0].spec.actions[0].saveToServerCsvConfig.selectedAssemblies[0]: "), msg);
+   }
+
+   @Test void realPlusUnknownCsvTableIsRefusedAtTheUnknownIndex() {
+      String msg = csvRefusal(csvAction(true, "TableView1", "Nope"));
+      assertTrue(msg.contains("selectedAssemblies[1]: \"Nope\""), msg);
+   }
+
+   @Test void knownCsvTablesPass() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(csvAction(true, "TableView1", "Embedded.Crosstab1")));
+      when(scheduleGateway.dashboardTableNames(SHEET_83173, user))
+         .thenReturn(List.of("TableView1", "Embedded.Crosstab1"));
+
+      assertEquals(1, resolveCreateOf(spec).changes().size());
+   }
+
+   @Test void emptyCsvSelectionIsNotChecked() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(csvAction(true)));
+
+      assertEquals(1, resolveCreateOf(spec).changes().size());
+      verify(scheduleGateway, never()).dashboardTableNames(any(), any());
+   }
+
+   @Test void unreadableDashboardFailsOpen() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(csvAction(true, "Anything")));
+      when(scheduleGateway.dashboardTableNames(SHEET_83173, user)).thenReturn(null);
+
+      assertEquals(1, resolveCreateOf(spec).changes().size());
+   }
+
+   @Test void theDashboardIsReadOnceForBothConfigs() throws Exception {
+      inetsoft.web.api.schedule.ViewsheetAction action = csvAction(true, "TableView1");
+      CSVConfig save = new CSVConfig();
+      save.setSelectedAssemblies(List.of("TableView1"));
+      action.setSaveToServerCsvConfig(save);
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(action));
+      when(scheduleGateway.dashboardTableNames(SHEET_83173, user))
+         .thenReturn(List.of("TableView1"));
+
+      resolveCreateOf(spec);
+
+      verify(scheduleGateway, times(1)).dashboardTableNames(SHEET_83173, user);
+   }
+
+   @Test void updateWithAStaleCsvTableIsRefusedListingTheOfferedTables() throws Exception {
+      String taskId = ScheduleManager.getTaskId(new IdentityID("admin", "host-org").convertToKey(), "t1");
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(sreeTask("t1", "admin"));
+      lenient().when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(scheduleGateway.viewsheetExists(anyString())).thenReturn(true);
+      when(scheduleGateway.dashboardTableNames(SHEET_83173, user)).thenReturn(List.of("TableView1"));
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setActions(List.of(csvAction(true, "RemovedTable")));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(updateChange(taskId, patch))), user));
+
+      assertTrue(ex.getMessage().startsWith(
+         "changes[0].patch.actions[0].emailCSVConfig.selectedAssemblies[0]: \"RemovedTable\""),
+         ex.getMessage());
+      assertTrue(ex.getMessage().contains("[TableView1]"), ex.getMessage());
+   }
+
    @Test void unknownTimeZoneIsRefused() {
       TimeCondition condition = timeCondition(9, 0);
       condition.setTimeZone("Mars/Olympus");
@@ -1025,6 +1150,428 @@ class ScheduleChangePlanServiceTest {
       assertEquals(1, resolveCreateOf(specWith(timeCondition(9, 0))).changes().size());
    }
 
+   // -------------------------------------------------------------------------
+   // Bug #82274: completion conditions, batch/backup actions, folder, update
+   // -------------------------------------------------------------------------
+
+   private static CompletionCondition completion(String owner, String taskName) {
+      CompletionCondition condition = new CompletionCondition();
+      condition.setOwner(owner);
+      condition.setTaskName(taskName);
+      return condition;
+   }
+
+   @Test void resolveCreateRefusesACompletionConditionWithoutATaskName() {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setConditions(List.of(completion("admin", " ")));
+      ScheduleChangePlanRequest req = request("task", List.of(createChange(spec)));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("changes[0].spec.conditions[0].taskName"));
+   }
+
+   @Test void resolveCreateRefusesACompletionConditionWithoutAnOwner() {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setConditions(List.of(completion(null, "first")));
+      ScheduleChangePlanRequest req = request("task", List.of(createChange(spec)));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("conditions[0].owner"));
+   }
+
+   @Test void resolveCreateRefusesACompletionConditionOnATaskThatDoesNotExist() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setConditions(List.of(completion("admin", "missing")));
+      lenient().when(scheduleManager.getScheduleTask(anyString())).thenReturn(null);
+      ScheduleChangePlanRequest req = request("task", List.of(createChange(spec)));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("no task exists"));
+   }
+
+   @Test void resolveCreateRefusesATaskThatWaitsOnItself() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setConditions(List.of(completion("admin", "t1")));
+      ScheduleChangePlanRequest req = request("task", List.of(createChange(spec)));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("cannot wait on itself"));
+   }
+
+   @Test void resolveUpdateRefusesACompletionCycleThroughAnotherTask() throws Exception {
+      String selfId = ScheduleManager.getTaskId(new IdentityID("admin", "host-org").convertToKey(), "a");
+      String otherId = ScheduleManager.getTaskId(new IdentityID("admin", "host-org").convertToKey(), "b");
+      inetsoft.sree.schedule.ScheduleTask self = sreeTask("a", "admin");
+      inetsoft.sree.schedule.ScheduleTask other = sreeTask("b", "admin");
+      other.addCondition(new inetsoft.sree.schedule.CompletionCondition(selfId));
+      when(scheduleManager.getScheduleTask(selfId)).thenReturn(self);
+      when(scheduleManager.getScheduleTask(otherId)).thenReturn(other);
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setConditions(List.of(completion("admin", "b")));
+      ScheduleChangePlanRequest req = request("task", List.of(updateChange(selfId, patch)));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("wait for each other"));
+      verify(scheduleGateway, never()).buildUpdatedTask(any(), any(), any(), any());
+   }
+
+   @Test void resolveCreateAcceptsACompletionConditionOnAnExistingTask() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setConditions(List.of(completion("admin", "first")));
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), "t1");
+      String firstId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), "first");
+      when(scheduleManager.getScheduleTask(firstId)).thenReturn(sreeTask("first", "admin"));
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+
+      ResolvedPlan plan = service.resolve(request("task", List.of(createChange(spec))), user);
+
+      assertTrue(plan.changes().get(0).proposedValue()
+                    .contains("condition[type=COMPLETION,taskName=first,owner=admin]"));
+   }
+
+   @Test void resolveCreateAcceptsBatchAndBackupActionsAndNeverShowsAPassword() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      BatchAction batch = new BatchAction();
+      batch.setTaskName("first");
+      batch.setOwner("admin");
+      batch.setQueryEntry("1^128^__NULL__^q");
+      batch.setEmbeddedParameters(List.of());
+      IndividualAssetBackupAction backup = new IndividualAssetBackupAction();
+      backup.setAssetIdentifiers(List.of("1^2^__NULL__^ws"));
+      inetsoft.web.api.schedule.ServerPathInfo info = new inetsoft.web.api.schedule.ServerPathInfo();
+      info.setPath("ftp://host/dir");
+      info.setUserName("u");
+      info.setPassword("s3cret");
+      backup.setPathInfo(info);
+      spec.setActions(List.of(batch, backup));
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), "t1");
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+
+      ResolvedPlan plan = service.resolve(request("task", List.of(createChange(spec))), user);
+
+      String proposed = plan.changes().get(0).proposedValue();
+      assertTrue(proposed.contains("action[batch,taskName=first,owner=admin"));
+      assertTrue(proposed.contains("action[backup,assets=[1^2^__NULL__^ws]"));
+      assertTrue(proposed.contains("password=set"));
+      assertFalse(proposed.contains("s3cret"));
+   }
+
+   @Test void resolveCreateRefusesABatchActionWithoutATargetTask() {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      BatchAction batch = new BatchAction();
+      batch.setOwner("admin");
+      batch.setQueryEntry("q");
+      batch.setEmbeddedParameters(List.of());
+      spec.setActions(List.of(batch));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(createChange(spec))), user));
+      assertTrue(ex.getMessage().contains("changes[0].spec.actions[0].taskName"));
+   }
+
+   @Test void resolveCreateRefusesABackupActionWithoutAssets() {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(new IndividualAssetBackupAction()));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(createChange(spec))), user));
+      assertTrue(ex.getMessage().contains("actions[0].assetIdentifiers"));
+   }
+
+   @Test void resolveCreateRefusesABackupActionWithoutPathInfo() {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      IndividualAssetBackupAction backup = new IndividualAssetBackupAction();
+      backup.setAssetIdentifiers(List.of("1^2^__NULL__^ws"));
+      spec.setActions(List.of(backup));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(createChange(spec))), user));
+      assertTrue(ex.getMessage().contains("changes[0].spec.actions[0].pathInfo.path"));
+   }
+
+   @Test void resolveCreateRefusesABackupActionWithABlankPath() {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      IndividualAssetBackupAction backup = new IndividualAssetBackupAction();
+      backup.setAssetIdentifiers(List.of("1^2^__NULL__^ws"));
+      inetsoft.web.api.schedule.ServerPathInfo info = new inetsoft.web.api.schedule.ServerPathInfo();
+      info.setPath("  ");
+      backup.setPathInfo(info);
+      spec.setActions(List.of(backup));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(createChange(spec))), user));
+      assertTrue(ex.getMessage().contains("changes[0].spec.actions[0].pathInfo.path"));
+   }
+
+   @Test void resolveUpdateRefusesABackupActionWithoutPathInfo() throws Exception {
+      String taskId = ScheduleManager.getTaskId(new IdentityID("admin", "host-org").convertToKey(), "a");
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(sreeTask("a", "admin"));
+      IndividualAssetBackupAction backup = new IndividualAssetBackupAction();
+      backup.setAssetIdentifiers(List.of("1^2^__NULL__^ws"));
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setActions(List.of(backup));
+      ScheduleChangePlanRequest req = request("task", List.of(updateChange(taskId, patch)));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("changes[0].patch.actions[0].pathInfo.path"));
+   }
+
+   @Test void resolveCreateNamesTheFolderPathWhenTheFolderIsRefused() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      ScheduleChangeRequest change = createChange(spec);
+      change.setPath("Finance/Reports");
+      when(scheduleGateway.resolveCreateFolder(eq("Finance/Reports"), eq(user)))
+         .thenThrow(new IllegalArgumentException("path: no schedule task folder exists at \"Finance/Reports\""));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(ex.getMessage().startsWith("changes[0].path:"));
+   }
+
+   @Test void resolveCreateShowsTheFolderInThePlan() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      ScheduleChangeRequest change = createChange(spec);
+      change.setPath("/Finance/Reports");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), "t1");
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+
+      ResolvedPlan plan = service.resolve(request("task", List.of(change)), user);
+
+      assertTrue(plan.changes().get(0).proposedValue().endsWith(";path=Finance/Reports"));
+      verify(scheduleGateway).resolveCreateFolder("/Finance/Reports", user);
+   }
+
+   @Test void resolveDeleteRefusesATaskAnotherTaskWaitsOn() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask task = sreeTask("t1", "admin");
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(task);
+      when(scheduleManager.getScheduleTasks("host-org")).thenReturn(new java.util.Vector<>());
+      when(scheduleManager.findDependant(any(), eq("t1"))).thenReturn("t2", (String) null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(deleteChange("t1"))), user));
+      assertTrue(ex.getMessage().contains("waits on"));
+      assertTrue(ex.getMessage().contains("\"t2\""));
+      verify(scheduleGateway, never()).hasOwnerAdminPermission(any(), any(), any());
+   }
+
+   private static String tid(String name) {
+      return sreeTask(name, "admin").getTaskId();
+   }
+
+   private void stubDeletableTasks(String... ids) throws Exception {
+      for(String id : ids) {
+         lenient().when(scheduleManager.getScheduleTask(id)).thenReturn(sreeTask(id, "admin"));
+      }
+
+      lenient().when(scheduleManager.getScheduleTasks("host-org")).thenAnswer(
+         inv -> new java.util.Vector<inetsoft.sree.schedule.ScheduleTask>());
+      lenient().when(scheduleManager.findDependant(any(), any())).thenReturn(null);
+      lenient().when(scheduleGateway.hasOwnerAdminPermission(any(), any(), eq(user)))
+         .thenReturn(true);
+   }
+
+   @Test void resolveDeleteAllowsTheWaitingTaskDeletedEarlierInThePlan() throws Exception {
+      stubDeletableTasks("t1", "t2");
+      when(scheduleManager.findDependant(any(), eq("t1"))).thenReturn(tid("t2"), (String) null);
+
+      ResolvedPlan plan = service.resolve(
+         request("task", List.of(deleteChange("t2"), deleteChange("t1"))), user);
+
+      assertEquals(2, plan.changes().size());
+   }
+
+   @Test void resolveDeleteStillRefusesWhenTheWaitingTaskIsDeletedLater() throws Exception {
+      stubDeletableTasks("t1", "t2");
+      when(scheduleManager.findDependant(any(), eq("t1"))).thenReturn(tid("t2"), (String) null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(
+            request("task", List.of(deleteChange("t1"), deleteChange("t2"))), user));
+      assertTrue(ex.getMessage().startsWith("changes[0].taskId:"));
+      assertTrue(ex.getMessage().contains("waits on"));
+   }
+
+   @Test void resolveDeleteAllowsAChainDeletedOutsideIn() throws Exception {
+      stubDeletableTasks("t1", "t2", "t3");
+      when(scheduleManager.findDependant(any(), eq("t1"))).thenReturn(tid("t2"), (String) null);
+      when(scheduleManager.findDependant(any(), eq("t2"))).thenReturn(tid("t3"), (String) null);
+
+      ResolvedPlan plan = service.resolve(request("task",
+         List.of(deleteChange("t3"), deleteChange("t2"), deleteChange("t1"))), user);
+
+      assertEquals(3, plan.changes().size());
+   }
+
+   @Test void resolveDeleteRefusesAChainDeletedOutOfOrder() throws Exception {
+      stubDeletableTasks("t1", "t2", "t3");
+      lenient().when(scheduleManager.findDependant(any(), eq("t1"))).thenReturn(tid("t2"), (String) null);
+      lenient().when(scheduleManager.findDependant(any(), eq("t2"))).thenReturn(tid("t3"), (String) null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task",
+            List.of(deleteChange("t2"), deleteChange("t3"), deleteChange("t1"))), user));
+      assertTrue(ex.getMessage().startsWith("changes[0].taskId:"));
+   }
+
+   @Test void resolveDeleteStillRefusesADependantOutsideThePlan() throws Exception {
+      stubDeletableTasks("t1", "t2");
+      when(scheduleManager.findDependant(any(), eq("t1"))).thenReturn(tid("t2"), tid("t9"), (String) null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(
+            request("task", List.of(deleteChange("t2"), deleteChange("t1"))), user));
+      assertTrue(ex.getMessage().startsWith("changes[1].taskId:"));
+      assertTrue(ex.getMessage().contains(tid("t9")));
+   }
+
+   private static ScheduleChangeRequest updateChange(String taskId, ScheduleTaskPatch patch) {
+      ScheduleChangeRequest change = new ScheduleChangeRequest();
+      change.setVerb(ScheduleChangeRequest.VERB_UPDATE);
+      change.setTaskId(taskId);
+      change.setPatch(patch);
+      return change;
+   }
+
+   private static ScheduleTaskPatch enabledPatch(boolean enabled) {
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setEnabled(enabled);
+      return patch;
+   }
+
+   @Test void resolveUpdateRefusesAMissingTaskId() {
+      ScheduleChangeRequest change = updateChange(null, enabledPatch(false));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(ex.getMessage().contains("changes[0].taskId"));
+   }
+
+   @Test void resolveUpdateRefusesASpecAndAPath() {
+      ScheduleChangeRequest withSpec = updateChange("t1", enabledPatch(false));
+      withSpec.setSpec(createSpec("t1", "admin"));
+      ScheduleChangeRequest withPath = updateChange("t1", enabledPatch(false));
+      withPath.setPath("Finance");
+
+      assertTrue(assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(withSpec)), user))
+         .getMessage().contains("changes[0].spec"));
+      assertTrue(assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(withPath)), user))
+         .getMessage().contains("changes[0].path"));
+   }
+
+   @Test void resolveUpdateRefusesAnEmptyPatch() {
+      ScheduleChangeRequest change = updateChange("t1", new ScheduleTaskPatch());
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(change)), user));
+      assertTrue(ex.getMessage().contains("changes[0].patch"));
+   }
+
+   @Test void resolveUpdateRefusesATaskThatDoesNotExist() throws Exception {
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(null);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(updateChange("t1", enabledPatch(false)))), user));
+      assertTrue(ex.getMessage().contains("no task exists"));
+   }
+
+   @Test void resolveUpdateRefusesABuiltInTask() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask task = sreeTask("__balance tasks__", "admin");
+      task.setRemovable(false);
+      when(scheduleManager.getScheduleTask("__balance tasks__")).thenReturn(task);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> service.resolve(
+         request("task", List.of(updateChange("__balance tasks__", enabledPatch(false)))), user));
+      assertTrue(ex.getMessage().contains("built-in"));
+   }
+
+   @Test void resolveUpdateShowsTheWholeTaskBeforeAndAfter() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask stored = sreeTask("t1", "admin");
+      inetsoft.sree.schedule.ScheduleTask candidate = sreeTask("t1", "admin");
+      candidate.setEnabled(false);
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(stored);
+      ScheduleTaskPatch patch = enabledPatch(false);
+      when(scheduleGateway.buildUpdatedTask("t1", patch, null, user)).thenReturn(candidate);
+
+      ResolvedPlan plan = service.resolve(request("task", List.of(updateChange("t1", patch))), user);
+
+      PlanChange change = plan.changes().get(0);
+      assertEquals("t1", change.property());
+      assertNotEquals(change.currentValue(), change.proposedValue());
+      assertTrue(change.currentValue().contains("enabled=\"true\""));
+      assertTrue(change.proposedValue().contains("enabled=\"false\""));
+      assertTrue(plan.requiresAgentSignoff());
+      // the dry-run save of the candidate and of the pre-image (the rollback) both passed
+      assertFalse(plan.requiresStorageBackup());
+      verify(scheduleManager).checkScheduleTaskSave("t1", candidate, user);
+   }
+
+   @Test void resolveUpdateKeepsTheBackupWhenTheRollbackCannotBePredicted() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask stored = sreeTask("t1", "admin");
+      inetsoft.sree.schedule.ScheduleTask candidate = sreeTask("t1", "admin");
+      candidate.setEnabled(false);
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(stored);
+      ScheduleTaskPatch patch = enabledPatch(false);
+      when(scheduleGateway.buildUpdatedTask("t1", patch, null, user)).thenReturn(candidate);
+      when(orgManager.getCurrentOrgID(user)).thenReturn("other-org");
+
+      ResolvedPlan plan = service.resolve(request("task", List.of(updateChange("t1", patch))), user);
+
+      assertTrue(plan.requiresStorageBackup());
+   }
+
+   @Test void resolveUpdateRefusesAPatchThatChangesNothing() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask stored = sreeTask("t1", "admin");
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(stored);
+      ScheduleTaskPatch patch = enabledPatch(true);
+      when(scheduleGateway.buildUpdatedTask("t1", patch, null, user))
+         .thenReturn(sreeTask("t1", "admin"));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(updateChange("t1", patch))), user));
+      assertTrue(ex.getMessage().contains("nothing to update"));
+   }
+
+   @Test void resolveUpdateNamesThePatchWhenTheGatewayRefusesIt() throws Exception {
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(sreeTask("t1", "admin"));
+      ScheduleTaskPatch patch = enabledPatch(false);
+      when(scheduleGateway.buildUpdatedTask("t1", patch, null, user))
+         .thenThrow(new inetsoft.web.security.auth.UnauthorizedAccessException());
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(updateChange("t1", patch))), user));
+      assertTrue(ex.getMessage().startsWith("changes[0].patch: the update would be refused"));
+   }
+
+   @Test void resolveUpdateHashChangesWithThePatch() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask stored = sreeTask("t1", "admin");
+      inetsoft.sree.schedule.ScheduleTask off = sreeTask("t1", "admin");
+      off.setEnabled(false);
+      inetsoft.sree.schedule.ScheduleTask described = sreeTask("t1", "admin");
+      described.setDescription("nightly");
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(stored);
+      ScheduleTaskPatch disable = enabledPatch(false);
+      ScheduleTaskPatch describe = new ScheduleTaskPatch();
+      describe.setDescription("nightly");
+      when(scheduleGateway.buildUpdatedTask("t1", disable, null, user)).thenReturn(off);
+      when(scheduleGateway.buildUpdatedTask("t1", describe, null, user)).thenReturn(described);
+
+      String first = service.resolve(request("task", List.of(updateChange("t1", disable))), user).planHash();
+      String second = service.resolve(request("task", List.of(updateChange("t1", describe))), user).planHash();
+
+      assertNotEquals(first, second);
+   }
+
    private static ScheduleChangePlanRequest request(String task, List<ScheduleChangeRequest> changes) {
       ScheduleChangePlanRequest req = new ScheduleChangePlanRequest();
       req.setTask(task);
@@ -1075,5 +1622,545 @@ class ScheduleChangePlanServiceTest {
       task.setOwner(new IdentityID(owner, "host-org"));
       task.setEnabled(true);
       return task;
+   }
+
+   // -------------------------------------------------------------------------
+   // task-level time zone (the portal Options tab's Time Zone)
+   // -------------------------------------------------------------------------
+
+   private ResolvedPlan resolveCreateWithZone(String zone) throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      ScheduleChangeRequest change = createChange(spec);
+      change.setTimeZone(zone);
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), "t1");
+      lenient().when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      lenient().when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      return service.resolve(request("task", List.of(change)), user);
+   }
+
+   @Test void resolveCreateShowsTheTaskTimeZoneInThePlan() throws Exception {
+      ResolvedPlan plan = resolveCreateWithZone("America/New_York");
+
+      assertTrue(plan.changes().get(0).proposedValue().endsWith(";timeZone=America/New_York"));
+   }
+
+   @Test void resolveCreateWithoutATaskTimeZoneKeepsTheProjectionAndHash() throws Exception {
+      String none = resolveCreateWithZone(null).changes().get(0).proposedValue();
+      String blank = resolveCreateWithZone("  ").changes().get(0).proposedValue();
+
+      assertFalse(none.contains(";timeZone="));
+      assertEquals(none, blank);
+      assertNotEquals(none, resolveCreateWithZone("Asia/Tokyo").changes().get(0).proposedValue());
+   }
+
+   @Test void resolveCreateRefusesAnUnknownTaskTimeZoneNamingTheField() {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> resolveCreateWithZone("Mars/Base"));
+
+      assertTrue(ex.getMessage().startsWith("changes[0].timeZone: \"Mars/Base\""),
+                 ex.getMessage());
+      assertThrows(IllegalArgumentException.class, () -> resolveCreateWithZone("GMT+99"));
+   }
+
+   // A5 differential: the task zone and a time condition's zone accept and refuse the same ids
+   @Test void taskTimeZoneAndConditionTimeZoneAreValidatedIdentically() throws Exception {
+      String[] ids = {"America/New_York", "UTC", "utc", "GMT", "Etc/UTC", "GMT+8", "Asia/Tokyo",
+                      "Mars/Base", "GMT+99", "Not/AZone", "new_york"};
+
+      for(String id : ids) {
+         boolean taskAccepts;
+         boolean conditionAccepts;
+
+         try {
+            resolveCreateWithZone(id);
+            taskAccepts = true;
+         }
+         catch(IllegalArgumentException e) {
+            taskAccepts = false;
+         }
+
+         try {
+            TimeCondition condition = timeCondition(9, 0);
+            condition.setTimeZone(id);
+            resolveCreateOf(specWith(condition));
+            conditionAccepts = true;
+         }
+         catch(IllegalArgumentException e) {
+            conditionAccepts = false;
+         }
+
+         assertEquals(conditionAccepts, taskAccepts, id);
+      }
+   }
+
+   @Test void resolveUpdateAcceptsAPatchOfOnlyATimeZone() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask stored = sreeTask("t1", "admin");
+      inetsoft.sree.schedule.ScheduleTask candidate = sreeTask("t1", "admin");
+      candidate.setTimeZone("Asia/Tokyo");
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(stored);
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setTimeZone("Asia/Tokyo");
+      when(scheduleGateway.buildUpdatedTask("t1", patch, null, user)).thenReturn(candidate);
+
+      PlanChange change = service.resolve(
+         request("task", List.of(updateChange("t1", patch))), user).changes().get(0);
+
+      assertFalse(change.currentValue().contains("timeZone="));
+      assertTrue(change.proposedValue().contains("timeZone=\"Asia/Tokyo\""),
+                 change.proposedValue());
+   }
+
+   @Test void resolveUpdateWithTheSameTaskTimeZoneIsTheNoOpRefusal() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask stored = sreeTask("t1", "admin");
+      stored.setTimeZone("Asia/Tokyo");
+      inetsoft.sree.schedule.ScheduleTask candidate = sreeTask("t1", "admin");
+      candidate.setTimeZone("Asia/Tokyo");
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(stored);
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setTimeZone("Asia/Tokyo");
+      when(scheduleGateway.buildUpdatedTask("t1", patch, null, user)).thenReturn(candidate);
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(updateChange("t1", patch))), user));
+      assertTrue(ex.getMessage().contains("nothing to update"));
+   }
+
+   @Test void resolveUpdateWithABlankTaskTimeZoneIsAClearNotAnEmptyPatch() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask stored = sreeTask("t1", "admin");
+      stored.setTimeZone("Asia/Tokyo");
+      inetsoft.sree.schedule.ScheduleTask candidate = sreeTask("t1", "admin");
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(stored);
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setTimeZone("");
+      when(scheduleGateway.buildUpdatedTask("t1", patch, null, user)).thenReturn(candidate);
+
+      PlanChange change = service.resolve(
+         request("task", List.of(updateChange("t1", patch))), user).changes().get(0);
+
+      assertTrue(change.currentValue().contains("timeZone=\"Asia/Tokyo\""));
+      assertFalse(change.proposedValue().contains("timeZone="));
+   }
+
+   @Test void resolveUpdateRefusesAnUnknownTaskTimeZoneNamingTheField() {
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setTimeZone("Mars/Base");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(updateChange("t1", patch))), user));
+
+      assertTrue(ex.getMessage().startsWith("changes[0].patch.timeZone: \"Mars/Base\""),
+                 ex.getMessage());
+   }
+
+   @Test void resolveUpdateAndDeleteRefuseAChangeLevelTimeZone() {
+      ScheduleChangeRequest update = updateChange("t1", enabledPatch(false));
+      update.setTimeZone("Asia/Tokyo");
+      ScheduleChangeRequest delete = deleteChange("t1");
+      delete.setTimeZone("Asia/Tokyo");
+
+      assertTrue(assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(update)), user))
+         .getMessage().startsWith("changes[0].timeZone:"));
+      assertTrue(assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(delete)), user))
+         .getMessage().startsWith("changes[0].timeZone:"));
+   }
+
+   // -------------------------------------------------------------------------
+   // email zip password (Bug #82325, G1)
+   // -------------------------------------------------------------------------
+
+   private static final String ZIP_PW = "PW-PLACEHOLDER-ZIP-1";
+
+   private static EmailZipPasswordSpec zipSpec(int index, String password, Boolean useCredential,
+                                               String secretId)
+   {
+      EmailZipPasswordSpec spec = new EmailZipPasswordSpec();
+      spec.setActionIndex(index);
+      spec.setPassword(password);
+      spec.setUseCredential(useCredential);
+      spec.setSecretId(secretId);
+      return spec;
+   }
+
+   private static inetsoft.web.api.schedule.ViewsheetAction zippedAction(boolean emailZip) {
+      inetsoft.web.api.schedule.ViewsheetAction action = vsAction();
+      action.setEmailZip(emailZip);
+      return action;
+   }
+
+   private ResolvedPlan resolveCreateWithZipPasswords(List<ScheduleAction> actions,
+                                                      EmailZipPasswordSpec... specs)
+      throws Exception
+   {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(actions);
+      ScheduleChangeRequest change = createChange(spec);
+      change.setEmailZipPasswords(List.of(specs));
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), "t1");
+      lenient().when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      lenient().when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(scheduleGateway.viewsheetExists(anyString())).thenReturn(true);
+      return service.resolve(request("task", List.of(change)), user);
+   }
+
+   private String zipRefusal(List<ScheduleAction> actions, EmailZipPasswordSpec... specs) {
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> resolveCreateWithZipPasswords(actions, specs));
+      assertFalse(ex.getMessage().contains(ZIP_PW), "the refusal must not echo the password");
+      return ex.getMessage();
+   }
+
+   @Test void createPlanShowsTheZipPasswordTokenWithoutTheValue() throws Exception {
+      ResolvedPlan plan = resolveCreateWithZipPasswords(List.of(zippedAction(true)),
+         zipSpec(0, ZIP_PW, null, null));
+
+      String proposed = plan.changes().get(0).proposedValue();
+      assertTrue(proposed.contains(";emailZipPasswords=[0:set]"), proposed);
+      assertFalse(proposed.contains(ZIP_PW));
+      assertFalse(plan.toString().contains(ZIP_PW));
+   }
+
+   @Test void createPlanShowsTheSecretIdModeAndTheClearToken() throws Exception {
+      String proposed = resolveCreateWithZipPasswords(
+         List.of(zippedAction(true), zippedAction(true)),
+         zipSpec(0, null, true, "secret-1"), zipSpec(1, "", null, null))
+         .changes().get(0).proposedValue();
+
+      assertTrue(proposed.contains(
+         ";emailZipPasswords=[0:useCredential,secretId=secret-1, 1:cleared]"), proposed);
+   }
+
+   // the existing hashes must not move when the field is absent
+   @Test void createPlanWithoutZipPasswordsHasNoZipToken() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      spec.setActions(List.of(zippedAction(true)));
+
+      assertFalse(resolveCreateOf(spec).changes().get(0).proposedValue()
+                     .contains("emailZipPasswords"));
+   }
+
+   @Test void createPlanWithAnEmptyZipPasswordListHasNoZipToken() throws Exception {
+      assertFalse(resolveCreateWithZipPasswords(List.of(zippedAction(true)))
+                     .changes().get(0).proposedValue().contains("emailZipPasswords"));
+   }
+
+   @Test void createPlanRefusesAZipPasswordOnAnActionWithoutEmailZip() {
+      String message = zipRefusal(List.of(zippedAction(false)), zipSpec(0, ZIP_PW, null, null));
+
+      assertTrue(message.startsWith("changes[0].emailZipPasswords[0]"), message);
+      assertTrue(message.contains("emailZip"), message);
+   }
+
+   @Test void createPlanRefusesAZipPasswordOnAnActionWithEmailZipUnset() {
+      inetsoft.web.api.schedule.ViewsheetAction action = vsAction();
+
+      assertTrue(zipRefusal(List.of(action), zipSpec(0, ZIP_PW, null, null)).contains("emailZip"));
+   }
+
+   @Test void createPlanRefusesAnActionIndexOutOfRangeOrNotAViewsheet() {
+      String outOfRange = zipRefusal(List.of(zippedAction(true)), zipSpec(3, ZIP_PW, null, null));
+      assertTrue(outOfRange.contains("emailZipPasswords[0].actionIndex"), outOfRange);
+
+      BatchAction batch = new BatchAction();
+      batch.setTaskName("b");
+      batch.setOwner("admin");
+      batch.setQueryEntry("q");
+      batch.setEmbeddedParameters(List.of());
+      assertTrue(zipRefusal(List.of(batch), zipSpec(0, ZIP_PW, null, null))
+                    .contains("actionIndex"));
+      assertTrue(zipRefusal(List.of(zippedAction(true)), zipSpec(-1, ZIP_PW, null, null))
+                    .contains("actionIndex"));
+   }
+
+   @Test void createPlanRefusesTwoEntriesForOneAction() {
+      String message = zipRefusal(List.of(zippedAction(true)),
+         zipSpec(0, ZIP_PW, null, null), zipSpec(0, "PW-PLACEHOLDER-ZIP-2", null, null));
+
+      assertTrue(message.contains("emailZipPasswords[1].actionIndex"), message);
+      assertFalse(message.contains("PW-PLACEHOLDER-ZIP-2"));
+   }
+
+   @Test void createPlanRefusesAPasswordTogetherWithASecretId() {
+      // useCredential true with a password
+      String credentialAndPassword = zipRefusal(List.of(zippedAction(true)),
+         zipSpec(0, ZIP_PW, true, "secret-1"));
+      assertTrue(credentialAndPassword.contains("emailZipPasswords[0].password"),
+                 credentialAndPassword);
+
+      // a password with a secret id but without useCredential
+      String secretWithoutFlag = zipRefusal(List.of(zippedAction(true)),
+         zipSpec(0, ZIP_PW, null, "secret-1"));
+      assertTrue(secretWithoutFlag.contains("emailZipPasswords[0].secretId"), secretWithoutFlag);
+   }
+
+   @Test void createPlanRefusesUseCredentialWithoutASecretId() {
+      assertTrue(zipRefusal(List.of(zippedAction(true)), zipSpec(0, null, true, null))
+                    .contains("emailZipPasswords[0].secretId"));
+      assertTrue(zipRefusal(List.of(zippedAction(true)), zipSpec(0, null, true, "  "))
+                    .contains("emailZipPasswords[0].secretId"));
+   }
+
+   @Test void createPlanRefusesASecretIdWithoutUseCredentialTrue() {
+      assertTrue(zipRefusal(List.of(zippedAction(true)), zipSpec(0, null, false, "secret-1"))
+                    .contains("emailZipPasswords[0].secretId"));
+      assertTrue(zipRefusal(List.of(zippedAction(true)), zipSpec(0, null, null, "secret-1"))
+                    .contains("useCredential"));
+   }
+
+   @Test void zipPasswordIsRefusedInFipsModeButAClearIsNot() throws Exception {
+      try(MockedStatic<inetsoft.util.PasswordEncryption> fips =
+             mockStatic(inetsoft.util.PasswordEncryption.class))
+      {
+         fips.when(inetsoft.util.PasswordEncryption::isFipsCompliant).thenReturn(true);
+
+         String setMessage = zipRefusal(List.of(zippedAction(true)),
+                                        zipSpec(0, ZIP_PW, null, null));
+         assertTrue(setMessage.contains("FIPS"), setMessage);
+         assertTrue(setMessage.contains("emailZipPasswords[0]"), setMessage);
+         assertTrue(zipRefusal(List.of(zippedAction(true)), zipSpec(0, null, true, "secret-1"))
+                       .contains("FIPS"));
+
+         // clearing stays possible, the stored value can still be removed
+         assertTrue(resolveCreateWithZipPasswords(List.of(zippedAction(true)),
+                       zipSpec(0, "", null, null))
+                       .changes().get(0).proposedValue().contains("[0:cleared]"));
+      }
+   }
+
+   @Test void zipPasswordIsAcceptedWhenNotInFipsMode() throws Exception {
+      try(MockedStatic<inetsoft.util.PasswordEncryption> fips =
+             mockStatic(inetsoft.util.PasswordEncryption.class))
+      {
+         fips.when(inetsoft.util.PasswordEncryption::isFipsCompliant).thenReturn(false);
+
+         assertNotNull(resolveCreateWithZipPasswords(List.of(zippedAction(true)),
+                          zipSpec(0, ZIP_PW, null, null)));
+      }
+   }
+
+   @Test void createPlanPassesTheZipPasswordsToTheSaveCheck() throws Exception {
+      EmailZipPasswordSpec entry = zipSpec(0, ZIP_PW, null, null);
+      resolveCreateWithZipPasswords(List.of(zippedAction(true)), entry);
+
+      verify(scheduleGateway).checkAddScheduleTaskSavable(any(), anyBoolean(), anyBoolean(),
+         anyLong(), anyLong(), any(), any(), any(), any(), any(), any(), eq(List.of(entry)),
+         eq(user));
+   }
+
+   @Test void updateRefusesZipPasswordsWithoutPatchActions() throws Exception {
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(sreeTask("t1", "admin"));
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setDescription("d");
+      patch.setEmailZipPasswords(List.of(zipSpec(0, ZIP_PW, null, null)));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(updateChange("t1", patch))), user));
+
+      assertTrue(ex.getMessage().contains("patch.emailZipPasswords"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("patch.actions"), ex.getMessage());
+      assertFalse(ex.getMessage().contains(ZIP_PW));
+      verify(scheduleGateway, never()).buildUpdatedTask(any(), any(), any(), any());
+   }
+
+   @Test void updatePatchWithOnlyZipPasswordsStillNeedsActions() throws Exception {
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(sreeTask("t1", "admin"));
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setEmailZipPasswords(List.of(zipSpec(0, ZIP_PW, null, null)));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(updateChange("t1", patch))), user));
+
+      assertTrue(ex.getMessage().contains("patch.actions"), ex.getMessage());
+   }
+
+   @Test void updateRefusesAZipPasswordOnAnActionWithoutEmailZip() throws Exception {
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(sreeTask("t1", "admin"));
+      lenient().when(scheduleGateway.viewsheetExists(anyString())).thenReturn(true);
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setActions(List.of(zippedAction(false)));
+      patch.setEmailZipPasswords(List.of(zipSpec(0, ZIP_PW, null, null)));
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(updateChange("t1", patch))), user));
+
+      assertTrue(ex.getMessage().startsWith("changes[0].patch.emailZipPasswords[0]"),
+                 ex.getMessage());
+      assertTrue(ex.getMessage().contains("emailZip"));
+      assertFalse(ex.getMessage().contains(ZIP_PW));
+   }
+
+   @Test void updateWithZipPasswordsAndActionsReachesTheGateway() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask stored = sreeTask("t1", "admin");
+      inetsoft.sree.schedule.ScheduleTask candidate = sreeTask("t1", "admin");
+      candidate.setEnabled(false);
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(stored);
+      lenient().when(scheduleGateway.viewsheetExists(anyString())).thenReturn(true);
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setActions(List.of(zippedAction(true)));
+      patch.setEmailZipPasswords(List.of(zipSpec(0, ZIP_PW, null, null)));
+      when(scheduleGateway.buildUpdatedTask("t1", patch, null, user)).thenReturn(candidate);
+
+      ResolvedPlan plan = service.resolve(request("task", List.of(updateChange("t1", patch))), user);
+
+      assertFalse(plan.toString().contains(ZIP_PW));
+      verify(scheduleGateway).buildUpdatedTask("t1", patch, null, user);
+   }
+
+   @Test void deleteAndUpdateRefuseTheChangeLevelZipPasswords() throws Exception {
+      ScheduleChangeRequest delete = deleteChange("t1");
+      delete.setEmailZipPasswords(List.of(zipSpec(0, ZIP_PW, null, null)));
+      IllegalArgumentException onDelete = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(delete)), user));
+      assertTrue(onDelete.getMessage().startsWith("changes[0].emailZipPasswords:"),
+                 onDelete.getMessage());
+      assertFalse(onDelete.getMessage().contains(ZIP_PW));
+
+      ScheduleChangeRequest update = updateChange("t1", enabledPatch(false));
+      update.setEmailZipPasswords(List.of(zipSpec(0, ZIP_PW, null, null)));
+      IllegalArgumentException onUpdate = assertThrows(IllegalArgumentException.class,
+         () -> service.resolve(request("task", List.of(update)), user));
+      assertTrue(onUpdate.getMessage().contains("patch.emailZipPasswords"),
+                 onUpdate.getMessage());
+   }
+
+   @Test void zipPasswordSpecToStringNeverPrintsThePassword() {
+      assertFalse(zipSpec(0, ZIP_PW, null, null).toString().contains(ZIP_PW));
+      assertTrue(zipSpec(0, ZIP_PW, null, null).toString().contains("password=set"));
+      assertTrue(zipSpec(1, "", null, null).toString().contains("password=cleared"));
+      assertTrue(zipSpec(1, inetsoft.report.internal.Util.PLACEHOLDER_PASSWORD, null, null)
+                    .toString().contains("password=kept"));
+   }
+
+   // -------------------------------------------------------------------------
+   // a placeholder password in a server location (Bug #82325, G2)
+   // -------------------------------------------------------------------------
+
+   private String shownFtpPlaceholder(String path, String username) throws Exception {
+      inetsoft.web.api.schedule.ViewsheetAction.SaveToServerFilePath p = filePath(path);
+      p.setUsername(username);
+      p.setPassword(inetsoft.report.internal.Util.PLACEHOLDER_PASSWORD);
+      inetsoft.web.api.schedule.ViewsheetAction action = vsAction();
+      action.setSaveToServerFilePaths(List.of(p));
+      return shownActionOf(action);
+   }
+
+   private static MockedStatic<inetsoft.sree.internal.SUtil> oneServerLocation() {
+      MockedStatic<inetsoft.sree.internal.SUtil> sutil = mockStatic(
+         inetsoft.sree.internal.SUtil.class, withSettings().lenient()
+            .defaultAnswer(Answers.CALLS_REAL_METHODS));
+      sutil.when(inetsoft.sree.internal.SUtil::getServerLocationsWithPasswords).thenReturn(List.of(
+         inetsoft.web.admin.schedule.model.ServerLocation.builder()
+            .path("ftp://host/reports").label("Finance share")
+            .pathInfoModel(inetsoft.web.admin.schedule.model.ServerPathInfoModel.builder()
+               .path("ftp://host/reports").username("ftpuser").password("PW-PLACEHOLDER-FTP-LOC")
+               .ftp(true).build())
+            .build()));
+      return sutil;
+   }
+
+   @Test void aPlaceholderInsideAServerLocationShowsThePasswordAsSetNeverItsValue()
+      throws Exception
+   {
+      try(MockedStatic<inetsoft.sree.internal.SUtil> sutil = oneServerLocation()) {
+         String shown = shownFtpPlaceholder("ftp://host/reports/daily", "ftpuser");
+
+         assertTrue(shown.contains("password=set(server location)"), shown);
+         assertFalse(shown.contains("PW-PLACEHOLDER-FTP-LOC"), shown);
+      }
+   }
+
+   // C2: outside every location the placeholder is still not reported as a password
+   @Test void aPlaceholderOutsideEveryServerLocationIsStillNotReportedAsSet() throws Exception {
+      try(MockedStatic<inetsoft.sree.internal.SUtil> sutil = oneServerLocation()) {
+         assertFalse(shownFtpPlaceholder("ftp://host/other", "ftpuser").contains("password="));
+         assertFalse(shownFtpPlaceholder("ftp://host/reports/daily", "someoneelse")
+                        .contains("password="));
+      }
+   }
+
+   // -------------------------------------------------------------------------
+   // rotating an existing zip password, and a missing actionIndex (Bug #82325, review r1)
+   // -------------------------------------------------------------------------
+
+   private static inetsoft.sree.schedule.ScheduleTask storedZippedTask(String password) {
+      inetsoft.sree.schedule.ScheduleTask task = sreeTask("t1", "admin");
+      inetsoft.sree.schedule.ViewsheetAction action = new inetsoft.sree.schedule.ViewsheetAction();
+      action.setViewsheet("1^128^__NULL__^Examples/Census^host-org");
+      action.setEmails("qa@example.com");
+      action.setFileFormat("PDF");
+      action.setCompressFile(true);
+      action.setPassword(password);
+      task.addAction(action, "http://host:8080/sree/");
+      task.addCondition(inetsoft.sree.schedule.TimeCondition.at(1, 30, 0));
+      return task;
+   }
+
+   private ResolvedPlan resolveZipUpdate(String storedPassword, String candidatePassword,
+                                         EmailZipPasswordSpec... entries)
+      throws Exception
+   {
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(storedZippedTask(storedPassword));
+      lenient().when(scheduleGateway.viewsheetExists(anyString())).thenReturn(true);
+      ScheduleTaskPatch patch = new ScheduleTaskPatch();
+      patch.setActions(List.of(zippedAction(true)));
+      patch.setEmailZipPasswords(entries.length == 0 ? null : List.of(entries));
+      when(scheduleGateway.buildUpdatedTask("t1", patch, null, user))
+         .thenReturn(storedZippedTask(candidatePassword));
+      return service.resolve(request("task", List.of(updateChange("t1", patch))), user);
+   }
+
+   // F1: both projections only say "a password is set", so the new password is a trailing token
+   @Test void replacingAnExistingZipPasswordIsPlannedNotRefusedAsNothingToUpdate()
+      throws Exception
+   {
+      ResolvedPlan plan = resolveZipUpdate(ZIP_PW, "PW-PLACEHOLDER-ZIP-2",
+                                           zipSpec(0, "PW-PLACEHOLDER-ZIP-2", null, null));
+
+      PlanChange change = plan.changes().get(0);
+      assertTrue(change.proposedValue().endsWith(";emailZipPasswords=[0:set]"),
+                 change.proposedValue());
+      assertFalse(change.currentValue().contains("emailZipPasswords"));
+      assertFalse(plan.toString().contains(ZIP_PW));
+      assertFalse(plan.toString().contains("PW-PLACEHOLDER-ZIP-2"));
+      // apply compares the stored task with the plan without that token
+      assertEquals(ScheduleXmlProjection.projectAsStored(storedZippedTask("PW-PLACEHOLDER-ZIP-2")),
+         ScheduleChangePlanService.withoutZipPasswordToken(change.proposedValue()));
+   }
+
+   @Test void aKeepOrOmittedZipPasswordEntryIsStillNothingToUpdate() throws Exception {
+      for(EmailZipPasswordSpec[] entries : new EmailZipPasswordSpec[][]{
+         {}, {zipSpec(0, inetsoft.report.internal.Util.PLACEHOLDER_PASSWORD, null, null)}})
+      {
+         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+            () -> resolveZipUpdate(ZIP_PW, ZIP_PW, entries));
+
+         assertTrue(ex.getMessage().contains("nothing to update"), ex.getMessage());
+      }
+   }
+
+   @Test void clearingAnExistingZipPasswordIsPlannedAsAChange() throws Exception {
+      ResolvedPlan plan = resolveZipUpdate(ZIP_PW, null, zipSpec(0, "", null, null));
+
+      PlanChange change = plan.changes().get(0);
+      assertNotEquals(change.currentValue(), change.proposedValue());
+      assertFalse(change.proposedValue().contains("emailZipPasswords"));
+   }
+
+   @Test void noTokenIsAddedWhenNoPasswordIsSet() throws Exception {
+      ResolvedPlan plan = resolveZipUpdate(ZIP_PW, null, zipSpec(0, "", null, null));
+
+      assertEquals(plan.changes().get(0).proposedValue(),
+         ScheduleChangePlanService.withoutZipPasswordToken(plan.changes().get(0).proposedValue()));
+   }
+
+   @Test void aZipPasswordEntryWithoutActionIndexIsRefusedByName() {
+      EmailZipPasswordSpec entry = zipSpec(0, ZIP_PW, null, null);
+      entry.setActionIndex(null);
+
+      String message = zipRefusal(List.of(zippedAction(true)), entry);
+
+      assertTrue(message.contains("emailZipPasswords[0].actionIndex"), message);
+      assertTrue(message.contains("required"), message);
    }
 }

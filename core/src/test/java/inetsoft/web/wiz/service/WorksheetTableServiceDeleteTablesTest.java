@@ -140,4 +140,61 @@ class WorksheetTableServiceDeleteTablesTest {
 
       assertNull(ws.getPrimaryAssemblyName(), "an empty worksheet has no candidate to restore");
    }
+
+   // Mirrors the real delete path: the primary is deleted, so removeAssembly clears it.
+   private static void clearPrimary(Worksheet ws) {
+      ws.addAssembly(new PhysicalBoundTableAssembly(ws, "DELETED_PRIMARY"));
+      ws.setPrimaryAssembly("DELETED_PRIMARY");
+      ws.removeAssembly("DELETED_PRIMARY");
+      assertNull(ws.getPrimaryAssemblyName(), "removeAssembly should have cleared the primary");
+   }
+
+   /**
+    * Bug #82734: generations 1 and 2 are committed (two self-contained leaves) and the
+    * failed generation 3 (whose terminal was primary) is deleted; the highest surviving
+    * generation's terminal must become primary again.
+    */
+   @Test
+   void highestGenerationLeafBecomesPrimary() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new PhysicalBoundTableAssembly(ws, "sales_term_1"));
+      TableAssembly g2 = new PhysicalBoundTableAssembly(ws, "sales_term_2");
+      ws.addAssembly(g2);
+      ws.addAssembly(new MirrorTableAssembly(ws, "sales_term_3", g2));
+      ws.setPrimaryAssembly("sales_term_3");
+      ws.removeAssembly("sales_term_3");
+      assertNull(ws.getPrimaryAssemblyName(), "removeAssembly should have cleared the primary");
+
+      service().restorePrimaryAssembly(ws);
+
+      assertEquals("sales_term_2", ws.getPrimaryAssemblyName());
+   }
+
+   @Test
+   void tiedTopGenerationLeavesPrimaryNull() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new PhysicalBoundTableAssembly(ws, "a_1"));
+      ws.addAssembly(new PhysicalBoundTableAssembly(ws, "b_2"));
+      ws.addAssembly(new PhysicalBoundTableAssembly(ws, "c_2"));
+      clearPrimary(ws);
+
+      service().restorePrimaryAssembly(ws);
+
+      assertNull(ws.getPrimaryAssemblyName(), "two leaves at the top generation are ambiguous");
+   }
+
+   @Test
+   void hiddenTopGenerationLeafIsSkipped() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(new PhysicalBoundTableAssembly(ws, "a_1"));
+      TableAssembly g2 = new PhysicalBoundTableAssembly(ws, "b_2");
+      ws.addAssembly(g2);
+      g2.setVisibleTable(false);
+      clearPrimary(ws);
+
+      service().restorePrimaryAssembly(ws);
+
+      assertEquals("a_1", ws.getPrimaryAssemblyName(),
+         "a hidden leaf is never primary, the highest visible generation wins");
+   }
 }

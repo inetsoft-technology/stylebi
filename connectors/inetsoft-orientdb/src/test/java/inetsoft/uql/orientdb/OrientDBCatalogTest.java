@@ -423,6 +423,25 @@ class OrientDBCatalogTest {
    }
 
    @Test
+   void describeDataset_schemaFull_isSampleable() throws Exception {
+      // Bug #82630: declared properties carry no values, so annotation needs sample rows.
+      Connection conn = connectionWithClass("Orders",
+         List.of(row("COLUMN_NAME", "id", "DATA_TYPE", Types.INTEGER, "ORDINAL_POSITION", 1)));
+
+      assertTrue(OrientDBCatalog.describeDataset(conn, "Orders").sampleable());
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(OrientDBQuery.class));
+   }
+
+   @Test
+   void describeDataset_schemaLess_isNotSampleable() throws Exception {
+      // Its query selects @rid only, so sample rows would carry no field values.
+      Connection conn = connectionWithClass("Event", List.of());
+
+      assertFalse(OrientDBCatalog.describeDataset(conn, "Event").sampleable());
+   }
+
+   @Test
    void describeDataset_schemaLess_selectsRidNotStar() throws Exception {
       Connection conn = connectionWithClass("Event", List.of());
 

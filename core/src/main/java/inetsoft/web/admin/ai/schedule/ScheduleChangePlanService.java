@@ -24,6 +24,7 @@ import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTaskMetaData;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.util.MessageException;
+import inetsoft.util.PasswordEncryption;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.admin.ai.PlanChange;
 import inetsoft.web.admin.ai.ResolvedPlan;
@@ -85,30 +86,34 @@ public class ScheduleChangePlanService {
 
       List<PlanChange> changes = new ArrayList<>();
       Set<String> seenTaskIds = new HashSet<>();
-      Set<String> compensableDeletes = new HashSet<>();
+      Set<String> compensableChanges = new HashSet<>();
+      Set<String> deletedEarlier = new HashSet<>();
       int index = 0;
 
       for(ScheduleChangeRequest change : req.getChanges()) {
          String label = "changes[" + index++ + "]";
-         changes.add(resolveOne(label, change, user, seenTaskIds, compensableDeletes));
+         changes.add(resolveOne(label, change, user, seenTaskIds, compensableChanges,
+                                 deletedEarlier));
       }
 
-      // Both verbs are risk:high (spec §4), so signoff is always required. The storage snapshot is
+      // Every verb is risk:high (spec §4), so signoff is always required. The storage snapshot is
       // skipped only when every change is a task create (a create refuses an existing task id and
-      // its undo deletes the new task, Bug #80650) or a delete whose rollback provably re-creates
-      // the task (Bug #81073, see rollbackProvablyRecreates).
+      // its undo deletes the new task, Bug #80650), a delete whose rollback provably re-creates
+      // the task (Bug #81073, see rollbackProvablyRecreates), or an update whose rollback provably
+      // re-saves the captured pre-image (same check).
       String planHash = hash(changes);
       String task = req.getTask().trim();
       boolean requiresBackup = StorageBackupPolicy.requiresBackup(
          req.getChanges(),
          c -> ScheduleChangeRequest.VERB_CREATE.equals(normalizeVerb("", c.getVerb())) ||
-            compensableDeletes.contains(c.getTaskId()));
+            compensableChanges.contains(c.getTaskId()));
       return new ResolvedPlan(task, Collections.unmodifiableList(changes),
                               requiresBackup, true, planHash, TaskAuditToken.issue(planHash, task));
    }
 
    private PlanChange resolveOne(String label, ScheduleChangeRequest change, Principal user,
-                                 Set<String> seenTaskIds, Set<String> compensableDeletes)
+                                 Set<String> seenTaskIds, Set<String> compensableChanges,
+                                 Set<String> deletedEarlier)
       throws Exception
    {
       if(change == null) {
@@ -121,21 +126,30 @@ public class ScheduleChangePlanService {
          return resolveCreate(label, change, user, seenTaskIds);
       }
 
-      return resolveDelete(label, change, user, seenTaskIds, compensableDeletes);
+      if(ScheduleChangeRequest.VERB_UPDATE.equals(verb)) {
+         return resolveUpdate(label, change, user, seenTaskIds, compensableChanges);
+      }
+
+      return resolveDelete(label, change, user, seenTaskIds, compensableChanges,
+                           deletedEarlier);
    }
 
-   /** Accepts "create"/"delete" verbatim; the tool layer normalizes natural aliases before this
+   /** Accepts "create"/"update"/"delete" verbatim; the tool layer normalizes natural aliases before this
     * point (see {@code plugin/admin/src/tools/normalize.ts#normalizeVerb}), so anything reaching
     * here that is not exactly one of the two canonical verbs is a genuine caller error, not an
     * unrecognized alias -- fail loud rather than guess. */
    private static String normalizeVerb(String label, String verb) {
-      if(ScheduleChangeRequest.VERB_CREATE.equals(verb) || ScheduleChangeRequest.VERB_DELETE.equals(verb)) {
+      if(ScheduleChangeRequest.VERB_CREATE.equals(verb) ||
+         ScheduleChangeRequest.VERB_UPDATE.equals(verb) ||
+         ScheduleChangeRequest.VERB_DELETE.equals(verb))
+      {
          return verb;
       }
 
       throw new IllegalArgumentException(
-         label + ".verb: must be \"" + ScheduleChangeRequest.VERB_CREATE + "\" or \"" +
-         ScheduleChangeRequest.VERB_DELETE + "\", got " + String.valueOf(verb));
+         label + ".verb: must be \"" + ScheduleChangeRequest.VERB_CREATE + "\", \"" +
+         ScheduleChangeRequest.VERB_UPDATE + "\" or \"" + ScheduleChangeRequest.VERB_DELETE +
+         "\", got " + String.valueOf(verb));
    }
 
    private PlanChange resolveCreate(String label, ScheduleChangeRequest change, Principal user,
@@ -165,13 +179,26 @@ public class ScheduleChangePlanService {
          throw new IllegalArgumentException(label + ".spec.owner: " + e.getMessage());
       }
 
-      requireSupportedConditions(label, spec.getConditions());
+      // the same rule a time condition's own zone is held to
+      ScheduleConditionConverter.requireKnownTimeZone(label, change.getTimeZone());
+      requireSupportedConditions(label + ".spec", spec.getConditions());
       requireNoPermissionResets(label, spec.getConditions(), user);
-      requireSupportedActions(label, spec.getActions());
-      requireExistingViewsheets(label, spec.getActions());
+      requireSupportedActions(label + ".spec", spec.getActions());
+      requireExistingViewsheets(label + ".spec", spec.getActions());
+      requireKnownCsvTables(label + ".spec", spec.getActions(), user);
+      requireValidEmailZipPasswords(label, change.getEmailZipPasswords(), spec.getActions());
 
       String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
       requireUnseen(label, taskId, seenTaskIds);
+      requireCompletionTargets(label + ".spec", spec.getConditions(), taskId);
+
+      // the folder is resolved for its refusals only, the apply resolves it again
+      try {
+         scheduleGateway.resolveCreateFolder(change.getPath(), user);
+      }
+      catch(IllegalArgumentException e) {
+         throw new IllegalArgumentException(label + "." + e.getMessage());
+      }
 
       if(scheduleManager.getScheduleTask(taskId) != null) {
          throw new IllegalArgumentException(
@@ -204,7 +231,7 @@ public class ScheduleChangePlanService {
             new ScheduleTaskMetaData(spec.getName(), spec.getOwner().convertToKey()),
             spec.isEnabled(), spec.isDeleteIfNotScheduledToRun(), spec.getStartDate(),
             spec.getEndDate(), spec.getDescription(), spec.getLocale(), spec.getExecuteAsID(),
-            spec.getConditions(), spec.getActions(), null, user);
+            spec.getConditions(), spec.getActions(), null, change.getEmailZipPasswords(), user);
       }
       catch(Exception e) {
          if(e instanceof IllegalArgumentException) {
@@ -220,6 +247,19 @@ public class ScheduleChangePlanService {
       }
 
       String proposed = projectSpec(spec);
+
+      if(!AdminScheduleFolderGateway.isRootPath(change.getPath())) {
+         proposed += ";path=" + AdminScheduleFolderGateway.normalizePath(change.getPath());
+      }
+
+      if(change.getTimeZone() != null && !change.getTimeZone().isBlank()) {
+         proposed += ";timeZone=" + change.getTimeZone().strip();
+      }
+
+      if(change.getEmailZipPasswords() != null && !change.getEmailZipPasswords().isEmpty()) {
+         proposed += ZIP_PASSWORD_TOKEN + projectEmailZipPasswords(change.getEmailZipPasswords());
+      }
+
       return new PlanChange(taskId, spec.getOwner().getOrgID(), null, proposed,
                             AdminChangeRecord.RISK_HIGH, AdminChangeRecord.SCOPE_STORAGE, true,
                             "create schedule task");
@@ -239,8 +279,140 @@ public class ScheduleChangePlanService {
       return sheets;
    }
 
+   /**
+    * Resolves an update: the stored task with the patch applied, built by the same gateway code
+    * the apply stores, so the plan shows the whole task as it would be and the same refusals
+    * apply. A patch that changes nothing is refused rather than planned as a no-op.
+    */
+   private PlanChange resolveUpdate(String label, ScheduleChangeRequest change, Principal user,
+                                    Set<String> seenTaskIds, Set<String> compensableChanges)
+      throws Exception
+   {
+      String taskId = change.getTaskId();
+
+      if(taskId == null || taskId.isBlank()) {
+         throw new IllegalArgumentException(label + ".taskId: required for verb=update");
+      }
+
+      if(change.getSpec() != null) {
+         throw new IllegalArgumentException(
+            label + ".spec: not used for verb=update; send the fields to change as patch");
+      }
+
+      if(change.getPath() != null) {
+         throw new IllegalArgumentException(
+            label + ".path: not used for verb=update; move a task with the schedule task folder " +
+            "area's moveTask");
+      }
+
+      if(change.getTimeZone() != null) {
+         throw new IllegalArgumentException(
+            label + ".timeZone: not used for verb=update; send it as patch.timeZone");
+      }
+
+      if(change.getEmailZipPasswords() != null) {
+         throw new IllegalArgumentException(
+            label + ".emailZipPasswords: not used for verb=update; send it as " +
+            "patch.emailZipPasswords");
+      }
+
+      ScheduleTaskPatch patch = change.getPatch();
+
+      if(patch == null || patch.getDescription() == null && patch.getLocale() == null &&
+         patch.getEnabled() == null && patch.getDeleteIfNotScheduledToRun() == null &&
+         patch.getStartDate() == null && patch.getEndDate() == null &&
+         patch.getConditions() == null && patch.getActions() == null &&
+         patch.getTimeZone() == null && patch.getEmailZipPasswords() == null)
+      {
+         throw new IllegalArgumentException(
+            label + ".patch: at least one field to change is required for verb=update");
+      }
+
+      ScheduleConditionConverter.requireKnownTimeZone(label + ".patch", patch.getTimeZone());
+
+      requireUnseen(label, taskId, seenTaskIds);
+      inetsoft.sree.schedule.ScheduleTask existing = scheduleManager.getScheduleTask(taskId);
+
+      if(existing == null) {
+         throw new IllegalArgumentException(label + ".taskId: no task exists with id \"" + taskId + "\"");
+      }
+
+      if(!existing.isRemovable()) {
+         throw new IllegalArgumentException(
+            label + ".taskId: \"" + taskId + "\" is a built-in/system task and cannot be " +
+            "updated here");
+      }
+
+      if(patch.getConditions() != null) {
+         requireSupportedConditions(label + ".patch", patch.getConditions());
+         requireNoPermissionResets(label, patch.getConditions(), user, ".patch");
+         requireCompletionTargets(label + ".patch", patch.getConditions(), taskId);
+      }
+
+      if(patch.getActions() != null) {
+         requireSupportedActions(label + ".patch", patch.getActions());
+         requireExistingViewsheets(label + ".patch", patch.getActions());
+         requireKnownCsvTables(label + ".patch", patch.getActions(), user);
+      }
+
+      if(patch.getEmailZipPasswords() != null && !patch.getEmailZipPasswords().isEmpty() &&
+         patch.getActions() == null)
+      {
+         throw new IllegalArgumentException(
+            label + ".patch.emailZipPasswords: needs patch.actions, its actionIndex values refer " +
+            "to the replaced action list; resend the actions with the zip password entries");
+      }
+
+      requireValidEmailZipPasswords(label + ".patch", patch.getEmailZipPasswords(),
+                                    patch.getActions());
+
+      inetsoft.sree.schedule.ScheduleTask candidate;
+
+      try {
+         candidate = scheduleGateway.buildUpdatedTask(taskId, patch, null, user);
+         scheduleManager.checkScheduleTaskSave(taskId, candidate, user);
+      }
+      catch(Exception e) {
+         if(e instanceof IllegalArgumentException) {
+            throw e;
+         }
+
+         throw new IllegalArgumentException(
+            label + ".patch: the update would be refused for \"" + taskId + "\": " +
+            (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+      }
+
+      // both as the store reads them back, so the plan shows only what the patch changes and the
+      // apply can compare the stored task with it
+      String current = ScheduleXmlProjection.projectAsStored(existing);
+      String proposed = ScheduleXmlProjection.projectAsStored(candidate);
+
+      // the projection only says a password is set, so a new password is no change to it; the
+      // plan shows it as a trailing token instead, which apply strips before it compares
+      List<EmailZipPasswordSpec> newPasswords = patch.getEmailZipPasswords() == null ? List.of() :
+         patch.getEmailZipPasswords().stream().filter(EmailZipPasswordSpec::setsPassword).toList();
+
+      if(current.equals(proposed) && newPasswords.isEmpty()) {
+         throw new IllegalArgumentException(
+            label + ".patch: every field already has the requested value, nothing to update");
+      }
+
+      if(!newPasswords.isEmpty()) {
+         proposed += ZIP_PASSWORD_TOKEN + projectEmailZipPasswords(newPasswords);
+      }
+
+      if(rollbackProvablyRecreates(taskId, existing, user)) {
+         compensableChanges.add(taskId);
+      }
+
+      return new PlanChange(taskId, existing.getOwner().getOrgID(), current, proposed,
+                            AdminChangeRecord.RISK_HIGH, AdminChangeRecord.SCOPE_STORAGE, true,
+                            "update schedule task");
+   }
+
    private PlanChange resolveDelete(String label, ScheduleChangeRequest change, Principal user,
-                                    Set<String> seenTaskIds, Set<String> compensableDeletes)
+                                    Set<String> seenTaskIds, Set<String> compensableDeletes,
+                                    Set<String> deletedEarlier)
       throws Exception
    {
       String taskId = change.getTaskId();
@@ -252,6 +424,16 @@ public class ScheduleChangePlanService {
       if(change.getSpec() != null) {
          throw new IllegalArgumentException(
             label + ".spec: not used for verb=delete; remove it or use verb=create");
+      }
+
+      if(change.getTimeZone() != null) {
+         throw new IllegalArgumentException(
+            label + ".timeZone: not used for verb=delete; remove it or use verb=create");
+      }
+
+      if(change.getEmailZipPasswords() != null) {
+         throw new IllegalArgumentException(
+            label + ".emailZipPasswords: not used for verb=delete; remove it or use verb=create");
       }
 
       requireUnseen(label, taskId, seenTaskIds);
@@ -275,6 +457,32 @@ public class ScheduleChangePlanService {
             "-- the server marks it non-removable for every caller regardless of permission, the " +
             "same restriction the Enterprise Manager task list enforces by disabling Delete for it");
       }
+
+      // Enterprise Manager refuses to delete a task another task waits on (a completion
+      // condition names it), which would leave that task never firing.
+      if(existing.getOwner() != null) {
+         Vector<inetsoft.sree.schedule.ScheduleTask> allTasks =
+            scheduleManager.getScheduleTasks(existing.getOwner().getOrgID());
+
+         if(allTasks != null) {
+            String dependant;
+
+            // A waiting task deleted earlier in this same plan no longer blocks this delete;
+            // apply runs the changes in plan order.
+            while((dependant = scheduleManager.findDependant(allTasks, taskId)) != null) {
+               if(!deletedEarlier.contains(dependant)) {
+                  throw new IllegalArgumentException(
+                     label + ".taskId: another task (\"" + dependant + "\") has a completion " +
+                     "condition that waits on \"" + taskId + "\"; update or delete that task first");
+               }
+
+               final String done = dependant;
+               allTasks.removeIf(t -> done.equals(t.getTaskId()));
+            }
+         }
+      }
+
+      deletedEarlier.add(existing.getTaskId());
 
       // Inverse-permission preflight (spec §4): a delete's rollback is a re-create of the captured
       // task, which needs ADMIN over the owner (and executeAsID, if set) -- a strictly stronger
@@ -346,32 +554,107 @@ public class ScheduleChangePlanService {
       }
    }
 
+   /** @param label the path of the object holding {@code conditions}, e.g. {@code changes[0].spec} */
    private static void requireSupportedConditions(String label, List<ScheduleCondition> conditions) {
       if(conditions == null || conditions.isEmpty()) {
-         throw new IllegalArgumentException(label + ".spec.conditions: at least one is required");
+         throw new IllegalArgumentException(label + ".conditions: at least one is required");
       }
 
       for(int i = 0; i < conditions.size(); i++) {
+         String at = label + ".conditions[" + i + "]";
+
+         if(conditions.get(i) instanceof CompletionCondition completion) {
+            if(completion.getTaskName() == null || completion.getTaskName().isBlank()) {
+               throw new IllegalArgumentException(at + ".taskName: required");
+            }
+
+            if(completion.getOwner() == null || completion.getOwner().isBlank()) {
+               throw new IllegalArgumentException(
+                  at + ".owner: required, the owner of the task to wait for");
+            }
+
+            continue;
+         }
+
          if(!(conditions.get(i) instanceof TimeCondition)) {
             throw new IllegalArgumentException(
-               label + ".spec.conditions[" + i + "]: only time conditions are supported in this " +
-               "area (got " + conditions.get(i).getClass().getSimpleName() + ")");
+               at + ": only time and completion conditions are supported in this area (got " +
+               (conditions.get(i) == null ? "null" : conditions.get(i).getClass().getSimpleName()) +
+               ")");
          }
 
          TimeCondition tc = (TimeCondition) conditions.get(i);
-         ScheduleConditionConverter.requireKnownTimeRange(
-            label + ".spec.conditions[" + i + "]", tc.getTimeRange());
-         ScheduleConditionConverter.requireKnownTimeZone(
-            label + ".spec.conditions[" + i + "]", tc.getTimeZone());
-         ScheduleConditionConverter.requireTimeOfDayInRange(
-            label + ".spec.conditions[" + i + "]", tc);
+         ScheduleConditionConverter.requireKnownTimeRange(at, tc.getTimeRange());
+         ScheduleConditionConverter.requireKnownTimeZone(at, tc.getTimeZone());
+         ScheduleConditionConverter.requireTimeOfDayInRange(at, tc);
 
          if(tc.getType() == TimeCondition.Type.AT && tc.getDate() == null) {
             throw new IllegalArgumentException(
-               label + ".spec.conditions[" + i + "].date: an ISO 8601 date is required for " +
-               "\"AT\"-type conditions");
+               at + ".date: an ISO 8601 date is required for \"AT\"-type conditions");
          }
       }
+   }
+
+   /**
+    * Refuses a completion condition whose target task does not exist, is the task itself, or
+    * (through the tasks it waits on) waits on the task itself. Neither the schedule manager nor
+    * Enterprise Manager's save checks any of this, a cycle would leave the tasks in it waiting
+    * forever.
+    *
+    * @param selfTaskId the id of the task the conditions belong to.
+    */
+   private void requireCompletionTargets(String label, List<ScheduleCondition> conditions,
+                                         String selfTaskId)
+   {
+      for(int i = 0; i < conditions.size(); i++) {
+         if(!(conditions.get(i) instanceof CompletionCondition completion)) {
+            continue;
+         }
+
+         String at = label + ".conditions[" + i + "]";
+         String targetId = ScheduleManager.getTaskId(
+            completion.getOwner(), completion.getTaskName(), null);
+
+         if(targetId.equals(selfTaskId)) {
+            throw new IllegalArgumentException(at + ": a task cannot wait on itself");
+         }
+
+         if(scheduleManager.getScheduleTask(targetId) == null) {
+            throw new IllegalArgumentException(
+               at + ": no task exists with id \"" + targetId + "\" to wait for");
+         }
+
+         if(waitsOn(targetId, selfTaskId, new HashSet<>())) {
+            throw new IllegalArgumentException(
+               at + ": \"" + targetId + "\" already waits on this task, directly or through " +
+               "other tasks, so the two would wait for each other forever");
+         }
+      }
+   }
+
+   /** Whether the task {@code fromId} has a completion condition chain reaching {@code goalId}. */
+   private boolean waitsOn(String fromId, String goalId, Set<String> visited) {
+      if(!visited.add(fromId)) {
+         return false;
+      }
+
+      inetsoft.sree.schedule.ScheduleTask from = scheduleManager.getScheduleTask(fromId);
+
+      if(from == null) {
+         return false;
+      }
+
+      Enumeration<String> dependencies = from.getDependency();
+
+      while(dependencies != null && dependencies.hasMoreElements()) {
+         String next = dependencies.nextElement();
+
+         if(goalId.equals(next) || waitsOn(next, goalId, visited)) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -384,26 +667,174 @@ public class ScheduleChangePlanService {
    private void requireNoPermissionResets(String label, List<ScheduleCondition> conditions,
                                           Principal user)
    {
+      requireNoPermissionResets(label, conditions, user, ".spec");
+   }
+
+   private void requireNoPermissionResets(String label, List<ScheduleCondition> conditions,
+                                          Principal user, String container)
+   {
       List<String> resets = scheduleGateway.previewConditionResets(conditions, user);
 
       for(int i = 0; i < resets.size(); i++) {
          if(resets.get(i) != null) {
             throw new IllegalArgumentException(
-               label + ".spec.conditions[" + i + "]." + resets.get(i) +
+               label + container + ".conditions[" + i + "]." + resets.get(i) +
                " -- remove it from the plan so the signed plan matches what is stored");
          }
       }
    }
+   /**
+    * Refuses zip password entries the apply could not store as asked: an index that is not a
+    * viewsheet action, an action that does not zip its attachment, a second entry for one action,
+    * a conflicting password and secret id, and any set while the server is in FIPS mode (the
+    * portal hides those inputs there). A clear is not a set, so it stays allowed in FIPS mode.
+    * Messages carry the field names, never a password.
+    *
+    * @param label {@code changes[i]} for a create, {@code changes[i].patch} for an update.
+    */
+   private static void requireValidEmailZipPasswords(String label,
+                                                     List<EmailZipPasswordSpec> specs,
+                                                     List<ScheduleAction> actions)
+   {
+      if(specs == null) {
+         return;
+      }
+
+      Set<Integer> seen = new HashSet<>();
+
+      for(int j = 0; j < specs.size(); j++) {
+         String at = label + ".emailZipPasswords[" + j + "]";
+         EmailZipPasswordSpec spec = specs.get(j);
+
+         if(spec == null) {
+            throw new IllegalArgumentException(at + ": must be an object");
+         }
+
+         if(spec.getActionIndex() == null) {
+            throw new IllegalArgumentException(at + ".actionIndex: required");
+         }
+
+         int index = spec.getActionIndex();
+
+         if(actions == null || index < 0 || index >= actions.size() ||
+            !(actions.get(index) instanceof ViewsheetAction va))
+         {
+            throw new IllegalArgumentException(
+               at + ".actionIndex: " + index + " is not a viewsheet action of the task's actions");
+         }
+
+         if(!seen.add(index)) {
+            throw new IllegalArgumentException(
+               at + ".actionIndex: " + index + " already has an emailZipPasswords entry");
+         }
+
+         if(!Boolean.TRUE.equals(va.isEmailZip())) {
+            throw new IllegalArgumentException(
+               at + ": action " + index + " needs emailZip true to carry a zip password or " +
+               "secret id");
+         }
+
+         boolean secretGiven = spec.getSecretId() != null && !spec.getSecretId().isBlank();
+
+         if(spec.usesCredential()) {
+            if(!secretGiven) {
+               throw new IllegalArgumentException(
+                  at + ".secretId: required when useCredential is true");
+            }
+
+            if(spec.getPassword() != null && !spec.getPassword().isEmpty()) {
+               throw new IllegalArgumentException(
+                  at + ".password: not allowed with useCredential true, send the password or " +
+                  "the secretId, not both");
+            }
+         }
+         else if(secretGiven) {
+            throw new IllegalArgumentException(
+               at + ".secretId: only used with useCredential true; send useCredential true to " +
+               "use the secret id, or drop it");
+         }
+
+         if((spec.usesCredential() || spec.setsPassword()) && PasswordEncryption.isFipsCompliant())
+         {
+            throw new IllegalArgumentException(
+               at + ": a zip " + (spec.usesCredential() ? "secret id" : "password") +
+               " cannot be set while the server is in FIPS mode, as in the portal");
+         }
+      }
+   }
+
+   /** Introduces the zip password entries in a plan text, see {@link #withoutZipPasswordToken}. */
+   static final String ZIP_PASSWORD_TOKEN = ";emailZipPasswords=";
+
+   /**
+    * The planned task text without the trailing zip password token of an update plan, the form the
+    * stored task is compared with after the write.
+    */
+   static String withoutZipPasswordToken(String planned) {
+      int at = planned == null ? -1 : planned.lastIndexOf(ZIP_PASSWORD_TOKEN);
+      return at >= 0 && planned.indexOf('\n', at) < 0 && planned.endsWith("]") ?
+         planned.substring(0, at) : planned;
+   }
+
+   /** The zip password entries as the plan text shows them, never with a password value. */
+   private static String projectEmailZipPasswords(List<EmailZipPasswordSpec> specs) {
+      List<String> parts = new ArrayList<>();
+
+      for(EmailZipPasswordSpec spec : specs) {
+         String state = spec.usesCredential() ? "useCredential,secretId=" + spec.getSecretId()
+            : spec.keepsStored() ? "kept" : spec.setsPassword() ? "set" : "cleared";
+         parts.add(spec.getActionIndex() + ":" + state);
+      }
+
+      return parts.toString();
+   }
+
    private static void requireSupportedActions(String label, List<ScheduleAction> actions) {
       if(actions == null) {
          return;
       }
 
       for(int i = 0; i < actions.size(); i++) {
-         if(!(actions.get(i) instanceof ViewsheetAction)) {
+         ScheduleAction action = actions.get(i);
+         String at = label + ".actions[" + i + "]";
+
+         if(action instanceof BatchAction batch) {
+            if(batch.getTaskName() == null || batch.getTaskName().isBlank()) {
+               throw new IllegalArgumentException(at + ".taskName: required");
+            }
+
+            if(batch.getOwner() == null || batch.getOwner().isBlank()) {
+               throw new IllegalArgumentException(
+                  at + ".owner: required, the owner of the task to run");
+            }
+
+            if(batch.getQueryEntry() == null || batch.getQueryEntry().isBlank()) {
+               throw new IllegalArgumentException(at + ".queryEntry: required");
+            }
+
+            if(batch.getEmbeddedParameters() == null) {
+               throw new IllegalArgumentException(
+                  at + ".embeddedParameters: required, use an empty list for none");
+            }
+         }
+         else if(action instanceof IndividualAssetBackupAction backup) {
+            if(backup.getAssetIdentifiers() == null || backup.getAssetIdentifiers().isEmpty()) {
+               throw new IllegalArgumentException(
+                  at + ".assetIdentifiers: at least one asset is required");
+            }
+
+            if(backup.getPathInfo() == null || backup.getPathInfo().getPath() == null ||
+               backup.getPathInfo().getPath().isBlank())
+            {
+               throw new IllegalArgumentException(
+                  at + ".pathInfo.path: required, a backup action without a destination path " +
+                  "cannot be stored or run");
+            }
+         }
+         else if(!(action instanceof ViewsheetAction)) {
             throw new IllegalArgumentException(
-               label + ".spec.actions[" + i + "]: only viewsheet actions are supported in this " +
-               "area (got " + actions.get(i).getClass().getSimpleName() + ")");
+               at + ": only viewsheet, batch and backup actions are supported in this area (got " +
+               (action == null ? "null" : action.getClass().getSimpleName()) + ")");
          }
       }
    }
@@ -420,14 +851,81 @@ public class ScheduleChangePlanService {
       }
 
       for(int i = 0; i < actions.size(); i++) {
+         if(!(actions.get(i) instanceof ViewsheetAction)) {
+            continue;
+         }
+
          String viewsheet = ((ViewsheetAction) actions.get(i)).getViewsheet();
 
          if(viewsheet != null && !viewsheet.isBlank() &&
             !scheduleGateway.viewsheetExists(viewsheet))
          {
             throw new IllegalArgumentException(
-               label + ".spec.actions[" + i + "].viewsheet: \"" + viewsheet + "\" does not " +
+               label + ".actions[" + i + "].viewsheet: \"" + viewsheet + "\" does not " +
                "identify an existing viewsheet (no asset at that path in that organization)");
+         }
+      }
+   }
+
+   /**
+    * Refuses a CSV table selection (email or save-to-disk) that names a table the viewsheet does
+    * not offer: the scheduler exports only the selected tables, so an unknown name silently
+    * produces an empty (or partial) delivery. The offered set is the one the Enterprise Manager
+    * and Portal schedule pages offer. Empty or absent selections mean "all tables" and are not
+    * checked. Fails open, on purpose and logged by the gateway: when the sheet's tables cannot be
+    * read nothing is refused. A stale name resent in an update is refused as well; the message
+    * lists the offered tables so the caller can drop it. Bug #83173.
+    */
+   private void requireKnownCsvTables(String label, List<ScheduleAction> actions,
+                                      Principal user)
+   {
+      if(actions == null) {
+         return;
+      }
+
+      Map<String, List<String>> offeredBySheet = new HashMap<>();
+
+      for(int i = 0; i < actions.size(); i++) {
+         if(!(actions.get(i) instanceof ViewsheetAction)) {
+            continue;
+         }
+
+         ViewsheetAction action = (ViewsheetAction) actions.get(i);
+         requireKnownCsvTables(label + ".actions[" + i + "].emailCSVConfig",
+                               action.getViewsheet(), action.getEmailCSVConfig(),
+                               offeredBySheet, user);
+         requireKnownCsvTables(label + ".actions[" + i + "].saveToServerCsvConfig",
+                               action.getViewsheet(), action.getSaveToServerCsvConfig(),
+                               offeredBySheet, user);
+      }
+   }
+
+   private void requireKnownCsvTables(String field, String viewsheet, CSVConfig config,
+                                      Map<String, List<String>> offeredBySheet, Principal user)
+   {
+      if(config == null || config.getSelectedAssemblies() == null ||
+         config.getSelectedAssemblies().isEmpty() || viewsheet == null || viewsheet.isBlank())
+      {
+         return;
+      }
+
+      if(!offeredBySheet.containsKey(viewsheet)) {
+         offeredBySheet.put(viewsheet, scheduleGateway.dashboardTableNames(viewsheet, user));
+      }
+
+      List<String> offered = offeredBySheet.get(viewsheet);
+
+      if(offered == null) {
+         return;
+      }
+
+      List<String> selected = config.getSelectedAssemblies();
+
+      for(int j = 0; j < selected.size(); j++) {
+         if(!offered.contains(selected.get(j))) {
+            throw new IllegalArgumentException(
+               field + ".selectedAssemblies[" + j + "]: \"" + selected.get(j) +
+               "\" is not a table of this viewsheet; offered tables: " + offered);
          }
       }
    }
@@ -520,11 +1018,26 @@ public class ScheduleChangePlanService {
          .append(";executeAsID=").append(spec.getExecuteAsID());
 
       for(ScheduleCondition c : spec.getConditions()) {
-         TimeCondition tc = (TimeCondition) c;
-         appendCondition(sb, tc);
+         if(c instanceof CompletionCondition completion) {
+            sb.append(";condition[type=COMPLETION,taskName=").append(completion.getTaskName())
+               .append(",owner=").append(completion.getOwner()).append(']');
+         }
+         else {
+            appendCondition(sb, (TimeCondition) c);
+         }
       }
 
       for(ScheduleAction a : spec.getActions()) {
+         if(a instanceof BatchAction batch) {
+            appendBatchAction(sb, batch);
+            continue;
+         }
+
+         if(a instanceof IndividualAssetBackupAction backup) {
+            appendBackupAction(sb, backup);
+            continue;
+         }
+
          ViewsheetAction va = (ViewsheetAction) a;
          sb.append(";action[viewsheet=").append(va.getViewsheet())
             .append(",bookmarkNames=").append(va.getBookmarkNames())
@@ -538,6 +1051,55 @@ public class ScheduleChangePlanService {
       }
 
       return sb.toString();
+   }
+
+   /** Batch parameter values are shown as short digests only, like a viewsheet action's. */
+   private static void appendBatchAction(StringBuilder sb, BatchAction batch) {
+      sb.append(";action[batch,taskName=").append(batch.getTaskName())
+         .append(",owner=").append(batch.getOwner())
+         .append(",queryEntry=").append(batch.getQueryEntry())
+         .append(",queryParameters=").append(digestOf(batch.getQueryParameters()))
+         .append(",embeddedParameters=").append(digestOf(batch.getEmbeddedParameters()))
+         .append(']');
+   }
+
+   /** The server path's password is never rendered, only whether one is set. */
+   private static void appendBackupAction(StringBuilder sb, IndividualAssetBackupAction backup) {
+      sb.append(";action[backup,assets=").append(backup.getAssetIdentifiers())
+         .append(",encoding=").append(backup.isEncoding());
+      ServerPathInfo info = backup.getPathInfo();
+
+      if(info != null && info.getPath() != null) {
+         String path = info.getPath();
+         boolean sftp = path.toLowerCase().startsWith("sftp://");
+         FTPUtil.PathPassword split = FTPUtil.splitPassword(path, sftp);
+
+         if(split != null) {
+            path = split.path();
+         }
+
+         sb.append(",path=").append(path);
+
+         if(info.isUseCredential()) {
+            sb.append(",useCredential=true,secretId=").append(info.getSecretId());
+         }
+         else if(info.getUserName() != null) {
+            sb.append(",username=").append(info.getUserName());
+         }
+
+         boolean fieldPassword = info.getPassword() != null && !info.getPassword().isEmpty() &&
+            !Util.PLACEHOLDER_PASSWORD.equals(info.getPassword());
+
+         if(split != null || !info.isUseCredential() && fieldPassword) {
+            sb.append(",password=set");
+         }
+      }
+
+      sb.append(']');
+   }
+
+   private static String digestOf(Object value) {
+      return value == null ? "null" : "sha256:" + shortDigest(String.valueOf(value));
    }
 
    /**
@@ -691,15 +1253,22 @@ public class ScheduleChangePlanService {
          }
       }
 
-      // the placeholder the API returns for a stored password is dropped by the gateway
+      // the placeholder the API returns for a stored password is dropped by the gateway, unless
+      // the path is in a configured server location, whose stored password it then takes
       boolean fieldPassword = p.getPassword() != null && !p.getPassword().isEmpty() &&
          !Util.PLACEHOLDER_PASSWORD.equals(p.getPassword());
+      boolean locationPassword = split == null && !p.isUseCredential() &&
+         Util.PLACEHOLDER_PASSWORD.equals(p.getPassword()) &&
+         AdminScheduleGateway.getServerLocationPassword(p.getPath(), p.getUsername()) != null;
 
       if(split != null) {
          sb.append(",password=set");
       }
       else if(fieldPassword) {
          sb.append(",password=set").append(ignored);
+      }
+      else if(locationPassword) {
+         sb.append(",password=set(server location)");
       }
 
       return sb.append('}').toString();

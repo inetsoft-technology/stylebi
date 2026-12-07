@@ -122,4 +122,110 @@ class ServerFileDelimiterDerivationTest {
       assertEquals(";", query.getDelimiter());
       assertEquals(5, query.getColumns().length);
    }
+
+   // Bug #82777: edit_table moves the table to another file and omits the delimiter. The
+   // controller runs the reset, the apply and then the derived-default pass.
+   private ServerFileQuery editTo(ServerFileQuery query, String file) throws Exception {
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(ServerFileQuery.class);
+      TabularQuerySchema querySchema =
+         new TabularSchemaExtractor().extract(query, ServerFileDataSource.TYPE);
+      Map<String, Object> queryParams = new HashMap<>();
+      queryParams.put(ServerFileCatalog.PARAM_FILE_FOLDER, file);
+
+      TabularQueryContractSupport.resetOmittedToDefaults(query, pmap, querySchema, queryParams);
+      TabularQueryContractSupport.applyQueryContract(
+         query, pmap, querySchema, queryParams, ds.getName());
+      TabularQueryContractSupport.resetOmittedDerivedDefaults(
+         query, pmap, querySchema, queryParams);
+      return query;
+   }
+
+   // the columns the table would show once the query is read again: the edit's own column
+   // refresh re-reads the file, so a fresh query on the edited file and delimiter stands for it
+   private int columnsRead(ServerFileQuery edited) {
+      ServerFileQuery reread = new ServerFileQuery();
+      reread.setDataSource(ds);
+      reread.setFileFolder(edited.getFileFolder());
+      reread.setDelimiter(edited.getDelimiter());
+      return reread.getColumns().length;
+   }
+
+   private ServerFileQuery queryOn(String file, String delimiter) {
+      ServerFileQuery query = new ServerFileQuery();
+      query.setDataSource(ds);
+      query.setFileFolder(new File(root, file));
+
+      if(delimiter != null) {
+         query.setDelimiter(delimiter);
+      }
+
+      return query;
+   }
+
+   private void writeCommaAndPipeFiles() throws Exception {
+      Files.write(new File(root, "comma.csv").toPath(), java.util.List.of(
+         "Code,Region,Amount,Active", "A,N,1,true", "B,S,2,false", "C,E,3,true"));
+      Files.write(new File(root, "pipe.csv").toPath(), java.util.List.of(
+         "Code|Region|Amount|Active", "A|N|1|true", "B|S|2|false", "C|E|3|true"));
+   }
+
+   @Test
+   void editToAnotherFileDetectsTheNewFileWhenTheExplicitDelimiterDiffersFromTheOldDetection()
+      throws Exception
+   {
+      writeCommaAndPipeFiles();
+      // the old file is detected as ";" and the live query names "," explicitly
+      ServerFileQuery query = editTo(queryOn("suppliers.csv", ","), "comma.csv");
+
+      assertEquals(",", query.getDelimiter());
+      assertEquals(4, columnsRead(query));
+   }
+
+   @Test
+   void editToAnotherFileDetectsTheNewFileWhenTheExplicitDelimiterEqualsTheOldDetection()
+      throws Exception
+   {
+      writeCommaAndPipeFiles();
+      ServerFileQuery query = editTo(queryOn("suppliers.csv", ";"), "pipe.csv");
+
+      assertEquals("|", query.getDelimiter());
+      assertEquals(4, columnsRead(query));
+   }
+
+   @Test
+   void editToAnotherFileDetectsTheNewFileWhenTheStartNamedNoDelimiter() throws Exception {
+      writeCommaAndPipeFiles();
+      ServerFileQuery query = editTo(queryOn("suppliers.csv", null), "pipe.csv");
+
+      assertEquals("|", query.getDelimiter());
+      assertEquals(4, columnsRead(query));
+   }
+
+   @Test
+   void editToAnotherFileKeepsASuppliedDelimiter() throws Exception {
+      writeCommaAndPipeFiles();
+      ServerFileQuery query = queryOn("suppliers.csv", ";");
+      Map<String, PropertyMeta> pmap = TabularUtil.getPropertyMap(ServerFileQuery.class);
+      TabularQuerySchema querySchema =
+         new TabularSchemaExtractor().extract(query, ServerFileDataSource.TYPE);
+      Map<String, Object> queryParams = new HashMap<>();
+      queryParams.put(ServerFileCatalog.PARAM_FILE_FOLDER, "pipe.csv");
+      queryParams.put("delimiter", ",");
+
+      TabularQueryContractSupport.resetOmittedToDefaults(query, pmap, querySchema, queryParams);
+      TabularQueryContractSupport.applyQueryContract(
+         query, pmap, querySchema, queryParams, ds.getName());
+      TabularQueryContractSupport.resetOmittedDerivedDefaults(
+         query, pmap, querySchema, queryParams);
+
+      assertEquals(",", query.getDelimiter());
+   }
+
+   @Test
+   void editRestatingTheSameFileStillDetectsItsDelimiter() throws Exception {
+      ServerFileQuery query = editTo(queryOn("suppliers.csv", ","), "suppliers.csv");
+
+      assertEquals(";", query.getDelimiter());
+      assertEquals(5, columnsRead(query));
+   }
 }

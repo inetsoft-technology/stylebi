@@ -114,7 +114,7 @@
       "name": "Company",
       "paged": false,
       "suffix": "/v2/company",
-      "description": "The Harvest account's own settings: name, base currency, week start day, whether time is tracked by duration or by start and end times, and the decimal format. THE TIME-TRACKING MODE MATTERS: a duration-tracking account has no start and end times on its entries at all, so questions about when in the day work happened are unanswerable there.",
+      "description": "The Harvest account's own settings: name, base currency, week start day, whether time is tracked by duration or by start and end times, and the decimal format. Its weekly_capacity (the account's default weekly capacity) is in SECONDS, so divide by 3600 for hours. THE TIME-TRACKING MODE MATTERS: a duration-tracking account has no start and end times on its entries at all, so questions about when in the day work happened are unanswerable there.",
       "responseSchema": {
         "base_uri": "string",
         "full_domain": "string",
@@ -1564,7 +1564,7 @@
           "parameterName": "User ID"
         }
       ],
-      "description": "The people in the account, with name, email, whether active, their role, weekly capacity, and default rates. Capacity is what makes a utilisation figure possible: hours recorded mean nothing without the hours available.",
+      "description": "The people in the account, with name, email, whether active, their role, weekly capacity, and default rates. Capacity (weekly_capacity) is in SECONDS, not hours, so divide by 3600 to compare it with hours recorded: 144000 is 40 hours. Capacity is what makes a utilisation figure possible: hours recorded mean nothing without the hours available.",
       "responseSchema": {
         "users": [
           {
@@ -1611,7 +1611,7 @@
       "name": "User",
       "paged": false,
       "suffix": "/v2/users/{User ID}",
-      "description": "One user by id, with their capacity and default rates.",
+      "description": "One user by id, with their capacity (weekly_capacity, in SECONDS: divide by 3600 for hours) and default rates.",
       "responseSchema": {
         "id": "double",
         "first_name": "string",

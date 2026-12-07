@@ -191,30 +191,50 @@ class WizDatabaseControllerSecurityTest {
                    "oldName must come from the request path, not from the client");
    }
 
+   /**
+    * R1-5: a draft test (no path) opens a connection to a host and credentials the caller supplies,
+    * so it needs the same right as creating a data source. Without it any logged-in user could use
+    * the server to probe arbitrary hosts and ports.
+    */
    @Test
-   void testDatabaseConnection_skipsThePermissionCheckWhenNoPathIsGiven() throws Exception {
+   void testDatabaseConnection_draftIsRefusedWithoutTheCreateRuleAndNeverConnects() throws Exception {
       Fixture fixture = new Fixture();
-      when(fixture.databaseDatasourcesService.testDataSourceConnection(
-         any(), any(), any(), anyBoolean()))
-         .thenReturn(new ConnectionStatus(null, true));
+      // no WRITE on the root folder and no CREATE_DATA_SOURCE: the mock answers false for both
 
-      WizDatabaseTestRequest request = new WizDatabaseTestRequest(null, mysqlDefinition());
-      WizConnectionTestResult result =
-         fixture.controller.testDatabaseConnection(request, fixture.principal);
+      assertThrows(SecurityException.class, () -> fixture.controller.testDatabaseConnection(
+         new WizDatabaseTestRequest(null, mysqlDefinition()), fixture.principal));
+      assertThrows(SecurityException.class, () -> fixture.controller.testDatabaseConnection(
+         new WizDatabaseTestRequest("", mysqlDefinition()), fixture.principal));
 
-      assertTrue(result.connected(),
-                 "testing a connection that does not exist yet must not require a permission");
+      verify(fixture.databaseDatasourcesService, never())
+         .testDataSourceConnection(any(), any(), any(), anyBoolean());
+   }
 
-      // Nothing is stored under a path that was never given, so there is no credential to recover
-      // and nothing to check a permission against.
-      verifyNoInteractions(fixture.securityEngine);
+   @Test
+   void testDatabaseConnection_draftConnectsWithTheRootCreateRight() throws Exception {
+      for(boolean viaFolderWrite : new boolean[]{ true, false }) {
+         Fixture fixture = new Fixture();
+         when(fixture.securityEngine.checkPermission(
+            eq(fixture.principal),
+            eq(viaFolderWrite ? ResourceType.DATA_SOURCE_FOLDER : ResourceType.CREATE_DATA_SOURCE),
+            anyString(), any(ResourceAction.class))).thenReturn(true);
+         when(fixture.databaseDatasourcesService.testDataSourceConnection(
+            any(), any(), any(), anyBoolean()))
+            .thenReturn(new ConnectionStatus(null, true));
 
-      ArgumentCaptor<DatabaseDefinition> definition =
-         ArgumentCaptor.forClass(DatabaseDefinition.class);
-      verify(fixture.databaseDatasourcesService).testDataSourceConnection(
-         eq(""), definition.capture(), eq(fixture.principal), eq(false));
-      assertNull(definition.getValue().getOldName(),
-                 "a database that does not exist yet has no stored password to recover");
+         WizConnectionTestResult result = fixture.controller.testDatabaseConnection(
+            new WizDatabaseTestRequest(null, mysqlDefinition()), fixture.principal);
+
+         assertTrue(result.connected());
+
+         ArgumentCaptor<DatabaseDefinition> definition =
+            ArgumentCaptor.forClass(DatabaseDefinition.class);
+         verify(fixture.databaseDatasourcesService).testDataSourceConnection(
+            eq(""), definition.capture(), eq(fixture.principal), eq(false));
+         // Nothing is stored under a path that was never given, so there is no credential to recover.
+         assertNull(definition.getValue().getOldName(),
+                    "a database that does not exist yet has no stored password to recover");
+      }
    }
 
    /**
@@ -262,6 +282,91 @@ class WizDatabaseControllerSecurityTest {
          new WizDatasourceStatusRequest(List.of("/secret")), fixture.principal);
 
       assertTrue(result.isEmpty(), "an unreadable path yields no status rather than an error");
+      verifyNoInteractions(fixture.dataSourceStatusService);
+   }
+
+   @Test
+   void datasourceStatuses_withoutRefreshStaysStoredStateOnly() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.securityEngine.checkPermission(
+         eq(fixture.principal), eq(ResourceType.DATA_SOURCE), eq("orders"),
+         eq(ResourceAction.READ)))
+         .thenReturn(true);
+      when(fixture.dataSourceStatusService.getDataSourceConnectionStatuses(any(), any()))
+         .thenReturn(List.of(
+            DataSourceStatus.builder().connected(true).message("connected").build()));
+
+      fixture.controller.getDatasourceStatuses(
+         new WizDatasourceStatusRequest(List.of("orders")), fixture.principal);
+
+      ArgumentCaptor<DataSourceConnectionStatusRequest> statusRequest =
+         ArgumentCaptor.forClass(DataSourceConnectionStatusRequest.class);
+      verify(fixture.dataSourceStatusService)
+         .getDataSourceConnectionStatuses(statusRequest.capture(), eq(fixture.principal));
+      assertFalse(statusRequest.getValue().updateStatus(),
+                  "browsing must never re-test the connection");
+   }
+
+   /** A refresh opens a connection and writes the data source, so it is a WRITE-gated action. */
+   @Test
+   void datasourceStatuses_refreshRetestsAndStoresWhenTheCallerMayWrite() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.securityEngine.checkPermission(
+         eq(fixture.principal), eq(ResourceType.DATA_SOURCE), eq("orders"),
+         eq(ResourceAction.WRITE)))
+         .thenReturn(true);
+      when(fixture.dataSourceStatusService.getDataSourceConnectionStatuses(any(), any()))
+         .thenReturn(List.of(
+            DataSourceStatus.builder().connected(false).message("refused").build()));
+
+      List<WizDatasourceStatus> result = fixture.controller.getDatasourceStatuses(
+         new WizDatasourceStatusRequest(List.of("orders"), true), fixture.principal);
+
+      ArgumentCaptor<DataSourceConnectionStatusRequest> statusRequest =
+         ArgumentCaptor.forClass(DataSourceConnectionStatusRequest.class);
+      verify(fixture.dataSourceStatusService)
+         .getDataSourceConnectionStatuses(statusRequest.capture(), eq(fixture.principal));
+      assertTrue(statusRequest.getValue().updateStatus());
+      assertEquals(List.of("orders"), statusRequest.getValue().paths());
+      assertFalse(result.get(0).connected());
+      assertEquals("refused", result.get(0).message());
+   }
+
+   @Test
+   void datasourceStatuses_refreshIsDeniedUnlessEveryPathIsWritable() throws Exception {
+      Fixture fixture = new Fixture();
+      when(fixture.securityEngine.checkPermission(
+         eq(fixture.principal), eq(ResourceType.DATA_SOURCE), eq("orders"),
+         eq(ResourceAction.WRITE)))
+         .thenReturn(true);
+      when(fixture.securityEngine.checkPermission(
+         eq(fixture.principal), eq(ResourceType.DATA_SOURCE), eq("locked"),
+         eq(ResourceAction.WRITE)))
+         .thenReturn(false);
+      // READ alone must not be enough to trigger a re-test.
+      when(fixture.securityEngine.checkPermission(
+         eq(fixture.principal), eq(ResourceType.DATA_SOURCE), eq("locked"),
+         eq(ResourceAction.READ)))
+         .thenReturn(true);
+
+      assertThrows(SecurityException.class, () -> fixture.controller.getDatasourceStatuses(
+         new WizDatasourceStatusRequest(List.of("orders", "locked"), true), fixture.principal));
+      verifyNoInteractions(fixture.dataSourceStatusService);
+   }
+
+   @Test
+   void datasourceStatuses_refreshIsCappedPerCall() throws Exception {
+      Fixture fixture = new Fixture();
+      List<String> tooMany = new ArrayList<>();
+
+      for(int i = 0; i <= WizDatabaseController.MAX_REFRESH_PATHS; i++) {
+         tooMany.add("ds" + i);
+      }
+
+      ResponseStatusException ex = assertThrows(
+         ResponseStatusException.class, () -> fixture.controller.getDatasourceStatuses(
+            new WizDatasourceStatusRequest(tooMany, true), fixture.principal));
+      assertEquals(400, ex.getStatusCode().value());
       verifyNoInteractions(fixture.dataSourceStatusService);
    }
 
@@ -577,11 +682,11 @@ class WizDatabaseControllerSecurityTest {
       doReturn(String.class).when(fixture.uqlConfig).getClass("Rest.Stripe", "plugin.StripeQuery");
       when(fixture.endpointCatalogReader.read(String.class)).thenReturn(new WizEndpointCatalog(
          List.of(new WizEndpointCatalogEntry("Charges", "Payment attempts.", "/v1/charges",
-                                             Boolean.TRUE, List.of(), null),
-                 new WizEndpointCatalogEntry("SKUs", null, "/v1/skus", null, List.of(), null),
+                                             Boolean.TRUE, List.of(), null, null, null),
+                 new WizEndpointCatalogEntry("SKUs", null, "/v1/skus", null, List.of(), null, null, null),
                  // Whitespace is not a description: nothing can be retrieved by it, so counting it
                  // as described would promise the ingest more than it can index.
-                 new WizEndpointCatalogEntry("Plans", "   ", "/v1/plans", null, List.of(), null))));
+                 new WizEndpointCatalogEntry("Plans", "   ", "/v1/plans", null, List.of(), null, null, null))));
 
       List<WizEndpointCatalogType> types = fixture.controller.getEndpointCatalogTypes();
 
@@ -733,7 +838,7 @@ class WizDatabaseControllerSecurityTest {
    private static WizDatabaseDefinition mysqlDefinition() {
       return new WizDatabaseDefinition(
          "orders", null, MySQLDatabaseType.TYPE, new WizNetworkLocation("attacker.example", 3306),
-         new WizAuthentication(true, "victim", null), null, false, -1, 3, null, false, false);
+         new WizAuthentication(true, "victim", null), null, false, -1, 3, null, false, false, null);
    }
 
    /** The controller with every collaborator mocked. */

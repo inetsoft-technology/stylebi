@@ -79,6 +79,14 @@ public class ExpandedJsonTable extends BaseJsonTable {
 
       Object jsonObject = prepareData(json);
 
+      // An empty page (e.g. the empty page a Relay cursor API returns after its last data
+      // page) or a null selection (e.g. a REST API that answers {"data": null} for an empty
+      // list) carries no records and must not become a row; processJson would otherwise
+      // add one row, with a synthetic "Column" field for null, before it looks at the data.
+      if(jsonObject == null || jsonObject instanceof List && ((List<?>) jsonObject).isEmpty()) {
+         return;
+      }
+
       // A bare JSON array at the document root is a paginated envelope that
       // spends the query's one expansion level entering it, so a record's own
       // array fields are examined one level in. A single JSON object at the
@@ -110,7 +118,7 @@ public class ExpandedJsonTable extends BaseJsonTable {
 
       // get headers
       Set<String> names = new HashSet<>(headers);
-      int rcnt = Math.min(rows.size(), 10000);
+      int rcnt = Math.min(rows.size(), HEADER_SCAN_ROWS);
 
       for(int r = 0; r < rcnt; r++) {
          Map<String, Object> row = rows.get(r);
@@ -124,6 +132,8 @@ public class ExpandedJsonTable extends BaseJsonTable {
             }
          }
       }
+
+      applyDeclaredObjects(rcnt);
 
       // initialize types
       types = new Class[headers.size()];
@@ -155,7 +165,8 @@ public class ExpandedJsonTable extends BaseJsonTable {
 
          // Default to string when all column's values are null.
          if(types[i] == null) {
-            types[i] = String.class;
+            final Class<?> declared = declaredNullColumnType(headers.get(i));
+            types[i] = declared != null ? declared : String.class;
          }
       }
 
@@ -166,6 +177,25 @@ public class ExpandedJsonTable extends BaseJsonTable {
          if(columnType == null) {
             setColumnType(name, Tool.getDataType(types[i]));
          }
+      }
+   }
+
+   private void applyDeclaredObjects(int rcnt) {
+      List<String> updated = applyDeclaredObjectColumns(headers, name -> {
+         for(int r = 0; r < rcnt; r++) {
+            Map<String, Object> row = rows.get(r);
+
+            if(row != null && row.get(name) != null) {
+               return false;
+            }
+         }
+
+         return true;
+      });
+
+      if(updated != headers) {
+         headers.clear();
+         headers.addAll(updated);
       }
    }
 
@@ -442,7 +472,8 @@ public class ExpandedJsonTable extends BaseJsonTable {
    @Override
    public synchronized Object getObject(int col) {
       Map<String, Object> row = rows.get(curr);
-      return row == null ? null : coerceToColumnType(row.get(headers.get(col)), types[col]);
+      return row == null ? null :
+         coerceToColumnType(getCellValue(row.get(headers.get(col)), types[col]), types[col]);
    }
 
    @Override

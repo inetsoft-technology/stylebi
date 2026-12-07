@@ -47,6 +47,13 @@ import java.security.Principal;
  * exists so it is not rediscovered a 9th time. Do not narrow, gate, or "fix" this bypass without
  * a new, explicit product/security decision superseding #76630.
  * <p>
+ * <b>Bug #83019: this bypass is unchanged for requests that present a verified wiz token.</b> The
+ * fix enforces the #76630 assumption of "no direct end-user session shares the instance" instead of
+ * narrowing the bypass: a verified token's principal is request-scoped ({@code
+ * SUtil.VERIFIED_WIZ_PRINCIPAL_ATTR}), it is never written over a session that already holds a
+ * non-wiz principal, and a wiz-tagged principal kept in a session is only used for {@code
+ * /api/wiz/**} requests. A browser that shares the origin therefore keeps its own permissions.
+ * <p>
  * <b>Narrow carve-out (Redmine bug #79486, product decision 2026-10-28, supersedes #76630 for
  * these two resources only).</b> The user-facing {@code VIEWSHEET_ACTION} permissions
  * {@code ShareBookmark} and {@code ShareToAll} are evaluated against the real user's grants even
@@ -85,6 +92,23 @@ import java.security.Principal;
  * the principal with the "wiz" tag removed, before any write, for {@code create_bookmark} and
  * {@code update_bookmark} (override, re-add and the "(Home)" bookmark). This strategy is
  * unchanged.
+ * <p>
+ * <b>Fifth narrow carve-out (Redmine bug #82413, supersedes #76630 for the dashboard
+ * email, share and schedule paths only).</b> The plugin endpoints that email, share or schedule a
+ * dashboard without a paired session ({@code WizDashboardDeliveryService}, {@code
+ * WizScheduleService}) evaluate, on {@code WizUtil.toolbarCheckPrincipal} (wiz tag removed, login
+ * check skipped), the real user's grants for: a read of the dashboard, the Viewer {@code Email} and
+ * {@code ExportExpandComponents} toolbar actions, the {@code Schedule} portal tab and scheduler
+ * access, the schedule options, and the {@code SHARE} target. Ownership of a schedule task is
+ * decided by comparing the caller's identity with the task owner, never by the security provider,
+ * so a user can change and delete only their own tasks. Redmine #82563: listing and reading show
+ * the tasks the portal Schedule page lists for the user, through
+ * {@code ScheduleService.filterPortalVisible} and the task folder read right, both evaluated on
+ * the same de-tagged principal. Redmine #82615: a schedule task is saved through the portal
+ * Schedule tab's own save ({@code ScheduleTaskService}) on the de-tagged principal, so its
+ * permission checks are those of the real user. The other work still runs as the wiz
+ * principal. This strategy is unchanged, and the native wiz email and share controllers
+ * ({@code WizEmailController}, {@code WizShareController}) are not covered by this carve-out.
  * <p>
  * <b>Recorded decision: no further carve-outs beyond those above (Redmine bugs #80171, #80172;
  * decision: documented, not narrowed).</b> The toolbar action {@code PageNavigation} (Undo/Redo)

@@ -18,6 +18,10 @@
 package inetsoft.web.wiz.controller;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.security.IdentityID;
+import inetsoft.uql.XPrincipal;
+import inetsoft.web.portal.WizPortalEntry;
 import inetsoft.web.assistant.AIAssistantController;
 import inetsoft.web.wiz.security.SSOTokenService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -48,7 +52,7 @@ class SSOTokenControllerTest {
       sreeEnvMock = mockStatic(SreeEnv.class);
       sreeEnvMock.when(() -> SreeEnv.getProperty(AIAssistantController.CHAT_APP_SERVER_URL))
          .thenReturn("https://chat.example.com");
-      sreeEnvMock.when(() -> SreeEnv.getProperty(WizPortalController.WIZ_SERVICE_URL))
+      sreeEnvMock.when(() -> SreeEnv.getProperty(WizPortalEntry.WIZ_SERVICE_URL))
          .thenReturn("https://wiz.example.com");
    }
 
@@ -127,6 +131,155 @@ class SSOTokenControllerTest {
       assertTrue(redirectCaptor.getValue()
          .startsWith("https://stylebi.example.com/login.html?requestedUrl="),
          "Unauthenticated requests must be redirected to login with the original URL preserved");
+   }
+
+   private boolean isFirstPartyWizCallback(String callback) {
+      return isFirstPartyWizCallback(callback, mockRequest());
+   }
+
+   private boolean isFirstPartyWizCallback(String callback, HttpServletRequest request) {
+      return ReflectionTestUtils.invokeMethod(
+         controller, "isFirstPartyWizCallback", callback, request);
+   }
+
+   /**
+    * A request signed in to {@code orgId} on a multi-tenant server whose organizations are told
+    * apart by subdomain (or by path when {@code orgLocation} says so).
+    */
+   private HttpServletRequest orgRequest(MockedStatic<SUtil> sutil, String orgId,
+                                         String orgLocation)
+   {
+      sutil.when(SUtil::isMultiTenant).thenReturn(true);
+      sreeEnvMock.when(() -> SreeEnv.getProperty("security.login.orgLocation", "domain"))
+         .thenReturn(orgLocation);
+      XPrincipal principal = mock(XPrincipal.class);
+      when(principal.getOrgId()).thenReturn(orgId);
+      HttpServletRequest request = mockRequest();
+      when(request.getUserPrincipal()).thenReturn(principal);
+      return request;
+   }
+
+   @Test
+   void isCallbackAllowed_wizCallbackOnTheUsersOrgSubdomain_allowed() {
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "organization0", "domain");
+
+         assertTrue(isCallbackAllowed(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback", request));
+         assertTrue(isFirstPartyWizCallback(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback", request));
+         // the remote-MCP OAuth binding on the org host still needs consent
+         assertTrue(isCallbackAllowed(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback?nonce=abc", request));
+         assertFalse(isFirstPartyWizCallback(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback?nonce=abc", request));
+      }
+   }
+
+   @Test
+   void isCallbackAllowed_orgReadFromIdentityKeyOfAPlainPrincipal() {
+      // SSOTokenService reads the organization from the identity key when the principal is not
+      // an SRPrincipal, so the allow-list must read it the same way
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "unused", "domain");
+         java.security.Principal plain = mock(java.security.Principal.class);
+         when(plain.getName())
+            .thenReturn(new IdentityID("alice", "organization0").convertToKey());
+         when(request.getUserPrincipal()).thenReturn(plain);
+
+         assertTrue(isCallbackAllowed(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback", request));
+         assertFalse(isCallbackAllowed(
+            "https://organization1.wiz.example.com/api/wiz/auth/callback", request));
+      }
+   }
+
+   @Test
+   void isCallbackAllowed_wizCallbackOnAnotherOrgSubdomain_rejected() {
+      // the token of an organization0 user must never be handed to another organization's host
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "organization0", "domain");
+
+         assertFalse(isCallbackAllowed(
+            "https://organization1.wiz.example.com/api/wiz/auth/callback", request));
+         assertFalse(isFirstPartyWizCallback(
+            "https://organization1.wiz.example.com/api/wiz/auth/callback", request));
+      }
+   }
+
+   @Test
+   void isCallbackAllowed_orgSubdomainOutsideDomainMode_rejected() {
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "organization0", "path");
+
+         assertFalse(isCallbackAllowed(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback", request));
+      }
+
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "organization0", "domain");
+         sutil.when(SUtil::isMultiTenant).thenReturn(false);
+
+         assertFalse(isCallbackAllowed(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback", request));
+      }
+   }
+
+   @Test
+   void isFirstPartyWizCallback_exactWizCallback_true() {
+      assertTrue(isFirstPartyWizCallback("https://wiz.example.com/api/wiz/auth/callback"));
+      assertTrue(isFirstPartyWizCallback("HTTPS://WIZ.EXAMPLE.COM/api/wiz/auth/callback"));
+   }
+
+   @Test
+   void isFirstPartyWizCallback_nonceQuery_false() {
+      // The OAuth flow binds a nonce here and hands the token to a third party's client, so it
+      // must keep the explicit consent page.
+      assertFalse(isFirstPartyWizCallback(
+         "https://wiz.example.com/api/wiz/auth/callback?nonce=abc"));
+   }
+
+   @Test
+   void isFirstPartyWizCallback_otherAllowedCallbacks_false() {
+      assertFalse(isFirstPartyWizCallback("https://chat.example.com/api/wiz/auth/callback"));
+      assertFalse(isFirstPartyWizCallback("https://stylebi.example.com/api/assistant/proxy/x"));
+      assertFalse(isFirstPartyWizCallback(null));
+   }
+
+   @Test
+   void isFirstPartyWizCallback_noWizServiceConfigured_false() {
+      sreeEnvMock.when(() -> SreeEnv.getProperty(WizPortalEntry.WIZ_SERVICE_URL))
+         .thenReturn(null);
+      assertFalse(isFirstPartyWizCallback("https://wiz.example.com/api/wiz/auth/callback"));
+   }
+
+   @Test
+   void buildAutoSubmitForm_silent_submitsWithoutConsentPage() {
+      String html = ReflectionTestUtils.invokeMethod(controller, "buildAutoSubmitForm",
+         "https://wiz.example.com/api/wiz/auth/callback", "tok", "/chat", null, true);
+
+      assertTrue(html.contains("<script>document.getElementById(\"sso-form\").submit();</script>"));
+      assertTrue(html.contains("name=\"redirect_url\" value=\"/chat\""));
+      assertFalse(html.contains("An AI agent is requesting access"));
+   }
+
+   @Test
+   void buildAutoSubmitForm_consent_hasNoAutoSubmitScript() {
+      String html = ReflectionTestUtils.invokeMethod(controller, "buildAutoSubmitForm",
+         "https://chat.example.com/api/wiz/auth/callback?nonce=abc", "tok", null, null, false);
+
+      assertFalse(html.contains("<script>"));
+      assertTrue(html.contains("An AI agent is requesting access"));
+   }
+
+   @Test
+   void buildAutoSubmitForm_silent_escapesHtmlInAllFields() {
+      String html = ReflectionTestUtils.invokeMethod(controller, "buildAutoSubmitForm",
+         "https://wiz.example.com/cb\"><b>x</b>", "token\"><b>y</b>", "/r\"><b>z</b>",
+         "csrf\"><b>w</b>", true);
+
+      assertFalse(html.contains("<b>"), "Interpolated values must be HTML-escaped");
+      assertTrue(html.contains("&lt;b&gt;"));
    }
 
    @Test

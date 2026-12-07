@@ -37,7 +37,6 @@
             "Support Compliance Deletion Statuses",
             "Support User Identities",
             "Support Password Requirements",
-            "Support End User",
             "Support Groups for User",
             "Support Group Memberships for User",
             "Support Organizations for User",
@@ -163,7 +162,6 @@
             "Support Compliance Deletion Statuses",
             "Support User Identities",
             "Support Password Requirements",
-            "Support End User",
             "Support Groups for User",
             "Support Group Memberships for User",
             "Support Organizations for User",
@@ -289,7 +287,6 @@
             "Support Compliance Deletion Statuses",
             "Support User Identities",
             "Support Password Requirements",
-            "Support End User",
             "Support Groups for User",
             "Support Group Memberships for User",
             "Support Organizations for User",
@@ -756,99 +753,6 @@
       }
     },
     {
-      "name": "Support End User",
-      "description": "One end user by its id, restricted to the fields an end user is allowed to see about themselves. Support User returns the full record and is the usual choice.",
-      "pageType": "none",
-      "suffix": "/api/v2/end_users/{User ID}.json",
-      "responseSchema": {
-        "user": {
-          "active": "boolean",
-          "agent_brand_ids": [
-            "double"
-          ],
-          "alias": "string",
-          "chat_only": "boolean",
-          "created_at": "timeInstant",
-          "custom_role_id": "double",
-          "default_group_id": "double",
-          "details": "string",
-          "email": "string",
-          "external_id": "string",
-          "iana_time_zone": "string",
-          "id": "double",
-          "last_login_at": "timeInstant",
-          "locale": "string",
-          "locale_id": "double",
-          "moderator": "boolean",
-          "name": "string",
-          "notes": "string",
-          "only_private_comments": "boolean",
-          "organization_id": "double",
-          "phone": "string",
-          "photo": {
-            "content_type": "string",
-            "content_url": "string",
-            "deleted": "boolean",
-            "file_name": "string",
-            "height": "double",
-            "id": "double",
-            "inline": "boolean",
-            "malware_access_override": "boolean",
-            "malware_scan_result": "string",
-            "mapped_content_url": "string",
-            "size": "double",
-            "url": "string",
-            "width": "double",
-            "thumbnails": [
-              {
-                "content_type": "string",
-                "content_url": "string",
-                "deleted": "boolean",
-                "file_name": "string",
-                "height": "double",
-                "id": "double",
-                "inline": "boolean",
-                "malware_access_override": "boolean",
-                "malware_scan_result": "string",
-                "mapped_content_url": "string",
-                "size": "double",
-                "url": "string",
-                "width": "double"
-              }
-            ]
-          },
-          "remote_photo_url": "string",
-          "report_csv": "boolean",
-          "restricted_agent": "boolean",
-          "role": "string",
-          "role_type": "double",
-          "separation": {
-            "brand_id": "double",
-            "scope": "string"
-          },
-          "shared": "boolean",
-          "shared_agent": "boolean",
-          "shared_phone_number": "boolean",
-          "signature": "string",
-          "suspended": "boolean",
-          "suspension_details": {
-            "channels": [
-              "string"
-            ]
-          },
-          "tags": [
-            "string"
-          ],
-          "ticket_restriction": "string",
-          "time_zone": "string",
-          "two_factor_auth_enabled": "boolean",
-          "updated_at": "timeInstant",
-          "url": "string",
-          "verified": "boolean"
-        }
-      }
-    },
-    {
       "name": "Support Groups",
       "description": "The agent teams tickets are routed to, one row each. Carries name, description, whether the group is public, whether it is the account default, and created_at. Join tickets to it through group_id for per-team analysis.",
       "pageType": "link",
@@ -1065,7 +969,7 @@
       "name": "Support Group Membership",
       "description": "A single agent-to-group membership by its id, carrying whether it is that agent's default group.",
       "pageType": "none",
-      "suffix": "/api/v2/group_membership/{Membership ID}.json"
+      "suffix": "/api/v2/group_memberships/{Membership ID}.json"
     },
     {
       "name": "Support Group Membership for User",
@@ -4146,7 +4050,7 @@
     {
       "name": "Support Ticket Metrics",
       "description": "Timing and effort measurements per ticket, one row each -- the table SLA and responsiveness questions actually need. Carries first_resolution_time_in_minutes and full_resolution_time_in_minutes, reply_time_in_minutes, agent_wait_time and requester_wait_time, on_hold_time, the number of replies and reopens, and assignee and group station counts. Tickets itself has none of this.",
-      "pageType": "none",
+      "pageType": "link",
       "suffix": "/api/v2/ticket_metrics.json",
       "responseSchema": {
         "ticket_metrics": [
@@ -5015,7 +4919,7 @@
     },
     {
       "name": "Support Trigger Revisions",
-      "pageType": "link",
+      "pageType": "cursor-before",
       "suffix": "/api/v2/triggers/{Trigger ID}/revisions.json",
       "description": "The CHANGE HISTORY of one trigger: each past version with who saved it and when. Requires a trigger id. Genuinely an audit trail rather than configuration -- when ticket behaviour changed on a particular date and nobody remembers why, this is where the answer is, and no ticket table records it.",
       "responseSchema": {
@@ -6623,7 +6527,7 @@
       "name": "Support User Field Option",
       "description": "A single option of one user field. Requires the field id as well.",
       "pageType": "none",
-      "suffix": "/api/v2/user_fields/{Field ID}/option/{Option ID}.json"
+      "suffix": "/api/v2/user_fields/{Field ID}/options/{Option ID}.json"
     },
     {
       "name": "Support Organization Fields",
@@ -6881,7 +6785,7 @@
     {
       "name": "Support Tickets Fulfilled by Current User",
       "pageType": "link",
-      "suffix": "/api/v2/routing/requirements/fulfilled.json",
+      "suffix": "/api/v2/routing/requirements/fulfilled.json?ticket_ids={Ticket IDs}",
       "description": "The tickets whose skill requirements the calling agent satisfies. Scoped to the caller, so it describes one person's eligible queue rather than the account's routing state.",
       "responseSchema": {
         "fulfilled_ticket_ids": [
@@ -7248,7 +7152,7 @@
     {
       "name": "Support App Installation Status",
       "pageType": "none",
-      "suffix": "/api/v2/apps/installations/job_status/{Job ID}.json",
+      "suffix": "/api/v2/apps/installations/job_statuses/{Job ID}.json",
       "description": "The progress of an app installation job. Operational, and short-lived."
     },
     {
@@ -7298,23 +7202,6 @@
             "visible": "boolean"
           }
         ]
-      }
-    },
-    {
-      "name": "Support App Location",
-      "pageType": "none",
-      "suffix": "/api/v2/apps/locations/{Location ID}.json",
-      "description": "One app location by id.",
-      "responseSchema": {
-        "location": {
-          "collapsible": "boolean",
-          "host_application": "string",
-          "id": "double",
-          "name": "string",
-          "orderable": "boolean",
-          "product_code": "double",
-          "visible": "boolean"
-        }
       }
     },
     {
@@ -7476,7 +7363,7 @@
     {
       "name": "Support Authorized Global Clients",
       "pageType": "link",
-      "suffix": "/api/v2/oauth/global_clients..json",
+      "suffix": "/api/v2/oauth/global_clients.json",
       "description": "The globally registered Zendesk applications this account has authorised. Third-party access granted at the marketplace level rather than by the account itself."
     },
     {
@@ -8621,7 +8508,7 @@
       "name": "Help Desk Post Search",
       "description": "Full-text search across community posts. Returns the same shape as Help Desk Posts, ranked by relevance.",
       "pageType": "link",
-      "suffix": "/api/v2/help_center/community_posts.json?query={Query}&topic={Topic ID?}&created_before={Created Before?:YYYY-MM-DD}&created_after={Created After?:YYYY-MM-DD}&created_at={Created On?:YYYY-MM-DD}&updated_before={Updated Before?:YYYY-MM-DD}&updated_after={Updated After?:YYYY-MM-DD}&updated_at={Updated On?:YYYY-MM-DD}"
+      "suffix": "/api/v2/help_center/community_posts/search.json?query={Query}&topic={Topic ID?}&created_before={Created Before?:YYYY-MM-DD}&created_after={Created After?:YYYY-MM-DD}&created_at={Created On?:YYYY-MM-DD}&updated_before={Updated Before?:YYYY-MM-DD}&updated_after={Updated After?:YYYY-MM-DD}&updated_at={Updated On?:YYYY-MM-DD}"
     },
     {
       "name": "Help Desk Translations for Article",
@@ -8653,7 +8540,7 @@
       "name": "Help Desk Translations for Section",
       "description": "The localized versions of one section's name and description. Requires a section id.",
       "pageType": "link",
-      "suffix": "/api/v2/help_center/section/{Section ID}/translations.json"
+      "suffix": "/api/v2/help_center/sections/{Section ID}/translations.json"
     },
     {
       "name": "Help Desk Translations for Category",
@@ -8696,7 +8583,7 @@
       "name": "Help Desk Missing Translations for Section",
       "description": "The locales one section has not been translated into. Requires a section id.",
       "pageType": "link",
-      "suffix": "/api/v2/help_center/section/{Section ID}/translations/missing.json"
+      "suffix": "/api/v2/help_center/sections/{Section ID}/translations/missing.json"
     },
     {
       "name": "Help Desk Missing Translations for Category",
@@ -9985,7 +9872,7 @@
     {
       "name": "Talk Agents Activity Statistics",
       "description": "Per-agent activity in Talk over time, one row per agent: how long they spent available, on calls, and wrapping up. Use for utilisation and staffing questions.",
-      "pageType": "none",
+      "pageType": "link",
       "suffix": "/api/v2/channels/voice/stats/agents_activity.json",
       "responseSchema": {
         "agents_activity": [

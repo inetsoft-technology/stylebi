@@ -30,6 +30,7 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetObject;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.sync.DependencyTool;
+import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.RecycleUtils;
@@ -51,7 +52,7 @@ import java.util.*;
 /**
  * Resolves a requested list of viewsheet/folder changes into a {@link ResolvedPlan} and hashes it
  * -- the viewsheets analog of {@code inetsoft.web.admin.ai.AdminChangePlanService} and (within this
- * run) {@code DataSourceChangePlanService}/{@code ProviderChangePlanService}/etc, replicated rather
+ * run) {@code former DataSourceChangePlanService}/{@code ProviderChangePlanService}/etc, replicated rather
  * than shared (01-spec.md section 6, carry-forward item 5).
  *
  * <p>The genuine novelty this area introduces (01-spec.md section 4/7, 03-reconcile.md): risk
@@ -223,6 +224,10 @@ public class ViewsheetChangePlanService {
       }
 
       Sheet current = findViewsheetById(user, assetId);
+
+      if(!ViewsheetChangeRequest.VERB_DELETE.equals(verb)) {
+         requireUnused(label, "toRecycleBin", change.getToRecycleBin());
+      }
 
       if(ViewsheetChangeRequest.VERB_RENAME.equals(verb)) {
          return resolveViewsheetRename(label, key, assetId, current, change, user, seenKeys);
@@ -451,18 +456,32 @@ public class ViewsheetChangePlanService {
 
       boolean force = Boolean.TRUE.equals(change.getForce());
       AssetEntry entry = AssetEntry.createAssetEntry(assetId);
+      boolean recycle = isToRecycleBin(change);
+
+      if(recycle) {
+         requireRecyclable(label, entry);
+      }
+
+      // Bug #82281: the server's own delete refuses a dashboard a scheduled task uses, and
+      // force cannot bypass it. Ask that question first (before the force gate, so the no-force
+      // message never points at a flag that cannot help) and refuse at preview.
+      requireNoScheduledTaskUse(label, entry);
       AssetEntry[] dependencies = findDependencies(entry, user);
       requireForceIfDependent(
          label, ViewsheetChangeRequest.UNIT_VIEWSHEET, assetId, dependencies, force);
 
       String beforeProjection = ViewsheetProjection.projectViewsheet(current);
       auxProjections.put(key, ViewsheetProjection.projectDependencies(dependencies));
-      String description = dependencies.length == 0
+      String description = recycle
+         ? recycleDescription("viewsheet", current.getPath(), dependencies.length,
+                              auxProjections.get(key))
+         : dependencies.length == 0
          ? "delete viewsheet \"" + current.getPath() + "\""
          : "delete viewsheet \"" + current.getPath() + "\" (force: true, " + dependencies.length +
            " dependent asset(s): " +
            auxProjections.get(key) + ")";
-      return new PlanChange(key, entry.getOrgID(), beforeProjection, null,
+      return new PlanChange(key, entry.getOrgID(), beforeProjection,
+                            recycle ? RECYCLE_PROPOSED_VALUE : null,
                             AdminChangeRecord.RISK_HIGH, AdminChangeRecord.SCOPE_STORAGE, true,
                             description);
    }
@@ -531,6 +550,10 @@ public class ViewsheetChangePlanService {
       }
 
       Sheet current = findWorksheetById(user, assetId);
+
+      if(!ViewsheetChangeRequest.VERB_DELETE.equals(verb)) {
+         requireUnused(label, "toRecycleBin", change.getToRecycleBin());
+      }
 
       if(ViewsheetChangeRequest.VERB_RENAME.equals(verb)) {
          return resolveWorksheetRename(label, key, assetId, current, change, user, seenKeys);
@@ -706,18 +729,28 @@ public class ViewsheetChangePlanService {
 
       boolean force = Boolean.TRUE.equals(change.getForce());
       AssetEntry entry = AssetEntry.createAssetEntry(assetId);
+      boolean recycle = isToRecycleBin(change);
+
+      if(recycle) {
+         requireRecyclable(label, entry);
+      }
+
       AssetEntry[] dependencies = findDependencies(entry, user);
       requireForceIfDependent(
          label, ViewsheetChangeRequest.UNIT_WORKSHEET, assetId, dependencies, force);
 
       String beforeProjection = ViewsheetProjection.projectWorksheet(current);
       auxProjections.put(key, ViewsheetProjection.projectDependencies(dependencies));
-      String description = dependencies.length == 0
+      String description = recycle
+         ? recycleDescription("worksheet", current.getPath(), dependencies.length,
+                              auxProjections.get(key))
+         : dependencies.length == 0
          ? "delete worksheet \"" + current.getPath() + "\""
          : "delete worksheet \"" + current.getPath() + "\" (force: true, " + dependencies.length +
            " dependent asset(s): " +
            auxProjections.get(key) + ")";
-      return new PlanChange(key, entry.getOrgID(), beforeProjection, null,
+      return new PlanChange(key, entry.getOrgID(), beforeProjection,
+                            recycle ? RECYCLE_PROPOSED_VALUE : null,
                             AdminChangeRecord.RISK_HIGH, AdminChangeRecord.SCOPE_STORAGE, true,
                             description);
    }
@@ -768,7 +801,7 @@ public class ViewsheetChangePlanService {
     * AbstractAssetEngine.changeSheetDependents} (Redmine #76459 Part 2; not fixed here, out of scope
     * for this plugin-support service -- see 03-fix.md). {@code DependencyTool.getDependencies} is
     * the established pattern for this exact preflight ({@code
-    * DataSourceChangePlanService.findDependencies}, {@code
+    * former DataSourceChangePlanService.findDependencies}, {@code
     * RepositoryObjectService.checkAssetEntryDependencies}) and, like those callers, is used
     * unfiltered here. Package-visible so {@link ViewsheetChangesetApplyService} re-runs it at apply
     * time (a concurrent change between preview and apply could add a new dependency). */
@@ -778,6 +811,81 @@ public class ViewsheetChangePlanService {
          .filter(AssetEntry.class::isInstance)
          .map(AssetEntry.class::cast)
          .toArray(AssetEntry[]::new);
+   }
+
+   /**
+    * Bug #82281: refuses a viewsheet delete when a scheduled task uses the dashboard, by calling
+    * the exact predicate the server's {@code ViewsheetService.deleteViewsheet} refuses on
+    * ({@link RecycleUtils#checkScheduledTasks}), so the two cannot drift. That guard throws before
+    * anything is removed and {@code force} is not an input to it. The {@code MessageException} is
+    * converted to an {@code IllegalArgumentException} because the admin controller answers only
+    * that one with a 400 (an unconverted one is a 500 the plugin classifies as a server error).
+    * Package-visible so apply re-checks before entering the mutating call: a refusal after that
+    * point is reported as rollback-failed although nothing was written.
+    */
+   static void requireNoScheduledTaskUse(String label, AssetEntry entry) {
+      try {
+         RecycleUtils.checkScheduledTasks(entry);
+      }
+      catch(MessageException e) {
+         throw new IllegalArgumentException(
+            label + ".assetId: " + e.getMessage() + " -- force: true does not bypass this guard; " +
+            "remove the dashboard from the scheduled task's action(s) first (preview/apply a " +
+            "schedule task change), then delete the dashboard");
+      }
+   }
+
+   /** Bug #82461: the {@code proposedValue} of a recycle delete. A permanent delete keeps {@code
+    * null}, so the plan hash separates the two and flipping {@code toRecycleBin} between preview
+    * and apply is a hash conflict. The plugin recognises the prefix "(moved to the Recycle Bin"
+    * to detect a server that ignores the field. */
+   static final String RECYCLE_PROPOSED_VALUE = "(moved to the Recycle Bin)";
+
+   static boolean isToRecycleBin(ViewsheetChangeRequest change) {
+      return Boolean.TRUE.equals(change.getToRecycleBin());
+   }
+
+   /** Bug #82461: refuses a recycle the server cannot do correctly, at preview and again at apply
+    * (before anything is moved). */
+   static void requireRecyclable(String label, AssetEntry entry) {
+      if(RecycleUtils.isInRecycleBin(entry.getPath())) {
+         throw new IllegalArgumentException(
+            label + ".toRecycleBin: this sheet is already in the Recycle Bin -- use " +
+            "apply_recycle_bin_changes (purge to remove it for good, restore to bring it back)");
+      }
+
+      if(entry.getType() == AssetEntry.Type.VIEWSHEET_SNAPSHOT) {
+         throw new IllegalArgumentException(
+            label + ".toRecycleBin: not supported for a viewsheet snapshot -- omit toRecycleBin " +
+            "for a permanent delete");
+      }
+
+      String currentOrg = OrganizationManager.getInstance().getCurrentOrgID();
+
+      if(entry.getOrgID() != null && currentOrg != null && !entry.getOrgID().equals(currentOrg)) {
+         throw new IllegalArgumentException(
+            label + ".toRecycleBin: recycling is only supported for a sheet of the current " +
+            "organization (this sheet belongs to \"" + entry.getOrgID() + "\", the current " +
+            "organization is \"" + currentOrg + "\") -- switch_organization first, or omit " +
+            "toRecycleBin for a permanent delete");
+      }
+   }
+
+   private static String recycleDescription(String unitLabel, String path, int dependents,
+                                            String dependentProjection)
+   {
+      String text = "move " + unitLabel + " \"" + path + "\" to the Recycle Bin (recoverable: " +
+         "list_recycle_bin_entries shows it and apply_recycle_bin_changes restores it; its " +
+         "bookmarks are kept and restored with it, a shared materialized view is removed and is " +
+         "not rebuilt on restore";
+
+      if(dependents > 0) {
+         text += "; force: true, " + dependents + " dependent asset(s): " + dependentProjection +
+            " -- their references are re-pointed at the recycled copy and re-pointed back on " +
+            "restore";
+      }
+
+      return text + ")";
    }
 
    /** Package-visible for the same apply-time re-check reason as {@link #findDependencies}. */
@@ -801,6 +909,13 @@ public class ViewsheetChangePlanService {
       throws Exception
    {
       String verb = requireFolderVerb(label, change.getVerb());
+
+      if(change.getToRecycleBin() != null) {
+         throw new IllegalArgumentException(
+            label + ".toRecycleBin: not supported for unitType=\"folder\" -- a folder delete is " +
+            "permanent; toRecycleBin is supported only on a viewsheet or worksheet delete");
+      }
+
       IdentityID owner = resolveOwner(change.getOwner());
 
       if(ViewsheetChangeRequest.VERB_CREATE.equals(verb)) {

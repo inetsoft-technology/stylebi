@@ -20,6 +20,7 @@ package inetsoft.web.wiz.viewsheet;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.XPrincipal;
+import inetsoft.uql.asset.InvalidDependencyException;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.web.binding.controller.ModifyCalculateFieldService;
 import inetsoft.web.viewsheet.command.LoadTableDataCommand;
@@ -27,6 +28,7 @@ import inetsoft.web.viewsheet.controller.UndoRedoServiceProxy;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
 import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
 import inetsoft.web.wiz.dispatch.CommandErrorException;
+import inetsoft.web.wiz.dispatch.ConsoleMessageCapture;
 import inetsoft.web.wiz.pairing.*;
 import inetsoft.web.wiz.script.PaneScopeService;
 import org.slf4j.Logger;
@@ -108,6 +110,13 @@ public class ViewsheetSessionService {
       JoinSession session = sessions.resolve(sessionToken, agentKey(agent));
 
       if(session == null) {
+         // A viewer session that ended with its page says so (same kind, so the plugin's reaper
+         // still clears it); every other end keeps the generic text.
+         if(SheetSessionService.VIEWER_CLOSED.equals(sessions.endedReason(sessionToken))) {
+            throw new PairingException(PairingException.Kind.SESSION_EXPIRED,
+                                       ViewerModePolicy.VIEWER_CLOSED_TEXT);
+         }
+
          throw new PairingException(
             PairingException.Kind.SESSION_EXPIRED,
             "Invalid or expired viewsheet session: " + sessionToken +
@@ -290,6 +299,8 @@ public class ViewsheetSessionService {
    {
       RuntimeViewsheet rvs = open(session, agent);
       boolean cellScoped = PaneScopeService.isCellGrant(session.editorContext());
+      // set when a refused dependency cycle was rolled back, so no undo step is added for it
+      boolean rolledBack = false;
 
       List<String> warnings = List.of();
       // set by the broadcast in the finally block below when the browser's socket session is gone
@@ -306,21 +317,28 @@ public class ViewsheetSessionService {
       // no step for the partial change. The partial edit is real, so it gets an undo step and the
       // browser is told about it.
       persistCalcFieldAggregates(rvs);
+      // inside a batch (see #batch) this write defers its checkpoint and broadcast to the end
+      MutationBatch batch = BATCH.get();
+      batch = batch != null && batch.runtimeId.equals(session.runtimeId()) ? batch : null;
       // what the paired viewer draws before the edit, so an assembly the edit shows again is
       // added to it instead of refreshed (the viewer ignores a refresh for an object it removed)
-      Set<String> drawnBefore = broadcast.drawnAssemblyNames(rvs);
+      Set<String> drawnBefore = batch != null && batch.drawnBefore != null ?
+         batch.drawnBefore : broadcast.drawnAssemblyNames(rvs);
 
       try {
-         warnings = CapturingCommandDispatcher.withCapturingDispatcher(agent, dispatcher -> {
-            try {
-               mutation.run(rvs, session.runtimeId(), dispatcher, cellScoped);
-            }
-            finally {
-               producedCommands.addAll(dispatcher.getCapturedCommands());
-            }
+         // the console scope also installs the ASSET_EXCEPTIONS list a failing assembly script is
+         // recorded into (Bug #82316)
+         warnings = ConsoleMessageCapture.scope(session.runtimeId(), () ->
+            CapturingCommandDispatcher.withCapturingDispatcher(agent, dispatcher -> {
+               try {
+                  mutation.run(rvs, session.runtimeId(), dispatcher, cellScoped);
+               }
+               finally {
+                  producedCommands.addAll(dispatcher.getCapturedCommands());
+               }
 
-            return dispatcher.getWarnings();
-         });
+               return dispatcher.getWarnings();
+            }));
       }
       catch(CommandErrorException e) {
          CommandErrorException noted = new CommandErrorException(
@@ -330,13 +348,38 @@ public class ViewsheetSessionService {
          noted.initCause(e.getCause());
          throw noted;
       }
+      catch(InvalidDependencyException | IllegalArgumentException e) {
+         // A refused dependency cycle (Bug #81884): the service applied the edit before the
+         // check threw, and the native Composer rolls back to the last checkpoint here. Without
+         // it the runtime kept the invalid binding and later calls failed on it.
+         // An IllegalArgumentException is a refusal of the request (Bug #82429): the whole call
+         // is undone, so a refused write leaves no empty undo step and no half-applied part.
+         try {
+            // The current checkpoint, not the newest: after an undo they differ.
+            rvs.restoreCurrentCheckpoint();
+         }
+         catch(RuntimeException restoreFailure) {
+            LOG.warn("Could not restore the checkpoint after a refused dependency", restoreFailure);
+         }
+
+         rolledBack = true;
+         throw e;
+      }
       finally {
          Viewsheet vs = rvs.getViewsheet();
 
-         if(vs != null) {
+         if(batch != null) {
+            // the batch adds the one checkpoint and does the one broadcast when it ends
+            batch.record(drawnBefore, producedCommands);
+         }
+         else if(vs != null && !rolledBack) {
             // also covers a binder this very mutation added, and puts it in the undo snapshot
             persistCalcFieldAggregates(rvs);
             rvs.addCheckpoint(vs.prepareCheckpoint());
+            // a table that shows an aggregate calc field depends on aggregates bound in other
+            // assemblies, and the native edit loads only the written one (Bug #82590); a batch
+            // writes formats only, so it is left out
+            DependentTableCells.produce(rvs, agent, producedCommands);
          }
 
          // Every mutation through this method is a write to the live viewsheet, whether or not
@@ -352,16 +395,21 @@ public class ViewsheetSessionService {
          // 2026-08-17-write-coordination-design.md / -implementation.md.
          rvs.bumpWriteRevision();
 
-         producedCommands.addAll(
-            broadcast.broadcastVisibilityChanges(rvs, session.runtimeId(), agent, drawnBefore,
-                                                    producedCommands));
-         notDelivered = broadcast.broadcastRefresh(rvs, SheetType.VIEWSHEET, session.runtimeId(),
-                                                   agent, producedCommands);
+         if(batch == null) {
+            producedCommands.addAll(
+               broadcast.broadcastVisibilityChanges(rvs, session.runtimeId(), agent, drawnBefore,
+                                                       producedCommands));
+            notDelivered = broadcast.broadcastRefresh(rvs, SheetType.VIEWSHEET,
+                                                      session.runtimeId(), agent,
+                                                      producedCommands);
+         }
       }
 
       // Reached only when the mutation did not throw: a failed edit (the finally block above
       // already refreshed the browser) must not move the user's tab (Bug #80379).
-      broadcast.focusSheet(rvs, session.runtimeId());
+      if(batch == null) {
+         broadcast.focusSheet(rvs, session.runtimeId());
+      }
 
       if(notDelivered != null) {
          // the dispatcher's list may be immutable
@@ -371,6 +419,113 @@ public class ViewsheetSessionService {
 
       return warnings;
    }
+
+   /**
+    * Runs {@code body}, which makes any number of {@link #mutate} calls for this session, as ONE
+    * undo step (Bug #82419: a Format Painter copy writes many parts, and the human's Ctrl+Z
+    * must revert the copy as a whole, the way one painter click does in the Composer).
+    *
+    * <p>Each inner mutate runs exactly as it does alone -- same capture, same warnings, same
+    * write-revision bump -- except that it neither adds a checkpoint nor broadcasts. When the body
+    * ends, normally or by exception, the batch adds one checkpoint and does one broadcast, but
+    * only if some inner mutate ran (a body that wrote nothing leaves no undo step). A mutate of
+    * another runtime, or one made on another thread, is not part of the batch.
+    *
+    * @return the body's value and the number of checkpoints added
+    */
+   public <T> BatchResult<T> batch(String sessionToken, Principal agent, BatchBody<T> body)
+      throws Exception
+   {
+      JoinSession session = requireSession(sessionToken, agent);
+      RuntimeViewsheet rvs = open(session, agent);
+
+      if(BATCH.get() != null) {
+         throw new IllegalStateException("A mutation batch cannot be nested.");
+      }
+
+      MutationBatch batch = new MutationBatch(session.runtimeId());
+      BATCH.set(batch);
+      boolean completed = false;
+      T value = null;
+
+      try {
+         value = body.run();
+         completed = true;
+      }
+      finally {
+         BATCH.remove();
+         commitBatch(batch, rvs, agent, completed);
+      }
+
+      return new BatchResult<>(value, batch.checkpoints, batch.notDelivered);
+   }
+
+   private void commitBatch(MutationBatch batch, RuntimeViewsheet rvs, Principal agent,
+                            boolean completed)
+   {
+      if(!batch.dirty) {
+         return;
+      }
+
+      Viewsheet vs = rvs.getViewsheet();
+
+      if(vs != null) {
+         persistCalcFieldAggregates(rvs);
+         rvs.addCheckpoint(vs.prepareCheckpoint());
+         batch.checkpoints = 1;
+      }
+
+      batch.commands.addAll(
+         broadcast.broadcastVisibilityChanges(rvs, batch.runtimeId, agent, batch.drawnBefore,
+                                              batch.commands));
+      batch.notDelivered = broadcast.broadcastRefresh(rvs, SheetType.VIEWSHEET, batch.runtimeId,
+                                                      agent, batch.commands);
+
+      if(completed) {
+         broadcast.focusSheet(rvs, batch.runtimeId);
+      }
+   }
+
+   /** The work {@link #batch} runs under one checkpoint. */
+   @FunctionalInterface
+   public interface BatchBody<T> {
+      T run() throws Exception;
+   }
+
+   /**
+    * @param value         what the body returned
+    * @param checkpoints   undo steps added: 1 when at least one write ran, else 0
+    * @param notDelivered  {@link SheetAgentBroadcastService#SESSION_GONE_NOTICE} when the paired
+    *                      browser was not refreshed, else null
+    */
+   public record BatchResult<T>(T value, int checkpoints, String notDelivered) {
+   }
+
+   /** The state of the batch open on this thread; see {@link #batch}. */
+   private static final class MutationBatch {
+      MutationBatch(String runtimeId) {
+         this.runtimeId = runtimeId;
+      }
+
+      void record(Set<String> drawn, List<CommandDispatcher.Command> produced) {
+         dirty = true;
+
+         if(drawnBefore == null) {
+            drawnBefore = drawn;
+         }
+
+         commands.addAll(produced);
+      }
+
+      final String runtimeId;
+      final List<CommandDispatcher.Command> commands = new ArrayList<>();
+      Set<String> drawnBefore;
+      boolean dirty;
+      int checkpoints;
+      String notDelivered;
+   }
+
+   private static final ThreadLocal<MutationBatch> BATCH = new ThreadLocal<>();
 
    /**
     * Keeps the aggregates an aggregate calc field reads alive after the assembly binding them
@@ -406,6 +561,17 @@ public class ViewsheetSessionService {
                                       String kind, String assembly, String name, String text)
    {
       broadcast.broadcastScriptRefresh(rvs, runtimeId, agent, kind, assembly, name, text);
+   }
+
+   /**
+    * Pushes a fully-populated {@code SetViewsheetInfoCommand} to the browser holding {@code rvs}'s
+    * paired session (Bug #81549). The dispatcher handed to a {@link #mutate} lambda only captures
+    * commands for the agent's response, so a command sent through it never reaches the Composer;
+    * this pass-through uses the paired socket, like {@code broadcastRefresh} does, so the Layout
+    * dropdown learns the layouts the agent just wrote.
+    */
+   public void broadcastViewsheetInfo(RuntimeViewsheet rvs, String runtimeId, Principal agent) {
+      broadcast.broadcastViewsheetInfoRefresh(rvs, runtimeId, agent);
    }
 
    /**
@@ -458,8 +624,9 @@ public class ViewsheetSessionService {
    private <T> T read(JoinSession session, Principal agent, Read<T> read) throws Exception {
       RuntimeViewsheet rvs = open(session, agent);
 
-      return CapturingCommandDispatcher.withCapturingDispatcher(
-         agent, dispatcher -> read.run(rvs, session.runtimeId(), dispatcher));
+      return ConsoleMessageCapture.scope(session.runtimeId(), () ->
+         CapturingCommandDispatcher.withCapturingDispatcher(
+            agent, dispatcher -> read.run(rvs, session.runtimeId(), dispatcher)));
    }
 
    @FunctionalInterface

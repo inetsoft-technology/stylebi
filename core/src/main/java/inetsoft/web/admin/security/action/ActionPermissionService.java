@@ -31,6 +31,7 @@ import inetsoft.util.Tool;
 import inetsoft.util.log.logback.LogbackUtil;
 import inetsoft.web.admin.authz.ComponentAuthorizationService;
 import inetsoft.web.admin.authz.ViewComponent;
+import inetsoft.web.wiz.WizPermissions;
 
 import java.security.Principal;
 import java.util.*;
@@ -50,22 +51,27 @@ public class ActionPermissionService {
       this.portalThemesManager = portalThemesManager;
    }
 
-   public ActionTreeNode getActionTree(Principal principal) {
-      boolean isOrgAdmin = false;
-
-      if(SUtil.isMultiTenant()) {
-         if(principal != null) {
-            SecurityProvider provider = securityEngine.getSecurityProvider();
-            List<IdentityID> roles = new ArrayList<>(Arrays.stream(provider.getRoles(IdentityID.getIdentityIDFromKey(principal.getName()))).toList());
-            roles.addAll(Arrays.stream(((XPrincipal)principal).getRoles()).toList());
-            isOrgAdmin = Arrays
-               .stream(provider.getAllRoles(roles.toArray(IdentityID[]::new)))
-               .noneMatch(provider::isSystemAdministratorRole);
-         }
-         else {
-            isOrgAdmin = false;
-         }
+   /**
+    * Whether the principal is an organization administrator for the purpose of the permission
+    * tree: the deployment is multi-tenant and none of the principal's roles, taken from the
+    * provider and the session and expanded to the inherited ones, is a system administrator role.
+    * Such a principal does not administer the global permissions listed in
+    * {@link #isOrgAdminAction}.
+    */
+   public static boolean isOrgAdministrator(SecurityProvider provider, Principal principal) {
+      if(!SUtil.isMultiTenant() || principal == null) {
+         return false;
       }
+
+      List<IdentityID> roles = new ArrayList<>(Arrays.stream(
+         provider.getRoles(IdentityID.getIdentityIDFromKey(principal.getName()))).toList());
+      roles.addAll(Arrays.stream(((XPrincipal) principal).getRoles()).toList());
+      return Arrays.stream(provider.getAllRoles(roles.toArray(IdentityID[]::new)))
+         .noneMatch(provider::isSystemAdministratorRole);
+   }
+
+   public ActionTreeNode getActionTree(Principal principal) {
+      boolean isOrgAdmin = isOrgAdministrator(securityEngine.getSecurityProvider(), principal);
 
       Catalog catalog = Catalog.getCatalog(principal);
       ActionTreeNode.Builder root = ActionTreeNode.builder()
@@ -209,6 +215,8 @@ public class ActionPermissionService {
                           .grant(true)
                           .actions(EnumSet.of(ResourceAction.ACCESS))
                           .build());
+
+      root.addFilteredChildren(getWizPermissionsNode(catalog, isOrgAdmin));
 
       root.addFilteredChildren(ActionTreeNode.builder()
                           .label(catalog.getString("Cross Join"))
@@ -418,6 +426,27 @@ public class ActionPermissionService {
                                    .actions(EnumSet.of(ResourceAction.ACCESS))
                                    .build());
          }
+      }
+
+      return builder.build();
+   }
+
+   private ActionTreeNode getWizPermissionsNode(Catalog catalog, boolean isOrgAdmin) {
+      ActionTreeNode.Builder builder = ActionTreeNode.builder()
+         .orgAdmin(isOrgAdmin)
+         .label(catalog.getString("Wiz Permissions"))
+         .folder(true)
+         .actions(EnumSet.noneOf(ResourceAction.class));
+
+      for(String permission : WizPermissions.ALL) {
+         builder.addFilteredChildren(ActionTreeNode.builder()
+                                        .label(permission)
+                                        .resource(permission)
+                                        .folder(false)
+                                        .grant(WizPermissions.isEndUser(permission))
+                                        .type(ResourceType.WIZ_PERMISSION)
+                                        .actions(EnumSet.of(ResourceAction.ACCESS))
+                                        .build());
       }
 
       return builder.build();
@@ -804,6 +833,10 @@ public class ActionPermissionService {
       new Resource(ResourceType.EM_COMPONENT, "settings/general"),
       new Resource(ResourceType.EM_COMPONENT, "settings/presentation/org-settings"),
       new Resource(ResourceType.EM_COMPONENT, "settings/properties"),
+      // Wiz settings are global (not per organization), like the EM settings above
+      new Resource(ResourceType.WIZ_PERMISSION, "config.read"),
+      new Resource(ResourceType.WIZ_PERMISSION, "config.write"),
+      new Resource(ResourceType.WIZ_PERMISSION, "config.write.critical"),
       new Resource(ResourceType.EM_COMPONENT, "settings/security/provider"),
       new Resource(ResourceType.EM_COMPONENT, "settings/security/sso"),
       new Resource(ResourceType.EM_COMPONENT, "settings/security/googleSignIn"),

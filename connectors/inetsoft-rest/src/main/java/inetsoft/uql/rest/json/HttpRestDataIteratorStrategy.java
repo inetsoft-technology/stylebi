@@ -104,6 +104,14 @@ public abstract class HttpRestDataIteratorStrategy<Q extends AbstractRestQuery, 
             query, () -> executeRequest(request)));
       }
 
+      if(response.getHandledResult() != null) {
+         // A response was received and parsed. A paging strategy may still end the iteration on
+         // an empty page before the runner sees a page, and the runner cannot tell that from a
+         // failure, so record the completed run here (see TabularQuery.isRunCompleted); an empty
+         // first page then reads as "matched no rows" rather than "check the credentials".
+         query.setRunCompleted(true);
+      }
+
       return response;
    }
 
@@ -119,7 +127,7 @@ public abstract class HttpRestDataIteratorStrategy<Q extends AbstractRestQuery, 
             in = res.getResponseBodyAsStream();
          }
 
-         return in != null ? processResponse(in, res) : null;
+         return in != null ? processResponse(in, res) : processBodylessResponse(res);
       }
    }
 
@@ -140,6 +148,14 @@ public abstract class HttpRestDataIteratorStrategy<Q extends AbstractRestQuery, 
       throws Exception
    {
       return transformer.transform(responseBody);
+   }
+
+   /**
+    * Hook for a response that has no entity at all (for example 204, 205 or a HEAD response), so
+    * {@link #processResponse} is never reached for it. The default produces no data.
+    */
+   protected Object processBodylessResponse(HttpResponse response) throws Exception {
+      return null;
    }
 
    private Object next;

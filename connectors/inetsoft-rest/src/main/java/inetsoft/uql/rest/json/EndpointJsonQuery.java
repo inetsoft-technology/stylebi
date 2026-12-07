@@ -726,6 +726,33 @@ public abstract class EndpointJsonQuery<T extends EndpointJsonQuery.Endpoint>
    public abstract Map<String, T> getEndpointMap();
 
    /**
+    * Gets the JsonPath expressions whose values must be removed from every response of the
+    * selected endpoint. A custom endpoint takes them from its template endpoint, so reaching the
+    * same URL through "CUSTOM" does not bring the removed fields back.
+    *
+    * <p>Deliberately not a bean getter: it is derived, not a property of the query.</p>
+    */
+   public List<String> resolveExcludedJsonPaths() {
+      String name = isCustomEndpoint() ? templateEndpoint : endpoint;
+
+      if(name == null) {
+         return Collections.emptyList();
+      }
+
+      T ep = getEndpointMap().get(name);
+      return ep == null ? Collections.emptyList() : ep.getExcludeJsonPaths();
+   }
+
+   /**
+    * Whether a response read with the whole-response path is an envelope around a record array
+    * that holds no records, so that page should contribute nothing instead of a row of envelope
+    * scalars. Default: never.
+    */
+   public boolean isEmptyRecordEnvelope(Object json) {
+      return false;
+   }
+
+   /**
     * Gets the resource bundle that provides localized strings for this type of
     * data source.
     *
@@ -905,6 +932,22 @@ public abstract class EndpointJsonQuery<T extends EndpointJsonQuery.Endpoint>
 
       default List<JsonLookupEndpoint> getLookups() {
          return Collections.emptyList();
+      }
+
+      /**
+       * JsonPath expressions selecting values to remove from this endpoint's responses before
+       * any row is built from them. See {@link AbstractEndpoint#getExcludeJsonPaths()}.
+       */
+      default List<String> getExcludeJsonPaths() {
+         return Collections.emptyList();
+      }
+
+      /**
+       * Whether this endpoint's data is carried in the HTTP response headers rather than in a
+       * body. See {@link AbstractEndpoint#isResponseInHeaders()}.
+       */
+      default boolean isResponseInHeaders() {
+         return false;
       }
    }
 

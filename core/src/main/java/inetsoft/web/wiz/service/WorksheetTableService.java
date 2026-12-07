@@ -43,6 +43,7 @@ import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.tabular.PropertyMeta;
+import inetsoft.uql.tabular.SandboxSampleableQuery;
 import inetsoft.uql.tabular.SelectableTabularQuery;
 import inetsoft.uql.tabular.TabularDataSource;
 import inetsoft.uql.tabular.TabularQuery;
@@ -461,11 +462,15 @@ public class WorksheetTableService {
          query = info.getQuery();
       }
 
-      // Selectable (file-shaped) only. Sampling here means running the table a second time, which
-      // is free for a local file and is a second metered call for anything else; a connector whose
-      // runner samples its own response still reports rows through that path, exactly as an
-      // endpoint does.
-      if(query == null || !SelectableTabularQuery.class.isAssignableFrom(query.getClass())) {
+      // Selectable (file-shaped), or a connector query that opted in with SandboxSampleableQuery.
+      // Sampling here means running the table a second time, which is free for a local file and
+      // one more bounded read of the source for an opted-in connector (bugs #82630/#82632: without
+      // it a database or API source gave annotation no sample values at all). Every other
+      // connector is still excluded; one whose runner samples its own response still reports rows
+      // through that path, exactly as an endpoint does.
+      if(query == null || !SelectableTabularQuery.class.isAssignableFrom(query.getClass()) &&
+         !(query instanceof SandboxSampleableQuery))
+      {
          return 0;
       }
 
@@ -524,13 +529,30 @@ public class WorksheetTableService {
     * <p>Deliberately identical to {@code WorksheetPreviewService.toJsonSafe}: both hand worksheet
     * cell values to the same caller, and two rules for the same value would mean a date that is a
     * string in one answer and an object in the other. Numbers, strings and booleans pass through as
-    * themselves; a date or {@code Temporal} becomes its {@code toString()} rather than a Jackson
+    * themselves, except a Long, BigInteger or BigDecimal that a double cannot hold exactly, which
+    * becomes its decimal String so a JSON reader cannot round it (Bug #82291); a date or {@code Temporal} becomes its {@code toString()} rather than a Jackson
     * object graph or an epoch number nothing labels; {@code byte[]} becomes a marker because a
     * base64 blob is never what a sample is read for.</p>
     */
    private static Object toSampleCell(Object value) {
       if(value == null) {
          return null;
+      }
+
+      if(value instanceof Long || value instanceof java.math.BigInteger) {
+         java.math.BigInteger big = value instanceof Long ?
+            java.math.BigInteger.valueOf((Long) value) : (java.math.BigInteger) value;
+         return big.abs().compareTo(java.math.BigInteger.ONE.shiftLeft(53)) > 0 ?
+            big.toString() : value;
+      }
+
+      if(value instanceof java.math.BigDecimal) {
+         java.math.BigDecimal dec = (java.math.BigDecimal) value;
+         double d = dec.doubleValue();
+         // BigDecimal.valueOf uses the shortest text of the double, which is what a JSON reader
+         // prints back, so 12.34 stays a number and only digits a double drops become text
+         return Double.isInfinite(d) || java.math.BigDecimal.valueOf(d).compareTo(dec) != 0 ?
+            dec.toPlainString() : value;
       }
 
       if(value instanceof String || value instanceof Number || value instanceof Boolean) {
@@ -626,15 +648,7 @@ public class WorksheetTableService {
 
       // 6. Ranking / top-N.
       if(request.getRankingCondition() != null && !request.getRankingCondition().isEmpty()) {
-         if(hasRankingOf(request.getRankingCondition())) {
-            applyNestedRankings(table, request.getRankingCondition());
-         }
-         else {
-            ConditionList rankList = buildRankingConditionList(
-               table.getColumnSelection(true), request.getRankingCondition(),
-               table.getColumnSelection(false));
-            table.setRankingConditionList(rankList);
-         }
+         applyRankingCondition(table, request.getRankingCondition());
       }
 
       // 7. Persist any synthetic date-part column(s) that a condition/ranking dateGroupLevel
@@ -1084,10 +1098,14 @@ public class WorksheetTableService {
 
    /**
     * Reassigns the worksheet's primary table after its previous primary was deleted.
-    * Only acts when exactly one remaining table has no other remaining table depending
-    * on it (an unambiguous leaf) — mirrors the "don't guess" convention used when a
-    * batch's intended primary fails to build (see {@code addOneTable}): zero or multiple
-    * candidates leave the worksheet without a primary rather than silently picking one.
+    * A table with no other remaining table depending on it is a leaf. A single visible leaf
+    * becomes the primary. With several visible leaves (one terminal table per wiz generation)
+    * the leaf carrying the highest {@code _<n>} generation suffix wins, but only when exactly
+    * one leaf has that generation: a failed generation's tables are deleted, so the highest
+    * surviving generation is the last committed one and its terminal is the previous primary.
+    * Any other case (no suffixes, a tie, a hidden sole leaf) keeps the "don't guess"
+    * convention used when a batch's intended primary fails to build (see {@code addOneTable}):
+    * the worksheet is left without a primary.
     */
    // Package-private (not private) so WorksheetTableServiceDeleteTablesTest can exercise it
    // directly, mirroring the shouldProbe/applyWindowColumns test convention in this package.
@@ -1106,10 +1124,39 @@ public class WorksheetTableService {
 
       // a primary is never hidden: if the sole leaf is hidden from viewsheets, leave the
       // worksheet without a primary rather than creating a hidden one
-      if(leaves.size() == 1 &&
-         ((TableAssembly) worksheet.getAssembly(leaves.get(0))).isVisibleTable())
-      {
-         worksheet.setPrimaryAssembly(leaves.get(0));
+      if(leaves.size() == 1) {
+         if(((TableAssembly) worksheet.getAssembly(leaves.get(0))).isVisibleTable()) {
+            worksheet.setPrimaryAssembly(leaves.get(0));
+         }
+
+         return;
+      }
+
+      int top = -1;
+      String topLeaf = null;
+      boolean tie = false;
+
+      for(String leaf : leaves) {
+         Integer generation = MetadataApiService.parseGeneration(leaf);
+
+         if(generation == null ||
+            !((TableAssembly) worksheet.getAssembly(leaf)).isVisibleTable())
+         {
+            continue;
+         }
+
+         if(generation > top) {
+            top = generation;
+            topLeaf = leaf;
+            tie = false;
+         }
+         else if(generation == top) {
+            tie = true;
+         }
+      }
+
+      if(topLeaf != null && !tie) {
+         worksheet.setPrimaryAssembly(topLeaf);
       }
    }
 
@@ -2610,6 +2657,10 @@ public class WorksheetTableService {
       ColumnSelection cs = table.getColumnSelection(true);
       ColumnSelection privateCs = table.getColumnSelection(false);
 
+      // Resolve every group/aggregate/secondary field BEFORE mutating the private selection, so a
+      // refused request leaves the table (and any column ref shared with its base) untouched.
+      requireAggregateFieldsResolve(cs, groups, aggregates);
+
       if(groups != null) {
          for(WorksheetTable.GroupByFieldInfo grp : groups) {
             DataRef ref = cs.getAttribute(grp.getFieldName());
@@ -2801,6 +2852,76 @@ public class WorksheetTableService {
       }
    }
 
+   /** Maximum number of available column names listed in an unresolved-field message. */
+   private static final int MAX_LISTED_COLUMNS = 30;
+
+   /**
+    * Fails when a group-by field, aggregate field or two-column secondary field of the request does
+    * not resolve in the table's column selection. Silently skipping it would build a table with no
+    * GROUP BY or no measure and report success. The message is a single line (a multi-line message
+    * is truncated downstream) and names the offending field as the caller spelled it.
+    */
+   private static void requireAggregateFieldsResolve(
+      ColumnSelection cs, List<WorksheetTable.GroupByFieldInfo> groups,
+      List<WorksheetTable.AggregateFieldInfo> aggregates)
+   {
+      if(groups != null) {
+         for(int i = 0; i < groups.size(); i++) {
+            String name = groups.get(i).getFieldName();
+
+            if(Tool.isEmptyString(name) || !(cs.getAttribute(name) instanceof ColumnRef)) {
+               throw unresolvedAggregateField("aggregateInfo.groups[" + i + "].fieldName", name, cs);
+            }
+         }
+      }
+
+      if(aggregates != null) {
+         for(int i = 0; i < aggregates.size(); i++) {
+            WorksheetTable.AggregateFieldInfo agg = aggregates.get(i);
+            String name = agg.getFieldName();
+
+            if(Tool.isEmptyString(name) || cs.getAttribute(name) == null) {
+               throw unresolvedAggregateField(
+                  "aggregateInfo.aggregates[" + i + "].fieldName", name, cs);
+            }
+
+            AggregateFormula formula = AggregateFormula.getFormula(agg.getFormula());
+            String secondary = agg.getSecondaryField();
+
+            if(formula != null && formula.isTwoColumns() && !Tool.isEmptyString(secondary) &&
+               cs.getAttribute(secondary) == null)
+            {
+               throw unresolvedAggregateField(
+                  "aggregateInfo.aggregates[" + i + "].secondaryField", secondary, cs);
+            }
+         }
+      }
+   }
+
+   private static IllegalArgumentException unresolvedAggregateField(
+      String where, String name, ColumnSelection cs)
+   {
+      StringBuilder available = new StringBuilder();
+      int count = cs.getAttributeCount();
+
+      for(int i = 0; i < count && i < MAX_LISTED_COLUMNS; i++) {
+         if(i > 0) {
+            available.append(", ");
+         }
+
+         available.append(cs.getAttribute(i).getName());
+      }
+
+      if(count > MAX_LISTED_COLUMNS) {
+         available.append(", ... (").append(count - MAX_LISTED_COLUMNS).append(" more)");
+      }
+
+      String shown = Tool.isEmptyString(name) ? "(empty)" : "'" + name + "'";
+      String message = where + " " + shown + " is not a column of this table, so the GROUP BY " +
+         "or measure would be dropped. Available columns: " + available;
+      return new IllegalArgumentException(message.replaceAll("[\r\n]+", " "));
+   }
+
    // ─── Condition list ───────────────────────────────────────────────────────
 
    /**
@@ -2860,6 +2981,24 @@ public class WorksheetTableService {
       }
 
       return list;
+   }
+
+   /**
+    * Applies a request's ranking condition. A lone leaf without {@code of} is the classic "rank
+    * this column by itself" shape. Anything else, a leaf with {@code of} or two or more leaves, goes
+    * through {@link #applyNestedRankings} and the shared evaluability guard: the engine applies only
+    * one of several independent rankings, so a list it would silently ignore is refused, naming
+    * {@code rankingCondition}, rather than stored.
+    */
+   void applyRankingCondition(TableAssembly table, List<WorksheetTable.ConditionItem> items) {
+      if(hasRankingOf(items) || items.size() >= 2) {
+         applyNestedRankings(table, items);
+      }
+      else {
+         ConditionList rankList = buildRankingConditionList(
+            table.getColumnSelection(true), items, table.getColumnSelection(false));
+         table.setRankingConditionList(rankList);
+      }
    }
 
    // Package-private for unit testing (WorksheetTableServiceConditionTest).
@@ -3023,14 +3162,21 @@ public class WorksheetTableService {
                                            ColumnSelection columns,
                                            ColumnSelection privateCs)
    {
+      // Fail loud like appendConditionItem: a silent skip left an empty ranking list (no
+      // ranking applied) or a dangling JunctionOperator, losing the caller's intent without a signal.
       if(item.getField() == null || item.getOperation() == null) {
-         return;
+         throw new IllegalArgumentException(
+            "rankingCondition is missing a field or operation (field=" + item.getField() +
+            ", operation=" + item.getOperation() + ").");
       }
 
       DataRef ref = columns.getAttribute(item.getField());
 
       if(ref == null) {
-         return;
+         throw new IllegalArgumentException(
+            "rankingCondition references column \"" + item.getField() + "\" which is not in " +
+            "the table's column selection. Reference a column or aggregate output exactly as it " +
+            "appears in the selection.");
       }
 
       ref = applyDateGroupLevel(ref, item.getDateGroupLevel(), privateCs);

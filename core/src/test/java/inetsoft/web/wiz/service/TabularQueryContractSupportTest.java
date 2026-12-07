@@ -121,6 +121,17 @@ class TabularQueryContractSupportTest {
       assertTrue(ex.getMessage().contains("endpoint"), ex.getMessage());
    }
 
+   @Test
+   void refusesTemplateEndptInsteadOfSilentlyIgnoringIt() {
+      FakeNamedConnectorQuery query = new FakeNamedConnectorQuery();
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> apply(query, params("endpoint", "Issues", "templateEndpt", "Project Issue Notes")));
+      assertTrue(ex.getMessage().contains("templateEndpt"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("customEndpt"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("paginationType"), ex.getMessage());
+   }
+
    /**
     * "endpoint" ({@code @Property(required = true)}, no {@code visibleMethod} gate) is
     * unconditionally required on {@link FakeNamedConnectorQuery} -- omitting it ENTIRELY from
@@ -175,6 +186,152 @@ class TabularQueryContractSupportTest {
       IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
          () -> apply(query, params("endpoint", "PostEndpoint")));
       assertTrue(ex.getMessage().contains("POST endpoint"), ex.getMessage());
+   }
+
+   // ─── generic REST POST (bug #81983, BUG-63) ───────────────────────────────
+
+   @Test
+   void genericRestQueryAcceptsPostWithContentTypeAndBody() throws Exception {
+      FakeRestPostQuery query = new FakeRestPostQuery();
+
+      apply(query, params("suffix", "/echo", "requestType", "POST",
+         "contentType", "text/plain", "requestBody", "hello"));
+
+      assertEquals("POST", query.getRequestType());
+      assertEquals("text/plain", query.getContentType());
+      assertEquals("hello", query.getRequestBody());
+   }
+
+   @Test
+   void genericRestPostWithoutABodyIsAccepted() throws Exception {
+      FakeRestPostQuery query = new FakeRestPostQuery();
+
+      apply(query, params("suffix", "/echo", "requestType", "POST"));
+
+      assertEquals("POST", query.getRequestType());
+   }
+
+   @Test
+   void genericRestRequestTypeAndContentTypeMatchCaseInsensitively() throws Exception {
+      FakeRestPostQuery query = new FakeRestPostQuery();
+
+      apply(query, params("suffix", "/echo", "requestType", "post",
+         "contentType", "Application/JSON", "requestBody", "{}"));
+
+      assertEquals("POST", query.getRequestType());
+      assertEquals("application/json", query.getContentType());
+   }
+
+   @Test
+   void genericRestRefusesARequestTypeThatIsNotListed() {
+      FakeRestPostQuery query = new FakeRestPostQuery();
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> apply(query, params("suffix", "/echo", "requestType", "PUT")));
+      assertTrue(ex.getMessage().contains("requestType"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("PUT"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("GET, POST"), ex.getMessage());
+      assertEquals("GET", query.getRequestType());
+   }
+
+   @Test
+   void genericRestRefusesAContentTypeThatIsNotListed() {
+      FakeRestPostQuery query = new FakeRestPostQuery();
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> apply(query, params("suffix", "/echo", "requestType", "POST",
+            "contentType", "application/garbage")));
+      assertTrue(ex.getMessage().contains("contentType"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("text/plain"), ex.getMessage());
+   }
+
+   @Test
+   void aPostQueryWhoseBodyIsDerivedFromOtherPropertiesIsStillRefused() {
+      FakeDerivedBodyRestQuery query = new FakeDerivedBodyRestQuery();
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> apply(query, params("suffix", "/graphql", "requestType", "POST")));
+      assertTrue(ex.getMessage().contains("built from other properties"), ex.getMessage());
+   }
+
+   @Test
+   void aMarkedQueryWithADerivedBodyIsAcceptedAsPost() throws Exception {
+      FakeGraphQlLikeQuery query = new FakeGraphQlLikeQuery();
+
+      apply(query, params("suffix", "/v2", "requestType", "POST", "queryString", "{ boards { id } }",
+                          "variables", "{\"a\":1}"));
+
+      assertEquals("POST", query.getRequestType());
+      assertTrue(query.getRequestBody().contains("{ boards { id } }"), query.getRequestBody());
+      assertTrue(query.getRequestBody().contains("{\"a\":1}"), query.getRequestBody());
+   }
+
+   @Test
+   void aMarkedQueryDefaultsToPostWhenRequestTypeIsOmitted() throws Exception {
+      FakeGraphQlLikeQuery query = new FakeGraphQlLikeQuery();
+
+      apply(query, params("suffix", "/v2", "queryString", "{ me { id } }"));
+
+      assertEquals("POST", query.getRequestType());
+   }
+
+   @Test
+   void aMarkedQueryTreatsABlankOrNullRequestTypeAsOmitted() throws Exception {
+      for(Object blank : new Object[] {"", "  ", null}) {
+         FakeGraphQlLikeQuery query = new FakeGraphQlLikeQuery();
+
+         apply(query, params("suffix", "/v2", "requestType", blank, "queryString", "{ me { id } }"));
+
+         assertEquals("POST", query.getRequestType());
+      }
+   }
+
+   @Test
+   void aMarkedQueryKeepsAnExplicitGet() throws Exception {
+      FakeGraphQlLikeQuery query = new FakeGraphQlLikeQuery();
+
+      apply(query, params("suffix", "/v2", "requestType", "GET", "queryString", "{ me { id } }"));
+
+      assertEquals("GET", query.getRequestType());
+   }
+
+   @Test
+   void aMarkedQueryRefusesARequestBodyInsteadOfDroppingIt() {
+      FakeGraphQlLikeQuery query = new FakeGraphQlLikeQuery();
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> apply(query, params("suffix", "/v2", "requestType", "POST",
+                                   "requestBody", "{\"query\":\"x\"}")));
+      assertTrue(ex.getMessage().contains("requestBody"), ex.getMessage());
+   }
+
+   @Test
+   void anUnmarkedQueryDoesNotDefaultToPost() throws Exception {
+      FakeRestPostQuery query = new FakeRestPostQuery();
+
+      apply(query, params("suffix", "/echo"));
+
+      assertEquals("GET", query.getRequestType());
+   }
+
+   @Test
+   void aGetQueryWhoseBodyIsDerivedIsStillAccepted() throws Exception {
+      FakeDerivedBodyRestQuery query = new FakeDerivedBodyRestQuery();
+
+      apply(query, params("suffix", "/graphql", "requestType", "GET"));
+
+      assertEquals("GET", query.getRequestType());
+   }
+
+   @Test
+   void restatingAGenericRestQueryAsPostIsAccepted() throws Exception {
+      FakeRestPostQuery query = new FakeRestPostQuery();
+      apply(query, params("suffix", "/echo"));
+
+      restate(query, params("suffix", "/echo", "requestType", "POST", "requestBody", "{\"q\":1}"));
+
+      assertEquals("POST", query.getRequestType());
+      assertEquals("{\"q\":1}", query.getRequestBody());
    }
 
    // ─── Kind A composite fill (RestParameters) ───────────────────────────────

@@ -48,9 +48,11 @@ import inetsoft.sree.web.SessionLicenseServiceProvider;
 import inetsoft.web.admin.security.SSOSettingsService;
 import inetsoft.web.admin.security.SSOType;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -362,6 +364,97 @@ class InvalidateSessionFilterTest {
 
       // Same outcome (invalidated) regardless of SSOType -- isSSO()'s result has zero observable
       // effect today, confirming the file-header suspect rather than assuming either direction.
+      assertTrue(session.isInvalid());
+   }
+
+   // ── wiz requests: only a wiz-tagged session principal is exempt ──────────
+
+   @ParameterizedTest(name = "stale non-wiz principal, path {0}, wiz_auth cookie {1}")
+   @CsvSource({
+      "/portal/dashboard, true",
+      "/api/wiz/x, false",
+      "/api/wiz/x, true"
+   })
+   void doFilter_staleNonWizPrincipal_wizHints_stillInvalidated(String path, boolean cookie)
+      throws Exception
+   {
+      MockHttpServletRequest request = request("GET", path);
+
+      if(cookie) {
+         request.setCookies(new Cookie("wiz_auth", "not-a-token"));
+      }
+
+      MockHttpSession session = (MockHttpSession) request.getSession(true);
+      SRPrincipal principal = stalePrincipal();
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      when(mockEngine.isActiveUser(principal)).thenReturn(false);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      filter.doFilter(request, response, chain);
+
+      assertTrue(session.isInvalid());
+      verify(chain).doFilter(request, response);
+   }
+
+   @Test
+   void doFilter_wizTaggedPrincipal_withCookie_notInvalidated() throws Exception {
+      MockHttpServletRequest request = request("GET", "/api/wiz/x");
+      request.setCookies(new Cookie("wiz_auth", "x"));
+      MockHttpSession session = (MockHttpSession) request.getSession(true);
+      SRPrincipal principal = stalePrincipal();
+      when(principal.getProperty("wiz")).thenReturn("true");
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      when(mockEngine.isActiveUser(principal)).thenReturn(false);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      filter.doFilter(request, response, chain);
+
+      assertFalse(session.isInvalid());
+      verify(mockEngine, never()).isActiveUser(any());
+      verify(chain).doFilter(request, response);
+   }
+
+   @Test
+   void doFilter_activeNonWizPrincipal_withCookie_notInvalidated() throws Exception {
+      MockHttpServletRequest request = request("GET", "/portal/dashboard");
+      request.setCookies(new Cookie("wiz_auth", "x"));
+      MockHttpSession session = (MockHttpSession) request.getSession(true);
+      SRPrincipal principal = stalePrincipal();
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      when(mockEngine.isActiveUser(principal)).thenReturn(true);
+
+      filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+      assertFalse(session.isInvalid());
+      verify(chain).doFilter(eq(request), any());
+   }
+
+   @Test
+   void doFilter_noPrincipal_wizRequest_notInvalidated() throws Exception {
+      MockHttpServletRequest request = request("GET", "/api/wiz/x");
+      request.setCookies(new Cookie("wiz_auth", "x"));
+      MockHttpSession session = (MockHttpSession) request.getSession(true);
+
+      filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+      assertFalse(session.isInvalid());
+      verify(mockEngine, never()).isActiveUser(any());
+   }
+
+   @Test
+   void doFilter_anonymousBrowserPrincipal_wizRequest_checkedLikeAnyOtherRequest()
+      throws Exception
+   {
+      // Behaviour change disclosed in the fix: an anonymous (not logged-in-registry) browser
+      // principal on a wiz request now gets the same check it gets everywhere else.
+      MockHttpServletRequest request = request("GET", "/api/wiz/x");
+      MockHttpSession session = (MockHttpSession) request.getSession(true);
+      SRPrincipal principal = stalePrincipal();
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      when(mockEngine.isActiveUser(principal)).thenReturn(false);
+
+      filter.doFilter(request, new MockHttpServletResponse(), chain);
+
       assertTrue(session.isInvalid());
    }
 

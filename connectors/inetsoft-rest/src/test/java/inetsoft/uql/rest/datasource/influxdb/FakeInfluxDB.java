@@ -33,11 +33,15 @@ import java.util.function.IntFunction;
  *
  * <ul>
  *    <li>{@code /api/v2/buckets}, {@code /orgs}, {@code /users}: {@code limit} (default 20, at most
- *    100, else 400), {@code offset} and, for buckets and users, {@code after}. Buckets say
+ *    100, else 400), {@code offset} and, for buckets and users, {@code after}; a {@code name}
+ *    lookup answers with that one record whatever the offset is. Buckets say
  *    {@code links.next} once a page is full; users and orgs never do.</li>
  *    <li>{@code /api/v2/tasks}: {@code limit} (default 100, at most 500) and {@code after}, no
  *    {@code offset}. {@code links.next} is present only when the page is full.</li>
- *    <li>{@code /query}: the InfluxQL answer chosen by the {@code q} parameter.</li>
+ *    <li>{@code /query}: the InfluxQL answer chosen by the {@code q} parameter. With
+ *    {@link #requireAuthorization(String)} set it answers 401 unless that exact
+ *    {@code Authorization} header is sent.</li>
+ *    <li>{@code /ping}: 204 for any credentials, as the real server does.</li>
  * </ul>
  *
  * Every request line is recorded so a test can say which pages were asked for.
@@ -54,6 +58,11 @@ final class FakeInfluxDB implements AutoCloseable {
 
    String url() {
       return "http://127.0.0.1:" + server.getAddress().getPort();
+   }
+
+   /** Makes {@code /query} answer 401 unless the request carries exactly this Authorization. */
+   void requireAuthorization(String authorization) {
+      this.authorization = authorization;
    }
 
    /** The path and query of every request, in order. */
@@ -90,8 +99,21 @@ final class FakeInfluxDB implements AutoCloseable {
          body = list("tasks", tasks, 100, 500, params, true, false, "task", id -> "{\"id\":\"t" + id + "\",\"name\":\"task" + id + "\"}", path);
          break;
       case "/query":
-         body = query(params.get("q"));
+         if(authorization != null &&
+            !authorization.equals(exchange.getRequestHeaders().getFirst("Authorization")))
+         {
+            status = 401;
+            body = "{\"code\":\"unauthorized\",\"message\":\"unauthorized access\"}";
+         }
+         else {
+            body = query(params.get("q"));
+         }
+
          break;
+      case "/ping":
+         exchange.sendResponseHeaders(204, -1);
+         exchange.close();
+         return;
       default:
          status = 404;
          body = "{\"code\":\"not found\"}";
@@ -120,6 +142,13 @@ final class FakeInfluxDB implements AutoCloseable {
                        Map<String, String> params, boolean nextWhenFull, boolean offsetKnown,
                        String prefix, IntFunction<String> item, String path)
    {
+      if(params.containsKey("name")) {
+         // a lookup of one record by name answers with that record and ignores offset and after
+         final int id = Integer.parseInt(params.get("name").substring(prefix.length()));
+         return "{\"links\":{\"self\":\"" + path + "\"},\"" + name + "\":[" + item.apply(id) +
+            "]}";
+      }
+
       int limit = defaultLimit;
 
       if(params.containsKey("limit")) {
@@ -194,6 +223,20 @@ final class FakeInfluxDB implements AutoCloseable {
          return "{\"results\":[{\"statement_id\":0,\"series\":[{\"name\":\"cpu\",\"columns\":" +
             "[\"time\",\"usage_user\"],\"values\":[" + rows(0, 2) + "],\"partial\":true}]," +
             "\"partial\":true}]}";
+      case "chunkedgroup":
+         // GROUP BY host with chunked=true: one document per series, every one but the last
+         // flagged partial
+         return "{\"results\":[{\"statement_id\":0,\"series\":[{\"name\":\"cpu\",\"tags\":" +
+            "{\"host\":\"web-1\"},\"columns\":[\"time\",\"usage_user\"],\"values\":[" +
+            rows(0, 2) + "]}],\"partial\":true}]}\n" +
+            "{\"results\":[{\"statement_id\":0,\"series\":[{\"name\":\"cpu\",\"tags\":" +
+            "{\"host\":\"web-2\"},\"columns\":[\"time\",\"usage_user\"],\"values\":[" +
+            rows(2, 4) + "]}]}]}\n";
+      case "chunkederror":
+         // the statement fails after its first chunk: the last document carries only the error
+         return "{\"results\":[{\"statement_id\":0,\"series\":[{\"name\":\"cpu\",\"columns\":" +
+            "[\"time\",\"usage_user\"],\"values\":[" + rows(0, 2) + "]}],\"partial\":true}]}\n" +
+            "{\"results\":[{\"statement_id\":0,\"error\":\"max-row-limit exceeded\"}]}\n";
       case "nosuchdb":
          return "{\"error\":\"database not found\"}";
       default:
@@ -233,6 +276,7 @@ final class FakeInfluxDB implements AutoCloseable {
       return params;
    }
 
+   private volatile String authorization;
    private final HttpServer server;
    private final int buckets;
    private final int users;

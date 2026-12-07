@@ -18,9 +18,12 @@
 package inetsoft.web.admin.presentation;
 
 import inetsoft.sree.SreeEnv;
+import inetsoft.util.Catalog;
+import inetsoft.util.MessageException;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.web.admin.presentation.model.PresentationAISettingsModel;
 import inetsoft.web.assistant.AIAssistantController;
+import inetsoft.web.portal.WizPortalEntry;
 import inetsoft.web.viewsheet.Audited;
 import org.springframework.stereotype.Service;
 
@@ -35,8 +38,14 @@ public class AISettingsService {
       String chatAppVendorName = SreeEnv.getProperty(AIAssistantController.CHAT_APP_VENDOR_NAME);
       String chatAppLogoUrl = SreeEnv.getProperty(AIAssistantController.CHAT_APP_LOGO_URL);
 
+      boolean wizPortalVisible =
+         "true".equalsIgnoreCase(SreeEnv.getProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE, "false"));
+      String wizServiceUrl = SreeEnv.getProperty(WizPortalEntry.WIZ_SERVICE_URL);
+
       return PresentationAISettingsModel.builder()
          .aiAssistantVisible(aiAssistantVisible)
+         .wizPortalVisible(wizPortalVisible)
+         .wizServiceUrl(wizServiceUrl)
          .chatAppServerUrl(chatAppServerUrl)
          .chatAppInternalUrl(chatAppInternalUrl)
          .chatAppTitle(chatAppTitle)
@@ -51,6 +60,24 @@ public class AISettingsService {
       objectType = ActionRecord.OBJECT_TYPE_EMPROPERTY
    )
    public void setModel(PresentationAISettingsModel model) throws Exception {
+      // validate before anything is written, so a rejected value leaves every setting unchanged
+      String wizServiceUrl = model.wizServiceUrl() != null ? model.wizServiceUrl().trim() : "";
+
+      if(!wizServiceUrl.isEmpty() && WizPortalEntry.normalizeUrl(wizServiceUrl) == null) {
+         throw new MessageException(
+            Catalog.getCatalog().getString("em.presentation.wizService.urlInvalid"));
+      }
+
+      SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE,
+                          model.wizPortalVisible() ? "true" : "false");
+
+      if(!wizServiceUrl.isEmpty()) {
+         SreeEnv.setProperty(WizPortalEntry.WIZ_SERVICE_URL, wizServiceUrl);
+      }
+      else {
+         SreeEnv.remove(WizPortalEntry.WIZ_SERVICE_URL);
+      }
+
       SreeEnv.setProperty(AIAssistantController.AI_ASSISTANT_VISIBLE, model.aiAssistantVisible() ? "true" : "false");
 
       String chatAppServerUrl = model.chatAppServerUrl() != null ? model.chatAppServerUrl().trim() : "";
@@ -122,6 +149,9 @@ public class AISettingsService {
       SreeEnv.remove(AIAssistantController.CHAT_APP_TITLE);
       SreeEnv.remove(AIAssistantController.CHAT_APP_VENDOR_NAME);
       SreeEnv.remove(AIAssistantController.CHAT_APP_LOGO_URL);
+      SreeEnv.remove(WizPortalEntry.WIZ_PORTAL_VISIBLE);
+      // wiz.service.url is deliberately kept: it is infrastructure config (the SSO callback
+      // allow-list and the Wiz entry address), and this page-wide reset would break Wiz SSO
       SreeEnv.save();
    }
 }

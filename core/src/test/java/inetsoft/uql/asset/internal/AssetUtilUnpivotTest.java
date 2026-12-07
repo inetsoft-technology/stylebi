@@ -185,6 +185,41 @@ class AssetUtilUnpivotTest {
       }, rows(AssetUtil.unpivot(table(types, data), 2)));
    }
 
+   // a header column that differs from a generated name only by case still takes the name
+   @Test
+   void newColumnNamesAvoidHeaderColumnNamesIgnoringCase() {
+      Class<?>[] types = { String.class, Integer.class, Integer.class };
+      Object[][] data = { { "measure", "Q1", "Q2" }, { "x", 1, 2 } };
+
+      assertArrayEquals(new Object[][] {
+         { "measure", "Dimension", "Measure_1" },
+         { "x", "Q1", 1 }, { "x", "Q2", 2 }
+      }, rows(AssetUtil.unpivot(table(types, data), 1)));
+   }
+
+   @Test
+   void newDimensionColumnNameAvoidsLowerCaseHeaderColumnName() {
+      Class<?>[] types = { String.class, Integer.class, Integer.class };
+      Object[][] data = { { "dimension", "Q1", "Q2" }, { "x", 1, 2 } };
+
+      assertArrayEquals(new Object[][] {
+         { "dimension", "Dimension_1", "Measure" },
+         { "x", "Q1", 1 }, { "x", "Q2", 2 }
+      }, rows(AssetUtil.unpivot(table(types, data), 1)));
+   }
+
+   // the suffixed candidates are compared ignoring case as well
+   @Test
+   void suffixedNamesAvoidHeaderColumnNamesIgnoringCase() {
+      Class<?>[] types = { String.class, String.class, Integer.class, Integer.class };
+      Object[][] data = { { "measure", "MEASURE_1", "Q1", "Q2" }, { "x", "y", 1, 2 } };
+
+      assertArrayEquals(new Object[][] {
+         { "measure", "MEASURE_1", "Dimension", "Measure_2" },
+         { "x", "y", "Q1", 1 }, { "x", "y", "Q2", 2 }
+      }, rows(AssetUtil.unpivot(table(types, data), 2)));
+   }
+
    // the header of a measure column that is not text, and a missing one, are the values of the
    // dimension column
    @Test

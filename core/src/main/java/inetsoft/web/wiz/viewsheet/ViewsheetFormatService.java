@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.viewsheet;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -36,6 +37,7 @@ import inetsoft.report.filter.HighlightGroup;
 import inetsoft.report.filter.TextHighlight;
 import inetsoft.report.internal.Util;
 import inetsoft.report.internal.binding.Field;
+import inetsoft.report.internal.table.PresenterRef;
 import inetsoft.report.internal.table.TableHighlightAttr;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.Condition;
@@ -93,12 +95,14 @@ import inetsoft.web.adhoc.model.chart.ChartFormatConstants;
 import inetsoft.web.composer.model.vs.VSObjectFormatInfoModel;
 import inetsoft.web.composer.vs.controller.FormatPainterService;
 import inetsoft.web.composer.vs.controller.FormatPainterServiceProxy;
+import inetsoft.web.composer.vs.dialog.PresenterPropertySupport;
 import inetsoft.web.composer.vs.objects.command.SetCurrentFormatCommand;
 import inetsoft.web.composer.vs.objects.event.FormatVSObjectEvent;
 import inetsoft.web.composer.vs.objects.event.GetVSObjectFormatEvent;
 import inetsoft.web.vswizard.handler.VSWizardBindingHandler;
 import inetsoft.web.wiz.binding.CalcTableService;
 import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
+import inetsoft.web.wiz.dispatch.CommandErrorException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -156,7 +160,9 @@ public class ViewsheetFormatService {
     *                   the table-style gate that strips whole-object background/borders/alignment
     *                   (a user-set whole-object foreground already wins over the style);
     *                   {@code "header"} does the same for the HEADER (row/column dimension label)
-    *                   cells; {@code "cell"}, {@code "measureText"} and {@code "measureBar"}
+    *                   cells; {@code "headerRow"} does the same for only a Crosstab's header
+    *                   band (every header row above the data -- not the row labels);
+    *                   {@code "cell"}, {@code "measureText"} and {@code "measureBar"}
     *                   format a Selection List/Tree's item labels, measure text and measure bar
     *                   separately, each for one tree {@code level} or all -- see
     *                   {@link #requireTarget}
@@ -340,7 +346,38 @@ public class ViewsheetFormatService {
 
       deriveDateSpec(model);
       validateFormatSpec(model, toolName);
+      validatePresenterProperties(model, toolName);
       return model;
+   }
+
+   /**
+    * Refuses {@code presenterProperties} that cannot be stored, before anything is written: an
+    * empty {@code presenter} to put them on, a presenter that does not load, a name that is not
+    * one of its properties, or a value of the wrong type. With no {@code presenter} in the
+    * request the properties go on the presenter already stored, which the painter checks.
+    */
+   private static void validatePresenterProperties(VSObjectFormatInfoModel model, String toolName) {
+      Map<String, Object> properties = model.getPresenterProperties();
+
+      if(properties == null || properties.isEmpty()) {
+         return;
+      }
+
+      String presenter = model.getPresenter();
+
+      if(presenter != null && presenter.isBlank()) {
+         throw new IllegalArgumentException(
+            toolName + ": 'presenterProperties' cannot be set together with an empty 'presenter'.");
+      }
+
+      if(presenter != null) {
+         try {
+            PresenterPropertySupport.validate(presenter, properties);
+         }
+         catch(IllegalArgumentException e) {
+            throw new IllegalArgumentException(toolName + ": " + e.getMessage(), e);
+         }
+      }
    }
 
    /**
@@ -1182,6 +1219,11 @@ public class ViewsheetFormatService {
    private static final String VIEWSHEET = "viewsheet";
    /** Normalized (lower-cased) form of target {@code activeTab}, see requireTarget. */
    private static final String ACTIVE_TAB = "activetab";
+   /**
+    * Normalized (lower-cased) form of target {@code headerRow}, see requireTarget: a Crosstab's
+    * header band only (every header row above the data, all columns).
+    */
+   private static final String HEADER_ROW = "headerrow";
    /** Normalized (lower-cased) form of target {@code axisLabel}, see requireTarget. */
    private static final String AXIS_LABEL = "axislabel";
    /** Normalized (lower-cased) form of target {@code axisLabel2}, see requireTarget. */
@@ -1228,8 +1270,17 @@ public class ViewsheetFormatService {
     */
    public record ChartRegionFormatRequest(String assembly, String region, String axis,
                                           String field, Integer index,
-                                          VSObjectFormatInfoModel format, boolean reset)
+                                          VSObjectFormatInfoModel format, boolean reset,
+                                          Set<String> formatKeys)
    {
+      /** Kept for callers built in Java that carry no raw keys. */
+      public ChartRegionFormatRequest(String assembly, String region, String axis, String field,
+                                      Integer index, VSObjectFormatInfoModel format,
+                                      boolean reset)
+      {
+         this(assembly, region, axis, field, index, format, reset, null);
+      }
+
       @JsonCreator
       public static ChartRegionFormatRequest fromJson(
          @JsonProperty("assembly") String assembly, @JsonProperty("region") String region,
@@ -1238,12 +1289,27 @@ public class ViewsheetFormatService {
          @JsonProperty("reset") boolean reset)
       {
          return new ChartRegionFormatRequest(assembly, region, axis, field, index,
-                                             parseFormat(format, "set_chart_region_format"), reset);
+                                             parseFormat(format, "set_chart_region_format"), reset,
+                                             FormatRequest.formatKeys(format));
       }
    }
 
-   /** The effective format of a chart sub-region, read back after a write or on request. */
-   public record ChartRegionFormatResult(VSObjectFormatInfoModel format, List<String> warnings) {
+   /**
+    * The effective format of a chart sub-region, read back after a write or on request.
+    *
+    * @param definedKeys on a read, the keys of {@code format} the user stored on the region
+    *                    ({@code color, backgroundColor, backgroundAlpha, font, align, format});
+    *                    the other keys are defaults, so an empty list means the region was never
+    *                    formatted (Bug #82419). Null (omitted from the JSON) after a write, and
+    *                    when the answer is not known.
+    */
+   public record ChartRegionFormatResult(VSObjectFormatInfoModel format, List<String> warnings,
+                                         @JsonInclude(JsonInclude.Include.NON_NULL)
+                                         List<String> definedKeys)
+   {
+      public ChartRegionFormatResult(VSObjectFormatInfoModel format, List<String> warnings) {
+         this(format, warnings, null);
+      }
    }
 
    private record ChartRegion(String painterRegion, String column, int index) {
@@ -1381,7 +1447,14 @@ public class ViewsheetFormatService {
          column = pickAxisRef(tool, r.assembly(), axis, refs).getFullName();
       }
       else {
-         checkAxisSide(tool, axis, column, axisRefs(chart, axis));
+         ChartRef[] refs = axisRefs(chart, axis);
+
+         if(refs == null || refs.length == 0) {
+            refs = ChartRegionResolver.engineAxisRefs(chart.getVSChartInfo(), axis);
+         }
+
+         requireFieldOnAxis(tool, r.assembly(), axis, column, refs);
+         checkAxisSide(tool, axis, column, refs);
       }
 
       return new ChartRegion(painterRegion, column, index);
@@ -1444,6 +1517,30 @@ public class ViewsheetFormatService {
           "secondary axis; use axis '" + axis + "2')") + ".");
    }
 
+   /**
+    * Bug #82138: a field that is not on the named axis was stored under that name and never drawn,
+    * while the read-back by the same name reported it applied. Refuse it, naming the axis fields.
+    */
+   private static void requireFieldOnAxis(String tool, String assembly, String axis, String field,
+                                          ChartRef[] refs)
+   {
+      if(refs == null) {
+         return;
+      }
+
+      if(Arrays.stream(refs).anyMatch(ref -> field.equals(ref.getFullName()))) {
+         return;
+      }
+
+      String fields = Arrays.stream(refs).map(ChartRef::getFullName)
+         .collect(java.util.stream.Collectors.joining(", "));
+      throw new IllegalArgumentException(
+         tool + ": field '" + field + "' is not on the " + axis + " axis of chart '" + assembly +
+         "'" + (fields.isEmpty() ? "" : " (its fields: " + fields + ")") +
+         ", so it has no " + axis + " axis labels to format. Name one of the axis fields, or " +
+         "omit 'field' for the first one.");
+   }
+
    private static void checkAxisSide(String tool, String axis, String field, ChartRef[] refs)
    {
       if(refs == null) {
@@ -1467,11 +1564,28 @@ public class ViewsheetFormatService {
    {
       RuntimeViewsheet rvs = sessions.resolve(sessionToken, user);
       ChartRegion region = resolveChartRegion(rvs, request);
+      VSObjectFormatInfoModel model = painter.getChartRegionFormatModel(
+         rvs.getID(), user, request.assembly(), region.painterRegion(), region.index(),
+         region.column(), false);
       return new ChartRegionFormatResult(
-         painter.getChartRegionFormatModel(rvs.getID(), user, request.assembly(),
-                                           region.painterRegion(), region.index(),
-                                           region.column(), false),
-         List.of());
+         model, List.of(),
+         model == null ? null : definedRegionKeys(rvs.getID(), user, request.assembly(),
+                                                  region.painterRegion(), region.index(),
+                                                  region.column(), false));
+   }
+
+   /**
+    * The keys the user stored on a chart text region (see {@code
+    * FormatPainterService#getChartRegionDefinedKeys}), or null when the painter has no answer, so
+    * the read still answers and the caller falls back to the effective values.
+    */
+   private List<String> definedRegionKeys(String runtimeId, Principal user, String assembly,
+                                          String painterRegion, int index, String column,
+                                          boolean ignoreTextField)
+      throws Exception
+   {
+      return painter.getChartRegionDefinedKeys(runtimeId, user, assembly, painterRegion, index,
+                                               column, ignoreTextField);
    }
 
    public ChartRegionFormatResult setChartRegionFormat(String sessionToken, Principal user,
@@ -1493,6 +1607,14 @@ public class ViewsheetFormatService {
          VSObjectFormatInfoModel model = request.format();
          event.setFormat(model == null ? new VSObjectFormatInfoModel() : model);
          event.setReset(request.reset());
+
+         // The painter writes a key only when it differs from the original format; a blank
+         // original carries defaults (backgroundAlpha 100), so a sent value equal to the
+         // default would be skipped as "no change". Perturb each sent key, as set_format does.
+         if(!request.reset() && model != null && request.formatKeys() != null) {
+            event.setOrigFormat(perturbedOrig(model, request.formatKeys(), false));
+         }
+
          event.setObjects(new String[0]);
          event.setCharts(new String[]{ request.assembly() });
          event.setRegions(new String[]{ region.painterRegion() });
@@ -1518,6 +1640,120 @@ public class ViewsheetFormatService {
          rvs.getID(), user, request.assembly(), region.painterRegion(), region.index(),
          region.column(), false);
       return new ChartRegionFormatResult(after, new ArrayList<>(warnings));
+   }
+
+   /**
+    * One part of a {@link #copyFormat} call: the body of an existing {@code set_format}
+    * ({@code kind} "format") or {@code set_chart_region_format} ({@code kind} "region") request.
+    */
+   public record FormatCopyPart(String kind, FormatRequest format, ChartRegionFormatRequest region)
+   {
+   }
+
+   /** The parts of a Format Painter copy, in the order they are applied. */
+   public record FormatCopyRequest(List<FormatCopyPart> parts) {
+   }
+
+   /**
+    * What one part did.
+    *
+    * @param ok       false when the part was refused or failed; nothing else is rolled back
+    * @param error    the refusal or failure message when {@code ok} is false, else null
+    * @param warnings the warnings that part's own route reports
+    */
+   public record FormatCopyPartResult(String kind, boolean ok, String error, List<String> warnings)
+   {
+   }
+
+   /**
+    * @param parts     one entry per requested part, in request order
+    * @param undoSteps how many undo steps the whole copy added: 1 when any part was applied
+    * @param warnings  call-level warnings (the paired browser was not refreshed)
+    */
+   public record FormatCopyResult(List<FormatCopyPartResult> parts, int undoSteps,
+                                  List<String> warnings)
+   {
+   }
+
+   /** The most parts one copy may carry. */
+   static final int MAX_COPY_PARTS = 500;
+
+   /**
+    * Applies several format writes as ONE undo step (Bug #82419, the Format Painter): every part
+    * goes through the same {@link #setFormat} / {@link #setChartRegionFormat} a single write
+    * does, so each part's validation, refusals and warnings are unchanged, but the session adds a
+    * single checkpoint and does a single refresh for the lot ({@link
+    * ViewsheetSessionService#batch}). A part that is refused or fails is reported and the rest
+    * still run; nothing is rolled back, and the one checkpoint covers whatever was applied.
+    */
+   public FormatCopyResult copyFormat(String sessionToken, Principal user,
+                                      FormatCopyRequest request, String linkUri)
+      throws Exception
+   {
+      if(request == null || request.parts() == null || request.parts().isEmpty()) {
+         throw new IllegalArgumentException(
+            "format/copy requires 'parts' with at least one part.");
+      }
+
+      if(request.parts().size() > MAX_COPY_PARTS) {
+         throw new IllegalArgumentException(
+            "format/copy takes at most " + MAX_COPY_PARTS + " parts; got " +
+            request.parts().size() + ".");
+      }
+
+      for(int i = 0; i < request.parts().size(); i++) {
+         FormatCopyPart part = request.parts().get(i);
+         String where = "format/copy parts[" + i + "]";
+
+         if(part == null || part.kind() == null) {
+            throw new IllegalArgumentException(
+               where + " needs a 'kind': \"format\" (with 'format') or \"region\" (with 'region').");
+         }
+
+         if("format".equals(part.kind())) {
+            if(part.format() == null) {
+               throw new IllegalArgumentException(
+                  where + ": kind \"format\" requires 'format', a set_format request body.");
+            }
+         }
+         else if("region".equals(part.kind())) {
+            if(part.region() == null) {
+               throw new IllegalArgumentException(
+                  where + ": kind \"region\" requires 'region', a set_chart_region_format " +
+                  "request body.");
+            }
+         }
+         else {
+            throw new IllegalArgumentException(
+               where + ": unknown kind '" + part.kind() + "'; use \"format\" or \"region\".");
+         }
+      }
+
+      List<FormatCopyPartResult> results = new ArrayList<>();
+      ViewsheetSessionService.BatchResult<Void> batch = sessions.batch(
+         sessionToken, user, () -> {
+            for(FormatCopyPart part : request.parts()) {
+               try {
+                  List<String> warnings = "format".equals(part.kind()) ?
+                     setFormat(sessionToken, user, part.format(), linkUri).warnings() :
+                     setChartRegionFormat(sessionToken, user, part.region(), linkUri).warnings();
+                  results.add(new FormatCopyPartResult(
+                     part.kind(), true, null, warnings == null ? List.of() : warnings));
+               }
+               catch(IllegalArgumentException | IllegalStateException |
+                     CommandErrorException e)
+               {
+                  results.add(new FormatCopyPartResult(part.kind(), false, e.getMessage(),
+                                                       List.of()));
+               }
+            }
+
+            return null;
+         });
+
+      return new FormatCopyResult(
+         results, batch.checkpoints(),
+         batch.notDelivered() == null ? List.of() : List.of(batch.notDelivered()));
    }
 
    public FormatResult setFormat(String sessionToken, Principal user, FormatRequest request,
@@ -1638,7 +1874,9 @@ public class ViewsheetFormatService {
                }
 
                if(numericCheck) {
-                  refuseDateFormatOverNumericCells(viewsheet, name, target,
+                  // The band is a subset of the header region, so it is checked as that region.
+                  refuseDateFormatOverNumericCells(viewsheet, name,
+                                                   HEADER_ROW.equals(target) ? "header" : target,
                                                    request.format().getFormat());
                }
 
@@ -1830,7 +2068,9 @@ public class ViewsheetFormatService {
                event.setObjects(remaining.toArray(new String[0]));
                event.setData(data);
             }
-            else if("header".equals(target)) {
+            else if("header".equals(target) || HEADER_ROW.equals(target)) {
+               // headerRow narrows the header region to the Crosstab's header band, see
+               // computeHeaderRegionPaths.
                // Same event.getData() per-path mechanism as "data" above, but computed over the
                // header-family paths that method deliberately excludes -- bug 76917: a Crosstab/
                // Table's HEADER/GROUP_HEADER/SUMMARY_HEADER cells had no route to a format write
@@ -1839,8 +2079,10 @@ public class ViewsheetFormatService {
                ArrayList<TableDataPath[]> data = new ArrayList<>();
 
                for(String name : request.assemblies()) {
-                  data.add(requirePaths(computeHeaderRegionPaths(rvs, name, request.field()),
-                                        name, "header", request.field()));
+                  data.add(requirePaths(
+                     computeHeaderRegionPaths(rvs, name, request.field(),
+                                              HEADER_ROW.equals(target)),
+                     name, "header", request.field()));
                }
 
                event.setData(data);
@@ -3016,7 +3258,8 @@ public class ViewsheetFormatService {
 
       boolean hasField = request.field() != null && !request.field().isBlank();
       return "object".equals(target) ||
-         ("data".equals(target) || "header".equals(target)) && !hasField;
+         ("data".equals(target) || "header".equals(target) || HEADER_ROW.equals(target)) &&
+         !hasField;
    }
 
    /**
@@ -3170,6 +3413,7 @@ public class ViewsheetFormatService {
    private static String regionName(String target) {
       return "data".equals(target) ? "body cells" :
          "header".equals(target) ? "header cells" :
+         HEADER_ROW.equals(target) ? "header row cells" :
          "cell".equals(target) ? "item label cells" :
          "measuretext".equals(target) ? "measure text" :
          "measurebar".equals(target) ? "measure bar" :
@@ -3610,12 +3854,29 @@ public class ViewsheetFormatService {
                                                             String field)
       throws Exception
    {
+      return computeHeaderRegionPaths(rvs, name, field, false);
+   }
+
+   /**
+    * @param bandOnly target {@code headerRow}: on a Crosstab keep only the header band -- every
+    *                 cell in the rows above the data ({@code row < getHeaderRowCount()}), in
+    *                 every column -- so the row-dimension labels (and, in a stacked-measure
+    *                 layout, the measure-name labels under them) keep their own format. It is a
+    *                 positional cut of the same header region, so it is a subset of it and
+    *                 disjoint from the row-label and body cells. A plain Table has a single
+    *                 header row, so there it equals the whole header region.
+    */
+   private static TableDataPath[] computeHeaderRegionPaths(RuntimeViewsheet rvs, String name,
+                                                            String field, boolean bandOnly)
+      throws Exception
+   {
       Viewsheet viewsheet = rvs.getViewsheet();
       VSAssembly assembly = viewsheet == null ? null : viewsheet.getAssembly(name);
 
       if(!(assembly instanceof CrosstabVSAssembly) && !(assembly instanceof TableVSAssembly)) {
          throw new IllegalArgumentException(
-            "set_format: target 'header' only applies to a Crosstab or Table assembly; '" +
+            "set_format: target '" + (bandOnly ? "headerRow" : "header") +
+            "' only applies to a Crosstab or Table assembly; '" +
             name + "' is " + (assembly == null ? "not found" :
                        assembly.getClass().getSimpleName()) + "." +
             selectionTargetsHint(assembly));
@@ -3656,7 +3917,8 @@ public class ViewsheetFormatService {
                continue;
             }
 
-            boolean isHeader = isCrosstab ? !isBodyCell(lens, row, col) :
+            boolean isHeader = isCrosstab ?
+               bandOnly ? row < lens.getHeaderRowCount() : !isBodyCell(lens, row, col) :
                isHeaderFamilyType(path.getType());
 
             // Field-scoped on a Crosstab: within the header band, keep only this measure's own
@@ -4216,13 +4478,14 @@ public class ViewsheetFormatService {
             "'viewsheet'.");
       }
 
-      boolean tableRegion = "data".equals(target) || "header".equals(target);
+      boolean tableRegion = "data".equals(target) || "header".equals(target) ||
+         HEADER_ROW.equals(target);
       boolean selectionRegion = isSelectionRegionTarget(target);
 
       if(field != null && !chartLabel && !tableRegion) {
          throw new IllegalArgumentException(
-            "get_format: 'field' only applies to targets 'plotLabel', 'text', 'data' and " +
-            "'header'; target '" + request.target() + "' reads one format per assembly. " +
+            "get_format: 'field' only applies to targets 'plotLabel', 'text', 'data', " +
+            "'header' and 'headerRow'; target '" + request.target() + "' reads one format per assembly. " +
             "Omit 'field'.");
       }
 
@@ -4266,6 +4529,16 @@ public class ViewsheetFormatService {
                }
 
                out.put("format", toChartTextWireFormat(model));
+               List<String> defined = definedRegionKeys(
+                  rvs.getID(), user, assembly,
+                  PLOT_LABEL.equals(target) ? ChartFormatConstants.PLOT_AREA :
+                     ChartFormatConstants.TEXT, 0, column, PLOT_LABEL.equals(target));
+
+               if(defined != null) {
+                  // which keys the user stored; the rest of 'format' is the effective default
+                  out.put("definedKeys", defined);
+               }
+
                return out;
             }
 
@@ -4334,8 +4607,8 @@ public class ViewsheetFormatService {
       }
 
       if(OBJECT.equals(name) || "title".equals(name) || "text".equals(name) ||
-         "data".equals(name) || "header".equals(name) || isSelectionRegionTarget(name) ||
-         VIEWSHEET.equals(name) || ACTIVE_TAB.equals(name) || isCalendarTarget(name) ||
+         "data".equals(name) || "header".equals(name) || HEADER_ROW.equals(name) ||
+         isSelectionRegionTarget(name) || VIEWSHEET.equals(name) || ACTIVE_TAB.equals(name) || isCalendarTarget(name) ||
          PLOT_LABEL.equals(name) || OPTION_TEXT.equals(name) || INPUT_LABEL_TARGET.equals(name))
       {
          return name;
@@ -4432,7 +4705,7 @@ public class ViewsheetFormatService {
    {
       if(paths == null || paths.length == 0) {
          throw new IllegalArgumentException(
-            "get_format: could not find any " + ("header".equals(target) ? "header" : "body") +
+            "get_format: could not find any " + ("header".equals(target) || HEADER_ROW.equals(target) ? "header" : "body") +
             " cells on '" + assembly + "' to read (it has no rendered rows, or its data could " +
             "not be computed). Render or refresh the viewsheet and try again.");
       }
@@ -4511,6 +4784,8 @@ public class ViewsheetFormatService {
       throws Exception
    {
       return "header".equals(target) ? computeHeaderRegionPaths(rvs, assembly, field) :
+         HEADER_ROW.equals(target) ?
+            computeHeaderRegionPaths(rvs, assembly, field, true) :
          computeDataRegionPaths(rvs, assembly, field, null);
    }
 
@@ -4676,12 +4951,20 @@ public class ViewsheetFormatService {
       if(!(user.isPresenterDefined() || user.isPresenterValueDefined())) {
          drop.add("presenter");
       }
+      else {
+         PresenterRef ref = user.isPresenterValueDefined() ? user.getPresenterValue() :
+            user.getPresenter();
+         all.put("presenterProperties", PresenterPropertySupport.toWire(ref));
+      }
 
       all.keySet().removeIf(key -> drop.contains(key) || all.get(key) == null);
       return all;
    }
 
-   /** A chart text region's format: the keys that region's reader fills, empty ones left out. */
+   /**
+    * A chart text region's format: the keys that region's reader fills, empty ones left out. The
+    * value format keys are the same ones {@code set_format} takes, so a read feeds back unchanged.
+    */
    private static Map<String, Object> toChartTextWireFormat(VSObjectFormatInfoModel model) {
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("color", model.getColor());
@@ -4689,6 +4972,15 @@ public class ViewsheetFormatService {
       out.put("backgroundAlpha", model.getBackgroundAlpha());
       out.put("font", model.getFont());
       out.put("align", model.getAlign());
+      out.put("format", model.getFormat());
+      out.put("formatSpec", model.getFormatSpec());
+      out.put("dateSpec", model.getDateSpec());
+
+      // the model defaults padding to true and only the padding-off variant needs to travel
+      if(!model.isDurationPadZeros()) {
+         out.put("durationPadZeros", false);
+      }
+
       out.values().removeIf(value -> value == null || "".equals(value));
       return out;
    }
@@ -4890,13 +5182,15 @@ public class ViewsheetFormatService {
 
       if(!"object".equals(name) && !"title".equals(name) && !"text".equals(name) &&
          !VIEWSHEET.equals(name) &&
-         !"data".equals(name) && !"header".equals(name) && !"field".equals(name) &&
+         !"data".equals(name) && !"header".equals(name) && !HEADER_ROW.equals(name) &&
+         !"field".equals(name) &&
          !isCalendarTarget(name) && !isSelectionRegionTarget(name) && !ACTIVE_TAB.equals(name) &&
          !isChartRegionTarget(name) && !OPTION_TEXT.equals(name) &&
          !INPUT_LABEL_TARGET.equals(name))
       {
          throw new IllegalArgumentException(
-            "set_format 'target' must be 'object', 'title', 'text', 'data', 'header', 'field', " +
+            "set_format 'target' must be 'object', 'title', 'text', 'data', 'header', 'headerRow', " +
+            "'field', " +
             "'cell', 'measureText', 'measureBar', 'measureBarNegative', 'calendarHeader', " +
             "'calendarGrid', 'activeTab', 'axisLabel', 'axisLabel2', 'legendTitle', " +
             "'legendContent', 'plotLabel', 'optionText', 'inputLabel' or 'viewsheet', got '" +
@@ -4923,7 +5217,9 @@ public class ViewsheetFormatService {
             "x/y axis titles, use set_chart_region_properties with region 'title' instead. " +
             "'text' formats a single chart's text-aesthetic-bound field (its data labels) — " +
             "requires 'field'. 'data' formats a Crosstab or Table's body cells per cell; " +
-            "'header' does the same for its header (row/column dimension label) cells. A " +
+            "'header' does the same for its header (row/column dimension label) cells; " +
+            "'headerRow' formats only a Crosstab's header band -- every header row above the " +
+            "data, not the row labels or the stacked measure-name labels under them. A " +
             "whole-object 'color' you set yourself takes precedence over the table style's " +
             "text colour on header and body text; use 'data'/'header' to scope a colour, or " +
             "for background/border/alignment overrides when a table style applies.");

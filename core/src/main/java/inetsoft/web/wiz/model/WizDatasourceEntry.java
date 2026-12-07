@@ -34,6 +34,8 @@ package inetsoft.web.wiz.model;
  *
  * @param name         the display name (the last path segment).
  * @param path         the full path, e.g. {@code "Examples/Orders"}.
+ * @param id           the stable id of a data source, which does not change when it is renamed or
+ *                     moved; null for a folder and for a data source that can not be loaded.
  * @param nodeType     the raw {@link inetsoft.web.portal.data.PortalDataType} name, untranslated.
  * @param folder       derived from {@code nodeType}; the client's branch between "enter" and
  *                     "select".
@@ -68,6 +70,10 @@ package inetsoft.web.wiz.model;
  *                     <dt>{@code UNSUPPORTED}</dt>
  *                     <dd>output shape is decided by a user script, so there is no stable target to
  *                     annotate. Shown, but not annotatable.</dd>
+ *                     <dt>{@code CUBE}</dt>
+ *                     <dd>an XMLA (OLAP) cube source. It is modelled as dimensions, levels and
+ *                     measures rather than tables, so it cannot be annotated as tables. Shown,
+ *                     but not annotatable.</dd>
  *                     <dt>{@code UNKNOWN}</dt>
  *                     <dd>classification failed, usually a connector plugin that did not load. Kept
  *                     distinct from the others so the cause is not mistaken for a verdict.</dd>
@@ -95,6 +101,7 @@ package inetsoft.web.wiz.model;
 public record WizDatasourceEntry(
    String name,
    String path,
+   String id,
    String nodeType,
    boolean folder,
    String sourceType,

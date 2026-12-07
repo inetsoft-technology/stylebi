@@ -19,6 +19,7 @@ package inetsoft.web.admin.schedule;
 
 import inetsoft.report.composition.event.AssetEventUtil;
 import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.schedule.ScheduleFolderLock;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.security.SecurityException;
@@ -43,6 +44,7 @@ import java.io.FileNotFoundException;
 import java.security.Principal;
 import java.sql.Timestamp;
 import java.util.*;
+import java.util.concurrent.locks.Lock;
 import java.util.stream.Collectors;
 
 @Service
@@ -102,12 +104,22 @@ public class ScheduleTaskFolderService {
                                                    objectType, actionTimestamp,
                                                    ActionRecord.ACTION_STATUS_SUCCESS, null);
 
+      // Bug #81905, the parent is read again under the folder lock, so the entries other nodes
+      // added since the first read are not overwritten
+      Lock folderLock = ScheduleFolderLock.acquire(null);
+
       try {
          AssetFolder newFolder = new AssetFolder();
          newFolder.setOwner(parentfolder.getOwner());
          indexedStorage.putXMLSerializable(folderEntry.toIdentifier(), newFolder);
-         parentfolder.addEntry(folderEntry);
-         indexedStorage.putXMLSerializable(parentEntry.toIdentifier(), parentfolder);
+         AssetFolder current = getTaskFolder(parentEntry.toIdentifier());
+
+         if(current == null) {
+            throw new FileNotFoundException(parentEntry.getPath());
+         }
+
+         current.addEntry(folderEntry);
+         indexedStorage.putXMLSerializable(parentEntry.toIdentifier(), current);
       }
       catch(Exception e) {
          if(e instanceof ConfirmException) {
@@ -122,6 +134,8 @@ public class ScheduleTaskFolderService {
          throw new RuntimeException(e);
       }
       finally {
+         folderLock.unlock();
+
          if(actionRecord != null) {
             Audit.getInstance().auditAction(actionRecord, principal);
          }
@@ -132,11 +146,19 @@ public class ScheduleTaskFolderService {
       throws Exception
    {
       AssetEntry parentEntry = folderEntry.getParent();
-      AssetFolder parentFolder =  getTaskFolder(parentEntry.toIdentifier());
-      parentFolder.removeEntry(folderEntry);
+      Lock folderLock = ScheduleFolderLock.acquire(null);
 
-      indexedStorage.putXMLSerializable(parentEntry.toIdentifier(), parentFolder);
-      indexedStorage.remove(folderEntry.toIdentifier());
+      try {
+         AssetFolder parentFolder = getTaskFolder(parentEntry.toIdentifier());
+         parentFolder.removeEntry(folderEntry);
+
+         indexedStorage.putXMLSerializable(parentEntry.toIdentifier(), parentFolder);
+         indexedStorage.remove(folderEntry.toIdentifier());
+      }
+      finally {
+         folderLock.unlock();
+      }
+
       // Bug #78217, the folder is already removed, a failed permission write must not stop the
       // removal of the other folders
       AbstractAssetEngine.removePermissionBestEffort(
@@ -483,6 +505,55 @@ public class ScheduleTaskFolderService {
    }
 
    /**
+    * Bug #77379, checks that the user can move each stored task that is moved, the same way the
+    * portal offers the move: the task is the user's own or shared with the user's group, can be
+    * deleted by the user and is in a folder the user can read. Tasks that can't be moved at all
+    * (e.g. data cycle and internal tasks) are skipped by the move.
+    *
+    * @param taskModels      the task models of the move request.
+    * @param principal       the user.
+    * @param scheduleService the service that tells whether a task is shared with the user and can
+    *                        be deleted by the user.
+    *
+    * @throws MessageException if a task can't be moved by the user or is in a folder the user
+    *                          can't read.
+    */
+   public void checkMoveTaskPermission(ScheduleTaskModel[] taskModels, Principal principal,
+                                       ScheduleService scheduleService)
+      throws Exception
+   {
+      if(taskModels == null) {
+         return;
+      }
+
+      IdentityID user = IdentityID.getIdentityIDFromKey(principal.getName());
+
+      for(ScheduleTaskModel taskModel : taskModels) {
+         ScheduleTask task = getMovableTask(taskModel);
+
+         if(task == null) {
+            continue;
+         }
+
+         boolean allowed = (Objects.equals(user, task.getOwner()) ||
+            scheduleService.isGroupShareTask(task, principal)) &&
+            scheduleService.canDeleteTask(task, principal);
+
+         if(!allowed) {
+            throw new MessageException(Catalog.getCatalog().getString(
+               "common.writeAuthority", task.getName()));
+         }
+
+         String folder = getTaskFolderPath(task);
+
+         if(!checkFolderPermission(folder, principal, ResourceAction.READ)) {
+            throw new MessageException(Catalog.getCatalog().getString(
+               "common.readAuthority", folder));
+         }
+      }
+   }
+
+   /**
     * Gets the path of the folder a stored task is in.
     */
    public static String getTaskFolderPath(ScheduleTask task) {
@@ -627,11 +698,20 @@ public class ScheduleTaskFolderService {
       opidentifier = opentry.toIdentifier();
       npidentifier = npentry.toIdentifier();
 
-      npfolder = getTaskFolder(npidentifier);
+      // Bug #81905, each parent folder is read, changed and written under a short folder lock,
+      // which is not held while the tasks are saved through the ScheduleManager
+      Lock folderLock = ScheduleFolderLock.acquire(null);
 
-      if(npfolder != null) {
-         npfolder.addEntry(nentry);
-         indexedStorage.putXMLSerializable(npidentifier, npfolder);
+      try {
+         npfolder = getTaskFolder(npidentifier);
+
+         if(npfolder != null) {
+            npfolder.addEntry(nentry);
+            indexedStorage.putXMLSerializable(npidentifier, npfolder);
+         }
+      }
+      finally {
+         folderLock.unlock();
       }
 
       AssetEntry[] entries = ofolder.getEntries();
@@ -659,15 +739,22 @@ public class ScheduleTaskFolderService {
 
       indexedStorage.putXMLSerializable(nidentifier, nfolder);
       updatePermission(ResourceType.SCHEDULE_TASK_FOLDER, oentry.getPath(), nentry.getPath());
-      opfolder = getTaskFolder(opidentifier);
       boolean pathChanged = !Tool.equals(oidentifier, nidentifier);
+      folderLock = ScheduleFolderLock.acquire(null);
 
-      if(opfolder != null) {
-         if(pathChanged) {
-            opfolder.removeEntry(oentry);
+      try {
+         opfolder = getTaskFolder(opidentifier);
+
+         if(opfolder != null) {
+            if(pathChanged) {
+               opfolder.removeEntry(oentry);
+            }
+
+            indexedStorage.putXMLSerializable(opidentifier, opfolder);
          }
-
-         indexedStorage.putXMLSerializable(opidentifier, opfolder);
+      }
+      finally {
+         folderLock.unlock();
       }
 
       for(int i = 0; i < entries.length; i++) {
@@ -695,20 +782,29 @@ public class ScheduleTaskFolderService {
          scheduleManager.checkScheduleTaskSave(task.getTaskId(), task, principal);
       }
 
-      AssetFolder npfolder = getTaskFolder(targetEntry.toIdentifier());
-      AssetFolder opfolder = getTaskFolder(parentEntry.toIdentifier());
+      // Bug #81905, both folders are changed under one folder lock (one lock per organization, so
+      // there is no lock order); the save of the task below is outside of it
+      Lock folderLock = ScheduleFolderLock.acquire(null);
 
-      if(npfolder != null) {
-         npfolder.addEntry(taskEntry);
-         indexedStorage.putXMLSerializable(targetEntry.toIdentifier(), npfolder);
-      }
+      try {
+         AssetFolder npfolder = getTaskFolder(targetEntry.toIdentifier());
+         AssetFolder opfolder = getTaskFolder(parentEntry.toIdentifier());
 
-      if(opfolder != null) {
-         opfolder.removeEntry(taskEntry);
-         indexedStorage.putXMLSerializable(parentEntry.toIdentifier(), opfolder);
+         if(npfolder != null) {
+            npfolder.addEntry(taskEntry);
+            indexedStorage.putXMLSerializable(targetEntry.toIdentifier(), npfolder);
+         }
+
+         if(opfolder != null) {
+            opfolder.removeEntry(taskEntry);
+            indexedStorage.putXMLSerializable(parentEntry.toIdentifier(), opfolder);
+         }
+         else if(parentEntry.isRoot()) {
+            indexedStorage.remove(taskEntry.toIdentifier());
+         }
       }
-      else if(parentEntry.isRoot()) {
-         indexedStorage.remove(taskEntry.toIdentifier());
+      finally {
+         folderLock.unlock();
       }
 
       changeTaskFolder(taskEntry, targetEntry, principal);
@@ -746,17 +842,21 @@ public class ScheduleTaskFolderService {
       if(taskFolderPath != null) {
          folderEntry = new AssetEntry( AssetRepository.GLOBAL_SCOPE,
             AssetEntry.Type.SCHEDULE_TASK_FOLDER, taskFolderPath, null);
-         AssetFolder folder = getTaskFolder(folderEntry.toIdentifier());
          AssetEntry oldTaskEntry = new AssetEntry(
             AssetRepository.GLOBAL_SCOPE,
             AssetEntry.Type.SCHEDULE_TASK, "/" + taskName, null);
+         Lock folderLock = ScheduleFolderLock.acquire(null);
 
-         if(folder != null && folder.containsEntry(oldTaskEntry)) {
-            folder.removeEntry(oldTaskEntry);
+         try {
+            AssetFolder folder = getTaskFolder(folderEntry.toIdentifier());
 
-            if(folderEntry != null && folder != null) {
+            if(folder != null && folder.containsEntry(oldTaskEntry)) {
+               folder.removeEntry(oldTaskEntry);
                indexedStorage.putXMLSerializable(folderEntry.toIdentifier(), folder);
             }
+         }
+         finally {
+            folderLock.unlock();
          }
       }
    }

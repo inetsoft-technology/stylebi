@@ -18,6 +18,7 @@
 
 package inetsoft.web.wiz.controller;
 
+import inetsoft.web.wiz.WizUtil;
 import inetsoft.report.internal.Util;
 import inetsoft.sree.RepositoryEntry;
 import inetsoft.sree.security.OrganizationManager;
@@ -30,9 +31,11 @@ import inetsoft.uql.XRepository;
 import inetsoft.uql.asset.DependencyException;
 import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.jdbc.SQLHelper;
+import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.tabular.ScriptedQuery;
 import inetsoft.uql.tabular.SelectableTabularQuery;
 import inetsoft.uql.tabular.TabularCatalogProvider;
+import inetsoft.uql.xmla.XMLADataSource;
 import inetsoft.uql.util.Config;
 import inetsoft.util.MessageException;
 import inetsoft.util.audit.ActionRecord;
@@ -41,6 +44,7 @@ import inetsoft.web.admin.content.database.types.*;
 import inetsoft.web.admin.content.repository.DataSourceSettingsModel;
 import inetsoft.web.admin.content.repository.DatabaseDatasourcesService;
 import inetsoft.web.admin.content.repository.FolderDeleteResult;
+import inetsoft.web.admin.content.repository.ResourcePermissionService;
 import inetsoft.web.admin.model.NameLabelTuple;
 import inetsoft.web.admin.security.ConnectionStatus;
 import inetsoft.web.portal.data.CheckDuplicateResponse;
@@ -128,6 +132,7 @@ public class WizDatabaseController {
       this.xrepository = xrepository;
       this.endpointCatalogReader = endpointCatalogReader;
       this.datasourcesService = datasourcesService;
+      this.mapper = new WizDatabaseMapper(databaseTypeService);
    }
 
    /**
@@ -194,9 +199,17 @@ public class WizDatabaseController {
    /**
     * Reports the recorded connection state of several data sources at once.
     *
-    * <p>Never re-tests the connections: the underlying service would otherwise open a connection
-    * to every listed data source and write the outcome back to the repository. Browsing a folder
-    * must not have that side effect, so this reads the stored status only.</p>
+    * <p>Does not re-test the connections unless the request asks for it with {@code refresh}: the
+    * underlying service would otherwise open a connection to every listed data source and write
+    * the outcome back to the repository. Browsing a folder must not have that side effect, so the
+    * default reads the stored status only.</p>
+    *
+    * <p>A {@code refresh} is the Portal's "Refresh Status" and has those side effects, so it is
+    * gated like the connection test of a saved data source: WRITE on every listed path (an
+    * additional connection {@code P/add} is judged as {@code P::add}, the name its permission is
+    * stored under), checked up front so a refresh never quietly degrades to stored state, and at
+    * most {@link #MAX_REFRESH_PATHS} paths per call because the service starts one thread and one
+    * outbound connection per path.</p>
     *
     * <p>{@code DataSourceStatusService} performs no permission check of its own, so the requested
     * paths are filtered to those the caller can read before it is handed anything. A path the
@@ -221,13 +234,34 @@ public class WizDatabaseController {
          return List.of();
       }
 
+      boolean refresh = request.refresh();
       List<String> paths = new ArrayList<>();
 
-      for(String path : requested) {
-         if(path != null && securityEngine.checkPermission(
-            principal, ResourceType.DATA_SOURCE, path, ResourceAction.READ))
-         {
+      if(refresh) {
+         if(requested.size() > MAX_REFRESH_PATHS) {
+            throw new ResponseStatusException(
+               HttpStatus.BAD_REQUEST,
+               "At most " + MAX_REFRESH_PATHS + " data sources can be re-tested per call");
+         }
+
+         for(String path : requested) {
+            if(path == null) {
+               continue;
+            }
+
+            requireDataSourcePermission(
+               ResourcePermissionService.getDataSourcePermissionName(path),
+               ResourceAction.WRITE, principal);
             paths.add(path);
+         }
+      }
+      else {
+         for(String path : requested) {
+            if(path != null && WizUtil.checkPermission(securityEngine,
+               principal, ResourceType.DATA_SOURCE, path, ResourceAction.READ))
+            {
+               paths.add(path);
+            }
          }
       }
 
@@ -238,7 +272,7 @@ public class WizDatabaseController {
       DataSourceConnectionStatusRequest statusRequest =
          ImmutableDataSourceConnectionStatusRequest.builder()
             .paths(paths)
-            .updateStatus(false)
+            .updateStatus(refresh)
             .timeZone(TimeZone.getDefault().getID())
             .build();
 
@@ -341,7 +375,7 @@ public class WizDatabaseController {
          }
 
          try {
-            WizEndpointCatalog catalog = endpointCatalogReader.read(queryClass);
+            WizEndpointCatalog catalog = endpointCatalogReader.readWithConnectorPaging(queryClass);
 
             if(catalog == null) {
                notCatalogued.add(type);
@@ -636,12 +670,42 @@ public class WizDatabaseController {
       if(path != null) {
          requireDataSourcePermission(path, ResourceAction.WRITE, principal);
       }
+      else {
+         // A draft opens a connection to a host and credentials the caller supplies, so it is
+         // limited to a caller who could create a data source; otherwise any logged-in user could
+         // use the server to probe arbitrary hosts. Same rule as the XMLA and additional-connection
+         // draft tests and the tabular connector endpoints.
+         requireCreatePermission(null, principal);
+      }
 
       // Same reason as on update: without oldName the stored password cannot be recovered, so a
       // test of an otherwise-unchanged connection would connect with an empty password and fail.
       DatabaseDefinition database = toDatabaseDefinition(definition, lastSegment(path));
-      ConnectionStatus status = databaseDatasourcesService.testDataSourceConnection(
-         path == null ? "" : path, database, principal, false);
+
+      // Test with the stored URL properties too, or a green test would not prove the saved source
+      // connects.
+      if(path != null) {
+         try {
+            WizDatabaseMapper.carryOverUneditedInfo(
+               databaseDatasourcesService.getDatabaseDefinition(path, principal), database);
+         }
+         catch(RuntimeException ex) {
+            LOG.debug("No stored definition to carry settings from for {}: {}", path,
+                      ex.getMessage());
+         }
+      }
+
+      ConnectionStatus status;
+
+      try {
+         status = databaseDatasourcesService.testDataSourceConnection(
+            path == null ? "" : path, database, principal, false);
+      }
+      catch(MessageException ex) {
+         // A business refusal, for example a cloud-secret id the caller may not use. Reported with
+         // its text instead of escaping as the generic 500.
+         return new WizConnectionTestResult(false, ex.getMessage());
+      }
 
       return new WizConnectionTestResult(status != null && status.isConnected(),
                                          status == null ? null : status.getStatus());
@@ -679,9 +743,16 @@ public class WizDatabaseController {
       // oldName stays null: a database that does not exist yet has no stored password to recover,
       // and a non-null value would send the recovery lookup after an unrelated data source.
       DatabaseDefinition database = toDatabaseDefinition(definition, null);
-      ConnectionStatus status = databaseDatasourcesService.saveDatabase(
-         parentPath == null ? "" : parentPath, toSettingsModel(database),
-         ActionRecord.ACTION_NAME_CREATE, principal);
+      ConnectionStatus status;
+
+      try {
+         status = databaseDatasourcesService.saveDatabase(
+            parentPath == null ? "" : parentPath, toSettingsModel(database),
+            ActionRecord.ACTION_NAME_CREATE, principal);
+      }
+      catch(MessageException ex) {
+         return refused(ex);
+      }
 
       return toSaveResult(status, parentPath == null ? name : parentPath + "/" + name);
    }
@@ -735,10 +806,18 @@ public class WizDatabaseController {
 
       DatabaseDefinition current = requireJdbcDefinition(database, principal);
       DatabaseDefinition updated = toDatabaseDefinition(definition, lastSegment(database));
-      carryOverUneditedSettings(current, updated);
+      carryOverUneditedSettings(current, updated, definition.unasgn());
 
-      ConnectionStatus status = databaseDatasourcesService.saveDatabase(
-         database, toSettingsModel(updated), actionName, principal);
+      ConnectionStatus status;
+
+      try {
+         status = databaseDatasourcesService.saveDatabase(
+            database, toSettingsModel(updated), actionName, principal);
+      }
+      catch(MessageException ex) {
+         return refused(ex);
+      }
+
       int index = database.lastIndexOf('/');
 
       return toSaveResult(status, index < 0 ? name : database.substring(0, index + 1) + name);
@@ -793,7 +872,14 @@ public class WizDatabaseController {
       }
 
       String auditPath = Util.getObjectFullPath(RepositoryEntry.DATA_SOURCE_FOLDER, path, principal);
-      dataSourceBrowserService.addDatasourceFolder(path, auditPath, principal, userScope);
+
+      try {
+         dataSourceBrowserService.addDatasourceFolder(path, auditPath, principal, userScope);
+      }
+      catch(MessageException ex) {
+         LOG.info("Data source folder create rejected for \"{}\": {}", path, ex.getMessage());
+         return WizFolderSaveResult.failed(WizFolderSaveResult.UNKNOWN, ex.getMessage());
+      }
 
       return WizFolderSaveResult.ok(path);
    }
@@ -845,8 +931,16 @@ public class WizDatabaseController {
       String auditPath = Util.getObjectFullPath(RepositoryEntry.DATA_SOURCE_FOLDER, path, principal);
       String targetEntityPath =
          Util.getObjectFullPath(RepositoryEntry.DATA_SOURCE_FOLDER, newPath, principal);
-      String savedPath = dataSourceBrowserService.renameFolder(
-         path, name, auditPath, targetEntityPath, principal);
+      String savedPath;
+
+      try {
+         savedPath = dataSourceBrowserService.renameFolder(
+            path, name, auditPath, targetEntityPath, principal);
+      }
+      catch(MessageException ex) {
+         LOG.info("Data source folder rename rejected for \"{}\": {}", path, ex.getMessage());
+         return WizFolderSaveResult.failed(WizFolderSaveResult.UNKNOWN, ex.getMessage());
+      }
 
       return WizFolderSaveResult.ok(savedPath);
    }
@@ -887,7 +981,7 @@ public class WizDatabaseController {
             ResourceType type = item.folder()
                ? ResourceType.DATA_SOURCE_FOLDER : ResourceType.DATA_SOURCE;
 
-            if(!securityEngine.checkPermission(principal, type, item.path(), ResourceAction.DELETE)) {
+            if(!WizUtil.checkPermission(securityEngine, principal, type, item.path(), ResourceAction.DELETE)) {
                results.add(new WizDatasourceDeleteItemResult(
                   item.path(), false, WizDatasourceDeleteItemResult.PERMISSION_DENIED, null, null));
                continue;
@@ -1017,15 +1111,22 @@ public class WizDatabaseController {
 
       for(MoveCommand cmd : commands) {
          try {
+            // moveDataSource reports a permission denial and every other refusal (occupied
+            // target, data source ancestor, additional connection, unloadable source) as the
+            // same MessageException, so the two permissions it checks are checked here first, with
+            // the same rules, to tell them apart. PERMISSION_DENIED is only ever this check.
+            if(!movePermitted(cmd, principal)) {
+               results.add(new WizMoveItemResult(
+                  cmd.getOldPath(), cmd.getPath(), false, WizMoveItemResult.PERMISSION_DENIED));
+               continue;
+            }
+
             dataSourceBrowserService.moveDataSource(new MoveCommand[] { cmd }, principal);
             results.add(new WizMoveItemResult(cmd.getOldPath(), cmd.getPath(), true, null));
          }
          catch(MessageException ex) {
-            // Thrown for both the WRITE-on-target and DELETE-on-source permission checks -- both
-            // surface as the same reason code here; the message text itself is not forwarded, it
-            // is an English Catalog string keyed to the server locale.
             results.add(new WizMoveItemResult(
-               cmd.getOldPath(), cmd.getPath(), false, WizMoveItemResult.PERMISSION_DENIED));
+               cmd.getOldPath(), cmd.getPath(), false, WizMoveItemResult.REJECTED, ex.getMessage()));
          }
          catch(Exception ex) {
             LOG.warn("Failed to move {} -> {}: {}", cmd.getOldPath(), cmd.getPath(), ex.getMessage());
@@ -1065,6 +1166,17 @@ public class WizDatabaseController {
          }
 
          try {
+            // as the native check, only the user who may delete the item learns its
+            // dependencies; the item is left out otherwise, as the delete reports it denied
+            ResourceType type = item.folder()
+               ? ResourceType.DATA_SOURCE_FOLDER : ResourceType.DATA_SOURCE;
+
+            if(!WizUtil.checkPermission(
+               securityEngine, principal, type, item.path(), ResourceAction.DELETE))
+            {
+               continue;
+            }
+
             if(item.folder()) {
                datasourcesService.checkDataSourceFolderOuterDependencies(item.path(), principal);
             }
@@ -1082,6 +1194,19 @@ public class WizDatabaseController {
       }
 
       return new WizDependencyCheckResult(messagesByPath);
+   }
+
+   /**
+    * The two permissions {@code moveDataSource} demands per item, mirrored: WRITE on the
+    * destination path as a folder, and DELETE on the item's current path.
+    */
+   private boolean movePermitted(MoveCommand cmd, Principal principal) throws Exception {
+      ResourceType sourceType = PortalDataType.DATA_SOURCE_FOLDER.name().equals(cmd.getType())
+         ? ResourceType.DATA_SOURCE_FOLDER : ResourceType.DATA_SOURCE;
+
+      return WizUtil.checkPermission(securityEngine,
+            principal, ResourceType.DATA_SOURCE_FOLDER, cmd.getPath(), ResourceAction.WRITE) &&
+         WizUtil.checkPermission(securityEngine, principal, sourceType, cmd.getOldPath(), ResourceAction.DELETE);
    }
 
    /** Builds a definition carrying only a name, matching what {@code getDataSourceAuditPath} needs. */
@@ -1129,7 +1254,7 @@ public class WizDatabaseController {
    private void requireDataSourcePermission(String path, ResourceAction action, Principal principal)
       throws Exception
    {
-      if(!securityEngine.checkPermission(principal, ResourceType.DATA_SOURCE, path, action)) {
+      if(!WizUtil.checkPermission(securityEngine, principal, ResourceType.DATA_SOURCE, path, action)) {
          throw new SecurityException(
             "Unauthorized access to data source \"" + path + "\" by user " + principal);
       }
@@ -1143,7 +1268,7 @@ public class WizDatabaseController {
    private void requireFolderPermission(String path, ResourceAction action, Principal principal)
       throws Exception
    {
-      if(!securityEngine.checkPermission(principal, ResourceType.DATA_SOURCE_FOLDER, path, action)) {
+      if(!WizUtil.checkPermission(securityEngine, principal, ResourceType.DATA_SOURCE_FOLDER, path, action)) {
          throw new SecurityException(
             "Unauthorized access to data source folder \"" + path + "\" by user " + principal);
       }
@@ -1167,14 +1292,14 @@ public class WizDatabaseController {
     */
    private boolean requireCreatePermission(String parentPath, Principal principal) throws Exception {
       boolean root = parentPath == null;
-      boolean writeOnParent = securityEngine.checkPermission(
+      boolean writeOnParent = WizUtil.checkPermission(securityEngine,
          principal, ResourceType.DATA_SOURCE_FOLDER, root ? "/" : parentPath, ResourceAction.WRITE);
 
       if(writeOnParent) {
          return false;
       }
 
-      boolean createDataSourceOnly = root && securityEngine.checkPermission(
+      boolean createDataSourceOnly = root && WizUtil.checkPermission(securityEngine,
          principal, ResourceType.CREATE_DATA_SOURCE, "*", ResourceAction.ACCESS);
 
       if(!createDataSourceOnly) {
@@ -1244,6 +1369,7 @@ public class WizDatabaseController {
       String sourceType = null;
       String databaseType = null;
       String annotationClass = null;
+      String id = null;
 
       if(!folder) {
          try {
@@ -1251,6 +1377,7 @@ public class WizDatabaseController {
 
             if(dataSource != null) {
                sourceType = dataSource.getType();
+               id = ensureDataSourceId(info.path());
 
                if(dataSource instanceof JDBCDataSource jdbcDataSource) {
                   databaseType = jdbcDataSource.getDatabaseTypeString();
@@ -1268,10 +1395,23 @@ public class WizDatabaseController {
          }
       }
 
-      return new WizDatasourceEntry(info.name(), info.path(), nodeType, folder, sourceType,
+      return new WizDatasourceEntry(info.name(), info.path(), id, nodeType, folder, sourceType,
                                     databaseType, annotationClass, ANNOTATION_TARGET_THRESHOLD,
                                     info.createdBy(), info.createdDate(), info.editable(),
                                     info.deletable(), info.hasSubFolder());
+   }
+
+   /**
+    * Gets the stable id of a data source, null if it has none and none can be assigned.
+    */
+   private static String ensureDataSourceId(String path) {
+      try {
+         return DataSourceRegistry.getRegistry().ensureDataSourceId(path);
+      }
+      catch(Throwable ex) {
+         LOG.warn("Failed to get the id of data source {}: {}", path, ex.getMessage());
+         return null;
+      }
    }
 
    /**
@@ -1292,6 +1432,12 @@ public class WizDatabaseController {
 
       if(dataSource instanceof JDBCDataSource) {
          return JDBC;
+      }
+
+      // An OLAP cube has a query class but no tabular catalog SPI, so the query-class rules below
+      // would sort it into the METADATA default; cubes are not annotatable as tables.
+      if(dataSource instanceof XMLADataSource) {
+         return CUBE;
       }
 
       Class<?> queryClass;
@@ -1435,8 +1581,21 @@ public class WizDatabaseController {
    private DatabaseDefinition requireJdbcDefinition(String path, Principal principal)
       throws Exception
    {
-      DatabaseDefinition definition =
-         databaseDatasourcesService.getDatabaseDefinition(path, principal);
+      DatabaseDefinition definition;
+
+      try {
+         definition = databaseDatasourcesService.getDatabaseDefinition(path, principal);
+      }
+      catch(RuntimeException ex) {
+         // The service throws a bare RuntimeException for a path with no data source, which would
+         // leave as the generic 500 "StyleBI-side bug". Anything else is a real fault.
+         if(xrepository.getDataSource(path) == null) {
+            throw new ResponseStatusException(
+               HttpStatus.NOT_FOUND, "No data source at \"" + path + "\"");
+         }
+
+         throw ex;
+      }
 
       if(definition == null) {
          String sourceType = null;
@@ -1460,22 +1619,19 @@ public class WizDatabaseController {
     *
     * <p>Every field of the stored definition that the wire contract omits would otherwise be reset
     * to its default by an update, since the definition handed to the save path is built from
-    * scratch. Two are worth preserving: {@code unasgn} governs whether users with no explicit grant
-    * are denied data, and the cloud-secret credential reference replaces the user name and password
-    * entirely — clearing either through a connection edit would be a silent security change.</p>
+    * scratch. Three are worth preserving. {@code unasgn} governs whether users with no explicit
+    * grant are denied data. The cloud-secret credential reference replaces the user name and
+    * password entirely. Clearing either through a connection edit would be a silent security
+    * change. The URL properties (and the Access data source name) are the third: the formatted
+    * URL would otherwise lose them. They are carried only when the type is unchanged. A credential
+    * reference the caller did set is kept as sent, see
+    * {@link WizDatabaseMapper#carryOverCredentialReference}.</p>
     */
    private static void carryOverUneditedSettings(DatabaseDefinition current,
-                                                 DatabaseDefinition updated)
+                                                 DatabaseDefinition updated,
+                                                 Boolean requestedUnasgn)
    {
-      updated.setUnasgn(current.isUnasgn());
-
-      AuthenticationDetails currentAuth = current.getAuthentication();
-      AuthenticationDetails updatedAuth = updated.getAuthentication();
-
-      if(currentAuth != null && updatedAuth != null) {
-         updatedAuth.setUseCredentialId(currentAuth.isUseCredentialId());
-         updatedAuth.setCredentialId(currentAuth.getCredentialId());
-      }
+      WizDatabaseMapper.carryOverUneditedSettings(current, updated, requestedUnasgn);
    }
 
    /**
@@ -1500,6 +1656,17 @@ public class WizDatabaseController {
     * <p>A business failure arrives as an English string inside a successful call, and a null status
     * means the save went through.</p>
     */
+   /**
+    * A save the server refused with a message (a cloud-secret id the caller may not use, a name
+    * that clashes with a folder, ...). {@code reason} stays {@code UNKNOWN} so clients that switch
+    * on it do not change; the text rides in {@code message}.
+    */
+   private static WizDatabaseSaveResult refused(MessageException ex) {
+      LOG.info("Database save rejected: {}", ex.getMessage());
+
+      return new WizDatabaseSaveResult(false, "UNKNOWN", null, ex.getMessage());
+   }
+
    private static WizDatabaseSaveResult toSaveResult(ConnectionStatus status, String path) {
       String reason = status == null ? null : status.getStatus();
 
@@ -1520,185 +1687,24 @@ public class WizDatabaseController {
    }
 
    private WizDatabaseDefinition toWizDefinition(DatabaseDefinition definition) {
-      if(definition == null) {
-         return null;
-      }
-
-      NetworkLocation network = definition.getNetwork();
-      WizNetworkLocation wizNetwork = network == null
-         ? null : new WizNetworkLocation(network.getHostName(), network.getPortNumber());
-      AuthenticationDetails authentication = definition.getAuthentication();
-
-      // The password is dropped, never masked. StyleBI's own model sends a placeholder constant
-      // here, but a client that returned that constant unchanged would be indistinguishable from a
-      // user who had typed it, and the wiz contract expresses "unchanged" as null instead.
-      WizAuthentication wizAuthentication = authentication == null
-         ? new WizAuthentication(false, null, null)
-         : new WizAuthentication(authentication.isRequired(), authentication.getUserName(), null);
-
-      return new WizDatabaseDefinition(
-         definition.getName(), definition.getDescription(), definition.getType(), wizNetwork,
-         wizAuthentication, toWizInfo(definition.getInfo()), definition.isAnsiJoin(),
-         definition.getTransactionIsolation(), definition.getTableNameOption(),
-         definition.getDefaultDatabase(), definition.isChangeDefaultDB(),
-         definition.isDeletable());
-   }
-
-   private WizDatabaseInfo toWizInfo(DatabaseInfo info) {
-      if(info == null) {
-         return null;
-      }
-
-      String databaseName = null;
-      String sid = null;
-      String instanceName = null;
-      String serverName = null;
-      String databaseLocale = null;
-      String driverClass = null;
-      String jdbcUrl = null;
-      String testQuery = null;
-
-      // Dispatched on the subclass rather than on the type identifier: the two agree, but only the
-      // subclass can be trusted to actually have the accessor being called.
-      if(info instanceof DatabaseNameInfo nameInfo) {
-         databaseName = nameInfo.getDatabaseName();
-      }
-
-      if(info instanceof OracleDatabaseType.OracleDatabaseInfo oracleInfo) {
-         sid = oracleInfo.getSid();
-      }
-
-      if(info instanceof SQLServerDatabaseType.SQLServerDatabaseInfo sqlServerInfo) {
-         instanceName = sqlServerInfo.getInstanceName();
-      }
-
-      if(info instanceof InformixDatabaseType.InformixDatabaseInfo informixInfo) {
-         serverName = informixInfo.getServerName();
-         databaseLocale = informixInfo.getDatabaseLocale();
-      }
-
-      if(info instanceof CustomDatabaseType.CustomDatabaseInfo customInfo) {
-         driverClass = customInfo.getDriverClass();
-         jdbcUrl = customInfo.getJdbcUrl();
-         testQuery = customInfo.getTestQuery();
-      }
-
-      Map<String, String> poolProperties = info.getPoolProperties() == null
-         ? null : new LinkedHashMap<>(info.getPoolProperties());
-
-      return new WizDatabaseInfo(databaseName, sid, instanceName, serverName, databaseLocale,
-                                 driverClass, jdbcUrl, testQuery, info.isCustomEditMode(),
-                                 info.getCustomUrl(), poolProperties);
+      return mapper.toWizDefinition(definition);
    }
 
    /**
-    * Builds the definition the save and test paths take.
-    *
-    * @param definition the client's settings.
-    * @param oldName    the name the database is stored under, or null when it does not exist yet.
-    *                   Never taken from the client: it is the key to the stored password, and a save
-    *                   without it leaves the password at the placeholder, skips {@code setPassword}
-    *                   and then has the whole credential — placeholder and all — copied over the
-    *                   real one. The password is gone with no error anywhere.
+    * Base-source conversion: the mapper leaves {@code unasgn} alone (an additional connection never
+    * takes it from the wire), so the caller's own choice is applied here. Null leaves the default,
+    * and the update path then carries the stored value over.
     */
    private DatabaseDefinition toDatabaseDefinition(WizDatabaseDefinition definition,
                                                    String oldName)
    {
-      DatabaseDefinition result = new DatabaseDefinition();
-      result.setName(definition.name());
-      result.setOldName(oldName);
-      result.setType(definition.type());
-      result.setDescription(definition.description());
-      result.setInfo(toDatabaseInfo(definition.type(), definition.info()));
+      DatabaseDefinition result = mapper.toDatabaseDefinition(definition, oldName);
 
-      // Always non-null: the URL formatters read the host and port unconditionally for every type
-      // that has them, so a client that omitted the network would get a NullPointerException.
-      NetworkLocation network = new NetworkLocation();
-
-      if(definition.network() != null) {
-         network.setHostName(definition.network().hostName());
-         network.setPortNumber(definition.network().portNumber());
+      if(definition.unasgn() != null) {
+         result.setUnasgn(definition.unasgn());
       }
-
-      result.setNetwork(network);
-
-      AuthenticationDetails authentication = new AuthenticationDetails();
-      WizAuthentication wizAuthentication = definition.authentication();
-      authentication.setRequired(wizAuthentication != null && wizAuthentication.required());
-
-      if(wizAuthentication != null) {
-         authentication.setUserName(wizAuthentication.userName());
-      }
-
-      // null means "leave the stored password alone", which the save path expresses as the
-      // placeholder constant; paired with oldName above it recovers the real password. An empty
-      // string is a deliberate clear and is passed through as itself.
-      String password = wizAuthentication == null ? null : wizAuthentication.password();
-      authentication.setPassword(password == null ? Util.PLACEHOLDER_PASSWORD : password);
-      result.setAuthentication(authentication);
-
-      result.setAnsiJoin(definition.ansiJoin());
-      result.setTransactionIsolation(definition.transactionIsolation());
-      result.setTableNameOption(definition.tableNameOption());
-      result.setDefaultDatabase(definition.defaultDatabase());
-      result.setChangeDefaultDB(definition.changeDefaultDB());
-      result.setDeletable(definition.deletable());
 
       return result;
-   }
-
-   private DatabaseInfo toDatabaseInfo(String type, WizDatabaseInfo wizInfo) {
-      DatabaseType<?> databaseType = databaseTypeService.getDatabaseType(type);
-
-      if(databaseType == null) {
-         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown database type: " + type);
-      }
-
-      DatabaseInfo info = databaseType.createDatabaseInfo();
-
-      // Never left null: the save path reads the pool properties unconditionally.
-      info.setPoolProperties(wizInfo == null || wizInfo.poolProperties() == null
-                                ? new TreeMap<>() : new TreeMap<>(wizInfo.poolProperties()));
-
-      if(wizInfo != null) {
-         info.setCustomEditMode(wizInfo.customEditMode());
-         info.setCustomUrl(wizInfo.customUrl());
-
-         if(info instanceof DatabaseNameInfo nameInfo) {
-            nameInfo.setDatabaseName(wizInfo.databaseName());
-         }
-
-         if(info instanceof OracleDatabaseType.OracleDatabaseInfo oracleInfo) {
-            oracleInfo.setSid(wizInfo.sid());
-         }
-
-         if(info instanceof SQLServerDatabaseType.SQLServerDatabaseInfo sqlServerInfo) {
-            sqlServerInfo.setInstanceName(wizInfo.instanceName());
-         }
-
-         if(info instanceof InformixDatabaseType.InformixDatabaseInfo informixInfo) {
-            informixInfo.setServerName(wizInfo.serverName());
-            informixInfo.setDatabaseLocale(wizInfo.databaseLocale());
-         }
-
-         if(info instanceof CustomDatabaseType.CustomDatabaseInfo customInfo) {
-            customInfo.setDriverClass(wizInfo.driverClass());
-            customInfo.setJdbcUrl(wizInfo.jdbcUrl());
-            customInfo.setTestQuery(wizInfo.testQuery());
-
-            // A CUSTOM connection is always read back with customEditMode set, and in that mode the
-            // stored URL is taken from customUrl, not from jdbcUrl. Pinning the flag and falling
-            // back to jdbcUrl keeps a client that filled in only one of the two from saving a
-            // database with no URL at all.
-            customInfo.setCustomEditMode(true);
-
-            if(customInfo.getCustomUrl() == null) {
-               customInfo.setCustomUrl(wizInfo.jdbcUrl());
-            }
-         }
-      }
-
-      return info;
    }
 
    private static String requirePath(String path) {
@@ -1806,6 +1812,9 @@ public class WizDatabaseController {
       "Datasource Lost", "DATASOURCE_LOST",
       "Invalid Folder", "INVALID_FOLDER");
 
+   /** Cap on one re-test call: the status service starts a thread and a connection per path. */
+   static final int MAX_REFRESH_PATHS = 20;
+
    private static final Logger LOG = LoggerFactory.getLogger(WizDatabaseController.class);
 
    private final DataSourceBrowserService dataSourceBrowserService;
@@ -1817,6 +1826,7 @@ public class WizDatabaseController {
    private final XRepository xrepository;
    private final EndpointCatalogReader endpointCatalogReader;
    private final DatasourcesService datasourcesService;
+   private final WizDatabaseMapper mapper;
 
    /** Annotation classes. See {@link WizDatasourceEntry} for what each one means to the portal. */
    private static final String JDBC = "JDBC";
@@ -1826,6 +1836,7 @@ public class WizDatabaseController {
    private static final String DOCUMENT_REQUIRED = "DOCUMENT_REQUIRED";
    private static final String UNSUPPORTED = "UNSUPPORTED";
    private static final String UNKNOWN = "UNKNOWN";
+   private static final String CUBE = "CUBE";
 
    /** Named rather than imported: it lives in a connector module core does not depend on. */
    private static final String REST_QUERY_CLASS = "inetsoft.uql.rest.AbstractRestQuery";

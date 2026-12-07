@@ -179,6 +179,9 @@ class HiveCatalogTest {
       // Reverse: not "QueryString", not "sql", not the @Property(label=) text "Enter SQL" — must
       // be exactly the HiveQuery bean property name TabularUtil.getPropertyMap derives.
       assertEquals(Map.of("queryString", "SELECT * FROM `orders`"), schema.params());
+      assertTrue(schema.sampleable(), "bug #82632");
+      // The flag only yields rows if core may sample this query class too.
+      assertTrue(inetsoft.uql.tabular.SandboxSampleableQuery.class.isAssignableFrom(HiveQuery.class));
    }
 
    @Test

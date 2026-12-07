@@ -516,6 +516,88 @@ public class AdminScheduleFolderGateway {
       return count;
    }
 
+   /** The ids of every schedule task under {@code path}, directly or via nested folders. */
+   public List<String> listContainedTaskIds(String path) throws Exception {
+      AssetFolder folder = findFolder(path);
+      List<String> ids = new ArrayList<>();
+
+      if(folder != null) {
+         collectTaskIds(folder, ids);
+      }
+
+      return ids;
+   }
+
+   private void collectTaskIds(AssetFolder folder, List<String> ids) throws Exception {
+      for(AssetEntry entry : folder.getEntries()) {
+         if(entry.isScheduleTaskFolder()) {
+            AssetFolder child = taskFolderService.getTaskFolder(entry.toIdentifier());
+
+            if(child != null) {
+               collectTaskIds(child, ids);
+            }
+         }
+         else {
+            ids.add(entry.getName());
+         }
+      }
+   }
+
+   /** A task whose completion condition waits on a task that is about to be deleted. */
+   public static final class WaitingTask {
+      public WaitingTask(String waiter, String awaited) {
+         this.waiter = waiter;
+         this.awaited = awaited;
+      }
+
+      public String getWaiter() {
+         return waiter;
+      }
+
+      public String getAwaited() {
+         return awaited;
+      }
+
+      private final String waiter;
+      private final String awaited;
+   }
+
+   /**
+    * The first task that waits (completion condition) on one of {@code deleting} and is neither
+    * itself in {@code deleting} nor in {@code deletedEarlier}, or {@code null} when none does. This
+    * is the folder-delete counterpart of the task delete's dependency refusal, the same {@link
+    * ScheduleManager#findDependant} check the Enterprise Manager folder delete runs.
+    */
+   public WaitingTask findWaitingTask(Collection<String> deleting, Set<String> deletedEarlier) {
+      for(String taskId : deleting) {
+         ScheduleTask existing = scheduleManager.getScheduleTask(taskId);
+
+         if(existing == null || existing.getOwner() == null) {
+            continue;
+         }
+
+         Vector<ScheduleTask> allTasks =
+            scheduleManager.getScheduleTasks(existing.getOwner().getOrgID());
+
+         if(allTasks == null) {
+            continue;
+         }
+
+         String dependant;
+
+         while((dependant = scheduleManager.findDependant(allTasks, taskId)) != null) {
+            if(!deleting.contains(dependant) && !deletedEarlier.contains(dependant)) {
+               return new WaitingTask(dependant, taskId);
+            }
+
+            final String done = dependant;
+            allTasks.removeIf(t -> done.equals(t.getTaskId()));
+         }
+      }
+
+      return null;
+   }
+
    /**
     * The number of direct child entries of any kind (task or subfolder) of {@code path}; {@code 0}
     * when the folder does not exist. Unlike {@link #countContainedTasks}, a folder holding only an

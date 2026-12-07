@@ -84,6 +84,14 @@ final class ServerFileCatalog {
    static final String PARAM_EXCEL_SHEET = "excelSheet";
 
    /**
+    * The optional read options {@code describeDataset} accepts and, when supplied, echoes in
+    * {@code params}. Both are real {@link ServerFileQuery} properties, so the echoed map still
+    * round-trips through {@code applyQueryContract}.
+    */
+   static final String PARAM_ENCODING = "encoding";
+   static final String PARAM_FIRST_ROW_HEADER = "firstRowHeader";
+
+   /**
     * Sorted by id; throws rather than returning a partial or empty-on-failure catalog. Never
     * called directly by {@link ServerFileRuntime} -- see {@link ServerFileCatalogCache}.
     */
@@ -124,6 +132,23 @@ final class ServerFileCatalog {
    static TabularDatasetSchema describeDataset(ServerFileDataSource ds, String datasetId)
       throws Exception
    {
+      return describeDataset(ds, datasetId, null);
+   }
+
+   /**
+    * @param options null/empty for the default call (params are the identity only, exactly as
+    *                before). Otherwise only {@link #PARAM_ENCODING} (text files; a java charset
+    *                name) and {@link #PARAM_FIRST_ROW_HEADER} ({@code true}/{@code false}) are
+    *                accepted; any other key, a blank value, an unsupported charset or a non-boolean
+    *                is refused. They are applied before the columns are read and echoed, as given
+    *                (the boolean normalised), in {@code params}. {@code encoding} on a workbook is
+    *                ignored and not echoed: a workbook has no text encoding.
+    */
+   static TabularDatasetSchema describeDataset(ServerFileDataSource ds, String datasetId,
+                                               Map<String, String> options)
+      throws Exception
+   {
+      Map<String, String> readOptions = validateOptions(ds, options);
       requireRoot(ds);
       Target target = decodeId(datasetId);
 
@@ -144,6 +169,18 @@ final class ServerFileCatalog {
 
       if(target.sheet() != null) {
          query.setExcelSheet(target.sheet());
+      }
+
+      boolean excel = ServerFileUtil.isExcel(resolved.getAbsolutePath());
+      String encoding = excel ? null : readOptions.get(PARAM_ENCODING);
+      String firstRowHeader = readOptions.get(PARAM_FIRST_ROW_HEADER);
+
+      if(encoding != null) {
+         query.setEncoding(encoding);
+      }
+
+      if(firstRowHeader != null) {
+         query.setFirstRowHeader(Boolean.parseBoolean(firstRowHeader));
       }
 
       // The SAME object graph applyQueryContract builds at query-fill time -- this is what makes
@@ -169,9 +206,67 @@ final class ServerFileCatalog {
          params.put(PARAM_EXCEL_SHEET, target.sheet());
       }
 
+      // Only what the caller supplied, never an invented or detected value: the default call keeps
+      // the identity-only contract above.
+      if(encoding != null) {
+         params.put(PARAM_ENCODING, encoding);
+      }
+
+      if(firstRowHeader != null) {
+         params.put(PARAM_FIRST_ROW_HEADER, firstRowHeader);
+      }
+
       // sampleable=true: a local file is unmetered and cheap to re-read for sample rows -- see
       // TabularDatasetSchema#sampleable()'s javadoc and the design doc's D.6.
       return new TabularDatasetSchema(datasetId, columns, List.of(), params, false, null, true);
+   }
+
+   private static Map<String, String> validateOptions(ServerFileDataSource ds,
+                                                    Map<String, String> options)
+   {
+      Map<String, String> result = new LinkedHashMap<>();
+
+      if(options == null) {
+         return result;
+      }
+
+      for(Map.Entry<String, String> e : options.entrySet()) {
+         String key = e.getKey();
+         String value = e.getValue() == null ? "" : e.getValue().trim();
+
+         if(PARAM_ENCODING.equals(key)) {
+            boolean supported;
+
+            try {
+               supported = !value.isEmpty() && java.nio.charset.Charset.isSupported(value);
+            }
+            catch(IllegalArgumentException illegalName) {
+               supported = false;   // IllegalCharsetNameException, e.g. "utf 8" or "GBK (Chinese)"
+            }
+
+            if(!supported) {
+               throw new IllegalArgumentException("Data source '" + ds.getName() +
+                  "': encoding: unsupported value '" + e.getValue() + "'.");
+            }
+
+            result.put(key, value);
+         }
+         else if(PARAM_FIRST_ROW_HEADER.equals(key)) {
+            if(!"true".equalsIgnoreCase(value) && !"false".equalsIgnoreCase(value)) {
+               throw new IllegalArgumentException("Data source '" + ds.getName() +
+                  "': firstRowHeader must be true or false, not '" + e.getValue() + "'.");
+            }
+
+            result.put(key, value.toLowerCase(Locale.ROOT));
+         }
+         else {
+            throw new IllegalArgumentException("Data source '" + ds.getName() +
+               "' does not accept describe option '" + key + "'; accepted: " + PARAM_ENCODING +
+               ", " + PARAM_FIRST_ROW_HEADER + ".");
+         }
+      }
+
+      return result;
    }
 
    /**

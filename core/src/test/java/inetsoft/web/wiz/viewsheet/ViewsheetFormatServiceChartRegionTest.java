@@ -128,6 +128,20 @@ class ViewsheetFormatServiceChartRegionTest {
    }
 
    @Test
+   void sentBackgroundAlphaOfDefaultValueDiffersFromTheOriginalFormat() throws Exception {
+      // The painter skips a key equal to the original format; a blank original has alpha 100, so
+      // an opaque (100) request must be made to differ, or it is silently dropped.
+      VSObjectFormatInfoModel format = new VSObjectFormatInfoModel();
+      format.setBackgroundAlpha(100);
+      FormatVSObjectEvent event = write(
+         new ViewsheetFormatService.ChartRegionFormatRequest(
+            "Chart1", "legend_content", null, null, 0, format, false,
+            java.util.Set.of("backgroundAlpha")), 0);
+      assertNotNull(event.getOrigFormat());
+      assertNotEquals(format.getBackgroundAlpha(), event.getOrigFormat().getBackgroundAlpha());
+   }
+
+   @Test
    void axisLabelsUseTheBottomXAxisAndFirstFieldOfTheShelf() throws Exception {
       FormatVSObjectEvent event = write(request("axis_labels", "x", null, null), 0);
       assertArrayEquals(new String[]{ ChartFormatConstants.BOTTOM_X_AXIS }, event.getRegions());
@@ -249,6 +263,32 @@ class ViewsheetFormatServiceChartRegionTest {
          IllegalArgumentException.class,
          () -> write(request("axis_labels", "y2", "Sum(Total)", null), rvs));
       assertTrue(e.getMessage().contains("Sum(Total)"), e.getMessage());
+   }
+
+   /** Bug #82138: a field that is not on the named axis is refused, naming the axis fields. */
+   @Test
+   void refusesAnAxisLabelFieldThatIsNotOnTheAxis() {
+      ChartRef[] x = { namedRef("Category"), namedRef("Region") };
+      RuntimeViewsheet rvs = rvs(0, x, new ChartRef[]{ measure("Sum(Total)", false) });
+      IllegalArgumentException e = assertThrows(
+         IllegalArgumentException.class,
+         () -> write(request("axis_labels", "x", "Categroy", null), rvs));
+      assertTrue(e.getMessage().contains("'Categroy'") && e.getMessage().contains("Category") &&
+                 e.getMessage().contains("Region"), e.getMessage());
+   }
+
+   @Test
+   void acceptsAnAxisLabelFieldThatIsOnTheAxis() throws Exception {
+      ChartRef[] x = { namedRef("Category"), namedRef("Region") };
+      RuntimeViewsheet rvs = rvs(0, x, new ChartRef[]{ measure("Sum(Total)", false) });
+      assertEquals("Region", write(request("axis_labels", "x", "Region", null), rvs)
+                      .getColumnNames()[0][0]);
+   }
+
+   private static ChartRef namedRef(String name) {
+      ChartRef ref = mock(ChartRef.class);
+      when(ref.getFullName()).thenReturn(name);
+      return ref;
    }
 
    @Test
@@ -376,5 +416,65 @@ class ViewsheetFormatServiceChartRegionTest {
       IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
          () -> write(request("axis_labels", "y", null, null), rvsFor(info)));
       assertTrue(e.getMessage().contains("has no field on the y axis"), e.getMessage());
+   }
+
+   // ── Bug #82419: a region read says which of its keys the user stored ──
+
+   private static ViewsheetFormatService.ChartRegionFormatResult readRegion(
+      FormatPainterService painter) throws Exception
+   {
+      return new ViewsheetFormatService(sessionsFor(rvs(0)), FormatPainterProxies.local(painter),
+                                        mock(CalcTableService.class), null)
+         .getChartRegionFormat("tok", principal(), request("axis_labels", "x", null, null));
+   }
+
+   private static FormatPainterService painterReading(java.util.List<String> defined)
+      throws Exception
+   {
+      FormatPainterService painter = mock(FormatPainterService.class);
+      VSObjectFormatInfoModel model = new VSObjectFormatInfoModel();
+      model.setColor("#2b2b2b");
+      when(painter.getChartRegionFormatModel(anyString(), any(), anyString(), anyString(),
+                                             anyInt(), any(), anyBoolean())).thenReturn(model);
+      when(painter.getChartRegionDefinedKeys(anyString(), any(), anyString(), anyString(),
+                                             anyInt(), any(), anyBoolean()))
+         .thenReturn(defined == null ? null : new java.util.ArrayList<>(defined));
+      return painter;
+   }
+
+   @Test
+   void aRegionReadReportsTheKeysTheUserStored() throws Exception {
+      assertEquals(java.util.List.of("color", "font"),
+                   readRegion(painterReading(java.util.List.of("color", "font"))).definedKeys());
+   }
+
+   @Test
+   void aNeverFormattedRegionReadsAnEmptyDefinedKeysNotNull() throws Exception {
+      ViewsheetFormatService.ChartRegionFormatResult result =
+         readRegion(painterReading(java.util.List.of()));
+
+      assertEquals(java.util.List.of(), result.definedKeys());
+      assertEquals("#2b2b2b", result.format().getColor());
+   }
+
+   @Test
+   void aPainterWithNoAnswerLeavesDefinedKeysUnknownAndTheReadIntact() throws Exception {
+      ViewsheetFormatService.ChartRegionFormatResult result = readRegion(painterReading(null));
+
+      assertNull(result.definedKeys());
+      assertEquals("#2b2b2b", result.format().getColor());
+   }
+
+   @Test
+   void definedKeysIsOmittedFromTheJsonWhenUnknownAndPresentWhenEmpty() throws Exception {
+      com.fasterxml.jackson.databind.ObjectMapper mapper =
+         new com.fasterxml.jackson.databind.ObjectMapper();
+
+      assertFalse(mapper.writeValueAsString(
+         new ViewsheetFormatService.ChartRegionFormatResult(null, java.util.List.of()))
+                     .contains("definedKeys"));
+      assertTrue(mapper.writeValueAsString(
+         new ViewsheetFormatService.ChartRegionFormatResult(
+            null, java.util.List.of(), java.util.List.of())).contains("\"definedKeys\":[]"));
    }
 }

@@ -19,15 +19,23 @@ package inetsoft.web.wiz.controller;
 
 import inetsoft.web.viewsheet.controller.dialog.EmailDialogServiceProxy;
 import inetsoft.web.viewsheet.model.dialog.EmailDialogModel;
+import inetsoft.web.viewsheet.model.dialog.EmailPaneModel;
+import inetsoft.web.viewsheet.model.dialog.FileFormatPaneModel;
 import inetsoft.web.viewsheet.model.dialog.MessageDialogModel;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.security.Principal;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Tag("core")
@@ -56,6 +64,30 @@ class WizEmailControllerTest {
       WizEmailController ctrl = new WizEmailController(proxy);
 
       assertSame(expected, ctrl.emailViewsheet("rt1", body, principal, "http://host/link"));
+   }
+
+   @Test
+   void theMessageTheDialogPostsIsEscapedOnceBeforeTheHtmlMailChain() throws Exception {
+      EmailDialogServiceProxy proxy = mock(EmailDialogServiceProxy.class);
+      Principal principal = mock(Principal.class);
+      EmailDialogModel body = EmailDialogModel.builder().fileFormatPaneModel(
+         FileFormatPaneModel.builder().expandEnabled(true).hasPrintLayout(false)
+            .matchLayout(false).allBookmarks(new String[0]).allBookmarkLabels(new String[0])
+            .build()).emailPaneModel(
+         EmailPaneModel.builder().fromAddressEnabled(false).toAddress("a@x.com").subject("s")
+            .message("R&D <b>bold</b>\n5 < 6").fonts(List.of()).build()).build();
+      MessageDialogModel expected = mock(MessageDialogModel.class);
+      when(proxy.emailViewsheet(eq("rt1"), any(), eq(principal), eq("u/"))).thenReturn(expected);
+
+      WizEmailController ctrl = new WizEmailController(proxy);
+
+      assertSame(expected, ctrl.emailViewsheet("rt1", body, principal, "u/"));
+      ArgumentCaptor<EmailDialogModel> sent = ArgumentCaptor.forClass(EmailDialogModel.class);
+      verify(proxy).emailViewsheet(eq("rt1"), sent.capture(), eq(principal), eq("u/"));
+      EmailPaneModel pane = sent.getValue().emailPaneModel();
+      assertEquals("R&amp;D &lt;b&gt;bold&lt;/b&gt;<br>5 &lt; 6", pane.message());
+      assertEquals("a@x.com", pane.toAddress());
+      assertEquals("s", pane.subject());
    }
 
    @Test

@@ -426,6 +426,31 @@ public class SRPrincipal extends XPrincipal implements Serializable, Externaliza
    }
 
    /**
+    * The same user, roles, groups and organization as {@code principal}, without the wiz bypass.
+    * <p>
+    * A wiz-authenticated principal passes every permission check
+    * ({@link WizDelegatingCheckPermissionStrategy}). That is the intended trust boundary for
+    * what wiz does, but it makes an endpoint whose whole purpose is to answer "which resources may
+    * this user access" (wiz's datasource and worksheet listings, the annotation asset tree) answer
+    * "all of them" for everyone. Such an endpoint evaluates its permission checks with this copy.
+    * <p>
+    * The copy is marked ignore-login: the original counted as logged in only because of the wiz
+    * tag, and its token was already verified by {@code WizServiceAuthenticationFilter}, so dropping
+    * the tag must not turn the real check into a "not logged in" refusal. The original principal
+    * is not modified. A principal without the wiz tag (or {@code null}) is returned as is.
+    */
+   public static Principal withoutWizBypass(Principal principal) {
+      if(!isWizPrincipal(principal)) {
+         return principal;
+      }
+
+      SRPrincipal copy = new SRPrincipal((SRPrincipal) principal);
+      copy.setProperty("wiz", null);
+      copy.setIgnoreLogin(true);
+      return copy;
+   }
+
+   /**
     * Compares this principal to the specified object.  Returns true
     * if the object passed in matches the principal represented by
     * the implementation of this interface.

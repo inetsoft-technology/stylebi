@@ -22,6 +22,7 @@ package inetsoft.sree.security;
  *
  * [Wiz: any type]        principal is wiz-authenticated (SRPrincipal, wiz="true")   -> true, delegate untouched
  * [Non-wiz: delegates]   principal is not wiz-authenticated                          -> delegate's answer, called once
+ * [Untagged copy]        SRPrincipal.withoutWizBypass(wiz principal)                  -> delegate's answer (the real permission)
  *
  * This is the single choke point that both SecurityEngine.checkPermission and every direct
  * SecurityProvider.checkPermission(...) caller (DefaultAuthorizationFilter, ClusterController,
@@ -92,6 +93,27 @@ class WizDelegatingCheckPermissionStrategyTest {
 
          assertFalse(allowed);
          verify(delegate).checkPermission(principal, ResourceType.EM, "*", ResourceAction.ACCESS);
+      }
+   }
+
+   // [Untagged copy] the endpoints that answer "what may this user read" ask with
+   // SRPrincipal.withoutWizBypass(...), which must reach the real permission strategy
+   @Test
+   void checkPermission_withoutWizBypassCopy_returnsDelegateDecision() {
+      try(MockedStatic<XSessionService> sessionService = mockSessionService()) {
+         CheckPermissionStrategy delegate = mock(CheckPermissionStrategy.class);
+         WizDelegatingCheckPermissionStrategy strategy =
+            new WizDelegatingCheckPermissionStrategy(delegate);
+         SRPrincipal wiz = new SRPrincipal(USER_ID, new IdentityID[0], new String[0], "org1", 3L);
+         wiz.setProperty("wiz", "true");
+         java.security.Principal real = SRPrincipal.withoutWizBypass(wiz);
+
+         when(delegate.checkPermission(real, ResourceType.DATA_SOURCE, "Orders", ResourceAction.READ))
+            .thenReturn(false);
+
+         assertFalse(strategy.checkPermission(real, ResourceType.DATA_SOURCE, "Orders", ResourceAction.READ));
+         assertTrue(strategy.checkPermission(wiz, ResourceType.DATA_SOURCE, "Orders", ResourceAction.READ));
+         verify(delegate).checkPermission(real, ResourceType.DATA_SOURCE, "Orders", ResourceAction.READ);
       }
    }
 

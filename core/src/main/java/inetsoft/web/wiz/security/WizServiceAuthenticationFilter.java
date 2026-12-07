@@ -36,6 +36,7 @@ import jakarta.servlet.*;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -97,6 +98,10 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          return;
       }
 
+      // A session this filter earlier created for a token that has since been revoked must not
+      // keep serving cookie-only requests (bug #82841).
+      invalidateRevokedSession(httpRequest);
+
       // Extract and validate the JWT token
       String authHeader = httpRequest.getHeader(AUTHORIZATION_HEADER);
 
@@ -120,19 +125,20 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       catch(WizAuthenticationException e) {
          LOG.warn("WIZ service authentication failed: {}", e.getMessage());
 
+         if(e.getReason() == Reason.REVOKED) {
+            sendUnauthorized(httpResponse, "Unauthorized", e.getReason());
+            return;
+         }
+
          // The wiz_auth cookie's JWT is stale (expired, signature mismatch from a key
          // rotation, etc.), but this browser may separately hold a still-valid StyleBI
          // session (e.g. an ordinary interactive login) alongside the now-stale cookie.
          // Hard-401'ing unconditionally here turns that into a permanent, silent hang for
          // anything routed through this filter (bug #76489) even when a perfectly good
          // session already exists. Falling through to let that session handle the request
-         // is only safe if its own principal is still a genuinely active user: this filter
-         // is InvalidateSessionFilter's ONLY gate for any isWizRequest()==true request --
-         // that filter skips its own stale/deactivated-user check entirely whenever
-         // isWizRequest() is true, trusting this filter to be authoritative (see
-         // AbstractSecurityFilter#isWizRequest's own doc comment). So the equivalent check
-         // must run HERE before falling through, or an already-deactivated user's stale
-         // session could ride through unauthenticated-but-unrejected.
+         // is only safe if its own principal is still a genuinely active user, so that check
+         // runs here before falling through (InvalidateSessionFilter also checks every
+         // non-wiz session principal; a wiz_auth cookie or /api/wiz path no longer exempts it).
          if(hasValidActiveSession(httpRequest)) {
             chain.doFilter(request, response);
             return;
@@ -152,8 +158,24 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          return;
       }
 
-      // Store principal in session for compatibility with SUtil.getPrincipal()
-      httpRequest.getSession(true).setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+      // The verified principal belongs to this request; SUtil.getPrincipal prefers it over the
+      // session's (bug #83019).
+      httpRequest.setAttribute(SUtil.VERIFIED_WIZ_PRINCIPAL_ATTR, principal);
+
+      // Keep it in a session for the session-lifecycle code that reads PRINCIPAL_COOKIE, but only
+      // in a session that is new or already wiz-owned. A session already holding a non-wiz
+      // principal is a browser's own login: overwriting it would hand the permission bypass to
+      // its later interactive requests, swap its user, and tie its life to this token's
+      // revocation (bug #83019).
+      HttpSession session = httpRequest.getSession(false);
+      Object existing = session == null ? null :
+         session.getAttribute(RepletRepository.PRINCIPAL_COOKIE);
+
+      if(existing == null || SRPrincipal.isWizPrincipal((Principal) existing)) {
+         session = httpRequest.getSession(true);
+         session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
+         session.setAttribute(TOKEN_HASH_ATTR, httpRequest.getAttribute(VERIFIED_TOKEN_HASH_ATTR));
+      }
 
       // Set up the authenticated request and run the rest of the chain. Exceptions from downstream
       // controllers propagate normally (Spring maps them to their real status, e.g. 500/400).
@@ -173,6 +195,20 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       }
    }
 
+   private void invalidateRevokedSession(HttpServletRequest request) {
+      HttpSession session = request.getSession(false);
+
+      if(session == null) {
+         return;
+      }
+
+      Object hash = session.getAttribute(TOKEN_HASH_ATTR);
+
+      if(hash instanceof String && WizTokenDenylist.isRevoked((String) hash)) {
+         session.invalidate();
+      }
+   }
+
    /**
     * Checks if WIZ service authentication is enabled.
     */
@@ -181,14 +217,11 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
    }
 
    /**
-    * Mirrors {@link inetsoft.web.security.InvalidateSessionFilter}'s own active-user check --
-    * that filter skips it entirely for any {@code isWizRequest()} request, trusting this filter
-    * to be the sole gate (see this class's own doc comment and
-    * {@code AbstractSecurityFilter#isWizRequest}'s). When the JWT itself is invalid or expired,
-    * falling through to let an already-established StyleBI session handle the request is only
-    * safe if that session's own principal is still genuinely active -- otherwise a request from
-    * an already-deactivated or logged-out user could slip through with neither this filter's own
-    * JWT check nor InvalidateSessionFilter's (skipped) check ever having verified it.
+    * Mirrors {@link inetsoft.web.security.InvalidateSessionFilter}'s own active-user check.
+    * When the JWT itself is invalid or expired, falling through to let an already-established
+    * StyleBI session handle the request is only safe if that session's own principal is still
+    * genuinely active -- otherwise a request from an already-deactivated or logged-out user
+    * could slip through with no check having verified it.
     *
     * @return {@code true} if an existing session already carries a principal that is either a
     *         genuinely active user, or security is disabled entirely (mirroring
@@ -287,6 +320,14 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
 
       if(audience == null || !containsValidAudience(audience)) {
          throw new WizAuthenticationException("Invalid token audience", Reason.AUDIENCE_INVALID);
+      }
+
+      // Check revocation (bug #82841). The hash is canonical (decoded signature bytes), so a
+      // re-encoded variant of a revoked token is rejected too.
+      String tokenHash = WizTokenDenylist.hash(jwt);
+
+      if(WizTokenDenylist.isRevoked(tokenHash)) {
+         throw new WizAuthenticationException("Token has been revoked", Reason.REVOKED);
       }
 
       // Extract user identity
@@ -388,6 +429,7 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       // this is the one trustworthy source of the presented token's expiration downstream. A
       // request that fell through to an existing session never gets it.
       request.setAttribute(VERIFIED_TOKEN_EXPIRATION_ATTR, expirationTime);
+      request.setAttribute(VERIFIED_TOKEN_HASH_ATTR, tokenHash);
 
       return principal;
    }
@@ -479,6 +521,17 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
    public static final String VERIFIED_TOKEN_EXPIRATION_ATTR =
       WizServiceAuthenticationFilter.class.getName() + ".verifiedTokenExpiration";
 
+   /**
+    * Request attribute holding the canonical {@link WizTokenDenylist#hash(SignedJWT) hash} of the
+    * bearer token this filter verified for the current request. Set and absent together with
+    * {@link #VERIFIED_TOKEN_EXPIRATION_ATTR}.
+    */
+   public static final String VERIFIED_TOKEN_HASH_ATTR =
+      WizServiceAuthenticationFilter.class.getName() + ".verifiedTokenHash";
+
+   private static final String TOKEN_HASH_ATTR =
+      WizServiceAuthenticationFilter.class.getName() + ".tokenHash";
+
    private volatile KeyPair ssoKeyPair;
 
    private static final String AUTHORIZATION_HEADER = "Authorization";
@@ -525,7 +578,8 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       EXPIRED("token-expired"),
       SIGNATURE_INVALID("token-signature-invalid"),
       AUDIENCE_INVALID("token-audience-invalid"),
-      MALFORMED("token-malformed");
+      MALFORMED("token-malformed"),
+      REVOKED("token-revoked");
 
       Reason(String code) {
          this.code = code;

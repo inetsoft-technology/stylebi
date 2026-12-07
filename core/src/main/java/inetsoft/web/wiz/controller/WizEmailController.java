@@ -19,8 +19,10 @@ package inetsoft.web.wiz.controller;
 
 import inetsoft.web.viewsheet.controller.dialog.EmailDialogServiceProxy;
 import inetsoft.web.viewsheet.model.dialog.EmailDialogModel;
+import inetsoft.web.viewsheet.model.dialog.EmailPaneModel;
 import inetsoft.web.viewsheet.model.dialog.MessageDialogModel;
 import inetsoft.web.viewsheet.service.LinkUri;
+import inetsoft.web.wiz.service.WizMessageText;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -59,7 +61,22 @@ public class WizEmailController {
                                             Principal principal,
                                             @LinkUri String linkUri) throws Exception
    {
-      return emailDialogServiceProxy.emailViewsheet(runtimeId, value, principal, linkUri);
+      return emailDialogServiceProxy.emailViewsheet(
+         runtimeId, withHtmlMessage(value), principal, linkUri);
+   }
+
+   /** The portal posts the message as plain text; the mail chain takes HTML (Redmine #82498). */
+   private static EmailDialogModel withHtmlMessage(EmailDialogModel value) {
+      EmailPaneModel pane = value == null ? null : value.emailPaneModel();
+
+      if(pane == null || pane.message() == null) {
+         return value;
+      }
+
+      return EmailDialogModel.builder().from(value)
+         .emailPaneModel(EmailPaneModel.builder().from(pane)
+                            .message(WizMessageText.toHtml(pane.message())).build())
+         .build();
    }
 
    private final EmailDialogServiceProxy emailDialogServiceProxy;

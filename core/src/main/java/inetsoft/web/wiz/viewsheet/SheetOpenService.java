@@ -31,6 +31,7 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.util.UserMessage;
 import inetsoft.web.composer.command.OpenComposerAssetCommand;
@@ -43,12 +44,14 @@ import inetsoft.web.wiz.pairing.SheetAgentBroadcastService;
 import inetsoft.web.wiz.pairing.SheetRuntimeAccess;
 import inetsoft.web.wiz.pairing.SheetSessionService;
 import inetsoft.web.wiz.pairing.SheetType;
+import inetsoft.web.wiz.pairing.ViewerModePolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.security.Principal;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -118,6 +121,10 @@ public class SheetOpenService {
    {
       JoinSession vsSession =
          viewsheetSessions.requireSessionAllowingPaneScope(sessionToken, user);
+
+      // A viewer session (a portal Viewer dashboard) reads and exports; it never opens another
+      // sheet. Same place and reason as the pane-scope guard below: before the runtime is touched.
+      ViewerModePolicy.requireNotViewer(vsSession, runtimeAccess);
 
       // Whole-branch review finding 1 (CRITICAL). This guard must come FIRST -- before the
       // runtime is touched, before the worksheet is opened, before any grant is minted.
@@ -309,6 +316,10 @@ public class SheetOpenService {
             "and run connect_sheet again.");
       }
 
+      // A viewer session never opens another sheet -- without this, open_viewsheet from a
+      // viewer-paired session minted an editable design runtime (spike item 6), a mode escape.
+      ViewerModePolicy.requireNotViewer(actingSession, runtimeAccess);
+
       // Same laundering hazard createViewsheet/createWorksheet guard against: a pane-scoped
       // session is a write handle for ONE script location and must not mint a whole-sheet one.
       if(actingSession.editorContext() != null) {
@@ -377,6 +388,14 @@ public class SheetOpenService {
       // The Composer allows one tab per asset, so a second runtime of an asset the browser
       // already holds would be edited out of sight while the tab switches to the first one.
       RuntimeSheet existingRuntime = findOpenRuntime(entry, isViewsheet, browserUser);
+      List<String> staleNotes = new ArrayList<>();
+
+      if(existingRuntime != null) {
+         // Bug #82106: a data source move/rename rewrites the STORED sheet but only parks the
+         // rename on an open runtime; attaching as is would keep the old data source path.
+         existingRuntime = applyPendingRename(existingRuntime, isViewsheet, staleNotes);
+      }
+
       String existingRuntimeId = existingRuntime == null ? null : existingRuntime.getID();
 
       try {
@@ -384,6 +403,9 @@ public class SheetOpenService {
             runtimeId = existingRuntimeId;
          }
          else if(isViewsheet) {
+            // Read the lock before the open: a normal open never records the lock on the new
+            // runtime (only a sync open does), and once it exists it is itself a lock holder.
+            warnings = viewsheetLockWarnings(entry, browserUser);
             runtimeId = viewsheetService.openViewsheet(entry, browserUser, false);
          }
          else {
@@ -420,6 +442,18 @@ public class SheetOpenService {
          warnings = previewMirrorUpdate(existingRuntime, browserUser);
       }
 
+      if(!staleNotes.isEmpty()) {
+         List<String> merged = new ArrayList<>(staleNotes);
+         merged.addAll(warnings);
+         warnings = List.copyOf(merged);
+      }
+
+      // Checked before the session below binds the runtime to the agent. A runtime an agent
+      // session already holds has no tab of the user's own (a page reload leaves exactly that
+      // behind), so the tab this attach creates for it is the only thing that can end it.
+      boolean attachedToAgentRuntime = existingRuntimeId != null &&
+         !sheetSessions.findAllOnRuntime(existingRuntimeId).isEmpty();
+
       JoinSession session = sheetSessions.open(runtimeId, actingSession.ownerIdentity(), type,
                                                actingSession.socketSessionId(),
                                                actingSession.socketUserName(), null);
@@ -429,15 +463,83 @@ public class SheetOpenService {
          .viewsheet(isViewsheet)
          .runtimeId(runtimeId)
          .agentActive(true)
-         // an attached runtime belongs to the user's tab: closing that tab must not be tied to
-         // the agent pairing, and a runtime this call created is closed with its tab as before
-         .closeRuntimeOnTabClose(existingRuntimeId == null)
+         // A runtime that is the user's own tab keeps that tab's own close behavior, so closing
+         // it is not tied to the agent pairing. A runtime this call created, or one only an agent
+         // session held (Redmine #81753 feedback), is closed with the tab the Composer opens for
+         // it: otherwise closing that tab leaves the runtime alive and later edits go to it unseen.
+         .closeRuntimeOnTabClose(existingRuntimeId == null || attachedToAgentRuntime)
          .agentOwnerLabel(PairingUtil.label(session.ownerIdentity()))
          .build();
 
       broadcast.sendToComposer(actingSession.socketSessionId(), command);
 
       return new OpenedSheet(session, warnings);
+   }
+
+   /**
+    * Brings an open runtime in line with storage before an agent attaches to it (Bug #82106).
+    * Moving or renaming a data source (or any dependency) rewrites the stored dependent sheets
+    * and only parks the rename on the sheets that are open; the Composer applies it when its
+    * user answers the "dependency changed" prompt, which an agent never does. Attaching as is
+    * leaves the agent on a sheet that still names the old path and fails to run queries.
+    *
+    * <p>A viewsheet is re-read from storage in place (same runtime id). A worksheet has no such
+    * in-place reload, so a clean one that no session is bound to is closed and
+    * {@code null} is returned, which makes the caller load it from storage. A runtime with
+    * unsaved edits, or one other sessions use, is kept (nothing is discarded behind the user's
+    * back) and a note says that it still names the old path.
+    *
+    * @return the runtime to attach to, or {@code null} when it was discarded and the sheet must
+    *         be loaded from storage.
+    */
+   private RuntimeSheet applyPendingRename(RuntimeSheet runtime, boolean isViewsheet,
+                                           List<String> notes)
+   {
+      String id = runtime.getID();
+      WorksheetService service = isViewsheet ? viewsheetService : worksheetService;
+
+      try {
+         if(!service.needRenameDep(id)) {
+            return runtime;
+         }
+
+         String name = runtime.getEntry().getPath();
+
+         if(isViewsheet) {
+            if(runtime instanceof RuntimeViewsheet rvs && StaleViewsheetReloader.isReloadable(rvs) &&
+               StaleViewsheetReloader.reload(rvs, service.getAssetRepository()))
+            {
+               service.clearRenameDep(id);
+               return runtime;
+            }
+         }
+         else if(runtime.getSavePoint() == runtime.getCurrent() &&
+            sheetSessions.findAllOnRuntime(id).isEmpty())
+         {
+            service.closeWorksheet(id, runtime.getUser());
+            service.clearRenameDep(id);
+            return null;
+         }
+
+         // Bug #83025: saving heals a viewsheet (the agent save applies the rename and reloads),
+         // but a worksheet save would write the stale old name over the migrated stored copy and
+         // is refused while the rename is pending, so a worksheet must be closed instead.
+         notes.add("The open " + (isViewsheet ? "viewsheet" : "worksheet") + " '" + name +
+                   "' has a pending rename of something it depends on (for example a moved or " +
+                   "renamed data source) that was not applied because it has unsaved edits or " +
+                   "is in use elsewhere. It may still refer to the old name; " +
+                   (isViewsheet ? "save or close it, then open it again."
+                                : "do not save it. Ask the user to close this worksheet's tab in the " +
+                                  "Composer (or give you a new pairing code), then open it " +
+                                  "again; unsaved edits in it are lost."));
+      }
+      catch(Exception e) {
+         LOG.warn("Unable to apply the pending rename to the open sheet {}", id, e);
+         notes.add("The open sheet could not be refreshed after a rename of something it " +
+                   "depends on (" + e.getMessage() + "); it may still refer to the old name.");
+      }
+
+      return runtime;
    }
 
    /**
@@ -464,6 +566,8 @@ public class SheetOpenService {
       for(RuntimeSheet rs : open) {
          if(rs == null || rs.getEntry() == null || rs.getID() == null ||
             rs.getID().contains(ViewsheetService.PREVIEW_VIEWSHEET) ||
+            // Bug #82583: a portal Viewer runtime is read-only to an agent session
+            ViewerModePolicy.isViewerRuntime(rs) ||
             isViewsheet != (rs instanceof RuntimeViewsheet) ||
             !isViewsheet && !(rs instanceof RuntimeWorksheet) ||
             !isSameAsset(entry, rs.getEntry()))
@@ -482,6 +586,39 @@ public class SheetOpenService {
       }
 
       return best;
+   }
+
+   /**
+    * Reports a lock another user holds on a viewsheet about to be opened, with the text the
+    * Composer's own open and {@code open_worksheet} use. The lock is only reported, the open still
+    * succeeds (the edit is refused later, at save). The same user holding the asset in another
+    * place is not reported here: that case is guarded when saving (Redmine #81758).
+    */
+   private List<String> viewsheetLockWarnings(AssetEntry entry, Principal browserUser) {
+      String lockOwner;
+
+      try {
+         // a copy, the lookup consumes properties of the entry it is given
+         lockOwner = viewsheetService.getLockOwner((AssetEntry) entry.clone());
+      }
+      catch(Exception e) {
+         LOG.warn("Unable to read the lock state of viewsheet {}", entry.getPath(), e);
+         return List.of("Could not check whether this dashboard is locked by another user: " +
+                        e.getMessage());
+      }
+
+      if(lockOwner == null || browserUser == null || browserUser.getName() == null ||
+         IdentityID.getIdentityIDFromKey(lockOwner)
+            .equals(IdentityID.getIdentityIDFromKey(browserUser.getName())))
+      {
+         return List.of();
+      }
+
+      // The same catalog entry the Composer's own lock warning uses.
+      return List.of(Catalog.getCatalog().getString(
+         "common.worksheetLocked.warning", entry.getPath(),
+         IdentityID.getIdentityIDFromKey(lockOwner).getName(),
+         IdentityID.getIdentityIDFromKey(browserUser.getName()).getName()));
    }
 
    /**
@@ -646,6 +783,9 @@ public class SheetOpenService {
             "pairing code and run connect_sheet again.");
       }
 
+      // A viewer session never creates a sheet (see openSavedSheet).
+      ViewerModePolicy.requireNotViewer(actingSession, runtimeAccess);
+
       // Same class of bug openBaseWorksheet guards against (see its own guard and comment
       // above): a pane-scoped session is a write handle for ONE script location, and minting a
       // new whole-sheet (editorContext = null) session from it -- as the code below does --
@@ -781,6 +921,9 @@ public class SheetOpenService {
             "Invalid or expired session: " + fromSessionToken + ". Ask the user for a fresh " +
             "pairing code and run connect_sheet again.");
       }
+
+      // A viewer session never creates a sheet (see openSavedSheet).
+      ViewerModePolicy.requireNotViewer(actingSession, runtimeAccess);
 
       // Same class of bug openBaseWorksheet/createViewsheet guard against: a pane-scoped session
       // is a write handle for ONE script location, and minting a new whole-sheet

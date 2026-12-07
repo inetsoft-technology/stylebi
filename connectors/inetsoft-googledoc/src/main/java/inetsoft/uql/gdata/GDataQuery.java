@@ -35,7 +35,9 @@ import java.time.Instant;
    @View1("worksheetId"),
    @View1("firstRowAsHeader")
 })
-public class GDataQuery extends TabularQuery {
+// Opted into sandbox sampling (bug #82632): its catalog marks datasets sampleable and its
+// runtime bounds the read. See SandboxSampleableQuery.
+public class GDataQuery extends TabularQuery implements SandboxSampleableQuery {
    public GDataQuery() {
       super(GDataDataSource.TYPE);
    }

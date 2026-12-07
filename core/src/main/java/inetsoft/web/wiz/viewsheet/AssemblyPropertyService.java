@@ -235,7 +235,7 @@ public class AssemblyPropertyService {
          return label;
       }
 
-      return PropertyAliases.labelFor(alias);
+      return PropertyAliases.labelFor(alias, path);
    }
 
    /** The alias vocabulary for an assembly's type, with its current values. */
@@ -2003,7 +2003,7 @@ public class AssemblyPropertyService {
     *
     * <p>Nothing in this class writes a target -- {@code chartTargets} is a {@code TargetInfo[]}
     * that {@code PropertyPath} cannot build, and {@code PropertyAliases} refuses the whole pane
-    * (use {@code add_chart_target_line}). But every chart patch, however unrelated -- a title, a
+    * (use {@code add_chart_target_line} / {@code edit_chart_target}). But every chart patch, however unrelated -- a title, a
     * tooltip, {@code showValues} -- reads the whole dialog model and writes it back, and
     * {@code ChartPropertyService.updateAllTargets} re-derives every target whose {@code changed}
     * flag is set. {@code getTargetInfo} never clears it and its default is {@code true}, so
@@ -3191,7 +3191,7 @@ public class AssemblyPropertyService {
     *
     * @param parentName the enclosing folder's display name, for the {@code "Folder/name"} alias.
     */
-   private static String canonicalImageValue(TreeNodeModel node, String parentName, String text) {
+   static String canonicalImageValue(TreeNodeModel node, String parentName, String text) {
       if(node.leaf()) {
          String canonical = canonicalImageValue(node);
 
@@ -3222,7 +3222,7 @@ public class AssemblyPropertyService {
       return null;
    }
 
-   private static void collectImageValues(TreeNodeModel node, List<String> into) {
+   static void collectImageValues(TreeNodeModel node, List<String> into) {
       if(node.leaf()) {
          String canonical = canonicalImageValue(node);
 

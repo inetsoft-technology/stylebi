@@ -567,6 +567,14 @@
     "snapshotScope": "storage"
   },
   {
+    "name": "wiz.portal.visible",
+    "aliases": [],
+    "type": "boolean",
+    "description": "wiz.portal.visible is the Show Wiz Link in Navigation Bars checkbox in the AI Integration section of Enterprise Manager's Settings > Presentation page. The link also needs a valid wiz.service.url and the portal.tab.chat Wiz permission.",
+    "risk": "high",
+    "snapshotScope": "storage"
+  },
+  {
     "name": "ai.snapshot.count",
     "aliases": [],
     "type": "int",
@@ -3902,7 +3910,7 @@
     "name": "wiz.service.url",
     "aliases": [],
     "type": "string",
-    "description": "wiz.service.url is the address of the wiz service.",
+    "description": "wiz.service.url is the Wiz Service URL field in the AI Integration section of Enterprise Manager's Settings > Presentation page: the full http(s) address of the Wiz gateway, with the Wiz portal served at its root. The portal's Wiz link opens this address in a new tab, and StyleBI SSO accepts Wiz sign-in callbacks only under it. The Presentation page rejects anything other than an http(s) URL with a host on save; a value written through the generic property path is not checked when it is written, and the portal ignores an unsafe value when it reads it, so the link then does not appear.",
     "risk": "high",
     "snapshotScope": "storage"
   },

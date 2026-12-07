@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import inetsoft.sree.internal.SUtil;
+import inetsoft.sree.portal.FontFaceModel;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.uql.XPrincipal;
 import inetsoft.util.Tool;
@@ -53,6 +54,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.Map;
@@ -128,6 +130,16 @@ class PresentationChangesetApplyServiceTest {
          state.put(stateKey(subModel, global), model);
          return null;
       }).when(access).write(any(), any(), any(), anyBoolean());
+
+      // getModel numbers originalIndex by position on every read, so a stored tab list never reads
+      // back with the indexes the write was addressed by
+      lenient().doAnswer(inv -> {
+         boolean global = inv.getArgument(3);
+         String key = stateKey(PresentationSubModel.PORTAL_INTEGRATION, global);
+         state.put(key, portalAsStored((PortalIntegrationSettingsModel) state.get(key),
+                                       (PortalIntegrationSettingsModel) inv.getArgument(1)));
+         return null;
+      }).when(access).write(eq(PresentationSubModel.PORTAL_INTEGRATION), any(), any(), anyBoolean());
    }
 
    @AfterEach
@@ -396,6 +408,30 @@ class PresentationChangesetApplyServiceTest {
          .visible(true).editable(editable).originalIndex(originalIndex).build();
    }
 
+   /** what PortalIntegrationViewSettingsService.setModel stores and getModel reads back */
+   private static PortalIntegrationSettingsModel portalAsStored(PortalIntegrationSettingsModel live,
+                                                                PortalIntegrationSettingsModel written)
+   {
+      List<PortalTabModel> stored = new ArrayList<>();
+
+      for(PortalTabModel tab : written.tabs()) {
+         PortalTabModel kept;
+
+         if(tab.originalIndex() == null) {
+            kept = PortalTabModel.builder().name(tab.name()).label(tab.name()).uri(tab.uri())
+               .visible(tab.visible()).editable(true).build();
+         }
+         else {
+            PortalTabModel old = live.tabs().get(tab.originalIndex());
+            kept = old.editable() ? PortalTabModel.builder().from(tab).label(tab.name()).build() : old;
+         }
+
+         stored.add(PortalTabModel.builder().from(kept).originalIndex(stored.size()).build());
+      }
+
+      return PortalIntegrationSettingsModel.builder().from(written).tabs(stored).build();
+   }
+
    private static ObjectNode liveTabsSpec(PortalIntegrationSettingsModel model) {
       ObjectNode spec = obj();
       spec.set("tabs", MAPPER.valueToTree(model).get("tabs").deepCopy());
@@ -557,6 +593,57 @@ class PresentationChangesetApplyServiceTest {
    }
 
    @Test
+   void applyAddsATabAndItVerifies() throws Exception {
+      seed(PresentationSubModel.PORTAL_INTEGRATION, true, portal());
+      ObjectNode spec = liveTabsSpec(portal());
+      ((ArrayNode) spec.get("tabs")).addObject().put("name", "Wiki").put("uri", "https://wiki.example");
+
+      assertAppliedAndVerified(applyRequest("t", "ok", true,
+         change("portalIntegration", "global", spec)));
+      PortalIntegrationSettingsModel after = (PortalIntegrationSettingsModel)
+         state.get(stateKey(PresentationSubModel.PORTAL_INTEGRATION, true));
+      assertEquals(6, after.tabs().size());
+      assertEquals("Wiki", after.tabs().get(5).name());
+      assertEquals(5, after.tabs().get(5).originalIndex());
+   }
+
+   @Test
+   void applyDeletesANonLastEditableTabAndItVerifies() throws Exception {
+      PortalIntegrationSettingsModel live = PortalIntegrationSettingsModel.builder().from(portal())
+         .tabs(List.of(tab("Dashboard", false, 0), tab("Report", false, 1), tab("Schedule", false, 2),
+                       tab("Data", false, 3), tab("Custom", true, 4), tab("Other", true, 5)))
+         .build();
+      seed(PresentationSubModel.PORTAL_INTEGRATION, true, live);
+      ObjectNode spec = liveTabsSpec(live);
+      ((ArrayNode) spec.get("tabs")).remove(4);
+      spec.putArray("removeTabs").add("Custom");
+
+      assertAppliedAndVerified(applyRequest("t", "ok", true,
+         change("portalIntegration", "global", spec)));
+      PortalIntegrationSettingsModel after = (PortalIntegrationSettingsModel)
+         state.get(stateKey(PresentationSubModel.PORTAL_INTEGRATION, true));
+      assertEquals(5, after.tabs().size());
+      assertEquals("Other", after.tabs().get(4).name());
+      assertEquals(4, after.tabs().get(4).originalIndex());
+   }
+
+   @Test
+   void applyVerifiesATabReorder() throws Exception {
+      seed(PresentationSubModel.PORTAL_INTEGRATION, true, portal());
+      ObjectNode spec = obj();
+      ArrayNode tabs = (ArrayNode) liveTabsSpec(portal()).get("tabs");
+      ArrayNode reordered = MAPPER.createArrayNode();
+      reordered.add(tabs.get(1)).add(tabs.get(0)).add(tabs.get(2)).add(tabs.get(3)).add(tabs.get(4));
+      spec.set("tabs", reordered);
+
+      assertAppliedAndVerified(applyRequest("t", "ok", true,
+         change("portalIntegration", "global", spec)));
+      PortalIntegrationSettingsModel after = (PortalIntegrationSettingsModel)
+         state.get(stateKey(PresentationSubModel.PORTAL_INTEGRATION, true));
+      assertEquals("Report", after.tabs().get(0).name());
+   }
+
+   @Test
    void applyStillFailsVerificationWhenTheStoredValueGenuinelyDiffers() throws Exception {
       // key order is no longer a difference, but a different value still is
       seed(PresentationSubModel.EXPORT_MENU, true, exportMenu());
@@ -614,7 +701,9 @@ class PresentationChangesetApplyServiceTest {
          .defaultLogo(true).logoName("")
          .defaultFavicon(true).faviconName("")
          .defaultViewsheet(true).viewsheetName("")
-         .defaultFont(true).viewsheetCSSEntries(List.of()).vsEnabled(true);
+         // getModel always returns the two font lists, empty when Default Fonts is on
+         .defaultFont(true).userFonts(List.of()).fontFaces(List.of())
+         .viewsheetCSSEntries(List.of()).vsEnabled(true);
    }
 
    /** Overrides the generic identity write/read fake (set up in {@link #setUp}) for
@@ -667,7 +756,26 @@ class PresentationChangesetApplyServiceTest {
 
       Collections.reverse(entries);
 
+      // LookAndFeelService.updateFonts + getModel: with Default Fonts on, or no user font, every
+      // user font is deleted and none stored; otherwise the faces are stored grouped by font name
+      // and the read-back user fonts are those names. The two font upload lists are never read back.
+      boolean noFonts = proposed.defaultFont() || proposed.userFonts() == null
+         || proposed.userFonts().isEmpty();
+      Map<String, List<FontFaceModel>> stored = new LinkedHashMap<>();
+
+      if(!noFonts && proposed.fontFaces() != null) {
+         for(FontFaceModel face : proposed.fontFaces()) {
+            stored.computeIfAbsent(face.fontName(), k -> new ArrayList<>()).add(face);
+         }
+      }
+
+      List<FontFaceModel> storedFaces = new ArrayList<>();
+      stored.values().forEach(storedFaces::addAll);
+
       return LookAndFeelSettingsModel.builder().from(proposed)
+         .defaultFont(noFonts)
+         .userFonts(new ArrayList<>(stored.keySet())).fontFaces(storedFaces)
+         .newFontFaces(null).deleteFontFaces(null)
          .logoName(logoName).logoFile(null)
          .faviconName(faviconName).faviconFile(null)
          .viewsheetName(viewsheetName).viewsheetFile(null)
@@ -706,6 +814,70 @@ class PresentationChangesetApplyServiceTest {
       var after = MAPPER.readTree(outcome.after());
       assertEquals("portal/logo.png", after.get("logoName").asText());
       assertTrue(after.get("logoFile").isNull());
+   }
+
+   private static ObjectNode newFont(String name, String identifier) {
+      ObjectNode font = obj().put("name", name).put("identifier", identifier).put("fontWeight", "normal");
+      font.putObject("ttf").put("name", name + ".ttf")
+         .put("content", Base64.getEncoder().encodeToString("fake-ttf".getBytes()));
+      return font;
+   }
+
+   private static FontFaceModel face(String name, String identifier) {
+      return FontFaceModel.builder().fontName(name).identifier(identifier).fontWeight("normal")
+         .build();
+   }
+
+   private PresentationApplyOutcome applyFont(ObjectNode spec) throws Exception {
+      var result = service.apply(applyRequest("t", "ok", true, change("lookAndFeel", "global", spec)),
+                                 user);
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      assertNull(result.rollbackFailures());
+      PresentationApplyOutcome outcome = result.results().get(0);
+      assertEquals("verified", outcome.status(), outcome.error());
+      return outcome;
+   }
+
+   @Test
+   void applyVerifiesAFontInstalledFromNewFontFacesAlone() throws Exception {
+      seed(PresentationSubModel.LOOK_AND_FEEL, true, cleanLookAndFeel().build());
+      mockLookAndFeelRealWrite();
+
+      ObjectNode spec = obj();
+      spec.putArray("newFontFaces").add(newFont("F", "f"));
+
+      var after = MAPPER.readTree(applyFont(spec).after());
+      assertFalse(after.get("defaultFont").asBoolean());
+      assertEquals("F", after.get("userFonts").get(0).asText());
+      assertEquals("f", after.get("fontFaces").get(0).get("identifier").asText());
+      assertTrue(after.get("newFontFaces").isNull());
+   }
+
+   @Test
+   void applyVerifiesASecondFontAddedBesideALiveOne() throws Exception {
+      seed(PresentationSubModel.LOOK_AND_FEEL, true, cleanLookAndFeel().defaultFont(false)
+         .addUserFonts("A").addFontFaces(face("A", "a")).build());
+      mockLookAndFeelRealWrite();
+
+      ObjectNode spec = obj();
+      spec.putArray("newFontFaces").add(newFont("B", "b"));
+
+      var after = MAPPER.readTree(applyFont(spec).after());
+      assertEquals("A", after.get("userFonts").get(0).asText());
+      assertEquals("B", after.get("userFonts").get(1).asText());
+      assertEquals(2, after.get("fontFaces").size());
+   }
+
+   @Test
+   void applyVerifiesTheFontResetToDefault() throws Exception {
+      seed(PresentationSubModel.LOOK_AND_FEEL, true, cleanLookAndFeel().defaultFont(false)
+         .addUserFonts("A").addFontFaces(face("A", "a")).build());
+      mockLookAndFeelRealWrite();
+
+      var after = MAPPER.readTree(applyFont(obj().put("defaultFont", true)).after());
+      assertTrue(after.get("defaultFont").asBoolean());
+      assertEquals(0, after.get("userFonts").size());
+      assertEquals(0, after.get("fontFaces").size());
    }
 
    @Test
@@ -833,11 +1005,11 @@ class PresentationChangesetApplyServiceTest {
    }
 
    @Test
-   void applyReportsRollbackFailedWhenALookAndFeelEntrysOwnVerificationFails() throws Exception {
-      // Defect 2, independent of Defect 1: access.write "succeeds" (no exception) but the storage
-      // layer silently keeps the old value, as a genuine persistence failure would -- this must
-      // surface as an unconditional RollbackFailure (rollback-failed), never rolled-back, since the
-      // write attempt happened and lookAndFeel has no live rollback (01-spec.md section 4/6).
+   void applyReportsRolledBackWhenAStorageWriteLeavesTheStoredValueUnchanged() throws Exception {
+      // access.write "succeeds" (no exception) but the storage layer keeps the old value (the
+      // BUG-59 shape, e.g. welcomePage type NONE dropping its source). The re-read equals `before`
+      // and no file bytes were sent, so nothing was written: there is nothing to restore from the
+      // backup and the status must not be rollback-failed.
       seed(PresentationSubModel.LOOK_AND_FEEL, true, cleanLookAndFeel().build());
 
       doAnswer(inv -> null)
@@ -848,13 +1020,82 @@ class PresentationChangesetApplyServiceTest {
 
       var result = service.apply(req, user);
 
-      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
-      assertEquals("failed", result.results().get(0).status());
-      assertNotNull(result.rollbackFailures());
-      assertTrue(result.rollbackFailures().stream()
-                    .anyMatch(f -> f.property().startsWith("lookAndFeel:")));
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
+      assertNull(result.rollbackFailures());
+      PresentationApplyOutcome outcome = result.results().get(0);
+      assertEquals("failed", outcome.status());
+      assertEquals(outcome.before(), outcome.after());
+      assertTrue(outcome.error().contains("nothing was written"));
       assertFalse(((LookAndFeelSettingsModel)
          state.get(stateKey(PresentationSubModel.LOOK_AND_FEEL, true))).expand());
+   }
+
+   @Test
+   void applyReportsRollbackFailedWhenAStorageWriteChangedStateButDidNotReadBackAsWritten()
+      throws Exception
+   {
+      seed(PresentationSubModel.LOOK_AND_FEEL, true, cleanLookAndFeel().build());
+
+      // the write lands expand=true but also flips ascending, which the spec never asked for
+      doAnswer(inv -> {
+         state.put(stateKey(PresentationSubModel.LOOK_AND_FEEL, true),
+                   cleanLookAndFeel().expand(true).ascending(false).build());
+         return null;
+      }).when(access).write(eq(PresentationSubModel.LOOK_AND_FEEL), any(), any(), anyBoolean());
+
+      PresentationApplyRequest req = applyRequest("t", "ok", true,
+         change("lookAndFeel", "global", obj().put("expand", true)));
+
+      var result = service.apply(req, user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
+      assertEquals("failed", result.results().get(0).status());
+      assertFalse(result.results().get(0).error().contains("nothing was written"));
+      assertTrue(result.rollbackFailures().stream()
+                    .anyMatch(f -> f.property().startsWith("lookAndFeel:")));
+   }
+
+   @Test
+   void applyReportsRollbackFailedWhenAFileUploadFailsVerificationEvenIfTheProjectionIsUnchanged()
+      throws Exception
+   {
+      // The projection never shows file bytes, so an unchanged projection cannot prove an upload
+      // wrote nothing.
+      seed(PresentationSubModel.LOOK_AND_FEEL, true, cleanLookAndFeel().build());
+
+      doAnswer(inv -> null)
+         .when(access).write(eq(PresentationSubModel.LOOK_AND_FEEL), any(), any(), anyBoolean());
+
+      PresentationApplyRequest req = applyRequest("t", "ok", true,
+         change("lookAndFeel", "global", logoSpec("uploaded-bytes")));
+
+      var result = service.apply(req, user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
+      PresentationApplyOutcome outcome = result.results().get(0);
+      assertEquals("failed", outcome.status());
+      assertFalse(outcome.error().contains("nothing was written"));
+      assertTrue(result.rollbackFailures().stream()
+                    .anyMatch(f -> f.property().startsWith("lookAndFeel:")));
+   }
+
+   @Test
+   void anUnchangedFailingStorageEntryDoesNotHideAnEarlierVerifiedStorageEntry() throws Exception {
+      seed(PresentationSubModel.LOOK_AND_FEEL, true, lookAndFeel(false));
+      seed(PresentationSubModel.FORMATS, true, formats("MM/dd/yyyy"));
+
+      doAnswer(inv -> null)
+         .when(access).write(eq(PresentationSubModel.FORMATS), any(), any(), anyBoolean());
+
+      PresentationApplyRequest req = applyRequest("t", "ok", true,
+         change("lookAndFeel", "global", obj().put("expand", true)),
+         change("formats", "global", obj().put("dateFormat", "yyyy-MM-dd")));
+
+      var result = service.apply(req, user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result.status());
+      assertEquals(1, result.rollbackFailures().size());
+      assertTrue(result.rollbackFailures().get(0).property().startsWith("lookAndFeel:"));
    }
 
    // ---------------------------------------------------------------- rollback: value-scope

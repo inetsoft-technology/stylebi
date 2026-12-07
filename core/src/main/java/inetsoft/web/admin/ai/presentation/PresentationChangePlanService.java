@@ -83,7 +83,8 @@ public class PresentationChangePlanService {
     *         unrecognized {@code spec} field, {@code scope: "organization"} for a global-only
     *         sub-model, an unsafe {@code lookAndFeel} file name, a secret {@code webMap} field, a
     *         {@code portalIntegration.tabs} array that does not list every current tab exactly once
-    *         by its {@code originalIndex} (or renames a built-in tab), or an organization-scope change
+    *         by its {@code originalIndex} unless it is named in {@code removeTabs} (or renames a built-in
+    *         tab), or an organization-scope change
     *         to a global-only {@code portalIntegration} field (tabs and the five buttons).
     */
    public ResolvedPlan resolve(PresentationChangePlanRequest req, Principal principal)
@@ -168,18 +169,31 @@ public class PresentationChangePlanService {
          }
 
          JsonNode spec = requireSpecObject(label, raw.getSpec());
+         List<String> removeTabs = List.of();
+
+         if(subModel == PresentationSubModel.PORTAL_INTEGRATION) {
+            removeTabs = readRemoveTabs(label, spec);
+            ObjectNode withoutRemoval = spec.deepCopy();
+            withoutRemoval.remove("removeTabs");
+            spec = withoutRemoval;
+         }
+
          requireKnownFields(label, subModel, spec);
 
          Object currentModel = access.read(subModel, principal, global);
          JsonNode currentNode = PresentationJson.toNode(currentModel);
 
          if(subModel == PresentationSubModel.PORTAL_INTEGRATION) {
-            requireWholeTabList(label, spec, currentNode);
+            spec = requireWholeTabList(label, spec, currentNode, removeTabs);
          }
 
          if(subModel == PresentationSubModel.LOOK_AND_FEEL) {
             spec = sanitizeLookAndFeelFileNames(label, spec);
             requireNoDerivedLookAndFeelNameFields(label, spec);
+
+            if(global) {
+               spec = deriveLookAndFeelFonts(label, spec, currentNode);
+            }
          }
 
          requireNoSecretFields(label, subModel, spec);
@@ -212,8 +226,14 @@ public class PresentationChangePlanService {
             PresentationChangeRequest.SCOPE_ORGANIZATION;
          String property = subModel.key() + ":" + scopeLabel;
 
-         JsonNode readbackNode = subModel == PresentationSubModel.LOOK_AND_FEEL
-            ? simulateLookAndFeelReadback(mergedNode, global, orgId) : mergedNode;
+         JsonNode readbackNode = switch(subModel) {
+            case LOOK_AND_FEEL -> namesFontField(spec)
+               ? simulateLookAndFeelReadback(PresentationJson.toNode(proposedModel), global, orgId,
+                                             true)
+               : simulateLookAndFeelReadback(mergedNode, global, orgId, false);
+            case PORTAL_INTEGRATION -> simulatePortalReadback(mergedNode);
+            default -> mergedNode;
+         };
 
          Map<String, String> hidden = new LinkedHashMap<>();
 
@@ -564,26 +584,43 @@ public class PresentationChangePlanService {
       }
    }
 
-   /** 03-reconcile.md Addition 2: {@code portalIntegration.tabs} must always be every current tab, in
-    * full -- {@code PortalIntegrationViewSettingsService.setModel} both indexes into the live tab list
-    * by a caller-echoed {@code originalIndex} with no bounds/identity check AND does a whole-list
-    * replace underneath, so a shorter {@code tabs} array would silently drop the missing tabs.
+   /** 03-reconcile.md Addition 2: {@code portalIntegration.tabs} must always account for every
+    * current tab -- {@code PortalIntegrationViewSettingsService.setModel} both indexes into the live
+    * tab list by a caller-echoed {@code originalIndex} with no bounds/identity check AND does a
+    * whole-list replace underneath, so a tab left out of {@code tabs} is deleted.
     *
     * <p>Bug #78867: a count alone is not identity. {@code setModel} rebuilds the list from the spec
-    * entries' {@code originalIndex}, so an equal-length list that repeats one index (or substitutes
-    * one index for another) deletes the tab whose index is left out -- a built-in tab included, with
-    * no live rollback (storage scope). A tab's identity is therefore its {@code originalIndex}: every
-    * live index must appear exactly once. An entry without one would be a new tab, which this path
-    * cannot add (it could never verify against the read-back, which assigns it an index); new tabs
-    * are added in Enterprise Manager. A built-in ({@code editable:false}) tab cannot be renamed
+    * entries' {@code originalIndex}, so a list that repeats one index (or substitutes one index for
+    * another) deletes the tab whose index is left out -- a built-in tab included, with no live
+    * rollback (storage scope). A tab's identity is therefore its {@code originalIndex}: every live
+    * index must appear exactly once, unless the tab is deleted on purpose.
+    *
+    * <p>Bug #81928: a deletion is deliberate only when the spec names the tab in
+    * {@code removeTabs}; leaving a tab out of {@code tabs} without naming it stays refused, so a
+    * client that sends a shorter list by mistake never deletes anything. Only an editable tab can be
+    * named ({@code removeTabs} entries are tab names; a built-in tab cannot be deleted), and a named
+    * tab must not also be listed. An entry without {@code originalIndex} is a NEW tab: it needs a
+    * non-blank {@code name} and {@code uri}, its name must not repeat another entry's name, and it is
+    * completed to what {@code setModel} creates ({@code label} = name, {@code editable} true,
+    * {@code visible} defaulting to true). A built-in ({@code editable:false}) tab cannot be renamed
     * ({@code setModel} throws {@code tabsChanged} at apply, compared with {@code Objects.equals}), so
     * its name must equal the live name exactly; an editable tab's name is free (a rename). Order is
-    * free: {@code setModel} writes the tabs in spec order. */
-   private static void requireWholeTabList(String label, JsonNode spec, JsonNode current) {
+    * free: {@code setModel} writes the tabs in spec order.
+    *
+    * @return the spec, with every new tab entry completed */
+   private static JsonNode requireWholeTabList(String label, JsonNode spec, JsonNode current,
+                                               List<String> removeTabs)
+   {
       JsonNode tabs = spec.get("tabs");
 
       if(tabs == null) {
-         return;
+         if(!removeTabs.isEmpty()) {
+            throw new IllegalArgumentException(
+               label + ".spec.removeTabs: needs spec.tabs -- list the tabs that stay in " +
+               "spec.tabs and name the deleted ones in spec.removeTabs");
+         }
+
+         return spec;
       }
 
       if(!tabs.isArray()) {
@@ -592,18 +629,38 @@ public class PresentationChangePlanService {
 
       JsonNode currentTabs = current.get("tabs");
       int currentCount = currentTabs == null || !currentTabs.isArray() ? 0 : currentTabs.size();
+      Set<Integer> removed = new HashSet<>();
 
-      if(tabs.size() != currentCount) {
-         throw new IllegalArgumentException(
-            label + ".spec.tabs: must include every current tab (" + currentCount + "), not a " +
-            "partial list -- got " + tabs.size() + " entries. portalIntegration.tabs is a " +
-            "whole-list replace underneath (PortalIntegrationViewSettingsService.setModel); a " +
-            "shorter list would silently drop the tabs left out, not leave them unchanged, and a " +
-            "new tab cannot be added through admin-chat (add it in Enterprise Manager).");
+      for(int i = 0; i < removeTabs.size(); i++) {
+         String name = removeTabs.get(i);
+         int found = -1;
+
+         for(int j = 0; j < currentCount && found < 0; j++) {
+            if(name.equals(currentTabs.get(j).path("name").asText(null))) {
+               found = j;
+            }
+         }
+
+         if(found < 0) {
+            throw new IllegalArgumentException(
+               label + ".spec.removeTabs[" + i + "]: \"" + name + "\" is not the name of a " +
+               "current tab (names are case-sensitive)");
+         }
+
+         if(!currentTabs.get(found).path("editable").asBoolean(false)) {
+            throw new IllegalArgumentException(
+               label + ".spec.removeTabs[" + i + "]: \"" + name + "\" is a built-in tab, which " +
+               "cannot be deleted");
+         }
+
+         removed.add(found);
       }
 
       Set<Integer> seen = new HashSet<>();
       Set<Integer> duplicates = new TreeSet<>();
+      List<String> names = new ArrayList<>();
+      List<Integer> newEntries = new ArrayList<>();
+      ArrayNode completed = PresentationJson.MAPPER.createArrayNode();
 
       for(int i = 0; i < tabs.size(); i++) {
          String entryLabel = label + ".spec.tabs[" + i + "]";
@@ -613,21 +670,47 @@ public class PresentationChangePlanService {
             throw new IllegalArgumentException(entryLabel + ": must be an object");
          }
 
+         JsonNode nameNode = tab.get("name");
+         String name = nameNode == null || !nameNode.isTextual() ? null : nameNode.asText();
          JsonNode indexNode = tab.get("originalIndex");
 
          if(indexNode == null || indexNode.isNull()) {
-            throw new IllegalArgumentException(
-               entryLabel + ".originalIndex: required -- every entry must echo the originalIndex " +
-               "of the current tab it stands for (0.." + (currentCount - 1) + "). An entry without " +
-               "one would be a new tab, which admin-chat cannot add; add it in Enterprise Manager.");
+            JsonNode uriNode = tab.get("uri");
+
+            if(name == null || name.isBlank()) {
+               throw new IllegalArgumentException(
+                  entryLabel + ".name: required -- an entry without originalIndex is a new tab " +
+                  "and needs a name");
+            }
+
+            if(uriNode == null || !uriNode.isTextual() || uriNode.asText().isBlank()) {
+               throw new IllegalArgumentException(
+                  entryLabel + ".uri: required -- an entry without originalIndex is a new tab " +
+                  "and needs a uri");
+            }
+
+            ObjectNode created = tab.deepCopy();
+            created.put("label", name);
+            created.put("editable", true);
+
+            if(!created.hasNonNull("visible")) {
+               created.put("visible", true);
+            }
+
+            completed.add(created);
+            names.add(name);
+            newEntries.add(i);
+            continue;
          }
+
+         completed.add(tab);
 
          if(!indexNode.isIntegralNumber() || !indexNode.canConvertToInt() ||
             indexNode.asInt() < 0 || indexNode.asInt() >= currentCount)
          {
             throw new IllegalArgumentException(
                entryLabel + ".originalIndex: " + indexNode + " is not the originalIndex of a " +
-               "current tab -- valid values are 0.." + (currentCount - 1) + ", each exactly once");
+               "current tab -- valid values are 0.." + (currentCount - 1) + ", each at most once");
          }
 
          int originalIndex = indexNode.asInt();
@@ -636,12 +719,14 @@ public class PresentationChangePlanService {
             duplicates.add(originalIndex);
          }
 
+         if(name != null) {
+            names.add(name);
+         }
+
          JsonNode live = currentTabs.get(originalIndex);
 
          if(!live.path("editable").asBoolean(false)) {
             String liveName = live.path("name").asText();
-            JsonNode nameNode = tab.get("name");
-            String name = nameNode == null || !nameNode.isTextual() ? null : nameNode.asText();
 
             if(!Objects.equals(liveName, name)) {
                throw new IllegalArgumentException(
@@ -652,11 +737,21 @@ public class PresentationChangePlanService {
          }
       }
 
+      for(int i : newEntries) {
+         String name = tabs.get(i).get("name").asText();
+
+         if(Collections.frequency(names, name) > 1) {
+            throw new IllegalArgumentException(
+               label + ".spec.tabs[" + i + "].name: \"" + name + "\" is already used by another " +
+               "tab in this list -- tab names must be unique");
+         }
+      }
+
       if(!duplicates.isEmpty()) {
          List<String> missing = new ArrayList<>();
 
          for(int i = 0; i < currentCount; i++) {
-            if(!seen.contains(i)) {
+            if(!seen.contains(i) && !removed.contains(i)) {
                missing.add(i + " (\"" + currentTabs.get(i).path("name").asText() + "\")");
             }
          }
@@ -666,6 +761,93 @@ public class PresentationChangePlanService {
             "current tab(s) " + missing + " would be deleted -- list every current tab exactly " +
             "once, by its own originalIndex");
       }
+
+      for(int i = 0; i < currentCount; i++) {
+         String liveName = currentTabs.get(i).path("name").asText();
+
+         if(seen.contains(i)) {
+            if(removed.contains(i)) {
+               throw new IllegalArgumentException(
+                  label + ".spec.removeTabs: \"" + liveName + "\" is also listed in spec.tabs " +
+                  "-- a tab is either kept or deleted");
+            }
+         }
+         else if(!removed.contains(i)) {
+            boolean editable = currentTabs.get(i).path("editable").asBoolean(false);
+
+            throw new IllegalArgumentException(
+               label + ".spec.tabs: current tab " + i + " (\"" + liveName + "\") is left out, " +
+               "and a tab left out would be deleted -- " +
+               (editable ? "to delete it name it in spec.removeTabs, otherwise list it by its " +
+                  "originalIndex" : "a built-in tab cannot be deleted, list it by its " +
+                  "originalIndex"));
+         }
+      }
+
+      if(newEntries.isEmpty()) {
+         return spec;
+      }
+
+      ObjectNode result = spec.deepCopy();
+      result.set("tabs", completed);
+      return result;
+   }
+
+   /** Bug #81928: {@code spec.removeTabs}, the names of the editable tabs to delete. It is consumed
+    * here and never reaches the typed model. */
+   private static List<String> readRemoveTabs(String label, JsonNode spec) {
+      JsonNode node = spec.get("removeTabs");
+
+      if(node == null) {
+         return List.of();
+      }
+
+      String field = label + ".spec.removeTabs";
+
+      if(!node.isArray()) {
+         throw new IllegalArgumentException(field + ": must be an array of tab names");
+      }
+
+      List<String> names = new ArrayList<>();
+
+      for(int i = 0; i < node.size(); i++) {
+         JsonNode entry = node.get(i);
+
+         if(entry == null || !entry.isTextual() || entry.asText().isBlank()) {
+            throw new IllegalArgumentException(field + "[" + i + "]: must be a tab name");
+         }
+
+         if(names.contains(entry.asText())) {
+            throw new IllegalArgumentException(
+               field + "[" + i + "]: \"" + entry.asText() + "\" is listed more than once");
+         }
+
+         names.add(entry.asText());
+      }
+
+      return names;
+   }
+
+   /** Bug #81928: {@code getModel} numbers {@code originalIndex} by position on every read, so after a
+    * write that adds, deletes or reorders tabs the read-back carries the new positions. The
+    * proposed value is the value the read-back is compared with, so it is numbered the same way. */
+   private static JsonNode simulatePortalReadback(JsonNode merged) {
+      JsonNode tabs = merged.get("tabs");
+
+      if(tabs == null || !tabs.isArray()) {
+         return merged;
+      }
+
+      ObjectNode copy = merged.deepCopy();
+      JsonNode copiedTabs = copy.get("tabs");
+
+      for(int i = 0; i < copiedTabs.size(); i++) {
+         if(copiedTabs.get(i).isObject()) {
+            ((ObjectNode) copiedTabs.get(i)).put("originalIndex", i);
+         }
+      }
+
+      return copy;
    }
 
    /** Bug #78867 (folded-in org-scope finding): {@code PortalIntegrationViewSettingsService.setModel}
@@ -826,7 +1008,9 @@ public class PresentationChangePlanService {
     * real read-back will actually show, for the {@code proposedValue} projection only -- the
     * unmodified {@code mergedNode} is still what gets deserialized into the object that is actually
     * written ({@link #resolveEntries}'s {@code proposedModel}). */
-   private static JsonNode simulateLookAndFeelReadback(JsonNode merged, boolean global, String orgId) {
+   private static JsonNode simulateLookAndFeelReadback(JsonNode merged, boolean global, String orgId,
+                                                       boolean fonts)
+   {
       ObjectNode node = merged.deepCopy();
       applyFileFieldReadback(node, "logo", "logoFile", "defaultLogo", global, orgId);
       applyFileFieldReadback(node, "favicon", "faviconFile", "defaultFavicon", global, orgId);
@@ -834,7 +1018,151 @@ public class PresentationChangePlanService {
       // userformatFile has no corresponding *Name field and no default-* gate at all -- setModel
       // applies it unconditionally whenever content is present, and getModel never round-trips it.
       node.putNull("userformatFile");
+
+      if(fonts) {
+         applyFontReadback(node, global);
+      }
+
       return node;
+   }
+
+   private static boolean namesFontField(JsonNode spec) {
+      return spec.has("defaultFont") || spec.has("userFonts") || spec.has("fontFaces") ||
+         spec.has("newFontFaces") || spec.has("deleteFontFaces");
+   }
+
+   /** The font part of the read-back is simulated only for a spec that names a font field, so every
+    * other lookAndFeel plan projects, and hashes, exactly as before. The expected value is then
+    * taken from the deserialized model rather than the raw merged JSON: the read-back is the
+    * serialized model, in which every nullable field of a font face is present as {@code null}.
+    * Mirrors {@code LookAndFeelService.updateFonts} (global scope only): {@code newFontFaces} and
+    * {@code deleteFontFaces} are write-only and never read back. When {@code defaultFont} is set or
+    * {@code userFonts} is empty the server deletes every user font and stores none, otherwise it
+    * stores the font faces grouped by font name and the read-back {@code userFonts} are those
+    * font names, in that order. */
+   private static void applyFontReadback(ObjectNode node, boolean global) {
+      node.putNull("newFontFaces");
+      node.putNull("deleteFontFaces");
+
+      if(!global) {
+         return;
+      }
+
+      JsonNode userFonts = node.get("userFonts");
+      boolean none = node.path("defaultFont").asBoolean(false) || userFonts == null ||
+         !userFonts.isArray() || userFonts.isEmpty();
+      Map<String, List<JsonNode>> byName = new LinkedHashMap<>();
+
+      if(none) {
+         node.put("defaultFont", true);
+      }
+      else {
+         JsonNode faces = node.get("fontFaces");
+
+         if(faces != null && faces.isArray()) {
+            faces.forEach(f -> byName.computeIfAbsent(f.path("fontName").asText(),
+                                                      k -> new ArrayList<>()).add(f));
+         }
+      }
+
+      ArrayNode names = PresentationJson.MAPPER.createArrayNode();
+      ArrayNode grouped = PresentationJson.MAPPER.createArrayNode();
+      byName.forEach((name, list) -> {
+         names.add(name);
+         list.forEach(grouped::add);
+      });
+      node.set("userFonts", names);
+      node.set("fontFaces", grouped);
+   }
+
+   /** The server keeps user fonts only when {@code defaultFont} is off and {@code userFonts} is
+    * non-empty, and writes CSS and the stored face list from {@code userFonts}/{@code fontFaces}
+    * (the Enterprise Manager sends all four lists in one model). A spec that names fonts to
+    * add therefore gets the rest of that model filled in from the live lists: {@code defaultFont}
+    * false when not given, and each new face's name and face entry added to {@code userFonts} and
+    * {@code fontFaces} unless already present. An explicit {@code defaultFont:true} next to fonts is
+    * a contradiction the server would silently discard, so it is refused. */
+   private static JsonNode deriveLookAndFeelFonts(String label, JsonNode spec, JsonNode current) {
+      JsonNode newFaces = spec.get("newFontFaces");
+      boolean hasNew = newFaces != null && newFaces.isArray() && !newFaces.isEmpty();
+
+      if(!hasNew && !nonEmptyArray(spec, "userFonts") && !nonEmptyArray(spec, "fontFaces")) {
+         return spec;
+      }
+
+      if(spec.path("defaultFont").asBoolean(false)) {
+         throw new IllegalArgumentException(
+            label + ".spec.defaultFont: true together with userFonts/fontFaces/newFontFaces -- " +
+            "with Default Fonts on the server removes every user font and discards the fonts in " +
+            "this spec. Set defaultFont:false (or omit it) to install fonts, or send defaultFont:" +
+            "true alone to remove them");
+      }
+
+      ObjectNode out = spec.deepCopy();
+      out.put("defaultFont", false);
+      ArrayNode faces = fontList(spec, current, "fontFaces");
+      ArrayNode users = fontList(spec, current, "userFonts");
+
+      if(hasNew) {
+         for(JsonNode face : newFaces) {
+            String name = face.path("name").asText("");
+            String identifier = face.path("identifier").asText("");
+
+            if(name.isEmpty()) {
+               continue;
+            }
+
+            boolean listed = false;
+
+            for(JsonNode f : faces) {
+               listed |= name.equals(f.path("fontName").asText()) &&
+                  identifier.equals(f.path("identifier").asText());
+            }
+
+            if(!listed) {
+               ObjectNode entry = faces.addObject();
+               entry.put("fontName", name).put("identifier", identifier);
+               entry.set("fontWeight", face.path("fontWeight").isMissingNode()
+                  ? PresentationJson.MAPPER.nullNode() : face.get("fontWeight"));
+               entry.set("fontStyle", face.path("fontStyle").isMissingNode()
+                  ? PresentationJson.MAPPER.nullNode() : face.get("fontStyle"));
+            }
+         }
+      }
+
+      for(JsonNode f : faces) {
+         String name = f.path("fontName").asText("");
+         boolean listed = false;
+
+         for(JsonNode u : users) {
+            listed |= name.equals(u.asText());
+         }
+
+         if(!name.isEmpty() && !listed) {
+            users.add(name);
+         }
+      }
+
+      out.set("fontFaces", faces);
+      out.set("userFonts", users);
+      return out;
+   }
+
+   private static boolean nonEmptyArray(JsonNode node, String field) {
+      JsonNode value = node.get(field);
+      return value != null && value.isArray() && !value.isEmpty();
+   }
+
+   /** The list the spec names, else the live one, as a fresh array that may be appended to. */
+   private static ArrayNode fontList(JsonNode spec, JsonNode current, String field) {
+      JsonNode source = spec.has(field) ? spec.get(field) : current.get(field);
+      ArrayNode copy = PresentationJson.MAPPER.createArrayNode();
+
+      if(source != null && source.isArray()) {
+         source.forEach(e -> copy.add(e.deepCopy()));
+      }
+
+      return copy;
    }
 
    /** Bug #79434: {@code viewsheetCSSEntries} comes from a {@code ConcurrentHashMap}, so its read order
@@ -973,6 +1301,27 @@ public class PresentationChangePlanService {
       if(vsContent != null && !merged.path("defaultViewsheet").asBoolean(false)) {
          addFileDigest(hidden, key, "viewsheet",
                        global ? "" : merged.path("viewsheetFile").path("name").asText(""), vsContent);
+      }
+
+      JsonNode newFaces = merged.get("newFontFaces");
+
+      if(global && newFaces != null && newFaces.isArray() && !merged.path("defaultFont").asBoolean(false)) {
+         int i = 0;
+
+         for(JsonNode face : newFaces) {
+            String id = face.path("name").asText("") + SEP + face.path("identifier").asText("");
+
+            for(String format : new String[] {"ttf", "eot", "svg", "woff"}) {
+               String fontContent = fileContent(face, format);
+
+               if(fontContent != null) {
+                  addFileDigest(hidden, key, "font" + i + "." + format,
+                                id + SEP + face.path(format).path("name").asText(""), fontContent);
+               }
+            }
+
+            i++;
+         }
       }
 
       String formatContent = fileContent(merged, "userformatFile");

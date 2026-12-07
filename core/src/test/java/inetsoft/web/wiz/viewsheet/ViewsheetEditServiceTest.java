@@ -377,23 +377,25 @@ class ViewsheetEditServiceTest {
    }
 
    /**
-    * Bug #81549: the Layout dropdown only learns the layout list from SetViewsheetInfoCommand,
-    * so refresh_viewsheet must resend it after the sheet refresh (fails without the
-    * setViewsheetInfo call in refreshWholeSheet).
+    * Bug #81549: the Layout dropdown only learns the layout list from SetViewsheetInfoCommand, so
+    * refresh_viewsheet must push it to the paired browser after the sheet refresh. Sending it
+    * through the mutation dispatcher only captured it (it never reached the Composer), so the push
+    * must go through the session service's broadcast.
     */
    @Test
-   void refreshViewsheetResendsTheViewsheetInfoSoNewLayoutsAreListed() throws Exception {
+   void refreshViewsheetPushesTheViewsheetInfoToThePairedBrowser() throws Exception {
       VSRefreshService refreshService = mock(VSRefreshService.class);
-      CoreLifecycleService lifecycle = mock(CoreLifecycleService.class);
-      ViewsheetEditService service = serviceWithRefresh(mock(ViewsheetReadService.class),
-                                                        refreshService, lifecycle);
+      ViewsheetSessionService sessions = mutatingSessions();
+      ViewsheetEditService service = serviceWithRefresh(sessions, mock(ViewsheetReadService.class),
+                                                        refreshService);
 
       service.apply("tok", principal(), request("refresh_viewsheet", null), "linkUri1");
 
-      InOrder order = inOrder(refreshService, lifecycle);
+      InOrder order = inOrder(refreshService, sessions);
       order.verify(refreshService).refreshViewsheet(eq("rt1"), any(VSRefreshEvent.class),
                                                     any(Principal.class), any(), eq("linkUri1"));
-      order.verify(lifecycle).setViewsheetInfo(any(RuntimeViewsheet.class), eq("linkUri1"), any());
+      order.verify(sessions).broadcastViewsheetInfo(any(RuntimeViewsheet.class), eq("rt1"),
+                                                    any(Principal.class));
    }
 
    @Test
@@ -1024,6 +1026,91 @@ class ViewsheetEditServiceTest {
       MoveVSObjectEvent[] moves = capturedMoves(objects);
       assertEquals(50, moves[0].getxOffset(), "A already ends at the rightmost edge 150");
       assertEquals(110, moves[1].getxOffset(), "B must end at 150, so x = 150 - 40");
+   }
+
+   @Test
+   void alignCenterCentersEveryAssemblyOnTheSetsHorizontalMidpoint() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("A", "Text", 40, 40, 200, 60, 0, null, true),
+         new AssemblyNode("B", "Text", 100, 160, 80, 120, 0, null, true));
+      ViewsheetEditService service = serviceWith(objects, reader);
+
+      service.apply("tok", principal(), arrange("align", List.of("A", "B"), "center"), "");
+
+      MoveVSObjectEvent[] moves = capturedMoves(objects);
+      assertEquals(40, moves[0].getxOffset(), "A spans the whole set so it stays put");
+      assertEquals(100, moves[1].getxOffset(), "B centred on x = 140");
+      assertEquals(160, moves[1].getyOffset(), "align center must not change y");
+   }
+
+   @Test
+   void alignMiddleCentersEveryAssemblyOnTheSetsVerticalMidpoint() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("A", "Text", 40, 40, 200, 60, 0, null, true),
+         new AssemblyNode("B", "Text", 100, 160, 80, 120, 0, null, true));
+      ViewsheetEditService service = serviceWith(objects, reader);
+
+      service.apply("tok", principal(), arrange("align", List.of("A", "B"), "Middle"), "");
+
+      MoveVSObjectEvent[] moves = capturedMoves(objects);
+      assertEquals(130, moves[0].getyOffset(), "set spans y 40..280, midpoint 160, A is 60 high");
+      assertEquals(100, moves[1].getyOffset(), "B is 120 high so y = 160 - 60");
+      assertEquals(40, moves[0].getxOffset(), "align middle must not change x");
+   }
+
+   @Test
+   void resizeToMaxWidthGivesEveryAssemblyTheWidestWidthAndKeepsPositions() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("A", "Text", 40, 40, 200, 60, 0, null, true),
+         new AssemblyNode("B", "Text", 100, 160, 80, 120, 0, null, true));
+      ViewsheetEditService service = serviceWith(objects, reader);
+
+      service.apply("tok", principal(), arrange("resize_to", List.of("A", "B"), "max_width"), "");
+
+      ArgumentCaptor<ResizeVSObjectEvent> captor =
+         ArgumentCaptor.forClass(ResizeVSObjectEvent.class);
+      verify(objects, times(1)).resizeObject(eq("rt1"), captor.capture(),
+                                             any(Principal.class), any(), anyString());
+      ResizeVSObjectEvent event = captor.getValue();
+      assertEquals("B", event.getName(), "A already has the widest width");
+      assertEquals(200, event.getWidth());
+      assertEquals(120, event.getHeight(), "height unchanged");
+      assertEquals(100, event.getxOffset());
+      assertEquals(160, event.getyOffset());
+   }
+
+   @Test
+   void resizeToMinHeightShrinksTheTallerAssemblies() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("A", "Text", 40, 40, 200, 60, 0, null, true),
+         new AssemblyNode("B", "Text", 100, 160, 80, 120, 0, null, true));
+      ViewsheetEditService service = serviceWith(objects, reader);
+
+      service.apply("tok", principal(), arrange("resize_to", List.of("A", "B"), "min_height"), "");
+
+      ArgumentCaptor<ResizeVSObjectEvent> captor =
+         ArgumentCaptor.forClass(ResizeVSObjectEvent.class);
+      verify(objects).resizeObject(eq("rt1"), captor.capture(), any(Principal.class), any(),
+                                   anyString());
+      assertEquals("B", captor.getValue().getName());
+      assertEquals(60, captor.getValue().getHeight());
+      assertEquals(80, captor.getValue().getWidth());
+   }
+
+   @Test
+   void resizeToRejectsAnUnknownAxis() {
+      ViewsheetEditService service = serviceWith(mock(ComposerObjectService.class));
+
+      Exception thrown = assertThrows(
+         IllegalArgumentException.class,
+         () -> service.apply("tok", principal(),
+                             arrange("resize_to", List.of("A", "B"), "widest"), ""));
+      assertTrue(thrown.getMessage().contains("widest"));
+      assertTrue(thrown.getMessage().contains("max_width"));
    }
 
    @Test
@@ -2063,15 +2150,91 @@ class ViewsheetEditServiceTest {
          .filter(n -> n.name().equals("A")).findFirst().orElseThrow().selectedPage());
    }
 
+   /** Bug #82401: a Selection Container may wrap a single filter; only none at all is refused. */
    @Test
-   void groupAsSelectionContainerRejectsFewerThanTwoAssemblies() {
+   void groupAsSelectionContainerRefusesNullOrEmptyAssemblies() {
       ViewsheetEditService service = serviceWith(mock(ComposerObjectService.class));
+
+      for(List<String> names : Arrays.asList(null, List.<String>of())) {
+         Exception thrown = assertThrows(
+            IllegalArgumentException.class,
+            () -> service.apply("tok", principal(),
+               arrange("group_as_selection_container", names, null), ""));
+         assertTrue(thrown.getMessage().contains("at least one assembly name"),
+                    thrown.getMessage());
+      }
+   }
+
+   /** A repeated name would add the same child to the container twice. */
+   @Test
+   void groupAsSelectionContainerRefusesDuplicateNamesBeforeCreatingAnything() throws Exception {
+      GroupingService grouping = mock(GroupingService.class);
+      CoreLifecycleService coreLifecycleService = mock(CoreLifecycleService.class);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      ViewsheetEditService service = serviceWithRuntimeAndGrouping(
+         rvs, readerReturning(), grouping, coreLifecycleService);
 
       Exception thrown = assertThrows(
          IllegalArgumentException.class,
          () -> service.apply("tok", principal(),
-            arrange("group_as_selection_container", List.of("A"), null), ""));
-      assertTrue(thrown.getMessage().contains("two"));
+            arrange("group_as_selection_container", List.of("A", "A"), null), ""));
+
+      assertTrue(thrown.getMessage().contains("distinct"), thrown.getMessage());
+      verifyNoInteractions(grouping, coreLifecycleService);
+   }
+
+   /** Bug #82401: one filter is enough; the container holds that child and is reflowed. */
+   @Test
+   void groupAsSelectionContainerAcceptsASingleFilter() throws Exception {
+      GroupingService grouping = mock(GroupingService.class);
+      CoreLifecycleService coreLifecycleService = mock(CoreLifecycleService.class);
+      VSAssembly a = mock(SelectionListVSAssembly.class);
+      CurrentSelectionVSAssembly container = mock(CurrentSelectionVSAssembly.class);
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      Viewsheet vs = mock(Viewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(vs.getAssembly("A")).thenReturn(a);
+      when(vs.getPixelPositionInViewsheet(any())).thenAnswer(inv -> new Point(10, 20));
+      when(vs.getPixelSize(any())).thenAnswer(inv -> new Dimension(100, 100));
+      ViewsheetReadService reader = readerReturning(
+         new AssemblyNode("A", "SelectionList", 10, 20, 100, 100, 0, null, true));
+      ViewsheetEditService service = serviceWithRuntimeAndGrouping(rvs, reader, grouping,
+         coreLifecycleService);
+
+      try(MockedStatic<VSEventUtil> vsEventUtil = mockStatic(VSEventUtil.class)) {
+         vsEventUtil.when(() ->
+            VSEventUtil.createVSAssembly(rvs, AbstractSheet.CURRENTSELECTION_ASSET))
+            .thenReturn(container);
+
+         service.apply("tok", principal(),
+                       arrange("group_as_selection_container", List.of("A"), null), "");
+      }
+
+      verify(container).setPixelOffset(new Point(10, 20));
+      verify(container).setPixelSize(new Dimension(100, 100));
+      verify(coreLifecycleService).addDeleteVSObject(eq(rvs), eq(container), any());
+      verify(grouping).groupComponents(eq(rvs), eq(container), eq(a), eq(true), anyString(), any());
+      verify(container).layout();
+      verify(coreLifecycleService).refreshVSAssembly(eq(rvs), eq(container), any());
+      verifyNoMoreInteractions(grouping);
+   }
+
+   /** Bug #82401: add type 128 (CURRENTSELECTION_ASSET) reaches addNewObject, creating an empty container. */
+   @Test
+   void addSelectionContainerTypeDelegatesToAddNewObject() throws Exception {
+      ComposerObjectService objects = mock(ComposerObjectService.class);
+      ViewsheetEditService service = serviceWith(objects);
+      EditRequest request = new EditRequest("add", null, 40, 60, null, null, null, null,
+                                            null, null, null, null,
+                                            AbstractSheet.CURRENTSELECTION_ASSET, null);
+
+      service.apply("tok", principal(), request, "");
+
+      ArgumentCaptor<AddNewVSObjectEvent> captor =
+         ArgumentCaptor.forClass(AddNewVSObjectEvent.class);
+      verify(objects).addNewObject(eq("rt1"), captor.capture(), any(Principal.class), any(),
+                                   anyString());
+      assertEquals(128, captor.getValue().getType());
    }
 
    /**
@@ -2142,6 +2305,7 @@ class ViewsheetEditServiceTest {
       verify(coreLifecycleService).addDeleteVSObject(eq(rvs), eq(container), any());
       verify(grouping).groupComponents(eq(rvs), eq(container), eq(a), eq(true), anyString(), any());
       verify(grouping).groupComponents(eq(rvs), eq(container), eq(b), eq(true), anyString(), any());
+      verify(container).layout();
       verifyNoMoreInteractions(grouping);
    }
 
@@ -2749,13 +2913,10 @@ class ViewsheetEditServiceTest {
    private static ViewsheetEditService serviceWithRefresh(ViewsheetReadService reader,
                                                           VSRefreshService refreshService)
    {
-      return serviceWithRefresh(reader, refreshService, mock(CoreLifecycleService.class));
+      return serviceWithRefresh(mutatingSessions(), reader, refreshService);
    }
 
-   private static ViewsheetEditService serviceWithRefresh(ViewsheetReadService reader,
-                                                          VSRefreshService refreshService,
-                                                          CoreLifecycleService lifecycle)
-   {
+   private static ViewsheetSessionService mutatingSessions() {
       ViewsheetSessionService sessions = mock(ViewsheetSessionService.class);
 
       try {
@@ -2769,12 +2930,19 @@ class ViewsheetEditServiceTest {
          throw new IllegalStateException(e);
       }
 
+      return sessions;
+   }
+
+   private static ViewsheetEditService serviceWithRefresh(ViewsheetSessionService sessions,
+                                                          ViewsheetReadService reader,
+                                                          VSRefreshService refreshService)
+   {
       return new ViewsheetEditService(sessions, mock(ComposerObjectService.class),
                                       mock(ClipboardControllerService.class),
                                       mock(VSObjectPropertyService.class), reader,
                                       mock(ComposerGroupService.class),
                                       mock(GroupingService.class), refreshService,
-                                      lifecycle);
+                                      mock(CoreLifecycleService.class));
    }
 
    /** Runs the mutation against a supplied runtime, for the guards that inspect the assembly. */

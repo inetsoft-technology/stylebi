@@ -20,6 +20,8 @@ package inetsoft.web.wiz.service;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.VSTableLens;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -27,6 +29,8 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TableDataVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.graph.aesthetic.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.ColorPalettes;
@@ -1104,18 +1108,17 @@ public class WizAutoBindingService {
    }
 
    /**
-    * Carries highlight rules from the chart being switched away from (source) onto the freshly-bound
-    * chart for the new type (target) — a chart-only operation, a no-op for any other assembly type.
-    * Table/crosstab/gauge/text recommendations DO reach changeType's fast path too (see
-    * {@link #findRecByType}) — they key their highlight differently (see
-    * {@code WizVsService#applyTableHighlight}) and are simply not handled here yet, so a highlight is
-    * still silently dropped switching a chart to/from one of those. Only the chart-to-chart case
-    * reported in bug #76025 is fixed by this method.
+    * Carries highlight rules from the assembly being switched away from (source) onto the freshly-bound
+    * CHART for the new type (target). Chart to chart goes through {@code SyncChartHandler#syncHighlight}
+    * (bug #76025); a table or crosstab source is translated by {@link HighlightTypeCarry}, which re-keys
+    * each rule from its cell path to the chart refs of the same fields. A table or crosstab TARGET needs
+    * its executed lens to find the cells, so it is handled by {@link #carryHighlightToTable} instead;
+    * any other target (gauge, text) is a no-op.
     *
     * <p>Needed because changeType()'s createViewsheetSkipExecution() call never runs
     * {@code SyncInfoHandler#syncConfigs} — that only fires on the /viewsheet/autoBinding
     * (skipExecution=false) path — so without this, a highlight applied via /viewsheet/highlight was
-    * silently dropped on every chart-type switch (the GUI's "change chart style" action).
+    * silently dropped on every type switch (the GUI's "change chart style" action).
     *
     * <p>Package-private so the dispatch itself can be unit-tested directly against a service instance
     * with mocked assemblies, mirroring {@link #applyResolvedFormulaOverrides(VSAssembly, Map)}.
@@ -1124,6 +1127,51 @@ public class WizAutoBindingService {
       if(source instanceof ChartVSAssembly fromChart && target instanceof ChartVSAssembly toChart) {
          syncChartHandler.syncHighlight(fromChart, toChart);
       }
+      else if(target instanceof ChartVSAssembly toChart && isTableOrCrosstab(source)) {
+         HighlightTypeCarry.applyToChart(
+            HighlightTypeCarry.extract(source), toChart.getVSChartInfo(), wizVsService);
+      }
+   }
+
+   /**
+    * Carries the source's highlight rules onto a TABLE or CROSSTAB target, keyed to cell paths found in
+    * the target's executed lens (see {@link HighlightTypeCarry#applyToTable}). The cached table data was
+    * built before the highlight existed, so it is reset when anything was attached.
+    *
+    * @return whether any highlight was attached.
+    */
+   boolean carryHighlightToTable(VSAssembly source, VSAssembly target, ViewsheetSandbox box) throws Exception {
+      if(!isTableOrCrosstab(target) || box == null ||
+         !(target.getVSAssemblyInfo() instanceof TableDataVSAssemblyInfo info))
+      {
+         return false;
+      }
+
+      List<HighlightTypeCarry.CarriedHighlight> carried = HighlightTypeCarry.extract(source);
+
+      if(carried.isEmpty()) {
+         return false;
+      }
+
+      VSTableLens lens = box.getVSTableLens(target.getAbsoluteName(), false);
+      boolean crosstab = target instanceof CrosstabVSAssembly;
+      // A crosstab evaluates a condition against the headers available at the cell; a plain table
+      // against its base columns (the same columns WizVsService.applyHighlight hands applyTableHighlight).
+      ColumnSelection baseColumns = crosstab ? null : VSUtil.getBaseColumns(target, true);
+      int applied = HighlightTypeCarry.applyToTable(
+         carried, info, lens, crosstab,
+         path -> crosstab ? WizVsService.buildCrosstabConditionColumns(lens, path) : baseColumns,
+         wizVsService);
+
+      if(applied > 0) {
+         box.resetDataMap(target.getName());
+      }
+
+      return applied > 0;
+   }
+
+   private static boolean isTableOrCrosstab(VSAssembly assembly) {
+      return assembly instanceof TableVSAssembly || assembly instanceof CrosstabVSAssembly;
    }
 
    /**
@@ -1168,6 +1216,12 @@ public class WizAutoBindingService {
             viewsheetService, runtimeId, viewsheetIdentifier, user);
          VSAssembly target = rvs == null ? null :
             (VSAssembly) rvs.getViewsheet().getAssembly(assemblyName);
+
+         if(isTableOrCrosstab(target)) {
+            carryHighlightToTable(source, target, rvs.getViewsheetSandbox().orElse(null));
+            return;
+         }
+
          syncHighlightOnTypeChange(source, target);
 
          if(rvs != null) {
@@ -1182,9 +1236,10 @@ public class WizAutoBindingService {
    /**
     * Whether {@code source} carries any highlight worth the lookup + graph-clear in {@link
     * #syncHighlightOnTypeChange(VSAssembly, String, String, String, Principal)} — checked upfront so
-    * the common no-highlight changeType call doesn't pay for either. Mirrors exactly what {@link
-    * SyncChartHandler#syncHighlight} would look for: a per-ref highlight/text-highlight group on any
-    * design ref, or (for a merged chart) the chart-level group.
+    * the common no-highlight changeType call doesn't pay for either. For a chart it mirrors exactly what
+    * {@link SyncChartHandler#syncHighlight} would look for: a per-ref highlight/text-highlight group on
+    * any design ref, or (for a merged chart) the chart-level group. For a table or crosstab it is any
+    * non-empty group in its {@code TableHighlightAttr}, which {@link HighlightTypeCarry} carries.
     *
     * <p>Package-private (not {@code private}) so this short-circuit can be unit-tested directly,
     * mirroring {@link #syncHighlightOnTypeChange(VSAssembly, VSAssembly)} — a filter that silently
@@ -1192,6 +1247,10 @@ public class WizAutoBindingService {
     * reintroduce the exact "highlight silently dropped" bug this class of fix exists for.
     */
    static boolean hasHighlightToCarry(VSAssembly source) {
+      if(isTableOrCrosstab(source)) {
+         return HighlightTypeCarry.hasHighlight(source);
+      }
+
       if(!(source instanceof ChartVSAssembly chartAsm) || chartAsm.getVSChartInfo() == null) {
          return false;
       }
@@ -3205,6 +3264,11 @@ public class WizAutoBindingService {
             }
          }
 
+         // In its own try, AFTER the catch above and AFTER syncHighlightOnTypeChange, so the state
+         // describes the rebuilt chart with its carried highlight and can never fail the switch.
+         fillChangeTypeAssemblyState(
+            result, !Tool.isEmptyString(result.getRuntimeId()) ? result.getRuntimeId() : wizRuntimeId, user);
+
          return result;
       }
 
@@ -3312,30 +3376,63 @@ public class WizAutoBindingService {
             substitutedType + " chart was used instead.");
       }
 
-      // Populate headers/rows so the caller can generate data insight.
-      // createViewsheetSkipExecution omits row data for speed; fetch it here separately.
-      if(result.getAssemblyName() != null) {
-         try {
-            CreateViewsheetResult dataResult = wizVsService.fetchAssemblyData(
-               result.getRuntimeId(), result.getAssemblyName(), user);
-            result.setHeaders(dataResult.getHeaders());
-            result.setRows(dataResult.getRows());
-            result.setHasData(dataResult.getHasData());
-            result.setTruncated(dataResult.getTruncated());
+      attachChangeTypeData(result, targetAssembly, viewsheetIdentifier, user);
+      return result;
+   }
 
-            // Carry the highlight from the chart being switched away from onto the rebuilt chart,
-            // then invalidate the graph fetchAssemblyData (above) already cached from before the
-            // highlight was attached — see syncHighlightOnTypeChange's javadoc.
-            syncHighlightOnTypeChange(
-               targetAssembly, result.getRuntimeId(), viewsheetIdentifier, result.getAssemblyName(), user);
-         }
-         catch(Exception e) {
-            LOG.warn("changeType: failed to fetch assembly data for insight (non-critical): {}", e.getMessage());
-            LOG.debug("changeType: fetch assembly data stack trace", e);
-         }
+   /**
+    * The tail of changeType's fast path: rows for data insight, the highlight carried from the chart
+    * being switched away from, then {@code assemblyState}. The state is filled in its own try AFTER
+    * the fetch's catch and AFTER the highlight carry, so it describes the chart the caller receives
+    * (carried highlight included) and is filled even when the fetch failed. Package-private so that
+    * order is unit-testable without a full changeType.
+    */
+   void attachChangeTypeData(CreateViewsheetResult result, VSAssembly source,
+                             String viewsheetIdentifier, Principal user)
+   {
+      if(result.getAssemblyName() == null) {
+         return;
       }
 
-      return result;
+      // Populate headers/rows so the caller can generate data insight.
+      // createViewsheetSkipExecution omits row data for speed; fetch it here separately.
+      try {
+         CreateViewsheetResult dataResult = wizVsService.fetchAssemblyData(
+            result.getRuntimeId(), result.getAssemblyName(), user);
+         result.setHeaders(dataResult.getHeaders());
+         result.setRows(dataResult.getRows());
+         result.setHasData(dataResult.getHasData());
+         result.setTruncated(dataResult.getTruncated());
+
+         // Carry the highlight from the chart being switched away from onto the rebuilt chart,
+         // then invalidate the graph fetchAssemblyData (above) already cached from before the
+         // highlight was attached — see syncHighlightOnTypeChange's javadoc.
+         syncHighlightOnTypeChange(
+            source, result.getRuntimeId(), viewsheetIdentifier, result.getAssemblyName(), user);
+      }
+      catch(Exception e) {
+         LOG.warn("changeType: failed to fetch assembly data for insight (non-critical): {}", e.getMessage());
+         LOG.debug("changeType: fetch assembly data stack trace", e);
+      }
+
+      fillChangeTypeAssemblyState(result, result.getRuntimeId(), user);
+   }
+
+   /**
+    * Fills {@code result.assemblyState} for a changeType result from the live assembly. Best-effort:
+    * a failure is logged at debug and never fails the type switch that already succeeded.
+    */
+   void fillChangeTypeAssemblyState(CreateViewsheetResult result, String runtimeId, Principal user) {
+      if(result == null || result.getAssemblyName() == null) {
+         return;
+      }
+
+      try {
+         wizVsService.fillAssemblyState(runtimeId, result.getAssemblyName(), user, result);
+      }
+      catch(Exception e) {
+         LOG.debug("changeType: could not fill the assembly state of '{}'", result.getAssemblyName(), e);
+      }
    }
 
    /**
@@ -3630,6 +3727,10 @@ public class WizAutoBindingService {
       if(result == null) {
          result = new CreateViewsheetResult();
       }
+
+      // After the last change, the fetch and the persist, outside the rollback try and not inside
+      // fetchAssemblyData (which also serves /viewsheet/assembly-data). Best-effort, never throws.
+      wizVsService.fillAssemblyState(rvs, chart, user, result);
 
       result.setRuntimeId(effRuntimeId);
       result.setAssemblyName(targetAssemblyName);
@@ -3953,6 +4054,10 @@ public class WizAutoBindingService {
       if(result == null) {
          result = new CreateViewsheetResult();
       }
+
+      // After the last change, the fetch and the persist, outside the rollback try and not inside
+      // fetchAssemblyData (which also serves /viewsheet/assembly-data). Best-effort, never throws.
+      wizVsService.fillAssemblyState(rvs, chart, user, result);
 
       result.setRuntimeId(effRuntimeId);
       result.setAssemblyName(targetAssemblyName);

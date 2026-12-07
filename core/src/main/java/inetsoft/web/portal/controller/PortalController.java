@@ -33,6 +33,7 @@ import inetsoft.util.Tool;
 import inetsoft.web.admin.presentation.AISettingsService;
 import inetsoft.web.factory.RemainingPath;
 import inetsoft.web.portal.GlobalParameterProvider;
+import inetsoft.web.portal.WizPortalEntry;
 import inetsoft.web.portal.model.*;
 import inetsoft.web.reportviewer.model.ParameterPageModel;
 import inetsoft.web.security.RequiredPermission;
@@ -75,7 +76,9 @@ public class PortalController {
    }
 
    @GetMapping("/api/portal/get-portal-model")
-   public PortalModel getUserPortal(Principal principal, @LinkUri String linkUri) throws Exception {
+   public PortalModel getUserPortal(Principal principal, @LinkUri String linkUri,
+                                    HttpServletRequest request) throws Exception
+   {
       PortalThemesManager manager = portalThemesManager;
       boolean accessible = "true".equalsIgnoreCase(SreeEnv.getProperty("accessibility.enabled"));
       String logoutUrl = SreeEnv.getProperty("sso.logout.url");
@@ -116,11 +119,16 @@ public class PortalController {
       boolean aiAssistantVisible = aiSettingsService.isAiAssistantVisible() &&
          securityEngine.checkPermission(principal, ResourceType.AI_ASSISTANT, "*", ResourceAction.ACCESS);
 
+      boolean wizVisible = WizPortalEntry.isVisible() && securityEngine.checkPermission(
+         principal, ResourceType.WIZ_PERMISSION, "portal.tab.chat", ResourceAction.ACCESS);
+
       return PortalModel.builder()
          .currentUser(getCurrentUser(principal))
          .helpVisible(manager.isButtonVisible(PortalThemesManager.HELP_BUTTON))
          .aiAssistantVisible(aiAssistantVisible)
          .aiAssistantVisible(aiAssistantVisible)
+         .wizVisible(wizVisible)
+         .wizUrl(wizVisible ? WizPortalEntry.getUrl(request) : null)
          .preferencesVisible(manager.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON))
          .logoutVisible(manager.isButtonVisible(PortalThemesManager.LOGOUT_BUTTON))
          .homeLink(homeLink)

@@ -35,6 +35,7 @@ import inetsoft.web.admin.content.database.model.DataModelFolderManagerService;
 import inetsoft.web.portal.controller.SearchComparator;
 import inetsoft.web.portal.data.DataModelBrowserModel;
 import inetsoft.web.portal.model.database.*;
+import inetsoft.web.wiz.WizUtil;
 import org.apache.commons.io.FileExistsException;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -275,15 +276,16 @@ public class DatabaseModelBrowserService {
             String folder = folders[i];
             String path = database + "/" + folder;
 
-            if(!securityEngine.checkPermission(principal, ResourceType.DATA_MODEL_FOLDER, path,
-               ResourceAction.READ))
+            // Redmine #82578: check as the de-tagged caller; the engine approves every wiz principal
+            if(!WizUtil.checkPermission(securityEngine, principal, ResourceType.DATA_MODEL_FOLDER,
+                                        path, ResourceAction.READ))
             {
                continue;
             }
 
-            boolean editable = securityEngine.checkPermission(principal,
+            boolean editable = WizUtil.checkPermission(securityEngine, principal,
                ResourceType.DATA_MODEL_FOLDER, path, ResourceAction.WRITE);
-            boolean deletable = securityEngine.checkPermission(principal,
+            boolean deletable = WizUtil.checkPermission(securityEngine, principal,
                ResourceType.DATA_MODEL_FOLDER, path, ResourceAction.DELETE);
 
             DataModelFolder folderModel = new DataModelFolder();
@@ -674,9 +676,35 @@ public class DatabaseModelBrowserService {
                                      Principal principal)
       throws Exception
    {
+      renameDataModelFolder(databasePath, folderName, oldName, principal, false);
+   }
+
+   /**
+    * Rename a data model folder like {@link #renameDataModelFolder}, but a failure of the rename
+    * itself (or a data source without a folder list) is thrown instead of logged and swallowed.
+    * The failure is still recorded in the audit record. For callers that must not report success
+    * for a rename that did not happen.
+    */
+   public void renameDataModelFolderStrict(String databasePath,
+                                           String folderName,
+                                           String oldName,
+                                           Principal principal)
+      throws Exception
+   {
+      renameDataModelFolder(databasePath, folderName, oldName, principal, true);
+   }
+
+   private void renameDataModelFolder(String databasePath, String folderName, String oldName,
+                                      Principal principal, boolean rethrow)
+      throws Exception
+   {
       XDataModel dataModel = dataSourceService.getDataModel(databasePath);
 
       if(dataModel == null || dataModel.getFolders() == null) {
+         if(rethrow) {
+            throw new FileNotFoundException(databasePath + "/" + oldName);
+         }
+
          return;
       }
 
@@ -825,6 +853,10 @@ public class DatabaseModelBrowserService {
          }
 
          LOG.error("Failed to rename " + auditOldPath + " to " + auditPath, ex);
+
+         if(rethrow) {
+            throw ex;
+         }
       }
       finally {
          if(actionRecord != null) {

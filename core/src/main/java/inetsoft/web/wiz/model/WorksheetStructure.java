@@ -71,6 +71,20 @@ public class WorksheetStructure {
       public void setConditions(List<ConditionLeaf> conditions) { this.conditions = conditions; }
       public AggregateSummary getAggregate() { return aggregate; }
       public void setAggregate(AggregateSummary aggregate) { this.aggregate = aggregate; }
+      private String conditionsCoverage; // sql tables only: full|partial|unavailable
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public String getConditionsCoverage() { return conditionsCoverage; }
+      public void setConditionsCoverage(String v) { this.conditionsCoverage = v; }
+      // sql tables only: the aggregate the SQL text itself computes, read from the select list and
+      // GROUP BY (never overwrites `aggregate`, which is the table's worksheet AggregateInfo)
+      private AggregateSummary sqlAggregate;
+      private String sqlAggregateCoverage; // sql tables only: full|partial|unavailable
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public AggregateSummary getSqlAggregate() { return sqlAggregate; }
+      public void setSqlAggregate(AggregateSummary v) { this.sqlAggregate = v; }
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public String getSqlAggregateCoverage() { return sqlAggregateCoverage; }
+      public void setSqlAggregateCoverage(String v) { this.sqlAggregateCoverage = v; }
    }
 
    public static class Column {
@@ -114,6 +128,42 @@ public class WorksheetStructure {
       public String getPhase() { return phase; } public void setPhase(String v) { this.phase = v; }
       @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
       public String getOf() { return of; } public void setOf(String v) { this.of = v; }
+      private Boolean equal; // LESS_THAN/GREATER_THAN inclusive (>=, <=) when true
+      private String source; // "sql" for leaves parsed from a free-SQL table's text
+      private String text; // sql leaves only: the clause as StyleBI renders it
+      private Boolean grouped; // true when nested inside a parenthesised group
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public Boolean getEqual() { return equal; } public void setEqual(Boolean v) { this.equal = v; }
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public String getSource() { return source; } public void setSource(String v) { this.source = v; }
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public String getText() { return text; } public void setText(String v) { this.text = v; }
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public Boolean getGrouped() { return grouped; } public void setGrouped(Boolean v) { this.grouped = v; }
+      // the level of the junction PRECEDING this leaf (null for the first leaf of a phase): StyleBI
+      // splits a condition list on the OR junctions of a level, then its AND junctions, and parses a
+      // run of deeper junctions as one group (ConditionListHandler)
+      private Integer junctionLevel;
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public Integer getJunctionLevel() { return junctionLevel; } public void setJunctionLevel(Integer v) { this.junctionLevel = v; }
+      // the column of this table/assembly the condition is on, as it exposes it (alias); only when it differs from `field`
+      private String column;
+      // every non-literal value (sub-query, field, variable, expression), in value order; null when none
+      private List<Operand> operands;
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public String getColumn() { return column; } public void setColumn(String v) { this.column = v; }
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public List<Operand> getOperands() { return operands; } public void setOperands(List<Operand> v) { this.operands = v; }
+   }
+
+   public static class Operand {
+      private String kind; private String text; private String language;
+      public Operand() {}
+      public Operand(String kind, String text, String language) { this.kind = kind; this.text = text; this.language = language; }
+      public String getKind() { return kind; } public void setKind(String v) { this.kind = v; }
+      public String getText() { return text; } public void setText(String v) { this.text = v; }
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public String getLanguage() { return language; } public void setLanguage(String v) { this.language = v; }
    }
 
    public static class AggregateSummary {
@@ -135,5 +185,14 @@ public class WorksheetStructure {
       public String getFormula() { return formula; } public void setFormula(String v) { this.formula = v; }
       public String getSecondaryField() { return secondaryField; } public void setSecondaryField(String v) { this.secondaryField = v; }
       public String getN() { return n; } public void setN(String v) { this.n = v; }
+      private String column; // sqlAggregate only: the output (worksheet) column this item produces
+      private String expression; // sqlAggregate only: the item text when it is not one aggregate call
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public String getColumn() { return column; } public void setColumn(String v) { this.column = v; }
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public String getExpression() { return expression; } public void setExpression(String v) { this.expression = v; }
+      private String sourceField; // worksheet aggregate only: the underlying column read, when it differs from `field`
+      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+      public String getSourceField() { return sourceField; } public void setSourceField(String v) { this.sourceField = v; }
    }
 }

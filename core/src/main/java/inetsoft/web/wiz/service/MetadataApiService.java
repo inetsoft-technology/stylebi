@@ -25,6 +25,7 @@ import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.model.osi.*;
 import inetsoft.web.wiz.request.GetDatabaseTableMetaRequest;
 import inetsoft.uql.*;
+import inetsoft.uql.path.XSelection;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
@@ -124,7 +125,17 @@ public class MetadataApiService {
          // Not relational, but the connector may still be able to describe its own catalog
          // through TabularCatalogProvider. No line below this branch runs for a non-JDBC source,
          // and none of it changed.
-         return tabularCatalogService.describeTable(dsName, data.getTableName());
+         Map<String, String> options = new java.util.LinkedHashMap<>();
+
+         if(data.getEncoding() != null && !data.getEncoding().isBlank()) {
+            options.put("encoding", data.getEncoding());
+         }
+
+         if(data.getFirstRowHeader() != null) {
+            options.put("firstRowHeader", data.getFirstRowHeader().toString());
+         }
+
+         return tabularCatalogService.describeTable(dsName, data.getTableName(), options);
       }
 
       return MetadataCallGuard.call(dsName, () -> getJdbcMetaData(data, dsName, jdbcDataSource));
@@ -1023,7 +1034,7 @@ public class MetadataApiService {
       return ordered;
    }
 
-   private WorksheetStructure.StructureTable buildStructureTable(TableAssembly tableAssembly) {
+   static WorksheetStructure.StructureTable buildStructureTable(TableAssembly tableAssembly) {
       WorksheetStructure.StructureTable table = new WorksheetStructure.StructureTable();
       table.setName(tableAssembly.getName());
       table.setTableType(structureTableType(tableAssembly));
@@ -1031,8 +1042,13 @@ public class MetadataApiService {
       table.setSource(extractStructureSource(tableAssembly));
       table.setBaseTables(extractStructureBaseTables(tableAssembly));
       table.setJoins(extractStructureJoins(tableAssembly));
-      table.setConditions(extractStructureConditions(tableAssembly));
+      StructureConditions structureConditions =
+         extractStructureConditionsAndCoverage(tableAssembly);
+      table.setConditions(structureConditions.leaves());
+      table.setConditionsCoverage(structureConditions.coverage());
       table.setAggregate(extractStructureAggregate(tableAssembly.getAggregateInfo()));
+      table.setSqlAggregate(structureConditions.sqlAggregate());
+      table.setSqlAggregateCoverage(structureConditions.sqlAggregateCoverage());
       return table;
    }
 
@@ -1195,18 +1211,887 @@ public class MetadataApiService {
       return joins;
    }
 
+   /**
+    * The condition leaves of one table plus, for free-SQL tables only, how completely the SQL
+    * text's WHERE/HAVING could be expressed as leaves ("full", "partial" or "unavailable").
+    */
+   record StructureConditions(List<WorksheetStructure.ConditionLeaf> leaves, String coverage,
+                              WorksheetStructure.AggregateSummary sqlAggregate,
+                              String sqlAggregateCoverage)
+   {
+   }
+
    static List<WorksheetStructure.ConditionLeaf> extractStructureConditions(
       TableAssembly tableAssembly)
    {
+      return extractStructureConditionsAndCoverage(tableAssembly).leaves();
+   }
+
+   static StructureConditions extractStructureConditionsAndCoverage(TableAssembly tableAssembly)
+   {
       List<WorksheetStructure.ConditionLeaf> conditions = new ArrayList<>();
-      collectStructureConditions(tableAssembly.getPreConditionList(), "pre", conditions);
+      ColumnSelection selection = tableAssembly.getColumnSelection(true);
+      ColumnSelection privateSelection = tableAssembly.getColumnSelection(false);
       collectStructureConditions(
-         tableAssembly.getPreRuntimeConditionList(), "preRuntime", conditions);
-      collectStructureConditions(tableAssembly.getPostConditionList(), "post", conditions);
+         tableAssembly.getPreConditionList(), "pre", conditions, null, privateSelection);
+      collectStructureConditions(
+         tableAssembly.getPreRuntimeConditionList(), "preRuntime", conditions, null,
+         privateSelection);
+      collectStructureConditions(
+         tableAssembly.getPostConditionList(), "post", conditions, null, selection);
       collectStructureConditions(
          tableAssembly.getRankingConditionList(), "ranking", conditions,
-         tableAssembly.getAggregateInfo());
-      return conditions;
+         tableAssembly.getAggregateInfo(), selection);
+      String coverage = null;
+      WorksheetStructure.AggregateSummary sqlAggregate = null;
+      String sqlAggregateCoverage = null;
+
+      if(tableAssembly instanceof SQLBoundTableAssembly sqlTable) {
+         SqlParse parse = collectSqlConditions(sqlTable, conditions);
+         coverage = parse.conditionsCoverage();
+         sqlAggregate = parse.sqlAggregate();
+         sqlAggregateCoverage = parse.sqlAggregateCoverage();
+      }
+
+      return new StructureConditions(conditions, coverage, sqlAggregate, sqlAggregateCoverage);
+   }
+
+   /**
+    * What one parse of a free-SQL table's text yields: the WHERE/HAVING conditions coverage, and the
+    * aggregate the text computes with its own coverage. Each coverage is "full", "partial" or
+    * "unavailable".
+    */
+   record SqlParse(String conditionsCoverage, WorksheetStructure.AggregateSummary sqlAggregate,
+                   String sqlAggregateCoverage)
+   {
+      static final SqlParse UNAVAILABLE = new SqlParse("unavailable", null, "unavailable");
+   }
+
+   /**
+    * Appends the WHERE/HAVING conditions found in a free-SQL table's text and reads the aggregate
+    * the text computes, from ONE parse. The text is parsed as a detached copy; the stored definition
+    * is never touched (it is saved unparsed on purpose).
+    */
+   private static SqlParse collectSqlConditions(SQLBoundTableAssembly table,
+                                                List<WorksheetStructure.ConditionLeaf> out)
+   {
+      if(!(table.getInfo() instanceof SQLBoundTableAssemblyInfo sqlInfo) ||
+         sqlInfo.getQuery() == null || sqlInfo.getQuery().getSQLDefinition() == null)
+      {
+         return SqlParse.UNAVAILABLE;
+      }
+
+      List<WorksheetStructure.ConditionLeaf> found = new ArrayList<>();
+
+      try {
+         JDBCQuery query = sqlInfo.getQuery();
+         String sqlText = query.getSQLDefinition().getSQLString();
+         JDBCDataSource ds = query.getDataSource() instanceof JDBCDataSource jds ? jds : null;
+         UniformSQL parsed = UniformSQL.parseSubquery(sqlText, ds);
+
+         // null on any partial or lossy parse, including ROLLUP / CUBE / GROUPING SETS
+         if(parsed == null) {
+            return SqlParse.UNAVAILABLE;
+         }
+
+         SqlAggregate aggregate = analyzeSqlAggregateSafely(parsed, table);
+
+         return sqlParse(aggregate, table.getName(), () -> {
+            // join predicates are not filters (mirrors QueryManagerService.getQueryCondition)
+            parsed.removeAllJoins();
+            boolean[] degraded = { false };
+            XSelection selection = parsed.getSelection();
+            walkSqlCondition(effectiveSqlRoot(parsed.getWhere()), null, null, "pre", 0, selection,
+                             degraded, found);
+            walkSqlCondition(effectiveSqlRoot(parsed.getHaving()), null, null, "post", 0,
+                             selection, degraded, found);
+            out.addAll(found);
+            return degraded[0] ? "partial" : "full";
+         });
+      }
+      catch(Exception ex) {
+         log.debug("Could not extract the SQL conditions of table {}", table.getName(), ex);
+         return SqlParse.UNAVAILABLE;
+      }
+   }
+
+   /**
+    * Combines an already-read aggregate with the conditions walk. A walk failure makes only the
+    * conditions coverage "unavailable"; the aggregate read from the same parse is kept.
+    */
+   static SqlParse sqlParse(SqlAggregate aggregate, String tableName,
+                            java.util.concurrent.Callable<String> conditionsWalk)
+   {
+      try {
+         return new SqlParse(conditionsWalk.call(), aggregate.summary(), aggregate.coverage());
+      }
+      catch(Exception ex) {
+         log.debug("Could not extract the SQL conditions of table {}", tableName, ex);
+         return new SqlParse("unavailable", aggregate.summary(), aggregate.coverage());
+      }
+   }
+
+   /** The aggregate a free-SQL table's text computes, and how completely it was read. */
+   record SqlAggregate(WorksheetStructure.AggregateSummary summary, String coverage) {
+      static final SqlAggregate UNAVAILABLE = new SqlAggregate(null, "unavailable");
+   }
+
+   private static SqlAggregate analyzeSqlAggregateSafely(UniformSQL parsed, SQLBoundTableAssembly table) {
+      try {
+         return analyzeSqlAggregate(parsed, sqlWorksheetColumns(table));
+      }
+      catch(Exception ex) {
+         log.debug("Could not read the SQL aggregate of table {}", table.getName(), ex);
+         return SqlAggregate.UNAVAILABLE;
+      }
+   }
+
+   /**
+    * Reads the aggregate from the parsed select list and GROUP BY, text only (no AST). A select item
+    * that is one aggregate call is a measure with its formula; any other item containing an
+    * aggregate is an expression measure. GROUP BY items map to select items by ordinal, else alias,
+    * else collapsed text, else unqualified column name. Each select item maps to a worksheet column
+    * by name, else by position when the column counts are equal and that column is not taken (see
+    * sqlOutputColumns); an unmapped item keeps its own name and, when the text aggregates anything,
+    * makes the coverage "partial". DISTINCT groups
+    * by every non-aggregate output column; aggregates without GROUP BY are a whole-table aggregate.
+    * A window function or a {@code *} / {@code t.*} item, or a GROUP BY item matching no select item,
+    * makes the coverage "partial". Null summary when the text aggregates nothing.
+    */
+   static SqlAggregate analyzeSqlAggregate(UniformSQL parsed, List<String> worksheetColumns) {
+      XSelection selection = parsed.getSelection();
+      int count = selection == null ? 0 : selection.getColumnCount();
+      boolean partial = false;
+      // an unmapped output name only matters when something is aggregated
+      boolean mappingPartial = false;
+      List<String> mapped = sqlOutputColumns(selection, worksheetColumns);
+      List<String> outputs = new ArrayList<>();
+      List<Boolean> measures = new ArrayList<>();
+      WorksheetStructure.AggregateSummary summary = new WorksheetStructure.AggregateSummary();
+
+      for(int i = 0; i < count; i++) {
+         String text = collapseSqlText(selection.getColumn(i));
+         String output = mapped.get(i);
+
+         if(output == null) {
+            // neither a name match nor a free positional match: keep the item's own name
+            output = sqlItemName(selection, i);
+            mappingPartial = true;
+         }
+
+         outputs.add(output);
+
+         if("*".equals(text) || text.endsWith(".*") || isSqlWindowItem(text)) {
+            partial = true;
+         }
+
+         SqlAggregateCall call = sqlAggregateCall(text);
+         boolean expression = call == null && containsSqlAggregate(text);
+         measures.add(call != null || expression);
+
+         if(call != null) {
+            WorksheetStructure.AggMeasure measure = new WorksheetStructure.AggMeasure();
+            measure.setField(call.field());
+            measure.setFormula(call.formula());
+            measure.setColumn(output);
+            summary.getAggregates().add(measure);
+         }
+         else if(expression) {
+            WorksheetStructure.AggMeasure measure = new WorksheetStructure.AggMeasure();
+            measure.setColumn(output);
+            measure.setExpression(text);
+            summary.getAggregates().add(measure);
+         }
+      }
+
+      Set<String> grouped = new LinkedHashSet<>();
+      Object[] groups = parsed.getGroupBy();
+
+      for(int g = 0; groups != null && g < groups.length; g++) {
+         String groupText = collapseSqlText(String.valueOf(groups[g]));
+         int index = sqlGroupByIndex(selection, groupText);
+
+         if(index >= 0) {
+            grouped.add(outputs.get(index));
+         }
+         else {
+            // an out-of-range ordinal names no column; say what it was
+            grouped.add(groupText.matches("\\d{1,9}") ? "GROUP BY ordinal " + groupText : groupText);
+            partial = true;
+         }
+      }
+
+      if(parsed.isDistinct()) {
+         for(int i = 0; i < count; i++) {
+            if(!measures.get(i)) {
+               grouped.add(outputs.get(i));
+            }
+         }
+      }
+
+      for(String field : grouped) {
+         WorksheetStructure.AggGroupBy groupBy = new WorksheetStructure.AggGroupBy();
+         groupBy.setField(field);
+         summary.getGroupBy().add(groupBy);
+      }
+
+      boolean aggregated = !summary.getGroupBy().isEmpty() || !summary.getAggregates().isEmpty();
+      partial = partial || aggregated && mappingPartial;
+      return new SqlAggregate(aggregated ? summary : null, partial ? "partial" : "full");
+   }
+
+   /**
+    * The select item a GROUP BY item names: by ordinal (the text "1" is the first item), else by
+    * alias, else by collapsed text (case-insensitive, as sqlFieldName matches expressions). -1 when
+    * none matches.
+    */
+   static int sqlGroupByIndex(XSelection selection, String groupText) {
+      int count = selection == null ? 0 : selection.getColumnCount();
+
+      if(groupText.matches("\\d{1,9}")) {
+         int ordinal = Integer.parseInt(groupText) - 1;
+         return ordinal >= 0 && ordinal < count ? ordinal : -1;
+      }
+
+      for(int i = 0; i < count; i++) {
+         String alias = selection.getAlias(i);
+
+         if(alias != null && !alias.isEmpty() && alias.equalsIgnoreCase(groupText)) {
+            return i;
+         }
+      }
+
+      for(int i = 0; i < count; i++) {
+         if(collapseSqlText(selection.getColumn(i)).equalsIgnoreCase(groupText)) {
+            return i;
+         }
+      }
+
+      // last: a plain column compared by unqualified name, e.g. GROUP BY region for a.region. Only
+      // when the GROUP BY text is itself unqualified or carries the item's own qualifier (so
+      // GROUP BY a.region never matches b.region), and exactly one plain select item matches
+      if(groupText.contains("(")) {
+         return -1;
+      }
+
+      String bare = unqualifiedSqlName(groupText);
+      String qualifier = sqlQualifier(groupText);
+      int found = -1;
+
+      for(int i = 0; i < count; i++) {
+         String text = collapseSqlText(selection.getColumn(i));
+
+         if(!text.contains("(") && unqualifiedSqlName(text).equalsIgnoreCase(bare) &&
+            (qualifier.isEmpty() || qualifier.equalsIgnoreCase(sqlQualifier(text))))
+         {
+            if(found >= 0) {
+               return -1;
+            }
+
+            found = i;
+         }
+      }
+
+      return found;
+   }
+
+   /**
+    * The qualifier of a column reference (the text before its last dot, quotes removed, as
+    * unqualifiedSqlName splits it), or "" when it has none.
+    */
+   static String sqlQualifier(String text) {
+      String name = text == null ? "" : text.trim();
+      int dot = name.lastIndexOf('.');
+      return dot < 0 ? "" : unqualifiedSqlName(name.substring(0, dot));
+   }
+
+   /**
+    * The worksheet column each select item produces (null when unmapped). Name matches are
+    * resolved first for every item: the worksheet column whose name equals the item's name
+    * (case-insensitive, returned in the worksheet's spelling) and that no earlier item took. Then
+    * a still-unmapped item takes the column at its own position, only when the worksheet and
+    * select-list column counts are equal and that column was not already taken. No two items
+    * ever map to the same column.
+    */
+   static List<String> sqlOutputColumns(XSelection selection, List<String> worksheetColumns) {
+      int count = selection == null ? 0 : selection.getColumnCount();
+      List<String> mapped = new ArrayList<>(Collections.nCopies(count, (String) null));
+      Set<String> taken = new HashSet<>();
+
+      for(int i = 0; i < count; i++) {
+         String name = sqlItemName(selection, i);
+
+         for(String column : worksheetColumns) {
+            if(column != null && column.equalsIgnoreCase(name) &&
+               taken.add(column.toUpperCase(Locale.ROOT)))
+            {
+               mapped.set(i, column);
+               break;
+            }
+         }
+      }
+
+      if(worksheetColumns.size() == count) {
+         for(int i = 0; i < count; i++) {
+            String column = worksheetColumns.get(i);
+
+            if(mapped.get(i) == null && column != null &&
+               taken.add(column.toUpperCase(Locale.ROOT)))
+            {
+               mapped.set(i, column);
+            }
+         }
+      }
+
+      return mapped;
+   }
+
+   /**
+    * A select item's own output name: its alias, else its unqualified column text for a plain
+    * column, else its collapsed text (an unaliased expression).
+    */
+   static String sqlItemName(XSelection selection, int index) {
+      String alias = selection.getAlias(index);
+
+      if(alias != null && !alias.isEmpty()) {
+         return alias;
+      }
+
+      String text = collapseSqlText(selection.getColumn(index));
+      return text.contains("(") ? text : unqualifiedSqlName(text);
+   }
+
+   /** The table's private (full) column list in order: the SQL output columns come first. */
+   private static List<String> sqlWorksheetColumns(SQLBoundTableAssembly table) {
+      List<String> names = new ArrayList<>();
+      ColumnSelection columns = table.getColumnSelection(false);
+
+      for(int i = 0; columns != null && i < columns.getAttributeCount(); i++) {
+         DataRef ref = columns.getAttribute(i);
+         names.add(ref instanceof ColumnRef column ? column.getAttribute() : ref == null ? null : ref.getName());
+      }
+
+      return names;
+   }
+
+   /**
+    * @param junction the junction joining this node to the element before it in the flat
+    *                 leaf order (null for the first element of the phase). The first leaf of a
+    *                 nested group carries the junction joining the group to its predecessor;
+    *                 later leaves carry the group's own relation.
+    * @param junctionLevel the depth of the set {@code junction} belongs to (null with no junction).
+    *                 A set walked at {@code depth} gives its own relation that depth, so the first
+    *                 leaf of a nested group keeps the outer set's depth.
+    */
+   private static void walkSqlCondition(XFilterNode node, String junction, Integer junctionLevel,
+                                        String phase, int depth, XSelection selection,
+                                        boolean[] degraded,
+                                        List<WorksheetStructure.ConditionLeaf> out)
+   {
+      if(node == null) {
+         return;
+      }
+
+      if(node instanceof XSet set) {
+         String relation = set.getRelation();
+         boolean and = XSet.AND.equalsIgnoreCase(relation);
+
+         // a NOT group is not flattened (no De Morgan); neither is a set that is neither AND
+         // nor OR (e.g. a truth test)
+         if(set.isIsNot() || (!and && !XSet.OR.equalsIgnoreCase(relation))) {
+            addSqlLeaf(textOnlySqlLeaf(node, phase), junction, junctionLevel, depth, out);
+            degraded[0] = true;
+            return;
+         }
+
+         String own = and ? "AND" : "OR";
+         List<XFilterNode> children = effectiveSqlChildren(set);
+
+         for(int i = 0; i < children.size(); i++) {
+            walkSqlCondition(children.get(i), i == 0 ? junction : own,
+                             i == 0 ? junctionLevel : Integer.valueOf(depth), phase, depth + 1,
+                             selection, degraded, out);
+         }
+
+         return;
+      }
+
+      WorksheetStructure.ConditionLeaf leaf = sqlConditionLeaf(node, phase, selection);
+
+      if(leaf.getOperation() == null || leaf.getField() == null) {
+         degraded[0] = true;
+      }
+
+      addSqlLeaf(leaf, junction, junctionLevel, depth, out);
+   }
+
+   /**
+    * The parser wraps a clause in several single-purpose sets (including empty ones) and chains
+    * same-relation conditions right-nested; this finds the set the SQL text actually spells.
+    */
+   private static XFilterNode effectiveSqlRoot(XFilterNode root) {
+      if(!(root instanceof XSet set) || !isPlainSqlSet(set)) {
+         return root;
+      }
+
+      List<XFilterNode> children = effectiveSqlChildren(set);
+      return children.size() == 1 ? children.get(0) : root;
+   }
+
+   private static boolean isPlainSqlSet(XSet set) {
+      return !set.isIsNot() &&
+         (XSet.AND.equalsIgnoreCase(set.getRelation()) || XSet.OR.equalsIgnoreCase(set.getRelation()));
+   }
+
+   /**
+    * The children of a set with empty sets dropped, single-child sets unwrapped and sets of the
+    * same relation spliced in, so only a genuinely parenthesised group stays a nested set.
+    */
+   private static List<XFilterNode> effectiveSqlChildren(XSet set) {
+      List<XFilterNode> result = new ArrayList<>();
+
+      for(int i = 0; i < set.getChildCount(); i++) {
+         if(!(set.getChild(i) instanceof XFilterNode child)) {
+            continue;
+         }
+
+         if(child instanceof XSet childSet) {
+            if(childSet.getChildCount() == 0) {
+               continue;
+            }
+
+            if(isPlainSqlSet(childSet)) {
+               List<XFilterNode> inner = effectiveSqlChildren(childSet);
+
+               if(inner.size() <= 1 ||
+                  String.valueOf(set.getRelation()).equalsIgnoreCase(childSet.getRelation()))
+               {
+                  result.addAll(inner);
+                  continue;
+               }
+            }
+         }
+
+         result.add(child);
+      }
+
+      return result;
+   }
+
+   private static void addSqlLeaf(WorksheetStructure.ConditionLeaf leaf, String junction,
+                                  Integer junctionLevel, int depth,
+                                  List<WorksheetStructure.ConditionLeaf> out)
+   {
+      leaf.setJunction(junction);
+      leaf.setJunctionLevel(junction == null ? null : junctionLevel);
+
+      // the WHERE/HAVING root set is depth 1; anything deeper sits in a nested group
+      if(depth > 1) {
+         leaf.setGrouped(true);
+      }
+
+      out.add(leaf);
+   }
+
+   private static WorksheetStructure.ConditionLeaf textOnlySqlLeaf(XFilterNode node,
+                                                                    String phase)
+   {
+      WorksheetStructure.ConditionLeaf leaf = new WorksheetStructure.ConditionLeaf();
+      leaf.setPhase(phase);
+      leaf.setSource("sql");
+      leaf.setText(normalizeSqlText(node.toString()));
+      return leaf;
+   }
+
+   private static WorksheetStructure.ConditionLeaf sqlConditionLeaf(XFilterNode node,
+                                                                     String phase,
+                                                                     XSelection selection)
+   {
+      WorksheetStructure.ConditionLeaf leaf = textOnlySqlLeaf(node, phase);
+      XExpression left = null;
+      List<XExpression> operands = new ArrayList<>();
+      String op = null;
+
+      if(node instanceof XTrinaryCondition tri) {
+         if("BETWEEN".equalsIgnoreCase(tri.getOp())) {
+            op = "BETWEEN";
+            left = tri.getExpression1();
+            operands.add(tri.getExpression2());
+            operands.add(tri.getExpression3());
+         }
+      }
+      else if(node instanceof XBinaryCondition bin) {
+         op = bin.getOp() == null ? null : bin.getOp().toUpperCase();
+         left = bin.getExpression1();
+         operands.add(bin.getExpression2());
+      }
+      else if(node instanceof XUnaryCondition un) {
+         if("IS NULL".equalsIgnoreCase(un.getOp())) {
+            op = "IS NULL";
+            left = un.getExpression1();
+         }
+      }
+
+      String operation = null;
+      boolean negated = node.isIsNot();
+      Boolean equal = null;
+
+      if(op != null) {
+         switch(op) {
+         case "=" -> operation = structureOperationName(XCondition.EQUAL_TO);
+         case "<>", "!=" -> {
+            operation = structureOperationName(XCondition.EQUAL_TO);
+            negated = !negated;
+         }
+         case ">" -> {
+            operation = structureOperationName(XCondition.GREATER_THAN);
+            equal = false;
+         }
+         case ">=" -> {
+            operation = structureOperationName(XCondition.GREATER_THAN);
+            equal = true;
+         }
+         case "<" -> {
+            operation = structureOperationName(XCondition.LESS_THAN);
+            equal = false;
+         }
+         case "<=" -> {
+            operation = structureOperationName(XCondition.LESS_THAN);
+            equal = true;
+         }
+         case "LIKE" -> operation = structureOperationName(XCondition.LIKE);
+         case "IN" -> operation = structureOperationName(XCondition.ONE_OF);
+         case "BETWEEN" -> operation = structureOperationName(XCondition.BETWEEN);
+         case "IS NULL" -> operation = structureOperationName(XCondition.NULL);
+         default -> { }
+         }
+      }
+
+      String field = operation == null ? null : sqlFieldName(left, selection);
+
+      if(operation == null || field == null) {
+         return leaf;
+      }
+
+      leaf.setOperation(operation);
+      leaf.setField(field);
+      leaf.setNegated(negated);
+      leaf.setEqual(equal);
+      List<String> values = new ArrayList<>();
+
+      for(XExpression operand : operands) {
+         addSqlLiteralValues(operand, values);
+      }
+
+      leaf.setValues(values);
+      return leaf;
+   }
+
+   /**
+    * Only VALUE literals give raw values; subqueries, expressions, fields and variables stay
+    * out (the leaf's text carries them), so a value-less leaf is never an equivalence proof.
+    */
+   private static void addSqlLiteralValues(XExpression operand, List<String> values) {
+      if(operand == null || operand.getValue() == null) {
+         return;
+      }
+
+      if(XExpression.EXPRESSION.equals(operand.getType())) {
+         addSqlExpressionLiterals(operand, values);
+         return;
+      }
+
+      if(!XExpression.VALUE.equals(operand.getType())) {
+         return;
+      }
+
+      addSqlLiteralValues(operand.getValue(), values);
+   }
+
+   private static void addSqlLiteralValues(Object value, List<String> values) {
+      if(value instanceof Object[] array) {
+         for(Object item : array) {
+            values.add(String.valueOf(item));
+         }
+      }
+      else if(value instanceof java.util.Collection<?> collection) {
+         for(Object item : collection) {
+            values.add(String.valueOf(item));
+         }
+      }
+      else if(value != null) {
+         values.add(unquoteSqlLiteral(String.valueOf(value)));
+      }
+   }
+
+   /**
+    * The parser keeps the quotes of a string literal in the value; a comparison against the
+    * data needs the literal itself.
+    */
+   private static String unquoteSqlLiteral(String text) {
+      String t = text.trim();
+
+      if(t.length() >= 2 && t.startsWith("'") && t.endsWith("'")) {
+         return t.substring(1, t.length() - 1).replace("''", "'");
+      }
+
+      return text;
+   }
+
+   /**
+    * LIKE patterns and IN lists arrive as EXPRESSION text rather than VALUE; a pure literal
+    * (one quoted string, or a parenthesised list of quoted strings/numbers) is decoded, anything
+    * else yields no values.
+    */
+   private static void addSqlExpressionLiterals(XExpression operand, List<String> values) {
+      String text = String.valueOf(operand.getValue()).trim();
+
+      if(text.startsWith("(") && text.endsWith(")")) {
+         text = text.substring(1, text.length() - 1);
+      }
+
+      List<String> found = new ArrayList<>();
+      java.util.regex.Matcher m = SQL_LITERAL_LIST.matcher(text);
+      int end = 0;
+
+      while(m.find()) {
+         if(m.start() != end) {
+            return;
+         }
+
+         String token = m.group(1);
+         found.add(token.startsWith("'") ? unquoteSqlLiteral(token) : token);
+         end = m.end();
+      }
+
+      if(end == text.length() && !found.isEmpty()) {
+         values.addAll(found);
+      }
+   }
+
+   private static final java.util.regex.Pattern SQL_LITERAL_LIST = java.util.regex.Pattern.compile(
+      "\\s*('(?:[^']|'')*'|-?\\d+(?:\\.\\d+)?)\\s*(?:,|$)");
+
+   private static String sqlFieldName(XExpression left, XSelection selection) {
+      if(left == null || left.getValue() == null) {
+         return null;
+      }
+
+      String text = String.valueOf(left.getValue());
+
+      if(XExpression.FIELD.equals(left.getType())) {
+         String bare = unqualifiedSqlName(text);
+
+         for(int i = 0; selection != null && i < selection.getColumnCount(); i++) {
+            String alias = selection.getAlias(i);
+
+            if(alias != null && !alias.isEmpty() &&
+               unqualifiedSqlName(selection.getColumn(i)).equalsIgnoreCase(bare))
+            {
+               return alias;
+            }
+         }
+
+         return bare;
+      }
+
+      if(XExpression.EXPRESSION.equals(left.getType())) {
+         String wanted = collapseSqlText(text);
+
+         for(int i = 0; selection != null && i < selection.getColumnCount(); i++) {
+            if(collapseSqlText(selection.getColumn(i)).equalsIgnoreCase(wanted)) {
+               String alias = selection.getAlias(i);
+               return alias != null && !alias.isEmpty() ? alias : selection.getColumn(i);
+            }
+         }
+      }
+
+      return null;
+   }
+
+   private static String normalizeSqlText(String text) {
+      return collapseSqlText(text).replace("( ", "(").replace(" )", ")");
+   }
+
+   private static String collapseSqlText(String text) {
+      return text == null ? "" : text.trim().replaceAll("\\s+", " ");
+   }
+
+   private static String unqualifiedSqlName(String text) {
+      String name = text == null ? "" : text.trim();
+      int dot = name.lastIndexOf('.');
+
+      if(dot >= 0) {
+         name = name.substring(dot + 1);
+      }
+
+      if(name.length() > 1 && (name.startsWith("\"") && name.endsWith("\"") ||
+                               name.startsWith("`") && name.endsWith("`")))
+      {
+         name = name.substring(1, name.length() - 1);
+      }
+
+      return name;
+   }
+
+   /** The aggregate functions a free-SQL select item is read as (turn-provenance spec 3.7). */
+   private static final Set<String> SQL_AGGREGATE_FUNCTIONS = Set.of("SUM", "AVG", "COUNT", "MIN", "MAX");
+
+   /**
+    * Resolves AggregateFormula lazily: its class init needs the Spring context, so it must not run
+    * during MetadataApiService's own static init.
+    */
+   private static AggregateFormula sqlAggregateFormula(String function) {
+      switch(function) {
+      case "SUM": return AggregateFormula.SUM;
+      case "AVG": return AggregateFormula.AVG;
+      case "COUNT": return AggregateFormula.COUNT_ALL;
+      case "MIN": return AggregateFormula.MIN;
+      default: return AggregateFormula.MAX;
+      }
+   }
+
+   private static final java.util.regex.Pattern SQL_AGGREGATE_TOKEN =
+      java.util.regex.Pattern.compile("(?i)\\b(SUM|AVG|COUNT|MIN|MAX)\\s*\\(");
+
+   private static final java.util.regex.Pattern SQL_WINDOW_TOKEN =
+      java.util.regex.Pattern.compile("(?i)\\bover\\b\\s*(\\(|[a-z_])");
+
+   /**
+    * Whether a select item is a window function call: {@code OVER (...)}, {@code OVER(...)} or a
+    * named window {@code OVER w}, case-insensitive, outside string literals and quoted identifiers.
+    */
+   static boolean isSqlWindowItem(String text) {
+      return text != null && SQL_WINDOW_TOKEN.matcher(unquotedSqlText(text)).find();
+   }
+
+   /**
+    * The text with every quoted literal or identifier ('...', "...", `...`, doubled quotes
+    * included) replaced by spaces, so keyword matching never looks inside quotes.
+    */
+   static String unquotedSqlText(String text) {
+      StringBuilder out = new StringBuilder(text.length());
+      char quote = 0;
+
+      for(int i = 0; i < text.length(); i++) {
+         char c = text.charAt(i);
+
+         if(quote != 0) {
+            if(c == quote) {
+               if(i + 1 < text.length() && text.charAt(i + 1) == quote) {
+                  out.append(' ');
+                  i++;
+               }
+               else {
+                  quote = 0;
+               }
+            }
+
+            out.append(' ');
+            continue;
+         }
+
+         if(c == '\'' || c == '"' || c == '`') {
+            quote = c;
+            out.append(' ');
+         }
+         else {
+            out.append(c);
+         }
+      }
+
+      return out.toString();
+   }
+
+   private static final java.util.regex.Pattern SQL_DISTINCT_PREFIX =
+      java.util.regex.Pattern.compile("(?i)^distinct\\b");
+
+   /** One select item read as a single aggregate call: {@code formula} over {@code field}. */
+   record SqlAggregateCall(String formula, String field) {
+   }
+
+   /**
+    * Reads a select item as {@code FN(...)} with FN one of SUM / AVG / COUNT / MIN / MAX, only when
+    * the paren matching the one after FN is the item's last character (balanced parens, string
+    * literals skipped). {@code COUNT(DISTINCT x)} is a distinct count of {@code x}; any other inner
+    * text, e.g. a CASE expression, is the field. Text only, no AST.
+    */
+   static SqlAggregateCall sqlAggregateCall(String text) {
+      String item = collapseSqlText(text);
+      int open = item.indexOf('(');
+
+      if(open <= 0 || !item.endsWith(")")) {
+         return null;
+      }
+
+      String function = item.substring(0, open).trim().toUpperCase(Locale.ROOT);
+
+      if(!SQL_AGGREGATE_FUNCTIONS.contains(function) ||
+         matchingSqlParen(item, open) != item.length() - 1)
+      {
+         return null;
+      }
+
+      AggregateFormula formula = sqlAggregateFormula(function);
+
+      String inner = item.substring(open + 1, item.length() - 1).trim();
+
+      Matcher distinct = SQL_DISTINCT_PREFIX.matcher(inner);
+
+      if(formula == AggregateFormula.COUNT_ALL && distinct.find()) {
+         String field = inner.substring(distinct.end()).trim();
+
+         if(field.startsWith("(") && matchingSqlParen(field, 0) == field.length() - 1) {
+            field = field.substring(1, field.length() - 1).trim();
+         }
+
+         return new SqlAggregateCall(AggregateFormula.COUNT_DISTINCT.getName(), field);
+      }
+
+      return new SqlAggregateCall(formula.getName(), inner);
+   }
+
+   /**
+    * Whether the text contains an aggregate function call anywhere outside string literals and
+    * quoted identifiers, so {@code 'SUM(x)' AS label} is not an aggregate expression.
+    */
+   static boolean containsSqlAggregate(String text) {
+      return text != null && SQL_AGGREGATE_TOKEN.matcher(unquotedSqlText(text)).find();
+   }
+
+   /** The index of the paren closing the one at {@code open}, or -1; quoted literals and identifiers are skipped. */
+   static int matchingSqlParen(String text, int open) {
+      int depth = 0;
+      char quote = 0;
+
+      for(int i = open; i < text.length(); i++) {
+         char c = text.charAt(i);
+
+         if(quote != 0) {
+            if(c == quote) {
+               if(i + 1 < text.length() && text.charAt(i + 1) == quote) {
+                  i++;
+               }
+               else {
+                  quote = 0;
+               }
+            }
+
+            continue;
+         }
+
+         if(c == '\'' || c == '"' || c == '`') {
+            quote = c;
+         }
+         else if(c == '(') {
+            depth++;
+         }
+         else if(c == ')' && --depth == 0) {
+            return i;
+         }
+      }
+
+      return -1;
    }
 
    /**
@@ -1225,6 +2110,17 @@ public class MetadataApiService {
    static void collectStructureConditions(ConditionListWrapper wrapper, String phase,
                                           List<WorksheetStructure.ConditionLeaf> out,
                                           AggregateInfo aggregateInfo)
+   {
+      collectStructureConditions(wrapper, phase, out, aggregateInfo, null);
+   }
+
+   /**
+    * @param selection the owning table's column selection, used to resolve the exposed
+    *                  {@code column} of a condition whose own ref carries no alias; may be null.
+    */
+   static void collectStructureConditions(ConditionListWrapper wrapper, String phase,
+                                          List<WorksheetStructure.ConditionLeaf> out,
+                                          AggregateInfo aggregateInfo, ColumnSelection selection)
    {
       if(wrapper == null || wrapper.getConditionList() == null) {
          return;
@@ -1249,6 +2145,11 @@ public class MetadataApiService {
          leaf.setOperation(structureOperationName(xCondition.getOperation()));
          leaf.setNegated(xCondition.isNegated());
          leaf.setPhase(phase);
+         leaf.setColumn(exposedConditionColumn(item.getAttribute(), leaf.getField(), selection));
+
+         if(xCondition instanceof Condition eqCondition) {
+            leaf.setEqual(eqCondition.isEqual());
+         }
 
          if(xCondition instanceof RankingCondition rc) {
             leaf.setOf(WorksheetReadService.rankingOf(rc.getDataRef(), aggregateInfo));
@@ -1258,10 +2159,14 @@ public class MetadataApiService {
          // the first leaf in a phase has none.
          if(i > 0 && list.isJunctionOperator(i - 1)) {
             leaf.setJunction(list.getJunction(i - 1) == JunctionOperator.OR ? "OR" : "AND");
+            // the junction's own level decides precedence, not the items' levels
+            // (ConditionListHandler splits on the junctions of the current level)
+            leaf.setJunctionLevel(list.getJunctionOperator(i - 1).getLevel());
          }
 
          if(xCondition instanceof Condition condition) {
             List<String> values = new ArrayList<>();
+            List<WorksheetStructure.Operand> operands = new ArrayList<>();
 
             for(int v = 0; v < condition.getValueCount(); v++) {
                Object value = condition.getValue(v);
@@ -1273,13 +2178,116 @@ public class MetadataApiService {
                {
                   values.add(String.valueOf(value));
                }
+               else {
+                  WorksheetStructure.Operand operand = structureOperand(value);
+
+                  if(operand != null) {
+                     operands.add(operand);
+                  }
+               }
             }
 
             leaf.setValues(values);
+
+            if(!operands.isEmpty()) {
+               leaf.setOperands(operands);
+            }
          }
 
          out.add(leaf);
       }
+   }
+
+   /** The ref's own exposed name: its alias when it is a ColumnRef with one, else null. */
+   private static String refAlias(DataRef ref) {
+      if(ref instanceof ColumnRef column && column.getAlias() != null &&
+         !column.getAlias().isEmpty())
+      {
+         return column.getAlias();
+      }
+
+      return null;
+   }
+
+   private static String exposedName(DataRef ref) {
+      String alias = refAlias(ref);
+
+      if(alias != null) {
+         return alias;
+      }
+
+      String name = ref.getAttribute();
+      name = name != null && !name.isEmpty() ? name : ref.getName();
+      return name != null && !name.isEmpty() ? name : null;
+   }
+
+   /** The column the table exposes for a condition ref; null when it equals field or is unknown. */
+   private static String exposedConditionColumn(DataRef ref, String field,
+                                                ColumnSelection selection)
+   {
+      if(ref == null) {
+         return null;
+      }
+
+      DataRef base = ref instanceof AggregateRef aggregate && aggregate.getDataRef() != null ?
+         aggregate.getDataRef() : ref;
+      String column = refAlias(base);
+
+      if(column == null && selection != null) {
+         column = refAlias(selection.findAttribute(base));
+      }
+
+      return column != null && !column.equals(field) ? column : null;
+   }
+
+   private static WorksheetStructure.Operand structureOperand(Object value) {
+      if(value instanceof SubQueryValue sub) {
+         String column = sub.getAttribute() != null ? exposedName(sub.getAttribute()) : null;
+
+         if(sub.getQuery() == null || sub.getQuery().isEmpty() || column == null) {
+            return null;
+         }
+
+         StringBuilder text = new StringBuilder("(SELECT ");
+         text.append(column).append(" FROM ").append(sub.getQuery());
+
+         if(sub.getSubAttribute() != null && sub.getMainAttribute() != null) {
+            String subName = exposedName(sub.getSubAttribute());
+            String mainName = exposedName(sub.getMainAttribute());
+
+            if(subName != null && mainName != null) {
+               text.append(" WHERE ").append(sub.getQuery()).append('.')
+                  .append(subName).append(" = ").append(mainName);
+            }
+         }
+
+         text.append(')');
+         return new WorksheetStructure.Operand("subquery", text.toString(), null);
+      }
+
+      if(value instanceof DataRef ref) {
+         String name = exposedName(ref);
+         return name == null ? null : new WorksheetStructure.Operand("field", name, null);
+      }
+
+      if(value instanceof inetsoft.uql.schema.UserVariable variable) {
+         return new WorksheetStructure.Operand("variable", "$(" + variable.getName() + ")", null);
+      }
+
+      if(value instanceof ExpressionValue expression) {
+         return expression.getExpression() == null ? null : new WorksheetStructure.Operand(
+            "expression", expression.getExpression(), expression.getType());
+      }
+
+      if(value != null) {
+         String text = String.valueOf(value);
+
+         if(!text.matches("[\\w.$]+@[0-9a-fA-F]+")) {
+            return new WorksheetStructure.Operand("expression", text, null);
+         }
+      }
+
+      return null;
    }
 
    /**
@@ -1331,6 +2339,15 @@ public class MetadataApiService {
       for(AggregateRef aggregateRef : aggregateInfo.getAggregates()) {
          WorksheetStructure.AggMeasure measure = new WorksheetStructure.AggMeasure();
          measure.setField(aggregateRef.getName());
+
+         if(refAlias(aggregateRef.getDataRef()) != null) {
+            String source = aggregateRef.getDataRef().getAttribute();
+
+            if(source != null && !source.isEmpty() && !source.equals(measure.getField())) {
+               measure.setSourceField(source);
+            }
+         }
+
          measure.setFormula(
             aggregateRef.getFormula() != null ? aggregateRef.getFormula().getName() : null);
 
@@ -1378,7 +2395,7 @@ public class MetadataApiService {
     * Gets all tables and their FK relationships for the specified datasource.
     *
     * @param dsName       the datasource name/path.
-    * @param nameContains optional case-insensitive substring filter on the dataset/table id.
+    * @param nameContains optional case-insensitive substring filter that matches the dataset/table id or the display name.
     *                      {@code null} or blank matches everything. Ignored (as if {@code null})
     *                      when {@code limit} is {@code null}.
     * @param limit         optional page size. {@code null} means "no paging" -- this method
@@ -2277,6 +3294,11 @@ public class MetadataApiService {
 
             XDataSource dataSource = xrepository.getDataSource(dsName);
 
+            if(dataSource instanceof inetsoft.uql.xmla.XMLADataSource) {
+               warnings.add(xmlaSkippedWarning(dsName));
+               continue;
+            }
+
             if(!(dataSource instanceof JDBCDataSource)) {
                continue;
             }
@@ -2316,6 +3338,12 @@ public class MetadataApiService {
                              ? new ArrayList<>(results.subList(0, MAX_SEARCH_RESULTS)) : results);
       response.setWarnings(warnings.isEmpty() ? null : warnings);
       return response;
+   }
+
+   private static String xmlaSkippedWarning(String dsName) {
+      return "Data source '" + dsName + "' is an XMLA (cube) source: it has cubes, not tables, " +
+         "so it is not searched. Use list_cubes and get_cube_details to find its cubes, " +
+         "dimensions, levels and measures.";
    }
 
    private static String skippedWarning(String dsName, Exception e) {

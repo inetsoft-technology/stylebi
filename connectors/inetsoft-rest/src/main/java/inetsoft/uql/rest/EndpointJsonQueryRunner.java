@@ -55,6 +55,7 @@ public class EndpointJsonQueryRunner extends RestJsonQueryRunner {
    public XTableNode runStream() {
       final BaseJsonTable table = getTable();
       table.beginStreamedLoading();
+      warnLookupsBelowExpansion(query);
 
       try(RestDataIteratorStrategy<Object> strategy = factory.createStrategy(query)) {
          strategy.setLiveMode(isLiveMode());
@@ -69,6 +70,16 @@ public class EndpointJsonQueryRunner extends RestJsonQueryRunner {
             if(json == null) {
                break;
             }
+
+            // A response was received and parsed; see RestJsonQueryRunner.runStream.
+            if(!isCancelled()) {
+               query.setRunCompleted(true);
+            }
+
+            // Remove the fields the endpoint declares as never to be exposed, FIRST: the shape, the
+            // sample and the table below are all taken from this same object, and each of them
+            // would otherwise carry the value out of the connector.
+            removeExcludedFields(json);
 
             // Distil the response's SHAPE before jsonPath narrows it, and before doLookups mutates
             // it by grafting lookup responses in. Three things make this the right point and no
@@ -90,6 +101,12 @@ public class EndpointJsonQueryRunner extends RestJsonQueryRunner {
             if(!shaped) {
                shaped = true;
                shapeResponse(json);
+            }
+
+            if("$".equals(query.getValidJsonPath()) &&
+               ((EndpointJsonQuery<?>) query).isEmptyRecordEnvelope(json))
+            {
+               continue;
             }
 
             doLookups(query, json);
@@ -122,6 +139,18 @@ public class EndpointJsonQueryRunner extends RestJsonQueryRunner {
       }
 
       return table;
+   }
+
+   @Override
+   protected void removeExcludedFields(Object json) {
+      transformer.deletePaths(json, ((EndpointJsonQuery<?>) query).resolveExcludedJsonPaths());
+   }
+
+   @Override
+   protected void removeExcludedFields(RestJsonQuery lookupQuery, Object json) {
+      if(lookupQuery instanceof EndpointJsonQuery<?>) {
+         transformer.deletePaths(json, ((EndpointJsonQuery<?>) lookupQuery).resolveExcludedJsonPaths());
+      }
    }
 
    /**

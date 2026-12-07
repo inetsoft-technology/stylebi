@@ -147,7 +147,9 @@ public class JsonTransformer implements InputTransformer {
 
    /**
     * Appends the series of each statement result of a later chunk to the statement result at the
-    * same position in the first chunk.
+    * same position in the first chunk. A statement that fails after its first chunk ends the
+    * stream with a chunk holding only an {@code error}; that error is kept on the merged
+    * statement, which stays flagged partial because it is not complete.
     */
    @SuppressWarnings("unchecked")
    private static void mergeResults(List<Object> target, List<Object> chunk) {
@@ -176,6 +178,49 @@ public class JsonTransformer implements InputTransformer {
             }
 
             ((List<Object>) existing).addAll((List<Object>) series);
+         }
+
+         // Every chunk but the last of a statement is flagged "partial":true. The merged
+         // statement is as complete as the chunk read last, so it takes that chunk's flag: a
+         // stream that ends on a chunk still flagged partial was cut short and stays flagged.
+         final Object error = ((Map<String, Object>) c).get("error");
+
+         if(error != null && tmap.get("error") == null) {
+            tmap.put("error", error);
+         }
+
+         if(Boolean.TRUE.equals(((Map<String, Object>) c).get("partial")) || error != null) {
+            tmap.put("partial", Boolean.TRUE);
+         }
+         else {
+            tmap.remove("partial");
+         }
+      }
+   }
+
+   /**
+    * Removes, in place, every value the given JsonPath expressions select from the parsed
+    * response. An expression that matches nothing, including one whose parent object is absent
+    * from this response, is skipped rather than failing the others.
+    *
+    * @param json  a parsed response, as handed out by {@link #transform(InputStream)}.
+    * @param paths the JsonPath expressions to remove.
+    */
+   public void deletePaths(Object json, List<String> paths) {
+      if(json == null || paths == null || paths.isEmpty() ||
+         !(jsonProvider.isMap(json) || jsonProvider.isArray(json)))
+      {
+         return;
+      }
+
+      final DocumentContext context = deleteContext.parse(json);
+
+      for(String path : paths) {
+         try {
+            context.delete(path);
+         }
+         catch(PathNotFoundException ignore) {
+            // Nothing to remove for this response.
          }
       }
    }
@@ -297,4 +342,11 @@ public class JsonTransformer implements InputTransformer {
    private final ParseContext parseContext;
 
    private static final JsonProvider jsonProvider = new JacksonJsonProvider();
+
+   // SUPPRESS_EXCEPTIONS: a path through an object this response lacks must remove nothing, not throw
+   private static final ParseContext deleteContext = JsonPath.using(
+      Configuration.builder()
+         .options(Option.SUPPRESS_EXCEPTIONS)
+         .jsonProvider(jsonProvider)
+         .build());
 }

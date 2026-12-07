@@ -580,6 +580,48 @@ class ScheduleFolderChangePlanServiceTest {
       assertTrue(plan.requiresStorageBackup());
    }
 
+   @Test void resolveDeleteThrowsWhenAnOutsideTaskWaitsOnAContainedTask() throws Exception {
+      when(folderGateway.findFolder("A")).thenReturn(new AssetFolder());
+      when(folderGateway.countContainedTasks("A")).thenReturn(1);
+      when(folderGateway.listContainedTaskIds("A")).thenReturn(List.of("admin:T1"));
+      when(folderGateway.findWaitingTask(eq(List.of("admin:T1")), any()))
+         .thenReturn(new AdminScheduleFolderGateway.WaitingTask("admin:W", "admin:T1"));
+      ScheduleFolderChangePlanRequest req = request("delete", List.of(deleteChangeForce("A")));
+
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.resolve(req, user));
+      assertTrue(ex.getMessage().contains("changes[0].path"));
+      assertTrue(ex.getMessage().contains("admin:W"));
+      assertTrue(ex.getMessage().contains("waits on \"admin:T1\""));
+   }
+
+   @Test void resolveDeleteIgnoresWaitersTheGatewayDoesNotReport() throws Exception {
+      // a waiter inside the same folder is filtered by the gateway (findWaitingTask returns null)
+      when(folderGateway.findFolder("A")).thenReturn(new AssetFolder());
+      when(folderGateway.countContainedTasks("A")).thenReturn(2);
+      when(folderGateway.listContainedTaskIds("A")).thenReturn(List.of("admin:T1", "admin:W"));
+
+      ResolvedPlan plan = service.resolve(request("delete", List.of(deleteChangeForce("A"))), user);
+
+      assertEquals("high", plan.changes().get(0).risk());
+   }
+
+   @Test void resolveDeletePassesTasksDeletedByAnEarlierFolderDeleteAsDeletedEarlier()
+      throws Exception
+   {
+      when(folderGateway.findFolder("A")).thenReturn(new AssetFolder());
+      when(folderGateway.findFolder("B")).thenReturn(new AssetFolder());
+      when(folderGateway.countContainedTasks(any())).thenReturn(1);
+      when(folderGateway.listContainedTaskIds("A")).thenReturn(List.of("admin:W"));
+      when(folderGateway.listContainedTaskIds("B")).thenReturn(List.of("admin:T1"));
+
+      service.resolve(request("delete", List.of(deleteChangeForce("A"), deleteChangeForce("B"))),
+                      user);
+
+      verify(folderGateway).findWaitingTask(eq(List.of("admin:T1")),
+                                            argThat(s -> s.contains("admin:W")));
+   }
+
    // -------------------------------------------------------------------------
    // Bug #81072: snapshot decision of a folder delete (exact undo = recreate the leaf)
    // -------------------------------------------------------------------------

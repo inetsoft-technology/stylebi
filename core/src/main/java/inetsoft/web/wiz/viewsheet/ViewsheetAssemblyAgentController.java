@@ -69,6 +69,7 @@ import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.AuditRecordUtils;
 import inetsoft.util.audit.BookmarkRecord;
+import inetsoft.util.gui.ObjectInfo;
 import inetsoft.util.script.ScriptException;
 import inetsoft.web.composer.ws.dialog.WorksheetPropertyDialogService;
 import inetsoft.web.admin.content.repository.RepletRegistryService;
@@ -237,10 +238,28 @@ public class ViewsheetAssemblyAgentController {
     *                      going through {@link SheetJoinService#join}, so there is no co-occupancy
     *                      computation to report (a freshly-minted runtime cannot yet have another
     *                      session on it).
+    * @param connectionMode {@code "VIEWER"} when the joined runtime is a portal Viewer runtime
+    *                      (the session is read + export only, see {@code ViewerModePolicy}),
+    *                      otherwise {@code "PAIRED"}. Always {@code "PAIRED"} on the responses
+    *                      that open a brand-new design runtime ({@link #openBaseWorksheet},
+    *                      {@link #createViewsheet}). A client that predates the field ignores it.
     */
    public record JoinResponse(String sessionToken, String runtimeId, String ownerIdentity,
                               String sheetType, EditorContext editorContext, String sheetLabel,
-                              Integer concurrentSessionCount) {}
+                              Integer concurrentSessionCount, String connectionMode) {
+      /**
+       * Back-compat constructor predating {@code connectionMode} -- defaults it to
+       * {@code "PAIRED"} (a design session), the only mode there was, so every hand-built
+       * {@code new JoinResponse(...)} that opens a design runtime stays as it was.
+       */
+      public JoinResponse(String sessionToken, String runtimeId, String ownerIdentity,
+                          String sheetType, EditorContext editorContext, String sheetLabel,
+                          Integer concurrentSessionCount)
+      {
+         this(sessionToken, runtimeId, ownerIdentity, sheetType, editorContext, sheetLabel,
+              concurrentSessionCount, JoinSession.ConnectionMode.PAIRED.name());
+      }
+   }
 
    @PostMapping("/api/wiz/v1/agent/viewsheet/join")
    public JoinResponse join(@RequestBody JoinRequest body, Principal user) throws PairingException {
@@ -249,7 +268,8 @@ public class ViewsheetAssemblyAgentController {
       JoinSession session = outcome.session();
       return new JoinResponse(session.sessionToken(), session.runtimeId(), session.ownerIdentity(),
                               session.sheetType().name().toLowerCase(), session.editorContext(),
-                              outcome.sheetLabel(), outcome.concurrentSessionCount());
+                              outcome.sheetLabel(), outcome.concurrentSessionCount(),
+                              session.connectionMode().name());
    }
 
    /** {@code force} closes a worksheet session already held for this identity instead of
@@ -476,6 +496,24 @@ public class ViewsheetAssemblyAgentController {
    {
       requireEnabled();
       return formatService.setFormat(sessionToken, user, request, linkUri);
+   }
+
+   /**
+    * Several format writes as one undo step ({@code copy_format}, Bug #82419). Each part is the
+    * body of a {@link #format} or {@link #setChartRegionFormat} call and is applied through the
+    * same code, but the whole copy adds a single checkpoint; see
+    * {@link ViewsheetFormatService#copyFormat}.
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/format/copy")
+   public ViewsheetFormatService.FormatCopyResult formatCopy(
+      @PathVariable String sessionToken,
+      @RequestBody ViewsheetFormatService.FormatCopyRequest request,
+      @RequestParam(required = false, defaultValue = "") String linkUri,
+      Principal user)
+      throws Exception
+   {
+      requireEnabled();
+      return formatService.copyFormat(sessionToken, user, request, linkUri);
    }
 
    /**
@@ -3036,6 +3074,18 @@ public class ViewsheetAssemblyAgentController {
    public record TargetLineDeleteRequest(String assembly, List<Integer> indexes) {}
 
    /**
+    * One request for every kind: the service reads the kind off the existing target and refuses
+    * a field that belongs to another one. Null means "keep the current value".
+    */
+   public record EditTargetRequest(String assembly, Integer index, String measure,
+                                   String lineStyle, String lineColor, String fillAboveColor,
+                                   String fillBelowColor, Boolean entireChart, String value,
+                                   String formula, String label, String from, String to,
+                                   String fromLabel, String toLabel, String fillColor,
+                                   String statistic, String statisticValue, Boolean sample,
+                                   String percentageOf) {}
+
+   /**
     * {@code list_chart_target_lines}. The chart's target (goal) lines, with the index each one is
     * removed by, and what this chart will accept.
     */
@@ -3130,8 +3180,7 @@ public class ViewsheetAssemblyAgentController {
 
    /**
     * {@code remove_chart_target_line}. Removes targets by the indexes
-    * {@code list_chart_target_lines} reports -- including band and statistics targets, which that
-    * listing reports as read-only but still addressable.
+    * {@code list_chart_target_lines} reports -- band and statistics targets as well as lines.
     */
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/delete")
    public Map<String, Object> removeChartTargetLine(
@@ -3143,6 +3192,30 @@ public class ViewsheetAssemblyAgentController {
       requireEnabled();
       return chartTargetLineService.remove(sessionToken, user, request.assembly(),
                                            request.indexes(), linkUri);
+   }
+
+   /**
+    * {@code edit_chart_target}. Changes an existing target in place, by the index
+    * {@code list_chart_target_lines} reports -- the Targets tab's Edit button. The target keeps
+    * its position and kind; only the fields in the request change.
+    */
+   @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/chart/target-lines/edit")
+   public Map<String, Object> editChartTarget(
+      @PathVariable String sessionToken,
+      @RequestBody EditTargetRequest request,
+      @RequestParam(required = false, defaultValue = "") String linkUri,
+      Principal user) throws Exception
+   {
+      requireEnabled();
+      return chartTargetLineService.edit(
+         sessionToken, user, request.assembly(), request.index(),
+         new ChartTargetLineService.EditFields(
+            request.measure(), request.lineStyle(), request.lineColor(),
+            request.fillAboveColor(), request.fillBelowColor(), request.entireChart(),
+            request.value(), request.formula(), request.label(), request.from(), request.to(),
+            request.fromLabel(), request.toLabel(), request.fillColor(), request.statistic(),
+            request.statisticValue(), request.sample(), request.percentageOf()),
+         linkUri);
    }
 
    /**
@@ -3280,7 +3353,7 @@ public class ViewsheetAssemblyAgentController {
                                   String name, String foreground, String background,
                                   FontRequest fontInfo,
                                   List<ConditionClause> conditions, Boolean applyRow,
-                                  Boolean replace) {
+                                  Boolean replace, String newName, Integer position) {
       AssemblyHighlightService.Region region() {
          return highlightRegion(row, col, colName, axis, text);
       }
@@ -3357,9 +3430,18 @@ public class ViewsheetAssemblyAgentController {
       requireEnabled();
       AssemblyHighlightService.SetResult result = highlightService.set(
          sessionToken, user, request.assembly(), request.region(), request.highlight(),
-         Boolean.TRUE.equals(request.replace()), linkUri);
+         Boolean.TRUE.equals(request.replace()), linkUri, request.newName(), request.position());
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("ok", true);
+
+      // Echo what was applied so a client can tell this server from one that predates rename/move.
+      if(result.appliedName() != null) {
+         out.put("renamedTo", result.appliedName());
+      }
+
+      if(result.appliedPosition() != null) {
+         out.put("position", result.appliedPosition());
+      }
 
       if(!result.warnings().isEmpty()) {
          out.put("warning", String.join(" ", result.warnings()));
@@ -3640,6 +3722,46 @@ public class ViewsheetAssemblyAgentController {
       }
    }
 
+   private static boolean isSameSavedAsset(AssetEntry a, AssetEntry b) {
+      return a.getType() == b.getType() && a.getScope() == b.getScope() &&
+         java.util.Objects.equals(a.getPath(), b.getPath()) &&
+         java.util.Objects.equals(a.getUser(), b.getUser()) &&
+         java.util.Objects.equals(a.getOrgID(), b.getOrgID());
+   }
+
+   /**
+    * Counts the other open runtimes of the same asset that hold unsaved edits. The lookup is not
+    * scoped to the agent's own principal: a Composer tab belongs to the browser's principal, which
+    * is a different principal from the agent's even for the same human user, so a principal-scoped
+    * lookup never sees the tab (Redmine #81758 feedback). Copies are matched by owner identity.
+    */
+   private int countOtherCopiesWithUnsavedEdits(RuntimeViewsheet rvs, AssetEntry entry,
+                                                Principal agent)
+   {
+      Principal owner = rvs.getUser() != null ? rvs.getUser() : agent;
+      RuntimeViewsheet[] open = viewsheetService.getRuntimeViewsheets(null);
+      int count = 0;
+
+      if(open != null) {
+         for(RuntimeViewsheet rs : open) {
+            if(rs != null && rs.getEntry() != null && rs.getID() != null &&
+               !rs.getID().equals(rvs.getID()) &&
+               !rs.getID().contains(ViewsheetService.PREVIEW_VIEWSHEET) &&
+               isSameOwner(owner, rs.getUser()) &&
+               isSameSavedAsset(entry, rs.getEntry()) && rs.getCurrent() != rs.getSavePoint())
+            {
+               count++;
+            }
+         }
+      }
+
+      return count;
+   }
+
+   private static boolean isSameOwner(Principal a, Principal b) {
+      return a != null && b != null && a.getName() != null && a.getName().equals(b.getName());
+   }
+
    @PostMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/save")
    public Map<String, Object> save(@PathVariable String sessionToken,
                                    @RequestBody(required = false) SaveRequest body,
@@ -3722,6 +3844,21 @@ public class ViewsheetAssemblyAgentController {
          }
          catch(Exception e) {
             throw new PairingException("Failed to check for a duplicate name: " + e.getMessage(), e);
+         }
+      }
+
+      // Bug #81758: an in-place save overwrites any other open copy of the same asset that holds
+      // unsaved edits (edited in the Composer or another session), so require confirmation.
+      if(!wasTemporary && (entry == oldEntry || isSameSavedAsset(entry, oldEntry)) &&
+         !(body != null && Boolean.TRUE.equals(body.confirmOverwrite())))
+      {
+         int others = countOtherCopiesWithUnsavedEdits(rvs, oldEntry, user);
+
+         if(others > 0) {
+            throw new PairingException(
+               others + " other open copy(ies) of '" + oldEntry.getPath() + "' with unsaved " +
+               "edits (edited in the Composer or another session); saving overwrites them. " +
+               "Re-open the asset to attach, or pass confirmOverwrite:true.");
          }
       }
 
@@ -4037,6 +4174,9 @@ public class ViewsheetAssemblyAgentController {
                                            trimmedPath, null, uname.orgID);
          entry.setProperty("prefix", datasourceName);
          entry.setProperty("source", modelName);
+         // The viewsheet dependency handlers recognise a logical-model base entry by this property
+         // (as the Composer tree entries carry it); without it the model dependency is not recorded.
+         entry.setProperty("mainType", ObjectInfo.LOGICAL_MODEL);
          // Viewsheet.getWorksheet reads this to build a SourceInfo when the viewsheet is opened.
          entry.setProperty("type", XSourceInfo.MODEL + "");
 
@@ -4586,7 +4726,7 @@ public class ViewsheetAssemblyAgentController {
    public ResponseEntity<Map<String, String>> handlePairingException(PairingException e) {
       HttpStatus status = switch(e.getKind()) {
          case SESSION_EXPIRED -> HttpStatus.NOT_FOUND;
-         case USER_MISMATCH, FEATURE_DISABLED -> HttpStatus.FORBIDDEN;
+         case USER_MISMATCH, FEATURE_DISABLED, VIEWER_MODE -> HttpStatus.FORBIDDEN;
          case RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
          case INTERNAL -> HttpStatus.INTERNAL_SERVER_ERROR;
          default -> HttpStatus.BAD_REQUEST;
