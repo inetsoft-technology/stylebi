@@ -170,14 +170,14 @@ public class WSTableHelper {
             }
             else if(val != null) {
                String text = val == null ? "" : val.toString();
-               RichTextString hrText = PoiExcelVSUtil.createRichTextString(book,
+               RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book,
                                                                            Tool.convertHTMLSymbol(text));
                cell.setCellValue(hrText);
             }
          }
          else {
             String text = AssetUtil.format(val);
-            RichTextString hrText = PoiExcelVSUtil.createRichTextString(book,
+            RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book,
                                                                         Tool.convertHTMLSymbol(text));
             cell.setCellValue(hrText);
          }
@@ -186,7 +186,7 @@ public class WSTableHelper {
       }
 
       String text = AssetUtil.format(val);
-      RichTextString hrText = PoiExcelVSUtil.createRichTextString(book,
+      RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book,
                                                                   Tool.convertHTMLSymbol(text));
 
       // Bug #58461, Excel changes any digit values past 15 to zero.

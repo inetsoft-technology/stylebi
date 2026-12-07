@@ -1391,7 +1391,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
          Row row = PoiExcelVSUtil.getRow(pos.y, sheet);
          Cell mcell = PoiExcelVSUtil.getCell((short) (pos.x), row);
 
-         RichTextString hrText = PoiExcelVSUtil.createRichTextString(book,
+         RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book,
                                                                      Tool.convertHTMLSymbol(text));
          Font ft = PoiExcelVSUtil.getPOIFont(format, book, true);
          hrText.applyFont(ft);
@@ -1556,7 +1556,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
          Row row = PoiExcelVSUtil.getRow(p1.y, sheet);
          Cell mcell = PoiExcelVSUtil.getCell((short) (p1.x), row);
 
-         RichTextString hrText = PoiExcelVSUtil.createRichTextString(book,
+         RichTextString hrText = PoiExcelVSUtil.createCellRichTextString(book,
                                                                      Tool.convertHTMLSymbol(stext));
          Font ft = PoiExcelVSUtil.getPOIFont(format, book, true);
          hrText.applyFont(ft);
@@ -1797,17 +1797,11 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
                      style);
                }
                else {
-                  // this is the limit by excel
-                  final int MAXLEN = 32767;
                   // a date earlier than 1900 can't be a date cell, write the text
                   String text = obj instanceof java.util.Date ?
                      getDataTabDateText((java.util.Date) obj) : obj.toString();
-
-                  if(text.length() > MAXLEN) {
-                     text = text.substring(0, MAXLEN);
-                  }
-
-                  cell.setCellValue(text);
+                  // cut to the cell text length allowed by excel
+                  cell.setCellValue(PoiExcelVSUtil.cutCellText(text));
                }
             }
 

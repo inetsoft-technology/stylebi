@@ -18,12 +18,13 @@
 
 package inetsoft.report.io.viewsheet;
 
+import inetsoft.report.io.viewsheet.excel.PoiExcelVSUtil;
 import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.test.*;
 import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.RichTextString;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,7 +50,6 @@ class WSTableHelperLongCellTest {
    private static final int LIMIT = 32767;
 
    @Test
-   @Disabled("Bug #83138: a cell above 32767 characters makes WSTableHelper.writeData throw")
    void aCellLongerThanTheExcelLimitIsCutAndTheLaterRowsAreKept() throws Exception {
       DefaultTableLens lens = new DefaultTableLens(4, 2);
       lens.setObject(0, 0, "head");
@@ -73,6 +73,24 @@ class WSTableHelperLongCellTest {
          assertEquals(LIMIT, longCell.getStringCellValue().length(), "the long cell is cut");
          assertNotNull(sheet.getRow(3), "the row after the long cell was not written");
          assertEquals("last row", sheet.getRow(3).getCell(0).getStringCellValue());
+      }
+   }
+
+   @Test
+   void onlyTheCellRichTextIsCutToTheExcelLimit() throws Exception {
+      String text = "y".repeat(LIMIT + 10);
+
+      try(XSSFWorkbook book = new XSSFWorkbook()) {
+         RichTextString cellText = PoiExcelVSUtil.createCellRichTextString(book, text);
+         assertEquals(LIMIT, cellText.length(), "a cell text is cut");
+         Cell cell = book.createSheet("s").createRow(0).createCell(0);
+         cell.setCellValue(cellText);
+         assertEquals(LIMIT, cell.getStringCellValue().length());
+
+         // text boxes and comments have no cell limit, so their text is kept whole
+         assertEquals(text.length(), PoiExcelVSUtil.createRichTextString(book, text).length());
+         assertEquals("short", PoiExcelVSUtil.createCellRichTextString(book, "short").getString());
+         assertEquals("", PoiExcelVSUtil.createCellRichTextString(book, null).getString());
       }
    }
 }
