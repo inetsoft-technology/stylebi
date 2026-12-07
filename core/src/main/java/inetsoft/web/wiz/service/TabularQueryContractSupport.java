@@ -271,6 +271,15 @@ public final class TabularQueryContractSupport {
 
       warnInapplicable(query, queryParams.keySet(), dsName);
 
+      // A connector whose file identity is a String (not a java.io.File) never reaches
+      // checkExcelAmbiguity above, and only knows its workbook's sheets once the filled query has
+      // been read. It reports an unnamed sheet of a multi-sheet workbook through this hook.
+      Object ambiguous = callQueryMethod(query, "getAmbiguousSheetRefusal", dsName);
+
+      if(ambiguous instanceof String refusal && !refusal.isBlank()) {
+         throw new IllegalArgumentException(refusal);
+      }
+
       // POST CHECK, after the whole fill: updatePagination(endpoint), a side effect of writing
       // endpoint above, is what decides requestType. A catalogue connector's POST endpoint takes
       // queryParams.requestBody (written above) or, when that is absent, the catalogue template

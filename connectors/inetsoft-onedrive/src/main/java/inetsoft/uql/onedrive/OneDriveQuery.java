@@ -107,6 +107,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     */
    public void setExcelSheet(String excelSheet) {
       this.excelSheet = excelSheet;
+      this.excelSheetDefaulted = false;
 
       try {
          this.loadColumns();
@@ -156,6 +157,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
     */
    public void setExcelSheetName(String excelSheetName) {
       this.excelSheet = excelSheetName;
+      this.excelSheetDefaulted = false;
    }
 
    /**
@@ -335,6 +337,30 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
       this.setOutputColumns(cols);
    }
 
+   /**
+    * Why this query is not a well-formed request yet, or {@code null} when it is. A downloaded
+    * multi-sheet workbook whose sheet was never named is ambiguous: the first sheet is only a
+    * default {@link #getExcelSheetNames()} pinned, so a table built from it would silently hold the
+    * wrong sheet's rows. Read by {@code TabularQueryContractSupport.applyQueryContract} once the
+    * query is filled; {@code excelSheetName} is the key a caller can write to name the sheet.
+    */
+   public String getAmbiguousSheetRefusal() {
+      if(!excelSheetDefaulted || path == null || temp == null || !temp.exists()) {
+         return null;
+      }
+
+      String[] sheets = getExcelSheetNames();
+
+      if(sheets == null || sheets.length <= 1) {
+         return null;
+      }
+
+      var ds = getDataSource();
+      return OneDriveFileUtil.describeMultiSheetWorkbook(
+         ds == null ? null : ds.getName(), path, sheets) +
+         "; name the sheet to use with queryParams.excelSheetName.";
+   }
+
    public File getTempFile() {
       return temp;
    }
@@ -377,6 +403,7 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
 
          if(this.excelSheet == null || this.excelSheet.isEmpty()) {
             this.excelSheet = sheets[0];
+            this.excelSheetDefaulted = true;
          }
       }
 
@@ -646,6 +673,8 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    private String path;
    private File temp;
    private String excelSheet = null;
+   // true while excelSheet only holds the first sheet getExcelSheetNames() defaulted it to
+   private transient boolean excelSheetDefaulted = false;
    private String encoding;
    private String delimiter;
    private boolean tab = false;

@@ -216,11 +216,10 @@ final class OneDriveCatalog {
          }
 
          if(sheets.length > 1) {
-            throw new IOException("Data source '" + ds.getName() + "' target '" + datasetId +
-               "' is a workbook with " + sheets.length + " sheets (" +
-               String.join(", ", sheets) + "); OneDrive's tabular catalog can only annotate a " +
-               "single-sheet workbook. Every sheet of a multi-sheet workbook is currently " +
-               "un-annotatable on this connector.");
+            throw new IOException(
+               OneDriveFileUtil.describeMultiSheetWorkbook(ds.getName(), datasetId, sheets) +
+               "; OneDrive's tabular catalog can only annotate a single-sheet workbook. Every " +
+               "sheet of a multi-sheet workbook is currently un-annotatable on this connector.");
          }
 
          params.put(PARAM_EXCEL_SHEET_NAME, sheets[0]);

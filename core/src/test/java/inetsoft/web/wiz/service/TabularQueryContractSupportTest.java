@@ -784,6 +784,35 @@ class TabularQueryContractSupportTest {
       assertDoesNotThrow(() -> apply(query, params("fileFolder", "sales.xlsx")));
    }
 
+   @Test
+   void queryReportedAmbiguousAfterTheFillIsRefusedWithItsOwnMessage(@TempDir Path tempDir)
+      throws Exception
+   {
+      Path root = tempDir.resolve("root");
+      Files.createDirectories(root);
+      Files.writeString(root.resolve("sales.xlsx"), "not a real workbook, just needs to exist");
+
+      FakeExcelLikeQuery query = new FakeExcelLikeQuery();
+      query.setRootFolderForTest(root.toString());
+      query.setAmbiguousSheetRefusalForTest("a workbook with 2 sheets (North, South)");
+
+      IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+         () -> apply(query, params("fileFolder", "sales.xlsx")));
+      assertEquals("a workbook with 2 sheets (North, South)", ex.getMessage());
+   }
+
+   @Test
+   void queryNotReportedAmbiguousProceeds(@TempDir Path tempDir) throws Exception {
+      Path root = tempDir.resolve("root");
+      Files.createDirectories(root);
+      Files.writeString(root.resolve("sales.xlsx"), "not a real workbook, just needs to exist");
+
+      FakeExcelLikeQuery query = new FakeExcelLikeQuery();
+      query.setRootFolderForTest(root.toString());
+
+      assertDoesNotThrow(() -> apply(query, params("fileFolder", "sales.xlsx")));
+   }
+
    // ─── restating the query on edit: omitted optional params reset (#80649) ──
 
    /** What edit_table's queryParams form does to the clone of the live query. */
