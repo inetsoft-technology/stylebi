@@ -398,3 +398,5 @@ vi.spyOn(comp as any, "callHttpEndpoint").mockReturnValue(of(response));
 comp.submit();
 expect(spy).toHaveBeenCalled(); // 同步断言，无需 waitFor
 ```
+
+<!-- temporary: PR #9384 web-only mode check -->
