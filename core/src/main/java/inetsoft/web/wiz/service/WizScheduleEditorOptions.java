@@ -122,6 +122,80 @@ final class WizScheduleEditorOptions {
       }
    }
 
+   /**
+    * Refuses a secret id on an action while the server keeps no secrets store (Bug #83331). Only a
+    * cloud secrets store can resolve an id; with local secrets the Schedule page does not offer
+    * "Use Secret ID", yet the save stores the flag and the id as sent, so a zip would be stored
+    * with no password and a run would fail to load the credential. A tool that sends the whole
+    * editor model is refused instead, naming the field, as the simple schedule tools are.
+    *
+    * <p>The flag is what the save stores, so it is what is checked (the zip's
+    * {@code useCredential} whether or not {@code bundledAsZip} is set, and the
+    * {@code useCredential} of each Save to Disk entry). A secret the stored task already holds is
+    * accepted, so a task read back from the editor can be sent again, and so changed to a password.
+    * The zip is compared with the action at the same position, as {@link #requireFromKept} does; a
+    * Save to Disk entry with any entry of that action, by id and path.
+    *
+    * @param stored reads the actions of the stored task on an update, null on a create; read only
+    *               when a secret is asked for.
+    */
+   static void requireSecretsKept(List<ScheduleActionModel> asked, StoredActions stored,
+                                  boolean cloudSecrets)
+      throws Exception
+   {
+      if(cloudSecrets) {
+         return;
+      }
+
+      for(int i = 0; i < asked.size(); i++) {
+         if(!(asked.get(i) instanceof GeneralActionModel want)) {
+            continue;
+         }
+
+         boolean zip = Boolean.TRUE.equals(want.useCredential());
+
+         if(!zip && !anyCredential(want)) {
+            continue;
+         }
+
+         List<ScheduleActionModel> have = stored == null ? null : stored.actions();
+         GeneralActionModel same = have != null && i < have.size() &&
+            have.get(i) instanceof GeneralActionModel g ? g : null;
+
+         if(zip && !(same != null && Boolean.TRUE.equals(same.useCredential()) &&
+                     text(want.secretId()).equals(text(same.secretId()))))
+         {
+            throw new IllegalArgumentException(
+               "'actions[" + i + "].secretId' is not available: this server does not store " +
+               "secrets, so an id cannot hold the zip password and the Schedule page does not " +
+               "offer it. Set 'useCredential' false and give 'password'.");
+         }
+
+         for(int j = 0; j < want.serverFilePaths().size(); j++) {
+            ServerPathInfoModel info = want.serverFilePaths().get(j);
+
+            if(info.useCredential() && !holds(same, info)) {
+               throw new IllegalArgumentException(
+                  "'actions[" + i + "].serverFilePaths[" + j + "].secretId' is not available: " +
+                  "this server does not store secrets, so an id cannot hold the login and the " +
+                  "Schedule page does not offer it. Set 'useCredential' false and give " +
+                  "'username' and 'password'.");
+            }
+         }
+      }
+   }
+
+   private static boolean anyCredential(GeneralActionModel action) {
+      return action.serverFilePaths().stream().anyMatch(ServerPathInfoModel::useCredential);
+   }
+
+   /** Whether the stored action keeps the same secret id for the same path. */
+   private static boolean holds(GeneralActionModel stored, ServerPathInfoModel info) {
+      return stored != null && stored.serverFilePaths().stream().anyMatch(
+         have -> have.useCredential() && text(have.path()).equals(text(info.path())) &&
+            text(have.secretId()).equals(text(info.secretId())));
+   }
+
    /** Reads the actions of the stored task, in the order of the editor model. */
    @FunctionalInterface
    interface StoredActions {
