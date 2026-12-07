@@ -29,6 +29,7 @@ import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.asset.internal.ColumnIndexMap;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.SelectionVSAssembly;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.xmla.MemberObject;
@@ -748,7 +749,7 @@ public class RealtimeTableMetaData extends TableMetaData {
                Object cond = conds[i];
 
                if(cond instanceof CubeRange ? ((CubeRange) cond).evaluate(tuple) :
-                  ((RangeCondition) cond).evaluate(vals))
+                  evaluateRange((RangeCondition) cond, vals))
                {
                   ok = true;
                   break;
@@ -764,6 +765,48 @@ public class RealtimeTableMetaData extends TableMetaData {
          }
 
          return true;
+      }
+
+      /**
+       * Evaluate a range on the values of a row. The meta data keeps an empty string and a
+       * null as one null item, but a slider range distinguishes them (an empty string sorts
+       * after null, Bug #82974). A null item is therefore accepted if it meets the range
+       * either as null or as an empty string, so the blank item stays compatible when the
+       * range ends or starts on the empty string tick.
+       */
+      private boolean evaluateRange(RangeCondition cond, Object[] vals) {
+         if(cond.evaluate(vals)) {
+            return true;
+         }
+
+         List<Integer> blanks = new ArrayList<>();
+
+         for(int i = 0; i < vals.length && i < metas.length; i++) {
+            if(vals[i] == null && (metas[i].getType() == null || XSchema.STRING.equals(metas[i].getType()))) {
+               blanks.add(i);
+            }
+         }
+
+         if(blanks.isEmpty() || blanks.size() > 4) {
+            return false;
+         }
+
+         // try every combination of null / empty string for the blank items, except all null
+         for(int mask = 1; mask < (1 << blanks.size()); mask++) {
+            Object[] copy = vals.clone();
+
+            for(int b = 0; b < blanks.size(); b++) {
+               if((mask & (1 << b)) != 0) {
+                  copy[blanks.get(b)] = "";
+               }
+            }
+
+            if(cond.evaluate(copy)) {
+               return true;
+            }
+         }
+
+         return false;
       }
 
       private final ColumnMetaData[] metas;
