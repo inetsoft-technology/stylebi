@@ -413,11 +413,13 @@ public class WizVsService {
       }
 
       CreateViewsheetResult result;
+      DateComparisonInfo previousInfo = ((DateCompareAbleAssemblyInfo) assemblyInfo).getDateComparisonInfo();
 
       // The copy (when one was made) has already been added to rvs.getViewsheet() and marked primary.
       // Nothing below is durably committed until persistViewsheet returns, so a throw anywhere in this
-      // block must undo that live-runtime mutation (remove the copy, restore the original's primary flag)
-      // rather than leave the runtime holding an added/promoted copy the caller never learns about.
+      // block must undo that live-runtime mutation (remove the copy, restore the original's primary flag;
+      // for an in-place apply, restore the previous comparison) rather than leave the runtime holding an
+      // added/promoted copy or an inert comparison the caller never learns about.
       // Mirrors applyHighlight's identical rollback.
       try {
          // REUSE StyleBI's own JSON->DateComparisonInfo conversion (do not re-derive).
@@ -432,6 +434,15 @@ public class WizVsService {
 
          int sampleMaxRows = model.getSampleMaxRows() != null ? model.getSampleMaxRows() : 0;
          result = executeAndExtract(rvs, assembly, sampleMaxRows);
+
+         // StyleBI leaves a comparison inert when the chart has no date field on a time axis (none at
+         // all, or only on color/group), and the execution above still succeeds with the unchanged data.
+         // Report that as a rejection instead of a success; the catch below undoes the mutation.
+         if(!DateComparisonUtil.appliedDateComparison(assemblyInfo)) {
+            throw new IllegalArgumentException("Date comparison was not applied to assembly '" +
+               requestedAssemblyName + "': the chart has no date field to compare over");
+         }
+
          // Order matters: executeAndExtract runs executeView, which populates the chart's RT refs;
          // collectFlatBinding prefers RT refs, so it must come after. The binding itself is unchanged
          // by the comparison, but recomputing it keeps the response shape identical to /viewsheet/create.
@@ -460,6 +471,9 @@ public class WizVsService {
          if(rollbackCopy != null) {
             rvs.getViewsheet().removeAssembly(rollbackCopy.getName());
             demotedOriginal.setPrimary(true);
+         }
+         else {
+            ((DateCompareAbleAssemblyInfo) assemblyInfo).setDateComparisonInfo(previousInfo);
          }
 
          throw e;
