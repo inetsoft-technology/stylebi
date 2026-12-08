@@ -111,7 +111,7 @@
       "suffix": "/v2/companies?query={Query?:(domain:inetsoft.com AND created_at:2020-01-15)}"
     }, 
     {
-      "paged": "true", 
+      "paged": "false", 
       "name": "Company Search", 
       "suffix": "/v2/companies/autocomplete?name={Name}"
     }, 
