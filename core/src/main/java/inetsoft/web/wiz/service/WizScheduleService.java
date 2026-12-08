@@ -953,6 +953,13 @@ public class WizScheduleService {
       WizScheduleEditorOptions.requireSecretsKept(
          asked.actions(), storedActions, Tool.isCloudSecrets());
       ScheduleTaskService.ActionFeatures features = scheduleTaskService.getActionFeatures(real);
+
+      // Bug #83523: a user without Save to Disk keeps the option's refusal below
+      if(features.saveToDisk()) {
+         WizScheduleEditorOptions.requireLocationKept(
+            asked.actions(), storedActions, () -> scheduleTaskService.getServerLocations(real));
+      }
+
       boolean startTime = scheduleTaskService.isStartTimeEnabled(real);
 
       if(startTime && features.notificationEmail() && features.saveToDisk() &&

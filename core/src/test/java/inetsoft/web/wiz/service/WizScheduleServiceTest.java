@@ -859,6 +859,76 @@ class WizScheduleServiceTest {
                                  eq(ScheduleTaskScope.OWN), eq(true));
    }
 
+   /** Bug #83523: a Save to Disk path outside every server location is refused before it is stored. */
+   private ScheduleTaskEditorModel pathModel(Fixture f, String path) {
+      ScheduleTaskEditorModel base = saveToDiskModel(f, false);
+      GeneralActionModel built = GeneralActionModel.builder().label("a")
+         .actionType("ViewsheetAction").saveToServerEnabled(true)
+         .saveFormats(new String[] {"2"})
+         .addServerFilePaths(ServerPathInfoModel.builder().path(path).build()).build();
+      f.itemOf.put(built, f.itemOf.get(base.actions().get(0)));
+      return ScheduleTaskEditorModel.builder().from(base).actions(List.of(built)).build();
+   }
+
+   private void withLocation(Fixture f) {
+      when(f.tasks.getServerLocations(any())).thenReturn(List.of(
+         inetsoft.web.admin.schedule.model.ServerLocation.builder().label("QA-LOC")
+            .path("/tmp/qa-loc").build()));
+   }
+
+   @Test
+   void anEditorCreateOutsideEveryServerLocationIsRefusedAndNothingIsStored() throws Exception {
+      Fixture f = new Fixture(BOB);
+      withLocation(f);
+
+      IllegalArgumentException dry = assertThrows(IllegalArgumentException.class, () ->
+         f.service.saveEditorModel(null, null, pathModel(f, "/var/tmp/out"), false, f.wiz, "u/"));
+      assertTrue(dry.getMessage().contains("actions[0].serverFilePaths[0].path"),
+                 dry.getMessage());
+      assertThrows(IllegalArgumentException.class, () ->
+         f.service.saveEditorModel(null, null, pathModel(f, "qa/out"), true, f.wiz, "u/"));
+      verify(f.tasks, never()).createTask(any(), any(), any(), any(), any(), eq(true));
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(), any());
+   }
+
+   @Test
+   void anEditorUpdateOutsideEveryServerLocationIsRefusedAndTheTaskIsUnchanged()
+      throws Exception
+   {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+      withLocation(f);
+
+      assertThrows(IllegalArgumentException.class, () ->
+         f.service.saveEditorModel("mine", null, pathModel(f, "/var/tmp/out"), true, f.wiz, "u/"));
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+   }
+
+   @Test
+   void anEditorSaveInsideAServerLocationIsAccepted() throws Exception {
+      Fixture f = new Fixture(BOB);
+      withLocation(f);
+
+      ScheduleTaskEditorModel inside = pathModel(f, "/tmp/qa-loc/qa/out");
+      f.service.saveEditorModel(null, null, inside, true, f.wiz, "u/");
+
+      verify(f.tasks).createTask(eq(inside), any(), eq("u/"), any(),
+                                 eq(ScheduleTaskScope.OWN), eq(true));
+   }
+
+   @Test
+   void aUserWithoutSaveToDiskKeepsTheOptionRefusalForAPathOutsideTheLocations()
+      throws Exception
+   {
+      Fixture f = new Fixture(BOB);
+      withLocation(f);
+      withoutSaveToDisk(f, saveToDiskModel(f, false));
+
+      SecurityException e = assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel(null, null, pathModel(f, "/var/tmp/out"), true, f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("actions[0].saveToDisk"), e.getMessage());
+   }
+
    private ScheduleTaskEditorModel mailModel(Fixture f, String from) {
       GeneralActionModel built = GeneralActionModel.builder().label("a")
          .actionType("ViewsheetAction").deliverEmailsEnabled(true).to("a@example.com")

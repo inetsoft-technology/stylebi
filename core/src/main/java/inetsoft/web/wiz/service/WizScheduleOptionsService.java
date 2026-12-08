@@ -179,12 +179,28 @@ public class WizScheduleOptionsService {
          case "serverLocations" -> features.saveToDisk() ?
             (Object) scheduleTaskService.getServerLocationLabels(real) :
             unavailable("You do not have the Save to Disk option of the Schedule page.");
+         case "serverLocationPaths" -> features.saveToDisk() ?
+            (Object) serverLocationPaths(real) :
+            unavailable("You do not have the Save to Disk option of the Schedule page.");
          case "chainableTasks" -> chainableTasks(real);
          case "executeAs" -> executeAs(real);
          case "folders" -> folders(real);
          case "recipients" -> recipients(real);
          default -> throw new IllegalStateException("No such section: " + section);
       };
+   }
+
+   /**
+    * The folder behind each server location's label, as the Schedule page's location dropdown
+    * holds it, so a caller of the editor tools can write a path inside one (Bug #83523). The
+    * login of an FTP or SFTP location is not part of it.
+    */
+   private List<LocationPath> serverLocationPaths(Principal real) {
+      return scheduleTaskService.getServerLocations(real).stream()
+         .map(l -> new LocationPath(
+            l.label(), WizScheduleEditorOptions.hideLogin(l.path()),
+            l.pathInfoModel() != null && l.pathInfoModel().ftp()))
+         .toList();
    }
 
    private Permissions permissions(ActionFeatures features, Principal real) throws Exception {
@@ -520,9 +536,13 @@ public class WizScheduleOptionsService {
    public record HighlightView(String assembly, String highlight) {
    }
 
+   /** A server location's label and the folder behind it, and whether it is an FTP/SFTP one. */
+   public record LocationPath(String label, String path, boolean ftp) {
+   }
+
    static final List<String> SECTIONS = List.of(
       "permissions", "timeRanges", "timeZones", "locales", "formats", "serverLocations",
-      "chainableTasks", "executeAs", "folders", "recipients", "bookmarks", "parameters",
+      "serverLocationPaths", "chainableTasks", "executeAs", "folders", "recipients", "bookmarks", "parameters",
       "highlights", "tableAssemblies");
    private static final DateTimeFormatter HOUR_MINUTE = DateTimeFormatter.ofPattern("HH:mm");
    private static final Set<String> DASHBOARD_SECTIONS = Set.of(
