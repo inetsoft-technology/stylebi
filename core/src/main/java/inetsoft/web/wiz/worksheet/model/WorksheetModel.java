@@ -440,9 +440,21 @@ public record WorksheetModel(List<TableModel> tables, List<VariableModel> variab
        * @param namedGroup name of the named group assembly governing this group-by field, same
        *                   as set_group_aggregate's {@code namedGroup} option; {@code null} when
        *                   no named group is applied
+       * @param column     the group key's actual column name in the table's grouped output, read
+       *                   only: {@code "Year(D)"} for a group on a date-range column (whether made
+       *                   with {@code dateLevel} or put directly on an existing range column),
+       *                   {@code "D"} for a raw group, in the same qualification style as
+       *                   {@code field}. {@code field} reports the wrapped base column for a
+       *                   range-column group, so it cannot tell {@code D} from {@code Year(D)}
        */
       @JsonInclude(JsonInclude.Include.NON_NULL)
-      public record GroupModel(String field, String dateLevel, boolean timeSeries, String namedGroup) {}
+      public record GroupModel(String field, String dateLevel, boolean timeSeries,
+                               String namedGroup, String column)
+      {
+         public GroupModel(String field, String dateLevel, boolean timeSeries, String namedGroup) {
+            this(field, dateLevel, timeSeries, namedGroup, null);
+         }
+      }
 
       /**
        * A single aggregate measure.
