@@ -158,7 +158,8 @@ class RegionPropertyDialogServiceTest {
    @Test
    void aYTitleOfAChartNotDrawnAsALaneKeepsTheRotation() throws Exception {
       for(int type : new int[] { GraphTypes.CHART_3D_BAR, GraphTypes.CHART_PIE,
-                                 GraphTypes.CHART_RADAR, GraphTypes.CHART_MAP })
+                                 GraphTypes.CHART_RADAR, GraphTypes.CHART_MAP,
+                                 GraphTypes.CHART_MEKKO })
       {
          setChartType(type);
          assertFalse(open(ChartFormatConstants.Y_TITLE).getTitleFormatPaneModel().isRotationHidden(),

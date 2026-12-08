@@ -68,10 +68,22 @@ class GraphGeneratorIsLaneChartTest {
    void threeDPolarMapAndRelationTypesAreNot() {
       for(int type : new int[] { GraphTypes.CHART_3D_BAR, GraphTypes.CHART_PIE,
                                  GraphTypes.CHART_RADAR, GraphTypes.CHART_MAP,
-                                 GraphTypes.CHART_TREEMAP, GraphTypes.CHART_NETWORK })
+                                 GraphTypes.CHART_TREEMAP, GraphTypes.CHART_NETWORK,
+                                 GraphTypes.CHART_MEKKO })
       {
          assertFalse(GraphGenerator.isLaneChart(info(type)), "type " + type);
       }
+   }
+
+   // F1: the chart type rule and the coordinate rule of the layout agree. The marimekko builds a
+   // MekkoCoord (a parallel chart a ParallelCoord, only under the polar radar types, already excluded), not a RectCoord (issue 4.2: only
+   // rectangular coordinates have a row), so neither type is a lane chart.
+   @Test
+   void theTypeRuleAgreesWithTheCoordinateRule() {
+      assertFalse(inetsoft.graph.VGraph.isLaneCoord(new inetsoft.graph.coord.MekkoCoord()));
+      assertFalse(GraphGenerator.isLaneChart(info(GraphTypes.CHART_MEKKO)));
+      assertTrue(inetsoft.graph.VGraph.isLaneCoord(new inetsoft.graph.coord.RectCoord()));
+      assertTrue(GraphGenerator.isLaneChart(info(GraphTypes.CHART_BAR)));
    }
 
    @Test

@@ -32,6 +32,7 @@ import inetsoft.graph.internal.GDefaults;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.TableDataPath;
+import inetsoft.report.composition.graph.GraphGenerator;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.internal.graph.ChangeChartProcessor;
 import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
@@ -328,6 +329,13 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       TitlesDescriptor titles = desc == null ? null : desc.getTitlesDescriptor();
 
       if(getVizMark() == null || titles == null) {
+         return false;
+      }
+
+      // a chart type that keeps the rotated strip has no row (an unknown type is assumed to)
+      VSChartInfo cinfo = getVSChartInfo();
+
+      if(cinfo != null && !GraphGenerator.isLaneChart(cinfo)) {
          return false;
       }
 
