@@ -25,6 +25,7 @@ import inetsoft.uql.jdbc.*;
 import inetsoft.uql.schema.XSchema;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Builds the two single-column queries behind the wiz column-value endpoints. Values to compare are
@@ -103,16 +104,23 @@ final class WizColumnValueQueries {
       SQLHelper helper = SQLHelper.getSQLHelper(sql);
       StringBuilder in = new StringBuilder();
 
+      // The probe side is normalized here and bound bare: a function over an untyped parameter is
+      // rejected by Derby and older DB2. The column side uses LTRIM(RTRIM()), not TRIM(), which SQL
+      // Server before 2017 lacks. The SELECT still reads the raw column, so the stored spelling returns.
       for(int i = 0; i < values.size(); i++) {
          String var = VAR_PREFIX + i;
-         built.vars().put(var, values.get(i));
-         in.append(i == 0 ? "" : ", ").append("UPPER(TRIM($(").append(var).append(")))");
+         built.vars().put(var, normalize(values.get(i)));
+         in.append(i == 0 ? "" : ", ").append("$(").append(var).append(")");
       }
 
       String column = helper.quotePath(built.columnPath(), true);
       sql.combineWhereByAnd(new XExpressionCondition(new XExpression(
-         "UPPER(TRIM(" + column + ")) IN (" + in + ")", XExpression.EXPRESSION)));
+         "UPPER(LTRIM(RTRIM(" + column + "))) IN (" + in + ")", XExpression.EXPRESSION)));
       return built;
+   }
+
+   static String normalize(String value) {
+      return value.trim().toUpperCase(Locale.ROOT);
    }
 
    private static String selectColumn(UniformSQL sql, String attribute, String dtype) {

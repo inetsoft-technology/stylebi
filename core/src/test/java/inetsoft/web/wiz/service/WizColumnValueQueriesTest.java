@@ -39,6 +39,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.lang.reflect.Constructor;
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
@@ -106,18 +107,25 @@ class WizColumnValueQueriesTest {
 
    @Test
    void existsBindsEveryValueAsAVariableAndNeverAsSqlText() throws Exception {
-      List<String> values = List.of("O'Brien", "back\\slash", "$(evil)");
+      List<String> values = List.of(" O'Brien ", "back\\slash", "$(evil)");
       WizColumnValueQueries.Built built =
          WizColumnValueQueries.existsForTest(h2(), "CUSTOMERS", "NAME", "string", values, 100, 15);
 
       String text = sql(built);
-      assertFalse(text.contains("O'Brien"), text);
-      assertFalse(text.contains("back\\slash"), text);
-      assertFalse(text.contains("evil"), text);
-      assertTrue(text.contains("$(wiz_v0)") && text.contains("$(wiz_v2)"), text);
-      assertEquals("O'Brien", built.vars().get("wiz_v0"));
-      assertEquals("$(evil)", built.vars().get("wiz_v2"));
-      assertTrue(text.toUpperCase().contains("UPPER(TRIM("), text);
+      String upper = text.toUpperCase(Locale.ROOT);
+      assertFalse(upper.contains("O'BRIEN"), text);
+      assertFalse(upper.contains("BACK\\SLASH"), text);
+      assertFalse(upper.contains("EVIL"), text);
+      assertTrue(text.contains("$(wiz_v0), $(wiz_v1), $(wiz_v2))"), text);
+      // the parameters are bound bare: no function is applied to an untyped parameter
+      assertFalse(upper.contains("UPPER($(") || upper.contains("TRIM($("), text);
+      // the probe values are normalized in Java, the column in SQL with portable LTRIM/RTRIM
+      assertEquals("O'BRIEN", built.vars().get("wiz_v0"));
+      assertEquals("BACK\\SLASH", built.vars().get("wiz_v1"));
+      assertEquals("$(EVIL)", built.vars().get("wiz_v2"));
+      assertTrue(upper.contains("UPPER(LTRIM(RTRIM(") && upper.contains("NAME") && upper.contains(" IN ("),
+                 text);
+      assertFalse(upper.contains("UPPER(TRIM("), text);
       assertEquals(100, built.query().getMaxRows());
    }
 

@@ -33,6 +33,8 @@ import inetsoft.web.wiz.model.ColumnValuesExistResponse;
 import inetsoft.web.wiz.model.ColumnValuesResponse;
 import inetsoft.web.wiz.request.ColumnValuesExistRequest;
 import inetsoft.web.wiz.request.ColumnValuesRequest;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,9 +42,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.beans.PropertyChangeListener;
 import java.sql.SQLTimeoutException;
 import java.util.*;
-import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 /**
  * Live distinct values of one string column of a physical JDBC table, for wiz's filter-value
@@ -57,6 +60,7 @@ public class WizColumnValueService {
    static final int EXISTS_MAX_ROWS = 100;
    static final int QUERY_TIMEOUT_SECONDS = 15;
    static final String CACHE_TIMEOUT_PROPERTY = "wiz.columnValues.cache.timeout";
+   static final int CACHE_LIMIT = 200;
    private static final long DEFAULT_CACHE_TIMEOUT = 600_000L;
 
    @FunctionalInterface
@@ -79,29 +83,47 @@ public class WizColumnValueService {
 
    @Autowired
    public WizColumnValueService(XRepository xrepository, DataSourceService dataSourceService,
-                                MetadataApiService metadataApiService)
+                                MetadataApiService metadataApiService,
+                                DataSourceRegistry dataSourceRegistry)
    {
-      this(xrepository, dataSourceService, metadataApiService,
-           (query, vars, principal) -> XRepository.getRepository().execute(
+      this(xrepository, dataSourceService, metadataApiService, dataSourceRegistry,
+           (query, vars, principal) -> xrepository.execute(
               principal.getName(), query, vars, principal, true, null),
-           clear -> DataSourceRegistry.getRegistry().addRefreshedListener(evt -> clear.run()),
-           null, null);
+           null, null, System::currentTimeMillis);
    }
 
    WizColumnValueService(XRepository xrepository, DataSourceService dataSourceService,
-                         MetadataApiService metadataApiService, QueryRunner runner,
-                         Consumer<Runnable> onDataSourceRefresh, ListBuilder listBuilder,
-                         ExistsBuilder existsBuilder)
+                         MetadataApiService metadataApiService,
+                         DataSourceRegistry dataSourceRegistry, QueryRunner runner,
+                         ListBuilder listBuilder, ExistsBuilder existsBuilder, LongSupplier clock)
    {
       this.dataSourceService = dataSourceService;
       this.metadataApiService = metadataApiService;
+      this.dataSourceRegistry = dataSourceRegistry;
       this.runner = runner;
+      this.clock = clock;
       this.listBuilder = listBuilder != null ? listBuilder : (t, a, d, max, p) ->
          WizColumnValueQueries.list(t, a, d, max, QUERY_TIMEOUT_SECONDS, xrepository, p);
       this.existsBuilder = existsBuilder != null ? existsBuilder : (t, a, d, v, max, p) ->
          WizColumnValueQueries.exists(t, a, d, v, max, QUERY_TIMEOUT_SECONDS, xrepository, p);
-      this.cache = new DataCache<>(1000, cacheTimeout());
-      onDataSourceRefresh.accept(cache::clear);
+      this.cacheTtl = cacheTimeout();
+      this.cache = new DataCache<>(CACHE_LIMIT, cacheTtl);
+      this.refreshListener = evt -> cache.clear();
+   }
+
+   @PostConstruct
+   public void addListeners() {
+      dataSourceRegistry.addRefreshedListener(refreshListener);
+   }
+
+   @PreDestroy
+   public void removeListeners() {
+      try {
+         dataSourceRegistry.removeRefreshedListener(refreshListener);
+      }
+      catch(Exception e) {
+         LOG.debug("Failed to remove the data source refresh listener during shutdown", e);
+      }
    }
 
    public ColumnValuesResponse listValues(ColumnValuesRequest req, XPrincipal principal) {
@@ -114,7 +136,7 @@ public class WizColumnValueService {
       boolean useCache = !"true".equalsIgnoreCase(SreeEnv.getProperty("replet.browseData.nocache"));
 
       if(useCache) {
-         ColumnValuesResponse cached = cache.get(key);
+         ColumnValuesResponse cached = cachedResponse(key);
 
          if(cached != null) {
             return cached;
@@ -142,7 +164,7 @@ public class WizColumnValueService {
          new ColumnValuesResponse(true, distinctStrings(raw, maxValues), raw.size() >= maxRows);
 
       if(useCache) {
-         cache.put(key, response);
+         cache.put(key, new Cached(response, clock.getAsLong()));
       }
 
       return response;
@@ -178,6 +200,25 @@ public class WizColumnValueService {
    private record Target(ResolvedJdbcTable table, String attribute, String dtype) {
    }
 
+   /** A cached response and when it was fetched: DataCache expiry is idle-based, this is a TTL. */
+   private record Cached(ColumnValuesResponse response, long fetchedAt) {
+   }
+
+   private ColumnValuesResponse cachedResponse(String key) {
+      Cached cached = cache.get(key);
+
+      if(cached == null) {
+         return null;
+      }
+
+      if(clock.getAsLong() - cached.fetchedAt() >= cacheTtl) {
+         cache.remove(key);
+         return null;
+      }
+
+      return cached.response();
+   }
+
    @FunctionalInterface
    private interface BuildStep {
       WizColumnValueQueries.Built build() throws Exception;
@@ -198,6 +239,11 @@ public class WizColumnValueService {
          throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to data source: " + ds);
       }
       catch(Exception e) {
+         if(isUnavailable(e) || isTimeout(e)) {
+            throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT,
+               "Data source " + ds + " is unreachable or timed out: " + summarize(e));
+         }
+
          throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
             "Table " + tableName + " not found in data source " + ds + ": " + summarize(e));
       }
@@ -224,8 +270,7 @@ public class WizColumnValueService {
 
       try {
          WizColumnValueQueries.Built built = step.build();
-         node = runner.run(built == null ? null : built.query(),
-                           built == null ? new VariableTable() : built.vars(), principal);
+         node = runner.run(built.query(), built.vars(), principal);
       }
       catch(ResponseStatusException e) {
          throw e;
@@ -278,6 +323,7 @@ public class WizColumnValueService {
          allowed = dataSourceService.checkPermission(ds, ResourceAction.READ, principal);
       }
       catch(Exception e) {
+         LOG.debug("Permission check failed for data source {}, denying", ds, e);
          allowed = false;
       }
 
@@ -307,20 +353,31 @@ public class WizColumnValueService {
          }
       }
 
-      return new ArrayList<>(out);
+      return List.copyOf(out);
    }
 
-   private static boolean isTimeout(Throwable e) {
+   private static boolean isUnavailable(Throwable e) {
+      for(Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+         if(t instanceof DatasourceUnreachableException || t instanceof DatasourceBudgetExceededException) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   static boolean isTimeout(Throwable e) {
       for(Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
          if(t instanceof SQLTimeoutException) {
             return true;
          }
+      }
 
-         String m = t.getMessage();
+      // Fallback for drivers that report a cancelled statement without SQLTimeoutException.
+      for(Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+         String m = t.getMessage() == null ? "" : t.getMessage().toLowerCase(Locale.ROOT);
 
-         if(m != null && (m.toLowerCase(Locale.ROOT).contains("timed out")
-            || m.toLowerCase(Locale.ROOT).contains("timeout")))
-         {
+         if(m.contains("timed out") || m.contains("timeout expired") || m.contains("timeout exceeded")) {
             return true;
          }
       }
@@ -351,9 +408,13 @@ public class WizColumnValueService {
 
    private final DataSourceService dataSourceService;
    private final MetadataApiService metadataApiService;
+   private final DataSourceRegistry dataSourceRegistry;
    private final QueryRunner runner;
+   private final LongSupplier clock;
+   private final long cacheTtl;
    private final ListBuilder listBuilder;
    private final ExistsBuilder existsBuilder;
-   private final DataCache<String, ColumnValuesResponse> cache;
+   private final DataCache<String, Cached> cache;
+   private final PropertyChangeListener refreshListener;
    private static final Logger LOG = LoggerFactory.getLogger(WizColumnValueService.class);
 }

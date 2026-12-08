@@ -27,8 +27,10 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.jdbc.ConnectionPoolFactory;
 import inetsoft.uql.jdbc.JDBCDataSource;
+import inetsoft.uql.jdbc.JDBCQuery;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.schema.XTypeNode;
+import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.Config;
 import inetsoft.uql.util.Drivers;
 import inetsoft.util.Plugins;
@@ -41,6 +43,7 @@ import inetsoft.web.wiz.request.ColumnValuesRequest;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -49,10 +52,11 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.beans.PropertyChangeListener;
 import java.lang.reflect.Constructor;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -97,22 +101,35 @@ class WizColumnValueServiceTest {
    private final DataSourceService dss = mock(DataSourceService.class);
    private final MetadataApiService meta = mock(MetadataApiService.class);
    private final AtomicInteger runs = new AtomicInteger();
-   private final AtomicReference<Runnable> refresh = new AtomicReference<>();
+   private final DataSourceRegistry registry = mock(DataSourceRegistry.class);
+   private final AtomicLong now = new AtomicLong(1_000_000L);
    private List<Object> rows = new ArrayList<>();
    private int colCount = 1;
    private Exception failure;
 
+   private static WizColumnValueQueries.Built dummyBuilt() {
+      return new WizColumnValueQueries.Built(new JDBCQuery(), new VariableTable(), "T.STATE");
+   }
+
    private WizColumnValueService service() throws Exception {
       when(dss.checkPermission(eq("ds"), eq(ResourceAction.READ), any())).thenReturn(true);
-      return new WizColumnValueService(mock(XRepository.class), dss, meta,
+      WizColumnValueService s = new WizColumnValueService(mock(XRepository.class), dss, meta, registry,
          (q, vars, p) -> {
             runs.incrementAndGet();
             if(failure != null) throw failure;
             return new ListTableNode(rows, colCount);
          },
-         refresh::set,
-         (table, attr, dtype, cap, p) -> null,
-         (table, attr, dtype, values, cap, p) -> null);
+         (table, attr, dtype, cap, p) -> dummyBuilt(),
+         (table, attr, dtype, values, cap, p) -> dummyBuilt(),
+         now::get);
+      s.addListeners();
+      return s;
+   }
+
+   private PropertyChangeListener refreshListener() {
+      ArgumentCaptor<PropertyChangeListener> captor = ArgumentCaptor.forClass(PropertyChangeListener.class);
+      verify(registry).addRefreshedListener(captor.capture());
+      return captor.getValue();
    }
 
    private void table(String column, String type) throws Exception {
@@ -203,9 +220,91 @@ class WizColumnValueServiceTest {
       assertEquals(1, runs.get());
       s.listValues(listReq(5), user("bob"));
       assertEquals(2, runs.get());
-      refresh.get().run();
+      refreshListener().propertyChange(null);
       s.listValues(listReq(5), user("alice"));
       assertEquals(3, runs.get());
+   }
+
+   @Test
+   void refreshListenerIsRemovedOnShutdown() throws Exception {
+      WizColumnValueService s = service();
+      PropertyChangeListener listener = refreshListener();
+      s.removeListeners();
+      verify(registry).removeRefreshedListener(listener);
+   }
+
+   @Test
+   void aHotCacheEntryStillExpiresAfterTheTtl() throws Exception {
+      WizColumnValueService s = service();
+      table("STATE", XSchema.STRING);
+      rows = new ArrayList<>(List.of("CA"));
+      long start = now.get();
+      s.listValues(listReq(5), user("alice"));
+      assertEquals(1, runs.get());
+
+      // Read it repeatedly within the TTL: every read is a hit, and none of them extends its life.
+      for(long t = 60_000L; t < 600_000L; t += 60_000L) {
+         now.set(start + t);
+         s.listValues(listReq(5), user("alice"));
+      }
+
+      assertEquals(1, runs.get());
+      now.set(start + 600_000L);
+      s.listValues(listReq(5), user("alice"));
+      assertEquals(2, runs.get());
+   }
+
+   @Test
+   void cachedValuesAreImmutable() throws Exception {
+      WizColumnValueService s = service();
+      table("STATE", XSchema.STRING);
+      rows = new ArrayList<>(List.of("CA"));
+      ColumnValuesResponse r = s.listValues(listReq(5), user("u"));
+      assertThrows(UnsupportedOperationException.class, () -> r.values().add("NY"));
+   }
+
+   @Test
+   void unreachableOrTimedOutDatasourceIs504NotTableNotFound() throws Exception {
+      WizColumnValueService s = service();
+      when(meta.resolveJdbcTable("ds", null, null, "T"))
+         .thenThrow(new DatasourceUnreachableException("ds", "connection refused"));
+      assertEquals(HttpStatus.GATEWAY_TIMEOUT, assertThrows(ResponseStatusException.class,
+         () -> s.listValues(listReq(5), user("u"))).getStatusCode());
+      reset(meta);
+      when(meta.resolveJdbcTable("ds", null, null, "T"))
+         .thenThrow(new DatasourceBudgetExceededException("ds", 30));
+      assertEquals(HttpStatus.GATEWAY_TIMEOUT, assertThrows(ResponseStatusException.class,
+         () -> s.listValues(listReq(5), user("u"))).getStatusCode());
+      reset(meta);
+      when(meta.resolveJdbcTable("ds", null, null, "T"))
+         .thenThrow(new Exception("Table T not found"));
+      assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, assertThrows(ResponseStatusException.class,
+         () -> s.listValues(listReq(5), user("u"))).getStatusCode());
+      reset(meta);
+      when(meta.resolveJdbcTable("ds", null, null, "T"))
+         .thenThrow(new DatasourceNotFoundException("ds"));
+      assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+         () -> s.listValues(listReq(5), user("u"))).getStatusCode());
+   }
+
+   @Test
+   void permissionCheckFailureFailsClosed() throws Exception {
+      WizColumnValueService s = service();
+      when(dss.checkPermission(eq("ds"), eq(ResourceAction.READ), any()))
+         .thenThrow(new RuntimeException("security provider down"));
+      assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+         () -> s.listValues(listReq(5), user("u"))).getStatusCode());
+      assertEquals(0, runs.get());
+   }
+
+   @Test
+   void timeoutDetectionPrefersTheExceptionTypeAndIgnoresUnrelatedTimeoutWords() {
+      assertTrue(WizColumnValueService.isTimeout(
+         new Exception("x", new java.sql.SQLTimeoutException("cancelled"))));
+      assertTrue(WizColumnValueService.isTimeout(new Exception("Read timed out")));
+      assertTrue(WizColumnValueService.isTimeout(new Exception("Query timeout expired")));
+      assertFalse(WizColumnValueService.isTimeout(
+         new Exception("Invalid value for property socketTimeout")));
    }
 
    @Test
