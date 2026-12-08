@@ -353,7 +353,7 @@ final class WizScheduleEditorOptions {
    private static boolean storedPath(StoredActions stored, String path) throws Exception {
       for(ScheduleActionModel have : stored.actions()) {
          if(have instanceof GeneralActionModel g &&
-            g.serverFilePaths().stream().anyMatch(info -> text(info.path()).equals(text(path))))
+            g.serverFilePaths().stream().anyMatch(info -> path.equals(info.path())))
          {
             return true;
          }
@@ -368,7 +368,9 @@ final class WizScheduleEditorOptions {
     * compared by server, as the save compares it with a location's login.
     */
    private static boolean insideLocation(ServerPathInfoModel info, List<ServerLocation> locations) {
-      String path = info.path().trim();
+      // the path as the save stores it: the editor route does not trim, so a leading space makes
+      // a relative path outside every location
+      String path = info.path();
       boolean remote = info.ftp() || isRemote(path);
 
       for(ServerLocation location : locations) {

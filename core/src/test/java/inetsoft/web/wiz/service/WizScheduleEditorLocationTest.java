@@ -105,6 +105,23 @@ class WizScheduleEditorLocationTest {
    }
 
    @Test
+   void aPathWithLeadingOrTrailingSpaceIsComparedAsStored() {
+      // the editor route stores the path as sent, so " /tmp/qa-loc/x" is a relative path
+      refuses(" /tmp/qa-loc/x");
+      refuses("\t/tmp/qa-loc/x");
+      refuses("/tmp/qa-loc ");
+      refuses("C:\\out\\reports ");
+      // a trailing space inside the folder stays inside it
+      accepts("/tmp/qa-loc/x ");
+      assertThrows(IllegalArgumentException.class, () -> check(
+         List.of(save(remote(" sftp://files.example.com/drop/a.pdf"))), null, LOCATIONS));
+      // a stored legacy path with the same space is held as it is, not trimmed to a match
+      assertThrows(IllegalArgumentException.class, () -> check(
+         List.of(save(file(" /var/tmp/legacy"))), List.of(save(file("/var/tmp/legacy"))),
+         LOCATIONS));
+   }
+
+   @Test
    void aSiblingFolderThatOnlySharesThePrefixIsRefused() {
       refuses("/tmp/qa-loc-evil/x");
       refuses("/tmp/qa-locx");

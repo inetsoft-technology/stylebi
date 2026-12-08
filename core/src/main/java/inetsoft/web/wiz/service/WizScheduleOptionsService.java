@@ -542,8 +542,8 @@ public class WizScheduleOptionsService {
 
    static final List<String> SECTIONS = List.of(
       "permissions", "timeRanges", "timeZones", "locales", "formats", "serverLocations",
-      "serverLocationPaths", "chainableTasks", "executeAs", "folders", "recipients", "bookmarks", "parameters",
-      "highlights", "tableAssemblies");
+      "serverLocationPaths", "chainableTasks", "executeAs", "folders", "recipients", "bookmarks",
+      "parameters", "highlights", "tableAssemblies");
    private static final DateTimeFormatter HOUR_MINUTE = DateTimeFormatter.ofPattern("HH:mm");
    private static final Set<String> DASHBOARD_SECTIONS = Set.of(
       "bookmarks", "parameters", "highlights", "tableAssemblies");
