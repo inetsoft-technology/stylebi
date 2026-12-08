@@ -951,6 +951,17 @@ public class MVCreatorUtil {
          if(String.class.equals(result)) {
             result = Util.getColType(table, index, result, 1000);
          }
+         // a DATE column whose values are timestamps (e.g. an Oracle DATE, which the driver
+         // returns as a java.sql.Timestamp with the time of day) is stored and returned as a
+         // timestamp, otherwise the time of day is lost. This is decided once per column
+         // when the MV is built (the type is kept in MV.types for every block and for
+         // incremental builds), and a column of real java.sql.Date values stays a date
+         // (Bug #83422).
+         else if(java.sql.Date.class.equals(result) &&
+                 java.sql.Timestamp.class.equals(Util.getColType(table, index, result, 1000)))
+         {
+            result = java.sql.Timestamp.class;
+         }
          else if(Tool.isNumberClass(result)) {
             // numbers of different types are not a mixed type column, use the type that holds
             // them all, otherwise a value out of the declared type is converted back to it by

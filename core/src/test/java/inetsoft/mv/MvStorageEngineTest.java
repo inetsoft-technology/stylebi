@@ -1272,10 +1272,10 @@ class MvStorageEngineTest {
             assertEquals(-3.75, ((MVMeasureColumn) price).getValue(4), 0);
             assertEquals(1000000.0, ((MVMeasureColumn) price).getValue(6), 0);
 
-            // a timestamp measure is an unsigned int column holding whole seconds
+            // a timestamp measure is a double column holding the exact milliseconds, not the
+            // whole seconds of the unsigned int column that loses them (Bug #83422)
             XDimIndex stamp = sub.getIndex(sub.indexOfHeader("ts"));
-            assertInstanceOf(MVTimestampIntColumn.class, stamp);
-            assertInstanceOf(MVUIntColumn.class, stamp);
+            assertInstanceOf(MVDoubleColumn.class, stamp);
             assertEquals((double) ts(4).getTime(), ((MVMeasureColumn) stamp).getValue(4), 0);
             assertEquals((double) ts(2).getTime(), ((MVMeasureColumn) stamp).getValue(2), 0);
 
@@ -1302,9 +1302,8 @@ class MvStorageEngineTest {
       }
 
       @Test
-      void nullTimestampFallsBackToDouble() throws Exception {
-         // the unsigned int column cannot hold the null marker (a negative double), so a
-         // timestamp column that has a null is stored as a double column
+      void nullTimestampIsStoredAsDouble() throws Exception {
+         // a timestamp column is a double column whether or not it has a null
          Built built = build("types-nullts", data(true), true, null, "false");
 
          try {
