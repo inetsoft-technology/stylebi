@@ -54,7 +54,7 @@
   --ln-shadow-medium: var(--inet-shadow-medium, 0 2px 4px rgba(0, 0, 0, 0.08), 0 1px 6px rgba(0, 0, 0, 0.05));
   --ln-focus: var(--inet-focus-ring-color, rgba(217, 122, 26, 0.28));
   --ln-focus-width: 2px;
-  --ln-nav-h: 56px;
+  --ln-nav-h: var(--inet-navbar-height, 44px);
 }
 
 /* PR7 shell state colours for pages without a custom theme (O3): a themed login page keeps the
@@ -102,13 +102,14 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: var(--ln-toolbar);
-  border-bottom: 1px solid var(--ln-border);
-  color: var(--ln-text-strong);
+  /* the portal's top bar: its navbar colours and 44px height, so the login page opens in the same frame */
+  background: var(--inet-navbar-bg-color, var(--ln-toolbar));
+  border-bottom: none;
+  color: var(--inet-navbar-text-color, var(--ln-text-strong));
 }
 
 .custom-logo {
-  height: 40px;
+  height: 28px;
   width: auto;
 }
 
@@ -126,8 +127,20 @@ body {
   text-decoration: none;
 }
 
+/* The portal's own logo glyph (the wave mark it shows in its top bar when no custom logo is set),
+   in the primary colour, instead of the bare word. */
+.auth-brand-icon {
+  color: var(--ln-primary);
+  line-height: var(--ln-nav-h);
+  /* the glyph's drawn area sits 2.5px above the middle of its box and 14px in from its left edge
+     (measured at 50px): nudge it onto the bar's centre line and the bar's own side padding */
+  position: relative;
+  top: 2px;
+  margin-left: -14px;
+}
+
 .auth-brand-text {
-  color: var(--ln-text-strong);
+  color: var(--inet-navbar-text-color, var(--ln-text-strong));
   font-size: 18px;
   font-weight: 600;
   line-height: 1.2;
@@ -184,7 +197,7 @@ body {
   background: transparent;
   border: none;
   color: var(--ln-text-strong);
-  font-size: 24px;
+  font-size: 20px;
   line-height: 1.2;
   font-weight: 600;
 }
@@ -394,6 +407,30 @@ body {
 #activeSession .modal-footer .btn-primary:hover {
   background: var(--ln-primary-hover);
   border-color: var(--ln-primary-hover);
+}
+
+/* Light shell: the primary button is the portal's tinted one (35% of the primary mixed into the
+   surface, a primary edge, the primary text colour; 50% on hover), not a solid orange block, so the
+   sign-in button sits in the page as the portal's own primary buttons do. Same recipe as
+   `.viz-shell .btn.btn-primary` in the portal's _bootstrap-override.scss. The dark shell keeps the
+   solid fill above (a tint on a dark surface reads as disabled), and a custom theme keeps its own
+   solid primary, whose text colour this page cannot know. */
+:root:not(.shell-dark):not(.custom-theme) :is(#loginButton.btn-primary,
+    .login-left .btn-primary,
+    .restricted-action-btn--primary,
+    #activeSession .modal-footer .btn-primary) {
+  background: color-mix(in srgb, var(--ln-primary) 35%, var(--ln-card));
+  border-color: var(--ln-primary);
+  color: var(--inet-primary-text-color, #4A2500);
+}
+
+:root:not(.shell-dark):not(.custom-theme) :is(#loginButton.btn-primary,
+    .login-left .btn-primary,
+    .restricted-action-btn--primary,
+    #activeSession .modal-footer .btn-primary):is(:hover, :active) {
+  background: color-mix(in srgb, var(--ln-primary) 50%, var(--ln-card));
+  border-color: var(--ln-primary);
+  color: var(--inet-primary-text-color, #4A2500);
 }
 
 /* The filled buttons leave a 2px gap, in the surface behind them, between the fill and the ring, as
@@ -646,7 +683,7 @@ div.loading-indicator.loading {
   }
 
   .login-left .card-header {
-    font-size: 22px;
+    font-size: 20px;
   }
 }
 
@@ -722,4 +759,33 @@ div.loading-indicator.loading {
   font-weight: 700;
   line-height: 16px;
   text-align: center;
+}
+
+/* Shell dark: the page behind the card is one flat step darker than the card (#1c1b1f under #252428),
+   so the card reads as raised. The light page's top-to-bottom gradient ends on the alternate surface
+   (#2d2b30), lighter than the card, and its orange corner glow mixes to a muddy brown, so dark drops
+   both. The fields are recessed one step below the card, as the portal's dark inputs are. */
+:where(.shell-dark) .login-root {
+  background: var(--ln-bg);
+}
+
+:where(.shell-dark) .dot-grid {
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+}
+
+:where(.shell-dark) .login-left .card {
+  border-color: var(--ln-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+:where(.shell-dark) .login-left .form-control {
+  background: var(--ln-bg);
+}
+
+/* Shell dark: the top bar is a visible band, one step lighter than the page (#2d2b30 over #1c1b1f)
+   with a hairline under it, as the light page's bar is. The portal's own dark navbar colour (#141316)
+   is only 1.1:1 off this page, so on a page without the portal's chrome it reads as no band at all. */
+:where(.shell-dark) .bg-navbar-top {
+  background: var(--ln-bg-alt);
+  border-bottom: 1px solid var(--ln-border);
 }
