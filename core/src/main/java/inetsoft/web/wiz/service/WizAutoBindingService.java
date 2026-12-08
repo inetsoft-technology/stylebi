@@ -2341,8 +2341,8 @@ public class WizAutoBindingService {
     * Returns the first non-filter recommendation, applying {@code intentCategory} scoring
     * when the top recommendation is a chart.
     */
-   private VSObjectRecommendation selectTopRecommendation(List<VSObjectRecommendation> recs,
-                                                           String intentCategory)
+   static VSObjectRecommendation selectTopRecommendation(List<VSObjectRecommendation> recs,
+                                                         String intentCategory)
    {
       for(VSObjectRecommendation rec : recs) {
          if(rec instanceof VSChartRecommendation vcr) {
@@ -2357,7 +2357,17 @@ public class WizAutoBindingService {
             List<ChartInfo> chartInfos = vcr.getChartInfos();
 
             if(chartInfos != null && !chartInfos.isEmpty()) {
-               vcr.setSelectedIndex(0);
+               // No pins means no prefInfos, so the intent has to steer the (best-first) chartInfos.
+               ChartInfo intentInfo = prefInfos == null || prefInfos.isEmpty()
+                  ? selectFirstChartInfoForIntent(chartInfos, intentCategory) : null;
+
+               if(intentInfo != null) {
+                  setChartSelectedIndex(vcr, intentInfo);
+               }
+               else {
+                  vcr.setSelectedIndex(0);
+               }
+
                return vcr;
             }
 
@@ -2491,6 +2501,26 @@ public class WizAutoBindingService {
             }
          }
       }
+   }
+
+   /**
+    * Returns the first entry of the best-first {@code chartInfos} whose chart type belongs to
+    * {@code intentCategory}, or null when the intent is absent/unknown or no entry matches.
+    */
+   private static ChartInfo selectFirstChartInfoForIntent(List<ChartInfo> chartInfos,
+                                                          String intentCategory)
+   {
+      Set<Integer> categoryTypes = intentCategory != null
+         ? INTENT_CATEGORY_CHART_TYPES.get(intentCategory) : null;
+
+      if(categoryTypes == null || categoryTypes.isEmpty()) {
+         return null;
+      }
+
+      return chartInfos.stream()
+         .filter(info -> categoryTypes.contains(info.getChartType()))
+         .findFirst()
+         .orElse(null);
    }
 
    /** Returns the best {@link ChartInfo} from {@code prefInfos}, filtered by {@code intentCategory}. */
