@@ -493,6 +493,8 @@ public final class WizardRecommenderUtil {
     * instead of vetoing the chart down to a table.
     */
    private static void capCardinalityByRanking(AssetEntry entry, CardinalityData data) {
+      // the recorded cardinality is the freshly measured one again; drop a stale uncapped count
+      entry.setProperty(ChartRecommenderUtil.UNCAPPED_CARDINALITY, null);
       String topN = entry.getProperty("topN");
 
       if(topN == null) {
@@ -506,6 +508,8 @@ public final class WizardRecommenderUtil {
             return;
          }
 
+         entry.setProperty(ChartRecommenderUtil.UNCAPPED_CARDINALITY,
+                           String.valueOf(data.getCardinality()));
          entry.setProperty("cardinality", String.valueOf(n));
          int dataSetSize = Math.max(data.getDataSetSize(), n);
          double pct = Math.min(data.getCardinalityPercentage(), (double) n / dataSetSize * 100.0);

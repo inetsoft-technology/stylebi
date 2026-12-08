@@ -21,17 +21,29 @@ import inetsoft.uql.asset.DateRangeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.graph.*;
 
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Map;
+import java.util.Set;
 
 public class ChartRefComparator implements Comparator<ChartRef> {
    public ChartRefComparator(Map<String, Integer> cardinalities) {
+      this(cardinalities, Collections.emptySet());
+   }
+
+   /**
+    * @param cardinalities full name to (ranking-capped) cardinality.
+    * @param ranked full names of the dimensions carrying a top-/bottom-N ranking.
+    */
+   public ChartRefComparator(Map<String, Integer> cardinalities, Set<String> ranked) {
       this.cardinalities = cardinalities;
+      this.ranked = ranked != null ? ranked : Collections.emptySet();
    }
 
    // dimension before measure
    // date before no-date
    // date sort according to level
+   // unranked string dim before ranked string dim
    // string dim according to cardinality
    @Override
    public int compare(ChartRef a, ChartRef b) {
@@ -60,6 +72,19 @@ public class ChartRefComparator implements Comparator<ChartRef> {
 
          if(!datea && dateb) {
             return 1;
+         }
+
+         // A viewsheet top-N is applied within each value of the dimensions grouped before the
+         // ranked one, so a ranked dimension goes inside the unranked ones to rank per group.
+         // Its capped cardinality (N) is small and would otherwise sort it outermost, turning a
+         // per-group top-N into a global one. This relies on ChartDescriptor.rankPerGroup being
+         // true (the default, never changed by wiz auto-binding): when false, ChartVSAQuery's
+         // VComparator moves ranked dimensions to the front of the grouping and ranks globally.
+         boolean rankeda = ranked.contains(a.getFullName());
+         boolean rankedb = ranked.contains(b.getFullName());
+
+         if(rankeda != rankedb) {
+            return rankeda ? 1 : -1;
          }
 
          return compareCardinality(a, b);
@@ -141,4 +166,5 @@ public class ChartRefComparator implements Comparator<ChartRef> {
    }
 
    private Map<String, Integer> cardinalities;
+   private final Set<String> ranked;
 }
