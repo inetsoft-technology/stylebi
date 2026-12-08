@@ -528,6 +528,57 @@ describe("ChartAxisArea link cue - touch-only dots", () => {
       expect(s.comp.dotStats).toEqual({ drawn: 1, skippedEdge: 1, skippedNeighbor: 0 });
    });
 
+   describe("vertical (Y) axis", () => {
+      // a left Y axis 76 px wide: labels right-aligned, 38.75 px slots, the axis edge at x 74
+      const ySlot = (i: number, textEnd: number): ChartRegion => label(i, 1, 67, {
+         textBox: [textEnd - 40, 62.125 + 38.75 * i, textEnd, 62.125 + 38.75 * i, 0, 14],
+         ...rect(1, 38.75 * (i + 1), 67, 38.75),
+      });
+      const edge = (w: number): ChartRegion => ({
+         ...rect(74, 0, w, 155), noselect: true, hyperlinks: null,
+      } as any);
+
+      function setupY(regions: ChartRegion[]): Setup {
+         const s = setup({ vizModern: true }, { areaName: "left_y_axis", axisType: "y", regions });
+         s.ctx.canvas = { width: 76, height: 155 + 40 };
+         s.comp.ngAfterViewInit();
+         vi.advanceTimersByTime(1);
+         return s;
+      }
+
+      it("[9a] draws a dot after each of three spaced labels, the resize edges are no neighbour", () => {
+         const s = setupY([ySlot(0, 68), ySlot(1, 68), ySlot(2, 68), edge(3), edge(4)]);
+
+         expect(s.ctx.of("arc")).toHaveLength(3);
+         expect(s.comp.dotStats).toEqual({ drawn: 3, skippedEdge: 0, skippedNeighbor: 0 });
+      });
+
+      it("[9a] the axis line strip (it has an axis field) is no neighbour, as the server marks it", () => {
+         const line = { ...edge(3), noselect: false, metaIdx: 1 } as any;
+         const s = setup({ vizModern: true, regionMetaDictionary: [{}, { axisFldIdx: 0 }] },
+                         { areaName: "left_y_axis", axisType: "y",
+                           regions: [ySlot(0, 68), ySlot(1, 68), ySlot(2, 68), line] });
+         s.ctx.canvas = { width: 76, height: 195 };
+         s.comp.ngAfterViewInit();
+         vi.advanceTimersByTime(1);
+
+         expect(s.comp.dotStats).toEqual({ drawn: 3, skippedEdge: 0, skippedNeighbor: 0 });
+      });
+
+      it("[9i] skips the dot of a label that abuts the label below it", () => {
+         // the first label's slot is 8 px high and the dot (raised 9.8 px) lands in the next slot
+         const first = label(0, 1, 67, {
+            textBox: [28, 60, 68, 60, 0, 14], ...rect(1, 38, 67, 8),
+         });
+         const next = label(1, 1, 67, {
+            textBox: [28, 80, 68, 80, 0, 14], ...rect(1, 46, 75, 40),
+         });
+         const s = setupY([first, next]);
+
+         expect(s.comp.dotStats.skippedNeighbor).toBe(1);
+      });
+   });
+
    it("[9k] a rotated label's dot follows the baseline direction", () => {
       const rad = 90 * Math.PI / 180;
       // text running down the screen (angle 90), baseline x = 50

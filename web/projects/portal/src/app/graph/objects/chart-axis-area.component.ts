@@ -224,12 +224,22 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       if(this.isTouchOnly()) {
          this.hoverRegion = null;
          this.dotStats = ChartTool.drawLinkDots(context, this.chartObject.regions, color,
-                                                this.canvasX, this.canvasY, this.viewsheetScale);
+                                                this.canvasX, this.canvasY, this.viewsheetScale,
+                                                (region) => !this.isAxisLine(region));
       }
       else if(this.hoverRegion) {
          ChartTool.drawLinkUnderline(context, this.hoverRegion, color, this.canvasX, this.canvasY,
                                      this.viewsheetScale);
       }
+   }
+
+   /**
+    * Whether the region is the axis line or its resize edge, not a label. The server gives both an
+    * axis field; a label has none.
+    */
+   private isAxisLine(region: ChartRegion): boolean {
+      const meta = this.model?.regionMetaDictionary?.[region.metaIdx || 0];
+      return typeof meta?.axisFldIdx === "number" && meta.axisFldIdx >= 0;
    }
 
    protected scaleChanged(): void {

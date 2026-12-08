@@ -1317,11 +1317,17 @@ export namespace ChartTool {
     * @param offsetX the distance the canvas is shifted from the origin of the regions
     * @param offsetY the distance the canvas is shifted from the origin of the regions
     * @param currentScale the viewsheet scale
+    * @param isNeighbor   whether a region is something a dot must not fall on; the default is any
+    *                     selectable region. The caller leaves out what is no label, such as the
+    *                     axis line and the resize edge, which lie at the edge of a vertical axis
+    *                     where the dot would otherwise always be taken to touch them.
     * @return how many dots were drawn and left out
     */
    export function drawLinkDots(context: CanvasRenderingContext2D, regions: ChartRegion[],
                                 color: string, offsetX: number, offsetY: number,
-                                currentScale: number = 1): LinkDotStats
+                                currentScale: number = 1,
+                                isNeighbor: (region: ChartRegion) => boolean = () => true)
+      : LinkDotStats
    {
       const stats: LinkDotStats = { drawn: 0, skippedEdge: 0, skippedNeighbor: 0 };
 
@@ -1334,7 +1340,7 @@ export namespace ChartTool {
       const width = context.canvas.width / k;
       const height = context.canvas.height / k;
       const r = LINK_DOT_DIAMETER / 2;
-      const labels = regions.filter(reg => !!reg && !reg.noselect && !!reg.pts);
+      const labels = regions.filter(reg => !!reg && !reg.noselect && !!reg.pts && isNeighbor(reg));
       const bounds = new Map<ChartRegion, number[]>();
 
       context.save();
