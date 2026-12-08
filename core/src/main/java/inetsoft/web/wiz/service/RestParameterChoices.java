@@ -90,7 +90,7 @@ final class RestParameterChoices {
 
    private static final Pattern COMPACT_DATE = Pattern.compile("^(\\d{4})(\\d{2})(\\d{2})$");
 
-   /** The placeholder part by which a date parameter declares that the vendor takes a day offset. */
+   /** The placeholder part by which a date parameter declares that the vendor takes an offset. */
    static final String OFFSET_MARKER = "-Ndays";
 
    /** A signed day offset from today: {@code -3days}, {@code +0days}, {@code -1day}. */
@@ -260,10 +260,11 @@ final class RestParameterChoices {
     * <p>A value is kept when it is a real calendar date ({@code 2020-01-01}) or, when the
     * placeholder declares a time, a date-time in the ISO layout or a Unix epoch of 10-13 digits.
     * A signed day offset ({@code -3days}) is kept as typed when the placeholder declares it with
-    * {@link #OFFSET_MARKER}. A year-first date written with {@code /} or {@code .} (and {@code yyyyMMdd} for a date-only
-    * placeholder) is rewritten to {@code yyyy-MM-dd}. Anything else, including a day-first date
-    * that cannot be told from a month-first one, is refused. A placeholder that is not a date
-    * format, a blank value or a variable reference is accepted unchanged.</p>
+    * {@link #OFFSET_MARKER}. A year-first date written with {@code /} or {@code .} (and
+    * {@code yyyyMMdd} for a date-only placeholder) is rewritten to {@code yyyy-MM-dd}.
+    * Anything else, including a day-first date that cannot be told from a month-first one, is
+    * refused. A placeholder that is not a date format, a blank value or a variable reference is
+    * accepted unchanged.</p>
     *
     * @return the value to use, or {@code null} when the value is refused.
     */
