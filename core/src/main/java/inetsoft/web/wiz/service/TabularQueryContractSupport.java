@@ -895,7 +895,9 @@ public final class TabularQueryContractSupport {
       List<String> choices = RestParameterChoices.closedChoices(placeholder);
       String expected = choices.isEmpty()
          ? "must be a date in the format: " +
-            RestParameterChoices.describeDateFormats(RestParameterChoices.dateFormats(placeholder))
+            RestParameterChoices.describeDateFormats(RestParameterChoices.dateFormats(placeholder)) +
+            (RestParameterChoices.acceptsDayOffset(placeholder)
+               ? " or a day offset from today such as -3days" : "")
          : "must be one of: " + RestParameterChoices.describeChoices(choices);
 
       return name + " = '" + RestParameterChoices.oneLine(value, 60) + "' (" + expected + ")";
