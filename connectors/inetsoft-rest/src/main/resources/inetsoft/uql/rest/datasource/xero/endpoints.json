@@ -65,11 +65,6 @@
             "suffix": "/api.xro/2.0/Currencies?where={Filter?}"
         },
         {
-            "name": "Employees",
-            "paged": false,
-            "suffix": "/api.xro/2.0/Employees/{Employee ID?}?ModifiedAfter={Modified After?:yyyy-mm-ddThh:mm:ss}&where={Filter?}"
-        },
-        {
             "name": "Expense Claims",
             "paged": false,
             "suffix": "/api.xro/2.0/ExpenseClaims/{Expense Claim ID?}?ModifiedAfter={Modified After?:yyyy-mm-ddThh:mm:ss}&where={Filter?}"
@@ -225,7 +220,7 @@
             "name": "Assets",
             "paged": true,
             "paginationPath": "$.items.length()",
-            "suffix": "/assets.xro/1.0/Assets?status={Status:Draft|Registered|Disposed}&sortDirection={Sort Direction?:ASC|DESC}&filterBy={Filter By?}",
+            "suffix": "/assets.xro/1.0/Assets?status={Status:DRAFT|REGISTERED|DISPOSED}&sortDirection={Sort Direction?:ASC|DESC}&filterBy={Filter By?}",
           "lookups": [
             {
               "endpoint": "An Asset",
