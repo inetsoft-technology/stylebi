@@ -87,6 +87,96 @@ final class WizScheduleEditorOptions {
    }
 
    /**
+    * Refuses a layout other than the match layout on a dashboard action while the user lacks the
+    * Expand Components action of the Schedule page (Bug #83503). The save throws the page's bare
+    * "You do not have permission to Expand Components." for the email layout flags while it builds
+    * the task, before {@link #requireKept} can run, and it does not check the Save to Disk layout
+    * flags at all. The request is refused up front instead, naming each field and the missing
+    * right, as the simple schedule tools do.
+    *
+    * <p>Only what the request asks is read, as for {@link #requireFromKept}; an unset flag is the
+    * match layout. The email flags are refused whenever they ask for another layout, as the page
+    * refuses them. A Save to Disk flag is refused only when it differs from the action at the
+    * same position of the stored task, so a task read back from the editor can be sent again, and
+    * only for an action that saves to disk, by a user who holds that option (a user without it
+    * has the section reset by the save and is refused by {@link #requireKept}).
+    *
+    * @param stored reads the actions of the stored task on an update, null on a create; read only
+    *               when a Save to Disk layout flag is asked for.
+    */
+   static void requireExpandKept(List<ScheduleActionModel> asked, StoredActions stored,
+                                 ActionFeatures features)
+      throws Exception
+   {
+      if(features.expandComponents()) {
+         return;
+      }
+
+      for(int i = 0; i < asked.size(); i++) {
+         if(!(asked.get(i) instanceof GeneralActionModel want) ||
+            !"ViewsheetAction".equals(want.actionType()))
+         {
+            continue;
+         }
+
+         List<String> fields = new ArrayList<>();
+
+         if(Boolean.FALSE.equals(want.emailMatchLayout())) {
+            fields.add("emailMatchLayout");
+         }
+
+         if(Boolean.TRUE.equals(want.emailExpandSelections())) {
+            fields.add("emailExpandSelections");
+         }
+
+         if(Boolean.TRUE.equals(want.emailOnlyDataComponents())) {
+            fields.add("emailOnlyDataComponents");
+         }
+
+         boolean saveFlags = features.saveToDisk() &&
+            (Boolean.FALSE.equals(want.saveMatchLayout()) ||
+             Boolean.TRUE.equals(want.saveExpandSelections()) ||
+             Boolean.TRUE.equals(want.saveOnlyDataComponents())) &&
+            (Boolean.TRUE.equals(want.saveToServerEnabled()) || !paths(want).isEmpty());
+
+         if(saveFlags) {
+            List<ScheduleActionModel> have = stored == null ? null : stored.actions();
+            GeneralActionModel same = have != null && i < have.size() &&
+               have.get(i) instanceof GeneralActionModel g ? g : null;
+
+            if(Boolean.FALSE.equals(want.saveMatchLayout()) &&
+               (same == null || !Boolean.FALSE.equals(same.saveMatchLayout())))
+            {
+               fields.add("saveMatchLayout");
+            }
+
+            if(Boolean.TRUE.equals(want.saveExpandSelections()) &&
+               (same == null || !Boolean.TRUE.equals(same.saveExpandSelections())))
+            {
+               fields.add("saveExpandSelections");
+            }
+
+            if(Boolean.TRUE.equals(want.saveOnlyDataComponents()) &&
+               (same == null || !Boolean.TRUE.equals(same.saveOnlyDataComponents())))
+            {
+               fields.add("saveOnlyDataComponents");
+            }
+         }
+
+         if(!fields.isEmpty()) {
+            final int index = i;
+            String names = fields.stream().map(f -> "'actions[" + index + "]." + f + "'")
+               .collect(java.util.stream.Collectors.joining(", "));
+            throw new SecurityException(
+               names + " cannot be set: a user without the Expand Components " +
+               "(ScheduleExpandComponents) action of the Schedule page cannot choose a layout " +
+               "other than the match layout, expand selection lists and trees, or export only " +
+               "the data components. Leave it out to keep the match layout.");
+         }
+      }
+   }
+
+   /**
     * Refuses a From address on an email action while the server does not let a user type one
     * ({@code mail.from.enabled} off). The Schedule page shows the field read-only and the save
     * stores whatever the request carries, so the request is refused instead, naming the field.

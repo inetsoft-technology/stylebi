@@ -875,6 +875,7 @@ public class WizScheduleService {
          }
 
          AssetEntry folderEntry = parent;
+         requireExpandKept(model, null, real);
          // Bug #83140: the save's sanitizer drops the parts a user without the matching schedule
          // option may not set, so the task is built without storing, compared with the request,
          // and only then stored
@@ -893,6 +894,7 @@ public class WizScheduleService {
             .orgId(null)
             .build(), stored, scope);
 
+         requireExpandKept(model, stored, real);
          ScheduleTask built = refused(() -> scheduleTaskService.validateTask(
             bound, linkUri, real, false, scope));
          requireOptionsKept(model, built, stored, real);
@@ -912,6 +914,27 @@ public class WizScheduleService {
    }
 
    /**
+    * Refuses a layout other than the match layout from a user without the Expand Components
+    * action, naming the field, before the save's build throws its bare text (Bug #83503). It must
+    * run before the build: the build is what throws.
+    */
+   private void requireExpandKept(ScheduleTaskEditorModel asked, ScheduleTask stored,
+                                  Principal real)
+      throws Exception
+   {
+      WizScheduleEditorOptions.requireExpandKept(
+         asked.actions(), storedActions(stored, real), scheduleTaskService.getActionFeatures(real));
+   }
+
+   /** Reads the actions of the stored task in the order of the editor model, null on a create. */
+   private WizScheduleEditorOptions.StoredActions storedActions(ScheduleTask stored,
+                                                                 Principal real)
+   {
+      return stored == null ? null :
+         () -> scheduleTaskService.getEditorModel(stored, real).actions();
+   }
+
+   /**
     * Refuses a request that uses a schedule option the user lacks, naming the field, instead of
     * letting the save's sanitizer drop it (Bug #83140).
     */
@@ -922,8 +945,7 @@ public class WizScheduleService {
       // the From address and the secrets store are server settings, not user options, so they
       // are checked first and are not skipped when the user holds every option
       IdentityID owner = WizDashboardAccess.caller(real);
-      WizScheduleEditorOptions.StoredActions storedActions = stored == null ? null :
-         () -> scheduleTaskService.getEditorModel(stored, real).actions();
+      WizScheduleEditorOptions.StoredActions storedActions = storedActions(stored, real);
       WizScheduleEditorOptions.requireFromKept(
          asked.actions(), storedActions,
          environment.fromEmailEnabled(), () -> environment.defaultSenders(owner));
