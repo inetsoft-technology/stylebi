@@ -456,6 +456,20 @@ public class MVCreatorUtil {
    }
 
    /**
+    * Get the double stored in the MV for a numeric value. A Float is stored as the shortest
+    * decimal double that identifies it (0.1f -> 0.1) instead of the widened binary value
+    * (0.10000000149011612), so that selection list items and the conditions built from
+    * them (parsed from the decimal text) match the stored value (Bug #83426).
+    */
+   private static double toMeasureDouble(Number val) {
+      if(val instanceof Float) {
+         return Double.parseDouble(val.toString());
+      }
+
+      return val.doubleValue();
+   }
+
+   /**
     * Convert physical measure value to logic value.
     */
    public static double convertMeasureValue(Object obj, int row,
@@ -475,7 +489,7 @@ public class MVCreatorUtil {
          // outright error.
 
          if(obj instanceof Number) {
-            mval = ((Number) obj).doubleValue();
+            mval = toMeasureDouble((Number) obj);
          }
          // parse number string to match the logic in post processing (42596)
          else if(obj instanceof String && !((String) obj).isEmpty()) {
@@ -774,6 +788,11 @@ public class MVCreatorUtil {
     * Set range for MVColumnInfo.
     */
    public static void setRange(MVColumnInfo info, Number val) {
+      // keep the range consistent with the stored measure values (Bug #83426)
+      if(val instanceof Float) {
+         val = toMeasureDouble(val);
+      }
+
       if(info.getMin() == null) {
          info.setMin(val);
          info.setMax(val);
