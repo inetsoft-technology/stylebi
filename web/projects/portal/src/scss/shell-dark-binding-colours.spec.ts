@@ -1,0 +1,192 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * Guards the binding and format colours of the dark shell (Feature #80673, shell dark phase 2). Every
+ * change is keyed on .shell-dark or on a dark-only token, so the light shell compiles identically. The
+ * global rules live in one top-level `.shell-dark { … }` block of _shell-dark.scss; component rules
+ * read dark-only tokens with today's light value as the fallback.
+ */
+import { execFileSync } from "node:child_process";
+import { execPath } from "node:process";
+import { readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const src = join(__dirname, "..");
+const app = join(src, "app");
+const read = (...p: string[]) => readFileSync(join(...p), "utf-8");
+
+// the block that starts at the first match of `start` and ends at its matching brace
+function block(text: string, start: RegExp): string {
+   const i = text.search(start);
+
+   // a missing anchor must fail the test, not hand an empty block to a not.toContain
+   if(i < 0) {
+      throw new Error(`anchor not found: ${start}`);
+   }
+
+   let depth = 0;
+
+   for(let j = text.indexOf("{", i); j < text.length; j++) {
+      if(text[j] === "{") {
+         depth++;
+      }
+      else if(text[j] === "}" && --depth === 0) {
+         return text.slice(i, j + 1);
+      }
+   }
+
+   return text.slice(i);
+}
+
+// global.scss compiled, without comments. Compiled by the sass command line in a node child process:
+// the project's test environment is jsdom, where sass's JS API refuses to compile, and the global
+// process there has no execPath, so node:process supplies it. Called once, from the file's beforeAll.
+const compiledGlobal = (): string => {
+   const web = join(src, "..", "..", "..");
+   return execFileSync(execPath, [
+      join(web, "node_modules", "sass", "sass.js"),
+      `--load-path=${web}`,
+      `--load-path=${join(web, "node_modules")}`,
+      "--no-source-map",
+      "--quiet",
+      join(src, "global.scss"),
+   ], { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 }).replace(/\/\*[\s\S]*?\*\//g, "");
+};
+
+// split a selector list at its top-level commas (:is(), :not() and :where() hold commas of their own)
+function top(text: string): string[] {
+   const out: string[] = [];
+   let depth = 0;
+   let start = 0;
+
+   for(let i = 0; i < text.length; i++) {
+      if(text[i] === "(") {
+         depth++;
+      }
+      else if(text[i] === ")") {
+         depth--;
+      }
+      else if(text[i] === "," && depth === 0) {
+         out.push(text.slice(start, i));
+         start = i + 1;
+      }
+   }
+
+   out.push(text.slice(start));
+   return out.map(s => s.replace(/\s+/g, " ").trim()).filter(s => s.length > 0);
+}
+
+interface Rule {
+   selectors: string[];
+   declarations: string[];
+}
+
+// the innermost rules of flat CSS, in source order. A statement before a rule (@charset, @import) is
+// dropped from its selector text.
+function rules(css: string): Rule[] {
+   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({
+      selectors: top(m[1].replace(/^[\s\S]*;/, "")),
+      declarations: m[2].split(";").map(d => d.replace(/\s+/g, " ").trim()).filter(d => d.length > 0),
+   }));
+}
+
+// sRGB channels of #rrggbb or rgb(r, g, b) (channels may be fractional: composites stay unrounded)
+function channels(color: string): number[] {
+   const hex = color.trim().match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+
+   if(hex) {
+      return hex.slice(1).map(h => parseInt(h, 16));
+   }
+
+   const rgb = color.trim().match(/^rgb\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/i);
+
+   if(rgb) {
+      return rgb.slice(1).map(Number);
+   }
+
+   throw new Error(`unparsed colour: ${color}`);
+}
+
+// fg at `alpha` composited over an opaque bg, per channel and unrounded
+const over = (fg: string, alpha: number, bg: string): string => {
+   const f = channels(fg);
+   const b = channels(bg);
+   return `rgb(${f.map((c, i) => c * alpha + b[i] * (1 - alpha)).join(", ")})`;
+};
+
+// WCAG 2.x relative luminance
+const luminance = (color: string): number => {
+   const [r, g, b] = channels(color).map(c => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+   });
+
+   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+// WCAG 2.x contrast ratio
+const contrast = (fg: string, bg: string): number => {
+   const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+   return (hi + 0.05) / (lo + 0.05);
+};
+
+// the classes PR13's global rules name; each such rule must be dark-scoped
+const PR13_CLASSES = ["field-mc-hint", "show-drag-field", "text-chip", "static-item", "linear-texture-pane",
+                      "emptyimage"];
+
+// names `name` as a whole word: a class, an element, or part of an attribute value (emptyimage.gif)
+const names = (selector: string, name: string): boolean =>
+   new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(selector);
+
+const SHELL_DARK = /\.shell-dark(?![\w-])/;
+const BINDING_EDITOR = join(app, "binding", "editor", "binding-editor.component.scss");
+const TEXT_LAYOUT_DESIGNER = join(app, "binding", "editor", "chart", "aesthetic",
+                                  "text-layout-designer.component.scss");
+
+let globalRules: Rule[];
+
+beforeAll(() => {
+   globalRules = rules(compiledGlobal());
+});
+
+describe("shell dark binding colours: hint text (V1)", () => {
+   it("hintTextUsesTheMutedRoleAtFullOpacity", () => {
+      const hint = globalRules.filter(r => r.selectors.includes(".shell-dark .field-mc-hint:not(.txt-primary)"));
+      expect(hint, "one dark hint rule, skipping the orange primary hint").toHaveLength(1);
+      expect(hint[0].declarations.map(d => d.toLowerCase()), "full opacity, the muted role")
+         .toEqual(["opacity: 1", "color: #ada8b4"]);
+
+      // WCAG 1.4.3 (text 4.5:1) on the shelf surface and on the subtle left container
+      expect(contrast("#ADA8B4", "#252428")).toBeGreaterThanOrEqual(4.5);
+      expect(contrast("#ADA8B4", "#2D2B30")).toBeGreaterThanOrEqual(4.5);
+   });
+
+   it("everyPr13GlobalRuleIsDarkScoped", () => {
+      const pr13 = globalRules.filter(r => r.selectors.some(s => PR13_CLASSES.some(c => names(s, c))));
+
+      for(const r of pr13) {
+         for(const s of r.selectors) {
+            expect(s, "dark-scoped").toMatch(SHELL_DARK);
+            expect(s.startsWith(":where(.shell-dark) .shell-dark"), `${s} never matches`).toBe(false);
+         }
+      }
+   });
+});

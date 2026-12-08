@@ -777,6 +777,19 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   }
 }
 
+// PR13: binding and format colours (dark shell only)
+// Top-level, not inside :where(.shell-dark): each rule compiles to `.shell-dark .x`, one class above the
+// component rule it replaces, so it wins although the component styles load after global.css.
+.shell-dark {
+  // A binding shelf's empty-state hint is dimmed to .5 in the component (data-editor.component.scss), which
+  // on a dark shelf falls below 4.5:1. The muted text role at full opacity meets 1.4.3 on the shelf and the left container. The
+  // orange primary hint (.txt-primary) keeps its colour.
+  .field-mc-hint:not(.txt-primary) {
+    opacity: 1;
+    color: $dark-text-muted;
+  }
+}
+
 // Every rich text editor edits authored content: an annotation, or an email message that is mailed
 // and read on white. Its text defaults to black and the author picks colors against white, so the
 // editing area keeps CKEditor's light defaults. An annotation background set by the author is
