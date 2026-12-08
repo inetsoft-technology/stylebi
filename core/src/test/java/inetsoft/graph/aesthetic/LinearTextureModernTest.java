@@ -478,6 +478,30 @@ class LinearTextureModernTest {
       return img;
    }
 
+   /**
+    * Paint the way the chart does: the graphics is flipped in y (VGraph, GDefaults.FLIPY), so the
+    * shape's largest y is the screen top. The picture is the screen: the shape (x, y) shows at
+    * screen y = 120 - y.
+    */
+   private static BufferedImage paintFlipped(GTexture texture, Shape shape, boolean swatch) {
+      BufferedImage img = new BufferedImage(120 * SCALE, 120 * SCALE, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      g.scale(SCALE, SCALE);
+      g.translate(0, 120);
+      g.scale(1, -1);
+      g.setColor(Color.black);
+
+      if(swatch) {
+         texture.paintSwatch(g, shape);
+      }
+      else {
+         texture.paint(g, shape);
+      }
+
+      g.dispose();
+      return img;
+   }
+
    private static boolean dark(BufferedImage img, double x, double y) {
       int px = (int) Math.floor(x * SCALE);
       int py = (int) Math.floor(y * SCALE);
@@ -592,6 +616,48 @@ class LinearTextureModernTest {
       assertCentres(horizontalLines(paint(frame.getTexture(THIRD), box, false), scanX(box)),
                     centresY(box, 7, 13, 19, 25, 31), "mid");
       assertEquals(11, horizontalLines(paint(frame.getTexture(1), box, false), scanX(box)).size());
+   }
+
+   @Test
+   @DisplayName("A1 R2.7 horizontal lines are counted from the SCREEN bottom edge on the chart's flipped graphics, for even n (W = 11, 29)")
+   void horizontalLinesAnchorAtTheScreenBottom() {
+      // the shape is at user y 10..10+W; on screen (flipped) it is at y 110-W..110
+      for(int w : new int[] { 11, 29 }) {
+         Rectangle2D shape = new Rectangle2D.Double(10, 10, w, w);
+         Rectangle2D screen = new Rectangle2D.Double(10, 110 - w, w, w);
+         // W = 11 (n = 10), p = 3: d = 4, 7 (centre c = 4); W = 29 (n = 28), p = 10: d = 3, 13, 23
+         int[] d = w == 11 ? new int[] { 4, 7 } : new int[] { 3, 13, 23 };
+         int p = w == 11 ? 3 : 10;
+         BufferedImage img = paintFlipped(GTexture.generated(GTexture.Kind.LEFT_TILT, p, 1),
+                                          shape, false);
+
+         assertCentres(horizontalLines(img, scanX(screen)), centresY(screen, d), "W " + w);
+      }
+
+      // Grid: the vertical family from the left stays correct, the horizontal from the bottom
+      Rectangle2D shape = new Rectangle2D.Double(10, 10, 29, 29);
+      Rectangle2D screen = new Rectangle2D.Double(10, 81, 29, 29);
+      BufferedImage img = paintFlipped(GTexture.generated(GTexture.Kind.GRID, 10, 1), shape, false);
+      assertCentres(horizontalLines(img, scanX(screen)), centresY(screen, 3, 13, 23), "grid h");
+      assertCentres(verticalLines(img, scanY(screen)), centresX(screen, 3, 13, 23), "grid v");
+   }
+
+   @Test
+   @DisplayName("A7 swatch lines on the flipped graphics: the same d from the bottom for every k at S = 12 and 8")
+   void swatchOnFlippedGraphics() {
+      for(int size : new int[] { 12, 8 }) {
+         RoundRectangle2D box = new RoundRectangle2D.Double(10, 10, size, size, 0.6 * size,
+                                                            0.6 * size);
+         Rectangle2D screen = new Rectangle2D.Double(10, 110 - size, size, size);
+
+         for(int k = 1; k <= 4; k++) {
+            int[] d = GTexture.swatchOffsets(size, k);
+            BufferedImage img = paintFlipped(GTexture.generated(GTexture.Kind.LEFT_TILT, 6, k),
+                                             box, true);
+            assertCentres(horizontalLines(img, screen.getX() + size / 2.0 - 0.3),
+                          centresY(screen, d), "S " + size + " k " + k);
+         }
+      }
    }
 
    @Test

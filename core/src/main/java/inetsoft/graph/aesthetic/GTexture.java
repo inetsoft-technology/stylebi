@@ -546,7 +546,10 @@ public class GTexture implements Cloneable, Serializable {
       }
 
       double left = rect.getX() + 0.5;
-      double bottom = rect.getMaxY() - 0.5;
+      // the chart is painted on a graphics flipped in y (GDefaults.FLIPY), where the largest y is
+      // the screen top: the screen bottom edge is then the smallest y. d for horizontal lines is
+      // counted from the screen bottom, so the lattice of an even inner size sits nearer to it.
+      boolean flipped = g2.getTransform().getScaleY() < 0;
 
       if(!forcedV) {
          for(int d : vertical) {
@@ -556,7 +559,8 @@ public class GTexture implements Cloneable, Serializable {
 
       if(!forcedH) {
          for(int d : horizontal) {
-            g2.fill(new Rectangle2D.Double(rect.getX(), bottom - d - 1, rect.getWidth(), 1));
+            g2.fill(new Rectangle2D.Double(rect.getX(), lineY(rect, d, flipped), rect.getWidth(),
+                                          1));
          }
       }
 
@@ -577,9 +581,17 @@ public class GTexture implements Cloneable, Serializable {
 
       if(forcedH) {
          for(int d : horizontal) {
-            g2.fill(new Rectangle2D.Double(rect.getX(), bottom - d - 1, rect.getWidth(), 1));
+            g2.fill(new Rectangle2D.Double(rect.getX(), lineY(rect, d, flipped), rect.getWidth(),
+                                          1));
          }
       }
+   }
+
+   /**
+    * Get the top y of the horizontal line at offset d from the screen bottom inner stroke edge.
+    */
+   private static double lineY(Rectangle2D rect, int d, boolean flipped) {
+      return flipped ? rect.getY() + 0.5 + d : rect.getMaxY() - 0.5 - d - 1;
    }
 
    /**
