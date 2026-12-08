@@ -48,6 +48,24 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class XeroSingleRecordPaginationTest {
+   @BeforeEach
+   void disableRateLimit() {
+      previousRateLimit = System.getProperty(RestQuotaManager.DISABLE_RATE_LIMIT_PROPERTY);
+      System.setProperty(RestQuotaManager.DISABLE_RATE_LIMIT_PROPERTY, "true");
+   }
+
+   @AfterEach
+   void restoreRateLimit() {
+      if(previousRateLimit == null) {
+         System.clearProperty(RestQuotaManager.DISABLE_RATE_LIMIT_PROPERTY);
+      }
+      else {
+         System.setProperty(RestQuotaManager.DISABLE_RATE_LIMIT_PROPERTY, previousRateLimit);
+      }
+   }
+
+   private String previousRateLimit;
+
    private static String inv(String n) {
       return "{\"InvoiceID\":\"guid-" + n + "\",\"InvoiceNumber\":\"" + n +
          "\",\"Total\":10,\"LineItems\":[{\"Description\":\"a\"},{\"Description\":\"b\"}]}";
@@ -78,7 +96,6 @@ class XeroSingleRecordPaginationTest {
    private static EndpointJsonQuery<?> query(String endpoint, String jsonPath, String... values)
       throws Exception
    {
-      System.setProperty(RestQuotaManager.DISABLE_RATE_LIMIT_PROPERTY, "true");
       final EndpointJsonQuery<?> query = EndpointDefinitionsTest.newQuery(XeroQuery.class);
       DataSourceFiller.fillUrl(query.getDataSource());
       DataSourceFiller.fill(query.getDataSource(), Set.of());
