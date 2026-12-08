@@ -17,6 +17,9 @@
  */
 package inetsoft.uql.rest.json;
 
+import com.jayway.jsonpath.Configuration;
+import com.jayway.jsonpath.InvalidJsonException;
+import com.jayway.jsonpath.JsonPath;
 import inetsoft.test.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -112,9 +115,21 @@ class JsonTransformerTest {
    }
 
    @Test
-   void emptyBodyIsNull() {
-      assertNull(transform(""));
-      assertNull(transform("  \n"));
+   void emptyBodyStillThrows() {
+      for(String body : new String[] { "", "  \n" }) {
+         Exception expected = assertThrows(InvalidJsonException.class, () ->
+            JsonPath.using(Configuration.builder()
+                              .jsonProvider(JsonTransformer.getJsonProvider()).build())
+               .parse(new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))));
+         Exception actual = assertThrows(InvalidJsonException.class, () -> transform(body));
+         assertEquals(expected.getMessage(), actual.getMessage());
+         assertTrue(actual.getMessage().contains("No content to map"));
+      }
+   }
+
+   @Test
+   void literalNullBodyIsNull() {
+      assertNull(transform("null"));
    }
 
    @Test

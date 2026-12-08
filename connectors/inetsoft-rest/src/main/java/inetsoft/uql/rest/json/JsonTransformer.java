@@ -93,19 +93,16 @@ public class JsonTransformer implements InputTransformer {
     * objects or arrays, is returned as a list of those values. Anything else after the first value
     * is ignored, as before, but is reported so that the truncation is not silent.
     *
-    * @return the parsed value, or null if the body is empty.
+    * @return the parsed value, null if the body is the JSON value null.
     */
    private Object readValues(InputStream input) {
       final ObjectMapper mapper = ((JacksonJsonProvider) jsonProvider).getObjectMapper();
 
       try(JsonParser parser = mapper.getFactory().createParser(input)) {
-         if(parser.nextToken() == null) {
-            return null;
-         }
-
          Object first;
 
          try {
+            // an empty body fails here, as it always did, with "No content to map"
             first = mapper.readValue(parser, Object.class);
          }
          catch(IOException e) {
