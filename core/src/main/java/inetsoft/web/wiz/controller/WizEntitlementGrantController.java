@@ -319,7 +319,7 @@ public class WizEntitlementGrantController {
 
          }
 
-         result = read(provider, permission, orgId);
+         result = read(provider, permission, orgId).withChanged(changed);
       }
 
       // outside the lock: the audit backend may do database I/O
@@ -393,7 +393,7 @@ public class WizEntitlementGrantController {
             changed = true;
          }
 
-         result = read(provider, permission, orgId);
+         result = read(provider, permission, orgId).withChanged(changed);
       }
 
       if(changed) {
@@ -616,10 +616,26 @@ public class WizEntitlementGrantController {
     *                     unless granted whatever the organization's edited flag says.
     * @param defaultAllow true for an end-user permission, which everybody holds while it is not
     *                     restricted; false for an admin permission, denied unless granted.
+    * @param changed      set only on the response of a grant, revoke or reset: whether the call
+    *                     changed anything (false for a repeated grant, a revoke of a grantee that
+    *                     is not held, a reset with nothing to clear); null (left out of the JSON)
+    *                     on a read.
     */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
    public record GrantEntry(String permission, List<String> users, List<String> groups,
-                            List<String> roles, boolean restricted, boolean defaultAllow)
+                            List<String> roles, boolean restricted, boolean defaultAllow,
+                            Boolean changed)
    {
+      public GrantEntry(String permission, List<String> users, List<String> groups,
+                        List<String> roles, boolean restricted, boolean defaultAllow)
+      {
+         this(permission, users, groups, roles, restricted, defaultAllow, null);
+      }
+
+      GrantEntry withChanged(boolean changed) {
+         return new GrantEntry(permission, users, groups, roles, restricted, defaultAllow,
+                               changed);
+      }
    }
 
    public record ResetRequest(String permission) {
