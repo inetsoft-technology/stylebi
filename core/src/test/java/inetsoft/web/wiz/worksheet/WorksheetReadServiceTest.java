@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.worksheet;
 
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.internal.Util;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.Condition;
@@ -103,6 +104,50 @@ class WorksheetReadServiceTest {
       assertEquals("orderDate", group.field());
       assertEquals("QUARTER", group.dateLevel());
       assertFalse(group.timeSeries());
+   }
+
+   // Bug #83430: `field` reports the wrapped base column for any group over a date-range
+   // column, so a raw group on D and a group on the range column Year(D) read back identically.
+   // `column` carries the real grouped-output key name for every group kind.
+   @Test
+   void readsRealGroupColumnForRawDateLevelAndDirectRangeGroups() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "orderDate", "total");
+      ((ColumnRef) t.getColumnSelection(false).getAttribute("orderDate"))
+         .setDataType(inetsoft.uql.schema.XSchema.DATE);
+      ws.addAssembly(t);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+      List<WorksheetMutationSupport.AggregateSpec> aggs =
+         List.of(new WorksheetMutationSupport.AggregateSpec("total", "SUM", null));
+
+      // raw group
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("orderDate")), aggs);
+      WorksheetModel.AggregateModel.GroupModel raw =
+         new WorksheetReadService().read(rws).tables().get(0).aggregates().groups().get(0);
+      assertEquals("orderDate", raw.field());
+      assertEquals("orderDate", raw.column());
+      assertNull(raw.dateLevel());
+
+      // dateLevel group: field unchanged (base column), column is the range column
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("orderDate", "YEAR")), aggs);
+      WorksheetModel.AggregateModel.GroupModel lvl =
+         new WorksheetReadService().read(rws).tables().get(0).aggregates().groups().get(0);
+      assertEquals("orderDate", lvl.field());
+      assertEquals("YEAR", lvl.dateLevel());
+      assertEquals("Year(orderDate)", lvl.column());
+
+      // group put directly on the existing range column: same field as a raw group,
+      // no dateLevel, but column names the range column
+      WorksheetMutationSupport.applyAggregateInfo(t,
+         List.of(new WorksheetMutationSupport.GroupSpec("Year(orderDate)")), aggs);
+      WorksheetModel.AggregateModel.GroupModel direct =
+         new WorksheetReadService().read(rws).tables().get(0).aggregates().groups().get(0);
+      assertEquals("orderDate", direct.field());
+      assertNull(direct.dateLevel());
+      assertEquals("Year(orderDate)", direct.column());
    }
 
    // Bug #76502 WBS-024: set_group_aggregate's timeSeries flag is genuinely applied to the
@@ -2530,5 +2575,40 @@ class WorksheetReadServiceTest {
       TableAssemblyOperator top = new TableAssemblyOperator();
       top.addOperator(op);
       return top;
+   }
+
+   // Bug #83351: a table can be built with more columns than the organization's column limit and
+   // nothing in the table says so, so the model carries the limit for the reader to compare.
+   @Test
+   void carriesTheOrganizationColumnLimit() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a", "b"));
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      try(MockedStatic<Util> util = mockStatic(Util.class)) {
+         util.when(Util::getOrganizationMaxColumn).thenReturn(200);
+
+         WorksheetModel m = new WorksheetReadService().read(rws);
+
+         assertEquals(200, m.maxColumns());
+      }
+   }
+
+   @Test
+   void omitsTheColumnLimitWhenTheSettingIsNotANumber() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a", "b"));
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      try(MockedStatic<Util> util = mockStatic(Util.class)) {
+         util.when(Util::getOrganizationMaxColumn).thenThrow(new NumberFormatException("abc"));
+
+         WorksheetModel m = new WorksheetReadService().read(rws);
+
+         assertNull(m.maxColumns());
+         assertEquals(1, m.tables().size());
+      }
    }
 }

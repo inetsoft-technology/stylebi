@@ -17,13 +17,24 @@
  */
 package inetsoft.web.wiz.service;
 
+import inetsoft.sree.schedule.ScheduleAction;
+import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.TimeCondition;
+import inetsoft.sree.schedule.ViewsheetAction;
+import inetsoft.sree.security.IdentityID;
+import inetsoft.uql.util.Identity;
+import inetsoft.uql.viewsheet.VSBookmark;
+import inetsoft.util.Tool;
 import inetsoft.web.admin.schedule.ScheduleTaskService.ActionFeatures;
 import inetsoft.web.admin.schedule.model.*;
+import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
 import inetsoft.web.viewsheet.model.dialog.schedule.TimeConditionModel;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -333,6 +344,119 @@ final class WizScheduleEditorOptions {
       }
 
       return paths;
+   }
+
+   /**
+    * Reports the bookmarks of a dashboard action that the save removed, because the identity the
+    * task runs as cannot use them (Bug #83408). The save keeps only the bookmarks the run-as
+    * identity owns, the all-shared ones, and the group-shared ones of its own group, and says
+    * nothing about the rest, so an action can be stored with no bookmark, which fails every run.
+    * The request is compared with the task the save built, action by action, so the answer is the
+    * server's own resolution of the run-as identity and its groups.
+    *
+    * <p>An action left with none is refused, naming the field, when this call caused it: a create,
+    * a changed run-as identity, or a changed bookmark list. Any other drop is returned as a
+    * warning, so a task whose bookmarks were already unusable can still be paused or renamed.
+    * Nothing is compared when the action counts differ (an action without a sheet is not kept).
+    *
+    * @param stored the task before an update, null on a create.
+    * @return the warnings, empty when nothing was removed.
+    */
+   static List<String> requireBookmarksKept(List<ScheduleActionModel> asked, ScheduleTask built,
+                                            ScheduleTask stored)
+   {
+      List<String> warnings = new ArrayList<>();
+
+      if(asked.size() != built.getActionCount()) {
+         return warnings;
+      }
+
+      boolean runAsChanged =
+         stored != null && !sameRunAs(built.getIdentity(), stored.getIdentity());
+      String runAs = stored == null || runAsChanged ? runAsName(built) : null;
+
+      for(int i = 0; i < asked.size(); i++) {
+         if(!(asked.get(i) instanceof GeneralActionModel want) ||
+            !"ViewsheetAction".equals(want.actionType()) || want.bookmarks() == null ||
+            want.bookmarks().isEmpty() || !(built.getAction(i) instanceof ViewsheetAction got))
+         {
+            continue;
+         }
+
+         Set<List<Object>> kept = keys(got);
+         List<String> dropped = new ArrayList<>();
+         List<String> left = new ArrayList<>();
+         Set<List<Object>> askedKeys = new HashSet<>();
+
+         for(VSBookmarkInfoModel bookmark : want.bookmarks()) {
+            List<Object> key = key(bookmark.name(), bookmark.owner());
+            askedKeys.add(key);
+            (kept.contains(key) ? left : dropped).add(label(bookmark.name(), bookmark.owner()));
+         }
+
+         if(dropped.isEmpty()) {
+            continue;
+         }
+
+         String list = String.join(", ", dropped);
+         String why = runAs == null ? "the save removes them" :
+            "the task runs as " + runAs + ", who cannot use them";
+         ScheduleAction before = stored != null && i < stored.getActionCount() ?
+            stored.getAction(i) : null;
+         boolean listChanged = !(before instanceof ViewsheetAction was) ||
+            !askedKeys.equals(keys(was));
+
+         if(left.isEmpty() && (stored == null || runAsChanged || listChanged)) {
+            throw new IllegalArgumentException(
+               "'actions[" + i + "].bookmarks' would be left empty: " + list + " cannot be " +
+               "used (a private bookmark of another user, or a bookmark shared with another " +
+               "group), and " + why + ". A dashboard action with no bookmark fails every run. " +
+               "Give bookmarks the run-as identity can use, for example \"" +
+               VSBookmark.HOME_BOOKMARK + "\", or keep the task's run-as as it is.");
+         }
+
+         warnings.add("actions[" + i + "].bookmarks: " + list + " will be removed, " + why +
+                      "; kept: " + (left.isEmpty() ? "none" : String.join(", ", left)) + ".");
+      }
+
+      return warnings;
+   }
+
+   private static boolean sameRunAs(Identity a, Identity b) {
+      return a == null || b == null ? a == b :
+         a.getType() == b.getType() && Tool.equals(a.getIdentityID(), b.getIdentityID());
+   }
+
+   private static String runAsName(ScheduleTask task) {
+      IdentityID id = task.getIdentity() != null ? task.getIdentity().getIdentityID() :
+         task.getOwner();
+      return id == null ? null : id.getName();
+   }
+
+   /**
+    * The bookmarks an action stores, keyed by name and owner as the save's filter does; the home
+    * bookmark by name only, since the editor shows its owner as the reader.
+    */
+   private static Set<List<Object>> keys(ViewsheetAction action) {
+      Set<List<Object>> keys = new HashSet<>();
+      String[] names = action.getBookmarks();
+      IdentityID[] users = action.getBookmarkUsers();
+
+      for(int i = 0; names != null && i < names.length; i++) {
+         keys.add(key(names[i], users != null && i < users.length ? users[i] : null));
+      }
+
+      return keys;
+   }
+
+   private static List<Object> key(String name, IdentityID owner) {
+      return VSBookmark.HOME_BOOKMARK.equals(name) ? Arrays.asList(name) :
+         Arrays.asList(name, owner);
+   }
+
+   private static String label(String name, IdentityID owner) {
+      return owner == null || VSBookmark.HOME_BOOKMARK.equals(name) ? name :
+         name + "(" + owner.getName() + ")";
    }
 
    private static List<String> split(String text) {

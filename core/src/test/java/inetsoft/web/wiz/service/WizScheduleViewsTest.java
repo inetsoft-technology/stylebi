@@ -277,6 +277,24 @@ class WizScheduleViewsTest {
       assertFalse(view.editable());
    }
 
+   /** Bug #83408: no warnings leaves the answer as it was; set warnings are serialized. */
+   @Test
+   void warningsAreOmittedWhenEmptyAndSerializedWhenSet() throws Exception {
+      ObjectMapper mapper = new ObjectMapper();
+      TaskView view = views.view(task("warned", BOB), bob, false);
+
+      assertNull(view.warnings());
+      assertFalse(mapper.writeValueAsString(view).contains("warnings"));
+      assertNull(view.withWarnings(List.of()).warnings());
+      assertNull(view.withWarnings(null).warnings());
+
+      TaskView warned = view.withWarnings(List.of("actions[0].bookmarks: x will be removed"));
+      assertTrue(mapper.writeValueAsString(warned).contains(
+         "\"warnings\":[\"actions[0].bookmarks: x will be removed\"]"));
+      assertEquals(List.of("actions[0].bookmarks: x will be removed"),
+                   warned.withFolder("F").warnings());
+   }
+
    @Test
    void aTaskInTheRootFolderReportsTheRoot() {
       assertEquals("/", views.view(task("rooted", BOB), bob, false).folder());

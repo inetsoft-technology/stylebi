@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.worksheet;
 
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.internal.Util;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -80,7 +81,21 @@ public class WorksheetReadService {
       }
 
       return new WorksheetModel(tables, variables, namedGroups, mirrors,
-                                primaryName);
+                                primaryName, readMaxColumns());
+   }
+
+   /**
+    * The organization's column limit, or {@code null} when the setting cannot be read. A
+    * non-numeric {@code max.col.count} makes {@code Util.getOrganizationMaxColumn} throw, and that
+    * must cost the model only this one informational field, not the whole worksheet read.
+    */
+   private static Integer readMaxColumns() {
+      try {
+         return Util.getOrganizationMaxColumn();
+      }
+      catch(NumberFormatException e) {
+         return null;
+      }
    }
 
    /**
@@ -1187,7 +1202,7 @@ public class WorksheetReadService {
             base instanceof ColumnRef cr && cr.getDataRef() instanceof DateRangeRef dr
                ? dr.getDataRef().getName() : gr.getName();
          groups.add(new WorksheetModel.AggregateModel.GroupModel(
-            field, dateLevel, gr.isTimeSeries(), gr.getNamedGroupAssembly()));
+            field, dateLevel, gr.isTimeSeries(), gr.getNamedGroupAssembly(), gr.getName()));
       }
 
       // Aggregates (primary + secondary)
