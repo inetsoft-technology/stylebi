@@ -68,21 +68,15 @@ class ViewsheetListControllerTest {
    }
 
    @Test
-   void dropsAViewsheetWhoseParentFolderIsNotReadable() throws Exception {
+   void dropsAViewsheetTheRepositoryReadCheckRefuses() throws Exception {
       Fixture f = new Fixture();
       f.sheets.add(global("Locked/VS"));
       f.sheets.add(global("Open/VS"));
+      doThrow(new RuntimeException("denied")).when(f.repository)
+         .checkAssetPermission(any(), argThat(e -> e != null && "Locked/VS".equals(e.getPath())),
+                               eq(ResourceAction.READ));
 
-      try(MockedStatic<SreeEnv> env = secured();
-          MockedStatic<SecurityEngine> sec = mockStatic(SecurityEngine.class))
-      {
-         SecurityEngine engine = mock(SecurityEngine.class);
-         sec.when(SecurityEngine::getSecurity).thenReturn(engine);
-         when(engine.checkPermission(any(), eq(ResourceType.ASSET), anyString(), any()))
-            .thenReturn(true);
-         when(engine.checkPermission(any(), eq(ResourceType.ASSET), eq("Locked"), any()))
-            .thenReturn(false);
-
+      try(MockedStatic<SreeEnv> env = secured(); MockedStatic<SecurityEngine> sec = allowAll()) {
          List<ViewsheetListController.ViewsheetListEntry> r =
             f.controller.listViewsheets(f.principal);
          assertEquals(1, r.size());
