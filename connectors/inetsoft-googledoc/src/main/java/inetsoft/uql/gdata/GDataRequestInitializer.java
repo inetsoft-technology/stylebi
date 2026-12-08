@@ -40,7 +40,15 @@ public class GDataRequestInitializer implements HttpRequestInitializer {
 
    @Override
    public void initialize(HttpRequest request) {
-      if(Instant.now().isAfter(Instant.ofEpochMilli(dataSource.getTokenExpiration()))) {
+      // Bug #83464, a missing access token needs a refresh as much as an expired one:
+      // GDataQuery.getSpreadsheet() moves the expiration ahead when its own refresh fails, and
+      // without this the failure would surface as "Access token is not set"
+      boolean noAccessToken =
+         dataSource.getAccessToken() == null || dataSource.getAccessToken().isEmpty();
+
+      if(noAccessToken ||
+         Instant.now().isAfter(Instant.ofEpochMilli(dataSource.getTokenExpiration())))
+      {
          if(dataSource.getRefreshToken() == null || dataSource.getRefreshToken().isEmpty()) {
             throw new IllegalStateException("Refresh token is not set");
          }
