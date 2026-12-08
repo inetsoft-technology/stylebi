@@ -90,6 +90,65 @@ class HubSpotEndpointsTest {
       }
    }
 
+   /**
+    * A lookup's jsonPath is evaluated against the whole response of its parent endpoint and
+    * must select the parent's row objects, so it has to resolve against the parent's
+    * responseSchema, and the lookup key has to be a field of those rows (names are
+    * case-sensitive).
+    */
+   @Test
+   void lookupPathsAndKeysResolveAgainstTheParentResponse() throws Exception {
+      List<String> problems = new ArrayList<>();
+
+      for(JsonNode endpoint : loadEndpoints()) {
+         JsonNode schema = endpoint.path("responseSchema");
+         String name = endpoint.path("name").asText();
+
+         if(schema.isMissingNode() || schema.isNull()) {
+            continue;
+         }
+
+         for(JsonNode lookup : endpoint.path("lookups")) {
+            String path = lookup.path("jsonPath").asText("");
+            String key = lookup.path("key").asText("");
+            String label = name + " -> " + lookup.path("endpoint").asText();
+
+            if(!path.startsWith("$.")) {
+               continue;
+            }
+
+            JsonNode rows = schema;
+
+            for(String step : path.substring(2).split("[.]")) {
+               boolean array = step.endsWith("[*]");
+               String property = array ? step.substring(0, step.length() - 3) : step;
+
+               if(!property.isEmpty()) {
+                  rows = rows.isObject() ? rows.path(property) : null;
+               }
+
+               if(array) {
+                  rows = rows != null && rows.isArray() && rows.size() > 0 ? rows.get(0) : null;
+               }
+
+               if(rows == null || rows.isMissingNode()) {
+                  break;
+               }
+            }
+
+            if(rows == null || rows.isMissingNode() || !rows.isObject()) {
+               problems.add(label + ": jsonPath " + path +
+                  " does not select the rows of the parent's responseSchema");
+            }
+            else if(!rows.has(key)) {
+               problems.add(label + ": key '" + key + "' is not a field of the rows at " + path);
+            }
+         }
+      }
+
+      assertTrue(problems.isEmpty(), String.join(System.lineSeparator(), problems));
+   }
+
    @Test
    void bundleHasNoLabelsForRemovedEndpoints() throws Exception {
       Properties bundle = new Properties();
