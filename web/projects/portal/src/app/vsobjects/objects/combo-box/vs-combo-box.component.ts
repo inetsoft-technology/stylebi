@@ -217,11 +217,18 @@ export class VSComboBox extends NavigationComponent<VSComboBoxModel> implements 
       return this.listSeeThrough ? null : this._model.objectFormat.background;
    }
 
-   // The list takes the dark palette only on the dark surface. An opaque format fill (the default
-   // white included) keeps the light palette; an opaque dark fill chosen by the author then gets
-   // light-palette rows on it (a known limit, Bug #82946).
+   // The list takes the palette of the surface it is drawn on. A see-through background gives way
+   // to the panel's own surface, dark only for a dark mark (Bug #82946). An opaque fill is the
+   // surface, so its own lightness decides, whatever the mark: a dark fill gets the dark palette
+   // and a light one the light palette (Bug #83233). The opaque rule applies to modern
+   // visualization only, so the legacy list is unchanged.
    get listDark(): boolean {
-      return !!this._model.vizDark && this.listSeeThrough;
+      if(this.listSeeThrough) {
+         return !!this._model.vizDark;
+      }
+
+      return !!this._model.vizModern &&
+         GuiTool.getContrastColor(this._model.objectFormat.background, null) === "#ffffff";
    }
 
    @Input() submitted: Observable<boolean>;

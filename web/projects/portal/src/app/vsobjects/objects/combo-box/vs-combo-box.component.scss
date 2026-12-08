@@ -180,9 +180,8 @@ input[type="number"] {
   // The state colors follow the panel fill. :host-context cannot scope this — the dropdown is
   // appended to document.body, outside the host subtree — so .dropdown-container carries
   // viz-modern/viz-dark itself, resolved from this assembly's own mark rather than the shell.
-  // viz-dark is bound only on the dark surface (a see-through format background on a dark mark,
-  // the .vs-combo-box__list.viz-dark block in _shell-dark.scss); an opaque fill keeps the list light
-  // (Bug #82946).
+  // viz-dark is bound only on the dark surface (a see-through format background on a dark mark, or
+  // an opaque dark fill; the .vs-combo-box__list.viz-dark block in _shell-dark.scss) (Bug #82946, #83233).
   &:hover {
     background-color: var(--inet-viz-hover-bg);
     color: var(--inet-viz-hover-text);
