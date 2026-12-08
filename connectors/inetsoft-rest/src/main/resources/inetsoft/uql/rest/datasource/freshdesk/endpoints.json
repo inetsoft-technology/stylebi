@@ -8,7 +8,7 @@
     {
       "paged": "true", 
       "name": "Tickets", 
-      "suffix": "/v2/tickets?query={Query?:(status:1 OR tag:'tag')}"
+      "suffix": "/v2/tickets"
     }, 
     {
       "paged": "true", 
@@ -38,7 +38,7 @@
     {
       "paged": "true", 
       "name": "Contacts", 
-      "suffix": "/v2/contacts?query={Query?:(active:true AND tag:'tag')}"
+      "suffix": "/v2/contacts"
     }, 
     {
       "paged": "true", 
@@ -108,7 +108,7 @@
     {
       "paged": "true", 
       "name": "Companies", 
-      "suffix": "/v2/companies?query={Query?:(domain:inetsoft.com AND created_at:2020-01-15)}"
+      "suffix": "/v2/companies"
     }, 
     {
       "paged": "true", 
@@ -233,7 +233,7 @@
     {
       "paged": "true", 
       "name": "Satisfaction Ratings", 
-      "suffix": "/v2/surveys/satisfaction_ratings?created_since={Created Since?:yyyy-MM-ddTHH:mm:ssZ}&userId={User ID?}"
+      "suffix": "/v2/surveys/satisfaction_ratings?created_since={Created Since?:yyyy-MM-ddTHH:mm:ssZ}&user_id={User ID?}"
     }, 
     {
       "paged": "false", 
