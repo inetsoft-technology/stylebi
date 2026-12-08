@@ -345,3 +345,42 @@ describe("BindingBorderPane — boolean state getters", () => {
       expect(comp.isNullSelectedBorder()).toBe(false);
    });
 });
+
+// ---------------------------------------------------------------------------
+// Group 7: preview fallback stroke (V11, dark shell) [Risk 2]
+// ---------------------------------------------------------------------------
+
+describe("BindingBorderPane — fallback stroke", () => {
+   afterEach(() => document.documentElement.style.removeProperty("--inet-dark-stroke-color"));
+
+   it("should fall back to black when the dark stroke token is not set (light)", async () => {
+      const comp = await renderComponent();
+      expect(comp.fallbackStroke()).toBe("black");
+   });
+
+   it("should fall back to the dark stroke token when it is set", async () => {
+      document.documentElement.style.setProperty("--inet-dark-stroke-color", "#E6E0E9");
+      const comp = await renderComponent();
+      expect(comp.fallbackStroke()).toBe("#E6E0E9");
+   });
+
+   it("should stroke a top border with no colour in the dark stroke token", async () => {
+      document.documentElement.style.setProperty("--inet-dark-stroke-color", "#E6E0E9");
+      const comp = await renderComponent(makeFormatModel({
+         borderTopStyle: String(StyleConstants.THIN_LINE), borderTopColor: null,
+      }));
+      // the mock context is one shared object: draw the top border alone, then read it
+      comp.drawTopBorder();
+      expect(comp.context.strokeStyle).toBe("#E6E0E9");
+   });
+
+   // Review focus 1: a user's own colour is stroked as chosen, even black on dark
+   it("should stroke a set black top border as black even with the dark stroke token", async () => {
+      document.documentElement.style.setProperty("--inet-dark-stroke-color", "#E6E0E9");
+      const comp = await renderComponent(makeFormatModel({
+         borderTopStyle: String(StyleConstants.THIN_LINE), borderTopColor: "#000000",
+      }));
+      comp.drawTopBorder();
+      expect(comp.context.strokeStyle).toBe("#000000");
+   });
+});
