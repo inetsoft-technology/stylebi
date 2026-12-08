@@ -38,6 +38,10 @@ export class LinearColorPane implements OnInit {
    @Input() frame: V.ColorFrameModel = new V.GradientColorModel();
    @Input() vsId: string;
    @Input() assemblyName: string;
+   // a contour on a modern mark: a re-click is a no-op and a Teal pick stays the seeded Teal
+   @Input() contourModern: boolean = false;
+   // a contour on a dark mark with no light surface: its seeded Teal is drawn mirrored
+   @Input() darkContour: boolean = false;
    @Output() onChangeColorFrame: EventEmitter<any> = new EventEmitter<any>();
    @Output() apply: EventEmitter<boolean> = new EventEmitter<boolean>();
    @Output() openDialog: EventEmitter<boolean> = new EventEmitter<boolean>();
@@ -223,6 +227,18 @@ export class LinearColorPane implements OnInit {
       return this.visibleMultiHue.length > 0;
    }
 
+   /**
+    * Whether the Teal swatch is drawn mirrored: the current Teal when it carries the dark
+    * direction, the Teal on offer when Teal is not current.
+    */
+   get tealReversed(): boolean {
+      if(!this.darkContour) {
+         return false;
+      }
+
+      return this.isSelectedFrame(this.TealColorModel) ? !!this.frame.darkDirection : true;
+   }
+
    // set single/multi/diverging from frame
    setBrewerColor() {
       if(this.singleHueModels.find(m => this.frame.clazz.endsWith("." + m))) {
@@ -302,18 +318,37 @@ export class LinearColorPane implements OnInit {
       else if(val == this.heatModel.clazz) {
          this.frame = new V.HeatColorModel();
       }
+      else if(this.contourModern && this.frame?.clazz?.endsWith("." + this.modelName(val))) {
+         // the ramp that is already current
+         return;
+      }
       else if(this[val]) {
          this.frame = <any> Tool.clone(this[val]);
-         this.frame.changed = true;
+         this.markPicked();
       }
       else if(this[val.substring(val.lastIndexOf(".") + 1)]) {
          this.frame = <any> Tool.clone(this[val.substring(val.lastIndexOf(".") + 1)]);
-         this.frame.changed = true;
+         this.markPicked();
       }
 
       this.setBrewerColor();
       this.recomputeVisible();
       this.onChangeColorFrame.emit(this.frame);
+   }
+
+   private modelName(val: string): string {
+      return val.substring(val.lastIndexOf(".") + 1);
+   }
+
+   // an author's pick; a Teal picked on a marked contour stays the seeded Teal
+   private markPicked(): void {
+      if(this.contourModern && this.isSelectedFrame(this.TealColorModel)) {
+         this.frame.changed = false;
+         this.frame.darkDirection = true;
+      }
+      else {
+         this.frame.changed = true;
+      }
    }
 
    /**

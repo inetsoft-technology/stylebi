@@ -61,7 +61,8 @@
                 <div class="visual-cell no-caret"
                   [style.margin-left.px]="i > 0 ? 2 : 0"
                   >
-                  <color-cell [(frameModel)]="frames[i]" [isMixed]="_isMixed"></color-cell>
+                  <color-cell [(frameModel)]="frames[i]" [isMixed]="_isMixed"
+                    [reversed]="isReversedTeal(frames[i])"></color-cell>
                 </div>
               }
             </div>
@@ -175,6 +176,8 @@
               <linear-color-pane [(frame)]="frames[0]"
                 [vsId]="vsId"
                 [assemblyName]="assemblyName"
+                [contourModern]="contourModern"
+                [darkContour]="darkContour"
                 (onChangeColorFrame)="changeColorFrame($event)"
                 (openDialog)="dialogOpened = $event"
                 (apply)="openChanged($event)">

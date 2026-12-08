@@ -129,3 +129,34 @@ describe("ColorCell mixed and ring [#83489]", () => {
       expect(el.style.backgroundColor).toBe("rgb(255, 0, 0)");
    });
 });
+
+// Issue #83363: the reversed class mirrors a ramp image only when the input is set.
+describe("ColorCell reversed [#83363]", () => {
+   beforeEach(() => TestBed.configureTestingModule({}));
+
+   function img(reversed?: boolean): HTMLImageElement {
+      const fixture = TestBed.createComponent(ColorCell);
+      fixture.componentInstance.frameModel = new models.TealColorModel();
+
+      if(reversed !== undefined) {
+         fixture.componentInstance.reversed = reversed;
+      }
+
+      fixture.detectChanges();
+      return fixture.nativeElement.querySelector("img");
+   }
+
+   it("does not mirror the image by default", () => {
+      expect(img().classList.contains("color-cell__img--reversed")).toBe(false);
+   });
+
+   it("mirrors the image with the input", () => {
+      const el = img(true);
+      expect(el.getAttribute("src")).toBe("assets/color_Teal.png");
+      expect(el.classList.contains("color-cell__img--reversed")).toBe(true);
+   });
+
+   it("does not mirror the image when the input is false", () => {
+      expect(img(false).classList.contains("color-cell__img--reversed")).toBe(false);
+   });
+});

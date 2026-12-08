@@ -29,6 +29,8 @@ export class LinearColorDropdown {
    @Input() colorFrame: string;
    @Input() disabled: boolean = false;
    @Input() colorFrames: string[] = [];
+   // the menu thumbnail drawn mirrored, for a Teal a dark contour draws in reverse
+   @Input() reversedFrame: string = null;
    @Output() colorFrameChange: EventEmitter<string> = new EventEmitter<string>();
 
    get imageSrc(): string {

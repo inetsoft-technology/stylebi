@@ -69,8 +69,13 @@ public final class VSObjectChromeDefaults {
 
    /** Viewsheet page/canvas background default, as a CSS hex string (= --surface-canvas), dark in dark mode. */
    public static String pageBackgroundCss(VizContext ctx) {
-      Color bg = ctx.dark ? PAGE_BG_DARK : PAGE_BG;
+      Color bg = pageBackground(ctx);
       return String.format("#%06x", bg.getRGB() & 0xFFFFFF);
+   }
+
+   /** Viewsheet page/canvas background default, dark in dark mode. */
+   public static Color pageBackground(VizContext ctx) {
+      return ctx.dark ? PAGE_BG_DARK : PAGE_BG;
    }
 
    /**

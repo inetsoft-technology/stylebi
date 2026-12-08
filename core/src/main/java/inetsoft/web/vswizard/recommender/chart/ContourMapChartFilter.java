@@ -46,7 +46,7 @@ public class ContourMapChartFilter extends MapChartFilter {
 
       if(info != null) {
          info.setChartType(GraphTypes.CHART_MAP_CONTOUR);
-         info.setColorFrame(VSChartPaletteDefaults.defaultLinearFrame(vizContext));
+         VSChartPaletteDefaults.seedContourRamp(info, vizContext, true);
          info.setClearedFormula(clearFormula(info));
       }
 

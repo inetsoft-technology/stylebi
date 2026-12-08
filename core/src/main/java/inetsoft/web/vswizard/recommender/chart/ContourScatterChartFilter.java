@@ -45,7 +45,7 @@ public class ContourScatterChartFilter extends ScatterChartFilter {
 
       if(info != null) {
          info.setChartType(GraphTypes.CHART_SCATTER_CONTOUR);
-         info.setColorFrame(VSChartPaletteDefaults.defaultLinearFrame(vizContext));
+         VSChartPaletteDefaults.seedContourRamp(info, vizContext, true);
       }
 
       return info;

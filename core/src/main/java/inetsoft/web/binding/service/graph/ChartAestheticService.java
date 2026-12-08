@@ -17,8 +17,10 @@
  */
 package inetsoft.web.binding.service.graph;
 
+import inetsoft.report.composition.graph.DivergingRamps;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.*;
+import inetsoft.uql.viewsheet.internal.VSChartPaletteDefaults;
 import inetsoft.web.binding.model.graph.*;
 import inetsoft.web.binding.service.graph.aesthetic.VisualFrameModelFactoryService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -76,6 +78,11 @@ public class ChartAestheticService {
 
       if(color != null) {
          model.setColorFrame(vfactoryService.createVisualFrameModel(color));
+
+         // the chart-level ramp only
+         if(bindable instanceof ChartInfo && model.getColorFrame() != null) {
+            model.getColorFrame().setDarkDirection(DivergingRamps.followsMarkDirection(color));
+         }
       }
 
       ShapeFrameWrapper shape = bindable.getShapeFrameWrapper();
@@ -156,6 +163,14 @@ public class ChartAestheticService {
 
       if(color != null ) {
          bindable.setColorFrameWrapper(color);
+
+         // a Teal picked on a marked contour, sent unflagged with the dark direction
+         if(bindable instanceof ChartInfo && GraphTypes.isContour(bindable.getChartType()) &&
+            VSChartPaletteDefaults.isSeededTeal(color) && model.getColorFrame() != null &&
+            model.getColorFrame().isDarkDirection())
+         {
+            ((LinearColorFrameWrapper) color).setDarkDirection(true);
+         }
       }
 
       if(shape != null) {

@@ -97,7 +97,7 @@
           </svg>
         }
         @else if (imageSrc) {
-          <img [src]="imageSrc">
+          <img [src]="imageSrc" [class.color-cell__img--reversed]="reversed">
         }
       </div>
     }

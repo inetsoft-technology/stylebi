@@ -59,6 +59,7 @@
           </div>
           <div class="linear-pane__strip"
             [class.linear-pane__strip--selected]="frame.clazz == TealColorModel.clazz"
+            [class.linear-pane__strip--reversed]="tealReversed"
             (click)="switchColorModel(TealColorModel.clazz)">
             <img src="assets/Teal.png" alt=""/>
           </div>
@@ -106,6 +107,7 @@
           <div class="linear-pane__control">
             <linear-color-dropdown [colorFrames]="visibleSingleHue"
               [colorFrame]="getSingleHueModel()"
+              [reversedFrame]="tealReversed ? 'TealColorModel' : null"
               (colorFrameChange)="switchColorModel($event)">
             </linear-color-dropdown>
           </div>

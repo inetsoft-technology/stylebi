@@ -59,6 +59,11 @@
   border: 1px solid var(--inet-default-border-color);
 }
 
+// a Teal a dark contour draws in reverse: the image only, so a ring or outline stays put
+.color-cell__img--reversed {
+  transform: scaleX(-1);
+}
+
 // Modern chart palette head (VSChartPaletteDefaults MODERN_HEAD / DARK_HEAD), first four.
 .color-cell__categorical {
   display: block;

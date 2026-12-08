@@ -29,7 +29,9 @@
     @for (frame of colorFrames; track frame) {
       <div class="thumbnail-item" [class.selected]="frame == colorFrame"
         [title]="getTooltip(frame)">
-        <img class="color-thumbnail" [src]="getSrc(frame)" (click)="colorFrameChange.emit(frame)">
+        <img class="color-thumbnail" [src]="getSrc(frame)"
+          [class.color-thumbnail--reversed]="!!reversedFrame && frame == reversedFrame"
+          (click)="colorFrameChange.emit(frame)">
       </div>
     }
   </div>

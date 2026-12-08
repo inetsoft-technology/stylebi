@@ -28,6 +28,7 @@ import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XSourceInfo;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.graph.aesthetic.LinearColorFrameWrapper;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
@@ -587,15 +588,32 @@ public class ChartVSAssembly extends DataVSAssembly
       {
          cnode = Tool.getFirstChildNode(cnode);
          Boolean adhoc = null;
+         // a restore neither grants nor removes the dark direction of a seeded Teal
+         Boolean darkDirection = null;
 
          if(getChartInfo() != null && getChartInfo().getVSChartInfo() != null) {
-            adhoc = getChartInfo().getVSChartInfo().isAdhocEnabled();
+            VSChartInfo live = getChartInfo().getVSChartInfo();
+            adhoc = live.isAdhocEnabled();
+
+            if(GraphTypes.isContour(live.getChartType()) &&
+               VSChartPaletteDefaults.isSeededTeal(live.getColorFrameWrapper()))
+            {
+               darkDirection =
+                  ((LinearColorFrameWrapper) live.getColorFrameWrapper()).isDarkDirection();
+            }
          }
 
          VSChartInfo cinfo = VSChartInfo.createVSChartInfo(cnode);
 
          if(adhoc != null) {
             cinfo.setAdhocEnabled(adhoc);
+         }
+
+         if(darkDirection != null &&
+            VSChartPaletteDefaults.isSeededTeal(cinfo.getColorFrameWrapper()))
+         {
+            ((LinearColorFrameWrapper) cinfo.getColorFrameWrapper())
+               .setDarkDirection(darkDirection);
          }
 
          setVSChartInfo(cinfo);

@@ -17,10 +17,12 @@
  */
 package inetsoft.web.binding.service;
 
+import inetsoft.report.composition.graph.DivergingRamps;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.PageMarkCheck;
 import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.model.ChartBindingModel;
@@ -81,8 +83,24 @@ public class VSChartBindingFactory extends VSBindingFactory<ChartVSAssembly, Cha
       ChartBindingModel chartBinding = infoBuild.createChartBinding(
          vsChartInfo, plotDescriptor, wizard);
       chartBinding.setHasDateComparison(info.getDateComparisonRef() != null);
-      chartBinding.setVizModern(VizContext.of(info).modern);
+      VizContext ctx = VizContext.of(info);
+      chartBinding.setVizModern(ctx.modern);
+      chartBinding.setDarkContour(isDarkContour(vsChartInfo, info, ctx));
       return applyColorsToFrame(chartBinding, assembly);
+   }
+
+   // a dark contour with no light surface of its own, read from the design descriptor; a null
+   // size shows no web map size message
+   private static boolean isDarkContour(VSChartInfo cinfo, ChartVSAssemblyInfo info,
+                                        VizContext ctx)
+   {
+      if(!ctx.dark || cinfo == null || !GraphTypes.isContour(cinfo.getChartType())) {
+         return false;
+      }
+
+      Color surface = DivergingRamps.contourSurface(
+         cinfo, info.getChartDescriptor(), info.getFormat(), ctx, null);
+      return surface == null || PageMarkCheck.isDark(surface);
    }
 
    /**

@@ -23,7 +23,11 @@ import inetsoft.graph.aesthetic.ColorValueColorFrame;
 import inetsoft.graph.aesthetic.LinearColorFrame;
 import inetsoft.graph.aesthetic.TealColorFrame;
 import inetsoft.sree.security.OrganizationManager;
+import inetsoft.uql.viewsheet.graph.ChartInfo;
 import inetsoft.uql.viewsheet.graph.aesthetic.ColorPalettes;
+import inetsoft.uql.viewsheet.graph.aesthetic.LinearColorFrameWrapper;
+import inetsoft.uql.viewsheet.graph.aesthetic.TealColorFrameWrapper;
+import inetsoft.uql.viewsheet.graph.aesthetic.VisualFrameWrapper;
 import inetsoft.util.css.CSSDictionary;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -255,6 +259,39 @@ public final class VSChartPaletteDefaults {
     */
    public static LinearColorFrame defaultLinearFrame(VizContext ctx) {
       return ctx != null && ctx.modern ? new TealColorFrame() : new BluesColorFrame();
+   }
+
+   /**
+    * Whether a wrapper holds the seeded Teal: exactly Teal, not the author's pick. The rule for
+    * the stored darkDirection and DivergingRamps.followsMarkDirection; DivergingRamps.substitute
+    * keeps its own, which reads a render clone and tolerates a null wrapper.
+    */
+   public static boolean isSeededTeal(VisualFrameWrapper wrapper) {
+      return wrapper instanceof TealColorFrameWrapper &&
+         !((TealColorFrameWrapper) wrapper).isAuthorRamp() &&
+         wrapper.getVisualFrame() != null &&
+         wrapper.getVisualFrame().getClass() == TealColorFrame.class;
+   }
+
+   /**
+    * Let a contour's seeded Teal draw in reverse on a dark mark. A classic chart and an author's
+    * ramp are left alone.
+    */
+   public static void markDarkDirection(VisualFrameWrapper wrapper, VizContext ctx) {
+      if(ctx != null && ctx.modern && isSeededTeal(wrapper)) {
+         ((LinearColorFrameWrapper) wrapper).setDarkDirection(true);
+      }
+   }
+
+   /**
+    * Write the default ramp onto a contour, and mark its dark direction when asked.
+    */
+   public static void seedContourRamp(ChartInfo info, VizContext ctx, boolean stamp) {
+      info.setColorFrame(defaultLinearFrame(ctx));
+
+      if(stamp) {
+         markDarkDirection(info.getColorFrameWrapper(), ctx);
+      }
    }
 
    /** The colour of a rising candle, stock bar or waterfall step on the mark's card. */

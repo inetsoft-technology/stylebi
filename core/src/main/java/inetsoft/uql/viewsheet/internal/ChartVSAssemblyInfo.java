@@ -34,7 +34,6 @@ import inetsoft.report.StyleConstants;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.graph.GraphGenerator;
 import inetsoft.report.composition.graph.GraphUtil;
-import inetsoft.report.internal.graph.ChangeChartProcessor;
 import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -387,6 +386,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       // the chart-level ramp, as the aesthetic-ref ramps below: a mark transition only
       if(ctx.transition && isOtherMarkSeededLinearFrame(info.getColorFrameWrapper(), ctx)) {
          info.setColorFrame(VSChartPaletteDefaults.defaultLinearFrame(ctx));
+      }
+
+      // a contour moving to a modern mark draws its seeded Teal in reverse on dark
+      if(ctx.transition && ctx.modern && GraphTypes.isContour(info.getChartType())) {
+         VSChartPaletteDefaults.markDarkDirection(info.getColorFrameWrapper(), ctx);
       }
 
       for(boolean runtime : new boolean[]{ false, true }) {
@@ -3050,9 +3054,12 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     */
    public void setChartStyle(int value) {
       if(getChartStyle() != value && !cinfo.isMultiStyles()) {
-         this.cinfo = (VSChartInfo) new ChangeChartTypeProcessor(
+         ChangeChartTypeProcessor processor = new ChangeChartTypeProcessor(
             getChartStyle(), value, false, false, null, getVSChartInfo(),
-       true, getChartDescriptor(), VizContext.of(this)).process();
+       true, getChartDescriptor(), VizContext.of(this));
+         // a script-made contour draws today's direction
+         processor.setStampsDarkDirection(false);
+         this.cinfo = (VSChartInfo) processor.process();
       }
 
       if(!cinfo.isMultiStyles()) {
@@ -3061,9 +3068,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       else {
          ChartRef[] xrefs = cinfo.getRTXFields();
          ChartRef[] yrefs = cinfo.getRTYFields();
-         ChangeChartProcessor processor = new ChangeChartTypeProcessor(
+         ChangeChartTypeProcessor processor = new ChangeChartTypeProcessor(
             getChartStyle(), value, true, true, null, getVSChartInfo(),
             true, getChartDescriptor(), VizContext.of(this));
+         processor.setStampsDarkDirection(false);
 
          for(ChartRef[] refs : new ChartRef[][] {yrefs, xrefs}) {
             for(ChartRef ref : refs) {

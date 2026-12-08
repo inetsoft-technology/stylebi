@@ -25,6 +25,11 @@
   .thumbnail-item {
     padding: 3px 5px;
   }
+
+  // the image only, so the item's selection and hover stay put
+  .color-thumbnail--reversed {
+    transform: scaleX(-1);
+  }
 }
 
 .btn-group {
