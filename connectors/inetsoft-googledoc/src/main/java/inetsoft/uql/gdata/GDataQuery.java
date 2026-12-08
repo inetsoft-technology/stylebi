@@ -103,8 +103,12 @@ public class GDataQuery extends TabularQuery implements SandboxSampleableQuery {
     * returns exactly the string that was written -- {@code applyQueryContract} writes a property
     * and reads it back to confirm the write, and normalizing here would be reported as a write
     * that silently had no effect.
+    *
+    * <p>Required, and named in {@link #getWorksheetId()}'s {@code dependsOn}: the picker
+    * {@code spreadsheet} is never a {@code queryParams} key, so only this alias lets a
+    * property-driven caller write the spreadsheet before the worksheet is checked against it.
     */
-   @Property(label = "Spreadsheet ID")
+   @Property(label = "Spreadsheet ID", required = true)
    public String getSpreadsheetId() {
       return spreadsheet == null || spreadsheet.getSelectedFile() == null
          ? null : spreadsheet.getSelectedFile().getId();
@@ -122,8 +126,8 @@ public class GDataQuery extends TabularQuery implements SandboxSampleableQuery {
       spreadsheet.getSelectedFile().setId(spreadsheetId);
    }
 
-   @Property(label = "Worksheet")
-   @PropertyEditor(tagsMethod = "getWorksheets", dependsOn = { "spreadsheet" })
+   @Property(label = "Worksheet", required = true)
+   @PropertyEditor(tagsMethod = "getWorksheets", dependsOn = { "spreadsheet", "spreadsheetId" })
    public String getWorksheetId() {
       return worksheetId;
    }
