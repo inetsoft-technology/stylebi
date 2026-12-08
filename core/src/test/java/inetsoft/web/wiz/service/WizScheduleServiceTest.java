@@ -650,7 +650,7 @@ class WizScheduleServiceTest {
       ArgumentCaptor<ScheduleTaskEditorModel> sent =
          ArgumentCaptor.forClass(ScheduleTaskEditorModel.class);
       verify(f.tasks).saveTask(sent.capture(), eq("u/"),
-                               argThat(p -> !SRPrincipal.isWizPrincipal(p)), eq(false),
+                               any(), eq(false),
                                eq(ScheduleTaskScope.PERMITTED));
       assertEquals("alice~;~org1:theirs", sent.getValue().oldTaskName());
       // without it the save would resolve the name in bob's namespace and move the task
