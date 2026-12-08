@@ -877,8 +877,9 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
             // Bug #83008, a value of the data is selected exactly: the text of a double or a
             // decimal cell is its own shortest text and parses back to the same value, so no
             // margin is needed; and a margin turns a bound into a text that a database which
-            // binds numbers as text (DB2) rounds or truncates to a different number
-            // (1.0000001 + 16 ulps is tidied to 1). The text of a float cell (e.g. 0.1) is a
+            // binds a number that is not a Double as text (DB2; a Double is bound by setDouble) rounds
+            // or truncates to a different number (1.0000001 + 16 ulps is tidied to 1). A Double bound
+            // is compared by the database as it is typed by its expression, see ConditionListHandler.toDoubleField. The text of a float cell (e.g. 0.1) is a
             // float, not the double 0.1, so the bound is the double that is exactly that
             // float, which is how a database and Condition compare a float with a double.
             // (a measure whose cell is a float, e.g. the none formula of a REAL column, is the same)

@@ -601,6 +601,9 @@ public class ConditionListHandler {
          return dayRange;
       }
 
+      // Bug #83008: the left side of the comparison, see toDoubleField
+      XExpression lhs = toDoubleField(cond, field, condOp);
+
       switch(condOp) {
       case XCondition.ONE_OF:
          StringBuilder value = new StringBuilder();
@@ -648,11 +651,11 @@ public class ConditionListHandler {
 
          value.append(')');
          condnode = new XBinaryCondition(
-            field, new XExpression(value.toString(), XExpression.EXPRESSION),
+            lhs, new XExpression(value.toString(), XExpression.EXPRESSION),
             "IN");
          break;
       case XCondition.BETWEEN:
-         condnode = new XTrinaryCondition(field,
+         condnode = new XTrinaryCondition(lhs,
                                           getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
                                           getExpression(cond, toBindValue(field, cond.getComparisonValue(1)), vars),
                                           "BETWEEN");
@@ -691,12 +694,12 @@ public class ConditionListHandler {
          condnode = new XUnaryCondition(field, "IS NULL");
          break;
       case XCondition.LESS_THAN:
-         condnode = new XBinaryCondition(field,
+         condnode = new XBinaryCondition(lhs,
                                          getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
                                          cond.isEqual() ? "<=" : "<");
          break;
       case XCondition.GREATER_THAN:
-         condnode = new XBinaryCondition(field,
+         condnode = new XBinaryCondition(lhs,
                                          getExpression(cond, toBindValue(field, cond.getComparisonValue(0)), vars),
                                          cond.isEqual() ? ">=" : ">");
          break;
@@ -715,7 +718,7 @@ public class ConditionListHandler {
          }
 
          condValue = toBindValue(field, fixConditionValue(field, condValue, cond.getType()));
-         condnode = new XBinaryCondition(field, getExpression(cond, condValue, vars, true), "=");
+         condnode = new XBinaryCondition(lhs, getExpression(cond, condValue, vars, true), "=");
          break;
       }
 
@@ -975,6 +978,66 @@ public class ConditionListHandler {
       }
 
       return toDecimalValue(field, condValue);
+   }
+
+   /**
+    * Bug #83008: DB2 types the parameter markers of "expr between ? and ?" from expr and
+    * converts the bound double to that type. A worksheet expression column of type double can
+    * be a high-scale decimal on the database side (e.g. DECIMAL(12,4) / 3 is DECIMAL(31,23)),
+    * and then the double of a value of the chart (0.3333333333333333) never equals it, so
+    * brushing a bar or showing its details selected no row. For such an expression and a Double
+    * value the expression is cast to DOUBLE, so that the comparison is made in double space,
+    * as in memory, and the bound is kept exact. A column with a sql type, a BigDecimal (the
+    * exact decimal of a decimal cell), a Float and other databases are not changed.
+    *
+    * @return the expression to compare, the field itself if it is not cast.
+    */
+   private XExpression toDoubleField(Condition cond, XExpression field, int condOp) {
+      if(field == null || !isDb2() || !field.isCompareAsDouble() || field.isSqlTypeSet() ||
+         !XExpression.EXPRESSION.equals(field.getType()))
+      {
+         return field;
+      }
+
+      switch(condOp) {
+      case XCondition.ONE_OF:
+      case XCondition.BETWEEN:
+      case XCondition.LESS_THAN:
+      case XCondition.GREATER_THAN:
+      case XCondition.EQUAL_TO:
+         break;
+      default:
+         return field;
+      }
+
+      boolean hasDouble = false;
+
+      for(int i = 0; i < cond.getValueCount(); i++) {
+         Object val = cond.getComparisonValue(i);
+
+         if(val instanceof Object[] arr) {
+            for(Object item : arr) {
+               if(item instanceof Double) {
+                  hasDouble = true;
+               }
+               else if(item != null) {
+                  return field;
+               }
+            }
+         }
+         else if(val instanceof Double) {
+            hasDouble = true;
+         }
+         else if(val != null) {
+            // one value that is not a Double (a BigDecimal, a Float, a String...) keeps the
+            // exact comparison
+            return field;
+         }
+      }
+
+      return hasDouble ?
+         new XExpression("CAST(" + field.toString() + " AS DOUBLE)", XExpression.EXPRESSION) :
+         field;
    }
 
    private boolean isPostgreSql() {

@@ -266,6 +266,20 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
       this.floatAsDecimal = floatAsDecimal;
    }
 
+   /**
+    * Check if this expression is a worksheet expression column whose condition values that are
+    * Doubles are compared with it in double space (Bug #83008). Read by ConditionListHandler
+    * only when the sql type is not set and only for a database (DB2) that types the parameter
+    * markers from the expression and so compares a Double with the expression's decimal.
+    */
+   public boolean isCompareAsDouble() {
+      return compareAsDouble;
+   }
+
+   public void setCompareAsDouble(boolean compareAsDouble) {
+      this.compareAsDouble = compareAsDouble;
+   }
+
    public String toString() {
       String str = "";
 
@@ -525,6 +539,7 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    private int sqlType = -1;
    private boolean floatAsDecimal; // bind a Float value as a decimal, see isFloatAsDecimal()
    private boolean floatAsReal; // widen a Float value, see isFloatAsReal()
+   private boolean compareAsDouble; // compare a Double value in double space, see isCompareAsDouble()
 
    private static Vector opList = new Vector();
    private static Vector functionNameList = new Vector();
