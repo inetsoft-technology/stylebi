@@ -89,6 +89,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Session-resolved edit service for worksheets.
@@ -1626,9 +1627,22 @@ public class WorksheetEditService {
 
             if(failed) {
                ColumnRef conflict = RenameColumnController.findRenameConflict(t, cr, newName);
-               String message = conflict != null
-                  ? RenameColumnController.createColumnConflictErrorMessage(newName, conflict)
-                  : Catalog.getCatalog().getString("common.duplicateName");
+               String message;
+
+               if(conflict != null && !newName.equalsIgnoreCase(conflict.getAlias()) &&
+                  newName.equalsIgnoreCase(conflict.getAttribute()))
+               {
+                  // The name is only the hidden original name (attribute) of a column shown under
+                  // an alias. The catalog sentence names one such column and says nothing else, so
+                  // name the requested name and every column that holds it.
+                  message = createAttributeConflictMessage(t, cr, table, col, newName);
+               }
+               else {
+                  message = conflict != null
+                     ? RenameColumnController.createColumnConflictErrorMessage(newName, conflict)
+                     : Catalog.getCatalog().getString("common.duplicateName");
+               }
+
                throw new PairingException(message);
             }
 
@@ -1642,6 +1656,42 @@ public class WorksheetEditService {
 
             refreshColumnSelectionFastLookup(ws);
          }
+      }
+
+      /**
+       * The refusal text for renaming {@code col} to {@code newName} when {@code newName} is the
+       * original name (attribute) of one or more other columns of {@code t}. StyleBI keeps an
+       * original name reserved even while its column is shown under an alias, so renaming that
+       * column's alias does not free it. One line, because the caller relays it as is.
+       */
+      private static String createAttributeConflictMessage(TableAssembly t, ColumnRef self,
+                                                           String table, String col,
+                                                           String newName)
+      {
+         ColumnSelection columns = t.getColumnSelection(false);
+         List<String> holders = new ArrayList<>();
+
+         for(int i = 0; i < columns.getAttributeCount(); i++) {
+            ColumnRef other = (ColumnRef) columns.getAttribute(i);
+
+            if(!other.equals(self) && newName.equalsIgnoreCase(other.getAttribute())) {
+               String alias = other.getAlias();
+               String shown = alias != null && !alias.isEmpty() ? alias : other.getAttribute();
+
+               if(!holders.contains(shown)) {
+                  holders.add(shown);
+               }
+            }
+         }
+
+         String names = holders.stream().map(h -> "'" + h + "'")
+            .collect(Collectors.joining(", "));
+
+         return "Cannot rename column '" + col + "' of table '" + table + "' to '" + newName +
+            "': '" + newName + "' (any capitalization) is still the original name of column " +
+            names + " of this table, and an original name stays reserved even when its column is " +
+            "shown under another name, so renaming that column's alias does not free it. " +
+            "Choose a different name, or rename the original column in its source table.";
       }
 
       /**
