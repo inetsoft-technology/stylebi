@@ -800,4 +800,119 @@ class GDataCatalogTest {
       assertEquals(" Age ", age.label());
       assertEquals("Age", age.name());
    }
+
+   // ---- A header is the first non-blank row, as in the read (bug 83460) -----------------
+
+   private static String columnTypeOf(TabularDatasetSchema schema, String name) {
+      return schema.columns().stream().filter(c -> name.equals(c.name())).findFirst()
+         .orElseThrow().type();
+   }
+
+   @Test
+   void describeDataset_leadingBlankRow_headerIsFirstNonBlankRow() throws Exception {
+      stubDescribe(0, "Blank first", List.of(
+         new RowData(), row(stringCell("Code"), stringCell("Value")),
+         row(stringCell("X1"), numberCell(10, null)),
+         row(stringCell("X2"), numberCell(20, null))));
+
+      TabularDatasetSchema schema = GDataCatalog.describeDataset(fakeDataSource(), id(0));
+
+      assertEquals(List.of("Code", "Value"),
+         schema.columns().stream().map(TabularColumn::name).toList());
+      assertEquals(XSchema.STRING, columnTypeOf(schema, "Code"));
+      assertEquals(XSchema.DOUBLE, columnTypeOf(schema, "Value"));
+      assertFalse(schema.columnsMayBeIncomplete());
+   }
+
+   @Test
+   void describeDataset_twoLeadingBlankRows_headerIsFirstNonBlankRow() throws Exception {
+      stubDescribe(0, "Sheet1", List.of(
+         new RowData(), new RowData(), row(stringCell("Code"), stringCell("Value")),
+         row(stringCell("X1"), numberCell(10, null))));
+
+      TabularDatasetSchema schema = GDataCatalog.describeDataset(fakeDataSource(), id(0));
+
+      assertEquals(List.of("Code", "Value"),
+         schema.columns().stream().map(TabularColumn::name).toList());
+      assertEquals(XSchema.DOUBLE, columnTypeOf(schema, "Value"));
+   }
+
+   @Test
+   void describeDataset_fourBlankRows_throwsNoDataInFirstFourRows() {
+      stubDescribe(0, "Sheet1", List.of(
+         new RowData(), new RowData(), new RowData(), new RowData()));
+
+      Exception ex = assertThrows(Exception.class,
+         () -> GDataCatalog.describeDataset(fakeDataSource(), id(0)));
+
+      assertTrue(ex.getMessage().contains("has no data in its first 4 rows"), ex.getMessage());
+   }
+
+   @Test
+   void describeDataset_emptyValuesList_isNotBlankButHasNoUsableHeaders() {
+      // Same predicate as the read: a row carrying a values list is a row, even an empty one, so
+      // it is the header and yields no names.
+      stubDescribe(0, "Sheet1", List.of(
+         new RowData().setValues(List.of()), row(stringCell("Code"))));
+
+      Exception ex = assertThrows(Exception.class,
+         () -> GDataCatalog.describeDataset(fakeDataSource(), id(0)));
+
+      assertTrue(ex.getMessage().contains("has no usable column headers"), ex.getMessage());
+   }
+
+   @Test
+   void describeDataset_nonBlankHeaderWithNoUsableNames_throwsNoUsableHeaders() {
+      stubDescribe(0, "Sheet1", List.of(
+         new RowData(), row(emptyCell(), errorCell()), row(stringCell("a"), stringCell("b"))));
+
+      Exception ex = assertThrows(Exception.class,
+         () -> GDataCatalog.describeDataset(fakeDataSource(), id(0)));
+
+      assertTrue(ex.getMessage().contains("has no usable column headers"), ex.getMessage());
+   }
+
+   @Test
+   void describeDataset_interiorBlankRow_doesNotHideTypeSample() throws Exception {
+      stubDescribe(0, "Sheet1", List.of(
+         row(stringCell("Code"), stringCell("Value")), new RowData(),
+         row(stringCell("X1"), numberCell(10, null)), row(stringCell("X2"), numberCell(20, null))));
+
+      TabularDatasetSchema schema = GDataCatalog.describeDataset(fakeDataSource(), id(0));
+
+      assertEquals(XSchema.DOUBLE, columnTypeOf(schema, "Value"));
+   }
+
+   @Test
+   void describeDataset_headerInFourthRowWithNoDataRows_allColumnsAreString() throws Exception {
+      stubDescribe(0, "Sheet1", List.of(
+         new RowData(), new RowData(), new RowData(),
+         row(stringCell("Code"), stringCell("Value"))));
+
+      TabularDatasetSchema schema = GDataCatalog.describeDataset(fakeDataSource(), id(0));
+
+      assertEquals(2, schema.columns().size());
+      assertTrue(schema.columns().stream().allMatch(c -> XSchema.STRING.equals(c.type())));
+   }
+
+   @Test
+   void describeDataset_emptyRowList_throwsNoDataInFirstFourRows() {
+      stubDescribe(0, "Sheet1", List.of());
+
+      Exception ex = assertThrows(Exception.class,
+         () -> GDataCatalog.describeDataset(fakeDataSource(), id(0)));
+
+      assertTrue(ex.getMessage().contains("has no data in its first 4 rows"), ex.getMessage());
+   }
+
+   @Test
+   void blankRowPredicate_isTheOneRunQueryAndDescribeShare() {
+      // runQuery skips a row exactly when GDataRows.isBlank says so, and describeDataset picks its
+      // header with the same call; pinning the predicate pins both.
+      assertTrue(GDataRows.isBlank(null));
+      assertTrue(GDataRows.isBlank(new RowData()));
+      assertFalse(GDataRows.isBlank(new RowData().setValues(List.of())));
+      assertFalse(GDataRows.isBlank(row(emptyCell())));
+      assertFalse(GDataRows.isBlank(row(stringCell("a"))));
+   }
 }
