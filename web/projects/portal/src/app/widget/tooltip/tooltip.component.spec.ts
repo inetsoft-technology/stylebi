@@ -117,3 +117,17 @@ describe("TooltipComponent chrome", () => {
       expect(d("right")).toContain(" 224,62 Q");
    });
 });
+
+describe("TooltipComponent hoverable [#83489]", () => {
+   it("toggles the w-tooltip--hoverable host class at once, without a change detection", async() => {
+      await TestBed.configureTestingModule({ imports: [TooltipComponent] }).compileComponents();
+      const fixture = TestBed.createComponent(TooltipComponent);
+      const host = fixture.nativeElement as HTMLElement;
+
+      expect(host.classList.contains("w-tooltip--hoverable")).toBe(false);
+      fixture.componentInstance.hoverable = true;
+      expect(host.classList.contains("w-tooltip--hoverable")).toBe(true);
+      fixture.componentInstance.hoverable = false;
+      expect(host.classList.contains("w-tooltip--hoverable")).toBe(false);
+   });
+});

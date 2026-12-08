@@ -141,6 +141,15 @@ export class SizeFieldMc extends AestheticFieldMc implements OnChanges {
       return [ring == 0, ring == 1, ring == 2];
    }
 
+   get paneLabel(): string {
+      return "_#(js:Edit Size)";
+   }
+
+   // the tile follows the same rule as its pop-up: the size frame must be editable
+   get tileEnabled(): boolean {
+      return this.isFrameEditEnabled();
+   }
+
    /** What the tile's tooltip says about the current size, beyond "Edit Size". */
    get sizeTitle(): string {
       const title = "_#(js:Edit Size)";

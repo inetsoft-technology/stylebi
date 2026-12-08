@@ -19,6 +19,7 @@ import {
    ChangeDetectionStrategy,
    ChangeDetectorRef,
    Component,
+   ElementRef,
    Input,
    TemplateRef
 } from "@angular/core";
@@ -60,13 +61,26 @@ export class TooltipComponent {
     * no chart, and the shell's viz-shell class decides.
     */
    @Input() modern: boolean | null = null;
+   /** Whether the pointer can move onto the tooltip (the opt-in tooltipHoverable of its host). */
+   @Input() set hoverable(value: boolean) {
+      this._hoverable = !!value;
+      // set on the host element directly: a host binding would wait for the next application
+      // tick, and the directive shows this tooltip from a timer outside the zone
+      this.host.nativeElement.classList.toggle("w-tooltip--hoverable", this._hoverable);
+   }
+
+   get hoverable(): boolean {
+      return this._hoverable;
+   }
+
+   private _hoverable = false;
    @Input() tailSide: TailSide | null = null;
    @Input() tailOffset = 0;
    @Input() boxSize: { width: number, height: number } | null = null;
    /** chrome overhang: tail length minus box inset */
    readonly chromeInset = TOOLTIP_INSET - TAIL_LENGTH;
 
-   constructor(private changeRef: ChangeDetectorRef) {
+   constructor(private changeRef: ChangeDetectorRef, private host: ElementRef<HTMLElement>) {
    }
 
    updateView() {

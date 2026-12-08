@@ -21,8 +21,20 @@
       <div>
         @if (!isMixed) {
           <div class="visual-cell" [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell"
-            [class.color-cell__surface]="vizShell" [class.bd-gray]="!colors[0]"
-            [style.background-color]="colors[0]">
+            [class.color-cell__surface]="vizShell" [class.bd-gray]="!colors[0] && !swatchColor"
+            [class.color-cell__ring]="ring"
+            [style.width.px]="ring ? cellWidth : null" [style.height.px]="ring ? cellHeight : null"
+            [style.background-color]="swatchColor || colors[0]">
+          </div>
+        }
+        @else if (vizShell) {
+          <!-- Mixed: the frames differ across the aggregates, so the swatch is split on the
+               diagonal into two palette colors, with the same 1px ring as every swatch. -->
+          <div class="color-cell__mixed">
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <polygon class="color-cell__categorical-1" points="0,0 20,0 0,20"/>
+              <polygon class="color-cell__categorical-2" points="20,0 20,20 0,20"/>
+            </svg>
           </div>
         }
       </div>

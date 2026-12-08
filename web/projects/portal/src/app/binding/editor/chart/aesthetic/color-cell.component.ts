@@ -61,6 +61,16 @@ import { NgStyle } from "@angular/common";
 })
 export class ColorCell extends AestheticIconCell {
    @Input() prefix: string = "";
+   /**
+    * A static swatch drawn at cellWidth x cellHeight with the 1px inset ring that keeps a pale or
+    * white color visible on the tile (the shelf tile and its tooltip rows).
+    */
+   @Input() ring: boolean = false;
+   /**
+    * The color a static swatch is drawn in, when the caller has resolved it (color, else cssColor,
+    * else defaultColor); null draws the frame's own color.
+    */
+   @Input() swatchColor: string = null;
 
    get frameType() {
       if(!this.frameModel) {

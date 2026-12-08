@@ -34,6 +34,7 @@ import { ChartAestheticMc } from "./chart-aesthetic-mc.component";
 import { ColorCell } from "./color-cell.component";
 
 import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
+import { TooltipDirective } from "../../../../widget/tooltip/tooltip.directive";
 import { OutOfZoneDirective } from "../../../../widget/directive/out-of-zone.directive";
 import { DropHighlightDirective } from "../../../widget/drophighlight.directive";
 
@@ -45,6 +46,7 @@ import { DropHighlightDirective } from "../../../widget/drophighlight.directive"
     DropHighlightDirective,
     OutOfZoneDirective,
     FixedDropdownDirective,
+    TooltipDirective,
     ColorCell,
     ChartAestheticMc,
     StaticColorPane,
@@ -217,5 +219,51 @@ export class ColorFieldMc extends AestheticFieldMc {
 
    isContour(): boolean {
       return GraphTypes.isContour(this.getChartType());
+   }
+
+   get paneLabel(): string {
+      return "_#(js:Edit Color)";
+   }
+
+   /** The color of a static frame: color, else cssColor, else defaultColor; null if none is set. */
+   swatchOf(frame: VisualFrameModel): string {
+      if(!frame || !frame.clazz || frame.clazz.indexOf("StaticColorModel") < 0) {
+         return null;
+      }
+
+      const model = <StaticColorModel> frame;
+
+      return model.color || model.cssColor || model.defaultColor || null;
+   }
+
+   /** No color is applied yet: the tile keeps the grey palette. Null-safe for a missing frame. */
+   isEmptyColor(): boolean {
+      return !this.swatchOf(this.frames && this.frames.length ? this.frames[0] : null);
+   }
+
+   protected stateTitle(): string {
+      const edit = this.paneLabel;
+
+      if(this.isContour()) {
+         return edit;
+      }
+
+      let second: string = null;
+
+      if(this.field) {
+         const info = this.field.dataInfo;
+         const name = info ? (<any> info).view || (<any> info).fullName : null;
+         second = Tool.formatCatalogString("_#(js:shelf.tile.colorFromField)", [name]);
+      }
+      else if(this.frames && this.frames.length == 1) {
+         if(this._isMixed) {
+            second = "_#(js:shelf.tile.mixedColors)";
+         }
+         else if(!this.isEmptyColor()) {
+            second = "_#(js:shelf.tile.staticColor)";
+         }
+      }
+
+      return second ? edit + "\n" + second : edit;
    }
 }

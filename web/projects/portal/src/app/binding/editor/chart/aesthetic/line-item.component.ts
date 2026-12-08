@@ -21,12 +21,17 @@ import { NgClass } from "@angular/common";
 
 @Component({
     selector: "line-item",
-    template: "<i [ngClass]='iconSource'></i>",
+    template: "<i [ngClass]='iconSource' [style.font-size.px]='size'></i>",
     imports: [NgClass]
 })
 export class LineItem {
    @Input() line: number;
    @Input() isLongerImage: boolean = false;
+   /**
+    * The glyph size in px; null keeps the default 20px (icon-size-medium). With a size the class
+    * is left out, since its !important font-size would beat the inline one.
+    */
+   @Input() size: number = null;
    lines: number[] = ChartConfig.M_LINE_STYLES;
    iconNames: string[] = [
       "shape-line-dash0-icon",
@@ -39,6 +44,6 @@ export class LineItem {
       let idx: number = this.lines.indexOf(this.line);
       let iconName: string = idx != -1 ? this.iconNames[idx] : null;
 
-      return iconName + " icon-size-medium";
+      return this.size != null ? iconName : iconName + " icon-size-medium";
    }
 }

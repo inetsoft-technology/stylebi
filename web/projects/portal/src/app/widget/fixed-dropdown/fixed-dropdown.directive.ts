@@ -150,6 +150,12 @@ export class FixedDropdownDirective implements OnDestroy {
          return;
       }
 
+      // A click made from the keyboard (detail 0) has no mousedown before it, so a flag left by an
+      // earlier mouse press must not swallow it. Modern look only (Bug #83489).
+      if(GuiTool.isVizShell() && event && event.detail === 0) {
+         this.isDropdownOpenOnMousedown = false;
+      }
+
       this.toggleDropdown(event);
    }
 

@@ -22,7 +22,15 @@
     <div class="field-container" data-test="size-field-container">
       <div [fixedDropdown]="dropdownMenu" [autoClose]="false" [zIndex]="10000"
         [disabled]="!isFrameEditEnabled()"
-        class="field-icon" [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell" (openChange)="openChanged($event)">
+        class="field-icon" [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell" (openChange)="openChanged($event)"
+        [class.field-icon--open]="vizShell && dropdownOpen"
+        [attr.tabindex]="vizShell ? (tileEnabled ? 0 : -1) : null"
+        [attr.role]="vizShell ? 'button' : null"
+        [attr.aria-label]="vizShell ? sizeTitle : null"
+        [attr.aria-disabled]="vizShell && !tileEnabled ? 'true' : null"
+        [attr.aria-haspopup]="vizShell ? 'dialog' : null"
+        [attr.aria-expanded]="vizShell ? dropdownOpen : null"
+        (keydown)="onTileKeydown($event)" (keyup)="onTileKeyup($event)">
         @if (vizShell) {
           <!--Always the same three concentric circles, so the tile never changes identity. The rings
               carry the state: a static size dark on the ring its value falls in, a field-driven or
@@ -91,7 +99,9 @@
 </div>
 <ng-template #dropdownMenu>
   @if (editPaneId) {
-    <div class="dropdown-pane">
+    <div class="dropdown-pane"
+      [attr.role]="vizShell ? 'dialog' : null" [attr.aria-label]="vizShell ? paneLabel : null"
+      [attr.tabindex]="vizShell ? -1 : null" [attr.data-shelf-pane]="vizShell ? '' : null">
       @if (frames) {
         <div>
           @switch (editPaneId) {

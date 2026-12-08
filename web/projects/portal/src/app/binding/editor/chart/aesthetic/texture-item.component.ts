@@ -35,10 +35,11 @@ import { TexturePatternContext } from "./texture-pattern-context";
     imports: [NgClass],
     template: `
       @if(!isModern) {
-        <i [ngClass]="iconSource + ' align-middle'"></i>
+        <i [ngClass]="iconSource + ' align-middle'" [style.font-size.px]="size"></i>
       }
       @else {
-      <svg class="texture-item__swatch" width="20" height="20" viewBox="0 0 20 20"
+      <svg class="texture-item__swatch" [attr.width]="size ?? 20" [attr.height]="size ?? 20"
+           viewBox="0 0 20 20"
            aria-hidden="true" fill="currentColor" stroke="none">
         <svg x="2" y="2" width="16" height="16" viewBox="0 0 16 16">
           @if(!pattern) {
@@ -79,6 +80,11 @@ import { TexturePatternContext } from "./texture-pattern-context";
 })
 export class TextureItem {
    @Input() isLongerImage: boolean = false;
+   /**
+    * The swatch size in px; null keeps 20. The modern svg scales with it (viewBox kept); the classic
+    * icon font takes it as its font-size (and drops icon-size-medium).
+    */
+   @Input() size: number = null;
    /** Show the modern patterns; null follows the TexturePatternContext, which is classic if none. */
    @Input() modern: boolean = null;
    private readonly context = inject(TexturePatternContext, { optional: true });
@@ -117,7 +123,8 @@ export class TextureItem {
          }
       }
 
-      return iconSrc + " icon-size-medium";
+      // with a size the class is left out: its !important font-size would beat the inline one
+      return this.size != null ? iconSrc : iconSrc + " icon-size-medium";
    }
 
    pattern: TexturePatternTile = null;

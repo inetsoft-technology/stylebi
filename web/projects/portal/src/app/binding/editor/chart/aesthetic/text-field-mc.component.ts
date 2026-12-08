@@ -102,6 +102,11 @@ export class TextFieldMc extends AestheticFieldMc implements OnChanges {
       return "text";
    }
 
+   /** The screen-reader name of the tile; the tile has no pop-up and no tooltip. */
+   get textTileLabel(): string {
+      return "_#(js:Edit Text)";
+   }
+
    openTextFormatPane() {
       if(this.isEditEnabled()) {
          // text field always edit the current binding

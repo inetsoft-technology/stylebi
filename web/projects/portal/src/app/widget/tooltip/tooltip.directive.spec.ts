@@ -265,3 +265,180 @@ describe("TooltipDirective dark resolution", () => {
       expect(isDark(hover())).toBe(false);
    });
 });
+
+@Component({
+   standalone: true,
+   imports: [TooltipDirective],
+   template: `<button [wTooltip]="text" [tooltipOnFocus]="onFocus" [tooltipHoverable]="hoverable"
+                      [waitTime]="0" [tooltipCloseGrace]="150">x</button>`
+})
+class FocusHostComponent {
+   text: string | null = "tip";
+   onFocus = true;
+   hoverable = true;
+}
+
+// Bug #83489: the opt-in focus, hover and Escape behaviour of the shelf tile tooltip.
+describe("TooltipDirective focus, hoverable and Escape [#83489]", () => {
+   let fixture: ComponentFixture<FocusHostComponent>;
+   let host: HTMLElement;
+   let directive: TooltipDirective;
+   let focusVisible: boolean;
+
+   beforeEach(async() => {
+      vi.useFakeTimers();
+      focusVisible = true;
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function(this: Element) {
+         return rect(10, 10, 20, 20);
+      });
+      const matches = Element.prototype.matches;
+      vi.spyOn(Element.prototype, "matches").mockImplementation(function(this: Element, s: string) {
+         return s === ":focus-visible" ? focusVisible : matches.call(this, s);
+      });
+
+      await TestBed.configureTestingModule({ imports: [FocusHostComponent] }).compileComponents();
+      fixture = TestBed.createComponent(FocusHostComponent);
+      fixture.detectChanges();
+      host = fixture.nativeElement.querySelector("button");
+      directive = fixture.debugElement.query(el => el.nativeElement === host)
+         .injector.get(TooltipDirective);
+   });
+
+   afterEach(() => {
+      fixture.destroy();
+      document.querySelectorAll("w-tooltip").forEach(e => e.remove());
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+   });
+
+   const tip = () => document.querySelector("w-tooltip") as HTMLElement;
+   const focus = () => host.dispatchEvent(new FocusEvent("focus"));
+   const esc = (type = "keydown") => {
+      const e = new KeyboardEvent(type, { key: "Escape", bubbles: true, cancelable: true });
+      document.body.dispatchEvent(e);
+      return e;
+   };
+
+   it("shows on a focus-visible focus and closes on blur", () => {
+      focus();
+      expect(tip()).not.toBeNull();
+      expect(directive.isShowing()).toBe(true);
+      host.dispatchEvent(new FocusEvent("blur"));
+      expect(tip()).toBeNull();
+   });
+
+   it("does not show for a focus that is not focus-visible (a mouse focus)", () => {
+      focusVisible = false;
+      focus();
+      expect(tip()).toBeNull();
+   });
+
+   it("suppressNextFocusTip skips exactly one focus", () => {
+      directive.suppressNextFocusTip();
+      focus();
+      expect(tip()).toBeNull();
+      focus();
+      expect(tip()).not.toBeNull();
+   });
+
+   it("suppressNextFocusTip lapses after 300 ms", () => {
+      directive.suppressNextFocusTip();
+      vi.advanceTimersByTime(301);
+      focus();
+      expect(tip()).not.toBeNull();
+   });
+
+   it("does not show on focus when the content is null", () => {
+      fixture.componentInstance.text = null;
+      fixture.detectChanges();
+      focus();
+      expect(tip()).toBeNull();
+   });
+
+   it("Escape closes the tooltip, stops the keydown and swallows the matching keyup", () => {
+      focus();
+      const down = vi.fn();
+      const up = vi.fn();
+      // a bubble-phase listener stands for a global Escape handler
+      window.addEventListener("keydown", down);
+      window.addEventListener("keyup", up);
+      esc("keydown");
+      expect(tip()).toBeNull();
+      expect(down).not.toHaveBeenCalled();
+      esc("keyup");
+      expect(up).not.toHaveBeenCalled();
+      // only one keyup is swallowed
+      esc("keyup");
+      expect(up).toHaveBeenCalledTimes(1);
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+   });
+
+   it("an Escape with no tooltip showing is left alone and the document has no listener", () => {
+      const add = vi.spyOn(document, "addEventListener");
+      const down = vi.fn();
+      window.addEventListener("keydown", down);
+      esc("keydown");
+      expect(down).toHaveBeenCalledTimes(1);
+      expect(add).not.toHaveBeenCalled();
+      window.removeEventListener("keydown", down);
+   });
+
+   it("removes the document Escape listener when the tooltip closes and on destroy", () => {
+      const add = vi.spyOn(document, "addEventListener");
+      const remove = vi.spyOn(document, "removeEventListener");
+      focus();
+      expect(add.mock.calls.filter(c => c[0] === "keydown").length).toBe(1);
+      host.dispatchEvent(new FocusEvent("blur"));
+      expect(remove.mock.calls.filter(c => c[0] === "keydown").length).toBe(1);
+      focus();
+      fixture.destroy();
+      expect(remove.mock.calls.filter(c => c[0] === "keydown").length).toBe(2);
+   });
+
+   it("keeps a hoverable tooltip open for the grace period after the pointer leaves the host", () => {
+      host.dispatchEvent(new MouseEvent("mouseenter"));
+      host.dispatchEvent(new MouseEvent("mousemove", { clientX: 5, clientY: 5 }));
+      vi.advanceTimersByTime(10);
+      expect(tip()).not.toBeNull();
+      host.dispatchEvent(new MouseEvent("mouseleave"));
+      vi.advanceTimersByTime(100);
+      expect(tip()).not.toBeNull();
+      vi.advanceTimersByTime(60);
+      expect(tip()).toBeNull();
+   });
+
+   it("entering the tooltip cancels the grace; leaving it restarts it", () => {
+      host.dispatchEvent(new MouseEvent("mouseenter"));
+      host.dispatchEvent(new MouseEvent("mousemove", { clientX: 5, clientY: 5 }));
+      vi.advanceTimersByTime(10);
+      host.dispatchEvent(new MouseEvent("mouseleave"));
+      tip().dispatchEvent(new MouseEvent("mouseenter"));
+      vi.advanceTimersByTime(1000);
+      expect(tip()).not.toBeNull();
+      tip().dispatchEvent(new MouseEvent("mouseleave"));
+      vi.advanceTimersByTime(151);
+      expect(tip()).toBeNull();
+   });
+
+   describe("defaults off", () => {
+      beforeEach(() => {
+         fixture.componentInstance.onFocus = false;
+         fixture.componentInstance.hoverable = false;
+         fixture.detectChanges();
+      });
+
+      it("ignores focus, adds no document listener and closes at once on mouseleave", () => {
+         const add = vi.spyOn(document, "addEventListener");
+         focus();
+         expect(tip()).toBeNull();
+         host.dispatchEvent(new MouseEvent("mouseenter"));
+         host.dispatchEvent(new MouseEvent("mousemove", { clientX: 5, clientY: 5 }));
+         vi.advanceTimersByTime(10);
+         expect(tip()).not.toBeNull();
+         expect(add.mock.calls.filter(c => c[0] === "keydown").length).toBe(0);
+         host.dispatchEvent(new MouseEvent("mouseleave"));
+         expect(tip()).toBeNull();
+      });
+   });
+});

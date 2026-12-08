@@ -24,6 +24,37 @@
   display: flex;
 }
 
+// A swatch in the shelf tile or its tooltip: a 1px inset ring in the default border color, so a
+// white or pale color does not disappear on the tile. Inside the swatch, so it sits over the color.
+.color-cell__ring {
+  box-sizing: border-box;
+  border-radius: 2px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--inet-default-border-color);
+}
+
+// The mixed swatch: two palette colors split on the diagonal, ringed like the others. The ring is
+// drawn by an overlay because the svg would cover an inset shadow of its own box.
+.color-cell__mixed {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 2px;
+  overflow: hidden;
+
+  svg {
+    display: block;
+  }
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 2px;
+    box-shadow: inset 0 0 0 1px var(--inet-default-border-color);
+  }
+}
+
 .color-cell__surface--empty {
   border: 1px solid var(--inet-default-border-color);
 }

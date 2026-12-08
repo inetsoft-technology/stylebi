@@ -44,6 +44,7 @@ import { ChartAestheticMc } from "./chart-aesthetic-mc.component";
 import { ShapeCell } from "./shape-cell.component";
 
 import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
+import { TooltipDirective } from "../../../../widget/tooltip/tooltip.directive";
 import { OutOfZoneDirective } from "../../../../widget/directive/out-of-zone.directive";
 import { DropHighlightDirective } from "../../../widget/drophighlight.directive";
 
@@ -55,6 +56,7 @@ import { DropHighlightDirective } from "../../../widget/drophighlight.directive"
     DropHighlightDirective,
     OutOfZoneDirective,
     FixedDropdownDirective,
+    TooltipDirective,
     ShapeCell,
     ChartAestheticMc,
     StaticShapePane,
@@ -261,6 +263,30 @@ export class ShapeFieldMc extends AestheticFieldMc {
 
    get nilSupported(): boolean {
       return GraphUtil.isNilSupported(this.aggr, this.bindingModel);
+   }
+
+   get paneLabel(): string {
+      return "_#(js:Edit Shape)";
+   }
+
+   // the cell inside the tile carries the state in its own title ("Edit Shape (Static shape)")
+   protected stateTitleOnTile(): boolean {
+      return false;
+   }
+
+   // the same text the cell's title says, for the screen-reader name of the tile
+   protected stateTitle(): string {
+      const frame = this.frames && this.frames.length ? this.frames[0] : null;
+
+      if(!frame) {
+         return null;
+      }
+
+      const cell = new ShapeCell();
+      cell.frameModel = frame;
+      cell.isMixed = this._isMixed;
+
+      return cell.tooltip;
    }
 
    openChanged(open: boolean): void {
