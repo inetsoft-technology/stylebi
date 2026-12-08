@@ -383,8 +383,11 @@ public class WizControllerErrorHandler {
 
       String msg = e.getMessage() == null || e.getMessage().isEmpty() ?
          "Dependency cycle found!" : e.getMessage();
+      // the cycle is not in the message, which the native Composer shows as is
+      String cycle = e.getCycle().isEmpty() ? "" :
+         " Cycle: " + String.join(" -> ", e.getCycle()) + ".";
       Map<String, String> payload = new HashMap<>();
-      payload.put("error", msg + " The edit would make assemblies depend on each other, so it " +
+      payload.put("error", msg + cycle + " The edit would make assemblies depend on each other, so it " +
          "was refused and rolled back. Change the binding so that no assembly depends on " +
          "itself, for example use differently named fields or remove the extra table.");
       payload.put("errorCode", "INVALID_DEPENDENCY");
