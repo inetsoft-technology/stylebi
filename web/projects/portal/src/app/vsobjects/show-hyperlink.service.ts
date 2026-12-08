@@ -64,6 +64,12 @@ export class ShowHyperlinkService extends HyperlinkService implements OnDestroy 
          link, linkUri, paramValues, runtimeId, this.inPortal && this.portalRepositoryPermission);
 
       if(_model == null) {
+         // a link type that can't be opened, e.g. a legacy report link
+         if(!!link.link) {
+            ComponentTool.showMessageDialog(this.modalService, "_#(js:Error)",
+               "_#(js:viewer.viewsheet.hyperlinkOpenFailed) " + link.link);
+         }
+
          return;
       }
 

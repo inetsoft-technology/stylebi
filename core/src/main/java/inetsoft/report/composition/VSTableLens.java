@@ -906,8 +906,7 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
 
       DataRef dcol = dinfo.getColumn();
 
-      for(int i = 0; i < dinfo.getDrillPathCount(); i++) {
-         DrillPath dpath = dinfo.getDrillPath(i);
+      for(DrillPath dpath : dinfo.getSupportedDrillPaths()) {
          DrillSubQuery query = dpath.getQuery();
          int r2 = TableTool.getBaseRowIndex(VSTableLens.this, dataTable, r);
          int c2 = TableTool.getBaseColIndex(VSTableLens.this, dataTable, c);

@@ -324,11 +324,12 @@ public abstract class OutputVSAssemblyInfo extends VSAssemblyInfo
       Hyperlink.Ref[] refs = new Hyperlink.Ref[0];
 
       if(dinfo != null) {
-         int size = dinfo.getDrillPathCount();
+         List<DrillPath> paths = dinfo.getSupportedDrillPaths();
+         int size = paths.size();
          refs = new Hyperlink.Ref[size];
 
          for(int k = 0; k < size; k++) {
-            DrillPath path = dinfo.getDrillPath(k);
+            DrillPath path = paths.get(k);
             DrillSubQuery query = path.getQuery();
             Map<String, String> drillMap = new Hashtable<>();
             Enumeration<String> pnames = path.getParameterNames();
