@@ -1975,10 +1975,13 @@ public class WizVsService {
    }
 
    /**
-    * Resolves the chart assembly to apply the comparison to: the named assembly if {@code name} is
-    * provided, otherwise the sole {@link ChartVSAssembly} in the viewsheet.
+    * Resolves the assembly to apply the comparison to: the named assembly if {@code name} is
+    * provided, otherwise the primary assembly (the chart created or copied most recently, which is
+    * what the caller is looking at). A primary that is not a chart is returned as is so the caller's
+    * type check rejects it, rather than silently retargeting an older chart. With no primary, the sole
+    * {@link ChartVSAssembly}; several charts and no primary is ambiguous and must be named.
     */
-   private VSAssembly resolveChartAssembly(Viewsheet vs, String name) {
+   VSAssembly resolveChartAssembly(Viewsheet vs, String name) {
       if(name != null && !name.isEmpty()) {
          VSAssembly a = vs.getAssembly(name);
 
@@ -1989,13 +1992,32 @@ public class WizVsService {
          return a;
       }
 
+      VSAssembly primary = findPrimaryAssembly(vs);
+
+      if(primary != null) {
+         return primary;
+      }
+
+      VSAssembly chart = null;
+      int chartCount = 0;
+
       for(Assembly a : vs.getAssemblies()) {
          if(a instanceof ChartVSAssembly) {
-            return (VSAssembly) a;
+            chart = (VSAssembly) a;
+            chartCount++;
          }
       }
 
-      throw new IllegalArgumentException("No chart assembly found in viewsheet");
+      if(chartCount > 1) {
+         throw new IllegalArgumentException(
+            "Viewsheet has multiple charts and no primary; pass assemblyName to choose the target");
+      }
+
+      if(chart == null) {
+         throw new IllegalArgumentException("No chart assembly found in viewsheet");
+      }
+
+      return chart;
    }
 
    /**
@@ -2083,7 +2105,9 @@ public class WizVsService {
                : findPrimaryAssembly(targetVs);
 
             if(sourceAssembly == null) {
-               throw new IllegalStateException(model.getAssemblyName() != null
+               // The caller's reference is stale (the chart was removed or never existed): a
+               // correctable request error, not a server fault.
+               throw new IllegalArgumentException(model.getAssemblyName() != null
                   ? "Assembly \"" + model.getAssemblyName() + "\" not found in viewsheet for modification"
                   : "No primary assembly found in viewsheet for modification");
             }
