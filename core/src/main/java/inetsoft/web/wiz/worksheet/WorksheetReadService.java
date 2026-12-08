@@ -1202,7 +1202,7 @@ public class WorksheetReadService {
             base instanceof ColumnRef cr && cr.getDataRef() instanceof DateRangeRef dr
                ? dr.getDataRef().getName() : gr.getName();
          groups.add(new WorksheetModel.AggregateModel.GroupModel(
-            field, dateLevel, gr.isTimeSeries(), gr.getNamedGroupAssembly()));
+            field, dateLevel, gr.isTimeSeries(), gr.getNamedGroupAssembly(), gr.getName()));
       }
 
       // Aggregates (primary + secondary)
