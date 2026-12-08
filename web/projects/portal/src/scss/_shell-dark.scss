@@ -778,12 +778,19 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
 }
 
 // PR13: binding and format colours (dark shell only)
-// Top-level, not inside :where(.shell-dark): each rule compiles to `.shell-dark .x`, one class above the
-// component rule it replaces, so it wins although the component styles load after global.css.
+// Top-level, not inside :where(.shell-dark), so .shell-dark counts in each selector. The component styles
+// load after global.css, so each rule outranks the rule it replaces, or ties it and follows it:
+// - the hint, 0,3,0, over the component's .field-mc-hint, 0,2,0;
+// - the drag ghost, 0,2,0, over .show-drag-field and .txt-primary, 0,1,0 each;
+// - the Text chip and placed static item, 0,3,1, and the row's CDK preview copy, 0,4,0, over the
+//   component's 0,3,0;
+// - the align toggle sets a custom property on the button, which its glyph inherits: no rule competes;
+// - the toolbar toggle ties the base hover rule (_themeable.scss), 0,3,0, and wins by import order;
+// - the image invert replaces no rule: nothing else filters those images.
 .shell-dark {
   // A binding shelf's empty-state hint is dimmed to .5 in the component (data-editor.component.scss), which
-  // on a dark shelf falls below 4.5:1. The muted text role at full opacity meets 1.4.3 on the shelf and the left container. The
-  // orange primary hint (.txt-primary) keeps its colour.
+  // on a dark shelf falls below 4.5:1. The muted text role at full opacity meets 1.4.3 on the shelf and the
+  // left container. The orange primary hint (.txt-primary) keeps its colour.
   .field-mc-hint:not(.txt-primary) {
     opacity: 1;
     color: $dark-text-muted;

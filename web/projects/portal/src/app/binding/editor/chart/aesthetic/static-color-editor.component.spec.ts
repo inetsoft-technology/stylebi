@@ -17,6 +17,9 @@
  */
 import { readFileSync } from "fs";
 import { join } from "path";
+import { TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
+import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
 import { StaticColorEditor } from "./static-color-editor.component";
 
 /**
@@ -46,5 +49,25 @@ describe("StaticColorEditor swatchColor", () => {
       expect(html).not.toContain("'#c0c0c0'");
       expect(html).toContain(`[class.sce-flat]="noArrow"`);
       expect(html).toContain("@if (!noArrow)");
+   });
+});
+
+/**
+ * V10's dark value is the token at full opacity: [disabled]="isDisabled" binds FixedDropdownDirective's
+ * own disabled input, not the button's property, so the button is never :disabled and takes no
+ * $btn-disabled-opacity. If this changes, recompute V10 in shell-dark-binding-colours.spec.ts.
+ */
+describe("StaticColorEditor disabled binding (V10)", () => {
+   afterEach(() => TestBed.resetTestingModule());
+
+   it("disables the dropdown directive, not the button element", () => {
+      const fixture = TestBed.createComponent(StaticColorEditor);
+      fixture.componentRef.setInput("color", "#ff0000");
+      fixture.componentRef.setInput("isDisabled", true);
+      fixture.detectChanges();
+
+      const button = fixture.debugElement.query(By.css("button.dropdown-toggle"));
+      expect((button.nativeElement as HTMLButtonElement).disabled, "the button is not :disabled").toBe(false);
+      expect(button.injector.get(FixedDropdownDirective).disabled, "the directive refuses to open").toBe(true);
    });
 });

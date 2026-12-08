@@ -218,6 +218,28 @@ describe("shell dark binding colours: date-comparison tip and align toggle (V3, 
          "&.active { background: var(--inet-primary-color, #0d6efd); color: #fff; }");
       expect(toggle, "no dark-only token in the component's toggle").not.toContain("--inet-dark-");
    });
+
+   it("alignToggleGlyphIsAnIneticonWithNoColourOfItsOwn", () => {
+      // the V4 rule works only because each toggle's glyph is an ineticon <i> that colours itself with the
+      // inherited icon token: a glyph swapped for an SVG, or given a colour binding, would keep #ADA8B4
+      const html = read(app, "binding", "editor", "chart", "aesthetic", "text-layout-designer.component.html")
+         .replace(/\r\n/g, "\n");
+      const buttons = [...html.matchAll(/<button\b[^>]*\bstyle-toggle\b[^>]*>([\s\S]*?)<\/button>/g)];
+      expect(buttons, "three style toggles").toHaveLength(3);
+      expect(buttons.map(b => b[1].trim())).toEqual(["left", "center", "right"].map(side =>
+         `<i class="align-${side}-icon icon-size-small" aria-hidden="true"></i>`));
+
+      for(const [button] of buttons) {
+         expect(button, "no inline style or style binding on the toggle").not.toMatch(/\[style[.\]]|\[ngStyle\]|\sstyle=/);
+      }
+
+      // the ineticon base rule reads the token (assets/ineticons/style.scss), and the align icons extend it
+      expect(read(src, "assets", "ineticons", "style.scss").replace(/\r\n/g, "\n"))
+         .toContain("  text-rendering: auto;\n  color: var(--inet-icon-color);\n");
+      const glyph = globalRules.filter(r => ["left", "center", "right"].every(side =>
+         r.selectors.includes(`.align-${side}-icon`)) && r.declarations.includes("color: var(--inet-icon-color)"));
+      expect(glyph, "the align icons take the ineticon base rule's colour").toHaveLength(1);
+   });
 });
 
 describe("shell dark binding colours: drag ghost (V2)", () => {
@@ -322,9 +344,22 @@ describe("shell dark binding colours: text chip and placed static item (V9)", ()
              "the hover surface, an amber inset ring")
          .toEqual(["background: #36343a", "box-shadow: inset 0 0 0 1px #eac27d"]);
 
-      // no brown fill in any PR13 rule
-      const pr13 = globalRules.filter(r => r.selectors.some(s => PR13_CLASSES.some(c => names(s, c))));
-      expect(pr13.flatMap(r => r.declarations).join(";").toLowerCase(), "no brown").not.toContain("#3a2e1a");
+      // the brown came through the token the component reads: in the dark shell it resolves to #3A2E1A. The
+      // dark rules replace that fill; they neither read the token nor land on its value
+      const root = scopeOf(globalRules.filter(r => r.selectors.length === 1 && r.selectors[0] === ":root"));
+      const darkRoot = scopeOf(globalRules.filter(r => r.selectors.length === 1 &&
+                                                        r.selectors[0] === ":root.shell-dark"));
+      const brown = resolve("var(--inet-dark-warning-soft-color)", [darkRoot, root]).toUpperCase();
+      expect(brown, "the warning-soft token the component reads is the brown in dark").toBe("#3A2E1A");
+
+      for(const selector of [".shell-dark text-layout-designer .palette-chip.text-chip",
+                             ".shell-dark text-layout-designer .layout-item.static-item"]) {
+         const background = valueOf(globalRules.find(r => r.selectors.includes(selector)), "background");
+         expect(background, `${selector} does not read the warning-soft token`)
+            .not.toContain("--inet-dark-warning-soft-color");
+         expect(resolve(background, [darkRoot, root]).toUpperCase(),
+                `${selector} renders the hover surface, not the brown`).toBe("#36343A");
+      }
 
       // the component's light fills and the app-wide warning token are untouched
       const component = read(TEXT_LAYOUT_DESIGNER);
@@ -348,6 +383,13 @@ describe("shell dark binding colours: texture strips and empty-image placeholder
          ".shell-dark image-preview-pane img[src$=\"assets/emptyimage.gif\"]",
       ]);
       expect(inverted[0].declarations).toEqual(["filter: invert(0.88)"]);
+
+      // the two [src$=…] selectors match only while both producers still set this exact path
+      const empty = "assets/emptyimage.gif";
+      expect(read(app, "composer", "dialog", "vs", "image-scale-pane.component.ts"), "the scale pane's empty image")
+         .toContain(`const EMPTY_IMAGE: string = "${empty}";`);
+      expect(read(app, "widget", "image-editor", "image-preview-pane.component.ts"), "the preview pane's empty image")
+         .toContain(`return "${empty}";`);
 
       // no other PR13 rule filters anything
       const pr13 = globalRules.filter(r => r.selectors.some(s => PR13_CLASSES.some(c => names(s, c))));
@@ -669,12 +711,17 @@ describe("shell dark binding colours: custom theme and dark values (O3, V1-V13)"
       pin("V9 chip text on its fill", chipText, chipFill, 7.21, TEXT);
       pin("V9 chip fill on the palette (accepted: the amber edge identifies it)", chipFill, subtle, 1.14);
 
-      // V10 disabled swatch: the token over the surface, then the disabled button's opacity (exempt)
+      // V10 disabled swatch (exempt: a disabled control): the token over the surface, at full opacity. The
+      // template's [disabled]="isDisabled" binds FixedDropdownDirective's own @Input() disabled
+      // (widget/fixed-dropdown/fixed-dropdown.directive.ts:42), not the button's property, so the button is
+      // never :disabled and takes no $btn-disabled-opacity; the directive refuses to open (:163).
+      // static-color-editor.component.spec.ts pins that binding: if the button becomes :disabled, recompute.
       const [disabled, disabledAlpha] = withAlpha(resolve(tokenIn(read(AESTHETIC, "static-color-editor.component.ts"),
                                                                   /"var\((--inet-dark-[\w-]+), #c0c0c0\)"/, "the swatch"), dark));
-      const opacity = Number(read(src, "scss", "_variables.scss").match(/\$btn-disabled-opacity:\s*([\d.]+);/)[1]);
-      expect(opacity).toBe(.3);
-      pin("V10 disabled swatch (exempt)", over(over(disabled, disabledAlpha, surface), opacity, surface), surface, 1.09);
+      const swatch = over(disabled, disabledAlpha, surface);
+      channels(swatch).forEach((c, i) => expect(Math.abs(c - [60.16, 58.56, 63.16][i]), `V10 channel ${i}`)
+         .toBeLessThanOrEqual(1e-9));
+      pin("V10 disabled swatch (exempt)", swatch, surface, 1.38);
 
       // V11 border preview fallback stroke
       const stroke = resolve(tokenIn(read(app, "format", "objects", "binding-border-pane.component.ts"),

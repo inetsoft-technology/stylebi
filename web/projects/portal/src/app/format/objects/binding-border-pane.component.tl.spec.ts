@@ -374,6 +374,22 @@ describe("BindingBorderPane — fallback stroke", () => {
       expect(comp.context.strokeStyle).toBe("#E6E0E9");
    });
 
+   it.each([
+      ["left", { borderLeftStyle: String(StyleConstants.THIN_LINE), borderLeftColor: null }],
+      ["bottom", { borderBottomStyle: String(StyleConstants.THIN_LINE), borderBottomColor: null }],
+      ["right", { borderRightStyle: String(StyleConstants.THIN_LINE), borderRightColor: null }],
+   ] as [string, Partial<FormatInfoModel>][])(
+      "should stroke a %s border with no colour in the dark stroke token", async (side, border) => {
+         document.documentElement.style.setProperty("--inet-dark-stroke-color", "#E6E0E9");
+         const comp = await renderComponent(makeFormatModel(border));
+         // the mock context is one shared object: reset it, draw this border alone, then read it
+         comp.context.strokeStyle = "";
+         const draw = { left: () => comp.drawLeftBorder(), bottom: () => comp.drawBottomBorder(),
+                        right: () => comp.drawRightBorder() }[side];
+         draw();
+         expect(comp.context.strokeStyle).toBe("#E6E0E9");
+      });
+
    // Review focus 1: a user's own colour is stroked as chosen, even black on dark
    it("should stroke a set black top border as black even with the dark stroke token", async () => {
       document.documentElement.style.setProperty("--inet-dark-stroke-color", "#E6E0E9");
