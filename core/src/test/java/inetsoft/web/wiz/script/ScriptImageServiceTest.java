@@ -1662,10 +1662,29 @@ class ScriptImageServiceTest {
       Viewsheet vs = new Viewsheet();
       styledText(vs, "Prose", "Set style=bold to emphasise");
       styledText(vs, "InNode", "<html><b>use style=\"x\" here</b></html>");
-      // not HTML by the exporter's own test, so it is not painted through HTMLPresenter either
-      styledText(vs, "NotHtml", "a < b and style=1 > c");
+      assertNull(wholeSheetNoteFor(vs, null));
+   }
+
+   // The regex matches here, but the first tag is not a bare letters-only tag, so VSTableLens.isHTML
+   // is false and the exporter does not paint the text through HTMLPresenter: no note.
+   @Test
+   void doesNotNoteAStyleWhenTheExporterDoesNotTreatTheTextAsHtml() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "NotHtml", "<span style=\"color:red\">x</span>");
 
       assertNull(wholeSheetNoteFor(vs, null));
+   }
+
+   // Same style attribute, but the text is HTML because it opens with a bare tag: note.
+   @Test
+   void notesAStyleWhenTheTextOpensWithABareTag() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "BareFirst", "<b>x</b><span style=\"color:red\">y</span>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"BareFirst\""), note);
    }
 
    @Test

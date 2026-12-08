@@ -615,6 +615,14 @@ public class ScriptImageService {
             continue;
          }
 
+         // same branch as SVGVSExporter.writeText: a Text whose format has a presenter is drawn
+         // as a picture, not through HTMLPresenter, so its style is never applied
+         if(text.getVSAssemblyInfo().getFormat() != null &&
+            text.getVSAssemblyInfo().getFormat().getPresenter() != null)
+         {
+            continue;
+         }
+
          String value = text.getText();
 
          if(value != null && vars != null && ptool.containsParameter(value)) {
