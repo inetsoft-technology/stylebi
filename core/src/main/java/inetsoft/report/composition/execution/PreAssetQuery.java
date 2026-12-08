@@ -4931,6 +4931,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             // only let a Float value be bound as a decimal per the columns it is built on
             field.setFloatAsDecimal(isFloatAsDecimal(column));
             field.setFloatAsReal(isAllRealExpression(column));
+            field.setCompareAsDouble(true);
          }
          // A mirror table (e.g. the runtime mirror a viewsheet selection is set on) refers to
          // an expression column of its source table as a plain attribute of that table, so
@@ -4938,6 +4939,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          else if(getMirroredExpression(column) != null) {
             field.setFloatAsDecimal(isFloatAsDecimal(getMirroredExpression(column)));
             field.setFloatAsReal(isAllRealExpression(getMirroredExpression(column)));
+            field.setCompareAsDouble(true);
          }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());

@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * fraction: a fixed +-0.0001 margin selected the neighbouring values 2.4999 and 2.5001 of 2.5; a
  * margin of a few ulps of a double did not reach a REAL (float) cell, whose declared type is
  * double but whose text is the float's shortest text, and it was turned into a different number
- * by the DB2 bind (which binds numbers as text).
+ * by the DB2 bind (which binds a number that is not a Double as text; a Double is bound as a double).
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,

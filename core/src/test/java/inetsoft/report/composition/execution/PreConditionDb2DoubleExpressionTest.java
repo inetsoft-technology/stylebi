@@ -1,0 +1,480 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.composition.execution;
+
+import inetsoft.mv.MVManager;
+import inetsoft.report.TableLens;
+import inetsoft.report.XSessionManager;
+import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.storage.BlobStorageManager;
+import inetsoft.test.*;
+import inetsoft.uql.*;
+import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
+import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.ExpressionRef;
+import inetsoft.uql.jdbc.*;
+import inetsoft.uql.schema.UserVariable;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.service.DataSourceRegistry;
+import inetsoft.uql.util.*;
+import inetsoft.util.CoreTool;
+import inetsoft.util.Plugins;
+import inetsoft.util.credential.CredentialService;
+import org.apache.derby.jdbc.EmbeddedDataSource;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import javax.sql.DataSource;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
+import java.sql.*;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * Bug #83008: DB2 types the markers of "expr between ? and ?" from expr, so a Double bound
+ * never equals a worksheet expression whose database value is a high-scale decimal
+ * (DECIMAL(12,4) / 3 is DECIMAL(31,23) on DB2). The condition on such an expression compares it
+ * as DOUBLE(expr), keeping the bound exact. The database is Derby behind a DB2 typed data
+ * source (the driver class decides the type), a database where the exact comparison also
+ * finds no row. The SQL sent and the rows found are recorded; DB2 itself is not involved.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
+                                  LibManagerTestConfiguration.class,
+                                  PreConditionDb2DoubleExpressionTest.TestConfig.class },
+                      initializers = ConfigurationContextInitializer.class)
+@SreeHome
+@Tag("core")
+class PreConditionDb2DoubleExpressionTest {
+   private static final String DB = "memory:bug83008";
+   private static final String DB2_DRIVER = "com.ibm.db2.jcc.DB2Driver";
+   private static final String DERBY_DRIVER = "org.apache.derby.jdbc.EmbeddedDriver";
+   /** The sql of the statements sent to the database. */
+   private static final List<String> SQLS = Collections.synchronizedList(new ArrayList<>());
+
+   @Configuration
+   static class TestConfig {
+      @Bean
+      public CredentialService credentialService() throws Exception {
+         Constructor<CredentialService> ctor = CredentialService.class.getDeclaredConstructor();
+         ctor.setAccessible(true);
+         return ctor.newInstance();
+      }
+
+      @Bean
+      public Plugins plugins(BlobStorageManager blobStorageManager, Cluster cluster,
+                             ApplicationEventPublisher eventPublisher)
+      {
+         return new Plugins(blobStorageManager.getStorage("plugins", true), cluster, eventPublisher);
+      }
+
+      @Bean
+      public ConnectionPoolFactory connectionPoolFactory() {
+         DataSource ds = recording(derby());
+         ConnectionPoolFactory factory = mock(ConnectionPoolFactory.class);
+         when(factory.getConnectionPool(any(), any())).thenReturn(ds);
+         return factory;
+      }
+
+      @Bean
+      public Drivers drivers(Plugins plugins, ConnectionPoolFactory connectionPoolFactory) {
+         return new Drivers(plugins, connectionPoolFactory);
+      }
+
+      @Bean
+      public Config config(Plugins plugins) {
+         return new Config(plugins);
+      }
+
+      @Bean
+      public XRepository xRepository() {
+         return mock(XRepository.class);
+      }
+
+      @Bean
+      @SuppressWarnings("unchecked")
+      public AssetDataCache assetDataCache() {
+         ObjectProvider<DistributedTableCacheStore> provider = mock(ObjectProvider.class);
+         when(provider.getObject()).thenReturn(mock(DistributedTableCacheStore.class));
+         return new AssetDataCache(mock(DataSourceRegistry.class), provider);
+      }
+
+      @Bean
+      public MVManager mvManager() {
+         return mock(MVManager.class);
+      }
+
+      @Bean
+      public XSessionManager xSessionManager(XSessionService sessionService) throws Exception {
+         XDataService dataService = mock(XDataService.class);
+         when(dataService.execute(any(), any(XQuery.class), any(), any(), anyBoolean(), any()))
+            .thenAnswer(inv -> {
+               XQuery query = inv.getArgument(1);
+               VariableTable vars = inv.getArgument(2);
+               JDBCHandler handler = new JDBCHandler();
+               handler.connect(query.getDataSource(), vars);
+               return handler.execute(query, vars, inv.getArgument(3), inv.getArgument(5));
+            });
+         return new XSessionManager(dataService, sessionService, mock(DataSourceRegistry.class));
+      }
+   }
+
+   @BeforeAll
+   static void createTable() throws Exception {
+      try(Connection conn = derby().getConnection(); Statement stmt = conn.createStatement()) {
+         try {
+            stmt.executeUpdate("drop table items");
+         }
+         catch(SQLException ignore) {
+            // first run in this JVM
+         }
+
+         stmt.executeUpdate("create table items (item_id int, amt decimal(12,4))");
+         stmt.executeUpdate("insert into items values (1, 1.0)");
+         stmt.executeUpdate("insert into items values (2, 2.0)");
+         stmt.executeUpdate("insert into items values (7, 7.0)");
+         stmt.executeUpdate("insert into items values (8, 2.5)");
+      }
+   }
+
+   @BeforeEach
+   void setUp() {
+      clearCaches();
+      SQLS.clear();
+   }
+
+   @AfterEach
+   void tearDown() {
+      clearCaches();
+   }
+
+   @AfterAll
+   static void dropDatabase() {
+      try {
+         DriverManager.getConnection("jdbc:derby:" + DB + ";drop=true").close();
+      }
+      catch(SQLException ignore) {
+         // Derby reports a successful drop as SQLState 08006
+      }
+   }
+
+   // the brushed bar of the reported case: both bounds are the double of the value
+   @Test
+   void betweenOfDoubleOnExpressionIsComparedAsDouble() throws Exception {
+      double third = 1.0 / 3;
+      int rows = run(DB2_DRIVER, "THIRD", XCondition.BETWEEN, third, third);
+      assertEquals(1, rows);
+      assertTrue(whereOf().contains("CAST("), whereOf());
+      assertTrue(whereOf().contains("AS DOUBLE)"), whereOf());
+      assertEquals(2, count(whereOf(), '?'), whereOf());
+   }
+
+   @Test
+   void equalToOfDoubleOnExpressionIsComparedAsDouble() throws Exception {
+      int rows = run(DB2_DRIVER, "THIRD", XCondition.EQUAL_TO, 2.0 / 3);
+      assertEquals(1, rows);
+      assertTrue(whereOf().contains("AS DOUBLE)"), whereOf());
+   }
+
+   @Test
+   void oneOfDoublesOnExpressionIsComparedAsDouble() throws Exception {
+      int rows = run(DB2_DRIVER, "THIRD", XCondition.ONE_OF, 1.0 / 3, 7.0 / 3);
+      assertEquals(2, rows);
+      assertTrue(whereOf().contains("AS DOUBLE)"), whereOf());
+   }
+
+   @Test
+   void lessThanOfDoubleOnExpressionIsComparedAsDouble() throws Exception {
+      run(DB2_DRIVER, "THIRD", XCondition.LESS_THAN, 0.5);
+      assertTrue(whereOf().contains("AS DOUBLE)"), whereOf());
+   }
+
+   // the original defect of the exact bounds: a DECIMAL(12,4) column keeps the exact decimal
+   // comparison, 2.5 selects 2.5 only
+   @Test
+   void typedDecimalColumnKeepsTheExactBounds() throws Exception {
+      int rows = run(DB2_DRIVER, "amt", XCondition.BETWEEN, 2.5, 2.5);
+      assertEquals(1, rows);
+      assertFalse(whereOf().contains("CAST("), whereOf());
+   }
+
+   // an expression of scale 4 holds the decimal that is the bound, in double space as well
+   @Test
+   void expressionOfScaleFourFindsItsValue() throws Exception {
+      int rows = run(DB2_DRIVER, "AMT_MUL", XCondition.BETWEEN, 2.5, 2.5);
+      assertEquals(1, rows);
+   }
+
+   // the exact decimal of a decimal cell is bound as a BigDecimal and stays a decimal comparison
+   @Test
+   void bigDecimalValueIsNotCast() throws Exception {
+      run(DB2_DRIVER, "THIRD", XCondition.BETWEEN, new BigDecimal("0.33333333333333333"),
+          new BigDecimal("0.33333333333333333"));
+      assertFalse(whereOf().contains("CAST("), whereOf());
+   }
+
+   // a Float is handled by the float rules (bugs 82410, 83055)
+   @Test
+   void floatValueIsNotCast() throws Exception {
+      run(DB2_DRIVER, "THIRD", XCondition.BETWEEN, 0.5f, 0.5f);
+      assertFalse(whereOf().contains("CAST("), whereOf());
+   }
+
+   @Test
+   void mixedValuesAreNotCast() throws Exception {
+      run(DB2_DRIVER, "THIRD", XCondition.BETWEEN, 0.5, new BigDecimal("0.75"));
+      assertFalse(whereOf().contains("CAST("), whereOf());
+   }
+
+   @Test
+   void otherDatabaseIsNotCast() throws Exception {
+      double third = 1.0 / 3;
+      run(DERBY_DRIVER, "THIRD", XCondition.BETWEEN, third, third);
+      assertFalse(whereOf().contains("CAST("), whereOf());
+   }
+
+   // the path of a viewsheet: the condition is on a mirror of the table, the field is the
+   // qualified column of the derived table and must be cast as it was written before
+   @Test
+   void mirroredExpressionIsCast() throws Exception {
+      double third = 1.0 / 3;
+      int rows = run(true, DB2_DRIVER, "THIRD", XCondition.BETWEEN, third, third);
+      assertEquals(1, rows, whereOf());
+      assertTrue(whereOf().matches("(?s).*CAST\\(\\w+\\.THIRD AS DOUBLE\\) BETWEEN\\s+\\?\\s+and\\s+\\?.*"),
+                 whereOf());
+   }
+
+   @Test
+   void mirroredExpressionOneOfAndEqualAreCast() throws Exception {
+      assertEquals(2, run(true, DB2_DRIVER, "THIRD", XCondition.ONE_OF, 1.0 / 3, 7.0 / 3));
+      assertTrue(whereOf().contains("AS DOUBLE) IN"), whereOf());
+      assertEquals(1, run(true, DB2_DRIVER, "THIRD", XCondition.EQUAL_TO, 2.0 / 3));
+      assertTrue(whereOf().contains("AS DOUBLE) ="), whereOf());
+   }
+
+   // the original case through the mirror: a physical DECIMAL(12,4) column keeps exact bounds
+   @Test
+   void mirroredTypedDecimalColumnIsNotCast() throws Exception {
+      int rows = run(true, DB2_DRIVER, "amt", XCondition.BETWEEN, 2.5, 2.5);
+      assertEquals(1, rows);
+      assertFalse(whereOf().contains("CAST("), whereOf());
+   }
+
+   @Test
+   void mirroredOtherDatabaseIsNotCast() throws Exception {
+      double third = 1.0 / 3;
+      run(true, DERBY_DRIVER, "THIRD", XCondition.BETWEEN, third, third);
+      assertFalse(whereOf().contains("CAST("), whereOf());
+   }
+
+   private static int count(String text, char ch) {
+      return (int) text.chars().filter(c -> c == ch).count();
+   }
+
+   /** The where clause of the last select on items. */
+   private static String whereOf() {
+      synchronized(SQLS) {
+         for(int i = SQLS.size() - 1; i >= 0; i--) {
+            String sql = SQLS.get(i);
+            java.util.regex.Matcher m =
+               java.util.regex.Pattern.compile("\\swhere\\s", java.util.regex.Pattern.CASE_INSENSITIVE)
+                  .matcher(sql);
+            int idx = m.find() ? m.start() : -1;
+
+            if(sql.toLowerCase().contains("items") && idx >= 0) {
+               return sql.substring(idx);
+            }
+         }
+      }
+
+      fail("no statement with a where clause was sent: " + SQLS);
+      return null;
+   }
+
+   /** @return the number of rows of the table, filtered by the condition. */
+   private int run(String driver, String column, int op, Object... values) throws Exception {
+      return run(false, driver, column, op, values);
+   }
+
+   /**
+    * @param mirror true to set the condition on a mirror table over the bound table, as a
+    *               viewsheet does: the column is then a qualified field of the derived table.
+    */
+   private int run(boolean mirror, String driver, String column, int op, Object... values)
+      throws Exception
+   {
+      Worksheet ws = new Worksheet();
+      SQLBoundTableAssembly base = sqlTable(ws, driver);
+      TableAssembly table = base;
+
+      if(mirror) {
+         table = new MirrorTableAssembly(ws, "M", base);
+         ws.addAssembly(table);
+      }
+
+      AssetCondition cond = new AssetCondition();
+      cond.setOperation(op);
+      cond.setType(XSchema.DOUBLE);
+
+      for(Object value : values) {
+         cond.addValue(value);
+      }
+
+      AssetQuerySandbox box = new AssetQuerySandbox(ws);
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(table.getColumnSelection(false).getAttribute(column), cond, 0));
+      table.setPreConditionList(list);
+      TableLens lens = box.getTableLens(mirror ? "M" : "T1", AbstractSheet.SHEET_RUNTIME_MODE);
+      assertNotNull(lens);
+      lens.moreRows(Integer.MAX_VALUE);
+      assertTrue(lens.getColCount() >= 2, "query failed, placeholder lens returned");
+      int rows = 0;
+
+      for(int r = lens.getHeaderRowCount(); lens.moreRows(r); r++) {
+         rows++;
+      }
+
+      return rows;
+   }
+
+   private static void clearCaches() {
+      AssetDataCache.getCache().clearCache();
+      XSessionManager.clear();
+   }
+
+   private static SQLBoundTableAssembly sqlTable(Worksheet ws, String driver) throws Exception {
+      String text = "select items.item_id, items.amt from items";
+      UniformSQL usql = new UniformSQL();
+      Method parse = UniformSQL.class.getDeclaredMethod("parse", String.class, int.class, long.class);
+      parse.setAccessible(true);
+      parse.invoke(usql, text, 0, 4000L);
+      usql.setSQLString(text, false);
+
+      // the driver class decides the type, the connection is always the Derby one
+      JDBCDataSource ds = new JDBCDataSource();
+      ds.setName("bug83008");
+      ds.setDriver(driver);
+      ds.setURL(DB2_DRIVER.equals(driver) ? "jdbc:db2://localhost:50000/TESTDB" :
+                   "jdbc:derby:" + DB);
+      ds.setRequireLogin(false);
+      assertEquals(DB2_DRIVER.equals(driver), ds.getDatabaseType() == JDBCDataSource.JDBC_DB2);
+      usql.setDataSource(ds);
+
+      JDBCQuery query = new JDBCQuery();
+      query.setName("T1");
+      query.setUserQuery(true);
+      query.setDataSource(ds);
+      query.setSQLDefinition(usql);
+
+      SQLBoundTableAssembly table = new SQLBoundTableAssembly(ws, "T1");
+      SQLBoundTableAssemblyInfo info = (SQLBoundTableAssemblyInfo) table.getTableInfo();
+      info.setQuery(query);
+      info.setSourceInfo(new SourceInfo(SourceInfo.DATASOURCE, ds.getName(), ds.getName()));
+
+      ColumnSelection columns = new ColumnSelection();
+      AttributeRef idRef = new AttributeRef("item_id");
+      idRef.setSqlType(Types.INTEGER);
+      ColumnRef id = new ColumnRef(idRef);
+      id.setDataType(XSchema.INTEGER);
+      columns.addAttribute(id);
+
+      AttributeRef amtRef = new AttributeRef("amt");
+      amtRef.setSqlType(Types.DECIMAL);
+      ColumnRef amt = new ColumnRef(amtRef);
+      amt.setDataType(XSchema.DOUBLE);
+      columns.addAttribute(amt);
+
+      ExpressionRef third = new ExpressionRef(null, "THIRD");
+      third.setExpression("field['amt'] / 3");
+      ColumnRef thirdRef = new ColumnRef(third);
+      thirdRef.setDataType(XSchema.DOUBLE);
+      thirdRef.setSQL(true);
+      columns.addAttribute(thirdRef);
+
+      ExpressionRef mul = new ExpressionRef(null, "AMT_MUL");
+      mul.setExpression("field['amt'] * 1");
+      ColumnRef mulRef = new ColumnRef(mul);
+      mulRef.setDataType(XSchema.DOUBLE);
+      mulRef.setSQL(true);
+      columns.addAttribute(mulRef);
+
+      table.setColumnSelection(columns, false);
+      table.setColumnSelection((ColumnSelection) columns.clone(), true);
+      ws.addAssembly(table);
+      return table;
+   }
+
+   private static DataSource derby() {
+      EmbeddedDataSource ds = new EmbeddedDataSource();
+      ds.setDatabaseName(DB);
+      ds.setCreateDatabase("create");
+      return ds;
+   }
+
+   /** A DataSource whose statements record their sql in SQLS. */
+   private static DataSource recording(DataSource delegate) {
+      return (DataSource) Proxy.newProxyInstance(
+         PreConditionDb2DoubleExpressionTest.class.getClassLoader(),
+         new Class<?>[] { DataSource.class },
+         (proxy, method, args) -> {
+            Object result = invoke(delegate, method, args);
+
+            if("getConnection".equals(method.getName()) && result instanceof Connection conn) {
+               return Proxy.newProxyInstance(
+                  PreConditionDb2DoubleExpressionTest.class.getClassLoader(),
+                  new Class<?>[] { Connection.class },
+                  (p, m, a) -> {
+                     if("prepareStatement".equals(m.getName()) && a != null && a.length > 0 &&
+                        a[0] instanceof String sql)
+                     {
+                        SQLS.add(sql);
+                     }
+
+                     return invoke(conn, m, a);
+                  });
+            }
+
+            return result;
+         });
+   }
+
+   private static Object invoke(Object target, Method method, Object[] args) throws Throwable {
+      try {
+         return method.invoke(target, args);
+      }
+      catch(InvocationTargetException ex) {
+         throw ex.getCause();
+      }
+   }
+}
