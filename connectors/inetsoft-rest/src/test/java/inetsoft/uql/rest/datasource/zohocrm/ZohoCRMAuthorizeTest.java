@@ -355,6 +355,54 @@ class ZohoCRMAuthorizeTest {
       assertEquals(4, form.size());
    }
 
+   // Bug #83439, the listed account domains must be real Zoho accounts hosts
+   @Test
+   void accountDomainsAreRealZohoHosts() {
+      Map<String, String> domains = new LinkedHashMap<>();
+
+      for(String[] entry : new ZohoCRMDataSource().getAccountDomains()) {
+         domains.put(entry[0], entry[1]);
+      }
+
+      assertEquals("https://accounts.zoho.com", domains.get("United States"));
+      assertEquals("https://accounts.zoho.com.au", domains.get("Australia"));
+      assertEquals("https://accounts.zoho.eu", domains.get("Europe"));
+      assertEquals("https://accounts.zoho.in", domains.get("India"));
+      assertEquals("https://accounts.zoho.com.cn", domains.get("China"));
+      assertEquals("https://accounts.zoho.jp", domains.get("Japan"));
+      assertEquals("https://accounts.zohocloud.ca", domains.get("Canada"));
+      assertEquals("https://accounts.zoho.sa", domains.get("Saudi Arabia"));
+      assertEquals("https://accounts.zoho.uk", domains.get("United Kingdom"));
+      assertEquals(9, domains.size());
+   }
+
+   // Bug #83439, a data source saved with the old, non-existent hosts keeps working
+   @Test
+   void legacyAccountDomainsAreMapped() {
+      ZohoCRMDataSource dataSource = new ZohoCRMDataSource();
+      dataSource.setAccountDomain("https://accounts.zoho.com.eu");
+      assertEquals("https://accounts.zoho.eu", dataSource.getAccountDomain());
+      dataSource.setAccountDomain("https://accounts.zoho.com.in");
+      assertEquals("https://accounts.zoho.in", dataSource.getAccountDomain());
+      // other values, including variable templates, are left alone
+      dataSource.setAccountDomain("https://accounts.zoho.com.au");
+      assertEquals("https://accounts.zoho.com.au", dataSource.getAccountDomain());
+      dataSource.setAccountDomain("$(region)");
+      assertEquals("$(region)", dataSource.getAccountDomain());
+      dataSource.setAccountDomain(null);
+      assertNull(dataSource.getAccountDomain());
+   }
+
+   // Bug #83439, a legacy value equals the same data source saved with the corrected host
+   @Test
+   void legacyAccountDomainEqualsMappedOne() {
+      ZohoCRMDataSource legacy = new ZohoCRMDataSource();
+      legacy.setAccountDomain("https://accounts.zoho.com.eu");
+      ZohoCRMDataSource fixed = new ZohoCRMDataSource();
+      fixed.setAccountDomain("https://accounts.zoho.eu");
+      assertEquals(fixed, legacy);
+   }
+
    private Map<String, String> form() {
       Map<String, String> map = new LinkedHashMap<>();
 
