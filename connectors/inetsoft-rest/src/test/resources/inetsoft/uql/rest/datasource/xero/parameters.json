@@ -73,13 +73,6 @@
       }
     },
     {
-      "endpoint": "Employees",
-      "jsonPath": "$",
-      "expandArrays": false,
-      "parameters": {
-      }
-    },
-    {
       "endpoint": "Expense Claims",
       "jsonPath": "$",
       "expandArrays": false,
