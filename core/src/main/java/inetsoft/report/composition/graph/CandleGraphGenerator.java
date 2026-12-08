@@ -33,6 +33,7 @@ import inetsoft.uql.viewsheet.XAggregateRef;
 import inetsoft.uql.viewsheet.XDimensionRef;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSObjectChromeDefaults;
 import inetsoft.util.*;
 import inetsoft.util.log.LogLevel;
 
@@ -223,6 +224,12 @@ public class CandleGraphGenerator extends MergedGraphGenerator {
       element.setColorFrame(colorFrame);
       element.setSizeFrame(sizeFrame);
       element.setTextureFrame(textFrame);
+
+      // the placeholder never passes the modern rules; the stock painter draws no mask
+      if(vizContext.modern && element.getPainter() instanceof CandlePainter) {
+         element.setMaskFallback(VSObjectChromeDefaults.cardComposite(vizContext));
+      }
+
       graph.addElement(element);
 
       // 3. add coords

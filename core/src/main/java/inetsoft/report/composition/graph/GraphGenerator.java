@@ -5838,6 +5838,8 @@ public abstract class GraphGenerator {
 
          // a size the author set or a size binding keeps today's body
          candle.setWidthFloor(!isAuthorSized(candle) && (size == null || size.getField() == null));
+         // the body's mask takes the colour behind the plot instead of white
+         candle.setMaskFallback(VSObjectChromeDefaults.cardComposite(vizContext));
       }
       else if(elem instanceof SchemaElement stock && stock.getPainter() instanceof StockPainter) {
          // a tick's length does not follow Size

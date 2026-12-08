@@ -633,6 +633,79 @@ class ModernMarkRulesTest {
    }
 
    @Test
+   void aMarkedCandleMaskFallsBackToTheCardOnBothBrushingLayers() {
+      Map<VizMark, Color> cards = Map.of(VizMark.MODERN_LIGHT, new Color(0xECEBE9),
+                                         VizMark.MODERN_DARK, new Color(0x313034));
+
+      for(Map.Entry<VizMark, Color> card : cards.entrySet()) {
+         List<SchemaElement> elems =
+            schemaElements(candleChart(new CandleVSChartInfo(), false), card.getKey(), true);
+         String msg = String.valueOf(card.getKey());
+
+         assertEquals(2, elems.size(), "premise: the all-data and the brushed element, " + msg);
+         assertTrue(elems.stream().anyMatch(e -> e.getVar(0).startsWith(ElementVO.ALL_PREFIX)),
+                    "premise: the all-data element, " + msg);
+
+         for(SchemaElement elem : elems) {
+            assertInstanceOf(CandlePainter.class, elem.getPainter(), "premise: a candle, " + msg);
+            assertEquals(card.getValue(), elem.getMaskFallback(), msg + " " + elem.getVar(0));
+         }
+      }
+   }
+
+   @Test
+   void aMarkedCandleWithoutBrushingHasTheMaskFallback() {
+      assertEquals(new Color(0xECEBE9), schemaElement(candleChart(new CandleVSChartInfo(), false),
+                                                      VizMark.MODERN_LIGHT).getMaskFallback(),
+                   "light");
+      assertEquals(new Color(0x313034), schemaElement(candleChart(new CandleVSChartInfo(), false),
+                                                      VizMark.MODERN_DARK).getMaskFallback(),
+                   "dark");
+   }
+
+   @Test
+   void aClassicCandleHasNoMaskFallback() {
+      List<SchemaElement> elems =
+         schemaElements(candleChart(new CandleVSChartInfo(), false), null, true);
+
+      assertEquals(2, elems.size(), "premise: both brushing layers");
+      elems.forEach(e -> assertNull(e.getMaskFallback(), e.getVar(0)));
+   }
+
+   @Test
+   void aMarkedStockOrBoxPlotHasNoMaskFallback() {
+      for(VizMark mark : VizMark.values()) {
+         List<SchemaElement> stocks =
+            schemaElements(candleChart(new StockVSChartInfo(), false), mark, true);
+
+         assertEquals(2, stocks.size(), "premise: both brushing layers of a stock, " + mark);
+
+         for(SchemaElement stock : stocks) {
+            assertInstanceOf(StockPainter.class, stock.getPainter(), "premise: a stock, " + mark);
+            assertNull(stock.getMaskFallback(), "stock " + mark);
+         }
+
+         assertNull(boxElement(measureChart(GraphTypes.CHART_BOXPLOT), mark).getMaskFallback(),
+                    "box plot " + mark);
+      }
+   }
+
+   // with brushing, the first data row is the brushed data
+   private static List<SchemaElement> schemaElements(Chart chart, VizMark mark, boolean brushed) {
+      Object[][] rows = brushed ? new Object[][] { chart.rows()[0], chart.rows()[1] } : null;
+      EGraph graph = generator(chart, mark, rows).createEGraph();
+      List<SchemaElement> elems = new ArrayList<>();
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         if(graph.getElement(i) instanceof SchemaElement elem) {
+            elems.add(elem);
+         }
+      }
+
+      return elems;
+   }
+
+   @Test
    void aModernIntervalIsHalfItsSlot() {
       SizeFrame modern = intervals(sizedChart(GraphTypes.CHART_INTERVAL), VizMark.MODERN_LIGHT)
          .get(0).getSizeFrame();

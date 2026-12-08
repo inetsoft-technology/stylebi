@@ -30,6 +30,7 @@ import inetsoft.graph.scale.CategoricalScale;
 import inetsoft.graph.scale.Scale;
 import inetsoft.graph.schema.SchemaPainter;
 
+import java.awt.Color;
 import java.util.*;
 
 /**
@@ -142,6 +143,22 @@ public class SchemaElement extends GraphElement {
     */
    public void setWidthFloor(boolean widthFloor) {
       this.widthFloor = widthFloor;
+   }
+
+   /**
+    * Set the card colour a candle body's mask falls back to. The mask takes the colour painted
+    * behind the plot, or this card colour where the plot paints none.
+    * @param card the card colour, null to draw the mask white.
+    */
+   public void setMaskFallback(Color card) {
+      this.maskFallback = card;
+   }
+
+   /**
+    * Get the card colour a candle body's mask falls back to, null for a white mask.
+    */
+   public Color getMaskFallback() {
+      return maskFallback;
    }
 
    /**
@@ -384,6 +401,7 @@ public class SchemaElement extends GraphElement {
          return schemas.equals(elem.schemas) && Objects.equals(painter, elem.painter) &&
             boxCornerRadius == elem.boxCornerRadius && boxWidthRule == elem.boxWidthRule &&
             boxHeightFloor == elem.boxHeightFloor && widthFloor == elem.widthFloor &&
+            Objects.equals(maskFallback, elem.maskFallback) &&
             seriesInLegendOrder == elem.seriesInLegendOrder;
       }
 
@@ -396,6 +414,7 @@ public class SchemaElement extends GraphElement {
    private boolean boxWidthRule;
    private boolean boxHeightFloor;
    private boolean widthFloor;
+   private Color maskFallback;
    private boolean seriesInLegendOrder;
    private static final long serialVersionUID = 1L;
 }
