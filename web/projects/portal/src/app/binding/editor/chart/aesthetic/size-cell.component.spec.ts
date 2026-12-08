@@ -144,3 +144,33 @@ describe("SizeCell repaint (Bug #77017)", () => {
       expect(paintSpy).toHaveBeenCalledTimes(1);
    });
 });
+
+describe("SizeCell frame (Feature #80673, shell dark phase 2)", () => {
+   afterEach(() => {
+      vi.restoreAllMocks();
+   });
+
+   it("framesTheCanvasWithTheDarkBorderStrongRole", () => {
+      // #cccccc in light; the dark shell's strong border role (V7)
+      expect(SizeCell.FRAME_BORDER).toBe("1px solid var(--inet-dark-border-strong-color, #cccccc)");
+
+      const ctx = { clearRect: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn(), fillStyle: "" };
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as any);
+      TestBed.configureTestingModule({ imports: [SizeCell] });
+      const cell = TestBed.createComponent(SizeCell).componentInstance;
+
+      // a fake canvas whose style records every border assignment
+      const borders: string[] = [];
+      const canvas = {
+         width: 0,
+         height: 0,
+         style: { set border(value: string) { borders.push(value); } },
+         getContext: () => ctx
+      };
+
+      (cell as any).paintsizeCell(staticSize(15), canvas);
+
+      expect(borders.length, "the frame is written").toBeGreaterThan(0);
+      expect(borders[borders.length - 1]).toBe(SizeCell.FRAME_BORDER);
+   });
+});

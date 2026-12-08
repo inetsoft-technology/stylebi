@@ -33,10 +33,10 @@
   width: 10px;
   background: repeating-linear-gradient(
     45deg,
-    #bbbbbb,
-    #bbbbbb 1px,
-    #eeeeee 1px,
-    #eeeeee 2px
+    var(--inet-dark-border-strong-color, #bbbbbb),
+    var(--inet-dark-border-strong-color, #bbbbbb) 1px,
+    var(--inet-dark-surface-hover-color, #eeeeee) 1px,
+    var(--inet-dark-surface-hover-color, #eeeeee) 2px
   );
   border-radius: 3px 0 0 3px;
 }

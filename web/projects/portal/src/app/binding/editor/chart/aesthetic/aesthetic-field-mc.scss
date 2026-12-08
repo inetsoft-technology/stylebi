@@ -33,7 +33,7 @@
 }
 
 .field-pane:hover .field-icon {
-  border: 1px solid lightgray;
+  border: 1px solid var(--inet-dark-border-color, lightgray);
 }
 
 // Modern shell only (the organization's Modern Visualization switch). With it off the tiles keep

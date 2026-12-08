@@ -233,3 +233,58 @@ describe("shell dark binding colours: drag ghost (V2)", () => {
       expect(base).toContain("background: rgba(200,200,200,0.6);");
    });
 });
+
+describe("shell dark binding colours: grip, dividers and classic slider (V5-V8)", () => {
+   const AESTHETIC = join(app, "binding", "editor", "chart", "aesthetic");
+   const WIDGET = join(app, "binding", "widget");
+   const flat = (text: string) => text.replace(/\s+/g, " ");
+
+   it("gripStripesUseBorderStrongAndHoverSurface", () => {
+      const grip = flat(block(read(app, "binding", "editor", "fieldmc.component.scss"), /^\.drag-handle\s*\{/m));
+      expect(grip, "the strong border and the hover surface, #bbbbbb and #eeeeee in light").toContain(
+         "background: repeating-linear-gradient( 45deg, " +
+         "var(--inet-dark-border-strong-color, #bbbbbb), " +
+         "var(--inet-dark-border-strong-color, #bbbbbb) 1px, " +
+         "var(--inet-dark-surface-hover-color, #eeeeee) 1px, " +
+         "var(--inet-dark-surface-hover-color, #eeeeee) 2px );");
+   });
+
+   it("paneDividersUseTheDarkBorderRole", () => {
+      expect(block(read(AESTHETIC, "aesthetic-pane.scss"), /^\.aggregate-selector\s*\{/m),
+             "the border role, lightgray in light")
+         .toContain("border-bottom: 1px solid var(--inet-dark-border-color, lightgray);");
+      expect(block(read(AESTHETIC, "aesthetic-field-mc.scss"), /^\.field-pane:hover \.field-icon\s*\{/m),
+             "the border role, lightgray in light")
+         .toContain("border: 1px solid var(--inet-dark-border-color, lightgray);");
+   });
+
+   for(const file of ["slider.component.scss", "range-slider.component.scss"]) {
+      it(`classicSliderValuesFollowDarkRoles (${file})`, () => {
+         const text = read(WIDGET, file);
+         const classic = block(text, /^@mixin classic-look\s*\{/m);
+         const tokens = flat(block(classic, /&\s*\{/));
+
+         expect(tokens).toContain("--slider-active-track-color: var(--inet-dark-icon-color, #9e9e9e);");
+         expect(tokens).toContain("--slider-inactive-track-color: var(--inet-dark-border-strong-color, #e0e0e0);");
+         expect(tokens).toContain("--slider-handle-color: var(--inet-dark-icon-color, #9e9e9e);");
+         expect(tokens).toContain("--slider-handle-shadow: 0 1px 2px var(--inet-dark-shadow-color, " +
+                                   "rgba(0, 0, 0, 0.30)), 0 1px 3px 1px rgba(0, 0, 0, 0.15);");
+         expect(tokens).toContain(
+            "--slider-tick-color: var(--inet-dark-on-primary-text-color, rgba(0, 0, 0, 0.38));");
+
+         // the modern look keeps its shell tokens: the classic mixin is the only place these values change
+         const modern = block(text, /^@mixin modern-look\s*\{/m);
+         expect(modern).toContain("--slider-active-track-color: var(--inet-primary-color);");
+         expect(modern).toContain("--slider-inactive-track-color: var(--inet-shell-border-strong);");
+         expect(modern).toContain("--slider-handle-color: var(--inet-text-color);");
+         expect(modern).toContain("--slider-handle-shadow: 0 0 0 3px var(--inet-dropdown-bg-color);");
+         expect(modern).toContain("--slider-tick-color: var(--inet-text-muted-color);");
+         expect(modern, "no dark-only token in the modern look").not.toContain("--inet-dark-");
+         expect(text.split("--inet-dark-").length, "every dark-only token sits in the classic look")
+            .toBe(classic.split("--inet-dark-").length);
+
+         // WCAG 1.4.11 (non-text 3:1): the handle on the dropdown surface
+         expect(contrast("#ADA8B4", "#252428")).toBeGreaterThanOrEqual(3);
+      });
+   }
+});
