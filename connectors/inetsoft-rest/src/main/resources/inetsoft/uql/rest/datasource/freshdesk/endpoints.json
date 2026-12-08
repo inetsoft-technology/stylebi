@@ -73,12 +73,12 @@
     {
       "paged": "false", 
       "name": "Skill", 
-      "suffix": "/v2/skills/{Skill ID}"
+      "suffix": "/v2/admin/skills/{Skill ID}"
     }, 
     {
       "paged": "true", 
       "name": "Skills", 
-      "suffix": "/v2/skills"
+      "suffix": "/v2/admin/skills"
     }, 
     {
       "paged": "false", 
