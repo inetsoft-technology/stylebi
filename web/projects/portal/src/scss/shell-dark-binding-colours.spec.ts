@@ -402,3 +402,296 @@ describe("shell dark binding colours: chart editor toolbar selected toggle (V13)
       }
    });
 });
+
+// a declaration's value, by property name (case-insensitive)
+const valueOf = (rule: Rule, property: string): string => {
+   const d = rule.declarations.find(x => x.toLowerCase().startsWith(`${property}:`));
+
+   if(!d) {
+      throw new Error(`no ${property} in ${rule.selectors.join(", ")}`);
+   }
+
+   return d.slice(property.length + 1).trim();
+};
+
+// the custom properties a set of rules declares, later rules winning as the cascade does
+type Scope = Map<string, string>;
+
+const scopeOf = (found: Rule[]): Scope => {
+   const scope: Scope = new Map();
+
+   for(const r of found) {
+      for(const d of r.declarations.filter(x => x.startsWith("--"))) {
+         const i = d.indexOf(":");
+         scope.set(d.slice(0, i).trim(), d.slice(i + 1).trim());
+      }
+   }
+
+   return scope;
+};
+
+// a var() resolved against scopes ordered from the element outwards. A custom property declared at one
+// scope resolves its own references from that scope outwards, as the browser computes it there. Every
+// reference must resolve: a dark value that falls back to its light literal fails here.
+function resolve(value: string, scopes: Scope[]): string {
+   const m = value.trim().match(/^var\((--[\w-]+)(?:,[\s\S]*)?\)$/);
+
+   if(!m) {
+      return value.trim();
+   }
+
+   const i = scopes.findIndex(s => s.has(m[1]));
+
+   if(i < 0) {
+      throw new Error(`unresolved: ${m[1]}`);
+   }
+
+   return resolve(scopes[i].get(m[1]), scopes.slice(i));
+}
+
+// rgba(r, g, b, a) as an opaque rgb() and its alpha; other colours are opaque
+const withAlpha = (color: string): [string, number] => {
+   const m = color.trim().match(/^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/i);
+   return m ? [`rgb(${m[1]}, ${m[2]}, ${m[3]})`, Number(m[4])] : [color.trim(), 1];
+};
+
+// the PR13 component sites: token read back from the component source, with today's light literal as the
+// fallback (the dark value is the token's; light computes the literal)
+const tokenIn = (text: string, pattern: RegExp, site: string): string => {
+   const m = text.match(pattern);
+   expect(m, `${site} reads a dark-only token`).not.toBeNull();
+   return `var(${m[1]})`;
+};
+
+describe("shell dark binding colours: custom theme and dark values (O3, V1-V13)", () => {
+   const AESTHETIC = join(app, "binding", "editor", "chart", "aesthetic");
+
+   // the dark-only roles PR13's component substitutions read
+   const DARK_ONLY = ["border-color", "border-strong-color", "surface-hover-color", "icon-color", "stroke-color",
+                      "on-primary-text-color", "disabled-primary-bg", "shadow-color"].map(r => `--inet-dark-${r}`);
+
+   it("customThemeComputesPreValues", () => {
+      // every PR13 global rule names .shell-dark, which a custom-themed page never gets (ShellDarkMode.isDark):
+      // the hint, the ghost, the chip, the placed static item, the image invert and Task 6b's toolbar fill
+      const pr13 = globalRules.filter(r =>
+         r.selectors.some(s => PR13_CLASSES.some(c => names(s, c))) ||
+         r.selectors.some(s => names(s, "chart-toolbar-btn")) &&
+         r.declarations.some(d => d.includes("var(--inet-shell-selected-bg-color)")));
+      expect(pr13, "the six PR13 global rules").toHaveLength(6);
+
+      for(const s of pr13.flatMap(r => r.selectors)) {
+         expect(s, "dark-scoped").toMatch(SHELL_DARK);
+      }
+
+      // custom-theme and shell-dark share one classappend, so a themed page is never dark; that test stays
+      const palette = read(src, "scss", "shell-palette.spec.ts");
+      expect(palette.split("custom-theme").length - 1, "custom-theme in shell-palette.spec.ts")
+         .toBeGreaterThanOrEqual(1);
+      expect(palette).toContain("shares one classappend with shell-dark on ${path}");
+
+      // the component substitutions read dark-only roles, declared only under .shell-dark and never in
+      // _variables.scss, so a light or themed page computes each fallback, today's literal
+      const variables = read(src, "scss", "_variables.scss");
+
+      for(const token of DARK_ONLY) {
+         const declaring = globalRules.filter(r => r.declarations.some(d => d.startsWith(`${token}:`)));
+         expect(declaring.length, `${token} is declared`).toBeGreaterThan(0);
+
+         for(const s of declaring.flatMap(r => r.selectors)) {
+            expect(s, `${token} is declared only in the dark shell`).toMatch(SHELL_DARK);
+         }
+
+         expect(variables, `${token} is not declared in _variables.scss`).not.toMatch(new RegExp(`${token}\\s*:`));
+      }
+
+      const sites: [string, RegExp][] = [
+         [join(app, "binding", "editor", "fieldmc.component.scss"), /var\((--inet-dark-[\w-]+), #bbbbbb\)/],
+         [join(app, "binding", "editor", "fieldmc.component.scss"), /var\((--inet-dark-[\w-]+), #eeeeee\)/],
+         [join(AESTHETIC, "aesthetic-pane.scss"), /var\((--inet-dark-[\w-]+), lightgray\)/],
+         [join(AESTHETIC, "aesthetic-field-mc.scss"), /var\((--inet-dark-[\w-]+), lightgray\)/],
+         [join(AESTHETIC, "size-cell.component.ts"), /"1px solid var\((--inet-dark-[\w-]+), #cccccc\)"/],
+         [join(AESTHETIC, "static-color-editor.component.ts"), /"var\((--inet-dark-[\w-]+), #c0c0c0\)"/],
+         [join(app, "format", "objects", "binding-border-pane.component.ts"),
+          /getPropertyValue\("(--inet-dark-[\w-]+)"\)\.trim\(\) \|\| "black"/],
+         [BINDING_EDITOR, /color: var\((--inet-dark-[\w-]+), darkgray\)/],
+         [TEXT_LAYOUT_DESIGNER, /color: var\((--inet-dark-[\w-]+), #fff\)/],
+         [join(app, "binding", "widget", "slider.component.scss"), /var\((--inet-dark-[\w-]+), #9e9e9e\)/],
+         [join(app, "binding", "widget", "slider.component.scss"), /var\((--inet-dark-[\w-]+), #e0e0e0\)/],
+         [join(app, "binding", "widget", "slider.component.scss"), /var\((--inet-dark-[\w-]+), rgba\(0, 0, 0, 0\.30\)\)/],
+         [join(app, "binding", "widget", "slider.component.scss"), /var\((--inet-dark-[\w-]+), rgba\(0, 0, 0, 0\.38\)\)/],
+      ];
+
+      for(const [file, pattern] of sites) {
+         const token = tokenIn(read(file), pattern, `${file} ${pattern}`);
+         expect(DARK_ONLY.map(t => `var(${t})`), `${file} reads a dark-only role`).toContain(token);
+      }
+   });
+
+   it("darkValuesMatchThePlanTable", () => {
+      // the scopes the values resolve in: light :root, the dark shell, and the binding editor's left
+      // container (a subtle container with its own hover)
+      const ROOT = scopeOf(globalRules.filter(r => r.selectors.length === 1 && r.selectors[0] === ":root"));
+      const DARK = scopeOf(globalRules.filter(r => r.selectors.length === 1 && r.selectors[0] === ":root.shell-dark"));
+      const LEFT = scopeOf(globalRules.filter(r =>
+         r.selectors[0].startsWith(":root.shell-dark .binding-editor .left-container:not(.modal *)") &&
+         r.declarations.every(d => d.startsWith("--"))));
+      const light = [ROOT];
+      const dark = [DARK, ROOT];
+      const left = [LEFT, DARK, ROOT];
+      const shell = (token: string, scopes = dark) => resolve(`var(${token})`, scopes);
+
+      // the surfaces under each site
+      const surface = shell("--inet-shell-surface-default");
+      const subtle = shell("--inet-shell-surface-subtle");
+      const canvas = shell("--inet-shell-surface-canvas");
+      const hover = shell("--inet-shell-surface-hover");
+      expect([surface, subtle, canvas, hover].map(c => c.toUpperCase())).toEqual(["#252428", "#2D2B30", "#1C1B1F", "#36343A"]);
+
+      const TEXT = 4.5;   // WCAG 1.4.3
+      const NON_TEXT = 3; // WCAG 1.4.11
+
+      // the ratio equals the table's within 0.01 and meets `need`; without a need it is an accepted or
+      // exempt value from the non-text rulings, pinned by the tolerance alone
+      const pin = (id: string, fg: string, bg: string, table: number, need?: number) => {
+         const ratio = contrast(fg, bg);
+         expect(Math.abs(ratio - table), `${id}: ${ratio.toFixed(4)} vs the table's ${table}`).toBeLessThanOrEqual(.01);
+
+         if(need !== undefined) {
+            expect(ratio, `${id} meets ${need}`).toBeGreaterThanOrEqual(need);
+         }
+      };
+
+      // the one compiled rule for `selector` that declares `property`
+      const global = (selector: string, property?: string): Rule => {
+         const found = globalRules.filter(r => r.selectors.includes(selector) &&
+            (!property || r.declarations.some(d => d.toLowerCase().startsWith(`${property}:`))));
+         expect(found, `one rule for ${selector}`).toHaveLength(1);
+         return found[0];
+      };
+
+      // V1 field hint: the compiled colour on the shelf and on the left container
+      const hint = valueOf(global(".shell-dark .field-mc-hint:not(.txt-primary)"), "color");
+      pin("V1 hint on the shelf", hint, surface, 6.64, TEXT);
+      pin("V1 hint on the left container", hint, subtle, 6.03, TEXT);
+
+      // V2 drag ghost: the compiled fill composited (unrounded) over white, a light canvas, the canvas and
+      // the subtle surface; text A2 (and A, the Task 9 switch); the edge is accepted (not a control)
+      const ghost = global(".shell-dark .show-drag-field");
+      const [fill, alpha] = withAlpha(valueOf(ghost, "background"));
+      const edge = valueOf(ghost, "border").split(/\s+/).pop();
+      const a2 = resolve(valueOf(ghost, "color"), dark);
+      const a = shell("--inet-text-strong-color");
+      const lightCanvas = shell("--inet-shell-surface-canvas", light);
+      expect(lightCanvas.toUpperCase()).toBe("#F8F7F4");
+      const grounds: [string, number, number][] =
+         [["#FFFFFF", 4.61, 5.62], [lightCanvas, 4.70, 5.72], [canvas, 7.84, 9.55], [subtle, 7.56, 9.20]];
+
+      for(const [bg, ratioA2, ratioA] of grounds) {
+         pin(`V2 A2 text over ${bg}`, a2, over(fill, alpha, bg), ratioA2, TEXT);
+         pin(`V2 A text over ${bg}`, a, over(fill, alpha, bg), ratioA, TEXT);
+      }
+      pin("V2 A2 text on the 8-bit composite #58565A", a2, "#58565A", 4.60, TEXT);
+      pin("V2 edge on the canvas (accepted)", edge, canvas, 2.55);
+      pin("V2 edge on the subtle surface (accepted)", edge, subtle, 2.09);
+
+      // V3 date-comparison tip: the component's token on its scrim over white, the canvas and the subtle surface
+      const tip = resolve(tokenIn(read(BINDING_EDITOR), /\.dc-applied-indicator\s*\{\s*color: var\((--inet-dark-[\w-]+),/,
+                                  "the tip"), dark);
+      const [scrim, scrimAlpha] = withAlpha(resolve(tokenIn(read(BINDING_EDITOR),
+                                                            /\.drag-indicator\s*\{[^}]*background: var\((--inet-dark-[\w-]+),/,
+                                                            "the scrim"), dark));
+      pin("V3 tip over white", tip, over(scrim, scrimAlpha, "#FFFFFF"), 4.87, TEXT);
+      pin("V3 tip over the canvas", tip, over(scrim, scrimAlpha, canvas), 13.22, TEXT);
+      pin("V3 tip over the subtle surface", tip, over(scrim, scrimAlpha, subtle), 12.51, TEXT);
+
+      // V4 active align toggle: the glyph on the primary fill
+      const toggle = read(TEXT_LAYOUT_DESIGNER).match(
+         /&\.active \{ background: var\((--inet-[\w-]+), #0d6efd\); color: var\((--inet-dark-[\w-]+), #fff\); \}/);
+      expect(toggle, "the active toggle").not.toBeNull();
+      pin("V4 active toggle glyph", shell(toggle[2]), shell(toggle[1]), 5.51, NON_TEXT);
+
+      // V5, V5b grip stripes on a shelf and in the left container (accepted: decorative)
+      const grip = read(app, "binding", "editor", "fieldmc.component.scss");
+      const stripe = tokenIn(grip, /var\((--inet-dark-[\w-]+), #bbbbbb\)/, "the grip");
+      const gap = tokenIn(grip, /var\((--inet-dark-[\w-]+), #eeeeee\)/, "the grip");
+      pin("V5 stripe on a shelf", resolve(stripe, dark), surface, 2.30);
+      pin("V5 second stripe on a shelf", resolve(gap, dark), surface, 1.26);
+      expect(resolve(gap, left).toUpperCase(), "the left container's own hover").toBe("#3E3B42");
+      pin("V5b stripe in the left container", resolve(stripe, left), subtle, 2.09);
+      pin("V5b second stripe in the left container", resolve(gap, left), subtle, 1.27);
+
+      // V6 aggregate divider and classic tile hover border (accepted: decorative lines)
+      const divider = resolve(tokenIn(read(AESTHETIC, "aesthetic-pane.scss"),
+                                      /var\((--inet-dark-[\w-]+), lightgray\)/, "the divider"), dark);
+      const tileBorder = resolve(tokenIn(read(AESTHETIC, "aesthetic-field-mc.scss"),
+                                         /var\((--inet-dark-[\w-]+), lightgray\)/, "the tile border"), dark);
+      pin("V6 divider on the left container", divider, subtle, 1.50);
+      pin("V6 tile hover border on a shelf", tileBorder, surface, 1.65);
+
+      // V7 classic size swatch frame (accepted: the swatch's content identifies it)
+      const frame = resolve(tokenIn(read(AESTHETIC, "size-cell.component.ts"),
+                                    /"1px solid var\((--inet-dark-[\w-]+), #cccccc\)"/, "the frame"), dark);
+      pin("V7 swatch frame on the left container", frame, subtle, 2.09);
+
+      // V8, V8b classic slider: the handle meets 1.4.11; the inactive track and its ticks are accepted
+      const slider = read(app, "binding", "widget", "slider.component.scss");
+      const handle = resolve(tokenIn(slider, /--slider-handle-color: var\((--inet-dark-[\w-]+),/, "the handle"), dark);
+      const active = resolve(tokenIn(slider, /--slider-active-track-color: var\((--inet-dark-[\w-]+),/, "the track"), dark);
+      const inactive = resolve(tokenIn(slider, /--slider-inactive-track-color: var\((--inet-dark-[\w-]+),/, "the track"), dark);
+      const tick = resolve(tokenIn(slider, /--slider-tick-color: var\((--inet-dark-[\w-]+),/, "the ticks"), dark);
+      pin("V8 handle on the dropdown", handle, surface, 6.64, NON_TEXT);
+      pin("V8 inactive track on the dropdown (accepted)", inactive, surface, 2.30);
+      pin("V8b tick on the active track", tick, active, 7.37, NON_TEXT);
+      pin("V8b tick on the inactive track (accepted)", tick, inactive, 2.55);
+
+      // V9 text chip and placed static item: the compiled amber edge and ring, the chip text unchanged
+      const chip = global(".shell-dark text-layout-designer .palette-chip.text-chip");
+      const placed = global(".shell-dark text-layout-designer .layout-item.static-item");
+      const chipFill = valueOf(chip, "background");
+      const chipEdge = valueOf(chip, "border-color");
+      const ring = valueOf(placed, "box-shadow").split(/\s+/).pop();
+      const chipText = shell("--inet-text-color");
+      pin("V9 chip edge on the palette", chipEdge, subtle, 8.34, NON_TEXT);
+      pin("V9 chip edge on its fill", chipEdge, chipFill, 7.32, NON_TEXT);
+      pin("V9 placed ring on its row", ring, surface, 9.19, NON_TEXT);
+      pin("V9 chip text on its fill", chipText, chipFill, 7.21, TEXT);
+      pin("V9 chip fill on the palette (accepted: the amber edge identifies it)", chipFill, subtle, 1.14);
+
+      // V10 disabled swatch: the token over the surface, then the disabled button's opacity (exempt)
+      const [disabled, disabledAlpha] = withAlpha(resolve(tokenIn(read(AESTHETIC, "static-color-editor.component.ts"),
+                                                                  /"var\((--inet-dark-[\w-]+), #c0c0c0\)"/, "the swatch"), dark));
+      const opacity = Number(read(src, "scss", "_variables.scss").match(/\$btn-disabled-opacity:\s*([\d.]+);/)[1]);
+      expect(opacity).toBe(.3);
+      pin("V10 disabled swatch (exempt)", over(over(disabled, disabledAlpha, surface), opacity, surface), surface, 1.09);
+
+      // V11 border preview fallback stroke
+      const stroke = resolve(tokenIn(read(app, "format", "objects", "binding-border-pane.component.ts"),
+                                     /getPropertyValue\("(--inet-dark-[\w-]+)"\)/, "the stroke"), dark);
+      pin("V11 fallback stroke on the dialog", stroke, surface, 11.90, NON_TEXT);
+
+      // V12 inverted images: invert(a) per channel, unrounded. The image pixels: white box, #3E3E3E stroke,
+      // #F5F5F5 placeholder with #7E7D7D text
+      const amount = Number(valueOf(global(".shell-dark linear-texture-pane img.ltp-strip"), "filter")
+                               .match(/^invert\(([\d.]+)\)$/)[1]);
+      const invert = (color: string) => `rgb(${channels(color).map(c => c * (1 - amount) + (255 - c) * amount).join(", ")})`;
+      pin("V12 box on the dropdown (accepted: the image's background)", invert("#FFFFFF"), surface, 1.07);
+      pin("V12 box on a hovered row (accepted)", invert("#FFFFFF"), hover, 1.35);
+      pin("V12 strokes on the box", invert("#3E3E3E"), invert("#FFFFFF"), 7.75, NON_TEXT);
+      // an image of text: not below light's 3.76
+      pin("V12 placeholder text", invert("#7E7D7D"), invert("#F5F5F5"), 3.89, contrast("#7E7D7D", "#F5F5F5"));
+
+      // V13 chart toolbar selected toggle: the compiled fill; the glyph meets 1.4.11; the orange inset is
+      // accepted (owner r3); the pressed + disabled toggle is exempt
+      const selected = resolve(valueOf(global(".shell-dark .chart-toolbar-btn[aria-pressed=true]"), "background-color"), dark);
+      const glyph = shell("--inet-icon-color");
+      const inset = resolve(valueOf(global(".chart-toolbar-btn[aria-pressed=true]", "box-shadow"), "box-shadow").split(/\s+/).pop(), dark);
+      const groupBorder = resolve(valueOf(global(".chart-toolbar-btn + .chart-toolbar-btn", "border-left"), "border-left")
+                                     .split(/\s+/).pop(), dark);
+      const fade = Number(shell("--inet-input-disabled-opacity"));
+      pin("V13 glyph on the selected fill", glyph, selected, 3.92, NON_TEXT);
+      pin("V13 inset on the selected fill (accepted)", inset, selected, 2.92);
+      pin("V13 inset against the group border (accepted)", inset, groupBorder, 2.16);
+      pin("V13 fill on the strip", selected, surface, 1.70);
+      pin("V13 pressed + disabled fill (exempt)", over(selected, fade, surface), surface, 1.28);
+   });
+});
