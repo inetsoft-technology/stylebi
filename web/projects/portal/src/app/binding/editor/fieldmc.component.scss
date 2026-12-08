@@ -59,6 +59,18 @@
   margin-left: -1px; /* overlap border with outer border */
 }
 
+// Modern look: a tile is as wide as its "Table:Field" name needs (up to 360px) instead of a fixed
+// 80-200px box, so the table part is readable. Aesthetic tiles set max-width inline and keep their size.
+:host-context(.viz-shell) .fieldmc-combo:not([style*="unset"]) {
+  flex: 0 1 auto;
+  max-width: 360px;
+
+  .fieldCombo {
+    width: auto;
+    min-width: 140px;
+  }
+}
+
 // The icon buttons beside a field (the dimension/measure or field option settings) were bare
 // glyphs, so nothing said they could be clicked. They now have the shelf tiles' bordered look, at
 // the height of the field box beside them (the control height, 30px; the shelf tiles themselves

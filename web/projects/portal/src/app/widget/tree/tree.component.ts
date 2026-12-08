@@ -79,6 +79,8 @@ export class TreeComponent implements OnInit, OnChanges, AfterViewChecked, After
    @Input() fillHeight: boolean = false;
    @Input() maxHeight: number = -1;
    @Input() isGrayFunction: (node: TreeNodeModel) => boolean;
+   /** Optional count shown after a node label (modern look only); hidden when 0 or less. */
+   @Input() badgeFunction: (node: TreeNodeModel) => number;
    @Input() hasMenuFunction: (node: TreeNodeModel) => boolean;
    @Input() isRejectFunction: (nodes: TreeNodeModel[]) => boolean;
    @Input() isRepositoryTree: boolean = false;
