@@ -285,8 +285,7 @@ public class WizAutoBindingService {
             .map(col -> buildEntryFromColumn(col, worksheetId, tableNameFinal, configMap))
             .toArray(AssetEntry[]::new);
 
-         bindingHandler.updateTemporaryFields(rvs, entries, tempInfo);
-         tempInfo.getTempChart().setSourceInfo(bindingHandler.getCurrentSource(entries, tableName));
+         bindTempFields(rvs, entries, tempInfo, tableName);
 
          VSChartInfo tempChartInfo = tempInfo.getTempChart().getVSChartInfo();
          applyFieldConfigs(tempChartInfo, configMap);
@@ -573,6 +572,21 @@ public class WizAutoBindingService {
    }
 
    // ── Apply fieldConfigs to generated ChartRefs ────────────────────────────────
+
+   /**
+    * Point the temp chart at the source table, then build its fields. The source has to be set
+    * first: updateTemporaryFields stamps each date entry's auto date level ("interval") with a
+    * query against the temp chart's source, which finds nothing while the source is still empty,
+    * so the recommender would judge every date at the Year default instead of the level the
+    * wizard uses (#83127).
+    */
+   void bindTempFields(RuntimeViewsheet rvs, AssetEntry[] entries, VSTemporaryInfo tempInfo,
+                       String tableName)
+      throws Exception
+   {
+      tempInfo.getTempChart().setSourceInfo(bindingHandler.getCurrentSource(entries, tableName));
+      bindingHandler.updateTemporaryFields(rvs, entries, tempInfo);
+   }
 
    private void applyFieldConfigs(VSChartInfo chartInfo, Map<String, SimpleFieldInfo> configMap) {
       int chartType = chartInfo.getChartType();
