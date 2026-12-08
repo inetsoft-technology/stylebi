@@ -329,7 +329,8 @@ class ContourDarkDirectionSettingTest {
                     .isAuthorRamp());
    }
 
-   // Req 2 keeps: copyInputDataInfo and copyViewInfo carry the setting (it is part of equality)
+   // Req 2 keeps: copyInputDataInfo carries the setting (it is part of equality); copyViewInfo,
+   // the view half, leaves the target's own value alone in both directions
    @Test
    void keepsThroughCopyInputDataInfo() {
       ChartVSAssemblyInfo target = new ChartVSAssemblyInfo();
@@ -339,10 +340,37 @@ class ContourDarkDirectionSettingTest {
       target.copyInputDataInfo(source, 0);
       assertSeeded(target.getVSChartInfo(), true, "copyInputDataInfo");
 
+      ChartVSAssemblyInfo unflagged = new ChartVSAssemblyInfo();
+      unflagged.setVSChartInfo(contourInfo(false));
+      ChartVSAssemblyInfo flagged = new ChartVSAssemblyInfo();
+      flagged.setVSChartInfo(contourInfo(true));
+      flagged.copyViewInfo(unflagged, false);
+      assertSeeded(flagged.getVSChartInfo(), true, "copyViewInfo keeps a set value");
+
       ChartVSAssemblyInfo view = new ChartVSAssemblyInfo();
-      view.setVSChartInfo(contourInfo(true));
+      view.setVSChartInfo(contourInfo(false));
       view.copyViewInfo(source, false);
-      assertSeeded(view.getVSChartInfo(), true, "copyViewInfo");
+      assertSeeded(view.getVSChartInfo(), false, "copyViewInfo grants nothing");
+   }
+
+   // Req 2 keeps / AC22: a density change (reseed, not a transition) neither stamps nor clears it
+   @Test
+   void keepsThroughADensityChange() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      SreeEnv.setProperty("viewsheet.darkMode", "true");
+      Viewsheet vs = new Viewsheet();
+      vs.getVSAssemblyInfo().setVizMark(VizMark.MODERN_DARK);
+      ChartVSAssembly flagged = contour(vs, "Flagged", seededTeal(true));
+      flagged.getVSAssemblyInfo().setVizMark(VizMark.MODERN_DARK);
+      ChartVSAssembly unflagged = contour(vs, "Unflagged", seededTeal(false));
+      unflagged.getVSAssemblyInfo().setVizMark(VizMark.MODERN_DARK);
+      ChartVSAssembly light = contour(vs, "Light", seededTeal(false));
+      light.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+
+      assertTrue(VizModernizeUtil.reseed(vs) > 0, "premise: reseed ran");
+      assertSeeded(flagged.getVSChartInfo(), true, "a flagged contour stays flagged");
+      assertSeeded(unflagged.getVSChartInfo(), false, "an unflagged contour stays unflagged");
+      assertSeeded(light.getVSChartInfo(), false, "a light unflagged contour stays unflagged");
    }
 
    // Req 2 keeps: a saved chart (Save As, deploy, undo checkpoints) carries the setting

@@ -262,7 +262,9 @@ public final class VSChartPaletteDefaults {
    }
 
    /**
-    * Whether a wrapper holds the seeded Teal: exactly Teal, not the author's pick.
+    * Whether a wrapper holds the seeded Teal: exactly Teal, not the author's pick. The rule for
+    * the stored darkDirection and DivergingRamps.followsMarkDirection; DivergingRamps.substitute
+    * keeps its own, which reads a render clone and tolerates a null wrapper.
     */
    public static boolean isSeededTeal(VisualFrameWrapper wrapper) {
       return wrapper instanceof TealColorFrameWrapper &&
