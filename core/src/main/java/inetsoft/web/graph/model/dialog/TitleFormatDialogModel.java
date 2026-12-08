@@ -19,6 +19,7 @@ package inetsoft.web.graph.model.dialog;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import inetsoft.uql.CompositeValue;
+import inetsoft.report.composition.region.ChartArea;
 import inetsoft.uql.viewsheet.graph.TitleDescriptor;
 import inetsoft.uql.viewsheet.internal.VSChartChromeDefaults;
 import inetsoft.uql.viewsheet.internal.VizContext;
@@ -40,7 +41,24 @@ public class TitleFormatDialogModel implements Serializable {
          source, titleDesc.hasLabelGapValue(), true, ctx);
    }
 
+   /**
+    * Check whether a title is a y or y2 title drawn as a row above the plot of a modern chart,
+    * which has no rotation of its own: the row is horizontal whatever rotation is stored.
+    * @param axisType the axis of the title, "x", "x2", "y" or "y2", null if not known.
+    * @param laneChart true if the chart type is drawn in a rectangular, non-3D coordinate.
+    */
+   static boolean isLaneAxis(String axisType, boolean laneChart, VizContext ctx) {
+      return laneChart && ctx.modern &&
+         (ChartArea.Y_TITLE.equals(axisType) || ChartArea.Y2_TITLE.equals(axisType));
+   }
+
    public TitleFormatDialogModel(TitleDescriptor titleDesc, String oldTitle, VizContext ctx) {
+      this(titleDesc, oldTitle, ctx, null, false);
+   }
+
+   public TitleFormatDialogModel(TitleDescriptor titleDesc, String oldTitle, VizContext ctx,
+                                 String axisType, boolean laneChart)
+   {
       this.oldTitle = oldTitle;
       String title = titleDesc.getTitle();
       String titleValue = titleDesc.getTitleValue();
@@ -64,8 +82,14 @@ public class TitleFormatDialogModel implements Serializable {
       titleFormatPaneModel.setCurrentTitle(this.oldTitle);
       RotationRadioGroupModel rotationModel = new RotationRadioGroupModel();
       Number rotation = titleDesc.getTextFormat().getRotation();
+      boolean lane = isLaneAxis(axisType, laneChart, ctx);
 
-      if(rotation != null) {
+      if(lane) {
+         // what is stored is not what is drawn
+         rotationModel.setRotation("0");
+         titleFormatPaneModel.setRotationHidden(true);
+      }
+      else if(rotation != null) {
          rotationModel.setRotation(rotation.toString());
       }
 
@@ -76,6 +100,12 @@ public class TitleFormatDialogModel implements Serializable {
    }
 
    public void updateTitleProperties(TitleDescriptor titleDesc, VizContext ctx) {
+      updateTitleProperties(titleDesc, ctx, null, false);
+   }
+
+   public void updateTitleProperties(TitleDescriptor titleDesc, VizContext ctx, String axisType,
+                                     boolean laneChart)
+   {
       // taken before the title edit, which changes whether the title is custom
       int shownGap = shownLabelGap(titleDesc, ctx);
       String title = titleFormatPaneModel.getTitle();
@@ -95,7 +125,8 @@ public class TitleFormatDialogModel implements Serializable {
          titleFormatPaneModel.getRotationRadioGroupModel();
       String rotation = rotationModel.getRotation();
 
-      if(rotation != null) {
+      // a row title is never turned, so a rotation sent by a client is not stored
+      if(rotation != null && !isLaneAxis(axisType, laneChart, ctx)) {
          titleDesc.getTextFormat().setRotation(Float.parseFloat(rotation));
       }
 

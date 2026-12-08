@@ -29,8 +29,9 @@ import { HttpClientTestingModule } from "@angular/common/http/testing";
 
 describe("Title Format Dialog Unit Test", () => {
    let createMockTitleFormatDialogModel: (title?: string, labelGap?: number,
-      labelGapFollowsDefault?: boolean) => TitleFormatDialogModel =
-      (title?: string, labelGap: number = 0, labelGapFollowsDefault?: boolean) => {
+      labelGapFollowsDefault?: boolean, rotationHidden?: boolean) => TitleFormatDialogModel =
+      (title?: string, labelGap: number = 0, labelGapFollowsDefault?: boolean,
+       rotationHidden: boolean = false) => {
       return {
          titleFormatPaneModel: {
             title: title,
@@ -38,6 +39,7 @@ describe("Title Format Dialog Unit Test", () => {
             rotationRadioGroupModel: {
                rotation: ""
             },
+            rotationHidden: rotationHidden,
             labelGap: labelGap,
             labelGapFollowsDefault: labelGapFollowsDefault
          },
@@ -108,6 +110,23 @@ describe("Title Format Dialog Unit Test", () => {
       expect(stepper.disabled).toBe(true);
       expect(stepper.getAttribute("aria-valuemin")).toBe("0");
       expect(fixture.nativeElement.querySelector("#titleLabelGapFollowsDefault")).not.toBeNull();
+   });
+
+   // Bug #83488, criterion 13: the y and y2 title row of a modern chart is never rotated
+   it("shows the rotation group of a title that can be rotated", () => {
+      fixture = TestBed.createComponent(TitleFormatDialog);
+      fixture.componentInstance.model = createMockTitleFormatDialogModel("state", 4, true, false);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector("rotation-radio-group")).not.toBeNull();
+   });
+
+   it("omits the rotation group when the rotation is hidden", () => {
+      fixture = TestBed.createComponent(TitleFormatDialog);
+      fixture.componentInstance.model = createMockTitleFormatDialogModel("state", 4, true, true);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector("rotation-radio-group")).toBeNull();
    });
 
    it("hides the follow-default box on a legacy chart", () => {

@@ -776,8 +776,10 @@ class ModernAxisLabelRuleTest {
          }
       }
 
+      // 380 wide: a modern Y title is a row above the plot (Bug #83488) and no longer takes a
+      // strip of the plot width, so the panels are as narrow as they were at 400 wide before
       VGraph vgraph = plot(new Chart(cinfo, rows.toArray(new Object[0][])),
-                           VizMark.MODERN_LIGHT, 400, 240);
+                           VizMark.MODERN_LIGHT, 380, 240);
       int panels = 0;
 
       for(DefaultAxis axis : vgraph.getCoordinate().getAxesAt(

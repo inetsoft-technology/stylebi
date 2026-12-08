@@ -133,6 +133,10 @@ public class GraphBuilder {
             this.model.setContentBounds(contentArea.getRegion().getBounds());
          }
 
+         // the y titles as a row above the plot, which takes the top of the content bounds
+         this.model.setTitleLane(chartArea.isTitleLane());
+         this.model.setTitleLaneHeight(chartArea.getTitleLaneNet());
+
          this.model.setChangedByScript(chartArea.isChangedByScript());
       }
 

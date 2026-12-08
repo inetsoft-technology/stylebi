@@ -230,6 +230,58 @@ describe("ChartAxisArea — createAxisResizeInfo", () => {
       }));
    });
 
+   // Bug #83488, criterion 15. The y titles are a row at the TOP of the content area (y is down),
+   // taking titleLaneHeight (the row's cost inside the content bounds). The limits stop at the
+   // row's lower edge: the bottom axis can no longer be dragged up into the row, so its minimum
+   // rises by titleLaneHeight; the top axis limit is the bottom of the content and does not move.
+   // (The issue's literal "top limit = y + height - 1 - laneNet" contradicts that intent, the
+   // decided reading is used.)
+   it("should stop the bottom axis at the lower edge of a title row", () => {
+      const { comp } = createComponent({
+         axis: makeAxis({ areaName: "bottom_x_axis", layoutBounds: { x: 0, y: 100, width: 200, height: 30 } as any })
+      });
+      comp.model = { ...comp.model, titleLane: true, titleLaneHeight: 6,
+                     contentBounds: { x: 0, y: 10, width: 400, height: 300 } as any };
+
+      const info = (comp as any).createAxisResizeInfo(regions);
+
+      expect(info.minPosition).toBe(10 + 1 + 6);
+      expect(info.maxPosition).toBe(132);
+   });
+
+   it("should leave the top axis limits alone with a title row", () => {
+      const { comp } = createComponent({
+         axis: makeAxis({ areaName: "top_x_axis", layoutBounds: { x: 0, y: 50, width: 200, height: 30 } as any })
+      });
+      comp.model = { ...comp.model, titleLane: true, titleLaneHeight: 6,
+                     contentBounds: { x: 0, y: 10, width: 400, height: 300 } as any };
+
+      const info = (comp as any).createAxisResizeInfo(regions);
+
+      expect(info.minPosition).toBe(48);
+      expect(info.maxPosition).toBe(309);
+   });
+
+   it("should not change the left and right axis limits with a title row", () => {
+      const left = createComponent({
+         axis: makeAxis({ areaName: "left_y_axis", layoutBounds: { x: 20, y: 0, width: 30, height: 200 } as any })
+      }).comp;
+      left.model = { ...left.model, titleLane: true, titleLaneHeight: 6,
+                     contentBounds: { x: 60, y: 0, width: 300, height: 400 } as any };
+      const linfo = (left as any).createAxisResizeInfo(regions);
+      expect(linfo.minPosition).toBe(18);
+      expect(linfo.maxPosition).toBe(359);
+
+      const right = createComponent({
+         axis: makeAxis({ areaName: "right_y_axis", layoutBounds: { x: 300, y: 0, width: 30, height: 200 } as any })
+      }).comp;
+      right.model = { ...right.model, titleLane: true, titleLaneHeight: 6,
+                      contentBounds: { x: 60, y: 0, width: 200, height: 400 } as any };
+      const rinfo = (right as any).createAxisResizeInfo(regions);
+      expect(rinfo.minPosition).toBe(61);
+      expect(rinfo.maxPosition).toBe(332);
+   });
+
    it("should leave min/max undefined and vertical false for an unrecognized areaName", () => {
       const { comp } = createComponent({ axis: makeAxis({ areaName: "plot_area" as any }) });
 

@@ -282,6 +282,33 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       this.contentBounds = contentBounds;
    }
 
+   /**
+    * Check if the y and y2 titles are a row above the plot (not detected from the bounds, as
+    * the row may sit entirely in the band above the content).
+    */
+   @Override
+   public boolean isTitleLane() {
+      return titleLane;
+   }
+
+   @Override
+   public void setTitleLane(boolean titleLane) {
+      this.titleLane = titleLane;
+   }
+
+   /**
+    * Get the part of the title row inside the content bounds, 0 when there is no row.
+    */
+   @Override
+   public double getTitleLaneHeight() {
+      return titleLaneHeight;
+   }
+
+   @Override
+   public void setTitleLaneHeight(double titleLaneHeight) {
+      this.titleLaneHeight = titleLaneHeight;
+   }
+
    public boolean isBrushed() {
       return brushed;
    }
@@ -634,6 +661,8 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
    private boolean enableAdhoc = false;
    private RectangularShape legendsBounds;
    private RectangularShape contentBounds;
+   private boolean titleLane;
+   private double titleLaneHeight;
    private boolean showResizePreview;
    private VSFormatModel titleFormat;
    private boolean titleVisible;

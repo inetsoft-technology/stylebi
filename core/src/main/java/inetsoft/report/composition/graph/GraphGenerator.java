@@ -1043,6 +1043,10 @@ public abstract class GraphGenerator {
          graph.setX2TitleSpec(getTitleSpec(x2title, "x2", axisLabelsDrawn("x2")));
          graph.setYTitleSpec(getTitleSpec(ytitle, "y", axisLabelsDrawn("y")));
          graph.setY2TitleSpec(getTitleSpec(y2title, "y2", axisLabelsDrawn("y2")));
+         // a modern chart draws the y titles as a row above the plot; the layout falls back to
+         // the rotated strip for a coordinate that is not rectangular
+         graph.setYTitleLane(vizContext.modern);
+         graph.setYTitleLaneGap(vizContext.modern ? VSChartChromeDefaults.titleLaneGap(vizContext) : 0);
       }
 
       // setup visual frames, need to do before element options since GraphDefault.isInPlot
@@ -7767,6 +7771,19 @@ public abstract class GraphGenerator {
       return panels;
    }
 
+   /**
+    * Check if the chart type is drawn in a rectangular, non-3D coordinate, where a modern chart
+    * lays out the y and y2 titles as a row above the plot. This is the chart type form of
+    * VGraph.isLaneCoord, and is the one rule the dialog, the axis length estimate and the layout
+    * padding share: a type whose generator builds a coordinate that is not a RectCoord (the
+    * marimekko builds a MekkoCoord) is not a lane chart, though GraphTypes.isRect lets it through.
+    * @hidden
+    */
+   public static boolean isLaneChart(ChartInfo info) {
+      return info != null && !GraphTypeUtil.isChartType(
+         info, t -> !GraphTypes.isRect(t) || GraphTypes.is3DBar(t) || GraphTypes.isMekko(t));
+   }
+
    // the plot width an X axis draws in: the graph less padding, the Y labels, title and legend
    double estimateAxisLength(Scale primaryY) {
       double width = graphSize != null ? graphSize.width : 1000;
@@ -7800,7 +7817,10 @@ public abstract class GraphGenerator {
       TitlesDescriptor titles = desc.getTitlesDescriptor();
       TitleDescriptor ytitle = titles == null ? null : titles.getYTitleDescriptor();
 
-      if(ytitle != null && (maxMode ? ytitle.isMaxModeVisible(vizContext) : ytitle.isVisible())) {
+      // the y title of a modern chart is a row above the plot, it takes no width
+      if(ytitle != null && (maxMode ? ytitle.isMaxModeVisible(vizContext) : ytitle.isVisible()) &&
+         !(vizContext.modern && isLaneChart(info)))
+      {
          length -= EST_Y_TITLE_BAND;
       }
 

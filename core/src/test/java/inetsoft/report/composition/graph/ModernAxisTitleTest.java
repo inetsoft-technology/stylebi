@@ -76,6 +76,23 @@ class ModernAxisTitleTest {
       assertTrue(graph.getXTitleSpec().isHideWhenLonger());
    }
 
+   // Bug #83488: the row flags are set for a marked chart only (an EM or monitor chart builds its
+   // ChartInfo with the legacy context, so it is not marked either)
+   @Test
+   void aMarkedChartGetsTheTitleRowFlags() {
+      EGraph marked = generator("Total", VizMark.MODERN_LIGHT, d -> {}, 400, 240).createEGraph();
+      EGraph classic = generator("Total", null, d -> {}, 400, 240).createEGraph();
+
+      assertTrue(marked.isYTitleLane());
+      assertTrue(marked.getYTitleLaneGap() > 0);
+      assertFalse(classic.isYTitleLane());
+      assertEquals(0, classic.getYTitleLaneGap());
+      assertEquals(0, classic.getYTitleLaneTopGap(), 0);
+      assertEquals(90, classic.getYTitleSpec().getTextSpec().getRotation(), 0);
+      assertEquals(90, marked.getYTitleSpec().getTextSpec().getRotation(), 0,
+                   "the stored rotation is not rewritten");
+   }
+
    @Test
    void aTypedTitleIsCutAsToday() {
       EGraph graph = generator("Total", VizMark.MODERN_LIGHT,
@@ -103,16 +120,21 @@ class ModernAxisTitleTest {
       assertTrue(graph.getYTitleSpec().isHideWhenLonger());
    }
 
+   // Bug #83488 (criterion 10): a modern Y title is a row above the plot and is cut with an
+   // ellipsis, never hidden for its length (X and X2 keep hide-when-longer)
    @Test
-   void aHiddenTitleLeavesNoTitleArea() {
+   void aLongYTitleIsCutNotHidden() {
       GraphGenerator gen = generator(LONG_NAME, VizMark.MODERN_LIGHT, d -> {}, 300, 180);
       EGraph graph = gen.createEGraph();
       VGraph vgraph = Plotter.getPlotter(graph).plotAndLayout(gen.getData(), 0, 0, 300, 180);
 
       assertNotNull(graph.getYTitleSpec().getLabel(), "premise: a Y title is generated");
-      assertNull(vgraph.getYTitle());
+      assertTrue(graph.isYTitleLane(), "premise: the Y title is a row");
+      assertNotNull(vgraph.getYTitle());
+      assertFalse(vgraph.getDroppedTitles().contains("y"));
+      assertTrue(String.join("", vgraph.getYTitle().getDisplayLabel()).endsWith("…"));
       ChartArea area = new ChartArea(vgraph, graph, gen.getData(), null, chartInfo);
-      assertNull(area.getYTitleArea());
+      assertNotNull(area.getYTitleArea());
    }
 
    @Test

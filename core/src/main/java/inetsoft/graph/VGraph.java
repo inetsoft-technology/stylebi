@@ -164,6 +164,9 @@ public class VGraph extends BoundedContainer {
       adjustAxes(coord);
 
       if(coord.getParentCoordinate() == null) {
+         laneActive = egraph.isYTitleLane() && isLaneCoord(coord);
+         laneTopGap = egraph.getYTitleLaneTopGap();
+         laneGap = egraph.getYTitleLaneGap();
          createTitle();
          topInset = egraph.getTopInset();
       }
@@ -182,6 +185,44 @@ public class VGraph extends BoundedContainer {
       bottoms = createAxisSizeList(false, bottomStrategy);
       lefts = createAxisSizeList(true, leftStrategy);
       rights = createAxisSizeList(true, rightStrategy);
+
+      // the row size is known before the layout, for the preferred and minimum sizes
+      resolveTitleLane(0, 0);
+   }
+
+   /**
+    * Check whether the y and y2 titles of a graph are laid out as a horizontal row above the plot
+    * for the coordinate. Only rectangular coordinates qualify, none of them 2.5D.
+    * @hidden
+    */
+   public static boolean isLaneCoord(Coordinate coord) {
+      // Rect25Coord extends RectCoord, so it is checked first
+      if(coord instanceof Rect25Coord) {
+         return false;
+      }
+
+      if(coord instanceof RectCoord) {
+         return true;
+      }
+
+      if(coord instanceof FacetCoord) {
+         FacetCoord facet = (FacetCoord) coord;
+         Coordinate[] inners = facet.getInnerCoordinates();
+
+         if(!isLaneCoord(facet.getOuterCoordinate()) || inners == null || inners.length == 0) {
+            return false;
+         }
+
+         for(Coordinate inner : inners) {
+            if(!isLaneCoord(inner)) {
+               return false;
+            }
+         }
+
+         return true;
+      }
+
+      return false;
    }
 
    private void adjustAxes(Coordinate coord) {
@@ -355,16 +396,26 @@ public class VGraph extends BoundedContainer {
       }
 
       if(yTitleSpec != null && yTitleSpec.getLabel() != null) {
-         yTitle = new VLabel(yTitleSpec.getLabel(), yTitleSpec.getTextSpec());
-         yTitle.setInsets(VLabel.getTransformedInsets(
-            new Insets(0, 0, 0, yTitleSpec.getLabelGap()),
-            yTitleSpec.getTextSpec().getRotation()));
-         yTitle.setLimitInsets(true);
+         if(laneActive) {
+            yTitle = createLaneTitle(yTitleSpec);
+         }
+         else {
+            yTitle = new VLabel(yTitleSpec.getLabel(), yTitleSpec.getTextSpec());
+            yTitle.setInsets(VLabel.getTransformedInsets(
+               new Insets(0, 0, 0, yTitleSpec.getLabelGap()),
+               yTitleSpec.getTextSpec().getRotation()));
+            yTitle.setLimitInsets(true);
+            yTitleHide = yTitleSpec.isHideWhenLonger();
+         }
+
          yTitleFull = yTitle;
-         yTitleHide = yTitleSpec.isHideWhenLonger();
       }
 
-      if(y2TitleSpec != null && y2TitleSpec.getLabel() != null) {
+      if(laneActive && y2TitleSpec != null && y2TitleSpec.getLabel() != null) {
+         y2Title = createLaneTitle(y2TitleSpec);
+         y2TitleFull = y2Title;
+      }
+      else if(y2TitleSpec != null && y2TitleSpec.getLabel() != null) {
          y2Title = new VLabel(y2TitleSpec.getLabel(), y2TitleSpec.getTextSpec());
          y2Title.setInsets(VLabel.getTransformedInsets(
             new Insets(0, y2TitleSpec.getLabelGap(), 0, 0),
@@ -616,10 +667,27 @@ public class VGraph extends BoundedContainer {
     * Layout visual graph.
     */
    private void layout0(double x, double y, double w, double h) {
+      layout0(x, y, w, h, false);
+   }
+
+   /**
+    * Layout visual graph.
+    * @param noLane true to lay the graph out without the y title row (small card).
+    */
+   private void layout0(double x, double y, double w, double h, boolean noLane) {
       xTitle = xTitleFull;
       x2Title = x2TitleFull;
       yTitle = yTitleFull;
       y2Title = y2TitleFull;
+
+      // an expanded graph follows the row decision of its source graph
+      laneDropped = laneActive && (noLane || titleSource != null && titleSource.laneDropped);
+      boolean lane = laneActive && !laneDropped;
+
+      if(laneDropped) {
+         yTitle = null;
+         y2Title = null;
+      }
 
       // title shouldn't take up all space
       if(xTitle != null) {
@@ -630,11 +698,12 @@ public class VGraph extends BoundedContainer {
          x2Title.setMaxSize(new DimensionD(w / 3, h / 3));
       }
 
-      if(yTitle != null) {
+      // the row titles get their size from the row allocation
+      if(yTitle != null && !lane) {
          yTitle.setMaxSize(new DimensionD(w / 3, h / 3));
       }
 
-      if(y2Title != null) {
+      if(y2Title != null && !lane) {
          y2Title.setMaxSize(new DimensionD(w / 3, h / 3));
       }
 
@@ -771,22 +840,43 @@ public class VGraph extends BoundedContainer {
 
       dropLongTitles(contentw, contenth);
 
+      if(laneDropped) {
+         droppedTitles.add("y");
+         droppedTitles.add("y2");
+      }
+
+      // the row takes its height from the top of the content, not from a strip beside the plot
+      resolveTitleLane(contentw, contenth);
+      double laneNet = lane ? this.laneNet : 0;
+
       SizeManager wmanager = SizeManager.width(
-         contentw, new ILayout[] {yTitle, y2Title, coord}, coord);
+         contentw, lane ? new ILayout[] {coord} : new ILayout[] {yTitle, y2Title, coord}, coord);
       SizeManager hmanager = SizeManager.height(
-         contenth, new ILayout[] {xTitle, x2Title, coord}, coord);
+         contenth - laneNet, new ILayout[] {xTitle, x2Title, coord}, coord);
 
       // coord
       int xtitleh = xTitle == null ? 0 : (int) hmanager.getSize(xTitle);
-      int ytitlew = yTitle == null ? 0 : (int) wmanager.getSize(yTitle);
+      int ytitlew = yTitle == null || lane ? 0 : (int) wmanager.getSize(yTitle);
       int x2titleh = x2Title == null ? 0 : (int) hmanager.getSize(x2Title);
-      int y2titlew = y2Title == null ? 0 : (int) wmanager.getSize(y2Title);
+      int y2titlew = y2Title == null || lane ? 0 : (int) wmanager.getSize(y2Title);
       int coordx = (int) contentx + ytitlew;
       int coordy = (int) contenty + xtitleh;
       int coordw = (int) contentw - ytitlew - y2titlew;
-      int coordh = (int) contenth - xtitleh - x2titleh;
+      int coordh = (int) (contenth - laneNet) - xtitleh - x2titleh;
 
       coord.setCoordBounds(new Rectangle2D.Double(coordx, coordy, coordw, coordh));
+
+      // a plot that is too short with the row has no row (and never the old strip). A fit
+      // moves the visuals and cannot be repeated, so the plot height is taken from the size
+      // calculation of the fit and the layout starts again without the row.
+      if(lane && titleSource == null && (yTitle != null || y2Title != null)) {
+         calculateCoordSizes(coordw, coordh);
+
+         if(pheight.getSize() < TITLE_LANE_MIN_PLOT_HEIGHT) {
+            layout0(x, y, w, h, true);
+            return;
+         }
+      }
 
       // fit coord
       fitCoord(coordx, coordy, coordw, coordh);
@@ -809,12 +899,17 @@ public class VGraph extends BoundedContainer {
       }
 
       // y title
-      if(yTitle != null) {
-         setYTitleBounds(yTitle, contentx, ploty, ytitlew, ploth);
+      if(lane) {
+         layoutTitleLane(contentx, contenty, contentw, contenth, coordx, coordw);
       }
+      else {
+         if(yTitle != null) {
+            setYTitleBounds(yTitle, contentx, ploty, ytitlew, ploth);
+         }
 
-      if(y2Title != null) {
-         setYTitleBounds(y2Title, coordx + coordw + 1, ploty, y2titlew, ploth);
+         if(y2Title != null) {
+            setYTitleBounds(y2Title, coordx + coordw + 1, ploty, y2titlew, ploth);
+         }
       }
 
       // layout the legend position exactly after coordinate is ready
@@ -883,6 +978,246 @@ public class VGraph extends BoundedContainer {
    }
 
    /**
+    * Create the title of a y or y2 axis that is laid out as a row above the plot.
+    */
+   private VLabel createLaneTitle(TitleSpec spec) {
+      // the row is horizontal whatever rotation or alignment the stored spec has; the stored
+      // spec is shared with the script and the dialog, so only a copy is changed
+      TextSpec tspec = spec.getTextSpec().clone();
+      tspec.setRotation(0);
+      tspec.setAlignment(0);
+
+      VLabel title = new VLabel(spec.getLabel(), tspec);
+      title.setInsets(new Insets(0, 0, spec.getLabelGap(), 0));
+      title.setLimitInsets(false);
+      title.setEllipsis(true);
+      return title;
+   }
+
+   /**
+    * Compute the height of the row of y titles, the part of it above the content and the plot
+    * height it costs.
+    * @param contentw the content width, or 0 if not known yet.
+    * @param contenth the content height, or 0 if not known yet.
+    */
+   private void resolveTitleLane(double contentw, double contenth) {
+      laneH = laneUp = laneNet = 0;
+
+      if(!laneActive || laneDropped) {
+         return;
+      }
+
+      double h = 0;
+
+      for(VLabel title : new VLabel[] { yTitleFull, y2TitleFull }) {
+         if(title == null) {
+            continue;
+         }
+
+         if(contenth > 0) {
+            title.setMaxSize(new DimensionD(contentw, contenth * TITLE_LANE_MAX_HEIGHT_RATIO));
+         }
+
+         h = Math.max(h, title.getPreferredHeight());
+      }
+
+      boolean topLegend = vlegends != null && legendLayout == GraphConstants.TOP;
+      // topInset + 1 is the band under the chart title, shared with the row
+      double up = laneTopGap == 0 || topLegend ? 0 : Math.min(h, topInset + 1 - laneTopGap);
+      laneH = h;
+      laneUp = h > 0 ? up : 0;
+      laneNet = Math.max(0, h - laneUp);
+   }
+
+   /**
+    * Lay out the titles of the y and y2 axes as a row above the plot.
+    */
+   private void layoutTitleLane(double contentx, double contenty, double contentw,
+                                double contenth, double coordx, double coordw)
+   {
+      double rowy = contenty + contenth - laneNet;
+      double rowh = laneNet + laneUp;
+      double cap = contenth * TITLE_LANE_MAX_HEIGHT_RATIO;
+      double left = yTitle == null ? coordx : getLaneAnchor(true, coordx, coordw);
+      double right = y2Title == null ? coordx + coordw : getLaneAnchor(false, coordx, coordw);
+      double offy = left - coordx;
+      double offy2 = coordx + coordw - right;
+      double g = laneGap;
+      double py = -1;
+      double py2 = -1;
+
+      if(yTitle != null) {
+         yTitle.setMaxSize(new DimensionD(contentw, cap));
+         py = yTitle.getPreferredWidth();
+      }
+
+      if(y2Title != null) {
+         y2Title.setMaxSize(new DimensionD(contentw, cap));
+         py2 = y2Title.getPreferredWidth();
+      }
+
+      double[] allowed = allocateTitleLane(py, py2, contentw - offy, contentw - offy2,
+                                           contentw - offy - offy2, g);
+
+      // a title with too little room is not drawn, the other one gets the spare width
+      if(titleSource == null && (yTitle != null || y2Title != null)) {
+         boolean dropy = yTitle != null && allowed[0] < TITLE_LANE_MIN_WIDTH;
+         boolean dropy2 = y2Title != null && allowed[1] < TITLE_LANE_MIN_WIDTH;
+
+         if(dropy) {
+            yTitle = null;
+            droppedTitles.add("y");
+            py = -1;
+         }
+
+         if(dropy2) {
+            y2Title = null;
+            droppedTitles.add("y2");
+            py2 = -1;
+         }
+
+         if(dropy || dropy2) {
+            allowed = allocateTitleLane(py, py2, contentw - offy, contentw - offy2,
+                                        contentw - offy - offy2, g);
+         }
+      }
+
+      if(yTitle != null) {
+         yTitle.setMaxSize(new DimensionD(allowed[0], cap));
+         setYTitleLaneBounds(yTitle, left, rowy, Math.min(py, allowed[0]), rowh, false);
+      }
+
+      if(y2Title != null) {
+         double w = Math.min(py2, allowed[1]);
+         y2Title.setMaxSize(new DimensionD(allowed[1], cap));
+         setYTitleLaneBounds(y2Title, right - w, rowy, w, rowh, true);
+      }
+   }
+
+   /**
+    * Allocate the row width to the y and y2 titles.
+    * @param py the preferred width of the y title, negative if there is no such title.
+    * @param py2 the preferred width of the y2 title, negative if there is no such title.
+    * @param wy the width usable by the y title alone.
+    * @param wy2 the width usable by the y2 title alone.
+    * @param both the width usable by the two titles together.
+    * @param g the gap between the titles.
+    * @return the widths allowed to the y and y2 titles.
+    */
+   static double[] allocateTitleLane(double py, double py2, double wy, double wy2, double both,
+                                     double g)
+   {
+      if(py < 0 || py2 < 0) {
+         return new double[] { wy, wy2 };
+      }
+
+      if(py + g + py2 <= both) {
+         return new double[] { py, py2 };
+      }
+
+      double half = (both - g) / 2;
+
+      if(py <= half) {
+         return new double[] { py, both - g - py };
+      }
+
+      if(py2 <= half) {
+         return new double[] { both - g - py2, py2 };
+      }
+
+      return new double[] { half, half };
+   }
+
+   /**
+    * Get the x of the edge of the tick label column a title of the row is aligned to.
+    * @param left true for the y axis, false for the y2 axis.
+    */
+   private double getLaneAnchor(boolean left, double coordx, double coordw) {
+      double outer = left ? coordx : coordx + coordw;
+
+      if(!(coord instanceof RectCoord)) {
+         return outer;
+      }
+
+      RectCoord rect = (RectCoord) coord;
+      int position = left ? Coordinate.LEFT_AXIS : Coordinate.RIGHT_AXIS;
+      DefaultAxis axis = rect.getAxisAt(position);
+      Scale scale = rect.getScaleAt(position);
+
+      // the labels of a crossing axis are inside of the plot
+      if(axis == null || !axis.isLabelVisible() ||
+         scale != null && scale.getAxisSpec().getAxisStyle() == AxisSpec.AXIS_CROSS)
+      {
+         return outer;
+      }
+
+      double edge = Double.NaN;
+      VLabel[] labels = axis.getLabels();
+
+      for(int i = 0; labels != null && i < labels.length; i++) {
+         Rectangle2D box = labels[i] == null ? null : labels[i].getBounds();
+
+         if(box == null || box.getWidth() <= 0) {
+            continue;
+         }
+
+         double val = left ? box.getX() : box.getMaxX();
+         edge = Double.isNaN(edge) ? val : left ? Math.min(edge, val) : Math.max(edge, val);
+      }
+
+      if(Double.isNaN(edge) || Math.abs(edge - outer) <= 1) {
+         return outer;
+      }
+
+      return left ? Math.min(Math.max(edge, outer), coordx + coordw / 2) :
+         Math.max(Math.min(edge, outer), coordx + coordw / 2);
+   }
+
+   /**
+    * Setup the title of the row of y titles.
+    */
+   private void setYTitleLaneBounds(VLabel title, double x, double y, double w, double h,
+                                    boolean right)
+   {
+      title.setBounds(x, y, w, h);
+      title.setAlignmentX(right ? GraphConstants.RIGHT_ALIGNMENT : GraphConstants.LEFT_ALIGNMENT);
+      title.setAlignmentY(GraphConstants.BOTTOM_ALIGNMENT);
+      title.setOffset(new Point2D.Double(0, 0));
+   }
+
+   /**
+    * Check whether the y and y2 titles are laid out as a row above the plot.
+    * @hidden
+    */
+   public boolean isYTitleLane() {
+      return laneActive && !laneDropped && (yTitleFull != null || y2TitleFull != null);
+   }
+
+   /**
+    * Get the height of the row of y titles.
+    * @hidden
+    */
+   public double getTitleLaneHeight() {
+      return isYTitleLane() ? laneH : 0;
+   }
+
+   /**
+    * Get the part of the row of y titles above the content, inside the top inset.
+    * @hidden
+    */
+   public double getTitleLaneUp() {
+      return isYTitleLane() ? laneUp : 0;
+   }
+
+   /**
+    * Get the part of the row of y titles inside the content, i.e. the plot height it costs.
+    * @hidden
+    */
+   public double getTitleLaneNet() {
+      return isYTitleLane() ? laneNet : 0;
+   }
+
+   /**
     * Get the titles (x, x2, y, y2) hidden by the last layout.
     * @hidden
     */
@@ -933,8 +1268,9 @@ public class VGraph extends BoundedContainer {
          return;
       }
 
+      boolean lane = laneActive && !laneDropped;
       double xLen = contentw - getLeftAxisPreferredWidth() - getRightAxisPreferredWidth() -
-         thickness(yTitle, true) - thickness(y2Title, true);
+         (lane ? 0 : thickness(yTitle, true) + thickness(y2Title, true));
 
       if(xTitleHide && xTitle != null && titleLength(xTitle, true) > xLen) {
          xTitle = null;
@@ -1039,19 +1375,7 @@ public class VGraph extends BoundedContainer {
     * Fit the coord.
     */
    private void fitCoord(int coordx, int coordy, int coordw, int coordh) {
-      AxisSizeList[][] all = {lefts, rights, tops, bottoms};
-
-      // need to recalcuate axis size with the real coord size since
-      // the label preferred size may depend on the coord size
-      for(AxisSizeList[] sizes : all) {
-         for(AxisSizeList size : sizes) {
-            size.invalidate();
-         }
-      }
-
-      // create size manager for width and height
-      calculateAxisSizes(lefts, rights, pwidth, coordw);
-      calculateAxisSizes(tops, bottoms, pheight, coordh);
+      calculateCoordSizes(coordw, coordh);
 
       // now size is defined, we may continue the fit process
       coord.fit(coordx, coordy, coordw, coordh);
@@ -1065,6 +1389,25 @@ public class VGraph extends BoundedContainer {
       if(coord instanceof FacetCoord) {
          GTool.scaleToSizeFactor(this, GTool.getMinSizeFactor(this));
       }
+   }
+
+   /**
+    * Calculate the axis and plot sizes for the coord size.
+    */
+   private void calculateCoordSizes(int coordw, int coordh) {
+      AxisSizeList[][] all = {lefts, rights, tops, bottoms};
+
+      // need to recalcuate axis size with the real coord size since
+      // the label preferred size may depend on the coord size
+      for(AxisSizeList[] sizes : all) {
+         for(AxisSizeList size : sizes) {
+            size.invalidate();
+         }
+      }
+
+      // create size manager for width and height
+      calculateAxisSizes(lefts, rights, pwidth, coordw);
+      calculateAxisSizes(tops, bottoms, pheight, coordh);
    }
 
    /**
@@ -1589,7 +1932,7 @@ public class VGraph extends BoundedContainer {
          GTool.getUnitCount(coord, Coordinate.LEFT_AXIS, false);
       double xAxis2H = getTopAxisMinHeight();
 
-      return xTitleH + xAxis1H + xAxis2H + x2TitleH +
+      return xTitleH + xAxis1H + xAxis2H + x2TitleH + getTitleLaneNet() +
          Math.min(plotH, getMaxPlotHeight());
    }
 
@@ -1597,8 +1940,9 @@ public class VGraph extends BoundedContainer {
     * Get content minimum width.
     */
    private double getContentMinWidth() {
-      double yTitleW = yTitle == null ? 0 : yTitle.getMinWidth();
-      double y2TitleW = y2Title == null ? 0 : y2Title.getMinWidth();
+      boolean lane = isYTitleLane();
+      double yTitleW = yTitle == null || lane ? 0 : yTitle.getMinWidth();
+      double y2TitleW = y2Title == null || lane ? 0 : y2Title.getMinWidth();
       double yAxis1W = getLeftAxisMinWidth();
       double plotW = coord.getUnitMinWidth() *
          GTool.getUnitCount(coord, Coordinate.BOTTOM_AXIS, false);
@@ -1666,7 +2010,7 @@ public class VGraph extends BoundedContainer {
     * Get content preferred width.
     */
    private double getContentPreferredWidth() {
-      double yTitleWidth = yTitle == null ? 0 : yTitle.getPreferredWidth();
+      double yTitleWidth = yTitle == null || isYTitleLane() ? 0 : yTitle.getPreferredWidth();
       double yAxis1Width = getLeftAxisPreferredWidth();
       double plotWidth = coord.getUnitPreferredWidth() *
          GTool.getUnitCount(coord, Coordinate.BOTTOM_AXIS, false);
@@ -1712,7 +2056,8 @@ public class VGraph extends BoundedContainer {
     * Get content preferred height.
     */
    private double getContentPreferredHeight() {
-      double yTitleHeight = yTitle == null ? 0 : yTitle.getMinHeight();
+      // the part of the row above the content is already in the size of the band
+      double yTitleHeight = isYTitleLane() ? laneNet : yTitle == null ? 0 : yTitle.getMinHeight();
       double yAxis1Height = getBottomAxisPreferredHeight();
       double plotHeight = coord.getUnitPreferredHeight() *
          GTool.getUnitCount(coord, Coordinate.LEFT_AXIS, false);
@@ -2062,6 +2407,23 @@ public class VGraph extends BoundedContainer {
 
    private static final double GAP = 2;
 
+   /**
+    * The minimum gap in pixels between the graph top and the top of the y title row.
+    * @hidden
+    */
+   public static final double LANE_TITLE_MIN_GAP = 2;
+
+   /**
+    * The row of y titles is drawn only if the plot is at least this tall (pixels) with the row.
+    * @hidden
+    */
+   public static final double TITLE_LANE_MIN_PLOT_HEIGHT = 80;
+
+   // the least width in pixels a y title row title is given, else it is not drawn
+   private static final double TITLE_LANE_MIN_WIDTH = 24;
+   // the share of the content height a y title row may take
+   private static final double TITLE_LANE_MAX_HEIGHT_RATIO = 0.25;
+
    private EGraph graph;
    private List<Axis> axises = new ArrayList<>(4);
    private Coordinate coord;
@@ -2084,6 +2446,13 @@ public class VGraph extends BoundedContainer {
    private double legendMaxRatio = 0;
    private int legendAlignment = 0;
    private transient double topInset;
+   private transient boolean laneActive;
+   private transient boolean laneDropped;
+   private transient double laneTopGap;
+   private transient double laneGap;
+   private transient double laneH;
+   private transient double laneUp;
+   private transient double laneNet;
 
    private transient PlotWidth pwidth;
    private transient PlotHeight pheight;

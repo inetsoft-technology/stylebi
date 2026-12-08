@@ -233,6 +233,8 @@ public class VSChartAreasService {
                .facets(model.getFacets())
                .legendsBounds(model.getLegendsBounds())
                .contentBounds(model.getContentBounds())
+               .titleLane(model.isTitleLane())
+               .titleLaneHeight(model.getTitleLaneHeight())
                .legendOption(model.getLegendOption())
                .stringDictionary(model.getStringDictionary())
                .regionMetaDictionary(model.getRegionMetaDictionary())

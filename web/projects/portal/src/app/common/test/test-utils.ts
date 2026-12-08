@@ -324,6 +324,8 @@ export namespace TestUtils {
          hyperlinks: null,
          legendsBounds: null,
          contentBounds: null,
+         titleLane: false,
+         titleLaneHeight: 0,
          chartType: 0,
          multiStyles: false,
          adhocContainerPresent: false,

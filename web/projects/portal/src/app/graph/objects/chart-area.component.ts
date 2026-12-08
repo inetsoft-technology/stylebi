@@ -321,6 +321,10 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    private yLeftRegion: Rectangle;
    // y right area(contain y right axis and title)
    private yRightRegion: Rectangle;
+   // the y and y2 title rectangles of a title row above the plot (empty otherwise); in that
+   // case the y regions above are the axis columns only
+   private yLeftTitleRegion: Rectangle = new Rectangle(0, 0, 0, 0);
+   private yRightTitleRegion: Rectangle = new Rectangle(0, 0, 0, 0);
    // plot area (used to position scrollbar)
    plotRegion: Rectangle = new Rectangle(0, 0, 0, 0);
    // drop type
@@ -1043,17 +1047,43 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
          xBottomAxis.layoutBounds.width,
          xBottomAxis.layoutBounds.height + xTitle.bounds.height) : new Rectangle(0, 0, 0, 0);
 
-      this.yLeftRegion = yTitle ? new Rectangle(
-         yTitle.bounds.x,
-         yTitle.bounds.y,
-         yTitle.bounds.width + yLeftAxis.layoutBounds.width,
-         yTitle.bounds.height) : new Rectangle(0, 0, 0, 0);
+      this.yLeftTitleRegion = new Rectangle(0, 0, 0, 0);
+      this.yRightTitleRegion = new Rectangle(0, 0, 0, 0);
 
-      this.yRightRegion = y2Title ? new Rectangle(
-         yRightAxis.layoutBounds.x,
-         yRightAxis.layoutBounds.y,
-         yRightAxis.layoutBounds.width + y2Title.bounds.width,
-         yRightAxis.layoutBounds.height) : new Rectangle(0, 0, 0, 0);
+      if(this.model.titleLane) {
+         // the title is a row above the plot, not a strip left of the axis: the axis column
+         // and the title rectangle are separate regions (their union would cover the top of
+         // the plot)
+         this.yLeftRegion = yTitle && yLeftAxis ? new Rectangle(
+            yLeftAxis.layoutBounds.x,
+            yLeftAxis.layoutBounds.y,
+            yLeftAxis.layoutBounds.width,
+            yLeftAxis.layoutBounds.height) : new Rectangle(0, 0, 0, 0);
+         this.yLeftTitleRegion = yTitle ? new Rectangle(
+            yTitle.bounds.x, yTitle.bounds.y, yTitle.bounds.width, yTitle.bounds.height)
+            : new Rectangle(0, 0, 0, 0);
+         this.yRightRegion = y2Title && yRightAxis ? new Rectangle(
+            yRightAxis.layoutBounds.x,
+            yRightAxis.layoutBounds.y,
+            yRightAxis.layoutBounds.width,
+            yRightAxis.layoutBounds.height) : new Rectangle(0, 0, 0, 0);
+         this.yRightTitleRegion = y2Title ? new Rectangle(
+            y2Title.bounds.x, y2Title.bounds.y, y2Title.bounds.width, y2Title.bounds.height)
+            : new Rectangle(0, 0, 0, 0);
+      }
+      else {
+         this.yLeftRegion = yTitle ? new Rectangle(
+            yTitle.bounds.x,
+            yTitle.bounds.y,
+            yTitle.bounds.width + yLeftAxis.layoutBounds.width,
+            yTitle.bounds.height) : new Rectangle(0, 0, 0, 0);
+
+         this.yRightRegion = y2Title ? new Rectangle(
+            yRightAxis.layoutBounds.x,
+            yRightAxis.layoutBounds.y,
+            yRightAxis.layoutBounds.width + y2Title.bounds.width,
+            yRightAxis.layoutBounds.height) : new Rectangle(0, 0, 0, 0);
+      }
 
       this.plotRegion = this.model.plot ? new Rectangle(
          this.model.plot.layoutBounds.x,
@@ -1320,10 +1350,15 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
                                 this.plotRegion.width, edge);
          }
       }
-      else if(this.yLeftRegion.contains(eventX, eventY) && this.isDrawAxisBorder()) {
+      else if((this.yLeftRegion.contains(eventX, eventY) ||
+               this.yLeftTitleRegion.contains(eventX, eventY)) && this.isDrawAxisBorder())
+      {
          this.dropType = ChartConstants.DROP_REGION_Y;
 
-         if(this.yLeftRegion.width > minAxis) {
+         if(this.yLeftTitleRegion.contains(eventX, eventY)) {
+            box = this.yLeftTitleRegion;
+         }
+         else if(this.yLeftRegion.width > minAxis) {
             box = this.yLeftRegion;
          }
          else {
@@ -1331,11 +1366,16 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
                edge, this.plotRegion.height);
          }
       }
-      else if(this.yRightRegion.contains(eventX, eventY) && this.isDrawAxisBorder()) {
+      else if((this.yRightRegion.contains(eventX, eventY) ||
+               this.yRightTitleRegion.contains(eventX, eventY)) && this.isDrawAxisBorder())
+      {
          this.dropType = ChartConstants.DROP_REGION_Y2;
 
          if(!this.isY2Supported()) {
             box = null;
+         }
+         else if(this.yRightTitleRegion.contains(eventX, eventY)) {
+            box = this.yRightTitleRegion;
          }
          else if(this.yRightRegion.width > minAxis) {
             box = this.yRightRegion;

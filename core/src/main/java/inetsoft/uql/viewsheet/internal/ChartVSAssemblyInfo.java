@@ -32,6 +32,7 @@ import inetsoft.graph.internal.GDefaults;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.TableDataPath;
+import inetsoft.report.composition.graph.GraphGenerator;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.internal.graph.ChangeChartProcessor;
 import inetsoft.report.internal.graph.ChangeChartTypeProcessor;
@@ -310,11 +311,37 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       padding = (Insets) padding.clone();
 
-      if(getVizMark() != null && !isTitleVisible()) {
+      // with a y title row the row owns the space above the plot, so no extra space is added
+      if(getVizMark() != null && !isTitleVisible() && !hasYTitleLane()) {
          padding.top += TOP_LABEL_OVERHANG;
       }
 
       return padding;
+   }
+
+   /**
+    * Check whether a marked chart draws a y or y2 title as a row above the plot. The descriptor
+    * is all that is known here: a title the layout drops (empty text, small chart, non-rectangular
+    * coordinate) still counts.
+    */
+   private boolean hasYTitleLane() {
+      ChartDescriptor desc = getChartDescriptor();
+      TitlesDescriptor titles = desc == null ? null : desc.getTitlesDescriptor();
+
+      if(getVizMark() == null || titles == null) {
+         return false;
+      }
+
+      // a chart type that keeps the rotated strip has no row (an unknown type is assumed to)
+      VSChartInfo cinfo = getVSChartInfo();
+
+      if(cinfo != null && !GraphGenerator.isLaneChart(cinfo)) {
+         return false;
+      }
+
+      TitleDescriptor y = titles.getYTitleDescriptor();
+      TitleDescriptor y2 = titles.getY2TitleDescriptor();
+      return y != null && y.isVisible() || y2 != null && y2.isVisible();
    }
 
    /**

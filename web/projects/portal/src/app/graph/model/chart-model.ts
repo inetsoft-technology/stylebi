@@ -49,6 +49,12 @@ export interface ChartModel {
    chartSelection: ChartSelection;
    legendsBounds: Rectangle;
    contentBounds: Rectangle;
+   // true when the y and y2 titles are a horizontal row above the plot (modern chart), sent by
+   // the server rather than detected from the bounds
+   titleLane: boolean;
+   // the part of the title row inside contentBounds (0 for a classic chart or a row that sits
+   // entirely above it)
+   titleLaneHeight: number;
    chartType: number;
    multiStyles: boolean;
    enableAdhoc: boolean;

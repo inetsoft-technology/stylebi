@@ -152,7 +152,8 @@ public class GraphBounds {
 
       VLabel title = evgraph.getX2Title();
       Rectangle2D box = null;
-      Rectangle2D bounds = getContentBounds();
+      // the row of y titles is above the x2 title, not part of the area below it
+      Rectangle2D bounds = getBelowLaneContentBounds();
 
       if(title == null) {
          box = new Rectangle2D.Double(bounds.getX(), bounds.getMaxY(), 0, 0);
@@ -205,7 +206,13 @@ public class GraphBounds {
 
       VLabel title = evgraph.getYTitle();
       Rectangle2D box = null;
-      Rectangle2D bounds = getContentBounds();
+      Rectangle2D bounds = getBelowLaneContentBounds();
+
+      // a title of the row above the plot is its own rectangle, which sticks up above the
+      // content, with no border strip (the axis bounds carry the border)
+      if(title != null && evgraph.isYTitleLane()) {
+         return title.getBounds();
+      }
 
       if(title == null) {
          box = new Rectangle2D.Double(bounds.getX(), bounds.getY(), 0, 0);
@@ -254,7 +261,11 @@ public class GraphBounds {
 
       VLabel title = evgraph.getY2Title();
       Rectangle2D box = null;
-      Rectangle2D bounds = getContentBounds();
+      Rectangle2D bounds = getBelowLaneContentBounds();
+
+      if(title != null && evgraph.isYTitleLane()) {
+         return title.getBounds();
+      }
 
       if(title == null) {
          box = new Rectangle2D.Double(bounds.getMaxX(), bounds.getY(), 0, 0);
@@ -292,6 +303,29 @@ public class GraphBounds {
       }
 
       return roundRectangle(box);
+   }
+
+   /**
+    * Check if the title is a title of the row above the plot.
+    */
+   private boolean isLaneTitle(VLabel title) {
+      return title != null && evgraph != null && evgraph.isYTitleLane();
+   }
+
+   /**
+    * Get the content bounds without the part the row of y titles takes at its top.
+    */
+   private Rectangle2D getBelowLaneContentBounds() {
+      Rectangle2D bounds = getContentBounds();
+      double net = evgraph == null ? 0 : evgraph.getTitleLaneNet();
+
+      if(net == 0) {
+         return bounds;
+      }
+
+      // y is up, so the top is the larger y
+      return new Rectangle2D.Double(bounds.getX(), bounds.getY(), bounds.getWidth(),
+                                    bounds.getHeight() - net);
    }
 
    /**
@@ -379,8 +413,10 @@ public class GraphBounds {
       Rectangle2D cbounds = getContentBounds();
       Rectangle2D tbounds = getYTitleBounds();
       Rectangle2D pb = getPlotBounds();
-      double x = (tbounds.getWidth() == 0) ? cbounds.getX() : tbounds.getMaxX();
-      double titlew = tbounds.getWidth();
+      boolean lane = isLaneTitle(evgraph.getYTitle());
+      double x = (tbounds.getWidth() == 0 || lane) ? cbounds.getX() : tbounds.getMaxX();
+      // a title of the row above the plot reserves no strip beside the plot
+      double titlew = lane ? 0 : tbounds.getWidth();
       double w = pb.getX() - cbounds.getX() - titlew;
       Rectangle2D bottom = getBottomXAxisBounds();
       double y = bottom.getMaxY();
@@ -397,7 +433,8 @@ public class GraphBounds {
       Rectangle2D pb = getPlotBounds();
       Rectangle2D y2bounds = getY2TitleBounds();
       double x = pb.getMaxX();
-      double w = y2bounds.getX() - pb.getMaxX();
+      double w = isLaneTitle(evgraph.getY2Title()) ? bounds.getMaxX() - pb.getMaxX()
+         : y2bounds.getX() - pb.getMaxX();
       Rectangle2D bottom = getBottomXAxisBounds();
       double y = bottom.getMaxY();
       double h = pb.getMaxY() - y;

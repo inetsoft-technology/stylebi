@@ -150,6 +150,59 @@ public class TitleFormatDialogModelTest {
    }
 
    /** A marked chart's context on a dashboard of the given density. */
+   // Bug #83488, criterion 13: a y or y2 title row of a modern lane chart is never rotated
+   @Test
+   void aLaneAxisNeverStoresARotation() {
+      for(String axis : new String[] { "y", "y2" }) {
+         TitleDescriptor title = new TitleDescriptor();
+         VizContext ctx = modernAt("compact");
+         TitleFormatDialogModel dialog = new TitleFormatDialogModel(title, "X", ctx, axis, true);
+
+         assertTrue(dialog.getTitleFormatPaneModel().isRotationHidden());
+         // a client sends a rotation anyway
+         dialog.getTitleFormatPaneModel().getRotationRadioGroupModel().setRotation("90");
+         dialog.updateTitleProperties(title, ctx, axis, true);
+
+         assertFalse(title.getTextFormat().getUserDefinedFormat().isRotationDefined(), axis);
+      }
+   }
+
+   @Test
+   void otherTitlesKeepTheirRotationAsToday() {
+      VizContext ctx = modernAt("compact");
+      Object[][] cases = {
+         { "x", true, ctx }, { "x2", true, ctx },
+         // modern y on a chart that is not drawn as a lane (3D, radar, pie, map)
+         { "y", false, ctx }, { "y2", false, ctx },
+         // classic y
+         { "y", true, VizContext.LEGACY }
+      };
+
+      for(Object[] c : cases) {
+         TitleDescriptor title = new TitleDescriptor();
+         TitleFormatDialogModel dialog = new TitleFormatDialogModel(
+            title, "X", (VizContext) c[2], (String) c[0], (Boolean) c[1]);
+         assertFalse(dialog.getTitleFormatPaneModel().isRotationHidden(), (String) c[0]);
+         dialog.getTitleFormatPaneModel().getRotationRadioGroupModel().setRotation("90");
+         dialog.updateTitleProperties(title, (VizContext) c[2], (String) c[0], (Boolean) c[1]);
+
+         assertTrue(title.getTextFormat().getUserDefinedFormat().isRotationDefined(), (String) c[0]);
+         assertEquals(90, title.getTextFormat().getRotation().intValue(), (String) c[0]);
+      }
+   }
+
+   @Test
+   void theOldSignaturesStillWriteTheRotation() {
+      TitleDescriptor title = new TitleDescriptor();
+      VizContext ctx = modernAt("compact");
+      TitleFormatDialogModel dialog = new TitleFormatDialogModel(title, "X", ctx);
+      dialog.getTitleFormatPaneModel().getRotationRadioGroupModel().setRotation("90");
+      dialog.updateTitleProperties(title, ctx);
+
+      assertFalse(dialog.getTitleFormatPaneModel().isRotationHidden());
+      assertEquals(90, title.getTextFormat().getRotation().intValue());
+   }
+
    private static VizContext modernAt(String density) {
       Viewsheet vs = new Viewsheet();
       vs.getViewsheetInfo().setVizDensity(density);

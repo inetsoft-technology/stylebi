@@ -24,7 +24,7 @@ import inetsoft.test.*;
 import inetsoft.uql.CompositeValue;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
-import inetsoft.uql.viewsheet.graph.TitleDescriptor;
+import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.web.adhoc.model.chart.ChartFormatConstants;
 import inetsoft.web.graph.handler.ChartRegionHandler;
@@ -141,6 +141,41 @@ class RegionPropertyDialogServiceTest {
       assertTrue(xTitle.isVisible());
       assertTrue(xTitle.isUserTitle());
       assertEquals("Revenue", xTitle.getTitleValue());
+   }
+
+   // Bug #83488: the service passes whether the chart type is a lane chart, so the dialog of a
+   // y or y2 title of a modern rectangular chart hides the rotation group and the others keep it
+   @Test
+   void aYTitleOfARectangularChartHidesTheRotation() throws Exception {
+      setChartType(GraphTypes.CHART_BAR);
+
+      assertTrue(open(ChartFormatConstants.Y_TITLE).getTitleFormatPaneModel().isRotationHidden());
+      assertTrue(open(ChartFormatConstants.Y2_TITLE).getTitleFormatPaneModel().isRotationHidden());
+      assertFalse(open(ChartFormatConstants.X_TITLE).getTitleFormatPaneModel().isRotationHidden());
+      assertFalse(open(ChartFormatConstants.X2_TITLE).getTitleFormatPaneModel().isRotationHidden());
+   }
+
+   @Test
+   void aYTitleOfAChartNotDrawnAsALaneKeepsTheRotation() throws Exception {
+      for(int type : new int[] { GraphTypes.CHART_3D_BAR, GraphTypes.CHART_PIE,
+                                 GraphTypes.CHART_RADAR, GraphTypes.CHART_MAP,
+                                 GraphTypes.CHART_MEKKO })
+      {
+         setChartType(type);
+         assertFalse(open(ChartFormatConstants.Y_TITLE).getTitleFormatPaneModel().isRotationHidden(),
+                     "type " + type);
+      }
+   }
+
+   private void setChartType(int type) {
+      VSChartInfo cinfo = new DefaultVSChartInfo();
+      cinfo.setChartType(type);
+      cinfo.setRTChartType(type);
+      info.setVSChartInfo(cinfo);
+   }
+
+   private TitleFormatDialogModel open(String axis) throws Exception {
+      return service.getTitleFormatDialogModel(RID, CHART, axis, null, null);
    }
 
    // per-type modern seed: hidden at the DEFAULT tier, nothing drawn

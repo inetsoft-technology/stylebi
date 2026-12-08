@@ -83,6 +83,8 @@ describe("Chart service test", () => {
          },
          legendsBounds: null,
          contentBounds: null,
+         titleLane: false,
+         titleLaneHeight: 0,
          enableAdhoc: false,
          clearCanvasSubject: null,
          wordCloud: false

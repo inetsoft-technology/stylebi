@@ -55,12 +55,14 @@
       }
     </div>
   </fieldset>
-  <fieldset>
-    <legend>_#(Rotation)</legend>
-    <div class="shell-form-row--field row">
-      <div class="col">
-        <rotation-radio-group [model]="model.rotationRadioGroupModel"></rotation-radio-group>
+  @if(!model.rotationHidden) {
+    <fieldset>
+      <legend>_#(Rotation)</legend>
+      <div class="shell-form-row--field row">
+        <div class="col">
+          <rotation-radio-group [model]="model.rotationRadioGroupModel"></rotation-radio-group>
+        </div>
       </div>
-    </div>
-  </fieldset>
+    </fieldset>
+  }
 </form>
