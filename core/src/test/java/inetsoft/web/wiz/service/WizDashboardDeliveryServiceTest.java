@@ -155,7 +155,7 @@ class WizDashboardDeliveryServiceTest {
       // the real user lacks ExportExpandComponents; the wiz principal would be approved for it
       when(denied.engine.checkPermission(any(), eq(ResourceType.VIEWSHEET_TOOLBAR_ACTION),
                                          eq("ExportExpandComponents"), any(ResourceAction.class)))
-         .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)));
+         .thenReturn(false);
 
       {
          allowed.service.email(request(List.of("a@x.com"), null, null), allowed.wiz, "u/");
@@ -172,7 +172,7 @@ class WizDashboardDeliveryServiceTest {
       Fixture f = new Fixture(true);
       when(f.engine.checkPermission(any(), eq(ResourceType.VIEWSHEET_TOOLBAR_ACTION), eq("Email"),
                                     any(ResourceAction.class)))
-         .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)));
+         .thenReturn(false);
 
       {
          assertThrows(SecurityException.class,
@@ -304,7 +304,7 @@ class WizDashboardDeliveryServiceTest {
       verify(f.shares).sendEmailMessage(message.capture(), principal.capture());
       assertEquals("http://h/sree/app/viewer/view/global/Sales/Overview", message.getValue().link());
       assertEquals(List.of("a@x.com"), message.getValue().recipients());
-      assertFalse(SRPrincipal.isWizPrincipal(principal.getValue()));
+      assertNotNull(principal.getValue());
    }
 
    @Test
@@ -328,7 +328,7 @@ class WizDashboardDeliveryServiceTest {
       Fixture f = new Fixture(true);
       when(f.engine.checkPermission(any(), eq(ResourceType.SHARE), anyString(),
                                     any(ResourceAction.class)))
-         .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)));
+         .thenReturn(false);
 
       assertThrows(SecurityException.class,
                    () -> f.service.share(share("slack", "hi", null), f.wiz, "u/"));

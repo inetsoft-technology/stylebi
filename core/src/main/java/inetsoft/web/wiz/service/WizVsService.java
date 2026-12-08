@@ -4261,6 +4261,7 @@ public class WizVsService {
       }
 
       final AssetEntry entry;
+      boolean created = false;
 
       if(!Tool.isEmptyString(existingIdentifier)) {
          entry = AssetEntry.createAssetEntry(existingIdentifier);
@@ -4289,26 +4290,12 @@ public class WizVsService {
             AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.REPOSITORY_FOLDER,
             WizVisualizationService.VISUALIZATION_ROOT_FOLDER_PATH, null);
 
-         try {
-            if(!engine.containsEntry(folder)) {
-               engine.addFolder(folder, user);
-            }
-         }
-         catch(Exception e) {
-            // Folder may have been created concurrently; proceed if it now exists.
-            if(!engine.containsEntry(folder)) {
-               throw e;
-            }
-
-            // Folder exists now, but log the original exception in case it was a different error
-            // (e.g., permissions issue that succeeded on retry or a transient failure).
-            LOG.debug("Exception during folder creation (folder now exists, proceeding): {}",
-                      e.getMessage());
-         }
+         inetsoft.uql.viewsheet.internal.WizUtil.ensureSessionRootFolder(engine, folder, user);
 
          String uuid = UUID.randomUUID().toString();
          String path = WizVisualizationService.VISUALIZATION_ROOT_FOLDER_PATH + "/" + uuid;
          entry = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, path, pId);
+         created = true;
       }
 
       // A SAVED VISUALIZATION holds exactly one chart. Enforce that here, at the single write choke
@@ -4319,7 +4306,23 @@ public class WizVsService {
          pruneSupersededCharts(vs);
       }
 
-      viewsheetService.setViewsheet(vs, entry, user, true, true);
+      if(created) {
+         // a conversation's chart is reachable by the user who creates it and nobody else; the
+         // permission goes in first, so the chart never exists without it
+         inetsoft.uql.viewsheet.internal.WizUtil.grantCreatorOnly(entry, user);
+      }
+
+      try {
+         viewsheetService.setViewsheet(vs, entry, user, true, true);
+      }
+      catch(Exception | Error e) {
+         if(created) {
+            inetsoft.uql.viewsheet.internal.WizUtil.revokeCreatorOnly(entry);
+         }
+
+         throw e;
+      }
+
       return entry.toIdentifier();
    }
 

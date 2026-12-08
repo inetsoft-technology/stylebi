@@ -34,12 +34,8 @@ import java.util.Locale;
  * Permission re-checks and dashboard lookup shared by the wiz email, share and schedule
  * endpoints that work without a paired Composer session (Redmine #82413).
  *
- * <p>{@code WizDelegatingCheckPermissionStrategy} approves every check for a wiz principal, so a
- * service that is handed the wiz principal approves the Email action, the Schedule tab, the share
- * targets and a read of any dashboard for any user. Every check here therefore runs on the copy
- * {@link WizUtil#toolbarCheckPrincipal} returns (same user, roles, groups and organization, "wiz"
- * tag removed), so the real user's grants decide. The work itself still runs as the wiz
- * principal.</p>
+ * <p>Every check here runs on the request principal, which carries the user's real roles, groups
+ * and organization, so the real user's grants decide.</p>
  */
 @Component
 public class WizDashboardAccess {
@@ -88,7 +84,7 @@ public class WizDashboardAccess {
          }
 
          assetRepository.checkAssetPermission(
-            WizUtil.toolbarCheckPrincipal(user), entry, ResourceAction.READ);
+            user, entry, ResourceAction.READ);
       }
       catch(IllegalArgumentException e) {
          throw e;
@@ -103,7 +99,7 @@ public class WizDashboardAccess {
 
    /** Requires a Viewer toolbar action (e.g. {@code "Email"}) for the real user. */
    public void requireToolbarAction(Principal user, String action) {
-      if(!allowed(WizUtil.toolbarCheckPrincipal(user),
+      if(!allowed(user,
                                          ResourceType.VIEWSHEET_TOOLBAR_ACTION, action,
                                          ResourceAction.READ))
       {
@@ -114,26 +110,26 @@ public class WizDashboardAccess {
 
    /** Whether the real user holds a Viewer toolbar action. */
    public boolean hasToolbarAction(Principal user, String action) {
-      return allowed(WizUtil.toolbarCheckPrincipal(user),
+      return allowed(user,
                                             ResourceType.VIEWSHEET_TOOLBAR_ACTION, action,
                                             ResourceAction.READ);
    }
 
    /** Whether the real user holds the write right of a schedule task, by its id. */
    public boolean hasTaskWrite(Principal user, String taskId) {
-      return allowed(WizUtil.toolbarCheckPrincipal(user), ResourceType.SCHEDULE_TASK, taskId,
+      return allowed(user, ResourceType.SCHEDULE_TASK, taskId,
                      ResourceAction.WRITE);
    }
 
    /** Whether the real user holds a right on a schedule task folder, by its path. */
    public boolean hasFolderRight(Principal user, String path, ResourceAction action) {
-      return allowed(WizUtil.toolbarCheckPrincipal(user), ResourceType.SCHEDULE_TASK_FOLDER, path,
+      return allowed(user, ResourceType.SCHEDULE_TASK_FOLDER, path,
                      action);
    }
 
    /** Requires the Schedule portal tab and the scheduler access right for the real user. */
    public void requireScheduleAccess(Principal user) {
-      Principal real = WizUtil.toolbarCheckPrincipal(user);
+      Principal real = user;
 
       if(!allowed(real, ResourceType.PORTAL_TAB, "Schedule",
                                          ResourceAction.READ) ||
@@ -145,7 +141,7 @@ public class WizDashboardAccess {
 
    /** Requires the Share right of the given target for the real user. */
    public void requireShareTarget(Principal user, String target) {
-      if(!allowed(WizUtil.toolbarCheckPrincipal(user), ResourceType.SHARE,
+      if(!allowed(user, ResourceType.SHARE,
                                          target, ResourceAction.ACCESS))
       {
          throw new SecurityException(
@@ -176,13 +172,9 @@ public class WizDashboardAccess {
       return id;
    }
 
-   /**
-    * The principal the real user's grants are evaluated for, with the wiz tag removed and the
-    * login check skipped, for code that checks permissions itself (see {@link
-    * WizUtil#toolbarCheckPrincipal}). Never use it for the work, only for checks.
-    */
+   /** The principal the real user's grants are evaluated for: the request principal itself. */
    public static Principal realUser(Principal user) {
-      return WizUtil.toolbarCheckPrincipal(user);
+      return user;
    }
 
    private static int resolveScope(String scope) {

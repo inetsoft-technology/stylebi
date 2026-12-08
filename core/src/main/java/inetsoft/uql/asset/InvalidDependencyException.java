@@ -21,6 +21,9 @@ import inetsoft.util.LogException;
 import inetsoft.util.log.LogLevel;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Invalid dependency exception.
@@ -62,6 +65,29 @@ public class InvalidDependencyException extends Exception
    }
 
    /**
+    * Constructor.
+    *
+    * @param message the message shown to the user, unchanged by the cycle.
+    * @param cycle   the names of the assemblies that form the dependency cycle, first and last
+    *                being the same assembly, or empty when the path is not known.
+    */
+   public InvalidDependencyException(String message, List<String> cycle) {
+      super(message);
+      this.cycle = cycle == null ? new ArrayList<>() : new ArrayList<>(cycle);
+   }
+
+   /**
+    * Get the names of the assemblies that form the dependency cycle. The message itself does not
+    * carry them because the Composer shows it as is.
+    *
+    * @return the cycle path, first and last being the same assembly, or an empty list when the
+    *         path is not known.
+    */
+   public List<String> getCycle() {
+      return cycle == null ? Collections.emptyList() : Collections.unmodifiableList(cycle);
+   }
+
+   /**
     * Set the exception log level.
     * @param level the specified log level.
     */
@@ -86,5 +112,6 @@ public class InvalidDependencyException extends Exception
    }
    
    private Throwable cause = null;
+   private ArrayList<String> cycle = null;
    private LogLevel level = LogLevel.INFO;
 }

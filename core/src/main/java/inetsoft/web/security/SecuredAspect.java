@@ -243,7 +243,7 @@ public class SecuredAspect {
          if(type == ResourceType.DATA_SOURCE || type == ResourceType.DATA_SOURCE_FOLDER ||
             type == ResourceType.DATA_MODEL_FOLDER)
          {
-            user = WizUtil.toolbarCheckPrincipal(user);
+            user = user;
          }
 
          for(ResourceAction action : actions) {

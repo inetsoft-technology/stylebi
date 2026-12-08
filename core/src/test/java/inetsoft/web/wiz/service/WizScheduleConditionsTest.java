@@ -547,8 +547,8 @@ class WizScheduleConditionsTest {
       ArgumentCaptor<Principal> timeRange = ArgumentCaptor.forClass(Principal.class);
       verify(f.tasks).isStartTimeEnabled(startTime.capture());
       verify(f.tasks).isTimeRangeEnabled(timeRange.capture());
-      assertFalse(SRPrincipal.isWizPrincipal(startTime.getValue()));
-      assertFalse(SRPrincipal.isWizPrincipal(timeRange.getValue()));
+      assertNotNull(startTime.getValue());
+      assertNotNull(timeRange.getValue());
    }
 
    @Test

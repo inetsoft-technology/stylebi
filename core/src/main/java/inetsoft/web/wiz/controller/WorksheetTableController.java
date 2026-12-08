@@ -62,6 +62,14 @@ public class WorksheetTableController {
          return worksheetTableService.createTables(request, user);
       }
       catch(Exception e) {
+         // a refusal is not a per-table failure; the local handler answers it as 403
+         inetsoft.web.wiz.WizPermissionDeniedException denied =
+            inetsoft.web.wiz.WizPermissionDeniedException.translate(e);
+
+         if(denied != null) {
+            throw denied;
+         }
+
          // A batch-level failure (e.g. worksheet load) fails every requested table.
          WorksheetTablesResponse response = new WorksheetTablesResponse();
          List<WorksheetTableResponse> failures = new ArrayList<>();
@@ -115,6 +123,19 @@ public class WorksheetTableController {
    // be unreachable dead code; it was added and then removed after tracing the actual call
    // chain. If a hard 422 is ever wanted for this endpoint too, that requires changing
    // WorksheetTableService's per-table error-handling semantics, not just adding a handler here.
+   // A local handler beats WizControllerErrorHandler, so the structured denial is answered here too.
+   @ExceptionHandler({ inetsoft.web.wiz.WizPermissionDeniedException.class,
+                       inetsoft.uql.asset.AssetPermissionException.class })
+   public org.springframework.http.ResponseEntity<Map<String, Object>> handlePermissionDenied(
+      RuntimeException e)
+   {
+      inetsoft.web.wiz.WizPermissionDeniedException denied =
+         inetsoft.web.wiz.WizPermissionDeniedException.translate(e);
+      LOG.warn("Wiz permission denied ({})", denied.getCode());
+      return org.springframework.http.ResponseEntity.status(
+         org.springframework.http.HttpStatus.FORBIDDEN).body(denied.toBody());
+   }
+
    @ExceptionHandler(Exception.class)
    @ResponseStatus(HttpStatus.BAD_REQUEST)
    @ResponseBody

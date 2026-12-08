@@ -48,9 +48,9 @@ import java.util.stream.Collectors;
 /**
  * wiz-services-facing read and write of the direct grants of the Wiz permissions
  * ({@code ResourceType.WIZ_PERMISSION}, action {@code ACCESS}) in the caller's organization. The
- * caller arrives as a wiz principal, which {@code WizDelegatingCheckPermissionStrategy} approves
- * for every check, so the {@code entitlement.read}/{@code entitlement.write} gates are evaluated on
- * {@link WizUtil#saveCheckPrincipal} (the same user without the wiz tag). The organization is
+ * caller arrives as a wiz principal carrying the user's real roles, groups and organization, so
+ * the {@code entitlement.read}/{@code entitlement.write} gates are evaluated on the request
+ * principal itself. The organization is
  * always the caller's, never a request value.
  * <p>
  * It also lists the users, groups and organization roles the caller may name in a grant, for the
@@ -442,7 +442,7 @@ public class WizEntitlementGrantController {
          throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
       }
 
-      Principal real = WizUtil.saveCheckPrincipal((XPrincipal) principal);
+      Principal real = (XPrincipal) principal;
 
       if(!securityEngine.checkPermission(
          real, ResourceType.WIZ_PERMISSION, permission, ResourceAction.ACCESS))

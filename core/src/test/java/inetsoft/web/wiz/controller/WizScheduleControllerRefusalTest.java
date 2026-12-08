@@ -271,6 +271,21 @@ class WizScheduleControllerRefusalTest {
    }
 
    @Test
+   void aRepositoryRefusalIsTheUnifiedForbiddenNotABadRequest() throws Exception {
+      inetsoft.uql.asset.AssetEntry entry = new inetsoft.uql.asset.AssetEntry(
+         inetsoft.uql.asset.AssetRepository.GLOBAL_SCOPE,
+         inetsoft.uql.asset.AssetEntry.Type.VIEWSHEET, "Sales/Overview", null);
+      when(service.getEditorModel(anyString(), any(), any())).thenThrow(
+         new inetsoft.uql.asset.AssetPermissionException(
+            "no read authority", inetsoft.sree.security.ResourceAction.READ, entry));
+
+      mvc.perform(get("/api/wiz/v1/schedule/tasks/t/editor").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isForbidden())
+         .andExpect(jsonPath("$.error").value("permission_denied"))
+         .andExpect(jsonPath("$.code").value("ENTRY_READ_DENIED"));
+   }
+
+   @Test
    void anotherOwnersTaskIsForbiddenNamingTheTaskButNotThePrincipal() throws Exception {
       when(service.getEditorModel(anyString(), any(), any())).thenThrow(
          new inetsoft.sree.security.SecurityException(

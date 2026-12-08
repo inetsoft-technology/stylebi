@@ -52,9 +52,8 @@ import static org.mockito.Mockito.*;
 
 /**
  * Redmine #80497 items 1 and 2: the Export and ExportExpandComponents toolbar actions on the wiz
- * agent export path, through a REAL {@link SecurityEngine} (so its login check runs), the real
- * {@link WizDelegatingCheckPermissionStrategy} over a real {@link DefaultCheckPermissionStrategy},
- * and the principal shape {@code WizServiceAuthenticationFilter} builds: an {@link SRPrincipal}
+ * agent export path, through a REAL {@link SecurityEngine} (so its login check runs), a real
+ * {@link DefaultCheckPermissionStrategy}, and the principal shape {@code WizServiceAuthenticationFilter} builds: an {@link SRPrincipal}
  * with roles and organization, property wiz=true, not registered as a logged-in user.
  */
 @ExtendWith(SpringExtension.class)
@@ -104,7 +103,7 @@ class ViewsheetExportPermissionRealEngineTest {
 
       // the real strategy chain, exactly as CompositeSecurityProvider wires it
       CheckPermissionStrategy strategy =
-         new WizDelegatingCheckPermissionStrategy(new DefaultCheckPermissionStrategy(provider));
+         new DefaultCheckPermissionStrategy(provider);
       lenient().when(provider.checkPermission(any(), any(), anyString(), any()))
          .thenAnswer(inv -> strategy.checkPermission(inv.getArgument(0), inv.getArgument(1),
                                                      inv.getArgument(2), inv.getArgument(3)));
@@ -192,34 +191,14 @@ class ViewsheetExportPermissionRealEngineTest {
 
    // control: what the old check did. The wiz principal is approved for everything, so a user
    // an admin denied Export was never refused.
+   // a wiz principal is checked against its real grants, with no login error
    @Test
-   void control_oldCheckOnWizPrincipalAllowsDeniedUser() throws Exception {
-      grant("Export", GRANTED_ROLE);
-      SRPrincipal denied = wizUser("denied", DENIED_ROLE);
-
-      assertTrue(engine.checkPermission(denied, ResourceType.VIEWSHEET_TOOLBAR_ACTION, "Export",
-                                        ResourceAction.READ));
-   }
-
-   // control: the trap the fix avoids. A bare nonWizCopy of a user that is not in the logged-in
-   // map fails the login check for a toolbar action, whatever the grant.
-   @Test
-   void control_bareNonWizCopyOfNotLoggedInUserThrowsLoginError() {
+   void wizPrincipal_evaluatesRealGrantsWithoutLoginError() throws Exception {
       grant("Export", GRANTED_ROLE);
 
-      assertThrows(inetsoft.sree.security.SecurityException.class,
-         () -> engine.checkPermission(WizUtil.nonWizCopy(wizUser("granted", GRANTED_ROLE)),
-            ResourceType.VIEWSHEET_TOOLBAR_ACTION, "Export", ResourceAction.READ));
-   }
-
-   // the check copy used by the fix evaluates the real grants for both users, never a login error
-   @Test
-   void toolbarCheckPrincipal_evaluatesRealGrantsWithoutLoginError() throws Exception {
-      grant("Export", GRANTED_ROLE);
-
-      assertTrue(engine.checkPermission(WizUtil.toolbarCheckPrincipal(wizUser("g", GRANTED_ROLE)),
+      assertTrue(engine.checkPermission(wizUser("g", GRANTED_ROLE),
          ResourceType.VIEWSHEET_TOOLBAR_ACTION, "Export", ResourceAction.READ));
-      assertFalse(engine.checkPermission(WizUtil.toolbarCheckPrincipal(wizUser("d", DENIED_ROLE)),
+      assertFalse(engine.checkPermission(wizUser("d", DENIED_ROLE),
          ResourceType.VIEWSHEET_TOOLBAR_ACTION, "Export", ResourceAction.READ));
    }
 
