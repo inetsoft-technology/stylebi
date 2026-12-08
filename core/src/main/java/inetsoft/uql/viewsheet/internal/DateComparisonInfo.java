@@ -1051,6 +1051,11 @@ public class DateComparisonInfo implements Cloneable, XMLSerializable {
                continue;
             }
 
+            // a custom period is picked as whole days, so it includes its whole end day, the
+            // same as a standard period. Otherwise the rows of the end day after 00:00 of a
+            // timestamp column are dropped, and a one-day period keeps only its 00:00 rows.
+            end = setTimeToEndOfDay(end);
+
             List<Object> values = new ArrayList<>();
             values.add(start);
             values.add(end);
