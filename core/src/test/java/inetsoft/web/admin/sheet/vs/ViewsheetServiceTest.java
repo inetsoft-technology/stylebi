@@ -20,6 +20,7 @@ package inetsoft.web.admin.sheet.vs;
 import inetsoft.sree.PropertiesEngine;
 import inetsoft.sree.RepletRegistry;
 import inetsoft.sree.RepletRegistryManager;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
@@ -240,6 +241,138 @@ class ViewsheetServiceTest {
       // a global-scope sheet at the same path is a different namespace
       assertFalse(service.isRenameTargetTaken(
          oldEntry.toIdentifier(), "free", false, owner, principal));
+   }
+
+   // Bug #83340: the Enterprise Manager records a repository folder create with the bare path
+   // (REPOSITORY|FOLDER), not "Dashboard/<path>".
+   @Test
+   void addFolderAuditsTheBareFolderPath() throws Exception {
+      SRPrincipal principal = createPrincipal("user1", "host-org");
+
+      try(MockedStatic<Audit> auditStatic = mockStatic(Audit.class)) {
+         Audit audit = mock(Audit.class);
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+
+         service.addFolder("/", "top", null, principal);
+         service.addFolder("parent/child", "leaf", null, principal);
+
+         ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+         verify(audit, times(2)).auditAction(captor.capture(), eq(principal));
+         ActionRecord root = captor.getAllValues().get(0);
+         ActionRecord nested = captor.getAllValues().get(1);
+         assertEquals(ActionRecord.ACTION_NAME_CREATE, root.getActionName());
+         assertEquals(ActionRecord.OBJECT_TYPE_FOLDER, root.getObjectType());
+         assertEquals("top", root.getObjectName());
+         assertEquals("parent/child/leaf", nested.getObjectName());
+      }
+   }
+
+   // Bug #83340: a folder created in a user's scope keeps the owner prefix and the "My
+   // Dashboards" segment, exactly as the Enterprise Manager names it (its tree path carries the
+   // segment and it passes REPOSITORY|FOLDER with the owner).
+   @Test
+   void addFolderInUserScopeAuditsTheOwnerPath() throws Exception {
+      SRPrincipal principal = createPrincipal("user1", "host-org");
+      IdentityID owner = new IdentityID("bob", "host-org");
+
+      try(MockedStatic<Audit> auditStatic = mockStatic(Audit.class)) {
+         Audit audit = mock(Audit.class);
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+
+         service.addFolder("/", "mine", owner, principal);
+
+         ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+         verify(audit).auditAction(captor.capture(), eq(principal));
+         assertEquals("User/bob/My Dashboards/mine", captor.getValue().getObjectName());
+      }
+   }
+
+   // Bug #83340: the Enterprise Manager records a folder rename as an edit of the old path whose
+   // error text carries "new name: <new path>".
+   @Test
+   void renameFolderAuditsAnEditOfTheOldPathWithTheNewName() throws Exception {
+      SRPrincipal principal = createPrincipal("user1", "host-org");
+      RepletRegistry registry = mock(RepletRegistry.class);
+      when(repletRegistryManager.getRegistry((IdentityID) null)).thenReturn(registry);
+      when(registry.isFolder("old")).thenReturn(true);
+      when(registry.changeFolder("old", "new", principal)).thenReturn("true");
+
+      try(MockedStatic<Audit> auditStatic = mockStatic(Audit.class);
+          MockedStatic<SUtil> sutilStatic = mockStatic(SUtil.class, CALLS_REAL_METHODS))
+      {
+         sutilStatic.when(() -> SUtil.isDuplicatedRepositoryPath(any(), any())).thenReturn(false);
+         Audit audit = mock(Audit.class);
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+
+         // the leading "/" is stripped before the name is built
+         service.renameFolder("/old", "/new", null, principal);
+
+         ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+         verify(audit).auditAction(captor.capture(), eq(principal));
+         ActionRecord record = captor.getValue();
+         assertEquals(ActionRecord.ACTION_NAME_EDIT, record.getActionName());
+         assertEquals(ActionRecord.OBJECT_TYPE_FOLDER, record.getObjectType());
+         assertEquals("old", record.getObjectName());
+         assertEquals("new name: new", record.getActionError());
+         assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, record.getActionStatus());
+      }
+   }
+
+   // Bug #83340: as in the Enterprise Manager, a rename that fails replaces the "new name" text
+   // with the failure message.
+   @Test
+   void renameFolderFailureAuditsTheFailureMessage() throws Exception {
+      SRPrincipal principal = createPrincipal("user1", "host-org");
+      RepletRegistry registry = mock(RepletRegistry.class);
+      when(repletRegistryManager.getRegistry((IdentityID) null)).thenReturn(registry);
+      when(registry.isFolder("old")).thenReturn(true);
+      when(registry.changeFolder("old", "new", principal)).thenReturn("boom");
+
+      try(MockedStatic<Audit> auditStatic = mockStatic(Audit.class);
+          MockedStatic<SUtil> sutilStatic = mockStatic(SUtil.class, CALLS_REAL_METHODS))
+      {
+         sutilStatic.when(() -> SUtil.isDuplicatedRepositoryPath(any(), any())).thenReturn(false);
+         Audit audit = mock(Audit.class);
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+
+         assertThrows(Exception.class, () -> service.renameFolder("old", "new", null, principal));
+
+         ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+         verify(audit).auditAction(captor.capture(), eq(principal));
+         ActionRecord record = captor.getValue();
+         assertEquals(ActionRecord.ACTION_NAME_EDIT, record.getActionName());
+         assertEquals("old", record.getObjectName());
+         assertEquals("boom", record.getActionError());
+         assertEquals(ActionRecord.ACTION_STATUS_FAILURE, record.getActionStatus());
+      }
+   }
+
+   // Bug #83340: a user-scope rename keeps the owner prefix on the audited name.
+   @Test
+   void renameFolderInUserScopeAuditsTheOwnerPath() throws Exception {
+      SRPrincipal principal = createPrincipal("user1", "host-org");
+      IdentityID owner = new IdentityID("bob", "host-org");
+      String oldPath = "My Dashboards/old";
+      String newPath = "My Dashboards/new";
+      RepletRegistry registry = mock(RepletRegistry.class);
+      when(repletRegistryManager.getRegistry(owner)).thenReturn(registry);
+      when(registry.isFolder(oldPath)).thenReturn(true);
+      when(registry.changeFolder(oldPath, newPath, principal)).thenReturn("true");
+
+      try(MockedStatic<Audit> auditStatic = mockStatic(Audit.class);
+          MockedStatic<SUtil> sutilStatic = mockStatic(SUtil.class, CALLS_REAL_METHODS))
+      {
+         sutilStatic.when(() -> SUtil.isDuplicatedRepositoryPath(any(), any())).thenReturn(false);
+         Audit audit = mock(Audit.class);
+         auditStatic.when(Audit::getInstance).thenReturn(audit);
+
+         service.renameFolder(oldPath, newPath, owner, principal);
+
+         ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+         verify(audit).auditAction(captor.capture(), eq(principal));
+         assertEquals("User/bob/My Dashboards/old", captor.getValue().getObjectName());
+         assertEquals("new name: My Dashboards/new", captor.getValue().getActionError());
+      }
    }
 
    private AssetEntry stubStoredEntry(String alias, String description, String path)

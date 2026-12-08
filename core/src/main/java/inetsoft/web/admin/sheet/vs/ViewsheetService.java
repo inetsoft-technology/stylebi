@@ -18,9 +18,9 @@
 package inetsoft.web.admin.sheet.vs;
 
 import inetsoft.report.internal.Util;
-import inetsoft.sree.RepletEntry;
 import inetsoft.sree.RepletRegistry;
 import inetsoft.sree.RepletRegistryManager;
+import inetsoft.sree.RepositoryEntry;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.uql.XPrincipal;
@@ -336,8 +336,10 @@ public class ViewsheetService {
 
          repletRegistryService.addRepositoryFolder(fullPath, alias, description, owner);
 
+         // same type constant as the Enterprise Manager folder create, so the row carries the
+         // bare path, not "Dashboard/<path>"
          record.setObjectName(Util.getObjectFullPath(
-            RepletEntry.DASHBOARD_FOLDER, fullPath, principal, owner));
+            RepositoryEntry.REPOSITORY | RepositoryEntry.FOLDER, fullPath, principal, owner));
       }
       catch(Exception e) {
          record.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
@@ -394,8 +396,10 @@ public class ViewsheetService {
    public void renameFolder(String oldPath, String newPath, IdentityID owner, Principal principal)
       throws Exception
    {
+      // the Enterprise Manager records a folder rename as an edit of the old path whose error
+      // text carries the new path
       ActionRecord record = SUtil.getActionRecord(
-         principal, ActionRecord.ACTION_NAME_RENAME, oldPath, ActionRecord.OBJECT_TYPE_FOLDER);
+         principal, ActionRecord.ACTION_NAME_EDIT, oldPath, ActionRecord.OBJECT_TYPE_FOLDER);
 
       try {
          if(owner != null) {
@@ -418,6 +422,13 @@ public class ViewsheetService {
 
          if(newPath.startsWith("/")) {
             newPath = newPath.substring(1);
+         }
+
+         record.setObjectName(Util.getObjectFullPath(
+            RepositoryEntry.REPOSITORY | RepositoryEntry.FOLDER, oldPath, principal, owner));
+
+         if(!Tool.equals(oldPath, newPath)) {
+            record.setActionError("new name: " + newPath);
          }
 
          try {
