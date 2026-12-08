@@ -264,6 +264,40 @@ class PreConditionDb2DoubleExpressionTest {
       assertFalse(whereOf().contains("CAST("), whereOf());
    }
 
+   // the path of a viewsheet: the condition is on a mirror of the table, the field is the
+   // qualified column of the derived table and must be cast as it was written before
+   @Test
+   void mirroredExpressionIsCast() throws Exception {
+      double third = 1.0 / 3;
+      int rows = run(true, DB2_DRIVER, "THIRD", XCondition.BETWEEN, third, third);
+      assertEquals(1, rows, whereOf());
+      assertTrue(whereOf().matches("(?s).*CAST\\(\\w+\\.THIRD AS DOUBLE\\) BETWEEN\\s+\\?\\s+and\\s+\\?.*"),
+                 whereOf());
+   }
+
+   @Test
+   void mirroredExpressionOneOfAndEqualAreCast() throws Exception {
+      assertEquals(2, run(true, DB2_DRIVER, "THIRD", XCondition.ONE_OF, 1.0 / 3, 7.0 / 3));
+      assertTrue(whereOf().contains("AS DOUBLE) IN"), whereOf());
+      assertEquals(1, run(true, DB2_DRIVER, "THIRD", XCondition.EQUAL_TO, 2.0 / 3));
+      assertTrue(whereOf().contains("AS DOUBLE) ="), whereOf());
+   }
+
+   // the original case through the mirror: a physical DECIMAL(12,4) column keeps exact bounds
+   @Test
+   void mirroredTypedDecimalColumnIsNotCast() throws Exception {
+      int rows = run(true, DB2_DRIVER, "amt", XCondition.BETWEEN, 2.5, 2.5);
+      assertEquals(1, rows);
+      assertFalse(whereOf().contains("CAST("), whereOf());
+   }
+
+   @Test
+   void mirroredOtherDatabaseIsNotCast() throws Exception {
+      double third = 1.0 / 3;
+      run(true, DERBY_DRIVER, "THIRD", XCondition.BETWEEN, third, third);
+      assertFalse(whereOf().contains("CAST("), whereOf());
+   }
+
    private static int count(String text, char ch) {
       return (int) text.chars().filter(c -> c == ch).count();
    }
@@ -290,8 +324,25 @@ class PreConditionDb2DoubleExpressionTest {
 
    /** @return the number of rows of the table, filtered by the condition. */
    private int run(String driver, String column, int op, Object... values) throws Exception {
+      return run(false, driver, column, op, values);
+   }
+
+   /**
+    * @param mirror true to set the condition on a mirror table over the bound table, as a
+    *               viewsheet does: the column is then a qualified field of the derived table.
+    */
+   private int run(boolean mirror, String driver, String column, int op, Object... values)
+      throws Exception
+   {
       Worksheet ws = new Worksheet();
-      SQLBoundTableAssembly table = sqlTable(ws, driver);
+      SQLBoundTableAssembly base = sqlTable(ws, driver);
+      TableAssembly table = base;
+
+      if(mirror) {
+         table = new MirrorTableAssembly(ws, "M", base);
+         ws.addAssembly(table);
+      }
+
       AssetCondition cond = new AssetCondition();
       cond.setOperation(op);
       cond.setType(XSchema.DOUBLE);
@@ -304,7 +355,7 @@ class PreConditionDb2DoubleExpressionTest {
       ConditionList list = new ConditionList();
       list.append(new ConditionItem(table.getColumnSelection(false).getAttribute(column), cond, 0));
       table.setPreConditionList(list);
-      TableLens lens = box.getTableLens("T1", AbstractSheet.SHEET_RUNTIME_MODE);
+      TableLens lens = box.getTableLens(mirror ? "M" : "T1", AbstractSheet.SHEET_RUNTIME_MODE);
       assertNotNull(lens);
       lens.moreRows(Integer.MAX_VALUE);
       assertTrue(lens.getColCount() >= 2, "query failed, placeholder lens returned");

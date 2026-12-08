@@ -280,6 +280,19 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
       this.compareAsDouble = compareAsDouble;
    }
 
+   /**
+    * Check if this expression is written as CAST(expression AS DOUBLE) in a condition. It is
+    * set by ConditionListHandler on a copy of the condition field (Bug #83008), and is applied
+    * by SQLHelper after the field was quoted and its table was replaced by the alias.
+    */
+   public boolean isCastToDouble() {
+      return castToDouble;
+   }
+
+   public void setCastToDouble(boolean castToDouble) {
+      this.castToDouble = castToDouble;
+   }
+
    public String toString() {
       String str = "";
 
@@ -539,6 +552,7 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    private int sqlType = -1;
    private boolean floatAsDecimal; // bind a Float value as a decimal, see isFloatAsDecimal()
    private boolean floatAsReal; // widen a Float value, see isFloatAsReal()
+   private boolean castToDouble; // see isCastToDouble()
    private boolean compareAsDouble; // compare a Double value in double space, see isCompareAsDouble()
 
    private static Vector opList = new Vector();

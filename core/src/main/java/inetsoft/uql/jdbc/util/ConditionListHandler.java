@@ -993,8 +993,10 @@ public class ConditionListHandler {
     * @return the expression to compare, the field itself if it is not cast.
     */
    private XExpression toDoubleField(Condition cond, XExpression field, int condOp) {
+      // compareAsDouble is set only for a column that is a worksheet expression, whether the
+      // field is the expression text or a qualified field of a table derived from it
       if(field == null || !isDb2() || !field.isCompareAsDouble() || field.isSqlTypeSet() ||
-         !XExpression.EXPRESSION.equals(field.getType()))
+         XExpression.SUBQUERY.equals(field.getType()) || XExpression.VALUE.equals(field.getType()))
       {
          return field;
       }
@@ -1035,9 +1037,15 @@ public class ConditionListHandler {
          }
       }
 
-      return hasDouble ?
-         new XExpression("CAST(" + field.toString() + " AS DOUBLE)", XExpression.EXPRESSION) :
-         field;
+      if(!hasDouble) {
+         return field;
+      }
+
+      // a copy, the field is also the one the values are bound by. SQLHelper wraps the field text
+      // it builds (a qualified alias, quoted) in the cast
+      XExpression cast = (XExpression) field.clone();
+      cast.setCastToDouble(true);
+      return cast;
    }
 
    private boolean isPostgreSql() {

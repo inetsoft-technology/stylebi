@@ -4805,6 +4805,11 @@ public class SQLHelper implements KeywordProvider {
     * @return expression string.
     */
    protected final String buildExpressionString(XExpression exp, boolean fld) {
+      String str = buildExpressionString0(exp, fld);
+      return exp.isCastToDouble() ? "CAST(" + str + " AS DOUBLE)" : str;
+   }
+
+   private String buildExpressionString0(XExpression exp, boolean fld) {
       String str;
       String type = exp.getType();
       Object value = exp.getValue();
