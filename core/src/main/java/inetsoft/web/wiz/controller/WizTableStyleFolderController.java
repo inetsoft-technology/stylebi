@@ -27,6 +27,7 @@ import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.uql.asset.AbstractAssetEngine;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.web.composer.tablestyle.service.TableStyleService;
 import org.springframework.web.bind.annotation.*;
 
@@ -104,14 +105,18 @@ public class WizTableStyleFolderController {
       String internalParent = WizTableStyleController.toInternalFolder(parent);
       LibManager lib = libManagerProvider.getManager(principal);
       requireParentExists(lib, internalParent, parent);
-      requireFolderWritePermission(principal, internalParent);
-
       String full = internalParent == null ? name : internalParent + LibManager.SEPARATOR + name;
-      requireNoDuplicate(lib, full, name);
 
-      lib.addTableStyleFolder(full);
-      lib.save();
-      return summary(lib, full, principal);
+      return WizTableStyleAudit.audited(
+         principal, List.of(folderSpec(principal, ActionRecord.ACTION_NAME_CREATE, full, false)),
+         scope -> {
+            requireFolderWritePermission(principal, internalParent);
+            requireNoDuplicate(lib, full, name);
+
+            lib.addTableStyleFolder(full);
+            lib.save();
+            return summary(lib, full, principal);
+         });
    }
 
    @PutMapping
@@ -149,27 +154,43 @@ public class WizTableStyleFolderController {
             WizTableStyleController.toDisplayFolder(newFull) + "').");
       }
 
-      requireNoDuplicate(lib, newFull, leaf);
+      List<WizTableStyleAudit.Spec> specs = new ArrayList<>();
 
-      List<String> folders = new ArrayList<>();
-      List<XTableStyle> styles = new ArrayList<>();
-      collectSubtree(lib, oldFull, folders, styles);
-
-      for(String folder : folders) {
-         requireAll(principal, folder, ResourceAction.DELETE, ResourceAction.WRITE);
-      }
-
-      for(XTableStyle style : styles) {
-         requireAll(principal, style.getName(), ResourceAction.DELETE, ResourceAction.WRITE);
+      if(!leaf.equals(leafOf(oldFull))) {
+         specs.add(folderSpec(principal, ActionRecord.ACTION_NAME_RENAME, oldFull, true));
       }
 
       if(!Objects.equals(newParent, oldParent)) {
-         requireFolderWritePermission(principal, newParent);
+         specs.add(folderSpec(principal, ActionRecord.ACTION_NAME_MOVE, oldFull, true));
       }
 
-      AssetEventUtil.renameTableStyleFolder(oldFull, newFull, lib, securityEngine);
-      lib.save();
-      return summary(lib, newFull, principal);
+      String targetEntry = WizTableStyleAudit.folderName(principal, newFull);
+      String fNewParent = newParent;
+
+      return WizTableStyleAudit.audited(principal, specs, scope -> {
+         scope.setTargetEntry(targetEntry);
+         requireNoDuplicate(lib, newFull, leaf);
+
+         List<String> folders = new ArrayList<>();
+         List<XTableStyle> styles = new ArrayList<>();
+         collectSubtree(lib, oldFull, folders, styles);
+
+         for(String folder : folders) {
+            requireAll(principal, folder, ResourceAction.DELETE, ResourceAction.WRITE);
+         }
+
+         for(XTableStyle style : styles) {
+            requireAll(principal, style.getName(), ResourceAction.DELETE, ResourceAction.WRITE);
+         }
+
+         if(!Objects.equals(fNewParent, oldParent)) {
+            requireFolderWritePermission(principal, fNewParent);
+         }
+
+         AssetEventUtil.renameTableStyleFolder(oldFull, newFull, lib, securityEngine);
+         lib.save();
+         return summary(lib, newFull, principal);
+      });
    }
 
    /**
@@ -184,40 +205,54 @@ public class WizTableStyleFolderController {
       LibManager lib = libManagerProvider.getManager(principal);
       String full = requireExistingFolder(lib, path);
 
-      List<String> folders = new ArrayList<>();
-      List<XTableStyle> styles = new ArrayList<>();
-      collectSubtree(lib, full, folders, styles);
+      WizTableStyleAudit.audited(
+         principal, List.of(folderSpec(principal, ActionRecord.ACTION_NAME_DELETE, full, false)),
+         scope -> {
+            List<String> folders = new ArrayList<>();
+            List<XTableStyle> styles = new ArrayList<>();
+            collectSubtree(lib, full, folders, styles);
 
-      if((folders.size() > 1 || !styles.isEmpty()) && !Boolean.TRUE.equals(recursive)) {
-         throw new IllegalArgumentException(
-            "Table style folder '" + WizTableStyleController.toDisplayFolder(full) +
-            "' is not empty: it holds " + styles.size() + " table style(s) and " +
-            (folders.size() - 1) + " subfolder(s), and deleting it removes all of them. Pass " +
-            "recursive: true to delete the folder with its contents.");
-      }
+            if((folders.size() > 1 || !styles.isEmpty()) && !Boolean.TRUE.equals(recursive)) {
+               throw new IllegalArgumentException(
+                  "Table style folder '" + WizTableStyleController.toDisplayFolder(full) +
+                  "' is not empty: it holds " + styles.size() + " table style(s) and " +
+                  (folders.size() - 1) + " subfolder(s), and deleting it removes all of them. " +
+                  "Pass recursive: true to delete the folder with its contents.");
+            }
 
-      for(String folder : folders) {
-         requirePermission(principal, folder, ResourceAction.DELETE);
-      }
+            for(String folder : folders) {
+               requirePermission(principal, folder, ResourceAction.DELETE);
+            }
 
-      for(XTableStyle style : styles) {
-         requirePermission(principal, style.getName(), ResourceAction.DELETE);
-      }
+            for(XTableStyle style : styles) {
+               requirePermission(principal, style.getName(), ResourceAction.DELETE);
+            }
 
-      AssetEventUtil.removeStyleFolder(full, lib);
-      lib.save();
+            AssetEventUtil.removeStyleFolder(full, lib);
+            lib.save();
 
-      // The library removes no permission, so a later folder/style of the same name would
-      // inherit the grants of every deleted one.
-      for(String folder : folders) {
-         AbstractAssetEngine.removePermissionBestEffort(
-            securityEngine, ResourceType.TABLE_STYLE, folder);
-      }
+            // The library removes no permission, so a later folder/style of the same name would
+            // inherit the grants of every deleted one.
+            for(String folder : folders) {
+               AbstractAssetEngine.removePermissionBestEffort(
+                  securityEngine, ResourceType.TABLE_STYLE, folder);
+            }
 
-      for(XTableStyle style : styles) {
-         AbstractAssetEngine.removePermissionBestEffort(
-            securityEngine, ResourceType.TABLE_STYLE, style.getName());
-      }
+            for(XTableStyle style : styles) {
+               AbstractAssetEngine.removePermissionBestEffort(
+                  securityEngine, ResourceType.TABLE_STYLE, style.getName());
+            }
+
+            return null;
+         });
+   }
+
+   private static WizTableStyleAudit.Spec folderSpec(Principal principal, String actionName,
+                                                     String internalFolder, boolean carriesTarget)
+   {
+      return new WizTableStyleAudit.Spec(
+         actionName, WizTableStyleAudit.folderName(principal, internalFolder),
+         ActionRecord.OBJECT_TYPE_FOLDER, carriesTarget);
    }
 
    private void collectFolders(LibManager lib, String internalParent, Principal principal,

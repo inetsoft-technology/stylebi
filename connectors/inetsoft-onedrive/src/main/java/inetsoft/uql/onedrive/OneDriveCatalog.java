@@ -43,8 +43,9 @@ import java.util.function.Function;
  *    <li>not a workbook (.csv/.txt): columns from the declared text header.
  *    <li>exactly one sheet: columns from that sheet; {@code params} pins the sheet's REAL name
  *        under the {@link #PARAM_EXCEL_SHEET_NAME} alias (see {@link OneDriveQuery#getExcelSheetName}
- *        -- {@code excelSheet} itself cannot be written through {@code applyQueryContract} today,
- *        because its {@code tagsMethod} rejects any value on a query with nothing downloaded yet).
+ *        -- {@code excelSheet} accepts the same value through {@code applyQueryContract}, because
+ *        its {@code tagsMethod} answers only a blank placeholder on a query with nothing
+ *        downloaded yet and the contract does not check a value against such a list).
  *    <li>two or more sheets: THROWS a named error listing the sheet count and names, rather than
  *        silently binding to the first one. OneDrive has no {@code checkExcelAmbiguity}-equivalent
  *        guard the way {@code java.io.File}-typed properties do (that guard is unreachable for a
@@ -79,6 +80,8 @@ final class OneDriveCatalog {
    /** The bean-property names {@code describeDataset}'s {@code params} map is keyed by. */
    static final String PARAM_PATH = "path";
    static final String PARAM_EXCEL_SHEET_NAME = "excelSheetName";
+   static final String PARAM_DELIMITER = "delimiter";
+   static final String PARAM_TAB = "tab";
 
    /**
     * = wiz's {@code MAX_ANNOTATABLE_FILES}, the bound the flip from the file pipeline to this SPI
@@ -223,6 +226,19 @@ final class OneDriveCatalog {
          }
 
          params.put(PARAM_EXCEL_SHEET_NAME, sheets[0]);
+      }
+      else if(OneDriveFileUtil.isText(path)) {
+         // Echo the reading option describe itself used (detected from the downloaded file). A
+         // query built from the path alone has not downloaded anything yet and would otherwise
+         // read the file with the default comma.
+         String delimiter = query.getDelimiter();
+
+         if(query.isTab() || "\t".equals(delimiter)) {
+            params.put(PARAM_TAB, "true");
+         }
+         else {
+            params.put(PARAM_DELIMITER, delimiter);
+         }
       }
 
       List<TabularColumn> columns = toTabularColumns(ds, datasetId, columnDefs);

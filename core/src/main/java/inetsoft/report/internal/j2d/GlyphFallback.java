@@ -41,7 +41,8 @@ final class GlyphFallback {
    }
 
    /**
-    * Draws {@code str}; text the font can fully display takes the plain {@code drawString} path.
+    * Draws {@code str}; text the font can fully display takes the plain {@code drawString} path. If
+    * the graphics cannot draw attributed text, the plain string is drawn instead.
     */
    static void drawString(Graphics2D g, String str, float x, float y) {
       Font font = g.getFont();
@@ -51,7 +52,14 @@ final class GlyphFallback {
          return;
       }
 
-      g.drawString(attributed(str, font, font::canDisplay).getIterator(), x, y);
+      try {
+         g.drawString(attributed(str, font, font::canDisplay).getIterator(), x, y);
+      }
+      catch(RuntimeException ex) {
+         // some Graphics2D implementations (e.g. the PDF printers) do not support drawing an
+         // AttributedCharacterIterator; a degraded glyph box is better than a failed export
+         g.drawString(str, x, y);
+      }
    }
 
    /** The text with the undisplayable runs set in the logical fallback font. */

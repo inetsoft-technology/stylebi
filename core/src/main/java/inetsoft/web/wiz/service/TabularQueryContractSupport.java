@@ -686,7 +686,10 @@ public final class TabularQueryContractSupport {
    {
       String[][] candidates = TabularUtil.invokeTagsMethod(query, param.getTagsMethod());
 
-      if(candidates == null || candidates.length == 0) {
+      if(candidates == null || candidates.length == 0 || !hasNonBlankValue(candidates)) {
+         // a tags method that answers nothing, or only a blank placeholder (for example the
+         // Excel sheet list before a file has been read), has not loaded its choices yet: there
+         // is no closed list to check the value against
          return;
       }
 
@@ -717,6 +720,16 @@ public final class TabularQueryContractSupport {
             "'" + name + "' has no value '" + requested + "' among '" + dsName + "''s " + label +
             " choices. Choices: " + String.join(", ", capped) + ".");
       }
+   }
+
+   private static boolean hasNonBlankValue(String[][] candidates) {
+      for(String[] c : candidates) {
+         if(c != null && c.length > 1 && c[1] != null && !c[1].isBlank()) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**

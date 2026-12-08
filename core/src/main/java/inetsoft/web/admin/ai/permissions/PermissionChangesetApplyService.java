@@ -19,6 +19,7 @@ package inetsoft.web.admin.ai.permissions;
 
 import inetsoft.web.admin.security.PermissionGrant;
 import inetsoft.web.admin.security.SecurityService;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.*;
@@ -135,6 +136,7 @@ public class PermissionChangesetApplyService {
                // ScheduleChangesetApplyService follow.
                results.add(new ApplyOutcome(key, null, null, AdminChangeRecord.STATUS_FAILED,
                                             messageOf(e)));
+               writeActionRecord(original.getResourcePath(), false, messageOf(e), user);
                unknownStateFailures.add(new RollbackFailure(key,
                   "state unknown: apply did not return a verifiable outcome (" + messageOf(e) + ")"));
                unknownStateMutationEntered = mutationEntered.get();
@@ -240,7 +242,7 @@ public class PermissionChangesetApplyService {
       String after = PermissionProjection.projectGrant(identityType, identityId, actions);
       results.add(new ApplyOutcome(key, before, after, status,
                                    verified ? null : "grant actions did not match after create"));
-      writeAudit(txId, task, key, ActionRecord.ACTION_NAME_CREATE, AdminChangeRecord.ACTION_APPLY,
+      writeAudit(txId, task, key, resourcePath, AdminChangeRecord.ACTION_APPLY,
                 before, after, status, reviewOutcome, user);
 
       if(verified) {
@@ -279,7 +281,7 @@ public class PermissionChangesetApplyService {
       String after = PermissionProjection.projectGrant(identityType, identityId, newActions);
       results.add(new ApplyOutcome(key, before, after, status,
                                    verified ? null : "grant actions did not match after update"));
-      writeAudit(txId, task, key, ActionRecord.ACTION_NAME_EDIT, AdminChangeRecord.ACTION_APPLY,
+      writeAudit(txId, task, key, resourcePath, AdminChangeRecord.ACTION_APPLY,
                 before, after, status, reviewOutcome, user);
 
       if(verified) {
@@ -316,7 +318,7 @@ public class PermissionChangesetApplyService {
       String after = PermissionProjection.projectGrant(identityType, identityId, null);
       results.add(new ApplyOutcome(key, before, after, status,
                                    verified ? null : "grant still present after delete"));
-      writeAudit(txId, task, key, ActionRecord.ACTION_NAME_DELETE, AdminChangeRecord.ACTION_APPLY,
+      writeAudit(txId, task, key, resourcePath, AdminChangeRecord.ACTION_APPLY,
                 before, after, status, reviewOutcome, user);
 
       if(verified) {
@@ -365,7 +367,7 @@ public class PermissionChangesetApplyService {
                boolean verified = PermissionProjection
                   .actionsFor(raw, undo.identityType, undo.identityId, undo.identityId.getOrgID())
                   .isEmpty();
-               writeAudit(txId, task, undo.key, ActionRecord.ACTION_NAME_DELETE,
+               writeAudit(txId, task, undo.key, undo.resourcePath,
                          AdminChangeRecord.ACTION_ROLLBACK, null, null,
                          verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
                          reviewOutcome, user);
@@ -388,7 +390,7 @@ public class PermissionChangesetApplyService {
                boolean verified = PermissionProjection
                   .actionsFor(raw, undo.identityType, undo.identityId, undo.identityId.getOrgID())
                   .equals(new TreeSet<>(undo.priorActions));
-               writeAudit(txId, task, undo.key, ActionRecord.ACTION_NAME_EDIT,
+               writeAudit(txId, task, undo.key, undo.resourcePath,
                          AdminChangeRecord.ACTION_ROLLBACK, null, null,
                          verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
                          reviewOutcome, user);
@@ -412,7 +414,7 @@ public class PermissionChangesetApplyService {
                boolean verified = !PermissionProjection
                   .actionsFor(raw, undo.identityType, undo.identityId, undo.identityId.getOrgID())
                   .isEmpty();
-               writeAudit(txId, task, undo.key, ActionRecord.ACTION_NAME_CREATE,
+               writeAudit(txId, task, undo.key, undo.resourcePath,
                          AdminChangeRecord.ACTION_ROLLBACK, null, null,
                          verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
                          reviewOutcome, user);
@@ -431,7 +433,7 @@ public class PermissionChangesetApplyService {
       return failures;
    }
 
-   private void writeAudit(String txId, String task, String key, String actionRecordName,
+   private void writeAudit(String txId, String task, String key, String resourcePath,
                            String adminAction, String before, String after, String status,
                            String reviewOutcome, Principal user)
    {
@@ -459,6 +461,32 @@ public class PermissionChangesetApplyService {
          // AdminChangeService.applyChange and ScheduleChangesetApplyService follow.
          LOG.error("Failed to write permission-grant admin change audit record for transaction {}",
                    txId, auditFailure);
+      }
+
+      writeActionRecord(resourcePath, AdminChangeRecord.STATUS_VERIFIED.equals(status), null, user);
+   }
+
+   /**
+    * Writes the {@link ActionRecord} that Modification History lists, matching what the EM
+    * Security tab writes on each save (resource path / Permission / edit). The create, update and
+    * delete verbs are told apart in the admin change record, so the product record always uses the
+    * edit action, as EM does. Never throws.
+    */
+   private void writeActionRecord(String resourcePath, boolean success, String error,
+                                  Principal user)
+   {
+      try {
+         ActionRecord record = new ActionRecord(
+            SUtil.getUserName(user), ActionRecord.ACTION_NAME_EDIT, resourcePath,
+            ActionRecord.OBJECT_TYPE_OBJECTPERMISSION,
+            new Timestamp(System.currentTimeMillis()),
+            success ? ActionRecord.ACTION_STATUS_SUCCESS : ActionRecord.ACTION_STATUS_FAILURE,
+            success || error == null ? "" : error);
+         Audit.getInstance().auditAction(record, user);
+      }
+      catch(Exception auditFailure) {
+         LOG.error("Failed to write permission-grant modification history record for {}",
+                   resourcePath, auditFailure);
       }
    }
 

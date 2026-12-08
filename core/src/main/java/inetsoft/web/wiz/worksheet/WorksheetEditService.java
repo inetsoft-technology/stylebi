@@ -89,6 +89,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Session-resolved edit service for worksheets.
@@ -1626,9 +1627,22 @@ public class WorksheetEditService {
 
             if(failed) {
                ColumnRef conflict = RenameColumnController.findRenameConflict(t, cr, newName);
-               String message = conflict != null
-                  ? RenameColumnController.createColumnConflictErrorMessage(newName, conflict)
-                  : Catalog.getCatalog().getString("common.duplicateName");
+               String message;
+
+               if(conflict != null && !newName.equalsIgnoreCase(conflict.getAlias()) &&
+                  newName.equalsIgnoreCase(conflict.getAttribute()))
+               {
+                  // The name is only the hidden original name (attribute) of a column shown under
+                  // an alias. The catalog sentence names one such column and says nothing else, so
+                  // name the requested name and every column that holds it.
+                  message = createAttributeConflictMessage(t, cr, table, col, newName);
+               }
+               else {
+                  message = conflict != null
+                     ? RenameColumnController.createColumnConflictErrorMessage(newName, conflict)
+                     : Catalog.getCatalog().getString("common.duplicateName");
+               }
+
                throw new PairingException(message);
             }
 
@@ -1642,6 +1656,70 @@ public class WorksheetEditService {
 
             refreshColumnSelectionFastLookup(ws);
          }
+      }
+
+      /**
+       * The refusal text for renaming {@code col} to {@code newName} when another column of
+       * {@code t} already answers to that name. A column answers to it when it is shown under it
+       * (no alias and that attribute, or that alias) or when it is shown under another alias but
+       * its original name (attribute) is {@code newName}: StyleBI keeps an original name reserved,
+       * so renaming that column's alias does not free it. Both kinds are named; the text says which
+       * is which. One line, because the caller relays it as is.
+       */
+      private static String createAttributeConflictMessage(TableAssembly t, ColumnRef self,
+                                                           String table, String col,
+                                                           String newName)
+      {
+         ColumnSelection columns = t.getColumnSelection(false);
+         List<String> shownAs = new ArrayList<>();
+         List<String> hidden = new ArrayList<>();
+
+         for(int i = 0; i < columns.getAttributeCount(); i++) {
+            ColumnRef other = (ColumnRef) columns.getAttribute(i);
+
+            if(other.equals(self)) {
+               continue;
+            }
+
+            String alias = other.getAlias();
+            boolean aliased = alias != null && !alias.isEmpty();
+
+            if(aliased && newName.equalsIgnoreCase(alias) ||
+               !aliased && newName.equalsIgnoreCase(other.getAttribute()))
+            {
+               shownAs.add(aliased ? alias : other.getAttribute());
+            }
+            else if(aliased && newName.equalsIgnoreCase(other.getAttribute()) &&
+                    !hidden.contains(alias))
+            {
+               hidden.add(alias);
+            }
+         }
+
+         StringBuilder message = new StringBuilder("Cannot rename column '").append(col)
+            .append("' of table '").append(table).append("' to '").append(newName).append("': ");
+
+         if(!shownAs.isEmpty()) {
+            message.append("the table already has a column named '").append(newName)
+               .append("' (any capitalization)");
+         }
+
+         if(!hidden.isEmpty()) {
+            String names = hidden.stream().map(h -> "'" + h + "'")
+               .collect(Collectors.joining(", "));
+            boolean one = hidden.size() == 1;
+
+            message.append(shownAs.isEmpty() ? "" : ", and ").append("'").append(newName)
+               .append("' is still the original name of ").append(one ? "column " : "columns ")
+               .append(names).append(" of this table, which ").append(one ? "is" : "are")
+               .append(" shown under ").append(one ? "another name" : "other names")
+               .append(" but ").append(one ? "keeps" : "keep").append(" the original name " +
+               "reserved, so renaming ").append(one ? "its" : "their")
+               .append(" alias does not free it");
+         }
+
+         return message.append(". Choose a different name").append(hidden.isEmpty() ? "" :
+            ", or rename the original column in its source table").append(".").toString();
       }
 
       /**

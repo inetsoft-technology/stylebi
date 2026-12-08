@@ -84,6 +84,25 @@ class OneDriveQueryExcelSheetAliasTest {
    }
 
    /**
+    * {@code excelSheet} named on its own (the property the contract publishes) is written: on a
+    * fresh query its {@code tagsMethod} answers only {@code [""]}, which is "choices not loaded",
+    * not a closed list that "South" is missing from.
+    */
+   @Test
+   void excelSheetAloneIsWrittenOnAFreshQuery() throws Exception {
+      OneDriveQuery query = spy(new OneDriveQuery());
+      doAnswer(invocation -> {
+         throw new IOException("no live Graph in this test");
+      }).when(query).getFile();
+
+      apply(query, Map.of("path", "wiz-tabular-test/inventory/warehouses.xlsx",
+                          "excelSheet", "South"));
+
+      assertEquals("South", query.getExcelSheet());
+      assertEquals("South", query.getExcelSheetName());
+   }
+
+   /**
     * The STRUCTURAL reason the alias always wins: {@code TabularSchemaExtractor.extract} places
     * every {@code @View}-referenced param (including {@code excelSheet}) before every param it does
     * not reference (the alias), and {@code TabularQueryContractSupport}'s fill order follows that

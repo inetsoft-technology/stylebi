@@ -121,14 +121,14 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
    /**
     * A second, scalar route to the same {@link #excelSheet} field as {@link #getExcelSheet()} --
     * the tabular catalog SPI's "scalar alias for a Kind B identity property" pattern (see the
-    * {@code tabular-catalog-spi-connector} SKILL). {@code excelSheet} cannot be written through
-    * {@code TabularQueryContractSupport.applyQueryContract}: it carries a {@code tagsMethod}
-    * ({@link #getExcelSheetNames()}), and that method answers {@code [""]} -- never the real sheet
-    * name -- until a file has been downloaded onto THIS query instance, which a freshly-built query
-    * never has. This property carries {@code @Property} but is deliberately kept OUT of
-    * {@code @View}, has no {@code @PropertyEditor}, and above all no {@code tagsMethod} -- that
-    * absence is the entire point, since a {@code tagsMethod} is exactly what makes
-    * {@code excelSheet} unwritable. Membership in the query's settable-property set comes from
+    * {@code tabular-catalog-spi-connector} SKILL). {@code excelSheet} carries a {@code tagsMethod}
+    * ({@link #getExcelSheetNames()}) that answers {@code [""]} -- never the real sheet name --
+    * until a file has been downloaded onto THIS query instance, which a freshly-built query never
+    * has. {@code TabularQueryContractSupport.applyQueryContract} treats such a blank-only list as
+    * "choices not loaded" and writes the value without checking it, so both properties write the
+    * same field. This property carries {@code @Property} but is deliberately kept OUT of
+    * {@code @View} and has no {@code @PropertyEditor} or {@code tagsMethod}, so the catalog's
+    * {@code params} name the sheet without depending on that list. Membership in the query's settable-property set comes from
     * {@code @Property} alone, not from {@code @View} (see {@code TabularSchemaExtractor#extract}:
     * "properties the {@code @View} annotation never mentions are still settable").
     *
@@ -218,7 +218,9 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
          initDelimiter();
       }
 
-      return delimiter;
+      // Until the file is downloaded nothing can be detected and no fallback is stored (see
+      // initDelimiter), so a later read, after the download, still detects the real delimiter.
+      return this.delimiter == null || this.delimiter.isEmpty() ? "," : this.delimiter;
    }
 
    /**
@@ -543,12 +545,17 @@ public class OneDriveQuery extends SelectableTabularQuery implements BrowsableQu
             dlimit = csvInfo.getDelimiter() + "";
          }
 
-         if(!dlimit.equals("\t")) {
+         // A detected tab is kept as the delimiter; readers that check isTab() first still
+         // honor the explicit flag, and the others read the tab from here.
+         if(!dlimit.isEmpty()) {
             this.delimiter = dlimit;
          }
       }
 
-      if(this.delimiter == null || this.delimiter.isEmpty()) {
+      // Store the comma fallback only once a file was downloaded and detection had its chance,
+      // never because nothing was downloaded yet. Reflective property reads, such as the schema
+      // extractor's, reach this method before the path is even set and before the download.
+      if((this.delimiter == null || this.delimiter.isEmpty()) && temp != null) {
          this.delimiter = ",";
       }
    }

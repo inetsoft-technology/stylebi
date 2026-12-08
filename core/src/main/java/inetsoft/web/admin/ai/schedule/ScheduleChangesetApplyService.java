@@ -239,13 +239,25 @@ public class ScheduleChangesetApplyService {
       AssetEntry folder = scheduleGateway.resolveCreateFolder(path, user);
       mutationEntered.set(true);
 
-      scheduleGateway.addScheduleTask(meta, spec.isEnabled(), spec.isDeleteIfNotScheduledToRun(),
-         spec.getStartDate(), spec.getEndDate(), spec.getDescription(), spec.getLocale(),
-         spec.getExecuteAsID(), spec.getConditions(), spec.getActions(),
-         spec.getOwner().getOrgID(), link, folder, timeZone, emailZipPasswords, user);
+      try {
+         scheduleGateway.addScheduleTask(meta, spec.isEnabled(), spec.isDeleteIfNotScheduledToRun(),
+            spec.getStartDate(), spec.getEndDate(), spec.getDescription(), spec.getLocale(),
+            spec.getExecuteAsID(), spec.getConditions(), spec.getActions(),
+            spec.getOwner().getOrgID(), link, folder, timeZone, emailZipPasswords, user);
+      }
+      catch(Exception e) {
+         // EM records a failed create the same way, from inside its own create
+         ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_CREATE, taskId, false, messageOf(e));
+         throw e;
+      }
 
       String after = ScheduleXmlProjection.project(scheduleManager.getScheduleTask(taskId));
       boolean verified = after != null;
+      // The row EM writes for a new task. The gateway stores the task through the Schedule tab's
+      // save, which writes only the edit row, so the create row is written here. A create then
+      // leaves create + edit, the pair EM leaves for New Task followed by Save.
+      ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_CREATE, taskId, verified,
+                              "task not found after create");
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new ApplyOutcome(taskId, null, after, status,
                                    verified ? null : "task not found after create"));
@@ -319,10 +331,20 @@ public class ScheduleChangesetApplyService {
       Permission permission = scheduleGateway.getTaskPermission(taskId);
 
       mutationEntered.set(true);
-      scheduleGateway.removeScheduleTask(taskId, orgId, user);
+
+      try {
+         scheduleGateway.removeScheduleTask(taskId, orgId, user);
+      }
+      catch(Exception e) {
+         // EM records a failed delete in the finally block of its own delete
+         ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_DELETE, taskId, false, messageOf(e));
+         throw e;
+      }
 
       inetsoft.sree.schedule.ScheduleTask afterTask = scheduleManager.getScheduleTask(taskId);
       boolean verified = afterTask == null;
+      ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_DELETE, taskId, verified,
+                              "task still exists after delete");
       // A surviving task that no longer matches the pre-state was already partly modified.
       String stillChanged = !verified && !before.equals(ScheduleXmlProjection.project(afterTask))
          ? "write took effect but its post-write check failed: the task still exists but " +
@@ -356,6 +378,8 @@ public class ScheduleChangesetApplyService {
                // Undo a create: delete the task it created.
                scheduleGateway.removeScheduleTask(undo.taskId, undo.orgId, user);
                boolean verified = scheduleManager.getScheduleTask(undo.taskId) == null;
+               ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_DELETE, undo.taskId, verified,
+                                       "task still present after delete");
                writeAudit(txId, task, undo.taskId, ActionRecord.ACTION_NAME_DELETE,
                          AdminChangeRecord.ACTION_ROLLBACK, null, null,
                          verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
@@ -373,6 +397,8 @@ public class ScheduleChangesetApplyService {
                                                undo.storedTask);
                boolean verified = undo.beforeProjection != null && undo.beforeProjection.equals(
                   ScheduleXmlProjection.project(scheduleManager.getScheduleTask(undo.taskId)));
+               ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_EDIT, undo.taskId, verified,
+                                       "task not restored as it was stored before");
                writeAudit(txId, task, undo.taskId, ActionRecord.ACTION_NAME_EDIT,
                          AdminChangeRecord.ACTION_ROLLBACK, null, null,
                          verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
@@ -399,6 +425,8 @@ public class ScheduleChangesetApplyService {
                }
 
                boolean verified = scheduleManager.getScheduleTask(undo.taskId) != null;
+               ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_CREATE, undo.taskId, verified,
+                                       "task still missing after re-create");
                writeAudit(txId, task, undo.taskId, ActionRecord.ACTION_NAME_CREATE,
                          AdminChangeRecord.ACTION_ROLLBACK, null, null,
                          verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED,
@@ -411,6 +439,12 @@ public class ScheduleChangesetApplyService {
             }
          }
          catch(Exception e) {
+            // the undo write itself threw: a failed row for the action it attempted
+            String attempted = ScheduleChangeRequest.VERB_CREATE.equals(undo.originalVerb) ?
+               ActionRecord.ACTION_NAME_DELETE :
+               ScheduleChangeRequest.VERB_UPDATE.equals(undo.originalVerb) ?
+               ActionRecord.ACTION_NAME_EDIT : ActionRecord.ACTION_NAME_CREATE;
+            ScheduleTaskAudit.write(user, attempted, undo.taskId, false, messageOf(e));
             failures.add(new RollbackFailure(undo.taskId, messageOf(e)));
          }
       }

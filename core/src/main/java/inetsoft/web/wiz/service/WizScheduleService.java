@@ -618,7 +618,19 @@ public class WizScheduleService {
    public TaskView update(String name, TaskRequest request, Principal user, String linkUri)
       throws Exception
    {
-      return views.view(prepareUpdate(name, request, user, linkUri, true), user, true);
+      return update(name, null, request, user, linkUri);
+   }
+
+   /**
+    * {@link #update(String, TaskRequest, Principal, String)} for the task of {@code owner}
+    * (Bug #83320): a task shared with the caller's group that the Schedule page lets the caller
+    * change. A null or blank owner, or the caller, is the caller's own task.
+    */
+   public TaskView update(String name, String owner, TaskRequest request, Principal user,
+                          String linkUri)
+      throws Exception
+   {
+      return views.view(prepareUpdate(name, owner, request, user, linkUri, true), user, true);
    }
 
    /**
@@ -629,8 +641,17 @@ public class WizScheduleService {
                                   String linkUri)
       throws Exception
    {
-      return inFolder(views.view(prepareUpdate(name, request, user, linkUri, false), user, true),
-                      request, user);
+      return validateUpdate(name, null, request, user, linkUri);
+   }
+
+   /** {@link #validateUpdate(String, TaskRequest, Principal, String)} for the task of an owner. */
+   public TaskView validateUpdate(String name, String owner, TaskRequest request, Principal user,
+                                  String linkUri)
+      throws Exception
+   {
+      return inFolder(
+         views.view(prepareUpdate(name, owner, request, user, linkUri, false), user, true),
+         request, user);
    }
 
    /**
@@ -640,8 +661,8 @@ public class WizScheduleService {
     *
     * @return the stored task, or the one that would be stored.
     */
-   private ScheduleTask prepareUpdate(String name, TaskRequest request, Principal user,
-                                      String linkUri, boolean store)
+   private ScheduleTask prepareUpdate(String name, String owner, TaskRequest request,
+                                      Principal user, String linkUri, boolean store)
       throws Exception
    {
       if(request == null) {
@@ -650,7 +671,8 @@ public class WizScheduleService {
 
       request = WizScheduleTaskOptions.withAliases(request);
       access.requireScheduleAccess(user);
-      ScheduleTask stored = requireOwnTask(name, user);
+      ScheduleTask stored = requireWritableTask(name, owner, user);
+      ScheduleTaskScope scope = scopeOf(stored, user);
       IdentityID caller = WizDashboardAccess.caller(user);
       Principal real = WizDashboardAccess.realUser(user);
       // the move is checked with the rest, before anything is saved
@@ -748,16 +770,15 @@ public class WizScheduleService {
 
       WizScheduleTaskOptions.Applied applied = WizScheduleTaskOptions.apply(
          request.options(), options.build(), stored, scheduleTaskService, real);
-      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder().from(base)
+      ScheduleTaskEditorModel model = keepOwner(ScheduleTaskEditorModel.builder().from(base)
          .conditions(conditions)
          .actions(actions)
          .options(applied.model())
-         .build();
+         .build(), stored, scope);
       List<String> dashboardPath = actionList ? builtActions.paths() :
          entry == null ? List.of() : List.of(entry.getPath());
       ScheduleTask candidate = WizScheduleTaskOptions.guarded(applied, dashboardPath, () -> refused(
-         () -> scheduleTaskService.validateTask(
-            model, linkUri, real, false, ScheduleTaskScope.OWN)));
+         () -> scheduleTaskService.validateTask(model, linkUri, real, false, scope)));
       requireUsable(candidate, filled);
       WizScheduleTaskOptions.requireApplied(applied, candidate);
       WizScheduleTaskOptions.requireStorable(applied, scheduleManager, candidate, real,
@@ -779,7 +800,7 @@ public class WizScheduleService {
       }
 
       ScheduleTaskDialogModel saved = WizScheduleTaskOptions.guarded(applied, dashboardPath, () -> refused(
-         () -> scheduleTaskService.saveTask(model, linkUri, real, false, ScheduleTaskScope.OWN)));
+         () -> scheduleTaskService.saveTask(model, linkUri, real, false, scope)));
 
       if(folderMove != null) {
          scheduleTaskFolderService.moveScheduleItems(
@@ -796,8 +817,18 @@ public class WizScheduleService {
     * condition, action and option of the task, in the Schedule tab's own vocabulary.
     */
    public ScheduleTaskEditorModel getEditorModel(String name, Principal user) throws Exception {
+      return getEditorModel(name, null, user);
+   }
+
+   /**
+    * {@link #getEditorModel(String, Principal)} for the task of {@code owner} (Bug #83320): a task
+    * shared with the caller's group that the Schedule page lets the caller change.
+    */
+   public ScheduleTaskEditorModel getEditorModel(String name, String owner, Principal user)
+      throws Exception
+   {
       access.requireScheduleAccess(user);
-      ScheduleTask stored = requireOwnTask(name, user);
+      ScheduleTask stored = requireWritableTask(name, owner, user);
       return scheduleTaskService.getEditorModel(stored, WizDashboardAccess.realUser(user));
    }
 
@@ -811,6 +842,19 @@ public class WizScheduleService {
     */
    public TaskView saveEditorModel(String name, String folder, ScheduleTaskEditorModel model,
                                    boolean store, Principal user, String linkUri)
+      throws Exception
+   {
+      return saveEditorModel(name, null, folder, model, store, user, linkUri);
+   }
+
+   /**
+    * {@link #saveEditorModel(String, String, ScheduleTaskEditorModel, boolean, Principal, String)}
+    * over the task of {@code owner} (Bug #83320). A task of another owner keeps its owner: the
+    * model's {@code options.owner} must be empty or that owner.
+    */
+   public TaskView saveEditorModel(String name, String owner, String folder,
+                                   ScheduleTaskEditorModel model, boolean store, Principal user,
+                                   String linkUri)
       throws Exception
    {
       if(model == null) {
@@ -840,19 +884,20 @@ public class WizScheduleService {
             model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, true));
       }
       else {
-         ScheduleTask stored = requireOwnTask(name, user);
-         ScheduleTaskEditorModel bound = ScheduleTaskEditorModel.builder().from(model)
+         ScheduleTask stored = requireWritableTask(name, owner, user);
+         ScheduleTaskScope scope = scopeOf(stored, user);
+         ScheduleTaskEditorModel bound = keepOwner(ScheduleTaskEditorModel.builder().from(model)
             .oldTaskName(stored.getTaskId())
             .orgId(null)
-            .build();
+            .build(), stored, scope);
 
          ScheduleTask built = refused(() -> scheduleTaskService.validateTask(
-            bound, linkUri, real, false, ScheduleTaskScope.OWN));
+            bound, linkUri, real, false, scope));
          requireOptionsKept(model, built, stored, real);
 
          if(store) {
             ScheduleTaskDialogModel saved = refused(() -> scheduleTaskService.saveTask(
-               bound, linkUri, real, false, ScheduleTaskScope.OWN));
+               bound, linkUri, real, false, scope));
             task = scheduleManager.getScheduleTask(saved.name());
          }
          else {
@@ -871,13 +916,17 @@ public class WizScheduleService {
                                    ScheduleTask stored, Principal real)
       throws Exception
    {
-      // the From address is a server setting, not a user option, so it is checked first and is
-      // not skipped when the user holds every option
+      // the From address and the secrets store are server settings, not user options, so they
+      // are checked first and are not skipped when the user holds every option
       IdentityID owner = WizDashboardAccess.caller(real);
+      WizScheduleEditorOptions.StoredActions storedActions = stored == null ? null :
+         () -> scheduleTaskService.getEditorModel(stored, real).actions();
       WizScheduleEditorOptions.requireFromKept(
-         asked.actions(),
-         stored == null ? null : () -> scheduleTaskService.getEditorModel(stored, real).actions(),
+         asked.actions(), storedActions,
          environment.fromEmailEnabled(), () -> environment.defaultSenders(owner));
+      // Bug #83331: a secret id needs a secrets store, which a server with local secrets lacks
+      WizScheduleEditorOptions.requireSecretsKept(
+         asked.actions(), storedActions, Tool.isCloudSecrets());
       ScheduleTaskService.ActionFeatures features = scheduleTaskService.getActionFeatures(real);
       boolean startTime = scheduleTaskService.isStartTimeEnabled(real);
 
@@ -918,14 +967,23 @@ public class WizScheduleService {
    }
 
    /**
-    * The tasks a delete of several of the caller's own tasks would remove, refusing what it would
-    * refuse for any one of them (naming it); nothing is removed. The names are the caller's own
-    * tasks, each once. A task that waits on another one of them does not stop that one.
+    * The tasks a delete of several tasks would remove, refusing what it would refuse for any one
+    * of them (naming it); nothing is removed. The tasks are the caller's own, or tasks of another
+    * owner that the Schedule page lets the caller remove (Bug #83320), each once. A task that waits
+    * on another one of them does not stop that one.
     */
    public List<TaskView> validateDeleteTasks(List<String> names, Principal user) throws Exception {
+      return validateDeleteTasks(names, null, user);
+   }
+
+   /** {@link #validateDeleteTasks(List, Principal)} with an owner for any of the tasks. */
+   public List<TaskView> validateDeleteTasks(List<String> names, List<TaskRef> tasks,
+                                             Principal user)
+      throws Exception
+   {
       List<TaskView> views = new ArrayList<>();
 
-      for(ScheduleTask task : requireDeletableBatch(names, user)) {
+      for(ScheduleTask task : requireDeletableBatch(refs(names, tasks), user)) {
          views.add(this.views.view(task, user, false));
       }
 
@@ -933,13 +991,20 @@ public class WizScheduleService {
    }
 
    /**
-    * Deletes several of the caller's own tasks, all or none: every one is checked before any is
-    * removed. The tasks that wait on another one of them are removed first.
+    * Deletes several tasks, all or none: every one is checked before any is removed. The tasks
+    * that wait on another one of them are removed first.
     *
     * @return the names of the removed tasks, in the order they were given.
     */
    public List<String> deleteTasks(List<String> names, Principal user) throws Exception {
-      List<ScheduleTask> tasks = requireDeletableBatch(names, user);
+      return deleteTasks(names, null, user);
+   }
+
+   /** {@link #deleteTasks(List, Principal)} with an owner for any of the tasks. */
+   public List<String> deleteTasks(List<String> names, List<TaskRef> refs, Principal user)
+      throws Exception
+   {
+      List<ScheduleTask> tasks = requireDeletableBatch(refs(names, refs), user);
       List<ScheduleTask> pending = new ArrayList<>(tasks);
 
       while(!pending.isEmpty()) {
@@ -961,6 +1026,26 @@ public class WizScheduleService {
       return tasks.stream().map(ScheduleTask::getName).toList();
    }
 
+   /** The tasks of a batch request: the {@code names} (the caller's own) and the owned ones. */
+   private static List<TaskRef> refs(List<String> names, List<TaskRef> tasks) {
+      if(names != null && !names.isEmpty() && tasks != null && !tasks.isEmpty()) {
+         throw new IllegalArgumentException(
+            "Give either 'names' (your own tasks) or 'tasks' ({name, owner} per task), not both.");
+      }
+
+      if(tasks != null && !tasks.isEmpty()) {
+         return tasks;
+      }
+
+      return names == null ? null :
+         names.stream().map(n -> new TaskRef(n, null)).toList();
+   }
+
+   /** A task named for a delete: its name and, for a task of another owner, the owner. */
+   @JsonIgnoreProperties(ignoreUnknown = false)
+   public record TaskRef(String name, String owner) {
+   }
+
    private static boolean waitsOn(ScheduleTask waiting, ScheduleTask awaited) {
       java.util.Enumeration<String> dependency = waiting.getDependency();
 
@@ -973,22 +1058,25 @@ public class WizScheduleService {
       return false;
    }
 
-   private List<ScheduleTask> requireDeletableBatch(List<String> names, Principal user)
+   private List<ScheduleTask> requireDeletableBatch(List<TaskRef> refs, Principal user)
       throws Exception
    {
       access.requireScheduleAccess(user);
 
-      if(names == null || names.isEmpty()) {
+      if(refs == null || refs.isEmpty()) {
          throw new IllegalArgumentException("'names' needs at least one task name.");
       }
 
       IdentityID caller = WizDashboardAccess.caller(user);
       Set<String> ids = new java.util.LinkedHashSet<>();
 
-      for(int i = 0; i < names.size(); i++) {
-         String clean = requireName(names.get(i));
+      for(int i = 0; i < refs.size(); i++) {
+         TaskRef ref = refs.get(i);
+         String clean = requireName(ref == null ? null : ref.name());
+         IdentityID owner = ref.owner() == null || ref.owner().isBlank() ? caller :
+            ownerId(ref.owner(), caller);
 
-         if(!ids.add(ScheduleManager.getTaskId(caller.convertToKey(), clean))) {
+         if(!ids.add(ScheduleManager.getTaskId(owner.convertToKey(), clean))) {
             throw new IllegalArgumentException(
                "'names[" + i + "]': the task \"" + clean + "\" is listed twice.");
          }
@@ -996,8 +1084,8 @@ public class WizScheduleService {
 
       List<ScheduleTask> tasks = new ArrayList<>();
 
-      for(int i = 0; i < names.size(); i++) {
-         tasks.add(requireDeletable(names.get(i), user, ids));
+      for(TaskRef ref : refs) {
+         tasks.add(requireDeletable(ref.name(), ref.owner(), user, ids));
       }
 
       return tasks;
@@ -1005,7 +1093,12 @@ public class WizScheduleService {
 
    /** Deletes one of the caller's own tasks, unless another task waits on it. */
    public void delete(String name, Principal user) throws Exception {
-      ScheduleTask task = requireDeletable(name, user);
+      delete(name, null, user);
+   }
+
+   /** {@link #delete(String, Principal)} for the task of {@code owner} (Bug #83320). */
+   public void delete(String name, String owner, Principal user) throws Exception {
+      ScheduleTask task = requireDeletable(name, owner, user, Set.of());
       // the manager repeats the dependency check as a backstop, but its refusal is an untyped
       // exception that the wiz error handler would report as a server bug
       scheduleManager.removeScheduleTask(task.getTaskId(), user, true);
@@ -1017,7 +1110,12 @@ public class WizScheduleService {
     * asking for the go-ahead.
     */
    public TaskView validateDelete(String name, Principal user) throws Exception {
-      ScheduleTask task = requireDeletable(name, user);
+      return validateDelete(name, null, user);
+   }
+
+   /** {@link #validateDelete(String, Principal)} for the task of {@code owner} (Bug #83320). */
+   public TaskView validateDelete(String name, String owner, Principal user) throws Exception {
+      ScheduleTask task = requireDeletable(name, owner, user, Set.of());
       return views.view(task, user, false);
    }
 
@@ -1122,22 +1220,17 @@ public class WizScheduleService {
 
    /**
     * The one check shared by {@link #delete} and {@link #validateDelete}: the task is the
-    * caller's own, the Schedule tab would let them remove it, and no other task is set to run
-    * after it or to run it.
+    * caller's own or one the caller may change (see {@link #requireWritableTask}), the Schedule
+    * tab would let them remove it, and no other task is set to run after it or to run it. A task
+    * deleted together with the tasks in {@code together} (their ids) does not stop a task that
+    * waits on it and is deleted too.
     */
-   private ScheduleTask requireDeletable(String name, Principal user) throws Exception {
-      return requireDeletable(name, user, Set.of());
-   }
-
-   /**
-    * {@link #requireDeletable(String, Principal)} for a task deleted together with the tasks in
-    * {@code together} (their ids): a task that waits on it and is deleted too does not stop it.
-    */
-   private ScheduleTask requireDeletable(String name, Principal user, Set<String> together)
+   private ScheduleTask requireDeletable(String name, String owner, Principal user,
+                                         Set<String> together)
       throws Exception
    {
       access.requireScheduleAccess(user);
-      ScheduleTask task = requireOwnTask(name, user);
+      ScheduleTask task = requireWritableTask(name, owner, user);
 
       if(!scheduleTaskService.canDeleteTask(task, WizDashboardAccess.realUser(user))) {
          throw new SecurityException(
@@ -1183,10 +1276,76 @@ public class WizScheduleService {
       if(task == null || !caller.equals(task.getOwner())) {
          throw new IllegalArgumentException(
             "No schedule task named \"" + clean + "\" of yours; list_dashboard_schedules " +
-            "returns your tasks.");
+            "returns your tasks. A task shared with you by its owner's group is addressed with " +
+            "its 'owner'.");
       }
 
       return task;
+   }
+
+   /**
+    * The task the caller may read for change, update or delete (Bug #83320). Without an owner, or
+    * with the caller as owner, it is the caller's own task. A task of another owner must be one the
+    * Schedule page lists for the caller ({@link #requireVisibleTask}) and that the page lets them
+    * change ({@link ScheduleTaskService#canDeleteTask}, which holds the "Modify By Owner Only"
+    * setting); a task the setting keeps from them is refused, naming it.
+    */
+   private ScheduleTask requireWritableTask(String name, String owner, Principal user) {
+      IdentityID caller = WizDashboardAccess.caller(user);
+
+      if(owner == null || owner.isBlank() || ownerId(owner, caller).equals(caller)) {
+         return requireOwnTask(name, user);
+      }
+
+      Principal real = WizDashboardAccess.realUser(user);
+      ScheduleTask task = requireVisibleTask(name, owner, user, real);
+
+      if(!scheduleTaskService.canDeleteTask(task, real)) {
+         throw new SecurityException(
+            "You do not have permission to change the schedule task \"" + requireName(name) +
+            "\" of " + ownerId(owner, caller).getName() + " (it can only be changed by its owner " +
+            "or an administrator).");
+      }
+
+      return task;
+   }
+
+   /** OWN for the caller's own task; PERMITTED for one shared with them (checked by the caller). */
+   private static ScheduleTaskScope scopeOf(ScheduleTask stored, Principal user) {
+      return WizDashboardAccess.caller(user).equals(stored.getOwner()) ?
+         ScheduleTaskScope.OWN : ScheduleTaskScope.PERMITTED;
+   }
+
+   /**
+    * The model of a save of a task of another owner with the task's real owner in
+    * {@code options.owner}. The PERMITTED scope does not hold the owner, and a save without one
+    * resolves the task's name in the caller's namespace, which would move the task to the caller.
+    * A model that names another owner is refused. A save of the caller's own task is unchanged.
+    */
+   private ScheduleTaskEditorModel keepOwner(ScheduleTaskEditorModel model, ScheduleTask stored,
+                                             ScheduleTaskScope scope)
+   {
+      if(scope == ScheduleTaskScope.OWN) {
+         return model;
+      }
+
+      String owner = stored.getOwner().getName();
+      TaskOptionsPaneModel options = model.options();
+
+      if(options != null && !Tool.isEmptyString(options.owner()) &&
+         !owner.equals(options.owner()) &&
+         !stored.getOwner().convertToKey().equals(options.owner()))
+      {
+         throw new SecurityException(
+            "The owner of a task shared with you cannot be changed: options.owner is \"" +
+            options.owner() + "\", the task's owner is \"" + owner + "\".");
+      }
+
+      TaskOptionsPaneModel.Builder builder = options == null ?
+         TaskOptionsPaneModel.builder() : TaskOptionsPaneModel.builder().from(options);
+      return ScheduleTaskEditorModel.builder().from(model)
+         .options(builder.owner(owner).build())
+         .build();
    }
 
    /** The position of the task's first dashboard action, -1 when it has none. */
@@ -1416,7 +1575,7 @@ public class WizScheduleService {
                            WizScheduleActions.field(i, "bookmarks"));
          }
 
-         String password = applyEmail(action, spec.email(), same, ambiguous[i], i);
+         String password = applyEmail(action, spec.email(), same, ambiguous[i], i, secrets);
          WizScheduleDelivery.Lists lists = new WizScheduleDelivery.Lists(
             () -> environment.dashboardLists(entry, user));
          WizScheduleDelivery.SaveFiles saveFiles = spec.saveToDisk() == null ? null :
@@ -1600,7 +1759,7 @@ public class WizScheduleService {
     * model, null to keep the model's (the stored one is a placeholder the save resolves).
     */
    private String applyEmail(ViewsheetAction action, EmailSpec email, boolean same,
-                             boolean ambiguous, int index)
+                             boolean ambiguous, int index, boolean secrets)
    {
       if(email == null) {
          return null;
@@ -1671,12 +1830,16 @@ public class WizScheduleService {
          action.setCompressFile(email.bundledAsZip());
       }
 
-      return applyZipSecret(action, email, same, ambiguous, prefix);
+      return applyZipSecret(action, email, same, ambiguous, prefix, secrets);
    }
 
-   /** The zip password or secret id of an entry, refused when the attachment is not zipped. */
-   private static String applyZipSecret(ViewsheetAction action, EmailSpec email, boolean same,
-                                        boolean ambiguous, String prefix)
+   /**
+    * The zip password or secret id of an entry, refused when the attachment is not zipped, or when
+    * an id is given while the server keeps no secrets store (Bug #83331) unless the stored action
+    * already holds that id.
+    */
+   static String applyZipSecret(ViewsheetAction action, EmailSpec email, boolean same,
+                                boolean ambiguous, String prefix, boolean secrets)
    {
       boolean secret = email.secretId() != null && !email.secretId().isBlank();
       boolean password = email.password() != null;
@@ -1699,8 +1862,16 @@ public class WizScheduleService {
       }
 
       if(secret) {
+         String id = email.secretId().trim();
+
+         if(!secrets && !(same && action.isUseCredential() && id.equals(action.getSecretId()))) {
+            throw new IllegalArgumentException(
+               "'" + prefix + ".secretId' is not available: this server does not store " +
+               "secrets; give '" + prefix + ".password'.");
+         }
+
          action.setUseCredential(true);
-         action.setSecretId(email.secretId().trim());
+         action.setSecretId(id);
          return null;
       }
 
@@ -2472,11 +2643,14 @@ public class WizScheduleService {
     * or update, and the full actions of the single read) and {@code actions-delivery} (the
     * {@code saveToDisk}, {@code notification} and {@code alert} of an action) and {@code folders}
     * (the {@code folder} of a create or update, the folder routes and the delete of several
-    * tasks) and {@code run} (the routes that run a task now and stop its current run).
+    * tasks) and {@code run} (the routes that run a task now and stop its current run) and
+    * {@code task-owner-write} (the {@code owner} of the editor read, update, delete and validate
+    * routes, and the {@code tasks} of the delete of several tasks: a task shared with the caller's
+    * group, and {@code changeable} on a task view).
     */
    static final List<String> FEATURES =
       List.of("list-v2", "options", "conditions", "task-options", "actions", "actions-delivery",
-              "folders", "run");
+              "folders", "run", "task-owner-write");
 
    public record FormatOptions(List<String> formats, String defaultFormat,
                                List<String> features)
@@ -2724,12 +2898,15 @@ public class WizScheduleService {
     * A task as the Schedule page shows it. {@code path} through {@code bookmarks} are the first
     * dashboard action's fields, as earlier plugin versions read them; they are absent for a task
     * without a dashboard action. {@code options} is set for a single read and for the task a create or
-    * update stores or, as a dry run, would store.
+    * update stores or, as a dry run, would store. {@code editable} is what the page itself lets the
+    * caller do; {@code changeable} is what the editor, update and delete routes accept for the task
+    * (Bug #83320): {@link ScheduleTaskService#canDeleteTask}, which holds the "Modify By Owner
+    * Only" setting.
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record TaskView(String name, String owner, boolean ownerIsYou, String folder,
                           boolean enabled, String description, boolean editable,
-                          List<ConditionView> conditions, List<ActionView> actions,
+                          boolean changeable, List<ConditionView> conditions, List<ActionView> actions,
                           StatusView status, OptionsView options, String path, String scope,
                           List<String> schedule, List<String> to, List<String> cc,
                           List<String> bcc, String subject, String message, String format,
@@ -2738,7 +2915,7 @@ public class WizScheduleService {
       /** This view with {@code folder} replaced. */
       TaskView withFolder(String folder) {
          return new TaskView(name, owner, ownerIsYou, folder, enabled, description, editable,
-                             conditions, actions, status, options, path, scope, schedule, to, cc,
+                             changeable, conditions, actions, status, options, path, scope, schedule, to, cc,
                              bcc, subject, message, format, bookmarks);
       }
    }

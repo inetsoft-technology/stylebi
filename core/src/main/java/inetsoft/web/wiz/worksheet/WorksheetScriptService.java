@@ -272,10 +272,8 @@ public class WorksheetScriptService {
     *
     * <p>The principal is the runtime OWNER ({@code rws.getUser()}), the real browser-session
     * principal, never the agent principal: {@code WizServiceAuthenticationFilter} tags every
-    * agent/JWT principal {@code wiz=true}, which makes {@code WizDelegatingCheckPermissionStrategy}
-    * bypass every permission check for it (accepted trust boundary, Redmine #76630), so a check on
-    * the agent would always be true. {@code editService.resolve} has already proven that the owner
-    * is the agent's user.
+    * agent/JWT principal {@code wiz=true}. {@code editService.resolve} has already proven that the
+    * owner is the agent's user.
     */
    private void requireFreeFormSql(RuntimeWorksheet rws) throws PairingException {
       if(!sqlAllowedFor(rws)) {

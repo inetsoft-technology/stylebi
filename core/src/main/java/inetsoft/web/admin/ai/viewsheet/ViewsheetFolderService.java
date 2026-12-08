@@ -17,12 +17,19 @@
  */
 package inetsoft.web.admin.ai.viewsheet;
 
+import inetsoft.report.internal.Util;
 import inetsoft.sree.RepletRegistry;
 import inetsoft.sree.RepletRegistryManager;
+import inetsoft.sree.RepositoryEntry;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.ai.AdminIdentityRefs;
 import inetsoft.web.admin.content.repository.RepletRegistryService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -175,11 +182,56 @@ public class ViewsheetFolderService {
    public void updateFolderMetadata(String normalizedPath, IdentityID owner, String alias,
                                     String description, Principal principal) throws Exception
    {
-      repletRegistryService.updateRepositoryFolder(
-         normalizedPath, owner, normalizedPath, owner, alias, description, false, null, null,
-         principal);
+      // the same Folder / edit record EM's own folder Apply writes, so the change shows in
+      // EM Auditing > Modification History; failure unless the update returns
+      ActionRecord record = newEditActionRecord(normalizedPath, owner, principal);
+
+      try {
+         repletRegistryService.updateRepositoryFolder(
+            normalizedPath, owner, normalizedPath, owner, alias, description, false, null, null,
+            principal);
+         record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+      }
+      catch(Exception e) {
+         record.setActionError(e.getMessage());
+         throw e;
+      }
+      finally {
+         auditAction(record, principal);
+      }
    }
 
+   private static ActionRecord newEditActionRecord(String path, IdentityID owner,
+                                                   Principal principal)
+   {
+      try {
+         ActionRecord record = SUtil.getActionRecord(
+            principal, ActionRecord.ACTION_NAME_EDIT, path, ActionRecord.OBJECT_TYPE_FOLDER);
+         record.setObjectName(Util.getObjectFullPath(
+            RepositoryEntry.REPOSITORY | RepositoryEntry.FOLDER, path, principal, owner));
+         record.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+         return record;
+      }
+      catch(Exception e) {
+         LOG.error("Failed to build the product audit record for folder {}", path, e);
+         return null;
+      }
+   }
+
+   private static void auditAction(ActionRecord record, Principal principal) {
+      if(record == null) {
+         return;
+      }
+
+      try {
+         Audit.getInstance().auditAction(record, principal);
+      }
+      catch(Exception e) {
+         LOG.error("Failed to write the product audit record {}", record.getObjectName(), e);
+      }
+   }
+
+   private static final Logger LOG = LoggerFactory.getLogger(ViewsheetFolderService.class);
    private final RepletRegistryManager repletRegistryManager;
    private final RepletRegistryService repletRegistryService;
 }

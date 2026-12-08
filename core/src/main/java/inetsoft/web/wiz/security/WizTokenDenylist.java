@@ -95,6 +95,24 @@ public final class WizTokenDenylist {
    }
 
    /**
+    * Revokes every token issued to a StyleBI browser session (the token's {@code clientSession}
+    * claim), for when that session logs out. Held for the longest a token lives, so a token
+    * issued before the logout stays refused until it would have expired anyway.
+    */
+   public static void revokeSession(String sessionId, long expiresAtMs) {
+      if(sessionId != null && !sessionId.isEmpty()) {
+         revoke(SESSION_PREFIX + sessionId, expiresAtMs);
+      }
+   }
+
+   /**
+    * @return true if the session logged out and the tokens issued to it have not yet expired.
+    */
+   public static boolean isSessionRevoked(String sessionId) {
+      return sessionId != null && !sessionId.isEmpty() && isRevoked(SESSION_PREFIX + sessionId);
+   }
+
+   /**
     * @return true if the token hash was revoked and the token has not yet expired.
     */
    public static boolean isRevoked(String tokenHash) {
@@ -116,4 +134,5 @@ public final class WizTokenDenylist {
 
    private static volatile Map<String, Long> testMap;
    private static final String MAP_NAME = "inetsoft.web.wiz.revokedTokens";
+   private static final String SESSION_PREFIX = "session:";
 }

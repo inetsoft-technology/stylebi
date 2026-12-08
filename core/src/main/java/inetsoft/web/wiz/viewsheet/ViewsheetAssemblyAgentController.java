@@ -17,6 +17,7 @@
  */
 package inetsoft.web.wiz.viewsheet;
 
+import inetsoft.report.composition.event.AssetEventUtil;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.ResourceAction;
@@ -67,6 +68,8 @@ import inetsoft.util.Catalog;
 import inetsoft.util.InvalidUserException;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.util.audit.AuditRecordUtils;
 import inetsoft.util.audit.BookmarkRecord;
 import inetsoft.util.gui.ObjectInfo;
@@ -1389,9 +1392,8 @@ public class ViewsheetAssemblyAgentController {
     * (Redmine #81326). The native Viewer refuses to create or overwrite a bookmark for a user
     * without the {@code Bookmark} action permission, in
     * {@link VSBookmarkService#checkAddBookmark} -- the only place that permission is checked on
-    * the server. That check is handed this controller's wiz-tagged principal, which
-    * {@code WizDelegatingCheckPermissionStrategy} approves unconditionally, so it is repeated
-    * here on the real user's grants, before anything is written. Opening, listing, deleting and
+    * the server. That check is repeated here on the request principal's grants, before
+    * anything is written. Opening, listing, deleting and
     * renaming bookmarks stay unchecked, as in the Viewer.
     */
    private void requireBookmarkPermission(Principal user, String tool) throws SecurityException {
@@ -1405,15 +1407,12 @@ public class ViewsheetAssemblyAgentController {
    /**
     * Evaluates a user-facing viewsheet action ({@code Bookmark}, {@code ShareBookmark},
     * {@code ShareToAll}) against the real user's grants. Every request on this controller
-    * carries a wiz-tagged principal, which {@code WizDelegatingCheckPermissionStrategy} approves
-    * unconditionally (Redmine #76630); Redmine #79486 and #81326 carve these resources out of
-    * that bypass, so the check runs on a copy of the principal with the wiz tag removed (same
-    * name, roles, groups and organization).
+    * carries a wiz principal with the user's real roles, groups and organization.
     */
    private boolean hasActionPermission(Principal user, String resource)
       throws SecurityException
    {
-      return securityEngine.checkPermission(WizUtil.nonWizCopy(user), ResourceType.VIEWSHEET_ACTION,
+      return securityEngine.checkPermission(user, ResourceType.VIEWSHEET_ACTION,
                                             resource, ResourceAction.READ);
    }
 
@@ -1708,7 +1707,7 @@ public class ViewsheetAssemblyAgentController {
       // ExportExpandComponents toolbar actions are evaluated on a copy without the wiz tag (and
       // without the login check, which a toolbar action would otherwise fail). The copy is only
       // used for these checks; the export itself keeps running as the wiz principal.
-      Principal permissionUser = WizUtil.toolbarCheckPrincipal(user);
+      Principal permissionUser = user;
 
       if(!securityEngine.checkPermission(permissionUser, ResourceType.VIEWSHEET_TOOLBAR_ACTION,
                                          "Export", ResourceAction.READ))
@@ -3864,16 +3863,30 @@ public class ViewsheetAssemblyAgentController {
          }
       }
 
-      // Bug #79530: WizDelegatingCheckPermissionStrategy approves the engine's own WRITE checks
-      // for a wiz principal, so the user's real write permission is verified here, before
-      // ensureParentFolder creates anything and before setViewsheet writes.
+      // Bug #79530: verify the user's write permission here, before ensureParentFolder creates
+      // anything and before setViewsheet writes.
       WizUtil.requireSaveWritePermission(viewsheetService.getAssetRepository(), entry, xp,
                                          "viewsheet");
 
       Map<String, Object> result = new LinkedHashMap<>();
 
-      if(entry != oldEntry && ensureParentFolder(entry, WizUtil.saveCheckPrincipal(xp))) {
-         result.put("createdFolder", entry.getParent().getPath());
+      // Mirrors the Composer UI's audit: a named save (SaveViewsheetDialogService) records a
+      // create, success or failure; an in-place save (ComposerViewsheetService) records an edit
+      // only after it succeeds. Everything rejected above, the duplicate-name prompt and the
+      // write-permission check included, is UI pre-validation and writes no record.
+      boolean named = name != null && !name.isEmpty();
+      AssetEntry auditParent = entry.getParent();
+      String objectName =
+         (auditParent != null ? auditParent.getDescription() + "/" : "") + entry.getName();
+
+      try {
+         if(entry != oldEntry && ensureParentFolder(entry, xp)) {
+            result.put("createdFolder", entry.getParent().getPath());
+         }
+      }
+      catch(PairingException e) {
+         auditSave(named, entry, objectName, xp, e.getMessage());
+         throw e;
       }
 
       try {
@@ -3925,9 +3938,11 @@ public class ViewsheetAssemblyAgentController {
          }
       }
       catch(Exception e) {
+         auditSave(named, entry, objectName, xp, e.getMessage());
          throw new PairingException("Failed to save viewsheet: " + e.getMessage(), e);
       }
 
+      auditSave(named, entry, objectName, xp, null);
       broadcast.broadcastSave(rvs, rvs.getID(), user);
 
       if(result.get("reloaded") != null && rvs.getSocketSessionId() != null) {
@@ -3935,6 +3950,29 @@ public class ViewsheetAssemblyAgentController {
       }
 
       return result;
+   }
+
+   /**
+    * Writes the save's audit record: a create (success or failure) for a named save, an edit for
+    * an in-place save that succeeded. A failed in-place save writes nothing, as in the UI.
+    */
+   private static void auditSave(boolean named, AssetEntry entry, String objectName,
+                                 XPrincipal xp, String error)
+   {
+      if(!named && error != null) {
+         return;
+      }
+
+      ActionRecord record = SUtil.getActionRecord(
+         xp, named ? ActionRecord.ACTION_NAME_CREATE : ActionRecord.ACTION_NAME_EDIT, objectName,
+         AssetEventUtil.getObjectType(entry));
+
+      if(error != null) {
+         record.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+         record.setActionError(error);
+      }
+
+      Audit.getInstance().auditAction(record, xp);
    }
 
    /**

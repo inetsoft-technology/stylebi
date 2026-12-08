@@ -34,8 +34,10 @@ import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -190,7 +192,7 @@ class WizScheduleControllerRefusalTest {
 
    @Test
    void severalTasksAreDeletedTogether() throws Exception {
-      when(service.deleteTasks(any(), any())).thenReturn(java.util.List.of("a", "b"));
+      when(service.deleteTasks(any(), any(), any())).thenReturn(java.util.List.of("a", "b"));
 
       mvc.perform(post("/api/wiz/v1/schedule/tasks/delete").accept(MediaType.APPLICATION_JSON)
                      .contentType(MediaType.APPLICATION_JSON)
@@ -200,9 +202,45 @@ class WizScheduleControllerRefusalTest {
          .andExpect(jsonPath("$.names[1]").value("b"));
    }
 
+   /** Bug #83320: the owner of a shared task reaches the editor, update and delete routes. */
+   @Test
+   void theOwnerOfASharedTaskReachesTheWriteRoutes() throws Exception {
+      mvc.perform(get("/api/wiz/v1/schedule/tasks/T/editor?owner=alice")
+                     .accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isOk());
+      verify(service).getEditorModel(org.mockito.ArgumentMatchers.eq("T"),
+                                     org.mockito.ArgumentMatchers.eq("alice"), any());
+
+      mvc.perform(delete("/api/wiz/v1/schedule/tasks/T?owner=alice")
+                     .accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isOk());
+      verify(service).delete(org.mockito.ArgumentMatchers.eq("T"),
+                             org.mockito.ArgumentMatchers.eq("alice"), any());
+
+      mvc.perform(delete("/api/wiz/v1/schedule/tasks/T").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isOk());
+      verify(service).delete(org.mockito.ArgumentMatchers.eq("T"),
+                             org.mockito.ArgumentMatchers.isNull(), any());
+   }
+
+   @Test
+   void severalTasksWithOwnersAreDeletedTogether() throws Exception {
+      when(service.deleteTasks(any(), any(), any())).thenReturn(java.util.List.of("a", "b"));
+
+      mvc.perform(post("/api/wiz/v1/schedule/tasks/delete").accept(MediaType.APPLICATION_JSON)
+                     .contentType(MediaType.APPLICATION_JSON)
+                     .content("{\"tasks\":[{\"name\":\"a\"},{\"name\":\"b\",\"owner\":\"alice\"}]}"))
+         .andExpect(status().isOk());
+
+      verify(service).deleteTasks(org.mockito.ArgumentMatchers.isNull(),
+         org.mockito.ArgumentMatchers.eq(java.util.List.of(
+            new WizScheduleService.TaskRef("a", null),
+            new WizScheduleService.TaskRef("b", "alice"))), any());
+   }
+
    @Test
    void aRefusedBulkDeleteNamesTheTask() throws Exception {
-      when(service.validateDeleteTasks(any(), any())).thenThrow(new IllegalArgumentException(
+      when(service.validateDeleteTasks(any(), any(), any())).thenThrow(new IllegalArgumentException(
          "Cannot remove the task \"a\": the task \"b\" waits on it."));
 
       mvc.perform(post("/api/wiz/v1/schedule/tasks/delete/validate")
@@ -214,7 +252,7 @@ class WizScheduleControllerRefusalTest {
 
    @Test
    void aDuplicateNameIsAConflictNamingTheDuplicate() throws Exception {
-      when(service.getEditorModel(anyString(), any()))
+      when(service.getEditorModel(anyString(), any(), any()))
          .thenThrow(new ResourceExistsException("The specified task name exists."));
 
       mvc.perform(get("/api/wiz/v1/schedule/tasks/t/editor").accept(MediaType.APPLICATION_JSON))
@@ -224,7 +262,7 @@ class WizScheduleControllerRefusalTest {
 
    @Test
    void aRefusedSaveIsABadRequestWithTheScheduleTabsMessage() throws Exception {
-      when(service.getEditorModel(anyString(), any()))
+      when(service.getEditorModel(anyString(), any(), any()))
          .thenThrow(new MessageException("The hour must be between 0 and 23."));
 
       mvc.perform(get("/api/wiz/v1/schedule/tasks/t/editor").accept(MediaType.APPLICATION_JSON))
@@ -233,8 +271,23 @@ class WizScheduleControllerRefusalTest {
    }
 
    @Test
+   void aRepositoryRefusalIsTheUnifiedForbiddenNotABadRequest() throws Exception {
+      inetsoft.uql.asset.AssetEntry entry = new inetsoft.uql.asset.AssetEntry(
+         inetsoft.uql.asset.AssetRepository.GLOBAL_SCOPE,
+         inetsoft.uql.asset.AssetEntry.Type.VIEWSHEET, "Sales/Overview", null);
+      when(service.getEditorModel(anyString(), any(), any())).thenThrow(
+         new inetsoft.uql.asset.AssetPermissionException(
+            "no read authority", inetsoft.sree.security.ResourceAction.READ, entry));
+
+      mvc.perform(get("/api/wiz/v1/schedule/tasks/t/editor").accept(MediaType.APPLICATION_JSON))
+         .andExpect(status().isForbidden())
+         .andExpect(jsonPath("$.error").value("permission_denied"))
+         .andExpect(jsonPath("$.code").value("ENTRY_READ_DENIED"));
+   }
+
+   @Test
    void anotherOwnersTaskIsForbiddenNamingTheTaskButNotThePrincipal() throws Exception {
-      when(service.getEditorModel(anyString(), any())).thenThrow(
+      when(service.getEditorModel(anyString(), any(), any())).thenThrow(
          new inetsoft.sree.security.SecurityException(
             "Unauthorized access to resource \"carol~;~orga:Task1\" by " +
             "Principal[alice~;~orga,10.1.2.3]Roles:[Everyone,] Groups:[] Organization:orga"));
@@ -249,7 +302,7 @@ class WizScheduleControllerRefusalTest {
 
    @Test
    void aPermissionRefusalKeepsItsReason() throws Exception {
-      when(service.getEditorModel(anyString(), any())).thenThrow(
+      when(service.getEditorModel(anyString(), any(), any())).thenThrow(
          new SecurityException("You do not have permission to use the Schedule tab."));
 
       mvc.perform(get("/api/wiz/v1/schedule/tasks/t/editor").accept(MediaType.APPLICATION_JSON))
@@ -260,7 +313,7 @@ class WizScheduleControllerRefusalTest {
 
    @Test
    void anotherOrganizationIsForbiddenWithoutThePrincipal() throws Exception {
-      when(service.getEditorModel(anyString(), any())).thenThrow(
+      when(service.getEditorModel(anyString(), any(), any())).thenThrow(
          new SecurityException("Unauthorized access to organization \"orgb\" by " + PRINCIPAL));
 
       mvc.perform(get("/api/wiz/v1/schedule/tasks/t/editor").accept(MediaType.APPLICATION_JSON))
@@ -270,7 +323,7 @@ class WizScheduleControllerRefusalTest {
 
    @Test
    void aRunAsIdentityRefusalKeepsItsReasonWithoutThePrincipal() throws Exception {
-      when(service.getEditorModel(anyString(), any())).thenThrow(new SecurityException(
+      when(service.getEditorModel(anyString(), any(), any())).thenThrow(new SecurityException(
          "Unauthorized assignment of task run-as identity \"bob\" by " + PRINCIPAL +
          ", the task would run as its owner \"alice\""));
 

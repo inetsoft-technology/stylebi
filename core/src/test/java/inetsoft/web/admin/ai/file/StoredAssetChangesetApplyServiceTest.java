@@ -19,8 +19,10 @@ package inetsoft.web.admin.ai.file;
 
 import inetsoft.sree.portal.CustomTheme;
 import inetsoft.sree.portal.CustomThemesManager;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.util.DataSpace;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.ai.AdminBackupService;
 import inetsoft.web.admin.ai.AdminChangesetApplyService;
@@ -29,6 +31,7 @@ import inetsoft.web.admin.content.dataspace.DataSpaceContentSettingsService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -619,5 +622,233 @@ class StoredAssetChangesetApplyServiceTest {
          org.mockito.ArgumentCaptor.forClass(inetsoft.util.audit.AdminChangeRecord.class);
       verify(auditInstance).auditAdminChange(captor.capture(), eq(user));
       assertEquals(previewTask, captor.getValue().getTaskDescription());
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #83348: Modification History (ActionRecord) rows
+   // -------------------------------------------------------------------------
+
+   private StoredAssetApplyResult[] lastResult = new StoredAssetApplyResult[1];
+
+   /** Applies with {@code SUtil.getActionRecord} and {@code Audit} mocked; returns the records
+    * handed to {@code Audit.auditAction}, in write order. */
+   private List<ActionRecord> applyRecording(StoredAssetApplyRequest req, boolean failAuditWrite,
+                                             boolean failRecordBuild) throws Exception
+   {
+      Audit instance = mock(Audit.class);
+
+      if(failAuditWrite) {
+         doThrow(new IllegalStateException("audit down")).when(instance)
+            .auditAction(any(ActionRecord.class), any());
+      }
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class);
+          MockedStatic<SUtil> sutil = mockStatic(SUtil.class, withSettings().lenient()))
+      {
+         audit.when(Audit::getInstance).thenReturn(instance);
+
+         if(failRecordBuild) {
+            sutil.when(() -> SUtil.getActionRecord(any(Principal.class), anyString(), anyString(),
+                                                   anyString()))
+               .thenThrow(new IllegalStateException("no security engine"));
+         }
+         else {
+            sutil.when(() -> SUtil.getActionRecord(any(Principal.class), anyString(), anyString(),
+                                                   anyString()))
+               .thenAnswer(i -> {
+                  ActionRecord r = new ActionRecord();
+                  r.setActionName(i.getArgument(1));
+                  r.setObjectName(i.getArgument(2));
+                  r.setObjectType(i.getArgument(3));
+                  r.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+                  return r;
+               });
+         }
+
+         lastResult[0] = service.apply(req, user);
+      }
+
+      ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(instance, atLeast(0)).auditAction(captor.capture(), any());
+      return captor.getAllValues();
+   }
+
+   private List<ActionRecord> applyRecording(StoredAssetChangeRequest... changes) throws Exception {
+      String hash = planService.resolve(request(changes), user).planHash();
+      return applyRecording(applyRequest("task", hash, "looks good", true, changes), false, false);
+   }
+
+   private static void assertRecord(ActionRecord r, String action, String name, String type,
+                                    String status, String error)
+   {
+      assertEquals(action, r.getActionName());
+      assertEquals(name, r.getObjectName());
+      assertEquals(type, r.getObjectType());
+      assertEquals(status, r.getActionStatus());
+      assertEquals(error, r.getActionError());
+   }
+
+   @Test void folderCreateWritesOneFolderCreateRecord() throws Exception {
+      List<ActionRecord> records = applyRecording(
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_CREATE, "a/new"));
+
+      assertEquals(1, records.size());
+      // the object name is the full path (EM records only the leaf name)
+      assertRecord(records.get(0), ActionRecord.ACTION_NAME_CREATE, "a/new",
+                   ActionRecord.OBJECT_TYPE_FOLDER, ActionRecord.ACTION_STATUS_SUCCESS, "");
+   }
+
+   @Test void fileWriteToANewPathWritesFileCreateAndToAnExistingPathFileEdit() throws Exception {
+      files.put("w.txt", "A".getBytes(StandardCharsets.UTF_8));
+      StoredAssetChangeRequest create =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_WRITE, "new.txt");
+      create.setContent("X");
+      StoredAssetChangeRequest edit =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_WRITE, "w.txt");
+      edit.setContent("Y");
+
+      List<ActionRecord> records = applyRecording(create, edit);
+
+      assertEquals(2, records.size());
+      assertRecord(records.get(0), ActionRecord.ACTION_NAME_CREATE, "new.txt",
+                   ActionRecord.OBJECT_TYPE_FILE, ActionRecord.ACTION_STATUS_SUCCESS, "");
+      assertRecord(records.get(1), ActionRecord.ACTION_NAME_EDIT, "w.txt",
+                   ActionRecord.OBJECT_TYPE_FILE, ActionRecord.ACTION_STATUS_SUCCESS, "");
+   }
+
+   @Test void fileRenameWritesFileEditOnTheOldPathWithTheNewNameAsError() throws Exception {
+      files.put("old.js", "x".getBytes(StandardCharsets.UTF_8));
+      StoredAssetChangeRequest c =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_RENAME, "old.js");
+      c.setNewName("new.js");
+
+      List<ActionRecord> records = applyRecording(c);
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), ActionRecord.ACTION_NAME_EDIT, "old.js",
+                   ActionRecord.OBJECT_TYPE_FILE, ActionRecord.ACTION_STATUS_SUCCESS,
+                   "new name:new.js");
+   }
+
+   @Test void folderRenameWritesFolderRenameOnTheNewPath() throws Exception {
+      folders.add("old-folder");
+      StoredAssetChangeRequest c =
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_RENAME, "old-folder");
+      c.setNewName("new-folder");
+
+      List<ActionRecord> records = applyRecording(c);
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), ActionRecord.ACTION_NAME_RENAME, "new-folder",
+                   ActionRecord.OBJECT_TYPE_FOLDER, ActionRecord.ACTION_STATUS_SUCCESS,
+                   "new name:new-folder");
+   }
+
+   @Test void deleteWritesNoPluginSideRecordBecauseTheSharedDeleteAuditsItself() throws Exception {
+      files.put("a.js", "console.log(1);".getBytes(StandardCharsets.UTF_8));
+      folders.add("old-folder");
+      StoredAssetChangeRequest file =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_DELETE, "a.js");
+      StoredAssetChangeRequest folder =
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_DELETE, "old-folder");
+
+      List<ActionRecord> records = applyRecording(file, folder);
+
+      // deleteDataSpaceNode (mocked here) is the one place that writes the delete row; a second row
+      // from this service would duplicate it
+      assertTrue(records.isEmpty(), records.toString());
+      verify(contentSettingsService).deleteDataSpaceNode("a.js", false);
+      verify(contentSettingsService).deleteDataSpaceNode("old-folder", true);
+   }
+
+   @Test void aWriteThatThrowsLeavesAFailureRecord() throws Exception {
+      StoredAssetChangeRequest c =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_WRITE, "bad.js");
+      c.setContent("x");
+      doThrow(new IllegalStateException("write boom"))
+         .when(dataSpace).withOutputStream(isNull(), eq("bad.js"),
+                                           any(DataSpace.OutputStreamOperation.class));
+
+      List<ActionRecord> records = applyRecording(c);
+
+      assertEquals(1, records.size());
+      assertRecord(records.get(0), ActionRecord.ACTION_NAME_CREATE, "bad.js",
+                   ActionRecord.OBJECT_TYPE_FILE, ActionRecord.ACTION_STATUS_FAILURE, "write boom");
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, lastResult[0].status());
+   }
+
+   @Test void aRenameThatReportsFailureLeavesAFailureRecordThenRollbackRecordsTheUndo()
+      throws Exception
+   {
+      files.put("existing.js", "x".getBytes(StandardCharsets.UTF_8));
+      StoredAssetChangeRequest write =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_WRITE, "new.js");
+      write.setContent("console.log(1);");
+      StoredAssetChangeRequest rename =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_RENAME, "existing.js");
+      rename.setNewName("renamed.js");
+      doReturn(false).when(dataSpace).rename("existing.js", "renamed.js");
+
+      List<ActionRecord> records = applyRecording(write, rename);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, lastResult[0].status());
+      assertEquals(3, records.size());
+      assertRecord(records.get(0), ActionRecord.ACTION_NAME_CREATE, "new.js",
+                   ActionRecord.OBJECT_TYPE_FILE, ActionRecord.ACTION_STATUS_SUCCESS, "");
+      assertRecord(records.get(1), ActionRecord.ACTION_NAME_EDIT, "existing.js",
+                   ActionRecord.OBJECT_TYPE_FILE, ActionRecord.ACTION_STATUS_FAILURE,
+                   "rename did not succeed");
+      // the undo of the new file is a real delete of it
+      assertRecord(records.get(2), ActionRecord.ACTION_NAME_DELETE, "new.js",
+                   ActionRecord.OBJECT_TYPE_FILE, ActionRecord.ACTION_STATUS_SUCCESS, "");
+   }
+
+   @Test void rollbackOfAFolderCreateAndOfAFolderRenameWriteTheMatchingRecords() throws Exception {
+      folders.add("old-folder");
+      StoredAssetChangeRequest create =
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_CREATE, "made");
+      StoredAssetChangeRequest rename =
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_RENAME, "old-folder");
+      rename.setNewName("renamed-folder");
+      files.put("w.txt", "A".getBytes(StandardCharsets.UTF_8));
+      StoredAssetChangeRequest bad =
+         change(StoredAssetChangeRequest.UNIT_FILE, StoredAssetChangeRequest.VERB_RENAME, "w.txt");
+      bad.setNewName("w2.txt");
+      doReturn(false).when(dataSpace).rename("w.txt", "w2.txt");
+
+      List<ActionRecord> records = applyRecording(create, rename, bad);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, lastResult[0].status());
+      assertEquals(5, records.size());
+      // newest first: the rename is undone by renaming back, then the created folder is deleted
+      assertRecord(records.get(3), ActionRecord.ACTION_NAME_RENAME, "old-folder",
+                   ActionRecord.OBJECT_TYPE_FOLDER, ActionRecord.ACTION_STATUS_SUCCESS,
+                   "new name:old-folder");
+      assertRecord(records.get(4), ActionRecord.ACTION_NAME_DELETE, "made",
+                   ActionRecord.OBJECT_TYPE_FOLDER, ActionRecord.ACTION_STATUS_SUCCESS, "");
+   }
+
+   @Test void aFailingAuditWriteDoesNotChangeTheOutcome() throws Exception {
+      StoredAssetChangeRequest c =
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_CREATE, "new-folder");
+      String hash = planService.resolve(request(c), user).planHash();
+
+      applyRecording(applyRequest("task", hash, "looks good", null, c), true, false);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, lastResult[0].status());
+      assertTrue(folders.contains("new-folder"));
+   }
+
+   @Test void aRecordThatCannotBeBuiltDoesNotChangeTheOutcome() throws Exception {
+      StoredAssetChangeRequest c =
+         change(StoredAssetChangeRequest.UNIT_FOLDER, StoredAssetChangeRequest.VERB_CREATE, "new-folder");
+      String hash = planService.resolve(request(c), user).planHash();
+
+      List<ActionRecord> records =
+         applyRecording(applyRequest("task", hash, "looks good", null, c), false, true);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, lastResult[0].status());
+      assertTrue(records.isEmpty());
+      assertTrue(folders.contains("new-folder"));
    }
 }

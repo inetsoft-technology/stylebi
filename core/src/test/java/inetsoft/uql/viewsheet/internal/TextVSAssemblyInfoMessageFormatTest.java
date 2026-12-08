@@ -71,6 +71,13 @@ class TextVSAssemblyInfoMessageFormatTest {
       assertEquals("1234.6K / 1.23M", textWithFormat("{0,number,0.0K} / {0,number,0.00M}", 1234567));
    }
 
+   // Bug #82612: a value that doesn't match the format type must not throw from getText()
+   @Test
+   void typeMismatchShowsRawValue() {
+      assertEquals("Text", textWithFormat("{0,number,0.0}", "Text"));
+      assertEquals("3.5", textWithFormat("{0,number,0.0}", 3.5));
+   }
+
    private static String textWithFormat(String pattern, Object value) {
       TextVSAssemblyInfo info = new TextVSAssemblyInfo();
       VSFormat fmt = info.getFormat().getUserDefinedFormat();

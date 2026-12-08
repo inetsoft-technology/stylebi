@@ -325,6 +325,19 @@ class WizControllerErrorHandlerTest {
    }
 
    /**
+    * The cycle path is not in the exception message (the native Composer shows it as is), so the
+    * Wiz refusal adds it, which is what names the assemblies to the caller.
+    */
+   @Test
+   void aDependencyCycleRefusalNamesTheAssembliesOnTheCycle() throws Exception {
+      mvc.perform(get("/wiz-test/throw").param("type", "invaliddepcycle"))
+         .andExpect(status().isConflict())
+         .andExpect(content().string(containsString(
+            "Dependency cycle found! Cycle: SelectionList1 -> JT -> TA -> SelectionList1.")))
+         .andExpect(content().string(containsString("INVALID_DEPENDENCY")));
+   }
+
+   /**
     * Any exception none of the handlers above recognize — an NPE deep in a binding/viewsheet
     * service, for example — must still come back as JSON 500, not fall through to Tomcat's own
     * default HTML error page (which ignores the client's {@code Accept: application/json} header
@@ -497,6 +510,12 @@ class WizControllerErrorHandlerTest {
 
          if("invaliddep".equals(type)) {
             throw new inetsoft.uql.asset.InvalidDependencyException("Dependency cycle found!");
+         }
+
+         if("invaliddepcycle".equals(type)) {
+            throw new inetsoft.uql.asset.InvalidDependencyException(
+               "Dependency cycle found!",
+               java.util.List.of("SelectionList1", "JT", "TA", "SelectionList1"));
          }
 
          if("unexpected".equals(type)) {

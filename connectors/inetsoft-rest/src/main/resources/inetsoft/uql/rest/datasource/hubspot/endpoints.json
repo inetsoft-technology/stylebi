@@ -549,127 +549,19 @@
       }
     },
     {
-      "name": "Calendar Events",
-      "pageType": 0,
-      "suffix": "/calendar/v1/events/content?start={Start Date:yyyy-MM-dd'T'HH:mm:ss.SSS'Z'|milliseconds}&end={End Date:yyyy-MM-dd'T'HH:mm:ss.SSS'Z'|milliseconds}&contentCategory={Content Category?:blog-post,email,recurring-email,landing-page}&campaignGuid={Campaign Guid?}&includeNoCampaigns={Include No Campaigns?:true|false}",
-      "description": "The content calendar entries -- planned pages, posts and emails, with their dates and states. The publishing plan, as opposed to what was published.",
-      "responseSchema": [
-        {
-          "id": "string",
-          "portalId": "double",
-          "eventType": "string",
-          "category": "string",
-          "contentId": "double",
-          "state": "string",
-          "campaignGuid": "string",
-          "created": "double",
-          "url": "string",
-          "groupId": "double",
-          "userId": "double",
-          "templatePath": "string",
-          "name": "string",
-          "description": "string",
-          "startTimestamp": "double",
-          "contentGroupId": "double",
-          "ownerId": "double",
-          "socialUsername": "string",
-          "socialDisplayName": "string",
-          "avatarUrl": "string",
-          "createdBy": "double",
-          "campaignName": "string",
-          "remoteId": "string",
-          "topicIds": [
-            "double"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "Calendar Social  Events",
-      "pageType": 0,
-      "suffix": "/calendar/v1/events/social?start={Start Date:yyyy-MM-dd'T'HH:mm:ss.SSS'Z'|milliseconds}&end={End Date:yyyy-MM-dd'T'HH:mm:ss.SSS'Z'|milliseconds}&contentCategory={Content Category?:blog-post,email,recurring-email,landing-page}&campaignGuid={Campaign GUID?}&includeNoCampaigns={Include No Campaigns?:true|false}",
-      "description": "The planned social posts on the content calendar.",
-      "responseSchema": [
-        {
-          "id": "string",
-          "portalId": "double",
-          "eventType": "string",
-          "category": "string",
-          "contentId": "double",
-          "state": "string",
-          "campaignGuid": "string",
-          "created": "double",
-          "url": "string",
-          "groupId": "double",
-          "userId": "double",
-          "templatePath": "string",
-          "name": "string",
-          "description": "string",
-          "startTimestamp": "double",
-          "contentGroupId": "double",
-          "ownerId": "double",
-          "socialUsername": "string",
-          "socialDisplayName": "string",
-          "avatarUrl": "string",
-          "createdBy": "double",
-          "campaignName": "string",
-          "remoteId": "string",
-          "topicIds": [
-            "double"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "Calendar Task Events",
-      "pageType": 0,
-      "suffix": "/calendar/v1/events?start={Start Date:yyyy-MM-dd'T'HH:mm:ss.SSS'Z'|milliseconds}&end={End Date:yyyy-MM-dd'T'HH:mm:ss.SSS'Z'|milliseconds}&type={Type?:CONTENT,SOCIAL,PUBLISHING_TASK,PUBLISHING_TASK}&contentCategory={Content Category?:blog-post,email,recurring-email,landing-page}&campaignGuid={Campaign Guid?}&includeNoCampaigns={Include No Campaigns?:true|false}",
-      "description": "The tasks on the content calendar.",
-      "responseSchema": [
-        {
-          "id": "string",
-          "portalId": "double",
-          "eventType": "string",
-          "category": "string",
-          "contentId": "double",
-          "state": "string",
-          "campaignGuid": "string",
-          "created": "double",
-          "url": "string",
-          "groupId": "double",
-          "userId": "double",
-          "templatePath": "string",
-          "name": "string",
-          "description": "string",
-          "startTimestamp": "double",
-          "contentGroupId": "double",
-          "ownerId": "double",
-          "socialUsername": "string",
-          "socialDisplayName": "string",
-          "avatarUrl": "string",
-          "createdBy": "double",
-          "campaignName": "string",
-          "remoteId": "string",
-          "topicIds": [
-            "double"
-          ]
-        }
-      ]
-    },
-    {
       "name": "Companies",
       "pageType": 6,
       "suffix": "/companies/v2/companies/paged?properties={Properties?}&propertiesWithHistory={Properties With History?:true|false}&includeMergeAudits={Include Merge Audits?:true|false}",
       "lookups": [
         {
           "endpoint": "Company Contacts",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.companies[*]",
           "key": "companyId",
           "parameterName": "Company ID"
         },
         {
           "endpoint": "Contacts IDs",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.companies[*]",
           "key": "companyId",
           "parameterName": "Company ID"
         }
@@ -731,13 +623,13 @@
       "lookups": [
         {
           "endpoint": "Company Contacts",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.results[*]",
           "key": "companyId",
           "parameterName": "Company ID"
         },
         {
           "endpoint": "Contacts IDs",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.results[*]",
           "key": "companyId",
           "parameterName": "Company ID"
         }
@@ -799,14 +691,14 @@
       "lookups": [
         {
           "endpoint": "Company Contacts",
-          "jsonPath": "$.[*]",
-          "key": "companyID",
+          "jsonPath": "$.results[*]",
+          "key": "companyId",
           "parameterName": "Company ID"
         },
         {
           "endpoint": "Contacts IDs",
-          "jsonPath": "$.[*]",
-          "key": "companyID",
+          "jsonPath": "$.results[*]",
+          "key": "companyId",
           "parameterName": "Company ID"
         }
       ],
@@ -2062,20 +1954,6 @@
       }
     },
     {
-      "name": "Contacts Lifecycle Stage Metrics",
-      "pageType": 0,
-      "suffix": "/contacts/v1/search/external/lifecyclestages?fromTimestamp={From Timestamp}&toTimestamp={To Timestamp}&aggregationProperty={Aggregation Property?}",
-      "description": "Contact counts by lifecycle stage. THE FUNNEL: HubSpot's lifecycle stage runs subscriber, lead, marketing qualified, sales qualified, opportunity, customer, and this is the pre-computed count at each.",
-      "responseSchema": {
-        "*": [
-          {
-            "timestamp": "double",
-            "value": "double"
-          }
-        ]
-      }
-    },
-    {
       "name": "Contact Statistics",
       "pageType": 0,
       "suffix": "/contacts/v1/contacts/statistics?includeTotalContacts={Include Total Contacts?:true|false}&includeLastNewContactAt={Include Last Contact At?:true|false}",
@@ -2087,18 +1965,18 @@
     },
     {
       "name": "Contact lists",
-      "pageType": 2,
+      "pageType": 8,
       "suffix": "/contacts/v1/lists",
       "lookups": [
         {
           "endpoint": "Contacts In A List",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.lists[*]",
           "key": "listId",
           "parameterName": "List ID"
         },
         {
           "endpoint": "Recently Added Contacts From A List",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.lists[*]",
           "key": "listId",
           "parameterName": "List ID"
         }
@@ -2198,13 +2076,13 @@
       "lookups": [
         {
           "endpoint": "Contacts In A List",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.lists[*]",
           "key": "listId",
           "parameterName": "List ID"
         },
         {
           "endpoint": "Recently Added Contacts From A List",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.lists[*]",
           "key": "listId",
           "parameterName": "List ID"
         }
@@ -2254,7 +2132,7 @@
     },
     {
       "name": "Static Contact Lists",
-      "pageType": 2,
+      "pageType": 8,
       "suffix": "/contacts/v1/lists/static",
       "description": "Only the static lists -- fixed membership, added explicitly.",
       "responseSchema": {
@@ -2303,7 +2181,7 @@
     },
     {
       "name": "Dynamic Contact Lists (Active Lists)",
-      "pageType": 2,
+      "pageType": 8,
       "suffix": "/contacts/v1/lists/dynamic",
       "description": "Only the dynamic lists -- membership defined by filters and re-evaluated continuously. THE DISTINCTION MATTERS: a dynamic list's size changes on its own, so a membership count is a moment in time rather than a stable figure, and its filters state the business's own definition of the segment.",
       "responseSchema": {
@@ -5544,7 +5422,7 @@
     },
     {
       "name": "Associated Deals",
-      "pageType": 6,
+      "pageType": 7,
       "suffix": "/deals/v1/deal/associated/{Object Type:CONTACT|COMPANY}/{Object ID}/paged?properties={Properties?}&propertiesWithHistory={Properties With History?}&includeAssociations={Associations?:true|false}",
       "description": "The deals associated with one contact, company or other object. Requires the object type and id.",
       "responseSchema": {
@@ -5847,170 +5725,6 @@
       }
     },
     {
-      "name": "Ecommerce Settings",
-      "pageType": 0,
-      "suffix": "/extensions/ecomm/v2/settings?showProvidedMappings={Show Provided Mappings?:true|false}",
-      "description": "The e-commerce integration settings of the portal.",
-      "responseSchema": {
-        "enabled": "boolean",
-        "mappings": [
-          {
-            "objectType": "string",
-            "properties": [
-              {
-                "externalPropertyName": "string",
-                "hubspotPropertyName": "string",
-                "dataType": "string"
-              }
-            ]
-          }
-        ],
-        "createdAt": "double",
-        "updatedAt": "double"
-      }
-    },
-    {
-      "name": "Stores",
-      "pageType": 0,
-      "suffix": "/extensions/ecomm/v2/stores",
-      "description": "The e-commerce stores connected to the portal. The bridge to purchase data.",
-      "responseSchema": {
-        "results": [
-          {
-            "id": "string",
-            "label": "string",
-            "adminUri": "string"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Store Details",
-      "pageType": 0,
-      "suffix": "/extensions/ecomm/v2/stores/{Store ID}",
-      "description": "One store by id, with its sync settings.",
-      "responseSchema": {
-        "id": "string",
-        "label": "string",
-        "adminUri": "string"
-      }
-    },
-    {
-      "name": "App Sync Errors",
-      "pageType": 4,
-      "suffix": "/extensions/ecomm/v2/sync/errors/app/{App ID}?includeResolved={Include Resolved Errors?:true|false}&errorType={Error Type?:INACTIVE_PORTAL|NO_SYNC_SETTINGS|SETTINGS_NOT_ENABLED|NO_MAPPINGS_DEFINED|...}&objectType={Object Type?:CONTACT|DEAL|PRODUCT|LINE_ITEM}&page={Page?}",
-      "description": "The sync errors for one connected app. Requires the app id. Where a silently broken e-commerce sync shows up.",
-      "responseSchema": {
-        "results": [
-          {
-            "id": "string",
-            "portalId": "double",
-            "appId": "double",
-            "storeId": "string",
-            "errorType": "string",
-            "objectType": "string",
-            "externalObjectId": "string",
-            "objectId": "double",
-            "details": "string",
-            "extraContext": {
-              "*": "string"
-            },
-            "timestamp": "double",
-            "resolved": "boolean"
-          }
-        ],
-        "hasMore": "boolean",
-        "offset": "double"
-      }
-    },
-    {
-      "name": "Account Sync Errors",
-      "pageType": 4,
-      "suffix": "/extensions/ecomm/v2/sync/errors/portal?includeResolved={Include Resolved Errors?:true|false}&errorType={Error Type?:INACTIVE_PORTAL|NO_SYNC_SETTINGS|SETTINGS_NOT_ENABLED|NO_MAPPINGS_DEFINED|...}&objectType={Object Type?:CONTACT|DEAL|PRODUCT|LINE_ITEM}&page={Page?}",
-      "description": "The sync errors across the portal.",
-      "responseSchema": {
-        "results": [
-          {
-            "id": "string",
-            "portalId": "double",
-            "appId": "double",
-            "storeId": "string",
-            "errorType": "string",
-            "objectType": "string",
-            "externalObjectId": "string",
-            "objectId": "double",
-            "details": "string",
-            "extraContext": {
-              "*": "string"
-            },
-            "timestamp": "double",
-            "resolved": "boolean"
-          }
-        ],
-        "hasMore": "boolean",
-        "offset": "double"
-      }
-    },
-    {
-      "name": "App Account Sync Errors",
-      "pageType": 4,
-      "suffix": "/extensions/ecomm/v2/sync/errors?includeResolved={Include Resolved Errors?:true|false}&errorType={Error Type?:INACTIVE_PORTAL|NO_SYNC_SETTINGS|SETTINGS_NOT_ENABLED|NO_MAPPINGS_DEFINED|...}&objectType={Object Type?:CONTACT|DEAL|PRODUCT|LINE_ITEM}&page={Page?}",
-      "description": "The sync errors for apps on this account.",
-      "responseSchema": {
-        "results": [
-          {
-            "id": "string",
-            "portalId": "double",
-            "appId": "double",
-            "storeId": "string",
-            "errorType": "string",
-            "objectType": "string",
-            "externalObjectId": "string",
-            "objectId": "double",
-            "details": "string",
-            "extraContext": {
-              "*": "string"
-            },
-            "timestamp": "double",
-            "resolved": "boolean"
-          }
-        ],
-        "hasMore": "boolean",
-        "offset": "double"
-      }
-    },
-    {
-      "name": "Object Sync Status",
-      "pageType": 0,
-      "suffix": "/extensions/ecomm/v2/sync/status/{Store ID}/{Object Type:CONTACT|DEAL|PRODUCT|LINE_ITEM}/{External Object ID}",
-      "description": "The sync state of one object type in one store. Requires the store id and object type. Whether purchase data is actually flowing, which an empty result cannot distinguish from no sales.",
-      "responseSchema": {
-        "storeId": "string",
-        "objectType": "string",
-        "externalObjectId": "string",
-        "status": "string",
-        "lastSyncedAt": "double",
-        "errors": [
-          {
-            "id": "string",
-            "portalId": "double",
-            "appId": "double",
-            "storeId": "string",
-            "errorType": "string",
-            "objectType": "string",
-            "externalObjectId": "string",
-            "objectId": "double",
-            "details": "string",
-            "extraContext": {
-              "*": "string"
-            },
-            "timestamp": "double",
-            "resolved": "boolean"
-          }
-        ]
-      }
-    },
-    {
       "name": "Email Subscription Types",
       "pageType": 0,
       "suffix": "/email/public/v1/subscriptions?portalId={Portal ID}",
@@ -6236,7 +5950,7 @@
       "name": "Email Event",
       "pageType": 0,
       "suffix": "/email/public/v1/events/{Event Creation Timestamp}/{Event ID}",
-      "description": "One email event by its creation timestamp and id. NOTE the connector also carries this same path under the name Associated Engagements.",
+      "description": "One email event by its creation timestamp and id.",
       "responseSchema": {
         "id": "string",
         "created": "double",
@@ -6382,7 +6096,7 @@
     },
     {
       "name": "Engagements",
-      "pageType": 6,
+      "pageType": 7,
       "suffix": "/engagements/v1/engagements/paged",
       "description": "THE ACTIVITY TABLE -- notes, calls, emails, meetings and tasks are all engagements, distinguished by a type field, each with its own metadata shape and the contacts, companies and deals it is associated with. Paged. Sales activity, meeting counts and call logging all come from here, and the per-type metadata means one parsing rule does not fit all of them.",
       "responseSchema": {
@@ -6553,77 +6267,23 @@
     },
     {
       "name": "Associated Engagements",
-      "pageType": 0,
-      "suffix": "/email/public/v1/events/{Event Creation Timestamp}/{Event ID}",
-      "description": "The same path as Email Event; the connector carries it under a second name.",
+      "pageType": 7,
+      "suffix": "/engagements/v1/engagements/associated/{Object Type:contact|company|deal}/{Object ID}/paged",
+      "description": "The engagements associated with one contact, company or deal. Object ID is the contact vid, companyId or dealId. Deprecated by HubSpot in favour of the CRM Associations API.",
       "responseSchema": {
-        "appId": "double",
-        "appName": "string",
-        "attempt": "double",
-        "browser": {
-          "name": "string",
-          "family": "string",
-          "producer": "string",
-          "producerUrl": "string",
-          "type": "string",
-          "url": "string",
-          "version": [
-            "string"
-          ]
-        },
-        "bounced": "boolean",
-        "category": "string",
-        "causedBy": {
-          "created": "double",
-          "id": "string"
-        },
-        "cc": [
-          "string"
+        "results": [
+          {
+            "engagement": {
+              "id": "double",
+              "portalId": "double",
+              "active": "boolean",
+              "type": "string",
+              "timestamp": "double"
+            }
+          }
         ],
-        "created": "double",
-        "deviceType": "string",
-        "dropMessage": "string",
-        "dropReason": "string",
-        "duration": "double",
-        "emailCampaignId": "double",
-        "emailCampaignGroupId": "double",
-        "filteredEvent": "boolean",
-        "from": "string",
-        "id": "string",
-        "ipAddress": "string",
-        "location": {
-          "city": "string",
-          "country": "string",
-          "state": "string"
-        },
-        "obsoletedBy": {
-          "created": "double",
-          "id": "string"
-        },
-        "portalId": "double",
-        "recipient": "string",
-        "replyTo": [
-          "string"
-        ],
-        "response": "string",
-        "sentBy": {
-          "created": "double",
-          "id": "string"
-        },
-        "smtpId": "string",
-        "source": "string",
-        "sourceId": "string",
-        "status": "string",
-        "subject": "string",
-        "suppressedMessage": "string",
-        "suppressedReason": "string",
-        "type": "string",
-        "url": "string",
-        "userAgent": "string",
-        "bcc": [
-          "string"
-        ],
-        "linkId": "double"
+        "hasMore": "boolean",
+        "offset": "double"
       }
     },
     {
@@ -7102,7 +6762,7 @@
     },
     {
       "name": "Line Items",
-      "pageType": 6,
+      "pageType": 7,
       "suffix": "/crm-objects/v1/objects/line_items/paged?properties={Properties?}&propertiesWithHistory={Properties With History?}",
       "description": "The line items on deals -- the products actually sold and at what price. Paged. A deal carries a single amount; what makes it up is only here, so product-level revenue analysis depends on this table.",
       "responseSchema": {
@@ -7177,8 +6837,8 @@
     {
       "name": "Line items Change Log",
       "pageType": 0,
-      "suffix": "/crm-objects/v1/change-log/line_items?timestamp={Timestamp?}&changeType={Change Type?:SUBSCRIPTION_STATUS|PORTAL_STATUS|SUBSCRIPTION_SPAM_REPORT|PORTAL_SPAM_REPORT|PORTAL_BOUNCE}&objectId={Object ID}",
-      "description": "The change history of line items since a point.",
+      "suffix": "/crm-objects/v1/change-log/line_items?timestamp={Timestamp?}&changeType={Change Type?:CREATED|CHANGED}&objectId={Object ID?}",
+      "description": "The change history of line items since a point. Returns up to 1000 changes from the last 24 hours, oldest first. Timestamp, Change Type and Object ID are the last record already pulled, used together to resume after it; they are not filters.",
       "responseSchema": [
         {
           "portalId": "double",
@@ -7188,415 +6848,6 @@
           "timestamp": "double"
         }
       ]
-    },
-    {
-      "name": "Marketing Emails",
-      "pageType": 1,
-      "suffix": "/marketing-emails/v1/emails",
-      "lookups": [
-        {
-          "endpoint": "Marketing Email Revisions",
-          "jsonPath": "$.objects[*]",
-          "key": "id",
-          "parameterName": "Email ID"
-        },
-        {
-          "endpoint": "Marketing Email Statistics",
-          "jsonPath": "$.objects[*]",
-          "key": "id",
-          "parameterName": "Email ID"
-        },
-        {
-          "endpoint": "If Email Has Buffered Changes",
-          "jsonPath": "$.objects[*]",
-          "key": "id",
-          "parameterName": "Email ID"
-        }
-      ],
-      "description": "The marketing emails in the portal, with name, subject, state, publish date and the lists targeted. The campaign catalogue.",
-      "responseSchema": {
-        "limit": "double",
-        "offset": "double",
-        "total": "double",
-        "objects": [
-          {
-            "id": "double",
-            "portalId": "double",
-            "name": "string",
-            "subject": "string",
-            "fromName": "string",
-            "replyTo": "string",
-            "state": "string",
-            "publishDate": "double",
-            "publishedAt": "double",
-            "createdAt": "double",
-            "updated": "double",
-            "updatedBy": "double",
-            "authorEmail": "string",
-            "authorName": "string",
-            "campaign": "string",
-            "campaignName": "string",
-            "archived": "boolean",
-            "isPublished": "boolean",
-            "isGraymailSuppressionEnabled": "boolean",
-            "emailType": "string",
-            "freezeDate": "double",
-            "abStatus": "string",
-            "abTestId": "string",
-            "abSuccessMetric": "string",
-            "abVariation": "boolean",
-            "isRecipientFatigueSuppressionEnabled": "boolean",
-            "language": "string",
-            "liveDomain": "string",
-            "publishedUrl": "string",
-            "slug": "string",
-            "subcategory": "string",
-            "templatePath": "string",
-            "url": "string",
-            "vidsExcluded": [
-              "double"
-            ],
-            "vidsIncluded": [
-              "double"
-            ],
-            "contactIlsLists": {
-              "exclude": [
-                "double"
-              ],
-              "include": [
-                "double"
-              ]
-            },
-            "htmlTitle": "string",
-            "previewKey": "string",
-            "maxRssEntries": "double",
-            "flexAreas": {
-              "*": {
-                "boxed": "boolean",
-                "isSingleColumnFullWidth": "boolean",
-                "sections": [
-                  {
-                    "*": "string"
-                  }
-                ]
-              }
-            },
-            "widgets": {
-              "*": "string"
-            },
-            "styleSettings": {
-              "*": "string"
-            },
-            "transactional": "boolean",
-            "workflowNames": [
-              "string"
-            ],
-            "allEmailCampaignIds": [
-              "double"
-            ],
-            "currentlyPublished": "boolean",
-            "deletedAt": "double"
-          }
-        ]
-      }
-    },
-    {
-      "name": "Marketing Email Revisions",
-      "pageType": 0,
-      "suffix": "/marketing-emails/v1/emails/{Email ID}/versions",
-      "description": "The version history of one marketing email. Requires the email id.",
-      "responseSchema": [
-        {
-          "id": "double",
-          "portalId": "double",
-          "name": "string",
-          "subject": "string",
-          "fromName": "string",
-          "replyTo": "string",
-          "state": "string",
-          "publishDate": "double",
-          "publishedAt": "double",
-          "createdAt": "double",
-          "updated": "double",
-          "updatedBy": "double",
-          "authorEmail": "string",
-          "authorName": "string",
-          "campaign": "string",
-          "campaignName": "string",
-          "archived": "boolean",
-          "isPublished": "boolean",
-          "isGraymailSuppressionEnabled": "boolean",
-          "emailType": "string",
-          "freezeDate": "double",
-          "abStatus": "string",
-          "abTestId": "string",
-          "abSuccessMetric": "string",
-          "abVariation": "boolean",
-          "isRecipientFatigueSuppressionEnabled": "boolean",
-          "language": "string",
-          "liveDomain": "string",
-          "publishedUrl": "string",
-          "slug": "string",
-          "subcategory": "string",
-          "templatePath": "string",
-          "url": "string",
-          "vidsExcluded": [
-            "double"
-          ],
-          "vidsIncluded": [
-            "double"
-          ],
-          "contactIlsLists": {
-            "exclude": [
-              "double"
-            ],
-            "include": [
-              "double"
-            ]
-          },
-          "htmlTitle": "string",
-          "previewKey": "string",
-          "maxRssEntries": "double",
-          "flexAreas": {
-            "*": {
-              "boxed": "boolean",
-              "isSingleColumnFullWidth": "boolean",
-              "sections": [
-                {
-                  "*": "string"
-                }
-              ]
-            }
-          },
-          "widgets": {
-            "*": "string"
-          },
-          "styleSettings": {
-            "*": "string"
-          },
-          "transactional": "boolean",
-          "workflowNames": [
-            "string"
-          ],
-          "allEmailCampaignIds": [
-            "double"
-          ],
-          "currentlyPublished": "boolean",
-          "deletedAt": "double"
-        }
-      ]
-    },
-    {
-      "name": "Marketing Email Statistics",
-      "pageType": 0,
-      "suffix": "/marketing-emails/v1/emails/with-statistics/{Email ID}",
-      "description": "The statistics of one email by id. Requires the email id.",
-      "responseSchema": {
-        "id": "double",
-        "portalId": "double",
-        "name": "string",
-        "subject": "string",
-        "fromName": "string",
-        "replyTo": "string",
-        "state": "string",
-        "publishDate": "double",
-        "publishedAt": "double",
-        "createdAt": "double",
-        "updated": "double",
-        "updatedBy": "double",
-        "authorEmail": "string",
-        "authorName": "string",
-        "campaign": "string",
-        "campaignName": "string",
-        "archived": "boolean",
-        "isPublished": "boolean",
-        "isGraymailSuppressionEnabled": "boolean",
-        "emailType": "string",
-        "freezeDate": "double",
-        "abStatus": "string",
-        "abTestId": "string",
-        "abSuccessMetric": "string",
-        "abVariation": "boolean",
-        "isRecipientFatigueSuppressionEnabled": "boolean",
-        "language": "string",
-        "liveDomain": "string",
-        "publishedUrl": "string",
-        "slug": "string",
-        "subcategory": "string",
-        "templatePath": "string",
-        "url": "string",
-        "vidsExcluded": [
-          "double"
-        ],
-        "vidsIncluded": [
-          "double"
-        ],
-        "contactIlsLists": {
-          "exclude": [
-            "double"
-          ],
-          "include": [
-            "double"
-          ]
-        },
-        "htmlTitle": "string",
-        "previewKey": "string",
-        "maxRssEntries": "double",
-        "flexAreas": {
-          "*": {
-            "boxed": "boolean",
-            "isSingleColumnFullWidth": "boolean",
-            "sections": [
-              {
-                "*": "string"
-              }
-            ]
-          }
-        },
-        "widgets": {
-          "*": "string"
-        },
-        "styleSettings": {
-          "*": "string"
-        },
-        "transactional": "boolean",
-        "workflowNames": [
-          "string"
-        ],
-        "allEmailCampaignIds": [
-          "double"
-        ],
-        "currentlyPublished": "boolean",
-        "deletedAt": "double",
-        "stats": {
-          "counters": {
-            "*": "double"
-          },
-          "deviceBreakdown": {
-            "*": "double"
-          },
-          "qualifierStats": {
-            "*": "double"
-          },
-          "ratios": {
-            "*": "double"
-          }
-        }
-      }
-    },
-    {
-      "name": "If Email Has Buffered Changes",
-      "pageType": 0,
-      "suffix": "/marketing-emails/v1/emails/{Email ID}/has-buffered-changes",
-      "description": "Whether one email has unpublished edits. Requires the email id.",
-      "responseSchema": {
-        "hasBufferedChanges": "boolean"
-      }
-    },
-    {
-      "name": "Marketing Emails Statistics",
-      "pageType": 1,
-      "suffix": "/marketing-emails/v1/emails/with-statistics",
-      "description": "The same emails WITH their performance -- sent, delivered, opened, clicked, bounced, unsubscribed and the derived rates. THE ONE TO USE for email performance; the plain listing carries no statistics at all.",
-      "responseSchema": {
-        "limit": "double",
-        "offset": "double",
-        "total": "double",
-        "objects": [
-          {
-            "id": "double",
-            "portalId": "double",
-            "name": "string",
-            "subject": "string",
-            "fromName": "string",
-            "replyTo": "string",
-            "state": "string",
-            "publishDate": "double",
-            "publishedAt": "double",
-            "createdAt": "double",
-            "updated": "double",
-            "updatedBy": "double",
-            "authorEmail": "string",
-            "authorName": "string",
-            "campaign": "string",
-            "campaignName": "string",
-            "archived": "boolean",
-            "isPublished": "boolean",
-            "isGraymailSuppressionEnabled": "boolean",
-            "emailType": "string",
-            "freezeDate": "double",
-            "abStatus": "string",
-            "abTestId": "string",
-            "abSuccessMetric": "string",
-            "abVariation": "boolean",
-            "isRecipientFatigueSuppressionEnabled": "boolean",
-            "language": "string",
-            "liveDomain": "string",
-            "publishedUrl": "string",
-            "slug": "string",
-            "subcategory": "string",
-            "templatePath": "string",
-            "url": "string",
-            "vidsExcluded": [
-              "double"
-            ],
-            "vidsIncluded": [
-              "double"
-            ],
-            "contactIlsLists": {
-              "exclude": [
-                "double"
-              ],
-              "include": [
-                "double"
-              ]
-            },
-            "htmlTitle": "string",
-            "previewKey": "string",
-            "maxRssEntries": "double",
-            "flexAreas": {
-              "*": {
-                "boxed": "boolean",
-                "isSingleColumnFullWidth": "boolean",
-                "sections": [
-                  {
-                    "*": "string"
-                  }
-                ]
-              }
-            },
-            "widgets": {
-              "*": "string"
-            },
-            "styleSettings": {
-              "*": "string"
-            },
-            "transactional": "boolean",
-            "workflowNames": [
-              "string"
-            ],
-            "allEmailCampaignIds": [
-              "double"
-            ],
-            "currentlyPublished": "boolean",
-            "deletedAt": "double",
-            "stats": {
-              "counters": {
-                "*": "double"
-              },
-              "deviceBreakdown": {
-                "*": "double"
-              },
-              "qualifierStats": {
-                "*": "double"
-              },
-              "ratios": {
-                "*": "double"
-              }
-            }
-          }
-        ]
-      }
     },
     {
       "name": "Owners",
@@ -7662,7 +6913,7 @@
     },
     {
       "name": "Products",
-      "pageType": 6,
+      "pageType": 7,
       "suffix": "/crm-objects/v1/objects/products/paged?properties={Properties?}&propertiesWithHistory={Properties With History?:true|false}",
       "description": "The product catalogue, paged. Part of the crm-objects model.",
       "responseSchema": {
@@ -7737,8 +6988,8 @@
     {
       "name": "ProductsChange Log",
       "pageType": 0,
-      "suffix": "/crm-objects/v1/change-log/products?timestamp={Timestamp?}&changeType={Change Type?:SUBSCRIPTION_STATUS|PORTAL_STATUS|SUBSCRIPTION_SPAM_REPORT|PORTAL_SPAM_REPORT|PORTAL_BOUNCE}&objectId={Object ID}",
-      "description": "The change history of products since a point.",
+      "suffix": "/crm-objects/v1/change-log/products?timestamp={Timestamp?}&changeType={Change Type?:CREATED|CHANGED}&objectId={Object ID?}",
+      "description": "The change history of products since a point. Returns up to 1000 changes from the last 24 hours, oldest first. Timestamp, Change Type and Object ID are the last record already pulled, used together to resume after it; they are not filters.",
       "responseSchema": [
         {
           "portalId": "double",
@@ -7963,8 +7214,8 @@
     {
       "name": "Tickets Change Log",
       "pageType": 0,
-      "suffix": "/crm-objects/v1/change-log/tickets?timestamp={Timestamp?}&changeType={Change Type?:SUBSCRIPTION_STATUS|PORTAL_STATUS|SUBSCRIPTION_SPAM_REPORT|PORTAL_SPAM_REPORT|PORTAL_BOUNCE}&objectId={Object ID}",
-      "description": "The change history of tickets since a point. The incremental-sync feed, and the only record of what a ticket's earlier values were.",
+      "suffix": "/crm-objects/v1/change-log/tickets?timestamp={Timestamp?}&changeType={Change Type?:CREATED|CHANGED}&objectId={Object ID?}",
+      "description": "The change history of tickets since a point. The incremental-sync feed, and the only record of what a ticket's earlier values were. Returns up to 1000 changes from the last 24 hours, oldest first. Timestamp, Change Type and Object ID are the last record already pulled, used together to resume after it; they are not filters.",
       "responseSchema": [
         {
           "portalId": "double",

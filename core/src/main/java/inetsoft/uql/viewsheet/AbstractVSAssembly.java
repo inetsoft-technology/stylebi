@@ -246,8 +246,10 @@ public abstract class AbstractVSAssembly extends AbstractAssembly implements VSA
 
       for(Assembly assembly : assemblies) {
          if(assembly == this && !allowsCycle()) {
-            throw new InvalidDependencyException(Catalog.getCatalog().getString(
-               "common.dependencyCycle"));
+            // the path is searched only here, on the refusal path
+            throw new InvalidDependencyException(
+               Catalog.getCatalog().getString("common.dependencyCycle"),
+               AssetUtil.findDependencyCycle(getViewsheet(), this, false, true));
          }
       }
    }

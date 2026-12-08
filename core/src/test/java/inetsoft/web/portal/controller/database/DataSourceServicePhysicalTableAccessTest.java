@@ -64,13 +64,11 @@ class DataSourceServicePhysicalTableAccessTest {
    }
 
    @Test
-   void aWizTaggedPrincipalDoesNotBypass() throws Exception {
+   void aWizTaggedPrincipalIsCheckedAsIs() throws Exception {
       SecurityEngine engine = mock(SecurityEngine.class);
       DataSourceService service = service(engine);
-      // Like WizDelegatingCheckPermissionStrategy: the wiz tag approves everything.
       when(engine.checkPermission(any(Principal.class), eq(ResourceType.PHYSICAL_TABLE), eq("*"),
-                                  eq(ResourceAction.ACCESS)))
-         .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)));
+                                  eq(ResourceAction.ACCESS))).thenReturn(false);
       SRPrincipal wiz = principal(true);
 
       assertFalse(service.checkPhysicalTableAccess(wiz));
@@ -78,9 +76,7 @@ class DataSourceServicePhysicalTableAccessTest {
       ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
       verify(engine).checkPermission(asked.capture(), eq(ResourceType.PHYSICAL_TABLE), eq("*"),
                                      eq(ResourceAction.ACCESS));
-      assertFalse(SRPrincipal.isWizPrincipal(asked.getValue()));
-      assertEquals(wiz.getName(), asked.getValue().getName());
-      assertTrue(SRPrincipal.isWizPrincipal(wiz), "the caller's principal is not modified");
+      assertSame(wiz, asked.getValue());
    }
 
    private static DataSourceService service(SecurityEngine engine) {

@@ -18,8 +18,11 @@
 package inetsoft.web.admin.ai.mv;
 
 import inetsoft.mv.MVDef;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.OrganizationManager;
+import inetsoft.uql.XPrincipal;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.ai.AdminBackupService;
 import inetsoft.util.audit.AdminChangeRecord;
@@ -495,5 +498,147 @@ class MvChangesetApplyServiceTest {
       verify(mvGateway).createMV(eq(List.of("MV1")), anyList(), captor.capture(), anyBoolean(),
                                  any());
       assertEquals(expectedBackground, captor.getValue());
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #83344: a create writes the same Task / create record EM's Create/Update writes
+   // -------------------------------------------------------------------------
+
+   /** Runs one create apply with {@code SUtil.getActionRecord} and {@code Audit} mocked; returns the
+    * records handed to {@code Audit.auditAction}; the apply result goes into {@code applyResult[0]}. */
+   private List<ActionRecord> runCreateApply(String cycle, boolean failAuditWrite,
+                                             boolean failRecordBuild, ApplyResult[] applyResult)
+      throws Throwable
+   {
+      AtomicInteger a1Calls = new AtomicInteger();
+      lenient().when(mvGateway.getAnalysisResult(eq("A1"), any()))
+         .thenAnswer(inv -> analysisResultFor(a1Calls.incrementAndGet(), 0, "MV1"));
+      wireSetDataCycle();
+
+      MvChangeRequest c1 = createChange("A1", "MV1");
+      c1.setCycle(cycle);
+      String hash = planService.resolve(request(c1), user).planHash();
+      MvApplyRequest req = applyRequest("task", hash, "looks good", null, c1);
+      Audit instance = mock(Audit.class);
+
+      if(failAuditWrite) {
+         doThrow(new IllegalStateException("audit down")).when(instance)
+            .auditAction(any(ActionRecord.class), any());
+      }
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class);
+          MockedStatic<SUtil> sutil = mockStatic(SUtil.class))
+      {
+         audit.when(Audit::getInstance).thenReturn(instance);
+
+         if(failRecordBuild) {
+            sutil.when(() -> SUtil.getActionRecord(any(Principal.class), anyString(), anyString(),
+                                                   anyString()))
+               .thenThrow(new IllegalStateException("no security engine"));
+         }
+         else {
+            sutil.when(() -> SUtil.getActionRecord(any(Principal.class), anyString(), anyString(),
+                                                   anyString()))
+               .thenAnswer(i -> {
+                  ActionRecord r = new ActionRecord();
+                  r.setActionName(i.getArgument(1));
+                  r.setObjectName(i.getArgument(2));
+                  r.setObjectType(i.getArgument(3));
+                  r.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+                  return r;
+               });
+         }
+
+         applyResult[0] = service.apply(req, user);
+      }
+
+      ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(instance, atLeast(0)).auditAction(captor.capture(), any());
+      return captor.getAllValues();
+   }
+
+   @Test void createWithoutCycleWritesSuccessTaskCreateRecord() throws Throwable {
+      wireCreateAndDispose();
+      ApplyResult[] result = new ApplyResult[1];
+      List<ActionRecord> records = runCreateApply(null, false, false, result);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result[0].status());
+      assertEquals(1, records.size());
+      ActionRecord r = records.get(0);
+      assertEquals(ActionRecord.ACTION_NAME_CREATE, r.getActionName());
+      assertEquals(ActionRecord.OBJECT_TYPE_TASK, r.getObjectType());
+      assertEquals("DataCycle Task:", r.getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, r.getActionStatus());
+      assertEquals(XPrincipal.SYSTEM, r.getObjectUser());
+      assertEquals("", r.getActionError());
+   }
+
+   @Test void createWithCycleNamesTheCycleTask() throws Throwable {
+      wireCreateAndDispose();
+      ApplyResult[] result = new ApplyResult[1];
+      List<ActionRecord> records = runCreateApply("cycle-new", false, false, result);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result[0].status());
+      assertEquals(1, records.size());
+      assertEquals("DataCycle Task: cycle-new", records.get(0).getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, records.get(0).getActionStatus());
+   }
+
+   @Test void createReturningErrorWritesFailureRecordWithMessage() throws Throwable {
+      wireCreateAndDispose();
+      lenient().when(mvGateway.createMV(anyList(), anyList(), anyBoolean(), anyBoolean(), any()))
+         .thenReturn("create failed");
+      ApplyResult[] result = new ApplyResult[1];
+      List<ActionRecord> records = runCreateApply(null, false, false, result);
+
+      assertNotEquals(AdminChangesetApplyService.STATUS_APPLIED, result[0].status());
+      assertEquals(1, records.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, records.get(0).getActionStatus());
+      assertEquals("create failed", records.get(0).getActionError());
+   }
+
+   @Test void createThrowingWritesFailureRecordAndKeepsExistingHandling() throws Throwable {
+      wireCreateAndDispose();
+      doThrow(new IllegalStateException("boom during real create"))
+         .when(mvGateway).createMV(anyList(), anyList(), anyBoolean(), anyBoolean(), any());
+      ApplyResult[] result = new ApplyResult[1];
+      List<ActionRecord> records = runCreateApply(null, false, false, result);
+
+      // the throw still reaches apply()'s own per-entry handling, unchanged
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLBACK_FAILED, result[0].status());
+      assertEquals(1, records.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, records.get(0).getActionStatus());
+      assertEquals("boom during real create", records.get(0).getActionError());
+   }
+
+   @Test void createNotFoundAfterCreateWritesFailureRecord() throws Throwable {
+      lenient().when(mvGateway.existsInOrg(anyString(), anyString())).thenReturn(false);
+      lenient().when(mvGateway.createMV(anyList(), anyList(), anyBoolean(), anyBoolean(), any()))
+         .thenReturn(null);
+      ApplyResult[] result = new ApplyResult[1];
+      List<ActionRecord> records = runCreateApply(null, false, false, result);
+
+      assertEquals(1, records.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, records.get(0).getActionStatus());
+      assertEquals("mv not found after create", records.get(0).getActionError());
+   }
+
+   @Test void auditWriteFailureDoesNotChangeCreateOutcome() throws Throwable {
+      wireCreateAndDispose();
+      ApplyResult[] result = new ApplyResult[1];
+      runCreateApply(null, true, false, result);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result[0].status());
+      assertTrue(existingMvs.contains("MV1"));
+   }
+
+   @Test void recordBuildFailureDoesNotChangeCreateOutcome() throws Throwable {
+      wireCreateAndDispose();
+      ApplyResult[] result = new ApplyResult[1];
+      List<ActionRecord> records = runCreateApply(null, false, true, result);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result[0].status());
+      assertTrue(records.isEmpty());
+      assertTrue(existingMvs.contains("MV1"));
    }
 }

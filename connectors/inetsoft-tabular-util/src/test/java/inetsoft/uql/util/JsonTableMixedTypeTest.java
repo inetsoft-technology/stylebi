@@ -143,12 +143,12 @@ class JsonTableMixedTypeTest {
    }
 
    @Test
-   void offsetAfterTextualDateKeepsWrittenWallClock() {
-      // "Mar 5, 2026" fails the ISO parse; the offset value must not be moved to the server zone
+   void offsetAfterTextualDateConvertsToInstant() {
+      // "Mar 5, 2026" fails the ISO parse; the offset value converts to its real instant, whatever the server zone
       for(XTableNode t : tables(null, "Mar 5, 2026", "2026-03-01T23:00:00-05:00")) {
          String msg = t.getClass().getSimpleName();
          assertEquals(Timestamp.class, t.getType(0), msg);
-         assertEquals(Timestamp.valueOf("2026-03-01 23:00:00"), cells(t).get(1), msg);
+         assertEquals(Timestamp.from(java.time.Instant.parse("2026-03-02T04:00:00Z")), cells(t).get(1), msg);
       }
    }
 

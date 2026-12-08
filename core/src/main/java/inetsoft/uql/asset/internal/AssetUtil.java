@@ -2356,6 +2356,70 @@ public class AssetUtil {
    }
 
    /**
+    * Find a path of dependencies that leads from an assembly back to itself, to say which
+    * assemblies form the cycle that {@link #getDependedAssemblies(AbstractSheet, Assembly, boolean,
+    * boolean, boolean)} reports as the assembly depending on itself. It follows the same
+    * dependencies as that method and is meant for the failure path only.
+    *
+    * @param sheet    the specified sheet container.
+    * @param assembly the assembly that depends on itself.
+    * @param view     <tt>true</tt> to include view, <tt>false</tt> otherwise.
+    * @param out      <tt>out</tt> to include out, <tt>false</tt> otherwise.
+    * @return the assembly names along the path, first and last being the given assembly, or an
+    *         empty list if no path back to the assembly exists.
+    */
+   public static List<String> findDependencyCycle(AbstractSheet sheet, Assembly assembly,
+                                                  boolean view, boolean out)
+   {
+      LinkedList<String> path = new LinkedList<>();
+      path.add(assembly.getName());
+
+      if(findDependencyCycle0(sheet, assembly, assembly, path, new HashSet<>(), view, out)) {
+         return new ArrayList<>(path);
+      }
+
+      return new ArrayList<>();
+   }
+
+   private static boolean findDependencyCycle0(
+      AbstractSheet sheet, Assembly root, Assembly current, LinkedList<String> path,
+      Set<Assembly> visited, boolean view, boolean out)
+   {
+      AssemblyRef[] refs = sheet.getDependeds(current.getAssemblyEntry(), view, out);
+
+      for(AssemblyRef ref : refs) {
+         if(ref.getType() != AssemblyRef.INPUT_DATA && ref.getType() != AssemblyRef.OUTPUT_DATA) {
+            continue;
+         }
+
+         Assembly next = sheet.getAssembly(ref.getEntry());
+
+         if(next == null) {
+            continue;
+         }
+
+         if(next == root) {
+            path.add(root.getName());
+            return true;
+         }
+
+         if(!visited.add(next)) {
+            continue;
+         }
+
+         path.add(next.getName());
+
+         if(findDependencyCycle0(sheet, root, next, path, visited, view, out)) {
+            return true;
+         }
+
+         path.removeLast();
+      }
+
+      return false;
+   }
+
+   /**
     * Check if a variable is contained in a list.
     *
     * @param list the specified list.

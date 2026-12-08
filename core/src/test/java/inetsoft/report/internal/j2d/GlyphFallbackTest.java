@@ -21,12 +21,18 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.awt.font.TextAttribute;
 import java.text.AttributedCharacterIterator;
 import java.text.AttributedString;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyFloat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 
 /** Bug #82612: undisplayable characters are drawn in the logical Dialog font. */
 @Tag("core")
@@ -71,5 +77,43 @@ class GlyphFallbackTest {
       assertEquals(Font.DIALOG, used.getFamily());
       assertEquals(Font.BOLD, used.getStyle());
       assertEquals(28, used.getSize());
+   }
+
+   @Test
+   void plainStringIsDrawnWhenTheGraphicsCannotDrawAttributedText() {
+      Graphics2D g = mock(Graphics2D.class);
+      // no installed font displays this unassigned code point
+      String text = "a";
+      Font font = new Font("Serif", Font.PLAIN, 12) {
+         @Override
+         public int canDisplayUpTo(String str) {
+            return 1;
+         }
+
+         @Override
+         public boolean canDisplay(int cp) {
+            return cp < 0x80;
+         }
+      };
+      when(g.getFont()).thenReturn(font);
+      doThrow(new RuntimeException("not supported"))
+         .when(g).drawString(any(AttributedCharacterIterator.class), anyFloat(), anyFloat());
+
+      assertDoesNotThrow(() -> GlyphFallback.drawString(g, text, 1f, 2f));
+      verify(g).drawString(eq(text), eq(1f), eq(2f));
+   }
+
+   @Test
+   void gop2DDrawsUndisplayableTextOnARealGraphics() {
+      BufferedImage img = new BufferedImage(60, 30, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+
+      try {
+         g.setFont(new Font("Serif", Font.PLAIN, 14));
+         assertDoesNotThrow(() -> new Gop2D().drawString(g, "a", 2f, 20f));
+      }
+      finally {
+         g.dispose();
+      }
    }
 }

@@ -38,7 +38,6 @@ import inetsoft.sree.security.SRPrincipal;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.sree.security.SecurityProvider;
 import inetsoft.sree.security.User;
-import inetsoft.sree.security.WizDelegatingCheckPermissionStrategy;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.uql.asset.AssetContent;
 import inetsoft.uql.asset.AssetEntry;
@@ -67,6 +66,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.MockedStatic;
@@ -1784,6 +1784,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * save must build a {@code GLOBAL_SCOPE} {@link AssetEntry} and persist under it, mirroring
     * {@code WorksheetAgentController.save()}'s already-working Save-As.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameOnATemporaryEntrySavesAsANewGlobalAsset() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1828,6 +1829,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * whenever that entry was still {@code TEMPORARY_SCOPE} -- this agent path never did, leaving
     * an orphaned draft file behind on every first save.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveOutOfTemporaryScopeDeletesTheOldEntrysAutosaveDraft() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1860,6 +1862,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
    /** Companion negative case: an ordinary re-save of an already-permanent entry must not touch
     *  the autosave draft -- there is no first-save transition to clean up after. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveOnAnAlreadyPermanentEntryDoesNotDeleteAnAutosaveDraft() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1912,6 +1915,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** A plain save on an already-saved viewsheet (no name) must keep saving in-place. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithoutNameOnAnAlreadySavedEntrySavesInPlace() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -1947,6 +1951,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * is chosen separately there via {@code selectFolder()}). Only the leaf segment is validated
     * for banned characters/start character; the path separator itself must not be refused.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveAcceptsALegalFolderPath() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2047,6 +2052,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** A name starting with a letter/digit is accepted -- companion positive case. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveAcceptsANameStartingWithALetterOrDigit() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2112,6 +2118,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** The same collision proceeds once confirmOverwrite:true is passed. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameCollidingButConfirmOverwriteTrueProceeds() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2140,6 +2147,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** No collision (the common case) must not be refused. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveWithNameNotCollidingSavesWithoutConfirmation() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2173,6 +2181,7 @@ class ViewsheetAssemblyAgentControllerTest {
    // ---------------------------------------------------------------------------
 
    /** A successful save must flush any pending rename to dependent assets. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveCallsRenameDependencyCascade() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2207,6 +2216,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * renameDep never touches) is reloaded from the just-healed copy and the caller is told so;
     * write-then-renameDep order is unchanged.
     */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReloadsRuntimeFromStorageWhenAPendingRenameWasApplied78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2252,6 +2262,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** R3-1: a just-saved runtime reloads even if its layouts compare unequal to the stored copy. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReloadsEvenWhenLayoutsCompareUnequal78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2297,6 +2308,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** Bug #78662: a failed reload after save must not fail the save; it is reported as a warning. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveReportsWarningWhenTheReloadFailsAfterAPendingRename78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -2330,6 +2342,7 @@ class ViewsheetAssemblyAgentControllerTest {
    }
 
    /** Bug #78662: a save with nothing pending leaves the runtime alone, as before. */
+   @ExtendWith(SaveAuditStubs.class)
    @Test
    void saveDoesNotReloadRuntimeWhenNoRenameWasPending78662() throws Exception {
       Principal agent = TestPrincipals.user("alice", "host-org");
@@ -6774,9 +6787,7 @@ class ViewsheetAssemblyAgentControllerTest {
 
    /**
     * Bug #79486: Share Bookmark / Share to All are evaluated against the real user's grants even
-    * though every plugin request carries a wiz-tagged principal. The engine here routes through a
-    * real {@link WizDelegatingCheckPermissionStrategy}, so a check that still passed the wiz-tagged
-    * principal would be approved unconditionally and these tests would fail.
+    * though every plugin request carries a wiz-tagged principal.
     */
    @Nested
    class WizPrincipalSharePermission {
@@ -6907,18 +6918,6 @@ class ViewsheetAssemblyAgentControllerTest {
             anyBoolean(), anyBoolean(), any());
       }
 
-      @Test
-      void otherPermissionsKeepTheWizBypass() throws Exception {
-         CheckPermissionStrategy delegate = deny("ShareBookmark");
-         WizDelegatingCheckPermissionStrategy strategy =
-            new WizDelegatingCheckPermissionStrategy(delegate);
-
-         // OpenBookmark is not carved out; Bookmark is, at the controller's call site (#81326)
-         assertTrue(strategy.checkPermission(wizUser(true), ResourceType.VIEWSHEET_ACTION,
-                                             "OpenBookmark", ResourceAction.READ));
-         verifyNoInteractions(delegate);
-      }
-
       private SRPrincipal wizUser(boolean withRoles) {
          IdentityID id = IdentityID.getIdentityIDFromKey("admin");
          IdentityID[] roles = withRoles ? new IdentityID[] {new IdentityID("Everyone", id.orgID)}
@@ -6955,8 +6954,7 @@ class ViewsheetAssemblyAgentControllerTest {
       private SecurityEngine engine(CheckPermissionStrategy delegate, boolean providerKnowsUser)
          throws Exception
       {
-         WizDelegatingCheckPermissionStrategy strategy =
-            new WizDelegatingCheckPermissionStrategy(delegate);
+         CheckPermissionStrategy strategy = delegate;
          SecurityEngine engine = mock(SecurityEngine.class);
          when(engine.checkPermission(any(), any(), nullable(String.class), any()))
             .thenAnswer(inv -> strategy.checkPermission(inv.getArgument(0), inv.getArgument(1),
@@ -7024,8 +7022,7 @@ class ViewsheetAssemblyAgentControllerTest {
          lenient().when(org.getOrganizationID()).thenReturn(ORG);
          lenient().when(provider.getOrganization(anyString())).thenReturn(org);
 
-         WizDelegatingCheckPermissionStrategy strategy = new WizDelegatingCheckPermissionStrategy(
-            new inetsoft.sree.security.DefaultCheckPermissionStrategy(provider));
+         CheckPermissionStrategy strategy = new inetsoft.sree.security.DefaultCheckPermissionStrategy(provider);
          engine = mock(SecurityEngine.class);
          when(engine.checkPermission(any(), any(), nullable(String.class), any()))
             .thenAnswer(inv -> strategy.checkPermission(inv.getArgument(0), inv.getArgument(1),
@@ -8627,6 +8624,7 @@ class ViewsheetAssemblyAgentControllerTest {
     * READ-only user. The save pre-check repeats them on a copy of the principal without the tag.
     */
    @Nested
+   @ExtendWith(SaveAuditStubs.class)
    class SaveWritePermission79530 {
       private org.mockito.MockedStatic<XSessionService> sessionService;
       private AssetRepository repo;
@@ -8704,7 +8702,7 @@ class ViewsheetAssemblyAgentControllerTest {
       }
 
       @Test
-      void checkRunsOnANonWizCopyThatSkipsTheLoginCheckAndKeepsTheRoles() throws Exception {
+      void checkRunsOnTheRequestPrincipal() throws Exception {
          stored("D");
          ViewsheetAssemblyAgentController controller = controller(saved("D"));
 
@@ -8712,13 +8710,8 @@ class ViewsheetAssemblyAgentControllerTest {
 
          ArgumentCaptor<Principal> checked = ArgumentCaptor.forClass(Principal.class);
          verify(repo).checkAssetPermission(checked.capture(), any(), eq(ResourceAction.WRITE));
-         SRPrincipal real = (SRPrincipal) checked.getValue();
-         assertFalse(SRPrincipal.isWizPrincipal(real));
-         assertTrue(real.isIgnoreLogin());
-         assertEquals(wiz.getName(), real.getName());
-         assertArrayEquals(wiz.getRoles(), real.getRoles());
-         // the original stays tagged, and the write itself still runs as it
-         assertTrue(SRPrincipal.isWizPrincipal(wiz));
+         // the check and the write both run as the request principal, with its real roles
+         assertSame(wiz, checked.getValue());
          verify(viewsheetService).setViewsheet(any(), any(), same(wiz), eq(true), eq(true));
       }
 
