@@ -18,10 +18,13 @@
 package inetsoft.uql.rest.datasource.xero;
 
 import inetsoft.uql.rest.json.EndpointJsonQuery;
+import inetsoft.uql.rest.json.SuffixTemplate;
+import inetsoft.uql.rest.json.TemplateComponent;
 import inetsoft.uql.rest.pagination.*;
 import inetsoft.uql.tabular.*;
 import inetsoft.sree.SreeEnv;
 
+import java.util.List;
 import java.util.Map;
 
 @View(vertical = true, value = {
@@ -116,6 +119,72 @@ public class XeroQuery extends EndpointJsonQuery<XeroEndpoint> {
       }
    }
 
+   /**
+    * Reading one record by the optional trailing path id (e.g. {@code /Invoices/{id}}) returns
+    * a single-resource response that is not a page of a list, so it must not be paginated.
+    * The decision is made at run time from the current parameter value; the persisted
+    * pagination spec is not changed.
+    */
+   @Override
+   public PaginationType getPaginationType() {
+      return isSingleRecordRead() ? PaginationType.NONE : super.getPaginationType();
+   }
+
+   @Override
+   public PaginationSpec getPaginationSpec() {
+      return isSingleRecordRead() ? NO_PAGINATION : super.getPaginationSpec();
+   }
+
+   @Override
+   public boolean isPaged() {
+      return !isSingleRecordRead() && super.isPaged();
+   }
+
+   /**
+    * Determines if the query is a read of a single record, that is, the selected endpoint is
+    * a paged one, its last path segment is an optional variable (the record id), and that
+    * variable has a value. Required path variables (e.g. the project id of the projects
+    * endpoints) are not considered.
+    */
+   private boolean isSingleRecordRead() {
+      if(isCustomEndpoint() || getEndpoint() == null) {
+         return false;
+      }
+
+      final XeroEndpoint xeroEndpoint = getEndpointMap().get(getEndpoint());
+
+      if(xeroEndpoint == null || !xeroEndpoint.isPaged() || xeroEndpoint.getSuffix() == null) {
+         return false;
+      }
+
+      final List<TemplateComponent> path =
+         new SuffixTemplate(xeroEndpoint.getSuffix()).getPath();
+
+      if(path.isEmpty()) {
+         return false;
+      }
+
+      final TemplateComponent last = path.get(path.size() - 1);
+
+      if(!last.isVariable() || last.isRequired()) {
+         return false;
+      }
+
+      final RestParameters params = getParameters();
+
+      if(params == null) {
+         return false;
+      }
+
+      for(RestParameter parameter : params.getParameters()) {
+         if(last.getValue().equals(parameter.getName())) {
+            return parameter.getValue() != null && !parameter.getValue().trim().isEmpty();
+         }
+      }
+
+      return false;
+   }
+
    @Override
    public Map<String, XeroEndpoint> getEndpointMap() {
       if("true".equals(SreeEnv.getProperty("debug.endpoints"))) {
@@ -124,6 +193,9 @@ public class XeroQuery extends EndpointJsonQuery<XeroEndpoint> {
 
       return Singleton.INSTANCE.endpoints;
    }
+
+   private static final PaginationSpec NO_PAGINATION =
+      PaginationSpec.builder().type(PaginationType.NONE).build();
 
    enum Singleton {
       INSTANCE;
