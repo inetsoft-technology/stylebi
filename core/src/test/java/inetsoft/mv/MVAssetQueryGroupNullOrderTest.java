@@ -115,8 +115,21 @@ class MVAssetQueryGroupNullOrderTest {
    }
 
    @Test
-   void noMaxRowsIsUnchanged() throws Exception {
-      DialectTable.helper = SQLHelper.getSQLHelper("db2");
+   void noMaxRowsGroupSortFollowsDialect() throws Exception {
+      // Bug #83216: the database sorts the groups without the MV, NULL high on these dialects
+      for(String dialect : new String[] { "db2", "oracle", "postgresql" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                      run(true, false, 0, XConstants.SORT_ASC), dialect);
+         assertEquals(List.of("null", "0.15", "0.1", "0.05", "0.01", "0.0"),
+                      run(true, false, 0, XConstants.SORT_DESC), dialect);
+      }
+   }
+
+   @Test
+   void noMaxRowsGroupSortNullsLowDialectIsUnchanged() throws Exception {
+      DialectTable.helper = SQLHelper.getSQLHelper("mysql");
 
       assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
                    run(true, false, 0, XConstants.SORT_ASC));

@@ -2374,8 +2374,10 @@ public abstract class AssetQuery extends PreAssetQuery {
     * truncated by max rows (Bug #80446). Without a materialized view the database applies the
     * row limit to its own group order, and DB2, Oracle and PostgreSQL return NULL after every
     * other value, while the in-memory sort puts NULL first, so max rows kept a different set
-    * of groups. Only a grouped table with max rows and a single known source dialect that
-    * sorts NULL high is affected; everything else keeps NULL lowest, which other consumers
+    * of groups. Without max rows an explicit group sort is affected the same way if the
+    * database would have performed it ({@link #isSortPushedWithoutMV}, Bug #83216). Only a
+    * grouped table with a single known source dialect that sorts NULL high is affected;
+    * everything else keeps NULL lowest, which other consumers
     * (e.g. TimeSliderVSAQuery.sortNullFirst) rely on.
     * @param comp the comparer of the group column, null for the default comparer.
     * @param base the table to sort.
@@ -2403,13 +2405,15 @@ public abstract class AssetQuery extends PreAssetQuery {
       int max = vars != null && vars.get(BROWSE_MAXROWS) != null ?
          (int) vars.get(BROWSE_MAXROWS) : getMaxRows(true);
 
-      if(max <= 0) {
-         return comp;
-      }
-
       SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
 
       if(helper == null || !helper.isNullsSortHigh()) {
+         return comp;
+      }
+
+      // without max rows the NULL group order is visible only if the database would have
+      // sorted the groups itself (Bug #83216); a sort that stays in memory keeps NULL lowest
+      if(max <= 0 && !isSortPushedWithoutMV(vars)) {
          return comp;
       }
 
