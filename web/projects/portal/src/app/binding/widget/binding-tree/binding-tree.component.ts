@@ -64,8 +64,8 @@ export class BindingTreeComponent implements OnChanges {
    @Input() multiSelect: boolean = false;
    @Input() filterTreeModel: TreeNodeModel;
    @Input() grayedOutFields: DataRef[];
-   /** Show, on each table node, how many of its fields are in use (modern look only). */
-   @Input() showUsedCounts: boolean = false;
+   /** Names ("Table:Column") of the fields in use; shown as a count on each table node (modern look only). */
+   @Input() usedFields: () => string[];
    @Input() showTooltip: boolean = true;
    @Input() fillHeight: boolean = false;
    @Input() searchEnable: boolean = true;
@@ -109,16 +109,14 @@ export class BindingTreeComponent implements OnChanges {
 
    // The table of a field is the part of its name before the colon ("Product:Category").
    usedFieldCount = (node: TreeNodeModel): number => {
-      if(!this.showUsedCounts || !this.grayedOutFields || node.leaf || !node.label) {
+      if(!this.usedFields || node.leaf || !node.label) {
          return 0;
       }
 
       const prefix = node.label + ":";
       const used = new Set<string>();
 
-      for(const f of <any[]> this.grayedOutFields) {
-         const name: string = typeof f == "string" ? f : f?.name;
-
+      for(const name of this.usedFields()) {
          if(name && name.startsWith(prefix)) {
             used.add(name);
          }

@@ -52,6 +52,34 @@ export class DataEditorBindingTree implements OnChanges {
    @Input() selectedNodes: TreeNodeModel[] = [];
    @Output() onPopUpWarning: EventEmitter<any> = new EventEmitter<any>();
 
+   // The fields in use are the column refs of the binding (x, y, group, color, shape, size, text...).
+   // availableFields and tables list every field of the source, so they are skipped.
+   usedFields = (): string[] => {
+      const names: string[] = [];
+      const seen = new Set<any>();
+      const walk = (o: any) => {
+         if(!o || typeof o != "object" || seen.has(o)) {
+            return;
+         }
+
+         seen.add(o);
+
+         if(Array.isArray(o)) {
+            o.forEach(walk);
+            return;
+         }
+
+         if(o.dataRefModel && typeof o.name == "string") {
+            names.push(o.name);
+         }
+
+         Object.keys(o).forEach(k => k != "availableFields" && k != "tables" && walk(o[k]));
+      };
+
+      walk(this.bindingService.getBindingModel());
+      return names;
+   };
+
    constructor(private changeDetectorRef: ChangeDetectorRef,
                private dropdownService: FixedDropdownService,
                private dialogService: NgbModal,
