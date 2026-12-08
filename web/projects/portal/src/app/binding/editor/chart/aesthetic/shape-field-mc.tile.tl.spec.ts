@@ -31,7 +31,7 @@ import { FIELD_MC_PROVIDERS } from "./field-mc-test-helpers";
 import { ShapeFieldMc } from "./shape-field-mc.component";
 import { TexturePatternContext } from "./texture-pattern-context";
 import {
-   hover, installTileHygiene, key, measures, MeasureKind, press, spyFormat, tipRows, tooltip
+   hover, installTileHygiene, key, measures, MeasureKind, press, spyFormat, tipRows, tooltip, unhover
 } from "./shelf-tile-test-helpers";
 
 const EDIT = "_#(js:Edit Shape)";
@@ -257,5 +257,60 @@ describe("Shape shelf tile [#83489]", () => {
          // no inline sizes: the glyphs keep their 20px
          expect(container.querySelector("shape-item > i").hasAttribute("style")).toBe(false);
       });
+   });
+});
+
+// Bug #83489 C8g: when focus is returned to the tile by code after the pop-up closed, no tooltip
+// shows, not at once and not after the show delay, even with the pointer parked on the tile
+// (its position armed the delayed show when the tooltip content came back). Hover still works.
+describe("Shape tile tooltip after the pop-up closes, real timing (C8g) [#83489]", () => {
+   installTileHygiene();
+
+   const closers: Record<string, (tile: HTMLElement, pane: HTMLElement, fixture: any) => void> = {
+      "Escape": (tile, pane, fixture) => fixture.componentInstance.dropdowns.forEach((d: any) => d.close()),
+      "Tab out": (tile, pane) => {
+         const btn = document.createElement("button");
+         pane.appendChild(btn);
+         btn.focus();
+         key(btn, "keydown", "Tab");
+      },
+      "Shift+Tab out": (tile, pane) => key(pane, "keydown", "Tab", { shiftKey: true }),
+      "pick or Apply": (tile, pane, fixture) => fixture.componentInstance.openChanged(false)
+   };
+
+   it.each(Object.keys(closers))("C8g: after %s focus is on the tile and no tooltip shows at 150 ms, 600 ms, 2 s", async(how) => {
+      const { tile, fixture } = await renderShape(modelOf(3));
+      // the pointer is parked on the tile
+      hover(tile);
+      tile.focus();
+      const pane = await keyboardOpen(tile, fixture);
+      expect(pane).not.toBeNull();
+      vi.useFakeTimers();
+
+      closers[how](tile, pane, fixture);
+      fixture.detectChanges();
+      expect(document.activeElement).toBe(tile);
+
+      for(const ms of [150, 450, 1400]) {
+         vi.advanceTimersByTime(ms);
+         expect(tooltip(), how + " at +" + ms).toBeNull();
+      }
+   });
+
+   it("C8g: a fresh hover after the return still shows the tooltip", async() => {
+      const { tile, fixture } = await renderShape(modelOf(3));
+      hover(tile);
+      tile.focus();
+      const pane = await keyboardOpen(tile, fixture);
+      vi.useFakeTimers();
+      fixture.componentInstance.dropdowns.forEach((d: any) => d.close());
+      fixture.detectChanges();
+      vi.advanceTimersByTime(1000);
+      expect(tooltip()).toBeNull();
+
+      unhover(tile);
+      hover(tile);
+      vi.advanceTimersByTime(600);
+      expect(tooltip()).not.toBeNull();
    });
 });

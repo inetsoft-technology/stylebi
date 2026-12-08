@@ -88,6 +88,7 @@ export class BindingEditor implements OnInit, AfterViewInit, OnDestroy {
    @Output() onChangeReportMode = new EventEmitter<number>();
    @Output() onMessageChange = new EventEmitter<ConsoleMessage[]>();
    @ViewChild("formatsPane") formatsPane: FormatsPane;
+   @ViewChild(DataEditorTabPane) tabPane: DataEditorTabPane;
    @ViewChild("notifications") notifications: NotificationsComponent;
    @ViewChild("consoleDialog") consoleDialog: ConsoleDialogComponent;
    SidebarTab = SidebarTab;
@@ -260,6 +261,8 @@ export class BindingEditor implements OnInit, AfterViewInit, OnDestroy {
             this.selectedTab = SidebarTab.FORMAT_PANE;
             this.hideFormatPane = false;
             this.onUpdateData.emit("getTextFormat");
+            // the Text tile hands the focus on to the Format tab (Modern look only)
+            setTimeout(() => this.tabPane?.focusFormatTab());
             break;
          case "getTextFormat":
             this.hideFormatPane = false;

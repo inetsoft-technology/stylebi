@@ -85,6 +85,9 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
    private tooltipLeaveListener: () => void;
    private graceTimeout: any;
    private suppressFocusTip = false;
+   // set with suppressNextFocusTip(): a pointer parked on the host must not re-arm the show timer
+   // when the content comes back, only a fresh pointer move or entry does (Bug #83489 C8g)
+   private holdPointerShow = false;
    private suppressTimeout: any;
    private escapeKeydown: (e: KeyboardEvent) => void;
    private escapeDoc: Document;
@@ -112,7 +115,7 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
             this.lastAnchorKey = null;
             this.tooltipRef.instance.content = this.getTooltipContent();
          }
-         else if(this.mousePosition != null) {
+         else if(this.mousePosition != null && !this.holdPointerShow) {
             this.clearTimeout();
             this.timeout = setTimeout(() => this.showTooltip(), this.waitTime);
          }
@@ -128,6 +131,7 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
       this.zone.runOutsideAngular(() => {
          this.mouseenterListener = this.renderer.listen(
             this.hostRef.nativeElement, "mouseenter", () => {
+               this.holdPointerShow = false;
                this.clearGrace();
                this.clearMousemoveListener();
                this.clearMouseleaveListener();
@@ -165,6 +169,7 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
       }
 
       this.setTooltipHandled(event);
+      this.holdPointerShow = false;
 
       if(!this.wTooltip) {
          this.mousePosition = new Point(event.clientX, event.clientY);
@@ -233,6 +238,8 @@ export class TooltipDirective implements OnChanges, OnInit, OnDestroy {
    public suppressNextFocusTip(): void {
       this.clearSuppress();
       this.suppressFocusTip = true;
+      this.holdPointerShow = true;
+      this.clearTimeout();
       this.suppressTimeout = setTimeout(() => {
          this.suppressFocusTip = false;
          this.suppressTimeout = null;
