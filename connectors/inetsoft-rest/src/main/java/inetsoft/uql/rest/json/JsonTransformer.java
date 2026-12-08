@@ -17,6 +17,8 @@
  */
 package inetsoft.uql.rest.json;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.*;
 import com.jayway.jsonpath.spi.json.JacksonJsonProvider;
 import com.jayway.jsonpath.spi.json.JsonProvider;
@@ -24,10 +26,15 @@ import inetsoft.sree.SreeEnv;
 import inetsoft.uql.rest.InputTransformer;
 import inetsoft.util.CoreTool;
 import inetsoft.util.FileSystemService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.zip.*;
 
 /**
@@ -45,7 +52,8 @@ public class JsonTransformer implements InputTransformer {
    @Override
    public Object transform(InputStream input, String path) {
       try {
-         return parseContext.parse(fixInput(input)).read(path);
+         Object value = readValues(fixInput(input));
+         return value == null ? null : parseContext.parse(value).read(path);
       }
       catch(IllegalArgumentException e) {
          // Server response returned a null value
@@ -71,12 +79,89 @@ public class JsonTransformer implements InputTransformer {
    @Override
    public Object transform(InputStream input) {
       try {
-         return parseContext.parse(fixInput(input)).json();
+         return readValues(fixInput(input));
       }
       catch(IllegalArgumentException e) {
          // Server response returned a null value
          return null;
       }
+   }
+
+   /**
+    * Reads the response body. A body with a single top-level JSON value is returned as that value.
+    * A JSON Lines (or concatenated JSON) body, i.e. two or more top-level values that are all
+    * objects or arrays, is returned as a list of those values. Anything else after the first value
+    * is ignored, as before, but is reported so that the truncation is not silent.
+    *
+    * @return the parsed value, or null if the body is empty.
+    */
+   private Object readValues(InputStream input) {
+      final ObjectMapper mapper = ((JacksonJsonProvider) jsonProvider).getObjectMapper();
+
+      try(JsonParser parser = mapper.getFactory().createParser(input)) {
+         if(parser.nextToken() == null) {
+            return null;
+         }
+
+         Object first;
+
+         try {
+            first = mapper.readValue(parser, Object.class);
+         }
+         catch(IOException e) {
+            throw new InvalidJsonException(e);
+         }
+
+         final List<Object> values = new ArrayList<>();
+         values.add(first);
+         boolean containers = isContainer(first);
+         String problem = null;
+
+         try {
+            while(parser.nextToken() != null) {
+               final Object value = mapper.readValue(parser, Object.class);
+
+               if(!isContainer(value)) {
+                  containers = false;
+                  problem = "an unexpected value follows the first JSON value";
+                  break;
+               }
+
+               values.add(value);
+            }
+         }
+         catch(IOException e) {
+            problem = "invalid JSON follows the first JSON value: " + e.getMessage();
+         }
+
+         if(values.size() > 1 && containers) {
+            if(problem != null) {
+               warn("Only " + values.size() + " JSON values were read from the response; " +
+                    problem);
+            }
+
+            return values;
+         }
+
+         if(problem != null || values.size() > 1) {
+            warn("Only the first JSON value of the response was used; " +
+                 (problem != null ? problem : "the other values are not all objects or arrays"));
+         }
+
+         return first;
+      }
+      catch(IOException e) {
+         throw new InvalidJsonException(e);
+      }
+   }
+
+   private static boolean isContainer(Object value) {
+      return value instanceof Map || value instanceof List;
+   }
+
+   private static void warn(String message) {
+      LOG.warn(message);
+      CoreTool.addUserWarning(message);
    }
 
    @Override
@@ -202,4 +287,5 @@ public class JsonTransformer implements InputTransformer {
    private final ParseContext parseContext;
 
    private static final JsonProvider jsonProvider = new JacksonJsonProvider();
+   private static final Logger LOG = LoggerFactory.getLogger(JsonTransformer.class);
 }
