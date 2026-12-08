@@ -30,7 +30,8 @@
           [class.bt-highlight-filler]="selectedTab !== SidebarTab.FORMAT_PANE"
           [class.bt-highlight-primary]="selectedTab === SidebarTab.FORMAT_PANE"
           [class.nav-disabled]="formatPaneDisabled">
-        <a class="unhighlightable nav-link" (click)="onTabClick(SidebarTab.FORMAT_PANE)">_#(Format)</a>
+        <a #formatLink class="unhighlightable nav-link" [attr.tabindex]="vizShell ? -1 : null"
+           (click)="onTabClick(SidebarTab.FORMAT_PANE)">_#(Format)</a>
       </li>
     </ul>
 </div>

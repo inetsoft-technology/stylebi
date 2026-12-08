@@ -20,10 +20,15 @@
   <div class="field-pane" [class.field-pane--surface]="vizShell" [class.bd-gray]="!vizShell" [class.disabled-grayout]="!_isEnabled">
     <div class="field-container" data-test="text-field-container">
       <!--pencil edit icon-->
-      <div class="visual-edit-icon">
+      <div class="visual-edit-icon" [class.visual-edit-icon--tile]="vizShell">
         <i class="format-icon btn-icon icon-size-large field-icon"
           [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell"
-          aria-hidden="true"
+          [attr.aria-hidden]="vizShell ? null : 'true'"
+          [attr.tabindex]="vizShell ? (tileEnabled ? 0 : -1) : null"
+          [attr.role]="vizShell ? 'button' : null"
+          [attr.aria-label]="vizShell ? textTileLabel : null"
+          [attr.aria-disabled]="vizShell && !tileEnabled ? 'true' : null"
+          (keydown)="onTileKeydown($event)" (keyup)="onTileKeyup($event)"
           [class.icon-disabled]="!_isEditEnabled"
           (click)="openTextFormatPane()" title="_#(Edit Text)">
         </i>

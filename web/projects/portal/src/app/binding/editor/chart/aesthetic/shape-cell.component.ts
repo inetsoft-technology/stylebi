@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component } from "@angular/core";
+import { Component, Input } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
 import * as V from "../../../../common/data/visual-frame-model";
 import { AestheticIconCell } from "./aesthetic-icon-cell";
@@ -42,6 +42,25 @@ import { ShapeItem } from "./shape-item.component";
     ]
 })
 export class ShapeCell extends AestheticIconCell {
+   /** The glyph size in px (the tooltip rows use 12); 20 is the tile's single-value glyph. */
+   @Input() size: number = 20;
+   /**
+    * The cell is one of the two in the per-measure tile: the glyph is sized by its kind to fit the
+    * 13px cell (Shape 14 font-size, Line 13, Texture svg 13), whatever size says.
+    */
+   @Input() perMeasure: boolean = false;
+   /** False in the per-measure tile, whose tooltip lists the measures instead. */
+   @Input() showTitle: boolean = true;
+
+   /** The size handed to the shape, line and texture items; null leaves them at their default. */
+   get itemSize(): number {
+      if(this.perMeasure) {
+         return this.isStaticShape ? 14 : 13;
+      }
+
+      return this.size == 20 ? null : this.size;
+   }
+
    /**
     * Names the state the glyph stands for, so a from-data or mixed tile is not just a generic
     * picture: "Edit Shape (Shape from data)". Null for a frame this tile does not recognise.

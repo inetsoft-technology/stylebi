@@ -24,19 +24,21 @@ import { NgClass } from "@angular/common";
     selector: "shape-item",
     template: `@if (shapeClass == null && shapeSource != null && !builtin) {
   <img
-    [src]='shapeSource'/>
+    [src]='shapeSource' [style.width.px]='size' [style.height.px]='size'/>
 }
 @if (shapeClass == null && shapeSource != null && builtin) {
-  <i [ngClass]='shapeSourceIcon'></i>
+  <i [ngClass]='shapeSourceIcon' [style.font-size.px]='size'></i>
 }
 @if (shapeClass != null) {
-  <i [ngClass]='shapeClass'></i>
+  <i [ngClass]='shapeClass' [style.font-size.px]='size'></i>
 }`,
     imports: [NgClass]
 })
 export class ShapeItem {
    @Input() shapeStr: string;
    @Input() isBiggerImage: boolean = false;
+   /** The glyph size in px; null keeps the default 20px (the per-measure tile and tooltip set it). */
+   @Input() size: number = null;
    iconNames: string[] = [
       "shape-circle-icon",
       "shape-triangle-icon",

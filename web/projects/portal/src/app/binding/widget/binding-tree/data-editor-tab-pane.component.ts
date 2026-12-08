@@ -29,6 +29,7 @@ import {
 import { Subscription } from "rxjs";
 import { TreeNodeModel } from "../../../widget/tree/tree-node-model";
 import { map } from "rxjs/operators";
+import { GuiTool } from "../../../common/util/gui-tool";
 
 export enum SidebarTab {
    BINDING_TREE,
@@ -46,6 +47,22 @@ export class DataEditorTabPane  {
    @Input() formatPaneDisabled: boolean;
    @Output() onSwitchTab: EventEmitter<SidebarTab> = new EventEmitter<SidebarTab>();
    @Input() selectedTab: SidebarTab = SidebarTab.BINDING_TREE;
+   @ViewChild("formatLink") formatLink: ElementRef<HTMLElement>;
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
+
+   /**
+    * Moves the focus to the Format tab header, after a keyboard activation of the Text tile
+    * switched to it (Bug #83489 C8j). The header is a programmatic focus target (tabindex -1) in
+    * the Modern look only, so the Classic markup and tab order are unchanged.
+    */
+   focusFormatTab(): void {
+      if(this.vizShell) {
+         this.formatLink?.nativeElement.focus({preventScroll: true});
+      }
+   }
 
    onTabClick(tab: SidebarTab): void {
       this.onSwitchTab.emit(this.selectedTab = tab);

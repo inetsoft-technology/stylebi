@@ -676,7 +676,7 @@ describe("Aesthetic Pane Unit Test", () => {
       let openChanged = vi.spyOn(colorFieldMc, "openChanged");
       fixture.detectChanges();
 
-      let colorEditIcon: HTMLElement = fixture.debugElement.query(By.css(".color_field_id .visual-edit-icon")).nativeElement;
+      let colorEditIcon: HTMLElement = fixture.debugElement.query(By.css(".color_field_id .visual-cell-container")).nativeElement;
       colorEditIcon.click();
       fixture.detectChanges();
 
@@ -728,10 +728,12 @@ describe("Aesthetic Pane Unit Test", () => {
       aestheticPane.objectType = "chart";
       fixture.detectChanges();
 
-      let colorCells: any = fixture.nativeElement.querySelectorAll(".color_field_id .visual-edit-icon i");
+      // a color is set (#83489): the tile shows it as a swatch, not the grey palette icon
+      let colorCells: any = fixture.nativeElement.querySelectorAll(".color_field_id .visual-cell-container .visual-cell color-cell");
       // the Size tile always shows the circles glyph, enabled once the frame is editable
       let sizeIcons: any = fixture.nativeElement.querySelectorAll(".size_field_id .visual-edit-icon svg.size-glyph");
       expect(colorCells.length).toEqual(1);
+      expect(fixture.nativeElement.querySelector(".color_field_id [data-test='colorIcon']")).toBeNull();
       expect(sizeIcons.length).toEqual(1);
       expect(sizeIcons[0].classList.contains("icon-disabled")).toBe(false);
       expect(fixture.nativeElement.querySelectorAll(".size_field_id size-cell").length).toEqual(0);

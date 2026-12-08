@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { GuiTool } from "../../../../common/util/gui-tool";
-import { Input, Output, OnInit, OnChanges, SimpleChanges, ViewChildren, QueryList,
+import { Input, Output, OnInit, OnChanges, SimpleChanges, ViewChildren, ViewChild, QueryList,
          Directive, EventEmitter } from "@angular/core";
 import { ConditionOperation } from "../../../../common/data/condition/condition-operation";
 import { DragEvent } from "../../../../common/data/drag-event";
@@ -36,6 +36,18 @@ import { ChartEditorService } from "../../../services/chart/chart-editor.service
 import { GraphUtil } from "../../../util/graph-util";
 import { UIContextService } from "../../../../common/services/ui-context.service";
 import { FixedDropdownDirective } from "../../../../widget/fixed-dropdown/fixed-dropdown.directive";
+import { TooltipDirective } from "../../../../widget/tooltip/tooltip.directive";
+
+/** One measure of the shelf tile, in frame order: what the tooltip and the aria-label list. */
+export interface TileRow {
+   name: string;
+   frame: VisualFrameModel;
+   /** A waterfall summary or a direction (Up/Down, Increase/Decrease/Total) row. */
+   special?: boolean;
+}
+
+/** The tooltip and the aria-label list at most this many measures, then "and k more". */
+export const TILE_LIST_CAP = 30;
 
 @Directive()
 export abstract class AestheticFieldMc implements OnInit, OnChanges {
@@ -50,6 +62,8 @@ export abstract class AestheticFieldMc implements OnInit, OnChanges {
    @Input() targetFrame: string;
    @Output() onChange = new EventEmitter<any>();
    @ViewChildren(FixedDropdownDirective) dropdowns: QueryList<FixedDropdownDirective>;
+   // the tooltip of the Color and Shape tile (the Size and Text tiles have none)
+   @ViewChild(TooltipDirective) tileTooltip: TooltipDirective;
 
    // org-level modern switch: with it off the tile keeps the main branch look
    get vizShell(): boolean {
@@ -66,6 +80,26 @@ export abstract class AestheticFieldMc implements OnInit, OnChanges {
    protected oframes: string;
    dialogOpened: boolean = false;
    dropdownOpen: boolean = false;
+
+   // The shelf summary tile (Modern look, Bug #83489)
+   tileRows: TileRow[] = [];
+   // the header of the per-measure tooltip: "Edit Color (per measure, 3)", or the plain form
+   // when a row is a direction or summary row
+   tipHeader: string = null;
+   // the rows the tooltip lists (at most 30) and its "and k more" line
+   tipRows: TileRow[] = [];
+   tipMore: string = null;
+   // the native title on the tile (the second line says what the state is), the screen-reader name
+   tileTitle: string = null;
+   tileLabel: string = null;
+   // set by keydown of Enter or Space on the tile, consumed by the matching keyup
+   keyArmed: string = null;
+   // whether the pop-up in view was opened from the keyboard: focus goes into it, and back to the
+   // tile when it closes
+   openedByKeyboard: boolean = false;
+   private tileElement: HTMLElement = null;
+   private shelfPane: HTMLElement = null;
+   private paneKeydown: (e: KeyboardEvent) => void = null;
 
    get frameColor(): string {
       return !!this.frames && !!this.frames.length && !!this.frames[0] ?
@@ -98,6 +132,261 @@ export abstract class AestheticFieldMc implements OnInit, OnChanges {
       this.framesMap = this.getFramesMap();
       this.editPaneId = this.getEditPaneId();
       this._isEditEnabled = this.isEditEnabled();
+      this.updateTile();
+   }
+
+   /** The name of the pop-up and of the tile ("Edit Color"); null for a tile that has no list. */
+   get paneLabel(): string {
+      return null;
+   }
+
+   /** Whether the tile can be used: focusable, and it opens its pop-up. */
+   get tileEnabled(): boolean {
+      return this._isEditEnabled;
+   }
+
+   /**
+    * A Color or Shape shelf with two or more measures: the tile shows the first two and a count,
+    * the tooltip lists them all, and the Combined pane edits them.
+    */
+   get isPerMeasure(): boolean {
+      return !this.field && !!this.frames && this.frames.length > 1 && this._isEditEnabled;
+   }
+
+   /** How many cells the per-measure tile draws, at most 2. */
+   get shownCells(): number {
+      return this.isPerMeasure ? Math.min(2, this.frames.length) : 0;
+   }
+
+   /** The k of the "+k" label: the frames beyond the two cells. */
+   get moreCount(): number {
+      return this.isPerMeasure && this.frames.length > 2 ? this.frames.length - 2 : 0;
+   }
+
+   /** The native title the state adds to "Edit Color" / "Edit Shape", one line per \n; or null. */
+   protected stateTitle(): string {
+      return null;
+   }
+
+   /** Whether stateTitle() is the title of the tile (else a cell inside carries its own). */
+   protected stateTitleOnTile(): boolean {
+      return true;
+   }
+
+   protected updateTile(): void {
+      const edit = this.paneLabel;
+      this.tileRows = [];
+      this.tipRows = [];
+      this.tipMore = null;
+      this.tipHeader = null;
+      this.tileTitle = null;
+      this.tileLabel = null;
+
+      if(!edit) {
+         return;
+      }
+
+      const unavailable = "_#(js:shelf.tile.unavailable)";
+
+      if(!this._isEditEnabled) {
+         this.tileTitle = edit + "\n" + unavailable;
+         this.tileLabel = edit + ", " + unavailable;
+         return;
+      }
+
+      if(this.isPerMeasure) {
+         this.tileRows = this.computeTileRows();
+         const rows = this.tileRows;
+         const plain = rows.some(r => r.special);
+         this.tipHeader = plain ? edit :
+            Tool.formatCatalogString("_#(js:shelf.tile.perMeasure)", [edit, this.frames.length]);
+         this.tipRows = rows.slice(0, TILE_LIST_CAP);
+         const rest = rows.length - this.tipRows.length;
+
+         if(rest > 0) {
+            this.tipMore = Tool.formatCatalogString("_#(js:shelf.tile.moreMeasures)", [rest]);
+         }
+
+         this.tileLabel = this.tipHeader + ": " + this.tipRows.map(r => r.name)
+            .concat(this.tipMore ? [this.tipMore] : []).join(", ");
+         return;
+      }
+
+      const state = this.stateTitle();
+      this.tileTitle = state && this.stateTitleOnTile() ? state : null;
+      this.tileLabel = state ? state.split("\n").join(", ") : edit;
+   }
+
+   /**
+    * The measure names of the frames, in frame order. The names are already on framesMap (the
+    * Combined pane uses them); when the two do not line up, the row falls back to its number.
+    */
+   protected computeTileRows(): TileRow[] {
+      const frames = this.frames || [];
+      const map = this.framesMap || [];
+      const summary = "_#(js:Summary)";
+      const direction = !this.field && this.isDirectionShelf();
+
+      if(!direction && this.aggr) {
+         // multi-styles: the frames are the aggregate's own, then its waterfall summary frame
+         const view = this.aggr.view || this.aggr.fullName || "1";
+
+         return frames.map((frame, i) => i == 0 ? {name: view, frame} :
+            {name: view + " (" + summary + ")", frame, special: true});
+      }
+
+      const aligned = map.length === frames.length;
+      const rows: TileRow[] = [];
+
+      frames.forEach((frame, i) => {
+         const item = aligned ? map[i] : null;
+
+         if(!item || item.frame !== frame) {
+            rows.push({name: (i + 1) + "", frame});
+            return;
+         }
+
+         let name: string = item.name || this.measureFullName(frame) || (i + 1) + "";
+
+         if(direction) {
+            rows.push({name, frame, special: true});
+         }
+         else if(item.summary && i > 0) {
+            rows.push({name: rows[i - 1].name + " (" + summary + ")", frame, special: true});
+         }
+         else {
+            rows.push({name, frame});
+         }
+      });
+
+      return rows;
+   }
+
+   /** Up/Down or Increase/Decrease/Total: the Color frames are named by role, not by measure. */
+   protected isDirectionShelf(): boolean {
+      return this.getFieldType() == GraphUtil.COLOR_FIELD && !!this.bindingModel &&
+         !!this.bindingModel.upColorFrame && !!this.bindingModel.downColorFrame;
+   }
+
+   private measureFullName(frame: VisualFrameModel): string {
+      const refs = this.bindingModel ? GraphUtil.getModelRefs(this.bindingModel) : [];
+      const ref = refs.find(r => !!r && Object.keys(r).some(k => (<any> r)[k] === frame));
+
+      return ref ? (<any> ref).fullName : null;
+   }
+
+   /** Enter or Space on a tile act on keyup, after a keydown on the tile itself. */
+   onTileKeydown(event: KeyboardEvent): void {
+      const key = this.tileKey(event);
+
+      if(!key) {
+         return;
+      }
+
+      // a held key must not toggle the pop-up repeatedly; Space must not scroll the panel
+      if(!event.repeat) {
+         this.keyArmed = key;
+      }
+
+      event.preventDefault();
+   }
+
+   onTileKeyup(event: KeyboardEvent): void {
+      const key = this.tileKey(event);
+
+      if(!key || this.keyArmed !== key) {
+         return;
+      }
+
+      this.keyArmed = null;
+
+      if(!this.tileEnabled) {
+         return;
+      }
+
+      const tile = <HTMLElement> event.currentTarget;
+      this.tileElement = tile;
+      // a tile with a pop-up: focus goes into it, and back to the tile when it closes
+      this.openedByKeyboard = !!this.dropdowns && this.dropdowns.length > 0;
+      tile.click();
+
+      // the click opens the pop-up at once; if it did not (nothing to open), nothing is pending
+      if(this.openedByKeyboard && !this.dropdownOpen) {
+         this.openedByKeyboard = false;
+      }
+   }
+
+   private tileKey(event: KeyboardEvent): string {
+      if(!this.vizShell || event.target !== event.currentTarget) {
+         return null;
+      }
+
+      if(event.key === "Enter") {
+         return "Enter";
+      }
+
+      return event.key === " " || event.key === "Spacebar" ? " " : null;
+   }
+
+   private focusShelfPane(): boolean {
+      if(!this.openedByKeyboard || this.shelfPane) {
+         return true;
+      }
+
+      const panes = document.body.querySelectorAll("[data-shelf-pane]");
+      const pane = <HTMLElement> panes[panes.length - 1];
+
+      if(!pane) {
+         return false;
+      }
+
+      this.shelfPane = pane;
+      pane.focus({preventScroll: true});
+      this.paneKeydown = (e: KeyboardEvent) => this.paneTab(e, pane);
+      pane.addEventListener("keydown", this.paneKeydown);
+
+      return true;
+   }
+
+   /**
+    * The pane is appended to the body, so after its last control Tab would leave the document
+    * order. Tab past the last control, or Shift+Tab before the first, closes it and goes back to
+    * the tile, so the next Tab continues after the tile. A nested pop-up or modal lives outside
+    * the pane, so a key typed in it never gets here.
+    */
+   private paneTab(e: KeyboardEvent, pane: HTMLElement): void {
+      if(e.key !== "Tab" || !this.openedByKeyboard) {
+         return;
+      }
+
+      const sel = "a[href], button, input, select, textarea, [tabindex]";
+      const items = Array.from(pane.querySelectorAll<HTMLElement>(sel)).filter(el =>
+         !(<any> el).disabled && el.getAttribute("tabindex") !== "-1" &&
+         el.getAttribute("type") !== "hidden" && !el.closest("[hidden]") &&
+         getComputedStyle(el).display !== "none");
+      const active = <HTMLElement> e.target;
+      const out = e.shiftKey ? active === pane || active === items[0] :
+         items.length == 0 || active === items[items.length - 1];
+
+      if(out) {
+         e.preventDefault();
+         this.dropdowns.forEach(d => d.close());
+      }
+   }
+
+   private returnFocusToTile(pane: HTMLElement, paneKeydown: (e: KeyboardEvent) => void): void {
+      if(pane && paneKeydown) {
+         pane.removeEventListener("keydown", paneKeydown);
+      }
+
+      const active = document.activeElement;
+      const tile = this.tileElement;
+
+      if(tile && (!active || active === document.body || !!pane && pane.contains(active))) {
+         // the tile is focused by code: its tooltip must not pop up over the user's next move
+         this.tileTooltip?.suppressNextFocusTip();
+         tile.focus({preventScroll: true});
+      }
    }
 
    abstract syncAllChartAggregateInfo(): void;
@@ -397,10 +686,33 @@ export abstract class AestheticFieldMc implements OnInit, OnChanges {
 
       if(open) {
          this.oframes = JSON.stringify(this.frames);
+
+         if(this.openedByKeyboard) {
+            // the pane does not exist yet: the directive emits this before it opens it, in the
+            // same click. Its marker is a binding, set when the view next refreshes, so if the
+            // pane is not marked yet, once more after that
+            queueMicrotask(() => {
+               if(!this.focusShelfPane()) {
+                  setTimeout(() => this.focusShelfPane());
+               }
+            });
+         }
       }
       else {
+         // this runs two or three times for one close (closing the dropdowns emits it again), so
+         // the keyboard state is taken first, and only the first run moves the focus
+         const byKeyboard = this.openedByKeyboard;
+         const pane = this.shelfPane;
+         const paneKeydown = this.paneKeydown;
+         this.openedByKeyboard = false;
+         this.shelfPane = null;
+         this.paneKeydown = null;
          this.dropdowns.forEach(d => d.close());
          this.submitIfChanged();
+
+         if(byKeyboard) {
+            this.returnFocusToTile(pane, paneKeydown);
+         }
       }
    }
 

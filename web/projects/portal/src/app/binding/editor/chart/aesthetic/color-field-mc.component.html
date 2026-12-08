@@ -23,34 +23,100 @@
       <!--color cells-->
       <div [fixedDropdown]="dropdownMenu" [autoClose]="false" [zIndex]="10000"
         [closeOnEsc]="!dialogOpened"
-        class="field-icon" [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell" (openChange)="openChanged($event)">
-        @if (_isEditEnabled && (field || frames.length > 1 || isContour())) {
-          <div
-            title="_#(Edit Color)" class="visual-cell-container">
-            @for (f of frames; track $index; let i = $index) {
-              <div class="visual-cell no-caret"
-                [style.margin-left.px]="i > 0 ? 2 : 0"
-                >
-                <color-cell [(frameModel)]="frames[i]" [isMixed]="_isMixed"></color-cell>
+        class="field-icon" [class.hover-bg-neutral]="vizShell" [class.hover-bg-secondary]="!vizShell" (openChange)="openChanged($event)"
+        [class.field-icon--open]="vizShell && dropdownOpen"
+        [attr.tabindex]="vizShell ? (tileEnabled ? 0 : -1) : null"
+        [attr.role]="vizShell ? 'button' : null"
+        [attr.aria-label]="vizShell ? tileLabel : null"
+        [attr.aria-disabled]="vizShell && !tileEnabled ? 'true' : null"
+        [attr.aria-haspopup]="vizShell ? 'dialog' : null"
+        [attr.aria-expanded]="vizShell ? dropdownOpen : null"
+        [attr.title]="vizShell ? tileTitle : null"
+        [wTooltip]="vizShell && isPerMeasure && !dropdownOpen ? tileTip : null"
+        [tooltipOnFocus]="vizShell" [tooltipHoverable]="vizShell"
+        (keydown)="onTileKeydown($event)" (keyup)="onTileKeyup($event)">
+        @if (vizShell) {
+          @if (_isEditEnabled && isPerMeasure) {
+            <!-- two cells and a count: a fixed-size summary, the tooltip lists every measure -->
+            <div class="visual-cell-container shelf-tile__stack">
+              @for (i of [0, 1]; track i) {
+                @if (i < shownCells) {
+                  <div class="visual-cell shelf-tile__cell shelf-tile__cell--color no-caret"
+                    [class.shelf-tile__cell--1]="i == 1"
+                    [style.left.px]="i == 0 ? 1 : 16" [style.top.px]="3" aria-hidden="true">
+                    <color-cell [frameModel]="frames[i]" [swatchColor]="swatchOf(frames[i])"
+                      [isMixed]="_isMixed" [cellWidth]="13" [cellHeight]="13" [ring]="true">
+                    </color-cell>
+                  </div>
+                }
+              }
+              @if (moreCount > 0) {
+                <div class="shelf-tile__more" aria-hidden="true">+{{moreCount}}</div>
+              }
+            </div>
+          }
+          @else if (_isEditEnabled && (field || isContour())) {
+            <div class="visual-cell-container">
+              @for (f of frames; track $index; let i = $index) {
+                <div class="visual-cell no-caret"
+                  [style.margin-left.px]="i > 0 ? 2 : 0"
+                  >
+                  <color-cell [(frameModel)]="frames[i]" [isMixed]="_isMixed"></color-cell>
+                </div>
+              }
+            </div>
+          }
+          @else if (_isEditEnabled && frames.length == 1 && (_isMixed || !isEmptyColor())) {
+            <!-- one static color, or colors that differ across the aggregates -->
+            <div class="visual-cell-container">
+              <div class="visual-cell no-caret">
+                <color-cell [frameModel]="frames[0]" [swatchColor]="swatchOf(frames[0])"
+                  [isMixed]="_isMixed" [ring]="true"></color-cell>
               </div>
-            }
-          </div>
-        }
-        @if (!_isEditEnabled || !field && frames.length == 1 && !isContour()) {
-          <div data-test="colorIcon"
-            class="visual-edit-icon no-caret"
-            [class.icon-disabled]="!_isEditEnabled">
-            <i class="palette-icon icon-size-large" aria-hidden="true"
-              [style.color]="frameColor"
-              title="_#(Edit Color)">
-            </i>
-          </div>
-        }
-        <!--fake cell to keep align with textfield-->
-        @if (frames.length == 0 && _isEditEnabled) {
-          <div class="visual-cell">
-            <div class="fake-visual-cell"></div>
-          </div>
+            </div>
+          }
+          @else if (!_isEditEnabled || !field && frames.length == 1 && !isContour()) {
+            <div data-test="colorIcon"
+              class="visual-edit-icon no-caret"
+              [class.icon-disabled]="!_isEditEnabled">
+              <i class="palette-icon icon-size-large" aria-hidden="true"></i>
+            </div>
+          }
+          <!--fake cell to keep align with textfield-->
+          @if (frames.length == 0 && _isEditEnabled) {
+            <div class="visual-cell">
+              <div class="fake-visual-cell"></div>
+            </div>
+          }
+        } @else {
+          @if (_isEditEnabled && (field || frames.length > 1 || isContour())) {
+            <div
+              title="_#(Edit Color)" class="visual-cell-container">
+              @for (f of frames; track $index; let i = $index) {
+                <div class="visual-cell no-caret"
+                  [style.margin-left.px]="i > 0 ? 2 : 0"
+                  >
+                  <color-cell [(frameModel)]="frames[i]" [isMixed]="_isMixed"></color-cell>
+                </div>
+              }
+            </div>
+          }
+          @if (!_isEditEnabled || !field && frames.length == 1 && !isContour()) {
+            <div data-test="colorIcon"
+              class="visual-edit-icon no-caret"
+              [class.icon-disabled]="!_isEditEnabled">
+              <i class="palette-icon icon-size-large" aria-hidden="true"
+                [style.color]="frameColor"
+                title="_#(Edit Color)">
+              </i>
+            </div>
+          }
+          <!--fake cell to keep align with textfield-->
+          @if (frames.length == 0 && _isEditEnabled) {
+            <div class="visual-cell">
+              <div class="fake-visual-cell"></div>
+            </div>
+          }
         }
       </div>
 
@@ -73,7 +139,9 @@
 </div>
 <ng-template #dropdownMenu>
   @if (editPaneId) {
-    <div class="dropdown-pane" [class.dropdown-pane--behind-dialog]="dialogOpened">
+    <div class="dropdown-pane" [class.dropdown-pane--behind-dialog]="dialogOpened"
+      [attr.role]="vizShell ? 'dialog' : null" [attr.aria-label]="vizShell ? paneLabel : null"
+      [attr.tabindex]="vizShell ? -1 : null" [attr.data-shelf-pane]="vizShell ? '' : null">
       @if (frames) {
         @switch (editPaneId) {
           @case ('StaticColor') {
@@ -117,4 +185,21 @@
       }
     </div>
   }
+</ng-template>
+<ng-template #tileTip>
+  <div class="shelf-tip" data-test="shelf-tip">
+    <div class="shelf-tip__header">{{tipHeader}}</div>
+    @for (row of tipRows; track $index) {
+      <div class="shelf-tip__row">
+        <div class="shelf-tip__swatch">
+          <color-cell [frameModel]="row.frame" [swatchColor]="swatchOf(row.frame)"
+            [cellWidth]="10" [cellHeight]="10" [ring]="true"></color-cell>
+        </div>
+        <span class="shelf-tip__name">{{row.name}}</span>
+      </div>
+    }
+    @if (tipMore) {
+      <div class="shelf-tip__row"><span class="shelf-tip__name">{{tipMore}}</span></div>
+    }
+  </div>
 </ng-template>

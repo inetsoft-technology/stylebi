@@ -176,3 +176,39 @@ describe("TextureItem", () => {
       expect(render(999).querySelectorAll("g").length).toBe(0);
    });
 });
+
+// Bug #83489: the size input of the per-measure tile.
+describe("TextureItem size [#83489]", () => {
+   beforeEach(() => TestBed.configureTestingModule({}));
+
+   function render(modern: boolean, size: number | null): HTMLElement {
+      const fixture = TestBed.createComponent(TextureItem);
+      fixture.componentInstance.texture = ChartConfig.TEXTURE_STYLES[1];
+      fixture.componentInstance.modern = modern;
+      fixture.componentInstance.size = size;
+      fixture.detectChanges();
+      return fixture.nativeElement;
+   }
+
+   it("draws the modern svg at the size over the same 20-unit viewBox", () => {
+      const svg = render(true, 13).querySelector("svg");
+      expect(svg.getAttribute("width")).toBe("13");
+      expect(svg.getAttribute("height")).toBe("13");
+      expect(svg.getAttribute("viewBox")).toBe("0 0 20 20");
+   });
+
+   it("keeps the 20px svg when no size is given", () => {
+      const svg = render(true, null).querySelector("svg");
+      expect(svg.getAttribute("width")).toBe("20");
+   });
+
+   it("sizes the classic icon by font-size and drops icon-size-medium only when sized", () => {
+      const sized = render(false, 13).querySelector("i");
+      expect(sized.style.fontSize).toBe("13px");
+      expect(sized.classList.contains("icon-size-medium")).toBe(false);
+
+      const plain = render(false, null).querySelector("i");
+      expect(plain.classList.contains("icon-size-medium")).toBe(true);
+      expect(plain.hasAttribute("style")).toBe(false);
+   });
+});

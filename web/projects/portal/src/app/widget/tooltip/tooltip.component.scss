@@ -20,6 +20,11 @@
   pointer-events: none;
 }
 
+// opt-in (tooltipHoverable): the pointer can move onto the tooltip and scroll it
+:host(.w-tooltip--hoverable) {
+  pointer-events: auto;
+}
+
 .tooltip-container {
   position: relative;
   // Holds the box's margin inside the container. Collapsed through it, the margin would move the

@@ -72,3 +72,50 @@ describe("ShapeCell", () => {
          .toBe("_#(js:Edit Shape) (_#(js:Line from data))");
    });
 });
+
+// Bug #83489: the per-measure tile draws the glyph through the size input, with no title of its own.
+describe("ShapeCell size and showTitle [#83489]", () => {
+   beforeEach(() => {
+      document.body.classList.add("viz-shell");
+      TestBed.configureTestingModule({});
+   });
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   function render(frame: V.VisualFrameModel, props: Partial<ShapeCell> = {}): HTMLElement {
+      const fixture = TestBed.createComponent(ShapeCell);
+      fixture.componentInstance.frameModel = frame;
+      Object.assign(fixture.componentInstance, props);
+      fixture.detectChanges();
+      return fixture.nativeElement;
+   }
+
+   it("has no title when showTitle is false, and the title by default", () => {
+      expect(render(new V.StaticShapeModel(), { showTitle: false }).firstElementChild.hasAttribute("title"))
+         .toBe(false);
+      expect(render(new V.StaticShapeModel()).firstElementChild.hasAttribute("title")).toBe(true);
+   });
+
+   it("draws the from-data glyph at 20 by default and at the size input otherwise", () => {
+      const def = render(new V.CategoricalShapeModel()).querySelector("svg.shape-cell__glyph");
+      expect(def.getAttribute("width")).toBe("20");
+      expect(def.getAttribute("viewBox")).toBe("0 0 20 20");
+
+      const small = render(new V.CategoricalShapeModel(), { size: 13 }).querySelector("svg.shape-cell__glyph");
+      expect(small.getAttribute("width")).toBe("13");
+      expect(small.getAttribute("height")).toBe("13");
+      expect(small.getAttribute("viewBox")).toBe("0 0 20 20");
+      expect(small.outerHTML).not.toContain("transform");
+   });
+
+   it("item size is null at the default 20, the size otherwise, and 14 or 13 per measure", () => {
+      const cell = new ShapeCell();
+      cell.frameModel = new V.StaticShapeModel();
+      expect(cell.itemSize).toBeNull();
+      cell.size = 12;
+      expect(cell.itemSize).toBe(12);
+      cell.perMeasure = true;
+      expect(cell.itemSize).toBe(14);
+      cell.frameModel = new V.StaticLineModel();
+      expect(cell.itemSize).toBe(13);
+   });
+});

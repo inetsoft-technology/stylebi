@@ -87,3 +87,45 @@ describe("BindingEditor — Text Layout Designer transactional textFields", () =
       expect(model.textFields.length).toBe(3);
    });
 });
+
+// Bug #83489 C8j / D24: only the keyboard activation of the Text tile moves the focus to the
+// Format tab. The other senders of "showTextFormat" (measure roller, layout designer, a mouse
+// click) leave the focus alone.
+describe("BindingEditor focus hand-off to the Format tab [#83489 C8j, D24]", () => {
+   function makeEditor(): any {
+      const comp: any = Object.create(BindingEditor.prototype);
+      comp.onUpdateData = { emit: vi.fn() };
+      comp.tabPane = { focusFormatTab: vi.fn() };
+      comp.chartEditorService = {};
+      return comp;
+   }
+
+   beforeEach(() => vi.useFakeTimers());
+   afterEach(() => vi.useRealTimers());
+
+   it("D24: the focusFormatTab action focuses the Format tab and is not forwarded", () => {
+      const comp = makeEditor();
+      comp.updateData("focusFormatTab");
+      vi.runAllTimers();
+
+      expect(comp.tabPane.focusFormatTab).toHaveBeenCalledTimes(1);
+      expect(comp.onUpdateData.emit).not.toHaveBeenCalled();
+   });
+
+   it("C8j: showTextFormat (mouse click, roller prev/next) switches the tab but does not move focus", () => {
+      const comp = makeEditor();
+      comp.updateData("showTextFormat");
+      vi.runAllTimers();
+
+      expect(comp.selectedTab).toBe(1);
+      expect(comp.tabPane.focusFormatTab).not.toHaveBeenCalled();
+   });
+
+   it("C8j: the layout designer's field format does not move focus", () => {
+      const comp = makeEditor();
+      comp.onLayoutFieldFormat("anything");
+      vi.runAllTimers();
+
+      expect(comp.tabPane.focusFormatTab).not.toHaveBeenCalled();
+   });
+});

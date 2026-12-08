@@ -15,10 +15,10 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div [attr.title]="tooltip">
+<div [attr.title]="showTitle ? tooltip : null">
   @if (isStaticShape && !isMixed) {
     <div>
-      <shape-item [shapeStr]="shapeModel.shape" [isBiggerImage]="true"></shape-item>
+      <shape-item [shapeStr]="shapeModel.shape" [isBiggerImage]="true" [size]="itemSize"></shape-item>
     </div>
   }
 
@@ -36,7 +36,7 @@
 
   @if (isStaticTexture && !isMixed) {
     <div>
-      <texture-item [texture]="textureModel.texture" [isLongerImage]="true">
+      <texture-item [texture]="textureModel.texture" [isLongerImage]="true" [size]="itemSize">
       </texture-item>
     </div>
   }
@@ -55,7 +55,7 @@
 
   @if (isStaticLine && !isMixed) {
     <div>
-      <line-item [line]="lineModel.line"></line-item>
+      <line-item [line]="lineModel.line" [size]="itemSize"></line-item>
     </div>
   }
 
@@ -81,7 +81,7 @@
 -->
 <ng-template #pointsGlyph>
   @if (vizShell) {
-    <svg class="shape-cell__glyph" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+    <svg class="shape-cell__glyph" [attr.width]="size" [attr.height]="size" viewBox="0 0 20 20" aria-hidden="true"
          fill="currentColor">
       <polygon points="10,0.7 16.2,10 3.8,10"/>
       <circle cx="5.8" cy="15.3" r="4.5"/>
@@ -93,7 +93,7 @@
 </ng-template>
 <ng-template #patternsGlyph>
   @if (vizShell) {
-    <svg class="shape-cell__glyph" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+    <svg class="shape-cell__glyph" [attr.width]="size" [attr.height]="size" viewBox="0 0 20 20" aria-hidden="true"
          fill="currentColor">
       <rect x="1" y="1" width="4.8" height="4.8" rx="0.6"/>
       <rect x="7.6" y="1" width="4.8" height="4.8" rx="0.6"/>
@@ -111,7 +111,7 @@
 </ng-template>
 <ng-template #linesGlyph>
   @if (vizShell) {
-    <svg class="shape-cell__glyph" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"
+    <svg class="shape-cell__glyph" [attr.width]="size" [attr.height]="size" viewBox="0 0 20 20" aria-hidden="true"
          fill="currentColor">
       <rect x="1.0" y="1.5" width="18.0" height="2"/>
       <rect x="1.0" y="5.5" width="8.2" height="2"/>

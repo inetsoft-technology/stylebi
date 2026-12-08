@@ -27,6 +27,7 @@ import { existsSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import * as models from "../../../../common/data/visual-frame-model";
+import { TestBed } from "@angular/core/testing";
 import { ColorCell } from "./color-cell.component";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -77,5 +78,54 @@ describe("ColorCell imageSrc", () => {
       expect(checked).toEqual(expect.arrayContaining(
          ["BluesColorModel", "SpectralColorModel", "RainbowColorModel", "TealColorModel",
           "AmberColorModel", "VarianceColorModel"]));
+   });
+});
+
+// Bug #83489: the Mixed swatch and the ringed static swatch.
+describe("ColorCell mixed and ring [#83489]", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   function render(modern: boolean, props: Partial<ColorCell>): HTMLElement {
+      document.body.classList.toggle("viz-shell", modern);
+      const fixture = TestBed.createComponent(ColorCell);
+      const frame = new models.StaticColorModel();
+      frame.color = "#336699";
+      fixture.componentInstance.frameModel = frame;
+      Object.assign(fixture.componentInstance, props);
+      fixture.detectChanges();
+      return fixture.nativeElement;
+   }
+
+   beforeEach(() => TestBed.configureTestingModule({}));
+
+   it("draws Mixed as a diagonal two-colour swatch in a modern dashboard", () => {
+      const el = render(true, { isMixed: true });
+      expect(el.querySelectorAll(".color-cell__mixed svg polygon").length).toBe(2);
+      expect(el.querySelector(".color-cell__categorical-1")).not.toBeNull();
+      expect(el.querySelector(".color-cell__categorical-2")).not.toBeNull();
+      expect(el.querySelector(".visual-cell")).toBeNull();
+   });
+
+   it("draws nothing for Mixed in a classic dashboard", () => {
+      const el = render(false, { isMixed: true });
+      expect(el.querySelector(".color-cell__mixed")).toBeNull();
+      expect(el.querySelector("svg")).toBeNull();
+   });
+
+   it("rings a static swatch at the cell size when ring is set, and not otherwise", () => {
+      const ringed = render(true, { ring: true, cellWidth: 13, cellHeight: 13 })
+         .querySelector<HTMLElement>(".visual-cell");
+      expect(ringed.classList.contains("color-cell__ring")).toBe(true);
+      expect(ringed.style.width).toBe("13px");
+      expect(ringed.style.height).toBe("13px");
+
+      const plain = render(true, {}).querySelector<HTMLElement>(".visual-cell");
+      expect(plain.classList.contains("color-cell__ring")).toBe(false);
+      expect(plain.style.width).toBe("");
+   });
+
+   it("paints the swatchColor over the frame colour", () => {
+      const el = render(true, { ring: true, swatchColor: "#ff0000" }).querySelector<HTMLElement>(".visual-cell");
+      expect(el.style.backgroundColor).toBe("rgb(255, 0, 0)");
    });
 });
