@@ -289,11 +289,11 @@ public class OneDriveQuery extends SelectableTabularQuery  {
       try {
          fileInput = new FileInputStream(temp.getAbsolutePath());
 
-         if(path.endsWith(".xlsx")) {
+         if(OneDriveFileUtil.isXlsx(path)) {
             ExcelFileReader xlsx = ExcelFileSupport.getInstance().createXLSXReader();
             sheets = xlsx.getSheetNames(fileInput);
          }
-         else if(path.endsWith("xls")) {
+         else if(OneDriveFileUtil.isExcel(path)) {
             ExcelFileReader xls = ExcelFileSupport.getInstance().createXLSReader();
             sheets = xls.getSheetNames(fileInput);
          }
