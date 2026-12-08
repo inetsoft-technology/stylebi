@@ -949,6 +949,7 @@ public class GraphBuilder {
 
          if(childAreas != null) {
             short[][] segTypes = null;
+            Rectangle2D axisBox = getModernAxisBox(area);
 
             for(int idx = 0; idx < childAreas.length; idx++) {
                DefaultArea childArea = childAreas[idx];
@@ -977,6 +978,10 @@ public class GraphBuilder {
 
                   childRegions = childArea instanceof DimensionLabelArea ?
                      ((DimensionLabelArea) childArea).getHitRegions() : childArea.getRegions();
+
+                  if(axisBox != null && childArea instanceof MeasureLabelsArea) {
+                     childRegions = clipRegions(childRegions, axisBox);
+                  }
                }
 
                if(childRegions != null) {
@@ -1003,6 +1008,44 @@ public class GraphBuilder {
       }
 
       return regions;
+   }
+
+   /**
+    * The box a marked chart keeps an axis's label columns in, in the coordinates of its areas'
+    * regions. A stacked scale runs onto the facet border, past the axis area.
+    *
+    * @return the box, or null for an unmarked chart or an area that is not an axis.
+    */
+   private Rectangle2D getModernAxisBox(DefaultArea area) {
+      if(!(area instanceof AxisArea) || assembly == null ||
+         !VizContext.of(assembly.getVSAssemblyInfo()).modern ||
+         !(area.getRegion() instanceof RectangleRegion))
+      {
+         return null;
+      }
+
+      Rectangle2D bounds = ((RectangleRegion) area.getRegion()).getDoubleBounds();
+      return new Rectangle2D.Double(0, 0, bounds.getWidth(), bounds.getHeight());
+   }
+
+   /**
+    * Cut each rectangle region to the box. A region that misses the box is kept as it is.
+    */
+   private static Region[] clipRegions(Region[] regions, Rectangle2D box) {
+      Region[] clipped = regions.clone();
+
+      for(int i = 0; i < regions.length; i++) {
+         if(regions[i] instanceof RectangleRegion) {
+            Rectangle2D rect = ((RectangleRegion) regions[i]).getDoubleBounds();
+            Rectangle2D inside = rect.createIntersection(box);
+
+            if(inside.getWidth() > 0 && inside.getHeight() > 0) {
+               clipped[i] = new RectangleRegion(inside);
+            }
+         }
+      }
+
+      return clipped;
    }
 
    /**

@@ -226,6 +226,14 @@ describe("drawRegions chrome selection on the canvas edge", () => {
       expect(y + h).toBeCloseTo(16.6);
    });
 
+   it("keeps every edge of a stacked scale's label column whole on its axis canvas", () => {
+      // the lower of two scales on a 25x110 left axis, its column on three canvas edges
+      const ctx = sizedContext(25, 110);
+      ChartTool.drawRegions(ctx, [rectRegion(0, 56, 25, 54)], 0, 0, 1,
+         undefined, undefined, false, "left_y_axis", true);
+      expect(ctx.rects).toEqual([[1, 56, 23, 53]]);
+   });
+
    it("leaves a chrome selection that already fits inside the canvas where it is", () => {
       const ctx = sizedContext(100, 100);
       ChartTool.drawRegions(ctx, [rectRegion(10, 5, 50, 8)], 0, 0, 1,
