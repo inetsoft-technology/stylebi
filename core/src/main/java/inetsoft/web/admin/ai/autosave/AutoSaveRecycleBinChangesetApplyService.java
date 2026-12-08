@@ -323,7 +323,7 @@ public class AutoSaveRecycleBinChangesetApplyService {
       String beforeProjection = AutoSaveRecycleBinChangePlanService.project(entry);
       byte[] capturedBytes = captureBytes(id, user);
       mutationEntered.set(true);
-      AutoSaveUtils.deleteAutoSaveFile(id, user);
+      AutoSaveUtils.deleteAutoSaveFileWithAudit(id, user);
 
       boolean verified = !autoSaveRecycleBinService.exists(id, user);
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;

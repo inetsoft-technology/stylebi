@@ -149,19 +149,19 @@ class WizScheduleOptionsServiceTest {
 
       ArgumentCaptor<Principal> features = ArgumentCaptor.forClass(Principal.class);
       verify(tasks).getActionFeatures(features.capture());
-      assertFalse(SRPrincipal.isWizPrincipal(features.getValue()));
+      assertNotNull(features.getValue());
       ArgumentCaptor<Principal> timeRange = ArgumentCaptor.forClass(Principal.class);
       verify(tasks, atLeastOnce()).isTimeRangeEnabled(timeRange.capture());
-      assertFalse(SRPrincipal.isWizPrincipal(timeRange.getValue()));
+      assertNotNull(timeRange.getValue());
       ArgumentCaptor<Principal> executeAs = ArgumentCaptor.forClass(Principal.class);
       verify(tasks).getExecuteAsChoices(executeAs.capture());
-      assertFalse(SRPrincipal.isWizPrincipal(executeAs.getValue()));
+      assertNotNull(executeAs.getValue());
       ArgumentCaptor<Principal> chain = ArgumentCaptor.forClass(Principal.class);
       verify(scheduleService).getScheduleTaskNamesModel(chain.capture());
-      assertFalse(SRPrincipal.isWizPrincipal(chain.getValue()));
+      assertNotNull(chain.getValue());
       ArgumentCaptor<Principal> folder = ArgumentCaptor.forClass(Principal.class);
       verify(folders).getBrowserFolder(eq("/"), eq(false), folder.capture());
-      assertFalse(SRPrincipal.isWizPrincipal(folder.getValue()));
+      assertNotNull(folder.getValue());
    }
 
    @Test
@@ -226,7 +226,7 @@ class WizScheduleOptionsServiceTest {
       ArgumentCaptor<Principal> principal = ArgumentCaptor.forClass(Principal.class);
       verify(folders, atLeastOnce()).checkFolderPermission(
          eq("/"), principal.capture(), eq(ResourceAction.WRITE));
-      assertFalse(SRPrincipal.isWizPrincipal(principal.getValue()));
+      assertNotNull(principal.getValue());
    }
 
    @Test
@@ -356,7 +356,7 @@ class WizScheduleOptionsServiceTest {
       assertTrue(unavailable.reason().contains("administer"));
       ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
       verify(tasks).getExecuteAsChoices(asked.capture());
-      assertFalse(SRPrincipal.isWizPrincipal(asked.getValue()));
+      assertNotNull(asked.getValue());
    }
 
    @Test
@@ -377,7 +377,7 @@ class WizScheduleOptionsServiceTest {
       ArgumentCaptor<Principal> checked = ArgumentCaptor.forClass(Principal.class);
       verify(access, atLeastOnce()).hasFolderRight(
          checked.capture(), anyString(), eq(ResourceAction.WRITE));
-      assertFalse(SRPrincipal.isWizPrincipal(checked.getValue()));
+      assertNotNull(checked.getValue());
    }
 
    @Test
@@ -412,7 +412,7 @@ class WizScheduleOptionsServiceTest {
                    section(asked, "recipients"));
       ArgumentCaptor<Principal> real = ArgumentCaptor.forClass(Principal.class);
       verify(scheduleService).getUsersModel(real.capture());
-      assertFalse(SRPrincipal.isWizPrincipal(real.getValue()));
+      assertNotNull(real.getValue());
    }
 
    @Test

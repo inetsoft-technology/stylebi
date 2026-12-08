@@ -18,7 +18,10 @@
 package inetsoft.web.wiz.script;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.VSTableLens;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.internal.ParameterTool;
+import inetsoft.uql.VariableTable;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.Worksheet;
@@ -29,6 +32,7 @@ import inetsoft.uql.viewsheet.GroupContainerVSAssembly;
 import inetsoft.uql.viewsheet.SelectionListVSAssembly;
 import inetsoft.uql.viewsheet.SelectionTreeVSAssembly;
 import inetsoft.uql.viewsheet.SubmitVSAssembly;
+import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
@@ -59,7 +63,10 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.security.Principal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * Renders a viewsheet assembly — or the whole viewsheet — to a PNG snapshot the agent can
@@ -105,6 +112,14 @@ public class ScriptImageService {
    // Mirrors WizVisualizationService.RENDER_MAX_ATTEMPTS/RENDER_RETRY_SLEEP_MS exactly.
    private static final int RENDER_MAX_ATTEMPTS = 4;
    private static final long RENDER_RETRY_SLEEP_MS = 500;
+
+   // a style attribute inside a tag: whitespace before the name, so data-style does not match,
+   // and a tag opener before it, so a literal "style=" in a text node does not match
+   private static final Pattern INLINE_STYLE =
+      Pattern.compile("<[a-zA-Z][^<>]*\\sstyle\\s*=", Pattern.CASE_INSENSITIVE);
+
+   // keeps the note short on a dashboard with many styled Text assemblies
+   private static final int MAX_NAMED_TEXTS = 5;
 
    @Autowired
    public ScriptImageService(AssemblyImageService assemblyImageService,
@@ -427,7 +442,10 @@ public class ScriptImageService {
       BufferedImage scaled = scaleToFit(full, w, h);
       byte[] encoded = encodePng(scaled, "the viewsheet");
       Viewsheet vs = rvs.getViewsheet();
-      String note = joinNotes(dropdownSelectionListNote(vs), submitAssemblyNote(vs));
+      VariableTable vars = rvs.getViewsheetSandbox().map(ViewsheetSandbox::getVariableTable)
+         .orElse(null);
+      String note = joinNotes(joinNotes(dropdownSelectionListNote(vs), submitAssemblyNote(vs)),
+                              htmlStyleTextNote(vs, vars));
 
       return new ChartImage(encoded, true, scaled.getWidth(), scaled.getHeight(), note);
    }
@@ -567,6 +585,79 @@ public class ScriptImageService {
          "(SVG/PNG/Excel/PowerPoint/PDF/HTML/CSV) never draws Submit assemblies in any format. " +
          "This isn't specific to this tool; StyleBI's own Export toolbar button has the same " +
          "behavior.";
+   }
+
+   /**
+    * A Text whose HTML carries an inline {@code style} attribute is painted by the export through
+    * {@code HTMLPresenter}, which applies the CSS, while the interactive Viewer binds the same text
+    * through Angular's HTML sanitizer, which removes {@code style}. The image then shows colors and
+    * sizes the user never sees. The Viewer's stripping is a deliberate security behavior, so the
+    * image is not changed; the difference is disclosed instead.
+    *
+    * <p>The scanned string is what the exporter paints: {@code TextVSAssembly.getText()} (the
+    * runtime text, so script-set, localized and bound text are covered, unlike
+    * {@code getTextValue()}, the design value) after the same parameter substitution
+    * {@code AbstractVSExporter} applies. Only an HTML string ({@link VSTableLens#isHTML}, the
+    * exporter's own test) with {@code style=} inside a tag is named, so plain text and a literal
+    * "style=" in a text node never fire. Table and crosstab HTML cells have the same split but are
+    * data, not a design-time property, and are not scanned.
+    */
+   private static String htmlStyleTextNote(Viewsheet vs, VariableTable vars) {
+      if(vs == null) {
+         return null;
+      }
+
+      ParameterTool ptool = new ParameterTool();
+      List<String> names = new ArrayList<>();
+
+      for(Assembly assembly : vs.getAssemblies(true, true)) {
+         if(!(assembly instanceof TextVSAssembly text) || !isExported(vs, text)) {
+            continue;
+         }
+
+         // same branch as SVGVSExporter.writeText: a Text whose format has a presenter is drawn
+         // as a picture, not through HTMLPresenter, so its style is never applied
+         if(text.getVSAssemblyInfo().getFormat() != null &&
+            text.getVSAssemblyInfo().getFormat().getPresenter() != null)
+         {
+            continue;
+         }
+
+         String value = text.getText();
+
+         if(value != null && vars != null && ptool.containsParameter(value)) {
+            value = ptool.parseParameters(vars, value);
+         }
+
+         if(value != null && VSTableLens.isHTML(value) && INLINE_STYLE.matcher(value).find()) {
+            names.add(assembly.getAbsoluteName());
+         }
+      }
+
+      if(names.isEmpty()) {
+         return null;
+      }
+
+      StringBuilder list = new StringBuilder();
+
+      for(int i = 0; i < Math.min(names.size(), MAX_NAMED_TEXTS); i++) {
+         if(i > 0) {
+            list.append(", ");
+         }
+
+         list.append('"').append(names.get(i)).append('"');
+      }
+
+      if(names.size() > MAX_NAMED_TEXTS) {
+         list.append(" and ").append(names.size() - MAX_NAMED_TEXTS).append(" more");
+      }
+
+      boolean plural = names.size() > 1;
+
+      return list + (plural ? " are Text assemblies" : " is a Text assembly") +
+         " whose HTML sets an inline style attribute. This export applies it, but the interactive " +
+         "Viewer removes style attributes, so the image can show colors or sizes the Viewer does " +
+         "not. Use font or b tags, or the Text's own format, for styling that must show in both.";
    }
 
    /** Joins two possibly-null notes with a space, so neither overwrites the other. */

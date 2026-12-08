@@ -63,12 +63,11 @@ class DatasourceMetaApiControllerTest {
 
    /**
     * {@code /v1/datasources} answers "which datasources may this user read" -- wiz-services' whole
-    * datasource ACL is built on it. A wiz-authenticated principal passes every permission check
-    * (WizDelegatingCheckPermissionStrategy), so asking with it listed EVERY datasource for every
-    * user. The check must be made as the real user: SRPrincipal.withoutWizBypass(principal).
+    * datasource ACL is built on it. The check is made with the request principal, which carries
+    * the real user's roles and groups, so a datasource the user cannot read is not listed.
     */
    @Test
-   void listDatasources_checksReadAsTheRealUserNotTheWizBypass() throws Exception {
+   void listDatasources_listsOnlyWhatTheRequestPrincipalMayRead() throws Exception {
       try(MockedStatic<XSessionService> session = mockSessionService()) {
          XRepository xrepository = mock(XRepository.class);
          DataSourceService dataSourceService = mock(DataSourceService.class);
@@ -77,24 +76,21 @@ class DatasourceMetaApiControllerTest {
          SRPrincipal wiz = wizPrincipal();
 
          when(xrepository.getDataSourceFullNames()).thenReturn(new String[] { "Open", "Locked" });
-         // Behaves like the real strategy: a wiz-tagged principal passes everything.
          when(dataSourceService.checkPermission(any(String.class), eq(ResourceAction.READ), any(Principal.class)))
-            .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(2))
-               || "Open".equals(inv.getArgument(0)));
+            .thenAnswer(inv -> "Open".equals(inv.getArgument(0)));
 
          List<Map<String, String>> result = controller.listDatasources(wiz);
 
          assertEquals(List.of("Open"), result.stream().map(e -> e.get("name")).toList());
          ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
          verify(dataSourceService).checkPermission(eq("Locked"), eq(ResourceAction.READ), asked.capture());
-         assertFalse(SRPrincipal.isWizPrincipal(asked.getValue()));
-         assertEquals(wiz.getName(), asked.getValue().getName());
+         assertSame(wiz, asked.getValue());
       }
    }
 
-   /** The annotation picker's tree, {@code /datasets/asset_tree}, is built as the real user too. */
+   /** The annotation picker's tree, {@code /datasets/asset_tree}, is built for the request principal too. */
    @Test
-   void getNodes_buildsTheTreeAsTheRealUserNotTheWizBypass() throws Exception {
+   void getNodes_buildsTheTreeForTheRequestPrincipal() throws Exception {
       try(MockedStatic<XSessionService> session = mockSessionService()) {
          MetadataApiService metadataService = mock(MetadataApiService.class);
          DatasourceMetaApiController controller = new DatasourceMetaApiController(
@@ -109,8 +105,7 @@ class DatasourceMetaApiControllerTest {
 
          ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
          verify(metadataService).getNodes(any(), asked.capture());
-         assertFalse(SRPrincipal.isWizPrincipal(asked.getValue()));
-         assertEquals(wiz.getName(), asked.getValue().getName());
+         assertSame(wiz, asked.getValue());
       }
    }
 

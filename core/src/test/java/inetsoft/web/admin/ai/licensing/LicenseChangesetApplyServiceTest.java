@@ -20,6 +20,7 @@ package inetsoft.web.admin.ai.licensing;
 import inetsoft.report.internal.license.License;
 import inetsoft.report.internal.license.LicenseManager;
 import inetsoft.report.internal.license.LicenseType;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.uql.XPrincipal;
 import inetsoft.util.Tool;
 import inetsoft.util.audit.ActionRecord;
@@ -70,6 +71,7 @@ class LicenseChangesetApplyServiceTest {
    private LicenseChangePlanService planService;
    private LicenseChangesetApplyService service;
    private MockedStatic<Tool> tool;
+   private MockedStatic<SUtil> sutil;
 
    @BeforeEach
    void setUp() throws Exception {
@@ -95,6 +97,22 @@ class LicenseChangesetApplyServiceTest {
             return s.substring(4);
          });
 
+      // Building a real ActionRecord needs the security engine; this stands in for the factory
+      // and keeps the arguments the service passes, so the tests assert what it asked for.
+      sutil = mockStatic(SUtil.class, withSettings().strictness(Strictness.LENIENT));
+      sutil.when(() -> SUtil.getUserName(any())).thenReturn("admin");
+      sutil.when(() -> SUtil.getActionRecord(
+         any(String.class), any(String.class), any(String.class), any(String.class), any(),
+         any(), any(), anyBoolean())).thenAnswer(inv -> {
+            ActionRecord record = new ActionRecord();
+            record.setActionName(inv.getArgument(1));
+            record.setObjectName(inv.getArgument(2));
+            record.setObjectType(inv.getArgument(3));
+            record.setActionError(inv.getArgument(5));
+            record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            return record;
+         });
+
       lenient().doAnswer(inv -> {
          String key = inv.getArgument(0);
          installed.add(licenseManager.parseLicense(key));
@@ -118,6 +136,7 @@ class LicenseChangesetApplyServiceTest {
 
    @AfterEach
    void tearDown() {
+      sutil.close();
       tool.close();
    }
 
@@ -757,5 +776,142 @@ class LicenseChangesetApplyServiceTest {
       assertEquals(AdminChangeRecord.STATUS_VERIFIED, record.getStatus());
       assertEquals("K1", record.getProperty());
       assertNull(record.getOrganizationId());
+   }
+
+   // -------------------------------------------------------------------------
+   // Modification History (ActionRecord) rows, Bug #83349 -- EM's License apply writes
+   // edit / Server-License / emproperty; the plugin path must write the same row.
+   // -------------------------------------------------------------------------
+
+   private List<ActionRecord> applyAndCollectActionRows(LicenseApplyRequest req) throws Exception {
+      Audit auditInstance = mock(Audit.class);
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class)) {
+         audit.when(Audit::getInstance).thenReturn(auditInstance);
+         service.apply(req, user);
+      }
+
+      ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(auditInstance, atLeast(0)).auditAction(captor.capture(), any());
+      return captor.getAllValues();
+   }
+
+   private static void assertServerLicenseRow(ActionRecord row, String status) {
+      assertEquals(ActionRecord.ACTION_NAME_EDIT, row.getActionName());
+      assertEquals("Server-License", row.getObjectName());
+      assertEquals(ActionRecord.OBJECT_TYPE_EMPROPERTY, row.getObjectType());
+      assertEquals(status, row.getActionStatus());
+   }
+
+   @Test void anAddWritesOneServerLicenseEditRow() throws Exception {
+      when(licenseManager.parseLicense("K1")).thenReturn(valid("K1"));
+      String hash = planService.resolve(request("task", List.of(add("K1")))).planHash();
+      List<ActionRecord> rows = applyAndCollectActionRows(
+         applyRequest("task", hash, "looks good", null, add("K1")));
+
+      assertEquals(1, rows.size());
+      assertServerLicenseRow(rows.get(0), ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test void aRemoveWritesOneServerLicenseEditRow() throws Exception {
+      installed.add(valid("K1"));
+      installed.add(valid("K2"));
+      String hash = planService.resolve(request("task", List.of(remove("K1")))).planHash();
+      List<ActionRecord> rows = applyAndCollectActionRows(
+         applyRequest("task", hash, "looks good", null, remove("K1")));
+
+      assertEquals(1, rows.size());
+      assertServerLicenseRow(rows.get(0), ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test void anUpdateWritesOneServerLicenseEditRow() throws Exception {
+      installed.add(valid("K1"));
+      when(licenseManager.parseLicense("K2")).thenReturn(valid("K2"));
+      String hash = planService.resolve(request("task", List.of(update("K1", "K2")))).planHash();
+      List<ActionRecord> rows = applyAndCollectActionRows(
+         applyRequest("task", hash, "looks good", null, update("K1", "K2")));
+
+      assertEquals(1, rows.size());
+      assertServerLicenseRow(rows.get(0), ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test void theObjectNameNeverCarriesAKeyValue() throws Exception {
+      installed.add(valid("SECRET-OLD"));
+      when(licenseManager.parseLicense("SECRET-NEW")).thenReturn(valid("SECRET-NEW"));
+      String hash = planService.resolve(
+         request("task", List.of(update("SECRET-OLD", "SECRET-NEW")))).planHash();
+      doThrow(new RuntimeException("simulated failure replacing SECRET-OLD"))
+         .when(licenseKeySettingsService).replaceServerKey("SECRET-OLD", "SECRET-NEW");
+      List<ActionRecord> rows = applyAndCollectActionRows(
+         applyRequest("task", hash, "looks good", null, update("SECRET-OLD", "SECRET-NEW")));
+
+      assertFalse(rows.isEmpty());
+
+      for(ActionRecord row : rows) {
+         assertFalse(String.valueOf(row.getObjectName()).contains("SECRET"));
+      }
+   }
+
+   @Test void aFailedVerifyWritesAFailureRow() throws Exception {
+      when(licenseManager.parseLicense("K1")).thenReturn(valid("K1"));
+      String hash = planService.resolve(request("task", List.of(add("K1")))).planHash();
+      // addServerKey silently does nothing, so the read-back finds no key.
+      doNothing().when(licenseKeySettingsService).addServerKey("K1");
+      List<ActionRecord> rows = applyAndCollectActionRows(
+         applyRequest("task", hash, "looks good", null, add("K1")));
+
+      assertEquals(1, rows.size());
+      assertServerLicenseRow(rows.get(0), ActionRecord.ACTION_STATUS_FAILURE);
+      assertNotNull(rows.get(0).getActionError());
+   }
+
+   @Test void aMutatingCallThatThrowsWritesAFailureRowAndTheRollbackAddsItsOwn() throws Exception {
+      when(licenseManager.parseLicense("K1")).thenReturn(valid("K1"));
+      when(licenseManager.parseLicense("K2")).thenReturn(valid("K2"));
+      String hash = planService.resolve(request("task", List.of(add("K1"), add("K2")))).planHash();
+      doThrow(new RuntimeException("simulated failure adding K2"))
+         .when(licenseKeySettingsService).addServerKey("K2");
+      List<ActionRecord> rows = applyAndCollectActionRows(
+         applyRequest("task", hash, "looks good", null, add("K1"), add("K2")));
+
+      // K1 add (success), K2 add that threw (failure), K1 rollback (success).
+      assertEquals(3, rows.size());
+      assertEquals(2, rows.stream()
+         .filter(r -> ActionRecord.ACTION_STATUS_SUCCESS.equals(r.getActionStatus())).count());
+      assertEquals(1, rows.stream()
+         .filter(r -> ActionRecord.ACTION_STATUS_FAILURE.equals(r.getActionStatus())).count());
+      rows.forEach(r -> assertServerLicenseRow(r, r.getActionStatus()));
+   }
+
+   @Test void aThrowBeforeTheMutatingCallWritesNoRowForThatItem() throws Exception {
+      when(licenseManager.parseLicense("K1")).thenReturn(valid("K1"));
+      when(licenseManager.parseLicense("K2"))
+         .thenReturn(valid("K2"))
+         .thenReturn(valid("K2"))
+         .thenThrow(new RuntimeException("simulated resolve failure for K2"));
+      String hash = planService.resolve(request("task", List.of(add("K1"), add("K2")))).planHash();
+      List<ActionRecord> rows = applyAndCollectActionRows(
+         applyRequest("task", hash, "looks good", null, add("K1"), add("K2")));
+
+      // Only K1's add and its rollback; K2 was never touched.
+      assertEquals(2, rows.size());
+      rows.forEach(r -> assertServerLicenseRow(r, ActionRecord.ACTION_STATUS_SUCCESS));
+   }
+
+   @Test void anAuditFailureDoesNotReplaceTheApplyOutcome() throws Exception {
+      when(licenseManager.parseLicense("K1")).thenReturn(valid("K1"));
+      String hash = planService.resolve(request("task", List.of(add("K1")))).planHash();
+      LicenseApplyRequest req = applyRequest("task", hash, "looks good", null, add("K1"));
+      Audit auditInstance = mock(Audit.class);
+      doThrow(new RuntimeException("audit down")).when(auditInstance)
+         .auditAction(any(ActionRecord.class), any());
+      LicenseApplyResult result;
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class)) {
+         audit.when(Audit::getInstance).thenReturn(auditInstance);
+         result = service.apply(req, user);
+      }
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
    }
 }

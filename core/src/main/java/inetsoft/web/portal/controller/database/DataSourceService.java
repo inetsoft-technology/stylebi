@@ -88,13 +88,12 @@ public class DataSourceService {
 
    /**
     * Whether the user holds the global Physical Table ACCESS permission (resource name
-    * {@code "*"}). It is evaluated for the real user: a wiz-tagged principal is stripped of its
-    * bypass first, since the engine approves every check made with it.
+    * {@code "*"}), evaluated on the request principal, which carries the user's real roles and groups.
     *
     * @param principal the requesting user.
     */
    public boolean checkPhysicalTableAccess(Principal principal) throws SecurityException {
-      return WizUtil.checkPermission(securityEngine, SRPrincipal.withoutWizBypass(principal),
+      return WizUtil.checkPermission(securityEngine, principal,
                                      ResourceType.PHYSICAL_TABLE, "*", ResourceAction.ACCESS);
    }
 
@@ -303,7 +302,7 @@ public class DataSourceService {
       boolean result = true;
 
       try {
-         assetRepository.checkAssetPermission(WizUtil.toolbarCheckPrincipal(principal), entry, action);
+         assetRepository.checkAssetPermission(principal, entry, action);
       }
       catch(Exception ignore) {
          result = false;

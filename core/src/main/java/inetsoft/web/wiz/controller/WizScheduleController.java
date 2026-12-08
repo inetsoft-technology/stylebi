@@ -22,6 +22,7 @@ import inetsoft.util.MessageException;
 import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
 import inetsoft.web.security.auth.ResourceExistsException;
 import inetsoft.web.viewsheet.service.LinkUri;
+import inetsoft.web.wiz.WizPermissionDeniedException;
 import inetsoft.web.wiz.service.WizScheduleFolders;
 import inetsoft.web.wiz.service.WizScheduleOptionsService;
 import inetsoft.web.wiz.service.WizScheduleService;
@@ -321,6 +322,21 @@ public class WizScheduleController {
    public ResponseEntity<Map<String, String>> handleExists(ResourceExistsException e) {
       LOG.warn("Schedule task refused, name exists: {}", e.getMessage());
       return error(HttpStatus.CONFLICT, e.getMessage());
+   }
+
+   /**
+    * The repository refused a read or write on an entry the task works with, for example the
+    * dashboard of an action. It is a {@code MessageException}, which the handler below answers as
+    * a 400, so it is answered here, as the same unified 403 the other wiz endpoints return.
+    */
+   @ExceptionHandler(inetsoft.uql.asset.AssetPermissionException.class)
+   public ResponseEntity<Map<String, Object>> handleAssetDenied(
+      inetsoft.uql.asset.AssetPermissionException e)
+   {
+      WizPermissionDeniedException denied = WizPermissionDeniedException.assetDenied(e);
+      LOG.warn("Schedule request refused by the repository ({}, {})", denied.getCode(),
+               e.getAction());
+      return new ResponseEntity<>(denied.toBody(), HttpStatus.FORBIDDEN);
    }
 
    /**

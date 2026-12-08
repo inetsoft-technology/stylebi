@@ -19,6 +19,7 @@
 package inetsoft.web.wiz.controller;
 
 import inetsoft.web.wiz.WizControllerErrorHandler;
+import inetsoft.web.wiz.WizPermissionDeniedException;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.service.UnsatisfiableBindingException;
 import inetsoft.web.wiz.service.WizAutoBindingService;
@@ -224,6 +225,13 @@ public class WizViewsheetController {
       try {
          return ResponseEntity.ok(body.run());
       }
+      // A denial that names what is missing and who can fix it. Not echoed as the bare "Forbidden"
+      // the SecurityException catch below gives: it is a java.lang.SecurityException, which that
+      // catch does not take, so without this it would reach the catch-all and answer 500.
+      catch(WizPermissionDeniedException e) {
+         LOG.warn("Wiz permission denied ({}): {}", action, e.getCode());
+         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(e.toBody());
+      }
       // Must precede the IllegalArgumentException catch below (it is a subclass), else it is shadowed.
       catch(UnsatisfiableBindingException e) {
          // Map.of rejects null values, and String.valueOf(null) would emit the literal
@@ -266,6 +274,12 @@ public class WizViewsheetController {
       // is would answer a question they should not get to ask.
       catch(inetsoft.sree.security.SecurityException | InvalidUserException e) {
          LOG.warn("Unauthorized wiz request ({}): {}", action, e.getMessage());
+         WizPermissionDeniedException denied = WizPermissionDeniedException.translate(e);
+
+         if(denied != null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(denied.toBody());
+         }
+
          return ResponseEntity.status(HttpStatus.FORBIDDEN)
             .body(Map.of("error", "Forbidden"));
       }
@@ -280,6 +294,15 @@ public class WizViewsheetController {
             .body(Map.of("error", nullToEmpty(e.getReason())));
       }
       catch(Exception e) {
+         // the repository's refusal (AssetPermissionException) and the Visual Composer action
+         // refusal (a java.lang.SecurityException) are denials, not faults
+         WizPermissionDeniedException denied = WizPermissionDeniedException.translate(e);
+
+         if(denied != null) {
+            LOG.warn("Wiz permission denied ({}): {}", action, denied.getCode());
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(denied.toBody());
+         }
+
          LOG.error("Failed to {}", action, e);
          return ResponseEntity.internalServerError()
             .body(Map.of("error", "An unexpected error occurred. Please try again."));

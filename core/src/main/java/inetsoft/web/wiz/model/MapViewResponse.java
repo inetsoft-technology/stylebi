@@ -19,6 +19,9 @@ package inetsoft.web.wiz.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** The saved zoom/pan of a map chart (design descriptor), returned by the map-view endpoints. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class MapViewResponse {
@@ -70,6 +73,22 @@ public class MapViewResponse {
       this.runtimeId = runtimeId;
    }
 
+   public boolean isClamped() {
+      return clamped;
+   }
+
+   public void setClamped(boolean clamped) {
+      this.clamped = clamped;
+   }
+
+   public List<String> getWarnings() {
+      return warnings;
+   }
+
+   public void setWarnings(List<String> warnings) {
+      this.warnings = warnings;
+   }
+
    private double zoom;
    private int zoomLevel;
    private double panX;
@@ -77,4 +96,7 @@ public class MapViewResponse {
    private boolean webMap;
    /** Set only when the runtime was reaped and reopened under a new id. */
    private String runtimeId;
+   /** True when a requested pan was cut short by the map limit; warnings name the values. */
+   private boolean clamped;
+   private List<String> warnings = new ArrayList<>();
 }

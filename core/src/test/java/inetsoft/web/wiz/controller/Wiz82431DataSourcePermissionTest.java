@@ -26,7 +26,6 @@ import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SRPrincipal;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.sree.security.SecurityProvider;
-import inetsoft.sree.security.WizDelegatingCheckPermissionStrategy;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
@@ -79,9 +78,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * Redmine #82431: data source / data model permission checks of a plugin (wiz-tagged) request are
- * evaluated for the real user. Uses the real SecurityEngine with the real
- * WizDelegatingCheckPermissionStrategy over a delegate that grants role "roleX" everything and
- * role "adm" ADMIN only.
+ * evaluated for the real user. Uses the real SecurityEngine over a delegate that grants role
+ * "roleX" everything and role "adm" ADMIN only.
  *
  * [No grant, wiz]  wiz-tagged principal without roleX -> denied by every gate / service check
  * [Granted, wiz]   wiz-tagged principal with roleX    -> allowed
@@ -118,8 +116,7 @@ class Wiz82431DataSourcePermissionTest {
          boolean adm = Arrays.asList(roles).contains(ROLE_ADM);
          return x || adm && action == ResourceAction.ADMIN;
       });
-      WizDelegatingCheckPermissionStrategy strategy =
-         new WizDelegatingCheckPermissionStrategy(delegate);
+      CheckPermissionStrategy strategy = delegate;
       SecurityProvider provider = mock(SecurityProvider.class);
       when(provider.checkPermission(any(), any(), any(), any())).thenAnswer(inv ->
          strategy.checkPermission(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2),
@@ -160,8 +157,8 @@ class Wiz82431DataSourcePermissionTest {
    void engineHelper_wizPrincipalWithoutGrant_isDenied() throws Exception {
       SRPrincipal p = principal("nogrant", 1L, true);
 
-      // the bypass this bug is about: the engine itself approves a tagged principal
-      assertTrue(engine.checkPermission(p, ResourceType.DATA_SOURCE, DS, ResourceAction.WRITE));
+      // the tag grants nothing: the engine itself refuses a tagged principal without a grant
+      assertFalse(engine.checkPermission(p, ResourceType.DATA_SOURCE, DS, ResourceAction.WRITE));
       assertFalse(WizUtil.checkPermission(engine, p, ResourceType.DATA_SOURCE, DS,
                                           ResourceAction.WRITE));
    }
@@ -215,11 +212,7 @@ class Wiz82431DataSourcePermissionTest {
    private AssetRepository bypassAssetRepository() throws Exception {
       AssetRepository assets = mock(AssetRepository.class);
       doAnswer(i -> {
-         if(!SRPrincipal.isWizPrincipal(i.getArgument(0))) {
-            throw new inetsoft.sree.security.SecurityException("denied");
-         }
-
-         return null;
+         throw new inetsoft.sree.security.SecurityException("denied");
       }).when(assets).checkAssetPermission(any(Principal.class), any(AssetEntry.class), any());
       return assets;
    }

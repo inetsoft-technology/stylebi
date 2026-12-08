@@ -48,9 +48,9 @@ import java.util.stream.Collectors;
 /**
  * wiz-services-facing read and write of the direct grants of the Wiz permissions
  * ({@code ResourceType.WIZ_PERMISSION}, action {@code ACCESS}) in the caller's organization. The
- * caller arrives as a wiz principal, which {@code WizDelegatingCheckPermissionStrategy} approves
- * for every check, so the {@code entitlement.read}/{@code entitlement.write} gates are evaluated on
- * {@link WizUtil#saveCheckPrincipal} (the same user without the wiz tag). The organization is
+ * caller arrives as a wiz principal carrying the user's real roles, groups and organization, so
+ * the {@code entitlement.read}/{@code entitlement.write} gates are evaluated on the request
+ * principal itself. The organization is
  * always the caller's, never a request value.
  * <p>
  * It also lists the users, groups and organization roles the caller may name in a grant, for the
@@ -319,7 +319,7 @@ public class WizEntitlementGrantController {
 
          }
 
-         result = read(provider, permission, orgId);
+         result = read(provider, permission, orgId).withChanged(changed);
       }
 
       // outside the lock: the audit backend may do database I/O
@@ -393,7 +393,7 @@ public class WizEntitlementGrantController {
             changed = true;
          }
 
-         result = read(provider, permission, orgId);
+         result = read(provider, permission, orgId).withChanged(changed);
       }
 
       if(changed) {
@@ -442,7 +442,7 @@ public class WizEntitlementGrantController {
          throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
       }
 
-      Principal real = WizUtil.saveCheckPrincipal((XPrincipal) principal);
+      Principal real = (XPrincipal) principal;
 
       if(!securityEngine.checkPermission(
          real, ResourceType.WIZ_PERMISSION, permission, ResourceAction.ACCESS))
@@ -616,10 +616,26 @@ public class WizEntitlementGrantController {
     *                     unless granted whatever the organization's edited flag says.
     * @param defaultAllow true for an end-user permission, which everybody holds while it is not
     *                     restricted; false for an admin permission, denied unless granted.
+    * @param changed      set only on the response of a grant, revoke or reset: whether the call
+    *                     changed anything (false for a repeated grant, a revoke of a grantee that
+    *                     is not held, a reset with nothing to clear); null (left out of the JSON)
+    *                     on a read.
     */
+   @JsonInclude(JsonInclude.Include.NON_NULL)
    public record GrantEntry(String permission, List<String> users, List<String> groups,
-                            List<String> roles, boolean restricted, boolean defaultAllow)
+                            List<String> roles, boolean restricted, boolean defaultAllow,
+                            Boolean changed)
    {
+      public GrantEntry(String permission, List<String> users, List<String> groups,
+                        List<String> roles, boolean restricted, boolean defaultAllow)
+      {
+         this(permission, users, groups, roles, restricted, defaultAllow, null);
+      }
+
+      GrantEntry withChanged(boolean changed) {
+         return new GrantEntry(permission, users, groups, roles, restricted, defaultAllow,
+                               changed);
+      }
    }
 
    public record ResetRequest(String permission) {

@@ -700,6 +700,49 @@ class WizEntitlementGrantControllerTest {
                  "another write must be able to run while the audit call is in progress");
    }
 
+   // ---- the changed flag of a grant, revoke and reset ---------------------------------------------
+
+   @Test
+   void grantAndRevokeReportWhetherTheyChangedAnything() throws Exception {
+      SRPrincipal writer = wiz("writer", ORG_A);
+
+      assertEquals(Boolean.TRUE,
+                   post(request("config.read", "user", "carol", true), writer).changed());
+      assertEquals(Boolean.FALSE,
+                   post(request("config.read", "user", "carol", true), writer).changed());
+      assertEquals(Boolean.FALSE,
+                   post(request("config.read", "user", "nobody", false), writer).changed());
+      assertEquals(Boolean.TRUE,
+                   post(request("config.read", "user", "carol", false), writer).changed());
+      assertEquals(Boolean.FALSE,
+                   post(request("config.read", "user", "carol", false), writer).changed());
+   }
+
+   @Test
+   void resetReportsWhetherItClearedAnything() throws Exception {
+      SRPrincipal writer = wiz("writer", ORG_A);
+
+      assertEquals(Boolean.FALSE, reset("config.read", writer).changed());
+
+      post(request("config.read", "group", "g1", true), writer);
+      assertEquals(Boolean.TRUE, reset("config.read", writer).changed());
+      assertEquals(Boolean.FALSE, reset("config.read", writer).changed());
+   }
+
+   @Test
+   void changedIsOnlyInThePostResponseNotInTheGetListing() throws Exception {
+      SRPrincipal writer = wiz("writer", ORG_A);
+      com.fasterxml.jackson.databind.ObjectMapper mapper =
+         new com.fasterxml.jackson.databind.ObjectMapper();
+
+      GrantEntry posted = post(request("config.read", "user", "carol", true), writer);
+      GrantEntry listed = entry(controller.getGrants(writer), "config.read");
+
+      assertTrue(mapper.writeValueAsString(posted).contains("\"changed\":true"));
+      assertNull(listed.changed());
+      assertFalse(mapper.writeValueAsString(listed).contains("changed"));
+   }
+
    // ---- restricted-to-nobody and reset ---------------------------------------------------------------
 
    private GrantEntry reset(String permission, Principal caller) {
@@ -1145,7 +1188,7 @@ class WizEntitlementGrantControllerTest {
       ArgumentCaptor<Principal> caller = ArgumentCaptor.forClass(Principal.class);
       verify(treeServer).getSecurityTree(isNull(), caller.capture(), eq(true), eq(false),
                                          eq(false), eq(false));
-      assertFalse(SRPrincipal.isWizPrincipal(caller.getValue()));
+      assertNotNull(caller.getValue());
       assertEquals(writer.getName(), caller.getValue().getName());
    }
 

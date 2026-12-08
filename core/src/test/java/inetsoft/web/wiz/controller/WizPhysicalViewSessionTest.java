@@ -91,7 +91,7 @@ class WizPhysicalViewSessionTest extends WizPhysicalViewTestBase {
    @Test
    void unjoinedTablesRefusedForWizPrincipalWithoutCrossJoinPermission() throws Exception {
       when(security.checkPermission(any(), eq(ResourceType.CROSS_JOIN), anyString(), any()))
-         .thenAnswer(i -> SRPrincipal.isWizPrincipal(i.getArgument(0)));
+         .thenReturn(false);
       SRPrincipal wiz = new SRPrincipal(new IdentityID("carol", "org1"), new IdentityID[0],
                                         new String[0], "org1", 21L);
       wiz.setProperty("wiz", "true");

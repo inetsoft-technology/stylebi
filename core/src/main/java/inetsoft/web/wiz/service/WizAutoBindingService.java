@@ -258,6 +258,15 @@ public class WizAutoBindingService {
                }
             }
             catch(Exception e) {
+               // a refusal is not a worksheet that failed to load: saying so is what the caller
+               // needs, and an empty recommendation would hide it
+               inetsoft.web.wiz.WizPermissionDeniedException denied =
+                  inetsoft.web.wiz.WizPermissionDeniedException.translate(e);
+
+               if(denied != null) {
+                  throw denied;
+               }
+
                LOG.warn("Failed to load worksheet '{}': {}", worksheetId, e.getMessage());
             }
          }

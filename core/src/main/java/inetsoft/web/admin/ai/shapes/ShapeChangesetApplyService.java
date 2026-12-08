@@ -27,6 +27,7 @@ import inetsoft.web.admin.ai.AdminBackupService;
 import inetsoft.web.admin.ai.AdminChangesetApplyService;
 import inetsoft.web.admin.ai.ApplyOutcome;
 import inetsoft.web.admin.ai.ApplyResult;
+import inetsoft.web.admin.ai.DataSpaceAudit;
 import inetsoft.web.admin.ai.PlanChange;
 import inetsoft.web.admin.ai.ResolvedPlan;
 import inetsoft.web.admin.ai.RollbackFailure;
@@ -203,12 +204,34 @@ public class ShapeChangesetApplyService {
       String before = entry.planChange().currentValue();
       byte[] content = entry.content();
       mutationEntered.set(true);
-      dataSpace.withOutputStream(entry.parentDir(), entry.name(), out -> out.write(content));
-      // uploadDataSpaceFiles normally does this for us -- our wrapper bypasses that method
-      // (01-design.md section 1.5), so it must replicate the cache-clear itself.
-      clearShapeCache(entry.scope());
-      boolean verified = dataSpace.exists(null, entry.path()) &&
-         dataSpace.getFileLength(null, entry.path()) == content.length;
+      // EM's upload always records create, even over an existing file
+      ActionRecord actionRecord = DataSpaceAudit.begin(
+         user, ActionRecord.ACTION_NAME_CREATE, entry.path(), ActionRecord.OBJECT_TYPE_FILE);
+      boolean verified;
+
+      try {
+         dataSpace.withOutputStream(entry.parentDir(), entry.name(), out -> out.write(content));
+         // uploadDataSpaceFiles normally does this for us -- our wrapper bypasses that method
+         // (01-design.md section 1.5), so it must replicate the cache-clear itself.
+         clearShapeCache(entry.scope());
+         verified = dataSpace.exists(null, entry.path()) &&
+            dataSpace.getFileLength(null, entry.path()) == content.length;
+
+         if(verified) {
+            DataSpaceAudit.succeed(actionRecord);
+         }
+         else {
+            DataSpaceAudit.fail(actionRecord, "shape did not read back the written size");
+         }
+      }
+      catch(Throwable e) {
+         DataSpaceAudit.fail(actionRecord, e);
+         throw e;
+      }
+      finally {
+         DataSpaceAudit.write(actionRecord, user);
+      }
+
       String after = verified ? entry.planChange().proposedValue() : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new ApplyOutcome(entry.path(), before, after, status,
@@ -271,6 +294,8 @@ public class ShapeChangesetApplyService {
 
       for(int i = undoable.size() - 1; i >= 0; i--) {
          Undo undo = undoable.get(i);
+         ActionRecord actionRecord = DataSpaceAudit.begin(
+            user, rollbackActionName(undo), undo.path, ActionRecord.OBJECT_TYPE_FILE);
 
          try {
             switch(undo.kind) {
@@ -285,16 +310,33 @@ public class ShapeChangesetApplyService {
             }
 
             clearShapeCache(undo.scope);
+            DataSpaceAudit.succeed(actionRecord);
             writeAudit(txId, task, undo.path, ActionRecord.OBJECT_TYPE_FILE,
                       AdminChangeRecord.ACTION_ROLLBACK, null, null, AdminChangeRecord.STATUS_VERIFIED,
                       backupRef, reviewOutcome, user);
          }
          catch(Exception e) {
+            DataSpaceAudit.fail(actionRecord, e);
             failures.add(new RollbackFailure(undo.path, messageOf(e)));
+         }
+         finally {
+            DataSpaceAudit.write(actionRecord, user);
          }
       }
 
       return failures;
+   }
+
+   /** Undoing a new upload deletes it, restoring a deleted shape creates it, an overwrite is an edit. */
+   private static String rollbackActionName(Undo undo) {
+      switch(undo.kind) {
+      case UPLOADED_NEW:
+         return ActionRecord.ACTION_NAME_DELETE;
+      case DELETED:
+         return ActionRecord.ACTION_NAME_CREATE;
+      default:
+         return ActionRecord.ACTION_NAME_EDIT;
+      }
    }
 
    private void writeAudit(String txId, String task, String key, String objectType,

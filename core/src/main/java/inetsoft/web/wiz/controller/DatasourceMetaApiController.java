@@ -63,8 +63,7 @@ public class DatasourceMetaApiController {
     * Lists all data sources available in the repository that the user has READ permission for.
     * Used by the MCP plugin's list_datasources tool, and by wiz-services as the datasource ACL.
     * <p>
-    * READ is checked as the real user ({@link SRPrincipal#withoutWizBypass}): with the wiz-tagged
-    * principal every check passes and this would list every data source for everyone.
+    * READ is checked on the request principal, which carries the user's real roles and groups.
     * <p>
     * Each entry also carries {@code physicalTableAccess} ("true"/"false"): always "true" for a
     * non-JDBC source, and for a JDBC source whether the same real user holds the global Physical
@@ -74,7 +73,7 @@ public class DatasourceMetaApiController {
    public List<Map<String, String>> listDatasources(Principal principal) throws Exception {
       String[] names = xrepository.getDataSourceFullNames();
       List<Map<String, String>> result = new ArrayList<>();
-      Principal reader = SRPrincipal.withoutWizBypass(principal);
+      Principal reader = principal;
 
       for(String name : Arrays.stream(names).sorted().toArray(String[]::new)) {
          try {
@@ -243,8 +242,8 @@ public class DatasourceMetaApiController {
    /**
     * Gets the child nodes of the specified parent node -- the wiz annotation picker's tree.
     * <p>
-    * Built as the real user ({@link SRPrincipal#withoutWizBypass}), so it shows only the data
-    * sources and worksheets the user may read; with the wiz-tagged principal it showed everything.
+    * Built for the request principal, so it shows only the data sources and worksheets the user
+    * may read.
     *
     * @return the child nodes.
     */
@@ -258,7 +257,7 @@ public class DatasourceMetaApiController {
          event = LoadAssetTreeNodesEvent.builder().build();
       }
 
-      return metadataService.getNodes(event, SRPrincipal.withoutWizBypass(principal)).treeNodeModel();
+      return metadataService.getNodes(event, principal).treeNodeModel();
    }
 
    /**
@@ -405,11 +404,31 @@ public class DatasourceMetaApiController {
    // A permission denial must surface as 403, not be swallowed to 400 by the catch-all below.
    // More specific than the Exception handler, so it wins for SecurityException within this
    // controller (a local handler also takes precedence over WizControllerErrorHandler).
+   // A local handler beats WizControllerErrorHandler, so the structured denial is answered here too.
+   @ExceptionHandler({ inetsoft.web.wiz.WizPermissionDeniedException.class,
+                       inetsoft.uql.asset.AssetPermissionException.class })
+   public org.springframework.http.ResponseEntity<Map<String, Object>> handlePermissionDenied(
+      RuntimeException e)
+   {
+      inetsoft.web.wiz.WizPermissionDeniedException denied =
+         inetsoft.web.wiz.WizPermissionDeniedException.translate(e);
+      LOG.warn("Wiz permission denied ({})", denied.getCode());
+      return org.springframework.http.ResponseEntity.status(
+         org.springframework.http.HttpStatus.FORBIDDEN).body(denied.toBody());
+   }
+
    @ExceptionHandler({ inetsoft.sree.security.SecurityException.class, java.lang.SecurityException.class })
    @ResponseStatus(org.springframework.http.HttpStatus.FORBIDDEN)
    @ResponseBody
-   public Map<String, String> handleSecurityException(Exception e) {
+   public Map<String, ?> handleSecurityException(Exception e) {
       LOG.warn("Unauthorized datasource metadata access: {}", e.getMessage());
+      inetsoft.web.wiz.WizPermissionDeniedException denied =
+         inetsoft.web.wiz.WizPermissionDeniedException.translate(e);
+
+      if(denied != null) {
+         return denied.toBody();
+      }
+
       return Map.of("error", "Forbidden",
                     "message", e.getMessage() != null ? e.getMessage() : "Forbidden");
    }

@@ -416,38 +416,14 @@ public class SRPrincipal extends XPrincipal implements Serializable, Externaliza
     * JWT signature/expiry/audience verified) -- the single source of the "wiz" property, set only
     * at {@code WizServiceAuthenticationFilter.validateTokenAndCreatePrincipal()}. StyleBI is a
     * backend engine for wiz only (no direct/mixed usage is supported), so this is the shared test
-    * used everywhere a wiz-authenticated principal should be trusted unconditionally --
-    * SecurityEngine.isLogin(), WizDelegatingCheckPermissionStrategy, and any future call site --
-    * so the property name/comparison lives in exactly one place.
+    * used wherever a wiz-authenticated principal is recognized (for example
+    * SecurityEngine.isLogin(), which accepts it as authenticated) so the property name/comparison
+    * lives in exactly one place. It grants no permission: every permission check evaluates the
+    * principal's real roles, groups and organization.
     */
    public static boolean isWizPrincipal(Principal principal) {
       return principal instanceof SRPrincipal &&
          "true".equalsIgnoreCase(((SRPrincipal) principal).getProperty("wiz"));
-   }
-
-   /**
-    * The same user, roles, groups and organization as {@code principal}, without the wiz bypass.
-    * <p>
-    * A wiz-authenticated principal passes every permission check
-    * ({@link WizDelegatingCheckPermissionStrategy}). That is the intended trust boundary for
-    * what wiz does, but it makes an endpoint whose whole purpose is to answer "which resources may
-    * this user access" (wiz's datasource and worksheet listings, the annotation asset tree) answer
-    * "all of them" for everyone. Such an endpoint evaluates its permission checks with this copy.
-    * <p>
-    * The copy is marked ignore-login: the original counted as logged in only because of the wiz
-    * tag, and its token was already verified by {@code WizServiceAuthenticationFilter}, so dropping
-    * the tag must not turn the real check into a "not logged in" refusal. The original principal
-    * is not modified. A principal without the wiz tag (or {@code null}) is returned as is.
-    */
-   public static Principal withoutWizBypass(Principal principal) {
-      if(!isWizPrincipal(principal)) {
-         return principal;
-      }
-
-      SRPrincipal copy = new SRPrincipal((SRPrincipal) principal);
-      copy.setProperty("wiz", null);
-      copy.setIgnoreLogin(true);
-      return copy;
    }
 
    /**
