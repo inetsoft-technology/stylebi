@@ -81,8 +81,7 @@ class DatabaseModelBrowserServiceFolderFlagsTest {
    private void engineApprovesWizButGrantsReadOnly() throws Exception {
       when(security.checkPermission(any(Principal.class), eq(ResourceType.DATA_MODEL_FOLDER),
                                     anyString(), any(ResourceAction.class)))
-         .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0))
-            || inv.getArgument(3) == ResourceAction.READ);
+         .thenAnswer(inv -> inv.getArgument(3) == ResourceAction.READ);
    }
 
    @Test
@@ -101,7 +100,7 @@ class DatabaseModelBrowserServiceFolderFlagsTest {
    void folderTheCallerCannotReadIsNotListed() throws Exception {
       when(security.checkPermission(any(Principal.class), eq(ResourceType.DATA_MODEL_FOLDER),
                                     anyString(), any(ResourceAction.class)))
-         .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)));
+         .thenReturn(false);
 
       assertTrue(service.getBrowserModel(ds, false, wizPrincipal()).dataModelList().isEmpty());
    }

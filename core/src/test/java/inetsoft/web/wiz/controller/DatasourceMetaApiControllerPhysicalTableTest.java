@@ -76,24 +76,21 @@ class DatasourceMetaApiControllerPhysicalTableTest {
    }
 
    @Test
-   void physicalTableAccessIsCheckedForTheRealUserNotTheWizBypass() throws Exception {
+   void physicalTableAccessIsCheckedOnTheRequestPrincipal() throws Exception {
       try(MockedStatic<XSessionService> session = mockSessionService()) {
          XRepository xrepository = mock(XRepository.class);
          DataSourceService dataSourceService = mock(DataSourceService.class);
          DatasourceMetaApiController controller = controller(xrepository, dataSourceService);
          SRPrincipal wiz = wizPrincipal();
          stubSource(xrepository, dataSourceService, mock(JDBCDataSource.class));
-         // Behaves like the engine: a wiz-tagged principal passes everything.
-         when(dataSourceService.checkPhysicalTableAccess(any(Principal.class)))
-            .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)));
+         when(dataSourceService.checkPhysicalTableAccess(any(Principal.class))).thenReturn(false);
 
          List<Map<String, String>> result = controller.listDatasources(wiz);
 
          assertEquals("false", result.get(0).get("physicalTableAccess"));
          ArgumentCaptor<Principal> asked = ArgumentCaptor.forClass(Principal.class);
          verify(dataSourceService).checkPhysicalTableAccess(asked.capture());
-         assertFalse(SRPrincipal.isWizPrincipal(asked.getValue()));
-         assertEquals(wiz.getName(), asked.getValue().getName());
+         assertSame(wiz, asked.getValue());
       }
    }
 

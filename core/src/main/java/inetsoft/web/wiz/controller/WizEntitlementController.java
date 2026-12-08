@@ -35,9 +35,8 @@ import java.util.List;
 
 /**
  * wiz-services-facing endpoint reporting which Wiz permissions the calling user really holds. The
- * caller always arrives as a wiz principal, which {@code WizDelegatingCheckPermissionStrategy}
- * approves for every check, so the permissions are evaluated on {@link WizUtil#saveCheckPrincipal}
- * (the same user with the wiz tag removed and the login check skipped).
+ * caller arrives as a wiz principal carrying the user's real roles, groups and organization, so
+ * the permissions are evaluated on the request principal itself.
  */
 @RestController
 public class WizEntitlementController {
@@ -57,7 +56,7 @@ public class WizEntitlementController {
       }
 
       Principal real = principal instanceof XPrincipal ?
-         WizUtil.saveCheckPrincipal((XPrincipal) principal) : principal;
+         (XPrincipal) principal : principal;
       List<String> held = new ArrayList<>();
 
       for(String permission : WizPermissions.ALL) {

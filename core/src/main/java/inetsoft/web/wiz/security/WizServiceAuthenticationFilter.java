@@ -364,6 +364,37 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          userID = new IdentityID(subject, orgId);
       }
 
+      // The roles and groups in the token are as of when it was issued. For a user the security
+      // provider knows, they are replaced by what the provider says now, so a role that was
+      // revoked, or a user that was deleted or deactivated, stops counting at once instead of
+      // when the token expires.
+      SecurityProvider provider = currentProvider();
+      String alias = null;
+
+      if(provider != null) {
+        User user = provider.getUser(userID);
+
+        if(user == null) {
+           throw new WizAuthenticationException("User no longer exists", Reason.REVOKED);
+        }
+
+        if(!user.isActive()) {
+           throw new WizAuthenticationException("User is not active", Reason.REVOKED);
+        }
+
+        Organization org = provider.getOrganization(user.getOrganizationID());
+
+        if(org == null || !org.isActive()) {
+           throw new WizAuthenticationException("Organization is not active", Reason.REVOKED);
+        }
+
+        IdentityID[] currentRoles = provider.getRoles(userID);
+        String[] currentGroups = user.getGroups();
+        alias = user.getAlias();
+        roles = currentRoles == null ? new IdentityID[0] : currentRoles;
+        groups = currentGroups == null ? new String[0] : currentGroups;
+      }
+
       // Extract secureId from token (preserves the original session identity)
       long secureId;
 
@@ -402,6 +433,11 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          // Use null defaults
       }
 
+      // The browser session this token was issued to has logged out
+      if(WizTokenDenylist.isSessionRevoked(clientSession)) {
+         throw new WizAuthenticationException("Session has logged out", Reason.REVOKED);
+      }
+
       ClientInfo clientInfo = new ClientInfo(userID, clientAddress, clientSession, clientLocale);
 
       if(clientLoginUser != null) {
@@ -413,12 +449,13 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          roles,
          groups,
          orgId,
-         secureId
+         secureId,
+         alias
       );
 
-      // Tagging this principal "wiz" makes it bypass all permission checks downstream (see
-      // inetsoft.sree.security.WizDelegatingCheckPermissionStrategy's javadoc) -- deliberate,
-      // accepted trust boundary per Redmine bug #76630, not a defect.
+      // The "wiz" tag marks a principal whose token was verified here (SecurityEngine.isLogin
+      // accepts it as authenticated). It grants no permission: every check evaluates the roles,
+      // groups and organization this principal carries.
       principal.setProperty("wiz", "true");
 
       if(clientLocale != null) {
@@ -432,6 +469,29 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       request.setAttribute(VERIFIED_TOKEN_HASH_ATTR, tokenHash);
 
       return principal;
+   }
+
+   /**
+    * The security provider whose users are authoritative for a token's identity, or {@code null}
+    * when the token's own claims are all there is: security is off, or the provider has no stored
+    * users (a virtual provider, as under SSO), in which case the roles are the token's and live no
+    * longer than its expiration.
+    */
+   private SecurityProvider currentProvider() {
+      if(!isSecurityEnabled()) {
+         return null;
+      }
+
+      SecurityEngine engine = getSecurityEngine();
+      SecurityProvider provider = engine == null ? null : engine.getSecurityProvider();
+
+      if(provider == null || provider.getAuthenticationProvider() == null ||
+         provider.getAuthenticationProvider().isVirtual())
+      {
+         return null;
+      }
+
+      return provider;
    }
 
    /**

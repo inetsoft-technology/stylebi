@@ -194,12 +194,11 @@ class WorksheetListControllerTest {
 
    /**
     * {@code /v1/worksheets} answers "which worksheets may this user read" for wiz-services' worksheet
-    * ACL. Asked with the wiz-tagged principal, every check passed (WizDelegatingCheckPermissionStrategy)
-    * and every worksheet was listed. Both the listing and the parent-folder walk must run as the real
-    * user: SRPrincipal.withoutWizBypass(principal).
+    * ACL. The listing and the parent-folder walk run with the request principal, so a worksheet
+    * the user cannot read is not listed.
     */
    @Test
-   void listsAsTheRealUserNotTheWizBypass() throws Exception {
+   void listsOnlyWhatTheRequestPrincipalMayRead() throws Exception {
       try(MockedStatic<inetsoft.uql.util.XSessionService> session =
              mockStatic(inetsoft.uql.util.XSessionService.class))
       {
@@ -216,17 +215,15 @@ class WorksheetListControllerTest {
          {
             SecurityEngine engine = mock(SecurityEngine.class);
             sec.when(SecurityEngine::getSecurity).thenReturn(engine);
-            // Behaves like the real strategy: a wiz-tagged principal passes everything.
             when(engine.checkPermission(any(), eq(ResourceType.ASSET), anyString(), any()))
-               .thenAnswer(inv -> SRPrincipal.isWizPrincipal(inv.getArgument(0)));
+               .thenReturn(false);
 
             List<WorksheetListController.WorksheetListEntry> r = f.controller.listWorksheets(wiz);
 
             assertEquals(0, r.size());
             ArgumentCaptor<Principal> listedFor = ArgumentCaptor.forClass(Principal.class);
             verify(f.service).getWorksheets(listedFor.capture());
-            assertFalse(SRPrincipal.isWizPrincipal(listedFor.getValue()));
-            assertEquals(wiz.getName(), listedFor.getValue().getName());
+            assertSame(wiz, listedFor.getValue());
          }
       }
    }

@@ -39,10 +39,8 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * The caller is a wiz principal, which the engine's delegating strategy approves for everything.
- * The engine here reproduces that: it approves any wiz-tagged principal and otherwise answers from
- * a fixed grant set (plus the default-allow end-user permissions), so the endpoint only reports
- * the real grants if it strips the wiz tag.
+ * The caller is a wiz principal. The engine here answers from a fixed grant set (plus the
+ * default-allow end-user permissions), so the endpoint reports exactly the real grants.
  */
 @Tag("core")
 class WizEntitlementControllerTest {
@@ -67,7 +65,7 @@ class WizEntitlementControllerTest {
          .thenAnswer(inv -> {
             Principal p = inv.getArgument(0);
             String name = inv.getArgument(2);
-            return SRPrincipal.isWizPrincipal(p) || grants.contains(name) ||
+            return grants.contains(name) ||
                WizPermissions.isEndUser(name);
          });
       controller = new WizEntitlementController(engine);
@@ -96,7 +94,7 @@ class WizEntitlementControllerTest {
          controller.getMyEntitlements(wizPrincipal("alice")).permissions();
 
       assertFalse(permissions.contains("entitlement.write"),
-                  "the wiz bypass must not leak admin permissions");
+                  "a wiz principal must not receive admin permissions it was not granted");
       assertEquals(WizPermissions.END_USER, permissions);
    }
 
@@ -120,7 +118,7 @@ class WizEntitlementControllerTest {
    }
 
    @Test
-   void evaluatesOnPrincipalWithoutWizTagAndWithoutLoginCheck() throws Exception {
+   void evaluatesOnTheRequestPrincipalWithItsRealRolesAndGroups() throws Exception {
       SRPrincipal wiz = new SRPrincipal(new IdentityID("alice", "org0"),
                                         new IdentityID[] { new IdentityID("Analyst", "org0") },
                                         new String[] { "finance", "ops" }, "org0", 1L);
@@ -132,8 +130,7 @@ class WizEntitlementControllerTest {
          eq(ResourceType.WIZ_PERMISSION), anyString(), eq(ResourceAction.ACCESS));
 
       for(Principal checked : captor.getAllValues()) {
-         assertFalse(SRPrincipal.isWizPrincipal(checked));
-         assertTrue(((SRPrincipal) checked).isIgnoreLogin());
+         assertNotNull(checked);
          assertEquals(wiz.getName(), checked.getName());
          assertArrayEquals(wiz.getRoles(), ((SRPrincipal) checked).getRoles());
          assertArrayEquals(wiz.getGroups(), ((SRPrincipal) checked).getGroups());

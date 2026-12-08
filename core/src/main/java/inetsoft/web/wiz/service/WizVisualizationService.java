@@ -526,7 +526,10 @@ public class WizVisualizationService {
          assetRepository.checkAssetPermission(principal, parentEntry, ResourceAction.WRITE);
       }
       catch(MessageException e) {
-         throw new SecurityException(e.getMessage());
+         // keep the repository's refusal as the cause: it says what was refused
+         SecurityException denied = new SecurityException(e.getMessage());
+         denied.initCause(e);
+         throw denied;
       }
 
       String path = parentPath + "/" + name;
@@ -590,7 +593,10 @@ public class WizVisualizationService {
          assetRepository.checkAssetPermission(principal, entry, ResourceAction.WRITE);
       }
       catch(MessageException e) {
-         throw new SecurityException(e.getMessage());
+         // keep the repository's refusal as the cause: it says what was refused
+         SecurityException denied = new SecurityException(e.getMessage());
+         denied.initCause(e);
+         throw denied;
       }
 
       // changeSheet fails an absent entry with a MessageException the controller reports as a
@@ -1380,7 +1386,8 @@ public class WizVisualizationService {
       }
    }
 
-   public static final String VISUALIZATION_ROOT_FOLDER_PATH = "visualizations-593bb4a4-fd6d-4178-b3f0-c89dad407f02";
+   public static final String VISUALIZATION_ROOT_FOLDER_PATH =
+      inetsoft.uql.viewsheet.internal.WizUtil.SESSION_VISUALIZATION_FOLDER;
    public static final String VISUALIZATION_COMPONENTS_FOLDER_PATH = "visualization-components-b4f2e8c1-3a7d-4e9b-8c5f-1d6e0a3b7f2c";
    private final ViewsheetService viewsheetService;
    private final AssetRepository assetRepository;
