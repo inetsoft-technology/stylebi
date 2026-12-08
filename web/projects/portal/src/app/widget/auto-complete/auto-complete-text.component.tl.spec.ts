@@ -23,13 +23,16 @@
  *   Group 1 [Risk 3] — showAutoComplete / matchSomeParameter: parameter prefix filtering
  *   Group 2 [Risk 3] — editorKeyDown: arrow/enter navigation when list is open
  *   Group 3 [Risk 2] — hideAutoList / changeText emit contract
+ *   Group 4 [Risk 2] — the no-fill mark the dark-dashboard rule reads (rendered)
+ *   Group 5 [Risk 2] — the light-text mark the dark-dashboard rule reads (rendered)
  *
- * Direct instantiation — dropdown template not rendered; DOM-heavy paths stubbed.
+ * Groups 1-3: direct instantiation — dropdown template not rendered; DOM-heavy paths stubbed.
  *
  * Out of scope: initCursorPosition / getTextSize (require live Selection/Range APIs).
  */
 
 import { Renderer2 } from "@angular/core";
+import { render } from "@testing-library/angular";
 import { AutoCompleteModel } from "./auto-complete-model";
 import { AutoCompleteText } from "./auto-complete-text.component";
 import { FixedDropdownService } from "../fixed-dropdown/fixed-dropdown.service";
@@ -155,5 +158,68 @@ describe("AutoCompleteText — hide and commit [Group 3, Risk 2]", () => {
       expect(comp.model.text).toBe("new text");
       expect(emitSpy).toHaveBeenCalledWith("new text");
       expect(comp.focusIn).toBe(false);
+   });
+});
+
+// On a dark dashboard the composer gives an editor with no fill of its own the dark viz surface
+// (_composer-follow-dashboard.scss); the rule reads the class component-input--no-fill, so an author's fill is kept.
+describe("AutoCompleteText — the no-fill mark [Group 4, Risk 2]", () => {
+   const model = (background: string) => ({ parameters: [], text: "Text", background } as AutoCompleteModel);
+
+   it("nullBackgroundCountsAsNone", async () => {
+      const { container, rerender } = await render(AutoCompleteText, {
+         componentInputs: { model: model("") },
+         providers: [{ provide: FixedDropdownService, useValue: { open: vi.fn() } }],
+      });
+      const editor = () => container.querySelector(".component-input") as HTMLElement;
+      const noFill = () => editor().classList.contains("component-input--no-fill");
+      expect(editor(), "the editor").not.toBeNull();
+      expect(noFill(), "no fill: \"\"").toBe(true);
+
+      await rerender({ componentInputs: { model: model(null) }, partialUpdate: true });
+      expect(noFill(), "no fill: null").toBe(true);
+
+      await rerender({ componentInputs: { model: model("#FFF4CC") }, partialUpdate: true });
+      expect(noFill(), "an author's fill").toBe(false);
+
+      await rerender({ componentInputs: { model: model(undefined) }, partialUpdate: true });
+      expect(noFill(), "no fill: undefined").toBe(true);
+   });
+});
+
+// The dark surface (#252428, relative luminance 0.0181) suits only light text, so the rule also reads the class
+// component-input--light-text. The editor sets it when its text colour's relative luminance is above the crossover
+// (about 0.217) where the text's contrast on #252428 equals its contrast on white. Dark text keeps the white box.
+describe("AutoCompleteText — the light-text mark [Group 5, Risk 2]", () => {
+   const model = (color: string) => ({ parameters: [], text: "Text", background: "", color } as AutoCompleteModel);
+
+   it("onlyLightTextTakesTheDarkSurface", async () => {
+      const { container, rerender } = await render(AutoCompleteText, {
+         componentInputs: { model: model("#000000") },
+         providers: [{ provide: FixedDropdownService, useValue: { open: vi.fn() } }],
+      });
+      const editor = () => container.querySelector(".component-input") as HTMLElement;
+      const lightText = () => editor().classList.contains("component-input--light-text");
+      expect(editor(), "the editor").not.toBeNull();
+      expect(lightText(), "#000000 (luminance 0)").toBe(false);
+
+      const cases: [string, boolean, string][] = [
+         ["#2B2B2B", false, "the classic default foreground (luminance 0.024)"],
+         ["#808080", false, "a mid grey just below the crossover (luminance 0.2159)"],
+         ["#818181", true, "a mid grey just above the crossover (luminance 0.2195)"],
+         ["#E6E0E9", true, "the strong dark-theme text (luminance 0.760)"],
+         ["#FFFFFF", true, "white (luminance 1)"],
+         // no colour of its own: the editor inherits the shell text #35342F, 1.24:1 on #252428 (under 1.4.3 text
+         // 4.5:1) against 12.47:1 on white, so it keeps the white box
+         ["", false, "no colour of its own: inherits the shell text #35342F"],
+         [null, false, "null: inherits the shell text #35342F"],
+         [undefined, false, "undefined: inherits the shell text #35342F"],
+         ["not-a-colour", false, "not a valid colour: inherits the shell text #35342F"],
+      ];
+
+      for(const [color, expected, why] of cases) {
+         await rerender({ componentInputs: { model: model(color) }, partialUpdate: true });
+         expect(lightText(), `${color}: ${why}`).toBe(expected);
+      }
    });
 });

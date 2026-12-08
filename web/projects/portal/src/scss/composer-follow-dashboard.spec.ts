@@ -151,13 +151,23 @@ const OVERLAY = join(__dirname, "_composer-overlay.scss");
 const GLOBAL = join(src, "global.scss");
 const EDITOR = join(app, "composer/gui/vs/editor");
 const PANE_HTML = join(EDITOR, "viewsheet-pane.component.html");
-const BINDING = `[class.composer-surface--dark]="guideLineColor === '#ffffff'"`;
+const PANE_TS = join(EDITOR, "viewsheet-pane.component.ts");
+const BINDING = `[class.composer-surface--dark]="isDarkSurface"`;
+const SNAP_GRID_STYLE = join(app, "composer/gui/vs/snap-grid-style.ts");
+// GuiTool.getContrastColor's light return; only snap-grid-style.ts compares against it
+const LIGHT_GUIDE_LITERALS = [`'#ffffff'`, `"#ffffff"`];
 
 const PARTIAL = join(__dirname, "_composer-follow-dashboard.scss");
 const EDITABLE = join(EDITOR, "editable-object-container.component.scss");
 const CHART = join(app, "graph/objects/chart-area.component.scss");
 const PAGE_BREAK = join(app, "vsobjects/objects/page-break/vs-page-break.component.scss");
 const PANE_SCSS = join(EDITOR, "viewsheet-pane.component.scss");
+// the composer's in-place text editor: auto-complete-text, inside vs-text
+const AUTO_TEXT = join(app, "widget/auto-complete");
+const AUTO_TEXT_HTML = join(AUTO_TEXT, "auto-complete-text.component.html");
+const AUTO_TEXT_SCSS = join(AUTO_TEXT, "auto-complete-text.component.scss");
+const VS_TEXT = join(app, "vsobjects/objects/output/text");
+const VS_TEXT_SCSS = join(VS_TEXT, "vs-text.component.scss");
 
 // the partial's prefixes: the canvas (the pane class), the binding editor (its own mark), and the fragment
 // that leaves an object inside a classic or light embedded-object container as it is today
@@ -188,6 +198,10 @@ const BADGE_HOST = ".viz-modern:not([data-type=VSRectangle]):not([data-type=VSOv
 const CANVAS_BADGES = `${CANVAS} ${BADGE_HOST}${SKIP_INNER}`;
 const editorObject = (x: string) => `${BINDING_EDITOR} ${x}`;
 const lineRule = (fragment: string) => `${CANVAS} ${fragment}`;
+// the editor with no fill of its own and light text takes the dark surface; the template marks both cases
+const TEXT_EDITOR = `${CANVAS} auto-complete-text .component-input.component-input--no-fill.component-input--light-text`;
+const NO_FILL = `[class.component-input--no-fill]="!model.background"`;
+const LIGHT_TEXT = `[class.component-input--light-text]="lightText"`;
 const isCanvasObject = (s: string) => s.startsWith(`${CANVAS} .viz-modern`) && /^[ :]/.test(s.slice(`${CANVAS} .viz-modern`.length));
 const isEditor = (s: string) => s.startsWith(`${BINDING_EDITOR} `);
 const isLine = (s: string) => s.startsWith(`${CANVAS} `) && !isCanvasObject(s);
@@ -464,7 +478,7 @@ describe("composer follows the dashboard", () => {
    // competitors need _variables
    beforeAll(() => {
       const started = Date.now();
-      compileAll([PARTIAL, GLOBAL, EDITABLE, CHART, PAGE_BREAK, PANE_SCSS]);
+      compileAll([PARTIAL, GLOBAL, EDITABLE, CHART, PAGE_BREAK, PANE_SCSS, AUTO_TEXT_SCSS, VS_TEXT_SCSS]);
       console.log(`composer-follow-dashboard beforeAll: compiled in ${Date.now() - started} ms`);
    });
 
@@ -474,6 +488,8 @@ describe("composer follows the dashboard", () => {
       expect(tag, "the opening tag of #vsPane").toBeDefined();
       expect(tag, "the pane class is bound on #vsPane").toContain(BINDING);
       expect(html.split(BINDING), "bound once in the file").toHaveLength(2);
+      expect(read(PANE_TS), "the pane's getter goes through the one predicate")
+         .toMatch(/get isDarkSurface\(\): boolean \{\s*return isDarkGuideLine\(this\.guideLineColor\);\s*\}/);
       expect(read(join(app, "composer/gui/vs/layouts/layout-pane.component.html")), "the layout pane is inside .vs-pane")
          .not.toContain("composer-surface--dark");
    });
@@ -483,6 +499,18 @@ describe("composer follows the dashboard", () => {
       const uses = texts.filter(([, text]) => text.includes("composer-surface--dark")).map(([f]) => f);
       expect(uses, "composer-surface--dark appears in one template").toEqual([PANE_HTML]);
       expect(read(PANE_HTML).split("composer-surface--dark"), "once").toHaveLength(2);
+
+      for(const f of [PANE_HTML, PANE_TS]) {
+         for(const literal of LIGHT_GUIDE_LITERALS) {
+            expect(read(f), `${f}: no ${literal} comparison`).not.toContain(literal);
+         }
+      }
+
+      const snapGridStyle = read(SNAP_GRID_STYLE);
+      expect(LIGHT_GUIDE_LITERALS.map(l => snapGridStyle.split(l).length - 1).reduce((a, n) => a + n, 0),
+         "the literal occurs once, in the predicate").toBe(1);
+      expect(snapGridStyle, "the predicate compares it")
+         .toMatch(/export function isDarkGuideLine\(guideLineColor: string\): boolean \{\s*return guideLineColor === "#ffffff";\s*\}/);
 
       for(const [f, text] of texts) {
          expect(text, `${f}: no line class`).not.toContain("line-icons-position--viz-dark");
@@ -891,9 +919,27 @@ describe("composer follows the dashboard", () => {
       return surfaceProof;
    };
 
+   // the text editor's fill is an inline style, which only !important beats; no stylesheet rule for the editor
+   // sets a background with !important of its own. Returns the selector proved.
+   const proveTextEditor = (): string => {
+      const found = rules(compile(PARTIAL)).filter(r => r.selectors.includes(TEXT_EDITOR));
+      expect(found, "one rule for the text editor").toHaveLength(1);
+      expect(importantIn(found[0].body, ["background-color"]), "!important beats the inline background-color")
+         .toHaveLength(1);
+
+      for(const file of [AUTO_TEXT_SCSS, VS_TEXT_SCSS]) {
+         for(const r of rules(encapsulated(file)).filter(x => x.selectors.some(s => hasClass(subject(s), "component-input")))) {
+            expect(importantIn(r.body, ["background", "background-color"]), `${file}: no !important competitor`)
+               .toEqual([]);
+         }
+      }
+
+      return TEXT_EDITOR;
+   };
+
    it("objectRulesOutrankTheComponents", () => {
       const partial = rules(compile(PARTIAL));
-      const covered = new Set([...prove(ELEMENTS), ...proveSurface().proved]);
+      const covered = new Set([...prove(ELEMENTS), ...proveSurface().proved, proveTextEditor()]);
 
       // no partial selector escapes the proof
       for(const selector of partial.flatMap(r => r.selectors)) {
@@ -947,5 +993,64 @@ describe("composer follows the dashboard", () => {
       same(valueOf(declarationsOf(pageBreak, ".line"), "background-color"), "#b3b3b3");
       same(valueOf(declarationsOf(pane, ".intro .intro-content"), "background"), "#f8fdef");
       same(valueOf(declarationsOf(pane, ".intro .intro-content"), "opacity"), "0.8");
+   });
+
+   // the in-place text editor is used in one template, the text object's; a guard, passes before and after
+   it("editorOnlyInVsText", () => {
+      const uses = htmlFiles(app).filter(f => read(f).includes("<auto-complete-text"));
+      expect(uses, "<auto-complete-text appears in one template").toEqual([join(VS_TEXT, "vs-text.component.html")]);
+      expect(read(uses[0]).split("<auto-complete-text"), "once").toHaveLength(2);
+   });
+
+   it("editorFollowsTheDarkPane", () => {
+      const all = rules(compile(PARTIAL));
+      const editorRules = all.filter(r => r.selectors.some(s => s.includes("auto-complete-text")));
+      expect(editorRules.map(r => r.selectors), "one gated rule for the editor").toEqual([[TEXT_EDITOR]]);
+      expect(propertiesOf(editorRules[0].body), "it sets the fill only").toEqual(["background-color"]);
+      expect(declares(editorRules[0].body, "background-color", "var(--inet-viz-surface-dark) !important"),
+         "background-color: var(--inet-viz-surface-dark) !important").toBe(true);
+      expect(proveTextEditor()).toBe(TEXT_EDITOR);
+   });
+
+   // an author's fill wins: the rule reaches only an editor the template marks as having no fill of its own
+   it("authorBackgroundWins", () => {
+      const selectors = rules(compile(PARTIAL)).flatMap(r => r.selectors).filter(s => s.includes("auto-complete-text"));
+      expect(selectors.length, "the partial has an editor rule").toBeGreaterThan(0);
+
+      for(const selector of selectors) {
+         expect(hasClass(subject(selector), "component-input--no-fill"), `${selector}: needs the no-fill mark`)
+            .toBe(true);
+      }
+
+      const html = read(AUTO_TEXT_HTML);
+      const tag = html.match(/<div class="component-input"[^>]*>/)?.[0];
+      expect(tag, "the editor's opening tag").toBeDefined();
+      expect(tag, "the editor carries the mark").toContain(NO_FILL);
+      expect(html.split(NO_FILL), "bound once in the file").toHaveLength(2);
+      expect(tag, "the inline fill binding is unchanged")
+         .toContain(`[style.background-color]="model.background == '' ? 'white' :  model.background"`);
+   });
+
+   // dark text keeps the white box: the rule reaches only an editor the template also marks as having light text
+   // (#000000 on #252428 would be about 1.36:1, under 1.4.3 text 4.5:1, where on white it is 21:1)
+   it("darkTextKeepsTheWhiteBox", () => {
+      const selectors = rules(compile(PARTIAL)).flatMap(r => r.selectors).filter(s => s.includes("auto-complete-text"));
+      expect(selectors.length, "the partial has an editor rule").toBeGreaterThan(0);
+
+      // an editor with no fill but dark text carries only these classes; every class the rule's subject needs must
+      // be among them for the rule to reach it
+      const darkTextEditor = ["component-input", "component-input--no-fill"];
+
+      for(const selector of selectors) {
+         const needed = subject(selector).match(/\.[\w-]+/g)?.map(c => c.slice(1)) ?? [];
+         expect(needed, `${selector}: needs the light-text mark`).toContain("component-input--light-text");
+         expect(needed.every(c => darkTextEditor.includes(c)), `${selector}: does not reach a dark-text editor`)
+            .toBe(false);
+      }
+
+      const html = read(AUTO_TEXT_HTML);
+      const tag = html.match(/<div class="component-input"[^>]*>/)?.[0];
+      expect(tag, "the editor carries the light-text mark").toContain(LIGHT_TEXT);
+      expect(html.split(LIGHT_TEXT), "bound once in the file").toHaveLength(2);
    });
 });

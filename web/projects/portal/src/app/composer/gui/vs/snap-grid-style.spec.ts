@@ -17,6 +17,7 @@
  */
 
 import {
+   isDarkGuideLine,
    readSnapGridColors,
    SNAP_GRID_FALLBACK,
    snapGridBackgroundImage,
@@ -99,5 +100,11 @@ describe("snap grid style", () => {
       expect(snapGridDotColor(colors, "#ffffff")).toBe("D");
       expect(snapGridDotColor(colors, "#000000")).toBe("L");
       expect(snapGridDotColor(colors, undefined)).toBe("L");
+   });
+
+   it("darkGuideLineIsTheLightContrastColor", () => {
+      expect(isDarkGuideLine("#ffffff")).toBe(true);
+      expect(isDarkGuideLine("#000000")).toBe(false);
+      expect(isDarkGuideLine(undefined)).toBe(false);
    });
 });

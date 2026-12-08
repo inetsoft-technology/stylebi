@@ -35,6 +35,8 @@
  *   Group 7  [Risk 1] — changeSearchMode/isSearchMode/search: delegates to
  *                        composerVsSearchService; entering search mode initializes
  *                        _searchResultLabel="0/0".
+ *   Group 8  [Risk 1] — isDarkSurface: true only for the light guide line (#ffffff); the
+ *                        pane carries composer-surface--dark exactly when it is true.
  */
 
 import { makeMocks, renderComponent } from "./viewsheet-pane.component.test-helpers";
@@ -302,5 +304,26 @@ describe("VSPane — changeSearchMode / isSearchMode / search", () => {
       comp.search("myQuery");
 
       expect(searchService.searchString).toBe("myQuery");
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 8: isDarkSurface [Risk 1]
+// ---------------------------------------------------------------------------
+
+describe("VSPane — isDarkSurface", () => {
+
+   // GuiTool.getContrastColor gives a light (#ffffff) guide line on a dark background
+   it("is true only for the light guide line, and the pane class follows it", async () => {
+      const { comp, fixture } = await renderComponent();
+      const pane = () => fixture.nativeElement.querySelector("#vsPane") as HTMLElement;
+
+      for(const [guideLineColor, dark] of [["#ffffff", true], ["#000000", false], [undefined, false]] as const) {
+         comp.guideLineColor = guideLineColor;
+         fixture.detectChanges();
+
+         expect(comp.isDarkSurface, `isDarkSurface for ${guideLineColor}`).toBe(dark);
+         expect(pane().classList.contains("composer-surface--dark"), `pane class for ${guideLineColor}`).toBe(dark);
+      }
    });
 });

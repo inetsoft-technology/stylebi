@@ -121,7 +121,7 @@ How it works (Feature #80673):
   `:root.shell-dark` or `:where(.shell-dark)`, and component styles read dark-only roles (below). The
   login page (which loads `global.css` but no component styles) and the workspace chooser (which
   loads neither) are server pages, so `login.css` and `layout.css` carry their own dark rules, scoped
-  the same way. The dark rules apply only under the class. Six both-shell changes shipped with this
+  the same way. The dark rules apply only under the class. Seven both-shell changes shipped with this
   work and are not gated by it: the New Data Source cards (#8277), the hover consistency pass (one
   hover language, see shell-design-spec.md), the composer's selection indicators (PR8: handles,
   the selection and layout outlines and the authoring marquee use one content-independent two-tone
@@ -143,14 +143,20 @@ How it works (Feature #80673):
   composer canvas and in the binding editor, including the binding editor opened from the viewer;
   the viewer and the wizard preview keep their grey, and custom-theme pages keep their earlier look,
   with no exception, assuming no theme has its own `.bd-primary` rule, which the selection list's
-  cell-resize border now overrides), and the composer's authoring overlays (PR11: they follow the
+  cell-resize border now overrides), the composer's authoring overlays (PR11: they follow the
   dashboard's background rather than the shell; on a dark background each overlay mirrors its
   light-dashboard look in the dark surface family. The items drawn over an object (the Edit button,
   the empty chart's card, button and drop zones, and the script, condition and lock badges, except on a
   shape) follow it on modern objects only; the line's icons, the snap grid, the page break's
-  label and the intro card follow it on any dashboard, classic ones included. The binding editor
-  follows the object's own mark instead. The viewer, the wizard preview and custom-theme pages keep
-  today's look); everything else in a light shell is unchanged.
+  label and the intro card follow it on any dashboard, classic ones included. So does the in-place
+  text editor (PR12), on any dashboard: on a dark background, a Text with no fill and light text
+  edits on the dark surface instead of white; dark text, a Text with no colour of its own and an
+  author's fill keep today's box. The binding editor follows the object's own mark instead. The
+  viewer, the wizard preview and custom-theme pages keep today's look), and the composer's snap
+  guides (PR12: the lines drawn while an object is dragged in the dashboard, print and device
+  panes take one palette colour, readable on light and dark dashboards; the colour is a single
+  token, `--inet-composer-snap-guide`, so it can be changed; the same in both shells, 2px, with no
+  ring; custom-theme pages keep the old colour); everything else in a light shell is unchanged.
 - **Resolved on the server** by `ShellDarkMode.isDark()`, called from `HomePageController`: a custom
   theme is never dark; then the user's `UserEnv` `shellAppearance` (`light` / `dark`; honored, but no
   UI writes it yet); then `portal.shellDark`, org scoped with the site value as fallback, default
