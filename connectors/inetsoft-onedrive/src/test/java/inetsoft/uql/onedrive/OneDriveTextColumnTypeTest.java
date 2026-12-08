@@ -20,19 +20,23 @@ package inetsoft.uql.onedrive;
 import inetsoft.report.lens.xnode.XNodeTableLens;
 import inetsoft.test.*;
 import inetsoft.uql.*;
-import inetsoft.uql.tabular.ColumnDefinition;
-import inetsoft.util.ConfigurationContext;
+import inetsoft.uql.schema.XTypeNode;
+import inetsoft.uql.tabular.*;
+import inetsoft.uql.util.Config;
 import inetsoft.util.credential.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.*;
 import java.util.Date;
 
@@ -49,14 +53,8 @@ import static org.mockito.Mockito.*;
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class,
                                   OneDriveTextColumnTypeTest.TestConfig.class },
                       initializers = ConfigurationContextInitializer.class)
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SreeHome
 class OneDriveTextColumnTypeTest {
-   @AfterAll
-   static void resetContext() {
-      ConfigurationContext.getContext().setApplicationContext(null);
-   }
-
    @BeforeEach
    void setUp() {
       dataSource = new OneDriveDataSource();
@@ -147,6 +145,45 @@ class OneDriveTextColumnTypeTest {
       assertEquals(1, txt.length);
    }
 
+   // the query dialog reloads the columns on every open, refresh and OK (setExcelSheet), and
+   // keeps what it loads, so the reload must give the merged types too
+   @Test
+   void dialogRefreshKeepsTheMergedTypes() throws Exception {
+      OneDriveQuery query = query("Test/budget.csv",
+         "Department,Jan,Feb\nMarketing,12000,15000\nOperations,8000,8500.5\n");
+      query.loadColumns(null);
+      TabularView view = new LayoutCreator().createLayout(query);
+
+      TabularUtil.refreshView(view, query);
+      TabularUtil.refreshView(view, query);
+
+      assertEquals("double", type(query, "Feb"));
+      assertEquals("integer", type(query, "Jan"));
+   }
+
+   // the dialog's repeated reloads of the same file reuse the typed header instead of reading
+   // up to TYPE_ROWS rows each time
+   @Test
+   void typedHeaderIsReusedForTheSameContent(@TempDir Path dir)
+      throws Exception
+   {
+      File a = Files.writeString(dir.resolve("a.dat"), "A,B\n1,x\n2.5,y\n").toFile();
+      File b = Files.writeString(dir.resolve("b.dat"), "A,B\n1,x\n2.5,y\n").toFile();
+      File c = Files.writeString(dir.resolve("c.dat"), "A,B\n1,x\nz,y\n").toFile();
+
+      XTypeNode header = OneDriveFileUtil.getTypedTextHeader(a, "x.csv", "UTF8", ",", true, true);
+
+      assertEquals("double", ((XTypeNode) header.getChild(0)).getType());
+      // a new download of the same content
+      assertSame(header, OneDriveFileUtil.getTypedTextHeader(b, "x.csv", "UTF8", ",", true, true));
+      // other content or other settings are read again
+      XTypeNode other = OneDriveFileUtil.getTypedTextHeader(c, "x.csv", "UTF8", ",", true, true);
+      assertNotSame(header, other);
+      assertEquals("string", ((XTypeNode) other.getChild(0)).getType());
+      assertNotSame(header, OneDriveFileUtil.getTypedTextHeader(b, "x.csv", "UTF8", ";", true, true));
+      assertNotSame(header, OneDriveFileUtil.getTypedTextHeader(b, "x.txt", "UTF8", ",", true, true));
+   }
+
    private static Instant local(int year, int month, int day, int hour, int minute, int second) {
       return LocalDateTime.of(year, month, day, hour, minute, second)
          .atZone(ZoneId.systemDefault()).toInstant();
@@ -206,6 +243,11 @@ class OneDriveTextColumnTypeTest {
 
    @Configuration
    static class TestConfig {
+      @Bean
+      public Config config() {
+         return mock(Config.class);
+      }
+
       @Bean
       public CredentialService credentialService() {
          CredentialService credentialService = mock(CredentialService.class);
