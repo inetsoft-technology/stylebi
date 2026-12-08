@@ -288,3 +288,35 @@ describe("shell dark binding colours: grip, dividers and classic slider (V5-V8)"
       });
    }
 });
+
+describe("shell dark binding colours: text chip and placed static item (V9)", () => {
+   it("textChipIsOutlinedAmberOnNeutral", () => {
+      const declarationsOf = (selector: string) => {
+         const found = globalRules.filter(r => r.selectors.includes(selector));
+         expect(found, `one rule for ${selector}`).toHaveLength(1);
+         return found[0].declarations.map(d => d.toLowerCase());
+      };
+
+      // the palette chip keeps its 1px dashed style: only its colours change
+      expect(declarationsOf(".shell-dark text-layout-designer .palette-chip.text-chip"),
+             "the hover surface, an amber border").toEqual(["background: #36343a", "border-color: #eac27d"]);
+
+      // the placed item takes an inset ring, so its size doesn't change
+      expect(declarationsOf(".shell-dark text-layout-designer .layout-item.static-item"),
+             "the hover surface, an amber inset ring")
+         .toEqual(["background: #36343a", "box-shadow: inset 0 0 0 1px #eac27d"]);
+
+      // no brown fill in any PR13 rule
+      const pr13 = globalRules.filter(r => r.selectors.some(s => PR13_CLASSES.some(c => names(s, c))));
+      expect(pr13.flatMap(r => r.declarations).join(";").toLowerCase(), "no brown").not.toContain("#3a2e1a");
+
+      // the component's light fills and the app-wide warning token are untouched
+      const component = read(TEXT_LAYOUT_DESIGNER);
+      expect(component).toContain("&.text-chip   { background: var(--inet-dark-warning-soft-color, #fff3cd); }");
+      expect(component).toContain("&.static-item  { background: var(--inet-dark-warning-soft-color, #fff3cd); }");
+
+      // WCAG 1.4.11 (non-text 3:1): the amber edge on the palette; WCAG 1.4.3 (text 4.5:1): the chip text on its fill
+      expect(contrast("#EAC27D", "#2D2B30")).toBeGreaterThanOrEqual(3);
+      expect(contrast("#CAC4D0", "#36343A")).toBeGreaterThanOrEqual(4.5);
+   });
+});
