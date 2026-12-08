@@ -827,6 +827,18 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   image-preview-pane img[src$="assets/emptyimage.gif"] {
     filter: invert(.88);
   }
+
+  // The chart editor toolbar's pressed or open toggle: the shared primary-soft token is a brown fill in the
+  // dark shell, so it takes the neutral selected fill, as selected rows and the alignment toggles do. The base
+  // rule's orange inset stays as the 'on' cue; no color, the icons colour themselves (--inet-icon-color,
+  // 3.92 on the fill, meets 1.4.11). It ties the base hover rule (0,3,0) and wins by order, so a pressed
+  // toggle keeps its fill on hover. The token and the light rules in _themeable.scss are untouched.
+  .chart-toolbar-btn {
+    &[aria-pressed="true"],
+    &[aria-expanded="true"] {
+      background-color: var(--inet-shell-selected-bg-color);
+    }
+  }
 }
 
 // Every rich text editor edits authored content: an annotation, or an email message that is mailed

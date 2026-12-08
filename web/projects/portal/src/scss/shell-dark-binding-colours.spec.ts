@@ -353,3 +353,52 @@ describe("shell dark binding colours: texture strips and empty-image placeholder
       expect(contrast(grey(invert(0x3E)), grey(invert(255)))).toBeGreaterThanOrEqual(3);
    });
 });
+
+describe("shell dark binding colours: chart editor toolbar selected toggle (V13)", () => {
+   const SELECTED = "var(--inet-shell-selected-bg-color)";
+
+   it("chartToolbarSelectedToggleIsNeutralInDark", () => {
+      // Dart Sass drops the quotes from identifier attribute values; the SCSS source keeps them
+      const selectors = [".shell-dark .chart-toolbar-btn[aria-pressed=true]",
+                         ".shell-dark .chart-toolbar-btn[aria-expanded=true]"];
+      const toggle = globalRules.filter(r => r.selectors.join(", ") === selectors.join(", "));
+      expect(toggle, "one dark rule for a pressed or open toggle").toHaveLength(1);
+
+      // the neutral selected fill only: no color (the icons colour themselves) and no box-shadow (the
+      // base rule's orange inset stays)
+      expect(toggle[0].declarations, "the neutral selected fill").toEqual([`background-color: ${SELECTED}`]);
+
+      // the base light rules are untouched, the inset included (pinned literals)
+      const base = block(read(src, "scss", "_themeable.scss"), /^\.chart-toolbar-btn\s*\{/m);
+      expect(base).toContain("background-color: var(--inet-primary-soft-color);");
+      expect(base).toContain("box-shadow: inset 0 0 0 1px var(--inet-primary-color);");
+
+      // the shared soft token is not changed: it still serves other dark surfaces
+      expect(read(src, "scss", "_shell-dark.scss")).toContain("$dark-primary-soft: #3D2A15;");
+
+      // the dark rule ties the base hover rule (0,3,0) and wins by order: shell-dark is imported last
+      const globalScss = read(src, "global.scss");
+      const imports = globalScss.indexOf("@import './scss/_imports';");
+      const shellDark = globalScss.indexOf("@import './scss/shell-dark';");
+      expect(imports, "global.scss imports _imports").toBeGreaterThanOrEqual(0);
+      expect(shellDark, "shell-dark is imported after _imports").toBeGreaterThan(imports);
+
+      // WCAG 1.4.11 (non-text 3:1): the icon glyph #ADA8B4 on the selected fill #4A4750
+      expect(contrast("#ADA8B4", "#4A4750")).toBeGreaterThanOrEqual(3);
+
+      // the orange inset, pinned as accepted values (owner r3), not >= 3: on its own fill, and against the
+      // #5E5A66 group border and dividers
+      expect(Math.abs(contrast("#D97A1A", "#4A4750") - 2.92), "inset on the fill, 2.92").toBeLessThanOrEqual(.01);
+      expect(Math.abs(contrast("#D97A1A", "#5E5A66") - 2.16), "inset on the divider, 2.16").toBeLessThanOrEqual(.01);
+   });
+
+   it("chartToolbarRuleIsDarkScoped", () => {
+      const dark = globalRules.filter(r => r.selectors.some(s => names(s, "chart-toolbar-btn")) &&
+                                           r.declarations.some(d => d.includes(SELECTED)));
+      expect(dark, "one rule paints the toolbar with the selected fill").toHaveLength(1);
+
+      for(const s of dark[0].selectors) {
+         expect(s, "dark-scoped").toMatch(SHELL_DARK);
+      }
+   });
+});
