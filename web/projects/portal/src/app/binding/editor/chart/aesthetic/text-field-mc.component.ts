@@ -107,6 +107,20 @@ export class TextFieldMc extends AestheticFieldMc implements OnChanges {
       return "_#(js:Edit Text)";
    }
 
+   /** Enter or Space on the tile: after the format pane opens, the focus moves to its tab. */
+   override onTileKeyup(event: KeyboardEvent): void {
+      this.focusFormatTab = true;
+
+      try {
+         super.onTileKeyup(event);
+      }
+      finally {
+         this.focusFormatTab = false;
+      }
+   }
+
+   private focusFormatTab = false;
+
    openTextFormatPane() {
       if(this.isEditEnabled()) {
          // text field always edit the current binding
@@ -119,6 +133,10 @@ export class TextFieldMc extends AestheticFieldMc implements OnChanges {
          }
 
          this.onUpdateData.emit("showTextFormat");
+
+         if(this.focusFormatTab && this.vizShell) {
+            this.onUpdateData.emit("focusFormatTab");
+         }
       }
    }
 

@@ -195,6 +195,23 @@ describe("Text tile [#83489]", () => {
       expect(emitted.filter(e => e === "showTextFormat").length).toBe(1);
    });
 
+   it.each([["Enter"], [" "]])("C8j, D24: key %j on the tile asks for the focus on the Format tab, after showTextFormat", async(k) => {
+      const { tile, emitted } = await renderText(binding());
+      press(tile, k);
+
+      expect(emitted).toEqual(["showTextFormat", "focusFormatTab"]);
+   });
+
+   it("C8j: a mouse click and the measure roller ask for no focus move", async() => {
+      const { tile, emitted, fixture } = await renderText(binding());
+      tile.click();
+      fixture.componentInstance.next();
+      fixture.componentInstance.prev();
+
+      expect(emitted).not.toContain("focusFormatTab");
+      expect(emitted.filter(e => e === "showTextFormat").length).toBe(3);
+   });
+
    it("a keyup with no keydown, or a repeat, does nothing", async() => {
       const { tile, emitted } = await renderText(binding());
       key(tile, "keyup", "Enter");

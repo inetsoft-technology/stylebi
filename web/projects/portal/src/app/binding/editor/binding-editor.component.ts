@@ -261,7 +261,10 @@ export class BindingEditor implements OnInit, AfterViewInit, OnDestroy {
             this.selectedTab = SidebarTab.FORMAT_PANE;
             this.hideFormatPane = false;
             this.onUpdateData.emit("getTextFormat");
-            // the Text tile hands the focus on to the Format tab (Modern look only)
+            break;
+         case "focusFormatTab":
+            // sent only by the keyboard activation of the Text tile (Bug #83489 C8j, D24), after
+            // showTextFormat: not by the measure roller, the layout designer or a mouse click
             setTimeout(() => this.tabPane?.focusFormatTab());
             break;
          case "getTextFormat":

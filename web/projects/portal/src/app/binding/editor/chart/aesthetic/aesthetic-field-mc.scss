@@ -219,6 +219,11 @@
     margin-top: 3px;
     border-radius: 1px;
     overflow: hidden;
+
+    // the ring of the swatch has the corner of the swatch: 1px (Bug #83489 C6b)
+    ::ng-deep .color-cell__ring {
+      border-radius: 1px;
+    }
   }
 
   &__glyph {
