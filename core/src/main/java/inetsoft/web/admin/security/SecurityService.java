@@ -623,9 +623,8 @@ public class SecurityService {
             provider.setGroup(child.getIdentityID(), child);
          }
 
-         String state = IdentityInfoRecord.STATE_ACTIVE;
          identityInfoRecord = SUtil.getIdentityInfoRecord(identityID, Identity.GROUP,
-            IdentityInfoRecord.ACTION_TYPE_CREATE, null, state);
+            IdentityInfoRecord.ACTION_TYPE_CREATE, null, IdentityInfoRecord.STATE_NONE);
          IdentityInfoRecord createdRecord = identityInfoRecord;
          // the group is already created, so a failed permission write must not skip the theme
          // or the identity audit; the failure is reported after them (Bug #77798)
@@ -2266,9 +2265,8 @@ public class SecurityService {
             provider.setGroup(child.getIdentityID(), child);
          }
 
-         String state = IdentityInfoRecord.STATE_ACTIVE;
          identityInfoRecord = SUtil.getIdentityInfoRecord(id, Identity.ROLE,
-            IdentityInfoRecord.ACTION_TYPE_CREATE, null, state);
+            IdentityInfoRecord.ACTION_TYPE_CREATE, null, IdentityInfoRecord.STATE_NONE);
          IdentityInfoRecord createdRecord = identityInfoRecord;
          // the role is already created, so a failed permission write must not skip the theme
          // or the identity audit; the failure is reported after them (Bug #77798)
