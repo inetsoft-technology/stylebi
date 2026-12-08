@@ -864,6 +864,7 @@ public class WizScheduleService {
       access.requireScheduleAccess(user);
       Principal real = WizDashboardAccess.realUser(user);
       ScheduleTask task;
+      List<String> warnings;
 
       if(name == null) {
          AssetEntry parent = folder == null || folder.isBlank() ? null :
@@ -880,6 +881,7 @@ public class WizScheduleService {
          ScheduleTask built = refused(() -> scheduleTaskService.createTask(
             model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, false));
          requireOptionsKept(model, built, null, real);
+         warnings = WizScheduleEditorOptions.requireBookmarksKept(model.actions(), built, null);
          task = !store ? built : refused(() -> scheduleTaskService.createTask(
             model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, true));
       }
@@ -894,6 +896,7 @@ public class WizScheduleService {
          ScheduleTask built = refused(() -> scheduleTaskService.validateTask(
             bound, linkUri, real, false, scope));
          requireOptionsKept(model, built, stored, real);
+         warnings = WizScheduleEditorOptions.requireBookmarksKept(model.actions(), built, stored);
 
          if(store) {
             ScheduleTaskDialogModel saved = refused(() -> scheduleTaskService.saveTask(
@@ -905,7 +908,7 @@ public class WizScheduleService {
          }
       }
 
-      return views.view(task, user, false);
+      return views.view(task, user, false).withWarnings(warnings);
    }
 
    /**
@@ -2901,7 +2904,8 @@ public class WizScheduleService {
     * update stores or, as a dry run, would store. {@code editable} is what the page itself lets the
     * caller do; {@code changeable} is what the editor, update and delete routes accept for the task
     * (Bug #83320): {@link ScheduleTaskService#canDeleteTask}, which holds the "Modify By Owner
-    * Only" setting.
+    * Only" setting. {@code warnings} is set only by an editor create or update (a dry run or the
+    * save) that removed something the caller asked for without failing (Bug #83408).
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record TaskView(String name, String owner, boolean ownerIsYou, String folder,
@@ -2910,13 +2914,21 @@ public class WizScheduleService {
                           StatusView status, OptionsView options, String path, String scope,
                           List<String> schedule, List<String> to, List<String> cc,
                           List<String> bcc, String subject, String message, String format,
-                          List<String> bookmarks)
+                          List<String> bookmarks, List<String> warnings)
    {
       /** This view with {@code folder} replaced. */
       TaskView withFolder(String folder) {
          return new TaskView(name, owner, ownerIsYou, folder, enabled, description, editable,
                              changeable, conditions, actions, status, options, path, scope, schedule, to, cc,
-                             bcc, subject, message, format, bookmarks);
+                             bcc, subject, message, format, bookmarks, warnings);
+      }
+
+      /** This view with {@code warnings} set; none leaves the answer as it was. */
+      TaskView withWarnings(List<String> warnings) {
+         return new TaskView(name, owner, ownerIsYou, folder, enabled, description, editable,
+                             changeable, conditions, actions, status, options, path, scope, schedule, to, cc,
+                             bcc, subject, message, format, bookmarks,
+                             warnings == null || warnings.isEmpty() ? null : warnings);
       }
    }
 
