@@ -42,11 +42,18 @@ import java.util.List;
  * is not a mirror), and is omitted when the worksheet has no primary assembly.</p>
  *
  * @param primaryAssembly name of the worksheet's primary assembly, whatever its kind
+ * @param maxColumns      the organization's column limit: the number of visible columns a
+ *                        table shows when it is previewed or viewed as live data, whatever
+ *                        its own width. A table can be built, and read back by this model,
+ *                        with more columns than that and nothing in the table says so, so a
+ *                        reader compares a table's visible columns against this value.
+ *                        Always present on a server that has the field; absent from an
+ *                        older server's answer
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record WorksheetModel(List<TableModel> tables, List<VariableModel> variables,
                              List<NamedGroupModel> namedGroups, List<MirrorModel> mirrors,
-                             String primaryAssembly) {
+                             String primaryAssembly, Integer maxColumns) {
 
    /**
     * A non-table mirror assembly -- a variable, named group, condition or date range mirrored from
