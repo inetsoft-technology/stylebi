@@ -20,6 +20,7 @@ package inetsoft.uql.rest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.PathNotFoundException;
 import com.jayway.jsonpath.spi.json.JsonProvider;
+import inetsoft.sree.SreeEnv;
 import inetsoft.uql.XTableNode;
 import inetsoft.uql.rest.json.*;
 import inetsoft.uql.rest.json.lookup.*;
@@ -65,6 +66,8 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
         table.beginStreamedLoading();
         warnLookupsBelowExpansion(query);
 
+        boolean sampled = false;
+
         try(RestDataIteratorStrategy<Object> strategy = factory.createStrategy(query)) {
             strategy.setTouchTimestamp(getTouchTimestamp());
 
@@ -84,6 +87,13 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
                 }
 
                 final Object selectedData = selectResponse(json);
+
+                // first page only, from what jsonPath selected and before loadStreamed flattens it
+                if(!sampled) {
+                    sampled = true;
+                    sampleRows(selectedData);
+                }
+
                 table.loadStreamed(selectedData);
             }
 
@@ -107,6 +117,37 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
     protected Object selectResponse(Object json) throws Exception {
         doLookups(query, json);
         return selectData(json, query.getValidJsonPath(), transformer);
+    }
+
+    /**
+     * Record a bounded sample of the selected rows on the query when the caller asked for one
+     * (TabularQuery.getSampleRowLimit, 0 by default), swallowing anything that goes wrong: the
+     * sample is a by-product and must not cost the caller the table. The deployment property
+     * rest.sample.rows is the ceiling on the request, and at 0 it turns sampling off.
+     */
+    protected void sampleRows(Object selectedData) {
+        try {
+            final int requested = query.getSampleRowLimit();
+
+            if(requested <= 0) {
+                return;
+            }
+
+            final int ceiling = Integer.parseInt(
+                SreeEnv.getProperty(SAMPLE_ROWS_PROPERTY,
+                                    Integer.toString(JsonRowSampler.DEFAULT_MAX_ROWS)));
+
+            if(ceiling <= 0) {
+                return;
+            }
+
+            final JsonRowSampler.Result result =
+                JsonRowSampler.sample(selectedData, Math.min(requested, ceiling));
+            query.setSampleRows(result.getRows(), result.isTruncated());
+        }
+        catch(Exception ex) {
+            LOG.debug("Failed to sample rows for " + query.getClass().getSimpleName(), ex);
+        }
     }
 
     /**
@@ -470,6 +511,7 @@ public class RestJsonQueryRunner extends AbstractQueryRunner<RestJsonQuery> {
       return "{}";
    }
 
+   private static final String SAMPLE_ROWS_PROPERTY = "rest.sample.rows";
    private static final Logger LOG = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
    protected final RestDataIteratorStrategyFactory<RestJsonQuery, Object> factory;
    private final LookupService lookupService;
