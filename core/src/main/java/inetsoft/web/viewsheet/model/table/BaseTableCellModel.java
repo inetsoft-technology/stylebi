@@ -196,12 +196,14 @@ public class BaseTableCellModel implements BaseTableCellModelPrototype,
 
       if(drillInfo != null) {
          DataRef dataCol = drillInfo.getColumn();
-         hyperlinks = new HyperlinkModel[drillInfo.getDrillPathCount()];
+         DrillPath[] paths = drillInfo.getSupportedDrillPaths().toArray(new DrillPath[0]);
+         // null, not empty, so the cell isn't shown as a link
+         hyperlinks = paths.length == 0 ? null : new HyperlinkModel[paths.length];
 
-         for(int i = 0; i < hyperlinks.length; i++) {
-            DrillPath dpath = drillInfo.getDrillPath(i);
+         for(int i = 0; i < paths.length; i++) {
+            DrillPath dpath = paths[i];
             DrillSubQuery query = dpath.getQuery();
-            Hyperlink.Ref hyperlink = new Hyperlink.Ref(drillInfo.getDrillPath(i), lens, row, col);
+            Hyperlink.Ref hyperlink = new Hyperlink.Ref(dpath, lens, row, col);
             setParameter(lens, query, dataCol, hyperlink, row, col, vtable);
             hyperlinks[i] = HyperlinkModel.createHyperlinkModel(hyperlink);
          }

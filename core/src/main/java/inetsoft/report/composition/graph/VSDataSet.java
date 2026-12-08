@@ -1492,12 +1492,13 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
       XDrillInfo dinfo = data.getXDrillInfo(brow, col);
 
       if(dinfo != null) {
-         int size = dinfo.getDrillPathCount();
+         List<DrillPath> paths = dinfo.getSupportedDrillPaths();
+         int size = paths.size();
          Hyperlink.Ref[] refs = new Hyperlink.Ref[size];
          DataRef dcol = dinfo.getColumn();
 
          for(int k = 0; k < size; k++) {
-            DrillPath path = dinfo.getDrillPath(k);
+            DrillPath path = paths.get(k);
             refs[k] = new Hyperlink.Ref(path, data, brow, col);
             DrillSubQuery query = path.getQuery();
             String queryParam = null;
