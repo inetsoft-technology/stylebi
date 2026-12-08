@@ -679,8 +679,39 @@ class WorksheetEditServiceTest {
       assertTrue(ex.getMessage().contains("column 'c'"), ex.getMessage());
       assertTrue(ex.getMessage().contains("'x_over'"), ex.getMessage());
       assertTrue(ex.getMessage().contains("'x_exact'"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("columns 'x_over', 'x_exact'"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("already has a column"), ex.getMessage());
       assertFalse(ex.getMessage().contains("\n"), ex.getMessage());
       assertNull(((ColumnRef) t.getColumnSelection(false).getAttribute(2)).getAlias());
+   }
+
+   @Test
+   void renameColumnToANameAnotherColumnIsShownUnderSaysItIsADuplicate() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = TestWorksheets.tableWithColumns(ws, "T", "a", "b");
+      ws.addAssembly(t);
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      SheetSessionService sessions = mock(SheetSessionService.class);
+      SheetRuntimeAccess runtimeAccess = mock(SheetRuntimeAccess.class);
+      Principal agent = TestPrincipals.user("alice", "host-org");
+      JoinSession s = new JoinSession("TOK", "Worksheet/foo-7", "alice~;~host-org",
+                                     SheetType.WORKSHEET, 0L, Long.MAX_VALUE,
+                                     JoinSession.ConnectionMode.PAIRED, null, null, null);
+      when(sessions.resolve(eq("TOK"), any())).thenReturn(s);
+      when(runtimeAccess.getSheetForPairing(any(), any(), any())).thenReturn(rws);
+
+      WorksheetEditService svc = new WorksheetEditService(sessions, runtimeAccess,
+         mock(SheetAgentBroadcastService.class), mock(SecurityEngine.class), mock(InnerJoinService.class));
+
+      PairingException ex = assertThrows(PairingException.class,
+         () -> svc.apply("TOK", agent, ed -> ed.renameColumn("T", "b", "a")));
+
+      // a is visible under that name: a plain duplicate, not an original name behind an alias
+      assertTrue(ex.getMessage().contains("already has a column named 'a'"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("original name"), ex.getMessage());
+      assertFalse(ex.getMessage().contains("source table"), ex.getMessage());
    }
 
    @Test
