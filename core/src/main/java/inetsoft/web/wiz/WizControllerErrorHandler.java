@@ -72,13 +72,45 @@ import java.util.Map;
 @ControllerAdvice(basePackages = "inetsoft.web.wiz")
 public class WizControllerErrorHandler {
    @ExceptionHandler({ inetsoft.sree.security.SecurityException.class, java.lang.SecurityException.class })
-   public ResponseEntity<Map<String, String>> handleSecurityException(Exception e) {
+   public ResponseEntity<Map<String, ?>> handleSecurityException(Exception e) {
       LOG.warn("Unauthorized wiz access: {}", e.getMessage());
+      WizPermissionDeniedException denied = WizPermissionDeniedException.translate(e);
+
+      if(denied != null) {
+         return new ResponseEntity<>(denied.toBody(), null, HttpStatus.FORBIDDEN);
+      }
 
       Map<String, String> payload = new HashMap<>();
       payload.put("error", "Forbidden");
       payload.put("message", Catalog.getCatalog().getString("http.error.unauthorized"));
       return new ResponseEntity<>(payload, null, HttpStatus.FORBIDDEN);
+   }
+
+   /**
+    * A denial that says what is missing and who can fix it ({@link WizPermissionDeniedException}),
+    * answered as 403 with the structured body instead of the content-free one above. The more
+    * specific exception type wins over {@link #handleSecurityException}, which it also is a
+    * {@code SecurityException} for.
+    */
+   @ExceptionHandler(WizPermissionDeniedException.class)
+   public ResponseEntity<Map<String, Object>> handlePermissionDenied(
+      WizPermissionDeniedException e)
+   {
+      LOG.warn("Wiz permission denied ({})", e.getCode());
+      return new ResponseEntity<>(e.toBody(), null, HttpStatus.FORBIDDEN);
+   }
+
+   /**
+    * The repository refused an action on an entry. It is a {@code MessageException}, which no
+    * other handler here takes, so it was answered as a content-free 400 or 500.
+    */
+   @ExceptionHandler(inetsoft.uql.asset.AssetPermissionException.class)
+   public ResponseEntity<Map<String, Object>> handleAssetPermissionDenied(
+      inetsoft.uql.asset.AssetPermissionException e)
+   {
+      WizPermissionDeniedException denied = WizPermissionDeniedException.assetDenied(e);
+      LOG.warn("Wiz permission denied ({}, {})", denied.getCode(), e.getAction());
+      return new ResponseEntity<>(denied.toBody(), null, HttpStatus.FORBIDDEN);
    }
 
    // getJDBCDatasource() (MetadataApiService) is called from several wiz controllers/services
@@ -383,8 +415,11 @@ public class WizControllerErrorHandler {
 
       String msg = e.getMessage() == null || e.getMessage().isEmpty() ?
          "Dependency cycle found!" : e.getMessage();
+      // the cycle is not in the message, which the native Composer shows as is
+      String cycle = e.getCycle().isEmpty() ? "" :
+         " Cycle: " + String.join(" -> ", e.getCycle()) + ".";
       Map<String, String> payload = new HashMap<>();
-      payload.put("error", msg + " The edit would make assemblies depend on each other, so it " +
+      payload.put("error", msg + cycle + " The edit would make assemblies depend on each other, so it " +
          "was refused and rolled back. Change the binding so that no assembly depends on " +
          "itself, for example use differently named fields or remove the extra table.");
       payload.put("errorCode", "INVALID_DEPENDENCY");

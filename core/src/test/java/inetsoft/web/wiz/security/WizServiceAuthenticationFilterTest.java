@@ -105,6 +105,23 @@ class WizServiceAuthenticationFilterTest {
       when(mockProvider.getAuthenticationProvider()).thenReturn(mockProvider);
       securityEngineMock.when(SecurityEngine::getSecurity).thenReturn(mockEngine);
 
+      // by default the provider knows every user as active, in an active organization, with no
+      // roles of its own
+      when(mockProvider.getUser(any(IdentityID.class))).thenAnswer(inv -> {
+         IdentityID id = inv.getArgument(0);
+         User user = mock(User.class, withSettings().lenient());
+         when(user.isActive()).thenReturn(true);
+         when(user.getOrganizationID()).thenReturn(id.orgID);
+         when(user.getGroups()).thenReturn(new String[0]);
+         return user;
+      });
+      when(mockProvider.getOrganization(anyString())).thenAnswer(inv -> {
+         Organization org = mock(Organization.class, withSettings().lenient());
+         when(org.isActive()).thenReturn(true);
+         return org;
+      });
+      when(mockProvider.getRoles(any(IdentityID.class))).thenReturn(new IdentityID[0]);
+
       WizTokenDenylist.setMapForTesting(new java.util.concurrent.ConcurrentHashMap<>());
       filter = new WizServiceAuthenticationFilter(licenseProvider, authService);
 
@@ -239,6 +256,117 @@ class WizServiceAuthenticationFilterTest {
    }
 
    // ── valid JWT: the verified expiration is exposed to downstream handlers ──
+
+   private SignedJWT signedToken(String user, String org, String clientSession,
+                                 IdentityID... tokenRoles) throws Exception
+   {
+      JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
+         .subject(new IdentityID(user, org).convertToKey())
+         .audience(List.of("wiz-service"))
+         .expirationTime(new Date((System.currentTimeMillis() / 1000L + 3600L) * 1000L))
+         .claim("organizationId", org)
+         .claim("roles", java.util.Arrays.stream(tokenRoles).map(IdentityID::convertToKey).toList());
+
+      if(clientSession != null) {
+         claims.claim("clientSession", clientSession);
+      }
+
+      SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.RS256), claims.build());
+      jwt.sign(new RSASSASigner(keyPair.getPrivate()));
+      return jwt;
+   }
+
+   /** Runs the filter on a Bearer request; the principal the chain saw is returned, or null. */
+   private Principal serve(SignedJWT jwt, MockHttpServletResponse response) throws Exception {
+      MockHttpServletRequest request = wizPathRequest();
+      request.addHeader("Authorization", "Bearer " + jwt.serialize());
+      XSessionService sessionService = mock(XSessionService.class);
+      lenient().when(sessionService.createSessionID(anyString(), any())).thenReturn("test-session-id");
+      AtomicReference<Principal> seen = new AtomicReference<>();
+      FilterChain recording = (req, res) ->
+         seen.set(((HttpServletRequest) req).getUserPrincipal());
+
+      try(MockedStatic<XSessionService> xss = mockStatic(XSessionService.class)) {
+         xss.when(XSessionService::getService).thenReturn(sessionService);
+         filter.doFilter(request, response, recording);
+      }
+
+      return seen.get();
+   }
+
+   @Test
+   void principalRolesAndGroupsAreTheProvidersNotTheTokens() throws Exception {
+      IdentityID revoked = new IdentityID("Designer", "default");
+      IdentityID current = new IdentityID("Analyst", "default");
+      when(mockProvider.getRoles(any(IdentityID.class))).thenReturn(new IdentityID[] { current });
+
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      SRPrincipal principal = (SRPrincipal) serve(signedToken("alice", "default", null, revoked),
+                                                  response);
+
+      assertNotNull(principal);
+      assertArrayEquals(new IdentityID[] { current }, principal.getRoles());
+   }
+
+   @Test
+   void aDeletedUserIsRefusedAsRevoked() throws Exception {
+      when(mockProvider.getUser(any(IdentityID.class))).thenReturn(null);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      assertNull(serve(signedToken("alice", "default", null), response));
+      assertEquals(401, response.getStatus());
+   }
+
+   @Test
+   void aDeactivatedUserIsRefused() throws Exception {
+      when(mockProvider.getUser(any(IdentityID.class))).thenAnswer(inv -> {
+         User user = mock(User.class, withSettings().lenient());
+         when(user.isActive()).thenReturn(false);
+         return user;
+      });
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      assertNull(serve(signedToken("alice", "default", null), response));
+      assertEquals(401, response.getStatus());
+   }
+
+   @Test
+   void anInactiveOrganizationIsRefused() throws Exception {
+      when(mockProvider.getOrganization(anyString())).thenAnswer(inv -> {
+         Organization org = mock(Organization.class, withSettings().lenient());
+         when(org.isActive()).thenReturn(false);
+         return org;
+      });
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      assertNull(serve(signedToken("alice", "default", null), response));
+      assertEquals(401, response.getStatus());
+   }
+
+   @Test
+   void aVirtualProviderKeepsTheTokensRoles() throws Exception {
+      when(mockProvider.isVirtual()).thenReturn(true);
+      when(mockProvider.getUser(any(IdentityID.class))).thenReturn(null);
+      IdentityID fromToken = new IdentityID("Designer", "default");
+
+      SRPrincipal principal = (SRPrincipal) serve(
+         signedToken("alice", "default", null, fromToken), new MockHttpServletResponse());
+
+      assertNotNull(principal);
+      assertArrayEquals(new IdentityID[] { fromToken }, principal.getRoles());
+   }
+
+   @Test
+   void aTokenOfASessionThatLoggedOutIsRefused() throws Exception {
+      WizTokenDenylist.revokeSession("browser-session-1", System.currentTimeMillis() + 60_000L);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      assertNull(serve(signedToken("alice", "default", "browser-session-1"), response));
+      assertEquals(401, response.getStatus());
+      // another session of the same user is unaffected
+      assertNotNull(serve(signedToken("alice", "default", "browser-session-2"),
+                          new MockHttpServletResponse()));
+   }
 
    @Test
    void doFilter_validJwt_setsVerifiedTokenExpirationAttribute() throws Exception {

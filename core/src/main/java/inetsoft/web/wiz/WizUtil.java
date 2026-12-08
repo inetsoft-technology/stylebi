@@ -48,71 +48,25 @@ import java.util.Locale;
 
 public class WizUtil {
    /**
-    * Returns a copy of a wiz principal (same name, roles, groups and organization) with the "wiz"
-    * tag removed, so permission checks on it are evaluated against the real user's grants instead
-    * of being approved unconditionally by {@code WizDelegatingCheckPermissionStrategy}. Any other
-    * principal is returned as is.
-    */
-   public static Principal nonWizCopy(Principal user) {
-      if(!SRPrincipal.isWizPrincipal(user)) {
-         return user;
-      }
-
-      SRPrincipal real = new SRPrincipal((SRPrincipal) user);
-      real.setProperty("wiz", null);
-      return real;
-   }
-
-   /**
-    * The principal an agent save is permission-checked as: {@link #nonWizCopy} with the login
-    * check skipped. REPORT/ASSET checks, unlike VIEWSHEET_ACTION, require
-    * {@code SecurityEngine.isLogin}, which a plugin request's principal only satisfies through
-    * the wiz tag; skipping it keeps the check from depending on the browser session still being
-    * live. Nothing else changes: grants are still evaluated for the real roles, groups and
-    * organization.
-    */
-   public static XPrincipal saveCheckPrincipal(XPrincipal user) {
-      if(!SRPrincipal.isWizPrincipal(user)) {
-         return user;
-      }
-
-      XPrincipal real = (XPrincipal) nonWizCopy(user);
-      real.setIgnoreLogin(true);
-      return real;
-   }
-
-   /**
-    * The principal a Viewer toolbar action ({@code VIEWSHEET_TOOLBAR_ACTION}, e.g. Export) is
-    * permission-checked as, for Redmine #80497: {@link #saveCheckPrincipal} for a wiz principal,
-    * the principal itself otherwise. Unlike VIEWSHEET_ACTION, a toolbar action requires
-    * {@code SecurityEngine.isLogin}, so a bare {@link #nonWizCopy} would throw
-    * {@code security.login.error} for a plugin user whose session is not in the engine's
-    * logged-in map. Use it only for the permission check, never for the work itself.
-    */
-   public static Principal toolbarCheckPrincipal(Principal user) {
-      return user instanceof XPrincipal ? saveCheckPrincipal((XPrincipal) user) : user;
-   }
-
-   /**
-    * Redmine #82431: {@code securityEngine.checkPermission} evaluated for the real user. The engine
-    * approves every wiz-tagged principal, so data source, data model and data discovery checks
-    * made with the request principal never refused anything. A non-wiz principal is checked as is.
+    * {@code securityEngine.checkPermission} for the request principal. The principal carries the
+    * user's real roles, groups and organization, so the answer is the one a direct session of the
+    * same user would get.
     */
    public static boolean checkPermission(SecurityEngine engine, Principal principal,
                                          ResourceType type, String resource,
                                          ResourceAction action)
       throws SecurityException
    {
-      return engine.checkPermission(toolbarCheckPrincipal(principal), type, resource, action);
+      return engine.checkPermission(principal, type, resource, action);
    }
 
    /**
-    * Redmine #79530: refuses an agent save the real user could not make from the Composer. The
-    * engine's own WRITE checks in {@code AbstractAssetEngine.setSheet} are approved for a wiz
-    * principal, so this repeats them on {@link #saveCheckPrincipal}: WRITE on the target when it
+    * Refuses an agent save the real user could not make from the Composer, before anything is
+    * written. It repeats the engine's own WRITE checks in {@code AbstractAssetEngine.setSheet}
+    * up front so that a refusal comes before any folder is created: WRITE on the target when it
     * is already stored (overwrite), otherwise WRITE on its parent folder, or on the nearest
-    * existing ancestor when the parent is missing. Run it before any folder is created or
-    * anything is written. A non-wiz principal is left to the engine's own checks.
+    * existing ancestor when the parent is missing. A non-wiz principal is left to the engine's
+    * own checks.
     *
     * @param kind "viewsheet" or "worksheet", for the error text.
     */
@@ -124,7 +78,7 @@ public class WizUtil {
          return;
       }
 
-      XPrincipal real = saveCheckPrincipal(user);
+      XPrincipal real = user;
 
       try {
          AssetEntry target = entry;

@@ -107,7 +107,7 @@ public class LogicalModelService {
 
       try {
          assetRepository.checkAssetPermission(
-            WizUtil.toolbarCheckPrincipal(principal), entry, action);
+            principal, entry, action);
          return true;
       }
       catch(Exception e) {

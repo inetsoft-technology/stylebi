@@ -19,10 +19,12 @@ package inetsoft.web.admin.ai.schedule;
 
 import inetsoft.web.api.schedule.*;
 import inetsoft.sree.SreeEnv;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.schedule.ScheduleManager;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.util.audit.AdminChangeRecord;
 import inetsoft.web.admin.ai.AdminBackupService;
@@ -67,6 +69,7 @@ class ScheduleChangesetApplyServiceTest {
    private MockedStatic<Tool> tool;
    private MockedStatic<Audit> auditStatic;
    private Audit auditMock;
+   private MockedStatic<SUtil> sutilStatic;
 
    @BeforeEach void setUp() {
       planService = new ScheduleChangePlanService(scheduleGateway, scheduleManager);
@@ -103,12 +106,28 @@ class ScheduleChangesetApplyServiceTest {
       auditMock = mock(Audit.class);
       auditStatic = mockStatic(Audit.class, withSettings().strictness(Strictness.LENIENT));
       auditStatic.when(Audit::getInstance).thenReturn(auditMock);
+
+      // Building a real ActionRecord needs the security engine; this stands in for the factory
+      // and keeps the arguments the service passes, so the tests assert what it asked for.
+      sutilStatic = mockStatic(SUtil.class, withSettings().strictness(Strictness.LENIENT));
+      sutilStatic.when(() -> SUtil.getUserName(any())).thenReturn("admin");
+      sutilStatic.when(() -> SUtil.getActionRecord(
+         any(String.class), any(String.class), any(String.class), any(String.class), any(),
+         any(), any(), anyBoolean())).thenAnswer(inv -> {
+            ActionRecord record = new ActionRecord();
+            record.setActionName(inv.getArgument(1));
+            record.setObjectName(inv.getArgument(2));
+            record.setObjectType(inv.getArgument(3));
+            record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            return record;
+         });
    }
 
    @AfterEach void tearDown() {
       sreeEnv.close();
       tool.close();
       auditStatic.close();
+      sutilStatic.close();
    }
 
    // -------------------------------------------------------------------------
@@ -159,6 +178,150 @@ class ScheduleChangesetApplyServiceTest {
       assertEquals("snap-ref", result.backupRef());
       verify(backupService, times(1)).backup(anyString());
       verify(scheduleGateway).removeScheduleTask(eq("t1"), any(), eq(user));
+   }
+
+   // -------------------------------------------------------------------------
+   // Bug #83343: Enterprise Manager writes a Task / create and a Task / delete row to
+   // Modification History; the plugin apply must write the same rows.
+   // -------------------------------------------------------------------------
+
+   private List<ActionRecord> taskRecords() {
+      ArgumentCaptor<ActionRecord> cap = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(auditMock, atLeast(0)).auditAction(cap.capture(), any());
+      return cap.getAllValues();
+   }
+
+   private ActionRecord onlyTaskRecord(String action) {
+      List<ActionRecord> rows = taskRecords().stream()
+         .filter(r -> action.equals(r.getActionName())).toList();
+      assertEquals(1, rows.size(), "rows for " + action);
+      assertEquals(ActionRecord.OBJECT_TYPE_TASK, rows.get(0).getObjectType());
+      return rows.get(0);
+   }
+
+   @Test void aCreateWritesOneCreateRowForTheTask() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId))
+         .thenReturn(null, null, sreeTask("t1", "admin"));
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      service.apply(applyRequest("create a task", createChange(spec)), user, null);
+
+      ActionRecord row = onlyTaskRecord(ActionRecord.ACTION_NAME_CREATE);
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, row.getActionStatus());
+      assertEquals(taskId, row.getObjectName());
+   }
+
+   @Test void aFailedCreateWritesAFailureRowWithTheMessage() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+      doThrow(new IllegalStateException("save refused")).when(scheduleGateway).addScheduleTask(
+         any(), anyBoolean(), anyBoolean(), anyLong(), anyLong(), any(), any(), any(), any(),
+         any(), any(), any(), any(), any(), any(), eq(user));
+
+      service.apply(applyRequest("create a task", createChange(spec)), user, null);
+
+      ActionRecord row = onlyTaskRecord(ActionRecord.ACTION_NAME_CREATE);
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, row.getActionStatus());
+      assertEquals("save refused", row.getActionError());
+   }
+
+   @Test void aCreateRefusedBeforeAnyWriteWritesNoRow() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+      doThrow(new IllegalStateException("owner refused")).when(scheduleGateway)
+         .checkAddScheduleTaskAllowed(any(), any(), eq(user));
+
+      service.apply(applyRequest("create a task", createChange(spec)), user, null);
+
+      assertTrue(taskRecords().stream()
+                    .noneMatch(r -> ActionRecord.ACTION_NAME_CREATE.equals(r.getActionName())));
+   }
+
+   @Test void aDeleteWritesOneDeleteRowForTheTask() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask existing = sreeTask("t1", "admin");
+      when(scheduleManager.getScheduleTask("t1"))
+         .thenReturn(existing, existing, existing, null);
+      when(scheduleGateway.hasOwnerAdminPermission(any(), any(), eq(user))).thenReturn(true);
+      when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      service.apply(applyRequest("delete a task", deleteChange("t1")), user, null);
+
+      ActionRecord row = onlyTaskRecord(ActionRecord.ACTION_NAME_DELETE);
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, row.getActionStatus());
+   }
+
+   @Test void aFailedDeleteWritesAFailureRowWithTheMessage() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask existing = sreeTask("t1", "admin");
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(existing);
+      when(scheduleGateway.hasOwnerAdminPermission(any(), any(), eq(user))).thenReturn(true);
+      when(backupService.backup(anyString())).thenReturn("snap-ref");
+      doThrow(new IllegalStateException("in use")).when(scheduleGateway)
+         .removeScheduleTask(eq("t1"), any(), eq(user));
+
+      service.apply(applyRequest("delete a task", deleteChange("t1")), user, null);
+
+      ActionRecord row = onlyTaskRecord(ActionRecord.ACTION_NAME_DELETE);
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, row.getActionStatus());
+      assertEquals("in use", row.getActionError());
+   }
+
+   @Test void aDeleteThatLeavesTheTaskWritesAFailureRow() throws Exception {
+      inetsoft.sree.schedule.ScheduleTask existing = sreeTask("t1", "admin");
+      when(scheduleManager.getScheduleTask("t1")).thenReturn(existing);
+      when(scheduleGateway.hasOwnerAdminPermission(any(), any(), eq(user))).thenReturn(true);
+      when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      service.apply(applyRequest("delete a task", deleteChange("t1")), user, null);
+
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE,
+                   onlyTaskRecord(ActionRecord.ACTION_NAME_DELETE).getActionStatus());
+   }
+
+   @Test void rollingBackACreateWritesADeleteRow() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String createdId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      inetsoft.sree.schedule.ScheduleTask other = sreeTask("t2", "admin");
+      when(scheduleManager.getScheduleTask(createdId))
+         .thenReturn(null, null, sreeTask("t1", "admin"), null);
+      when(scheduleManager.getScheduleTask("t2")).thenReturn(other, other, other, other);
+      when(scheduleGateway.hasDeletePermission(createdId, user)).thenReturn(true);
+      when(scheduleGateway.hasOwnerAdminPermission(any(), any(), eq(user))).thenReturn(true);
+      when(backupService.backup(anyString())).thenReturn("snap-ref");
+
+      service.apply(applyRequest("two changes", createChange(spec), deleteChange("t2")), user,
+                    null);
+
+      List<ActionRecord> deletes = taskRecords().stream()
+         .filter(r -> ActionRecord.ACTION_NAME_DELETE.equals(r.getActionName())).toList();
+      // t2's own failed delete, and the rollback's delete of the task the plan created
+      assertEquals(2, deletes.size());
+      assertTrue(deletes.stream().anyMatch(
+         r -> ActionRecord.ACTION_STATUS_SUCCESS.equals(r.getActionStatus())));
+   }
+
+   @Test void anAuditFailureDoesNotReplaceTheApplyOutcome() throws Exception {
+      CreateScheduleTaskRequest spec = createSpec("t1", "admin");
+      String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
+      when(scheduleManager.getScheduleTask(taskId))
+         .thenReturn(null, null, sreeTask("t1", "admin"));
+      when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
+      lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
+      doThrow(new RuntimeException("audit down")).when(auditMock)
+         .auditAction(any(ActionRecord.class), any());
+
+      ApplyResult result = service.apply(applyRequest("create a task", createChange(spec)), user,
+                                         null);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
    }
 
    // Bug #81073: a delete whose owner is in the caller's organization and whose save dry-run

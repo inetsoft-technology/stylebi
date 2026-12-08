@@ -20,6 +20,7 @@ package inetsoft.web.wiz.service;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.graph.aesthetic.GShape;
 import inetsoft.graph.aesthetic.StaticShapeFrame;
+import inetsoft.graph.coord.GeoCoord;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.geo.solver.NameTable;
 import inetsoft.report.composition.RuntimeViewsheet;
@@ -481,6 +482,7 @@ public class WizGeoService {
       ViewsheetSandbox box = getSandbox(rvs);
       ChartDescriptor desc = chart.getChartDescriptor();
       PlotDescriptor plot = desc.getPlotDescriptor();
+      List<String> warnings = new ArrayList<>();
 
       if(reset) {
          VSChartMapService.clearPanZoom(plot);
@@ -501,9 +503,17 @@ public class WizGeoService {
                   "Chart '" + name + "' has not rendered, so its map view cannot be changed");
             }
 
+            Rectangle2D bbox = ((GeoCoord) vpair.getRealSizeVGraph().getCoordinate()).getBBox();
+
             VSChartMapService.applyZoomPan(
                zoomBy == null ? 0 : zoomBy, panX == null ? 0 : panX, panY == null ? 0 : panY,
                desc, vpair.getRealSizeVGraph(), vpair.getEGraph(), vpair.getData());
+
+            // pan is a fraction of the data bbox; GeoCoord.init() and applyZoomPan clamp it
+            warnings.addAll(clampWarnings(
+               "panX", (panX == null ? 0 : panX) * bbox.getWidth(), plot.getPanX() - oldPanX));
+            warnings.addAll(clampWarnings(
+               "panY", (panY == null ? 0 : panY) * bbox.getHeight(), plot.getPanY() - oldPanY));
          }
          catch(Exception ex) {
             // applyZoomPan mutates the design plot step by step, so put every field back
@@ -519,7 +529,27 @@ public class WizGeoService {
 
       chart.getChartInfo().setRTChartDescriptor(null);
       box.clearGraph(name);
-      return mapView(chart);
+      MapViewResponse response = mapView(chart);
+      response.setClamped(!warnings.isEmpty());
+      response.setWarnings(warnings);
+      return response;
+   }
+
+   /**
+    * Compares a requested pan step with the step actually applied (both in map units). Returns a
+    * warning naming both when the applied step is smaller than requested beyond rounding, which
+    * means the map limit clamped it.
+    */
+   static List<String> clampWarnings(String axis, double requested, double applied) {
+      double tolerance = Math.max(1e-6, Math.abs(requested) * 1e-6);
+
+      if(Math.abs(requested - applied) <= tolerance) {
+         return List.of();
+      }
+
+      return List.of(String.format(
+         "%s was clamped at the map limit: requested a step of %.4f map units but %.4f was " +
+            "applied (the view may show no features at the limit)", axis, requested, applied));
    }
 
    private MapViewResponse mapView(ChartVSAssembly chart) {

@@ -273,6 +273,6 @@ public class SSOTokenService {
    private final SecurityProvider securityProvider;
 
    private static final List<String> SSO_AUDIENCE = Arrays.asList("chat-app", "wiz-service");
-   private static final long SSO_TOKEN_EXPIRATION_HOURS = 8L;
+   public static final long SSO_TOKEN_EXPIRATION_HOURS = 8L;
    private static final Logger LOG = LoggerFactory.getLogger(SSOTokenService.class);
 }

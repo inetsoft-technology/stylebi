@@ -38,6 +38,7 @@ import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.uql.viewsheet.internal.WizUtil;
 import inetsoft.util.*;
 import inetsoft.util.log.LogLevel;
 import inetsoft.web.RecycleUtils;
@@ -3974,8 +3975,8 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
       if(!checkAssetPermission0(principal, entry, permission, checkUserAsset)) {
          switch(permission) {
          case READ:
-            throw new MessageException(catalog.getString(
-               "common.readAuthority", entry), LogLevel.INFO, false);
+            throw new AssetPermissionException(catalog.getString(
+               "common.readAuthority", entry), permission, entry);
          case WRITE:
             Object message = entry.getProperty("_sheetType_");
             String msgPrefix = "security.nopermission.create";
@@ -3988,10 +3989,11 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
                entry.setProperty("_sheetType_", null);
             }
 
-            throw new MessageException(catalog.getString(msgPrefix, message), LogLevel.INFO, false);
+            throw new AssetPermissionException(
+               catalog.getString(msgPrefix, message), permission, entry);
          default:
-            throw new MessageException(catalog.getString(
-               "common.deleteAuthority", entry), LogLevel.INFO, false);
+            throw new AssetPermissionException(catalog.getString(
+               "common.deleteAuthority", entry), permission, entry);
          }
       }
    }
@@ -4092,6 +4094,17 @@ public abstract class AbstractAssetEngine implements AssetRepository, AutoClosea
          !isSecurityOffAnonymousOwned(entry))
       {
          return false;
+      }
+
+      // The folders that hold conversation working copies are open to a wiz request for READ and
+      // WRITE, so that a chat turn can create and list working copies without any folder
+      // permission set up. Never DELETE: removing the folder would remove every user's working
+      // copies. The resources inside carry their own permission (WizUtil#grantCreatorOnly),
+      // which this does not touch.
+      if(SRPrincipal.isWizPrincipal(user) && WizUtil.isSessionRootFolder(entry) &&
+         (permission == ResourceAction.READ || permission == ResourceAction.WRITE))
+      {
+         return true;
       }
 
       ResourceType type = getAssetResourceType(entry);

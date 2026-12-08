@@ -799,12 +799,9 @@ class WorksheetScriptServiceDraftKindsTest {
 
    /**
     * The production seam against an engine that behaves like production: every agent/JWT principal
-    * is tagged {@code wiz=true} by {@code WizServiceAuthenticationFilter} (lines 378-381), which
-    * makes {@code WizDelegatingCheckPermissionStrategy} bypass every permission check for it
-    * (accepted trust boundary, Redmine #76630). A gate on the agent principal is therefore always
-    * true in production; only the runtime owner, the real browser-session principal, is really
-    * checked. This test uses the REAL seam (no override) and a stubbed engine with that behaviour:
-    * a wiz agent plus a denied owner must be refused. Gating the agent makes it red.
+    * is tagged {@code wiz=true} by {@code WizServiceAuthenticationFilter} . The gate is evaluated
+    * on the runtime owner, the real browser-session principal. This test uses the REAL seam (no
+    * override) and a stubbed engine: a wiz agent plus a denied owner must be refused.
     */
    @Test
    void aWizTaggedAgentCannotBypassTheOwnersDeniedPermission() throws Exception {
