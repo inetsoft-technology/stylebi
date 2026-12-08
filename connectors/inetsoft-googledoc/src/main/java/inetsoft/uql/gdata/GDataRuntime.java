@@ -38,6 +38,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.sql.*;
 import java.sql.Date;
 import java.time.*;
@@ -144,10 +145,6 @@ public class GDataRuntime extends TabularRuntime {
                }
                else {
                   data[c] = cellData.getEffectiveValue().getStringValue();
-
-                  if(!headersInit && data[c] instanceof String) {
-                     data[c] = getValidHeaderName(((String) data[c]), c, gdataQuery);
-                  }
                }
 
                if(headers[c] instanceof String && query.getColumnType((String) headers[c]) != null)
@@ -158,6 +155,12 @@ public class GDataRuntime extends TabularRuntime {
 
             for(int c = cols; c < columnCount; c++) {
                data[c] = null;
+            }
+
+            if(!headersInit) {
+               // names for the whole header row are computed before they are copied to headers
+               // and before any data row is transformed by column name
+               buildHeaderNames(data, gdataQuery.getOutputColumns());
             }
 
             table.addRow(data);
@@ -266,7 +269,7 @@ public class GDataRuntime extends TabularRuntime {
    /**
     * Get a valid header name that doesn't contain leading or trailing spaces
     */
-   private String getValidHeaderName(String name, int col, GDataQuery query) {
+   private static String getValidHeaderName(String name, int col, XTypeNode[] cols) {
       if(name == null) {
          return null;
       }
@@ -277,8 +280,6 @@ public class GDataRuntime extends TabularRuntime {
       if(trimmedName.equals(name)) {
          return name;
       }
-
-      XTypeNode[] cols = query.getOutputColumns();
 
       // if a new query
       if(cols == null || cols.length <= col) {
@@ -291,6 +292,73 @@ public class GDataRuntime extends TabularRuntime {
       }
 
       return trimmedName;
+   }
+
+   /**
+    * Normalizes the header row in place: strings are trimmed, numbers become plain text, and
+    * every name is made unique (exact, case-sensitive comparison, the same as the worksheet column
+    * selection) by appending _1, _2, ... to the later duplicate. All real header names are
+    * reserved first so a generated name never takes the name of another header cell.
+    *
+    * @param cells   the header cells of the first row.
+    * @param oldCols the output columns saved in the query, or null for a new query.
+    */
+   static void buildHeaderNames(Object[] cells, XTypeNode[] oldCols) {
+      Set<String> used = new HashSet<>();
+
+      for(int i = 0; i < cells.length; i++) {
+         Object cell = cells[i];
+
+         if(cell instanceof String) {
+            cells[i] = getValidHeaderName((String) cell, i, oldCols);
+         }
+         else if(cell instanceof Double) {
+            double d = (Double) cell;
+            String old = oldCols != null && oldCols.length > i && oldCols[i] != null ?
+               oldCols[i].getName() : null;
+
+            // for an existing query keep the name it was saved with so that ws/vs bindings
+            // are not broken
+            if(Double.toString(d).equals(old)) {
+               cells[i] = old;
+            }
+            else if(Double.isFinite(d)) {
+               cells[i] = BigDecimal.valueOf(d).stripTrailingZeros().toPlainString();
+            }
+            else {
+               cells[i] = Double.toString(d);
+            }
+         }
+
+         if(cells[i] != null) {
+            used.add(cells[i].toString());
+         }
+      }
+
+      Set<String> seen = new HashSet<>();
+
+      for(int i = 0; i < cells.length; i++) {
+         if(cells[i] == null) {
+            continue;
+         }
+
+         String name = cells[i].toString();
+
+         if(seen.add(name)) {
+            continue;
+         }
+
+         int n = 1;
+         String unique = name + "_" + n;
+
+         while(used.contains(unique)) {
+            unique = name + "_" + (++n);
+         }
+
+         used.add(unique);
+         seen.add(unique);
+         cells[i] = unique;
+      }
    }
 
    private static final Logger LOG = LoggerFactory.getLogger(GDataRuntime.class.getName());
