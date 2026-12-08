@@ -1119,6 +1119,54 @@ class WizScheduleServiceTest {
       assertEquals("Reports", folder.getValue().getPath());
    }
 
+   /** Bug #83524: a create dry run shows the folder it was asked for, not the unstored task's. */
+   @Test
+   void anEditorCreateDryRunShowsTheRequestedFolder() throws Exception {
+      Fixture f = new Fixture(BOB);
+      when(f.folders.checkFolderExists("Reports")).thenReturn(true);
+      when(f.folders.checkFolderExists("Reports/Daily")).thenReturn(true);
+
+      assertEquals("Reports", folderOfCreate(f, "Reports", false));
+      assertEquals("Reports/Daily", folderOfCreate(f, "Reports/Daily", false));
+      assertEquals("/", folderOfCreate(f, null, false));
+      assertEquals("/", folderOfCreate(f, "/", false));
+   }
+
+   /** Bug #83524: a stored create shows what was stored, whatever the request said. */
+   @Test
+   void anEditorCreateThatIsStoredShowsTheFolderOfTheStoredTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      when(f.folders.checkFolderExists("Reports")).thenReturn(true);
+
+      // the stored task carries no path in this fixture, so the view is not overridden
+      assertEquals("/", folderOfCreate(f, "Reports", true));
+   }
+
+   /** Bug #83524: an update dry run keeps showing the folder the stored task is in. */
+   @Test
+   void anEditorUpdateDryRunShowsTheFolderOfTheStoredTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      mine.setPath("Finance");
+      f.store(mine);
+      ScheduleTaskEditorModel asRead = mailModel(f, "old@example.com");
+      when(f.tasks.getEditorModel(any(ScheduleTask.class), any())).thenReturn(asRead);
+
+      assertEquals("Finance",
+                   f.service.saveEditorModel("mine", null, asRead, false, f.wiz, "u/").folder());
+   }
+
+   private static String folderOfCreate(Fixture f, String folder, boolean store) throws Exception {
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .taskName("new")
+         .oldTaskName("")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .addConditions(f.conditionModelOf(TimeCondition.at(8, 0, 0)))
+         .build();
+      return f.service.saveEditorModel(null, folder, model, store, f.wiz, "u/").folder();
+   }
+
    /**
     * Redmine #82615: the update is saved in the scope of the caller's own tasks, and through the
     * same save the Schedule tab uses, so a refusal of that save reaches the caller unchanged.
