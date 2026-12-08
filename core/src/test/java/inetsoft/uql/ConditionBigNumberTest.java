@@ -96,6 +96,20 @@ class ConditionBigNumberTest {
       assertFalse(equalTo("54043195528445957").evaluate(new BigDecimal("54043195528445958")));
    }
 
+   /**
+    * Bug #82378: the exact text of a power of two is the double itself, and matches the exact
+    * decimal data of that value (the condition dialog sends big whole numbers as text).
+    */
+   @Test
+   void exactPowerOfTwoTextMatchesTheDecimalData() {
+      assertEquals(0x1p63, Condition.parseDoubleValue("9223372036854775808"));
+      assertEquals(0x1p60, Condition.parseDoubleValue("1152921504606846976"));
+      assertTrue(equalTo("9223372036854775808").evaluate(new BigDecimal("9223372036854775808")));
+      assertTrue(equalTo("1152921504606846976").evaluate(new BigDecimal("1152921504606846976")));
+      assertTrue(equalTo("1152921504606846976").evaluate(Double.valueOf(0x1p60)));
+      assertFalse(equalTo("1152921504606846976").evaluate(new BigDecimal("1152921504606846977")));
+   }
+
    private static Condition equalTo(String value) {
       Condition cond = new Condition(XSchema.DOUBLE);
       cond.setOperation(XCondition.EQUAL_TO);
