@@ -23,6 +23,7 @@ import inetsoft.uql.*;
 import inetsoft.uql.schema.XTypeNode;
 import inetsoft.uql.tabular.*;
 import inetsoft.uql.util.Config;
+import inetsoft.util.Tool;
 import inetsoft.util.credential.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -108,7 +109,8 @@ class OneDriveTextColumnTypeTest {
 
    // a date column with date-time rows is typed with the date-time format; more than 10 rows
    // fail that format, so the conversion switches to its fallback parser for the later rows.
-   // The values have no zone, so they are read in the JVM's zone.
+   // The values have no zone; they are compared with the date read by that fallback, so the
+   // check holds whatever zone it uses, and the time of day must be kept on top of it.
    @Test
    void dateColumnWithDateTimeRowsKeepsEveryValue() throws Exception {
       StringBuilder text = new StringBuilder("Id,When\n");
@@ -125,10 +127,12 @@ class OneDriveTextColumnTypeTest {
       assertEquals("timeInstant", type(query, "When"));
       ColumnDefinition when = column(query, "When");
       assertEquals("yyyy-MM-dd HH:mm:ss", when.getFormat());
-      assertEquals(local(2026, 2, 1, 0, 0, 0), ((Date) data[1][1]).toInstant());
-      assertEquals(local(2026, 2, 12, 0, 0, 0), ((Date) data[12][1]).toInstant());
-      assertEquals(local(2026, 2, 13, 14, 30, 0), ((Date) data[13][1]).toInstant());
-      assertEquals(local(2026, 2, 14, 9, 5, 30), ((Date) data[14][1]).toInstant());
+      assertEquals(midnight("2026-02-01"), ((Date) data[1][1]).toInstant());
+      assertEquals(midnight("2026-02-12"), ((Date) data[12][1]).toInstant());
+      assertEquals(midnight("2026-02-13").plus(Duration.parse("PT14H30M")),
+                   ((Date) data[13][1]).toInstant());
+      assertEquals(midnight("2026-02-14").plus(Duration.parse("PT9H5M30S")),
+                   ((Date) data[14][1]).toInstant());
    }
 
    // an upper-case .CSV is read as csv, so a quoted line break stays inside its cell
@@ -184,9 +188,32 @@ class OneDriveTextColumnTypeTest {
       assertNotSame(header, OneDriveFileUtil.getTypedTextHeader(b, "x.txt", "UTF8", ",", true, true));
    }
 
-   private static Instant local(int year, int month, int day, int hour, int minute, int second) {
-      return LocalDateTime.of(year, month, day, hour, minute, second)
-         .atZone(ZoneId.systemDefault()).toInstant();
+   // #83226 with #83253: an ISO offset column typed over several rows (the first cell is empty)
+   // keeps each value's instant through the query run
+   @Test
+   void isoOffsetColumnOverSeveralRows() throws Exception {
+      OneDriveQuery query = query("Test/events.csv",
+         "Id,When\n" +
+         "1,\n" +
+         "2,2026-02-05T14:30:00+01:00\n" +
+         "3,2026-02-06T09:00:00Z\n" +
+         "4,2026-02-07\n");
+      Object[][] data = run(query);
+
+      assertEquals("timeInstant", type(query, "When"));
+      assertEquals("yyyy-MM-dd'T'HH:mm:ssXXX", column(query, "When").getFormat());
+      assertNull(data[1][1]);
+      assertEquals(Instant.parse("2026-02-05T13:30:00Z"), ((Date) data[2][1]).toInstant());
+      assertEquals(Instant.parse("2026-02-06T09:00:00Z"), ((Date) data[3][1]).toInstant());
+      // a date-only row fails the format and is read by the fallback
+      assertEquals(midnight("2026-02-07"), ((Date) data[4][1]).toInstant());
+   }
+
+   // the instant the conversion gives a date without a time: midnight in the zone it uses
+   private static Instant midnight(String date) {
+      Date value = (Date) Tool.getData("timeInstant", date);
+      assertNotNull(value, date);
+      return value.toInstant();
    }
 
    private OneDriveQuery query(String path, String text) {

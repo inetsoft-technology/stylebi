@@ -40,7 +40,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * Bug #83223, #83253: the column types of a delimited text file loaded by the OneDrive and
  * Server File connectors are merged from the rows of the file, not taken from the first data
  * row. The files are read the way {@code OneDriveFileUtil.getTextHeader} reads them.
- * The ISO 'T', 'Z', offset and zone-name date shapes are left to the date typing tests.
+ * The ISO 'T', offset and zone-name formats come from {@link TextUtil#getType} (Bug #83226);
+ * the cases here check how a column of them is merged over several rows.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class },
@@ -227,6 +228,63 @@ class DelimitedFileReaderTypeTest {
 
       assertEquals(XSchema.STRING, col.getType());
       assertNull(col.getFormat());
+   }
+
+   // ---- ISO date-times, offsets and zone names (#83226) merged over several rows ----
+
+   @Test
+   void isoOffsetColumnWithAnEmptyCell() throws Exception {
+      assertDateColumn(XSchema.TIME_INSTANT, "yyyy-MM-dd'T'HH:mm:ssXXX",
+                       "", "2026-02-05T14:30:00+01:00", "2026-02-06T09:00:00Z");
+   }
+
+   @Test
+   void isoOffsetExtendsAPlainDate() throws Exception {
+      // the date-only format is a prefix of the ISO format, either order
+      assertDateColumn(XSchema.TIME_INSTANT, "yyyy-MM-dd'T'HH:mm:ssXXX",
+                       "2026-02-05", "2026-02-06T09:00:00+01:00");
+      assertDateColumn(XSchema.TIME_INSTANT, "yyyy-MM-dd'T'HH:mm:ssXXX",
+                       "2026-02-06T09:00:00+01:00", "2026-02-05");
+      // an offset extends the same time without one
+      assertDateColumn(XSchema.TIME_INSTANT, "yyyy-MM-dd'T'HH:mm:ss.SXXX",
+                       "2026-02-05T14:30:00", "2026-02-06T09:00:00.123+01:00");
+   }
+
+   @Test
+   void differentOffsetWidthsKeepTheFirstFormat() throws Exception {
+      // XX (+0100) is not a prefix of XXX (+01:00): the first one is kept, the other rows are
+      // read by the fallback at run time
+      assertDateColumn(XSchema.TIME_INSTANT, "yyyy-MM-dd'T'HH:mm:ssXX",
+                       "2026-02-05T14:30:00+0100", "2026-02-06T09:00:00+01:00");
+      assertDateColumn(XSchema.TIME_INSTANT, "yyyy-MM-dd'T'HH:mm:ssXXX",
+                       "2026-02-06T09:00:00+01:00", "2026-02-05T14:30:00+0100");
+   }
+
+   @Test
+   void zoneNameExtendsTheSameTime() throws Exception {
+      assertDateColumn(XSchema.TIME_INSTANT, "yyyy-MM-dd HH:mm z",
+                       "2026-02-05 14:30", "2026-02-05 14:30 PST", "2026-02-06 09:00 CET");
+   }
+
+   @Test
+   void isoDateTimeMixedWithANumberIsAString() throws Exception {
+      assertDateColumn(XSchema.STRING, null, "2026-02-05T14:30:00+01:00", "12");
+   }
+
+   private static void assertDateColumn(String type, String format, String... values)
+      throws Exception
+   {
+      StringBuilder text = new StringBuilder("Id;When\n");
+
+      for(int i = 0; i < values.length; i++) {
+         text.append("r").append(i).append(';').append(values[i]).append('\n');
+      }
+
+      XTypeNode col = child(read(text.toString(), false, true, true, ";",
+                                 DelimitedFileReader.TYPE_ROWS), "When");
+
+      assertEquals(type, col.getType(), String.join(" | ", values));
+      assertEquals(format, col.getFormat(), String.join(" | ", values));
    }
 
    // ---- the window ----
