@@ -567,3 +567,230 @@ describe("LinearColorPane — the main dialog [shell switch off]", () => {
       expect(container.querySelector(".linear-pane, .linear-pane__footer")).toBeNull();
    });
 });
+
+// ---------------------------------------------------------------------------
+// Issue #83363: a dark contour's Teal drawn mirrored, and the click rules on a marked contour
+// ---------------------------------------------------------------------------
+
+describe("LinearColorPane - dark contour Teal [#83363]", () => {
+   beforeEach(() => document.body.classList.add("viz-shell"));
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   async function renderContour(frame: V.ColorFrameModel, props: Record<string, unknown> = {}) {
+      server.use(
+         http.get(HIDDEN_LINEAR_FRAMES_URI, () => HttpResponse.json(ALL_HIDDEN))
+      );
+      const result = await renderPane(frame, { vsId: "vs1", assemblyName: "Chart1", ...props });
+
+      await waitFor(() => {
+         expect(result.fixture.componentInstance.hiddenFrames).toEqual(ALL_HIDDEN);
+      });
+      result.fixture.detectChanges();
+      return result;
+   }
+
+   function tealStrip(container: HTMLElement): HTMLElement {
+      return container.querySelector('.linear-pane__strip img[src="assets/Teal.png"]').parentElement;
+   }
+
+   function reversedStrips(container: HTMLElement): string[] {
+      return Array.from(container.querySelectorAll(".linear-pane__strip--reversed img"))
+         .map(i => i.getAttribute("src"));
+   }
+
+   function flaggedTeal(): V.TealColorModel {
+      const teal = new V.TealColorModel();
+      teal.darkDirection = true;
+      return teal;
+   }
+
+   function emissions(fixture: any): V.ColorFrameModel[] {
+      const emitted: V.ColorFrameModel[] = [];
+      fixture.componentInstance.onChangeColorFrame.subscribe((f: V.ColorFrameModel) => emitted.push(f));
+      return emitted;
+   }
+
+   const DARK = { contourModern: true, darkContour: true };
+   const LIGHT = { contourModern: true, darkContour: false };
+
+   // AC10a: the current flagged Teal is mirrored; the ring stays on the strip
+   it("mirrors the current flagged Teal of a dark contour, on the image only", async () => {
+      const { container } = await renderContour(flaggedTeal(), DARK);
+      const strip = tealStrip(container);
+
+      expect(strip.classList.contains("linear-pane__strip--reversed")).toBe(true);
+      expect(strip.classList.contains("linear-pane__strip--selected")).toBe(true);
+      expect(reversedStrips(container)).toEqual(["assets/Teal.png"]);
+   });
+
+   // AC10b: Teal is not current, its row is mirrored
+   it("mirrors the Teal row when Teal is not the current ramp", async () => {
+      const { container } = await renderContour(new V.AmberColorModel(), DARK);
+
+      expect(reversedStrips(container)).toEqual(["assets/Teal.png"]);
+      expect(tealStrip(container).classList.contains("linear-pane__strip--selected")).toBe(false);
+   });
+
+   // AC10c: not mirrored for an unflagged or author Teal, a light contour or a light surface
+   it("does not mirror an unflagged current Teal", async () => {
+      const { container } = await renderContour(new V.TealColorModel(), DARK);
+      expect(reversedStrips(container)).toEqual([]);
+   });
+
+   it("does not mirror an author Teal", async () => {
+      const author = new V.TealColorModel();
+      author.changed = true;
+      const { container } = await renderContour(author, DARK);
+      expect(reversedStrips(container)).toEqual([]);
+   });
+
+   it("does not mirror a light contour or one over a light surface", async () => {
+      const { container } = await renderContour(flaggedTeal(), LIGHT);
+      expect(reversedStrips(container)).toEqual([]);
+   });
+
+   // AC11: a Teal pick from another ramp emits changed=false and darkDirection=true, dark and light
+   it.each([["dark", DARK], ["light", LIGHT]])(
+      "emits an unchanged Teal with the dark direction when Teal is picked (%s)",
+      async (_name, props) => {
+         const { fixture, container } = await renderContour(new V.AmberColorModel(), props);
+         const emitted = emissions(fixture);
+
+         await userEvent.click(radioByLabel(TEAL));
+         fixture.detectChanges();
+
+         const last = emitted[emitted.length - 1];
+         expect(last.clazz).toMatch(/\.TealColorModel$/);
+         expect(last.changed).toBe(false);
+         expect(last.darkDirection).toBe(true);
+         expect(reversedStrips(container)).toEqual(props.darkContour ? ["assets/Teal.png"] : []);
+      });
+
+   // AC11: clicking the current ramp by radio or strip emits nothing
+   it("emits nothing when the current ramp is clicked by its radio or its strip", async () => {
+      const frame = flaggedTeal();
+      const { fixture, container } = await renderContour(frame, DARK);
+      const emitted = emissions(fixture);
+
+      await userEvent.click(radioByLabel(TEAL));
+      await userEvent.click(container.querySelector('.linear-pane__strip img[src="assets/Teal.png"]'));
+      fixture.detectChanges();
+
+      expect(emitted).toEqual([]);
+      expect(fixture.componentInstance.frame).toBe(frame);
+   });
+
+   // AC11: another ramp is an author pick
+   it("emits a changed frame when another ramp is picked", async () => {
+      const { fixture } = await renderContour(flaggedTeal(), DARK);
+      const emitted = emissions(fixture);
+
+      await userEvent.click(radioByLabel(AMBER));
+
+      const last = emitted[emitted.length - 1];
+      expect(last.clazz).toMatch(/\.AmberColorModel$/);
+      expect(last.changed).toBe(true);
+      expect(last.darkDirection).toBeFalsy();
+   });
+
+   // AC10d: family layout with an author Blues current
+   it("in the family layout, re-clicking Blues emits nothing, Teal is mirrored and its pick emits Teal", async () => {
+      const blues = new V.BluesColorModel();
+      blues.changed = true;
+      const { fixture } = await renderContour(blues, DARK);
+      const single = dropdowns(fixture)[0];
+      expect(single.colorFrame).toBe("BluesColorModel");
+      expect(single.reversedFrame).toBe("TealColorModel");
+
+      const emitted = emissions(fixture);
+      single.colorFrameChange.emit("BluesColorModel");
+      expect(emitted).toEqual([]);
+
+      single.colorFrameChange.emit("TealColorModel");
+      const last = emitted[emitted.length - 1];
+      expect(last.clazz).toMatch(/\.TealColorModel$/);
+      expect(last.changed).toBe(false);
+      expect(last.darkDirection).toBe(true);
+   });
+
+   // AC12: with the shell switch off the main markup is unchanged and unmirrored, the clicks follow
+   // the chart's mark
+   it("keeps the main markup unmirrored with the shell switch off, and the click rules", async () => {
+      document.body.classList.remove("viz-shell");
+      const frame = flaggedTeal();
+      const { fixture, container } = await renderContour(frame, DARK);
+      const emitted = emissions(fixture);
+
+      expect(container.querySelector(".popup-editor__container")).not.toBeNull();
+      expect(container.querySelector('[class*="reversed"]')).toBeNull();
+      expect(container.querySelector('.color-strip img[src="assets/Teal.png"]').getAttribute("class"))
+         .toBeNull();
+
+      await userEvent.click(radioByLabel(TEAL));
+      expect(emitted).toEqual([]);
+
+      await userEvent.click(radioByLabel(AMBER));
+      await userEvent.click(radioByLabel(TEAL));
+      const last = emitted[emitted.length - 1];
+      expect(last.changed).toBe(false);
+      expect(last.darkDirection).toBe(true);
+      expect(container.querySelector('[class*="reversed"]')).toBeNull();
+   });
+
+   // AC11 / AC26: a host without contourModern and a classic contour work as today
+   it("works as today for a host without contourModern and for a classic contour", async () => {
+      const { fixture } = await renderContour(new V.TealColorModel());
+      const emitted = emissions(fixture);
+
+      await userEvent.click(radioByLabel(AMBER));
+      await userEvent.click(radioByLabel(TEAL));
+      const last = emitted[emitted.length - 1];
+      expect(last.clazz).toMatch(/\.TealColorModel$/);
+      expect(last.changed).toBe(true);
+      expect(last.darkDirection).toBeFalsy();
+
+      // a re-click still emits, as today
+      const before = emitted.length;
+      fixture.componentInstance.switchColorModel(fixture.componentInstance.TealColorModel.clazz);
+      expect(emitted.length).toBe(before + 1);
+   });
+
+   // AC11: Reset to Default behaves as today, the original frame comes back
+   it("restores the original frame on Reset to Default", async () => {
+      const frame = new V.TealColorModel();
+      const { fixture } = await renderContour(frame, DARK);
+      const emitted = emissions(fixture);
+
+      await userEvent.click(radioByLabel(AMBER));
+      await userEvent.click(screen.getByTitle(RESET_DEFAULT));
+
+      expect(fixture.componentInstance.frame).toBe(frame);
+      expect(emitted[emitted.length - 1]).toBe(frame);
+   });
+});
+
+describe("LinearColorDropdown - mirrored menu thumbnail [#83363]", () => {
+   it("mirrors only the thumbnail named by reversedFrame", async () => {
+      const { container, fixture } = await render(LinearColorDropdown, {
+         componentProperties: {
+            colorFrames: ["AmberColorModel", "TealColorModel"],
+            colorFrame: "BluesColorModel",
+            reversedFrame: "TealColorModel"
+         }
+      });
+
+      expect(container.querySelector("button img").classList.contains("color-thumbnail--reversed"))
+         .toBe(false);
+
+      await userEvent.click(container.querySelector("button"));
+      fixture.detectChanges();
+
+      await waitFor(() => {
+         expect(document.querySelector('.thumbnail-item img[src="assets/Teal.png"]')).not.toBeNull();
+      });
+      expect(document.querySelector('.thumbnail-item img[src="assets/Teal.png"]').classList
+         .contains("color-thumbnail--reversed")).toBe(true);
+      expect(document.querySelector('.thumbnail-item img[src="assets/Amber.png"]').classList
+         .contains("color-thumbnail--reversed")).toBe(false);
+   });
+});

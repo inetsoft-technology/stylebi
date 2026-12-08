@@ -91,6 +91,8 @@ export class ChartBindingModel extends BindingModel implements ChartAestheticMod
    stackMeasures: boolean;
    hasDateComparison: boolean;
    vizModern?: boolean;
+   // a contour on a dark mark with no light surface of its own
+   darkContour?: boolean;
    // relation chart
    nodeColorField: AestheticInfo;
    nodeSizeField: AestheticInfo;

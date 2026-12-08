@@ -71,6 +71,10 @@ export class ColorCell extends AestheticIconCell {
     * else defaultColor); null draws the frame's own color.
     */
    @Input() swatchColor: string = null;
+   /**
+    * Mirror the ramp image, for a Teal that a dark contour draws in reverse.
+    */
+   @Input() reversed: boolean = false;
 
    get frameType() {
       if(!this.frameModel) {

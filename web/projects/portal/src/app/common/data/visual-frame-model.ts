@@ -28,6 +28,8 @@ export class VisualFrameModel {
 
 export class ColorFrameModel extends VisualFrameModel {
    clazz: string = "inetsoft.web.binding.model.graph.aesthetic.ColorFrameModel";
+   // a chart-level Teal a dark contour draws in reverse
+   darkDirection?: boolean;
 }
 
 export class StaticColorModel extends ColorFrameModel {

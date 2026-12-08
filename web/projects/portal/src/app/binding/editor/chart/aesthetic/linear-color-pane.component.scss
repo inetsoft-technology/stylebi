@@ -98,6 +98,11 @@
     outline: 2px solid var(--inet-primary-color);
     outline-offset: 2px;
   }
+
+  // a Teal a dark contour draws in reverse: the image only, the ring stays on the strip
+  &--reversed img {
+    transform: scaleX(-1);
+  }
 }
 
 .linear-pane__smooth.form-check {

@@ -611,6 +611,18 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
       this.vizModern = vizModern;
    }
 
+   /**
+    * Whether the chart is a contour on a dark mark with no light surface of its own under it,
+    * so its editor shows a reversed Teal mirrored.
+    */
+   public boolean isDarkContour() {
+      return darkContour;
+   }
+
+   public void setDarkContour(boolean darkContour) {
+      this.darkContour = darkContour;
+   }
+
    @Override
    public AestheticInfo getNodeColorField() {
       return nodeColorField;
@@ -657,6 +669,7 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
    private boolean separated = true;
    private boolean hasDateComparison;
    private boolean vizModern;
+   private boolean darkContour;
    private int chartType = GraphTypes.CHART_AUTO;
    private int rtChartType = GraphTypes.CHART_AUTO;
    private String mapType = "";

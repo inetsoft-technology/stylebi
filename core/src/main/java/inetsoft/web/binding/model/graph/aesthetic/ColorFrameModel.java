@@ -32,4 +32,20 @@ public abstract class ColorFrameModel extends VisualFrameModel {
                  wrapper instanceof LinearColorFrameWrapper ramp && ramp.isAuthorRamp() &&
                  ramp.getVisualFrame() instanceof SplineColorFrame);
    }
+
+   /**
+    * Check whether a dark contour draws this chart-level Teal in reverse.
+    */
+   public boolean isDarkDirection() {
+      return darkDirection;
+   }
+
+   /**
+    * Set whether a dark contour draws this chart-level Teal in reverse.
+    */
+   public void setDarkDirection(boolean darkDirection) {
+      this.darkDirection = darkDirection;
+   }
+
+   private boolean darkDirection;
 }

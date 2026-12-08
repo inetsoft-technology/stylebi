@@ -54,6 +54,7 @@ import inetsoft.uql.viewsheet.graph.TextLayout;
 import inetsoft.uql.viewsheet.graph.TextLayoutItem;
 import inetsoft.uql.viewsheet.graph.aesthetic.BrushingColor;
 import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameContext;
+import inetsoft.uql.viewsheet.graph.aesthetic.VisualFrameWrapper;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.*;
 import inetsoft.util.css.CSSDictionary;
@@ -245,6 +246,7 @@ public abstract class GraphGenerator {
       super();
 
       this.vizContext = VizContext.of(chart);
+      this.chartFormat = chart.getFormat();
       this.chartPadding = chart.getPadding();
       this.companionBrushing = resolveCompanionBrushing(vizContext);
       this.graphSize = size;
@@ -486,6 +488,7 @@ public abstract class GraphGenerator {
       super();
 
       this.vizContext = VizContext.LEGACY;
+      this.chartFormat = null;
       this.chartPadding = null;
       this.companionBrushing = resolveCompanionBrushing(vizContext);
       this.graphSize = size;
@@ -1875,6 +1878,13 @@ public abstract class GraphGenerator {
                return true;
             });
          }
+         // a dark contour draws its seeded Teal in reverse, onto a new frame: without a colour
+         // legend, colors is the stored frame itself
+         else if(colors != null && colors.getClass() == TealColorFrame.class &&
+            drawsDarkContour())
+         {
+            colors = ReversedTealColorFrame.from((TealColorFrame) colors);
+         }
 
          // when brushing, leave the element colour frames alone: the PointSelector above reads
          // the brush condition off them. that condition is still needed, but on a modern chart it
@@ -1903,6 +1913,16 @@ public abstract class GraphGenerator {
          form.setLevels(plot.getContourLevels());
          form.setBandwidth(plot.getContourBandwidth());
       }
+   }
+
+   // the surface is read only for a contour that could draw in reverse
+   private boolean drawsDarkContour() {
+      VisualFrameWrapper wrapper = info.getColorFrameWrapper();
+      int type = info.getChartType();
+
+      return DivergingRamps.drawsDarkDirection(wrapper, type, vizContext, null) &&
+         DivergingRamps.drawsDarkDirection(wrapper, type, vizContext,
+            DivergingRamps.contourSurface(info, desc, chartFormat, vizContext, graphSize));
    }
 
    private int getContourCellSize(PlotDescriptor plot) {
@@ -9008,6 +9028,7 @@ public abstract class GraphGenerator {
     * assembly; the report constructor knows there is none.
     */
    protected final VizContext vizContext;
+   private final VSCompositeFormat chartFormat; // the assembly's card format, null without one
    protected final Insets chartPadding; // the assembly's padding, null without an assembly
    private final Set<AxisSpec> seededOffLines = Collections.newSetFromMap(new IdentityHashMap<>());
    protected EGraph graph; // element graph

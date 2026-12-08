@@ -31,6 +31,8 @@ import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.graph.aesthetic.BluesColorFrameWrapper;
+import inetsoft.uql.viewsheet.graph.aesthetic.TealColorFrameWrapper;
 import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.web.viewsheet.model.RuntimeViewsheetRef;
@@ -210,6 +212,42 @@ class WizardSeededLinearFrameTest {
    @Test
    void anUnmarkedContourMapIsBornOnBlues() {
       assertInstanceOf(BluesColorFrame.class, contourMapColorFrame(null));
+   }
+
+   /** Issue #83363, Requirement 2: a wizard contour on a modern mark carries the dark direction. */
+   @Test
+   void aModernWizardContourCarriesTheDarkDirection() {
+      for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK }) {
+         ContourScatterChartFilter scatter =
+            new ContourScatterChartFilter(new AssetEntry[0], tempInfo(0, 2), List.of(), false);
+         scatter.setVizContext(contextOf(mark));
+         assertDarkDirection(scatter.createChartInfo(combination(of(0), of(1), of())), true);
+
+         ContourMapChartFilter map = new ContourMapChartFilter(
+            new AssetEntry[0], tempInfo(0, 2), new ColumnSelection(), List.of(), false);
+         map.setVizContext(contextOf(mark));
+         assertDarkDirection(map.createChartInfo(combination(of(), of(0), of(1))), true);
+      }
+   }
+
+   /** Issue #83363: a classic wizard contour is born on Blues without it. */
+   @Test
+   void aClassicWizardContourDoesNotCarryTheDarkDirection() {
+      ContourScatterChartFilter scatter =
+         new ContourScatterChartFilter(new AssetEntry[0], tempInfo(0, 2), List.of(), false);
+      scatter.setVizContext(contextOf(null));
+      VSChartInfo info = scatter.createChartInfo(combination(of(0), of(1), of()));
+      assertNotNull(info, "the filter rejected the fixture");
+      assertInstanceOf(BluesColorFrameWrapper.class, info.getColorFrameWrapper());
+      assertFalse(((BluesColorFrameWrapper) info.getColorFrameWrapper()).isDarkDirection());
+   }
+
+   private void assertDarkDirection(VSChartInfo info, boolean dark) {
+      assertNotNull(info, "the filter rejected the fixture");
+      assertInstanceOf(TealColorFrameWrapper.class, info.getColorFrameWrapper());
+      TealColorFrameWrapper wrapper = (TealColorFrameWrapper) info.getColorFrameWrapper();
+      assertFalse(wrapper.isAuthorRamp());
+      assertEquals(dark, wrapper.isDarkDirection());
    }
 
    /** x and y each take a measure, the last two land on size and colour. */

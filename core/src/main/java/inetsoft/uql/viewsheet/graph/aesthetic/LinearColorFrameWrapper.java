@@ -43,6 +43,20 @@ public abstract class LinearColorFrameWrapper extends ColorFrameWrapper {
       this.authorRamp = authorRamp;
    }
 
+   /**
+    * Check whether a dark contour draws this seeded Teal in reverse, its densest level palest.
+    */
+   public boolean isDarkDirection() {
+      return darkDirection;
+   }
+
+   /**
+    * Set whether a dark contour draws this seeded Teal in reverse.
+    */
+   public void setDarkDirection(boolean darkDirection) {
+      this.darkDirection = darkDirection;
+   }
+
    @Override
    protected void writeAttributes(PrintWriter writer) {
       super.writeAttributes(writer);
@@ -50,12 +64,17 @@ public abstract class LinearColorFrameWrapper extends ColorFrameWrapper {
       if(authorRamp) {
          writer.print(" authorRamp=\"true\"");
       }
+
+      if(darkDirection) {
+         writer.print(" darkDirection=\"true\"");
+      }
    }
 
    @Override
    protected void parseAttributes(Element tag) throws Exception {
       super.parseAttributes(tag);
       authorRamp = "true".equals(Tool.getAttribute(tag, "authorRamp"));
+      darkDirection = "true".equals(Tool.getAttribute(tag, "darkDirection"));
    }
 
    @Override
@@ -70,8 +89,12 @@ public abstract class LinearColorFrameWrapper extends ColorFrameWrapper {
 
    private boolean sameRamp(Object obj) {
       return obj instanceof LinearColorFrameWrapper &&
-         authorRamp == ((LinearColorFrameWrapper) obj).authorRamp;
+         authorRamp == ((LinearColorFrameWrapper) obj).authorRamp &&
+         darkDirection == ((LinearColorFrameWrapper) obj).darkDirection;
    }
 
    private boolean authorRamp;
+   private boolean darkDirection;
+   // the id before darkDirection, so a serialized wrapper still reads
+   private static final long serialVersionUID = 6405274542751241028L;
 }

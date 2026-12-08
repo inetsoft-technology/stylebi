@@ -100,6 +100,13 @@ public class VSCompositeFormat implements XVSFormat {
    }
 
    /**
+    * Whether the background is the author's or the CSS's, not the default tier's.
+    */
+   public boolean isAuthorBackground() {
+      return !backgroundFromDefaultTier();
+   }
+
+   /**
     * Whether the default tier holds the card tint and the background resolves from it.
     */
    public boolean isDefaultCardTint() {

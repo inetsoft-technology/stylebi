@@ -44,9 +44,11 @@ import { of } from "rxjs";
 import { DndService } from "../../../../common/dnd/dnd.service";
 import { GraphTypes } from "../../../../common/graph-types";
 import {
+   AmberColorModel,
    CategoricalColorModel,
    GradientColorModel,
-   StaticColorModel
+   StaticColorModel,
+   TealColorModel
 } from "../../../../common/data/visual-frame-model";
 import { TestUtils } from "../../../../common/test/test-utils";
 import { UIContextService } from "../../../../common/services/ui-context.service";
@@ -472,5 +474,101 @@ describe("ColorFieldMc — fixed mapping dialog dismissed [Group 6, Risk 3]", ()
 
       expect(afterDialog).toBe(before);
       expect(editorService.changeChartAesthetic).not.toHaveBeenCalled();
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Issue #83363: the dark contour inputs passed to the pane, and the mirrored shelf cell
+// ---------------------------------------------------------------------------
+
+describe("ColorFieldMc - dark contour Teal [#83363]", () => {
+   afterEach(() => document.body.classList.remove("viz-shell"));
+
+   function contourModel(darkContour: boolean, flagged: boolean) {
+      const bindingModel = TestUtils.createMockChartBindingModel();
+      bindingModel.chartType = GraphTypes.CHART_SCATTER_CONTOUR;
+      bindingModel.yfields = [TestUtils.createMockChartAggregateRef("Sum(qty)")];
+      const teal = new TealColorModel();
+      teal.darkDirection = flagged;
+      bindingModel.colorFrame = teal;
+      bindingModel.vizModern = true;
+      bindingModel.darkContour = darkContour;
+      return bindingModel;
+   }
+
+   function shelfImg(container: HTMLElement): HTMLImageElement {
+      return container.querySelector(".visual-cell-container color-cell img");
+   }
+
+   it("mirrors the shelf cell with vizShell, darkContour and a flagged Teal", async () => {
+      document.body.classList.add("viz-shell");
+      const { container } = await renderColorFieldMc(contourModel(true, true));
+
+      expect(shelfImg(container).getAttribute("src")).toBe("assets/color_Teal.png");
+      expect(shelfImg(container).classList.contains("color-cell__img--reversed")).toBe(true);
+   });
+
+   it("does not mirror an unflagged Teal", async () => {
+      document.body.classList.add("viz-shell");
+      const { container } = await renderColorFieldMc(contourModel(true, false));
+
+      expect(shelfImg(container).classList.contains("color-cell__img--reversed")).toBe(false);
+   });
+
+   it("does not mirror without darkContour", async () => {
+      document.body.classList.add("viz-shell");
+      const { container } = await renderColorFieldMc(contourModel(false, true));
+
+      expect(shelfImg(container).classList.contains("color-cell__img--reversed")).toBe(false);
+   });
+
+   it("does not mirror the classic shelf cell with the shell switch off", async () => {
+      const { container } = await renderColorFieldMc(contourModel(true, true));
+
+      expect(shelfImg(container).getAttribute("src")).toBe("assets/color_Teal.png");
+      expect(shelfImg(container).classList.contains("color-cell__img--reversed")).toBe(false);
+   });
+
+   it("passes contourModern and darkContour to the linear pane", async () => {
+      document.body.classList.add("viz-shell");
+      const bindingModel = contourModel(true, false);
+      bindingModel.colorFrame = new AmberColorModel();
+      const { container, fixture } = await renderColorFieldMc(bindingModel);
+
+      expect(fixture.componentInstance.contourModern).toBe(true);
+      expect(fixture.componentInstance.darkContour).toBe(true);
+
+      await openColorDropdown(container, fixture);
+      await waitFor(() => {
+         expect(document.querySelector("linear-color-pane .linear-pane")).toBeTruthy();
+      });
+
+      // nothing is hidden here, so the pane shows the family layout: open Single Hue
+      await userEvent.click(document.querySelector("linear-color-pane linear-color-dropdown button"));
+      fixture.detectChanges();
+      await waitFor(() => {
+         expect(document.querySelector('.thumbnail-item img[src="assets/Teal.png"]')).toBeTruthy();
+      });
+
+      // darkContour reached the pane: the Teal on offer is mirrored
+      const tealThumb = document.querySelector('.thumbnail-item img[src="assets/Teal.png"]');
+      expect(tealThumb.classList.contains("color-thumbnail--reversed")).toBe(true);
+
+      // contourModern reached the pane: a Teal pick is the seeded Teal with the dark direction
+      await userEvent.click(tealThumb);
+      fixture.detectChanges();
+
+      expect(bindingModel.colorFrame.clazz).toMatch(/\.TealColorModel$/);
+      expect(bindingModel.colorFrame.changed).toBe(false);
+      expect((bindingModel.colorFrame as TealColorModel).darkDirection).toBe(true);
+   });
+
+   it("leaves the pane's contour inputs off for a classic contour", async () => {
+      const bindingModel = contourModel(false, false);
+      bindingModel.vizModern = false;
+      const { fixture } = await renderColorFieldMc(bindingModel);
+
+      expect(fixture.componentInstance.contourModern).toBe(false);
+      expect(fixture.componentInstance.darkContour).toBe(false);
    });
 });

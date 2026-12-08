@@ -221,6 +221,22 @@ export class ColorFieldMc extends AestheticFieldMc {
       return GraphTypes.isContour(this.getChartType());
    }
 
+   /** A contour on the chart's own modern mark. */
+   get contourModern(): boolean {
+      return !!this.bindingModel?.vizModern && this.isContour();
+   }
+
+   /** A contour on a dark mark with no light surface of its own. */
+   get darkContour(): boolean {
+      return !!this.bindingModel?.darkContour;
+   }
+
+   /** A Teal the dark contour draws in reverse, shown mirrored. */
+   isReversedTeal(frame: VisualFrameModel): boolean {
+      return this.darkContour && !!frame?.clazz?.endsWith(".TealColorModel") &&
+         !!(<ColorFrameModel> frame).darkDirection;
+   }
+
    get paneLabel(): string {
       return "_#(js:Edit Color)";
    }

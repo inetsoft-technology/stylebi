@@ -113,6 +113,14 @@ public class ChangeChartTypeProcessor extends ChangeChartProcessor {
    }
 
    /**
+    * Set whether a contour this change creates with the seeded Teal draws it in reverse on a dark
+    * mark. On by default; a runtime chart-type script turns it off.
+    */
+   public void setStampsDarkDirection(boolean stampsDarkDirection) {
+      this.stampsDarkDirection = stampsDarkDirection;
+   }
+
+   /**
     * Process.
     */
    public ChartInfo process() {
@@ -193,7 +201,7 @@ public class ChangeChartTypeProcessor extends ChangeChartProcessor {
    private void fixColorFrame(int oldType, int newType) {
       if(GraphTypes.isContour(newType)) {
          if(!(info.getColorFrame() instanceof LinearColorFrame)) {
-            info.setColorFrame(VSChartPaletteDefaults.defaultLinearFrame(vizContext));
+            VSChartPaletteDefaults.seedContourRamp(info, vizContext, stampsDarkDirection);
          }
       }
       else if(!(info.getColorFrame() instanceof StaticColorFrame)) {
@@ -1653,6 +1661,10 @@ public class ChangeChartTypeProcessor extends ChangeChartProcessor {
          else {
             info.setColorFrameWrapper(vizContext.modern ? new TealColorFrameWrapper()
                                       : new BluesColorFrameWrapper());
+
+            if(stampsDarkDirection) {
+               VSChartPaletteDefaults.markDarkDirection(info.getColorFrameWrapper(), vizContext);
+            }
          }
       }
 
@@ -1683,6 +1695,7 @@ public class ChangeChartTypeProcessor extends ChangeChartProcessor {
    private ChartDescriptor desc;
    private boolean forced = true; // forced change to auto if without measure
    private final VizContext vizContext;
+   private boolean stampsDarkDirection = true;
 
    private static final Logger LOG =
       LoggerFactory.getLogger(ChangeChartTypeProcessor.class);
