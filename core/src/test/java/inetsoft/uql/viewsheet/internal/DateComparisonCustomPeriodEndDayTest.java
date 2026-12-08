@@ -93,6 +93,27 @@ class DateComparisonCustomPeriodEndDayTest {
       assertTrue(conditions == null || conditions.getSize() == 0);
    }
 
+   @Test
+   void periodNamedGroupAlsoIncludesTheWholeEndDay() {
+      CustomPeriods periods = (CustomPeriods) custom(
+         new String[] { "2019-12-31", "2019-12-31" },
+         new String[] { "2020-02-29", "2020-03-01" }).getPeriods();
+      inetsoft.uql.asset.DCNamedGroupInfo info =
+         DateComparisonUtil.createCustomRangeNameGroup(periods);
+      Calendar cal = Calendar.getInstance();
+
+      for(String name : info.getGroups(false)) {
+         List<?> values = info.getGroupValue(name);
+         Date start = (Date) values.get(0);
+         Date end = (Date) values.get(1);
+         cal.setTime(end);
+         assertEquals(23, cal.get(Calendar.HOUR_OF_DAY), name);
+         assertEquals(999, cal.get(Calendar.MILLISECOND), name);
+         cal.setTime(start);
+         assertEquals(0, cal.get(Calendar.HOUR_OF_DAY), name);
+      }
+   }
+
    private static ConditionGroup group(String type, String[]... ranges) {
       ConditionList conditions = custom(ranges).getDateComparisonConditions(ref(type));
       assertNotNull(conditions);

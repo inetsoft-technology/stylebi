@@ -1243,7 +1243,7 @@ public class DateComparisonInfo implements Cloneable, XMLSerializable {
       return calendar.getTime();
    }
 
-   private Date setTimeToEndOfDay(Date date) {
+   static Date setTimeToEndOfDay(Date date) {
       Calendar calendar = getCalendar();
       calendar.setTime(date);
       setTimeToEndOfDay(calendar);
@@ -1251,7 +1251,7 @@ public class DateComparisonInfo implements Cloneable, XMLSerializable {
       return calendar.getTime();
    }
 
-   private void setTimeToEndOfDay(Calendar calendar) {
+   private static void setTimeToEndOfDay(Calendar calendar) {
       calendar.set(Calendar.HOUR_OF_DAY, 23);
       calendar.set(Calendar.MINUTE, 59);
       calendar.set(Calendar.SECOND, 59);
