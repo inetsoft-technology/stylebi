@@ -2550,4 +2550,21 @@ class WorksheetReadServiceTest {
          assertEquals(200, m.maxColumns());
       }
    }
+
+   @Test
+   void omitsTheColumnLimitWhenTheSettingIsNotANumber() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a", "b"));
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      try(MockedStatic<Util> util = mockStatic(Util.class)) {
+         util.when(Util::getOrganizationMaxColumn).thenThrow(new NumberFormatException("abc"));
+
+         WorksheetModel m = new WorksheetReadService().read(rws);
+
+         assertNull(m.maxColumns());
+         assertEquals(1, m.tables().size());
+      }
+   }
 }
