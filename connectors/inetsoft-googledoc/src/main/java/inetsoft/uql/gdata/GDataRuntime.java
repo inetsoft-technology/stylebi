@@ -192,10 +192,10 @@ public class GDataRuntime extends TabularRuntime {
          table.complete();
          table.dispose();
          LOG.error("Failed to execute Google query: {}", ds.getName(), ex);
-         String msg = "Failed to execute Google query: " + ds.getName() +
-            " (" + ex.getMessage() + ")";
-         Tool.addUserMessage(msg);
-         handleError(params, ex, () -> null);
+         // Bug #83465, fail the query instead of returning an empty table: an empty table is
+         // indistinguishable from real data and would be cached as the query result
+         throw new RuntimeException(
+            "Failed to execute Google query: " + ds.getName() + " (" + ex.getMessage() + ")", ex);
       }
 
       return new XTableTableNode(table);
