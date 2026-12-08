@@ -52,7 +52,7 @@ public class Gop1_4 extends Gop1_3 {
                                  RenderingHints.VALUE_FRACTIONALMETRICS_ON);
          }
 
-         g2d.drawString(str, x, y);
+         GlyphFallback.drawString(g2d, str, x, y);
 
          if(hint != null) {
             g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, hint);

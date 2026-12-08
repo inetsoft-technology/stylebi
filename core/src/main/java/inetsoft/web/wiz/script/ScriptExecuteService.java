@@ -20,6 +20,7 @@ package inetsoft.web.wiz.script;
 import inetsoft.report.LibManager;
 import inetsoft.report.LibManagerProvider;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.web.wiz.viewsheet.ExportWriteGuard;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.script.viewsheet.VSAScriptable;
@@ -226,6 +227,15 @@ public class ScriptExecuteService {
     * the checkpoint-after-every-run behavior of Bug #78662.</p>
     */
    private ScriptExecResult execute(RuntimeViewsheet rvs, ScriptTarget target) throws PairingException {
+      // a script can write anywhere, so it is refused while an export holds the runtime (Bug #82612)
+      try(ExportWriteGuard guard = ExportWriteGuard.begin(rvs, null)) {
+         return executeGuarded(rvs, target);
+      }
+   }
+
+   private ScriptExecResult executeGuarded(RuntimeViewsheet rvs, ScriptTarget target)
+      throws PairingException
+   {
       String before = viewsheetXml(rvs.getViewsheet());
 
       try {
