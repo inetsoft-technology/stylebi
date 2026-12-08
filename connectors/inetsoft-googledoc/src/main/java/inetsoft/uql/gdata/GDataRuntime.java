@@ -232,11 +232,10 @@ public class GDataRuntime extends TabularRuntime implements TabularCatalogProvid
     * condition -- the loop stops on {@code nextPageToken == null}, so a large page size cannot
     * become a silent truncation cap (X3).
     *
-    * <p>The field mask requests only {@code id} (and {@code nextPageToken}) -- {@code name} is
-    * deliberately NOT fetched. Nothing in this connector reads {@code File.getName()}: a level-2
-    * failure for one spreadsheet propagates rather than being caught and logged per spreadsheet
-    * (A11 requires the propagation), so there is no per-spreadsheet log message that would need a
-    * human-readable handle.
+    * <p>The field mask requests {@code id} and {@code name} (plus {@code nextPageToken}): the
+    * spreadsheet's name is the first half of the human-readable title
+    * {@link GDataCatalog#listDatasets} puts on each dataset, so a caller can tell sheets of
+    * different spreadsheets apart without having to describe every id.
     *
     * <p>{@code setIncludeItemsFromAllDrives}/{@code setSupportsAllDrives} must be set together:
     * without both, a shared-drive spreadsheet is invisible, which is exactly the kind of silent
@@ -258,7 +257,7 @@ public class GDataRuntime extends TabularRuntime implements TabularCatalogProvid
       do {
          FileList response = drive.files().list()
             .setQ("mimeType='application/vnd.google-apps.spreadsheet' and trashed=false")
-            .setFields("nextPageToken,files(id)")
+            .setFields("nextPageToken,files(id,name)")
             .setPageSize(1000)
             .setSpaces("drive")
             .setIncludeItemsFromAllDrives(true)
