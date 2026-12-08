@@ -208,3 +208,28 @@ describe("shell dark binding colours: date-comparison tip and align toggle (V3, 
          .toMatch(/color:\s*var\(--inet-dark-on-primary-text-color,\s*#fff\);/);
    });
 });
+
+describe("shell dark binding colours: drag ghost (V2)", () => {
+   it("dragGhostIsANearOpaqueRaisedFill", () => {
+      // one rule for every ghost, label-sized or object-sized: no size-dependent branch
+      const ghost = globalRules.filter(r => r.selectors.some(s => names(s, "show-drag-field") && SHELL_DARK.test(s)));
+      expect(ghost, "one dark drag ghost rule").toHaveLength(1);
+      expect(ghost[0].selectors).toEqual([".shell-dark .show-drag-field"]);
+
+      // the raised surface at .85, the strong border role, and the accent text (A2); no box-shadow
+      expect(ghost[0].declarations.map(d => d.toLowerCase()), "the raised fill, a 1px strong edge, accent text")
+         .toEqual([
+            "background: rgba(58, 56, 61, 0.85)",
+            "border: 1px solid #5e5a66",
+            "color: var(--inet-primary-text-color)",
+         ]);
+
+      // WCAG 1.4.3 (text 4.5:1): the accent text on the fill composited over white, the brightest background
+      expect(contrast("#F6C590", over("#3A383D", .85, "#FFFFFF"))).toBeGreaterThanOrEqual(4.5);
+
+      // the light ghost is unchanged
+      const base = block(read(src, "scss", "internal", "_moving-resize.scss"), /^\.show-drag-field\s*\{/m);
+      expect(base).toContain("border: 2px solid rgba(0,0,0,0.1);");
+      expect(base).toContain("background: rgba(200,200,200,0.6);");
+   });
+});
