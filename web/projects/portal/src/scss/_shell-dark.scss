@@ -841,7 +841,7 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
 // A dark-marked combo box's value list (over 500 labels) on its dark surface: the format background
 // does not cover the panel (unset, or alpha below 100%), and the panel is a popup over other
 // assemblies, so it takes the dark surface instead of showing the dashboard through (Bug #82946). The
-// component binds viz-dark on the list only then; an opaque format fill keeps the list light. Written
+// component binds viz-dark on the list then, and for an opaque dark format fill (Bug #83233); an opaque light fill keeps the list light. Written
 // for a light shell too, like the calendar above. The rows read --inet-text-color, and the hover and
 // selected rows the .viz-dark state tokens. The frame (.dropdown-pane, _bootstrap-override.scss) reads
 // --inet-default-border-color, so it takes the dark border here, as the calendar does, instead of the

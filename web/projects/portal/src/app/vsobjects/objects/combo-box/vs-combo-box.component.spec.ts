@@ -148,6 +148,60 @@ describe("VSComboBox dropdown dark resolution", () => {
       expect(panel.classList.contains("viz-modern")).toBe(true);
    });
 
+   // Bug #83233: an opaque fill is the surface, so its lightness picks the palette, whatever the mark.
+   for(const [mark, vizDark] of [["dark", true], ["light", false]] as [string, boolean][]) {
+      it(`takes the dark palette on an opaque dark fill, ${mark} mark`, () => {
+         comboBox.model.vizModern = true;
+         comboBox.model.vizDark = vizDark;
+         comboBox.model.objectFormat.background = "#222222";
+         comboBox.model.objectFormat.alpha = 1;
+
+         const panel = openDropdown();
+
+         expect(panel.style.backgroundColor).toBe("rgb(34, 34, 34)");
+         expect(panel.classList.contains("viz-dark")).toBe(true);
+      });
+
+      it(`keeps the light palette on an opaque light fill, ${mark} mark`, () => {
+         comboBox.model.vizModern = true;
+         comboBox.model.vizDark = vizDark;
+         comboBox.model.objectFormat.background = "#f5f5f5";
+         comboBox.model.objectFormat.alpha = 1;
+
+         const panel = openDropdown();
+
+         expect(panel.style.backgroundColor).toBe("rgb(245, 245, 245)");
+         expect(panel.classList.contains("viz-dark")).toBe(false);
+      });
+   }
+
+   it("takes the dark palette on an opaque dark fill, unmarked modern dashboard", () => {
+      comboBox.model.vizModern = true;
+      comboBox.model.vizDark = false;
+      comboBox.model.objectFormat.background = "rgba(34,34,34,1.0)";
+      comboBox.model.objectFormat.alpha = 1;
+
+      expect(openDropdown().classList.contains("viz-dark")).toBe(true);
+   });
+
+   it("leaves a legacy (not modern) list with an opaque dark fill unchanged", () => {
+      comboBox.model.vizModern = false;
+      comboBox.model.vizDark = false;
+      comboBox.model.objectFormat.background = "#222222";
+      comboBox.model.objectFormat.alpha = 1;
+
+      expect(openDropdown().classList.contains("viz-dark")).toBe(false);
+   });
+
+   it("keeps the see-through dark fill on a light mark light (alpha 0)", () => {
+      comboBox.model.vizModern = true;
+      comboBox.model.vizDark = false;
+      comboBox.model.objectFormat.background = "#222222";
+      comboBox.model.objectFormat.alpha = 0;
+
+      expect(openDropdown().classList.contains("viz-dark")).toBe(false);
+   });
+
    it("takes the light surface for an unmarked list with a see-through background", () => {
       comboBox.model.objectFormat.background = "rgba(255,255,255,0.0)";
       comboBox.model.objectFormat.alpha = 0;
