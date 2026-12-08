@@ -316,6 +316,22 @@ public class TreemapElement extends GraphElement {
    }
 
    /**
+    * Set the colour a circle packing outline without a border colour falls back to.
+    * @param color the outline colour, null to draw the outlines light grey.
+    */
+   public void setOutlineFallback(Color color) {
+      this.outlineFallback = color;
+   }
+
+   /**
+    * Get the colour a circle packing outline without a border colour falls back to, null for
+    * light grey outlines.
+    */
+   public Color getOutlineFallback() {
+      return outlineFallback;
+   }
+
+   /**
     * Check if an icicle lays out each level from the top, the first value at the top.
     */
    public boolean isTopDown() {
@@ -690,7 +706,8 @@ public class TreemapElement extends GraphElement {
          mapType.equals(elem.mapType) && backgrounds.equals(elem.backgrounds) &&
          orientation.equals(elem.orientation) && levelStepBase == elem.levelStepBase &&
          Objects.equals(levelStepCard, elem.levelStepCard) && topDown == elem.topDown &&
-         Objects.equals(seamFallback, elem.seamFallback);
+         Objects.equals(seamFallback, elem.seamFallback) &&
+         Objects.equals(outlineFallback, elem.outlineFallback);
    }
 
    @Override
@@ -714,6 +731,7 @@ public class TreemapElement extends GraphElement {
    private int levelStepBase = -1;
    private Color levelStepCard;
    private Color seamFallback;
+   private Color outlineFallback;
    private boolean topDown;
 
    private static final long serialVersionUID = 1L;

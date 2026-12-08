@@ -256,7 +256,8 @@ public class TreemapVO extends ElementVO {
                g2.setColor(borderColor);
             }
             else if(elem.getMapType() == TreemapElement.Type.CIRCLE) {
-               g2.setColor(Color.LIGHT_GRAY);
+               Color outline = elem.getOutlineFallback();
+               g2.setColor(outline != null ? outline : Color.LIGHT_GRAY);
             }
             else if(elem.getSeamFallback() != null) {
                // the colour painted behind the plot

@@ -5875,6 +5875,11 @@ public abstract class GraphGenerator {
          if(mapType == TreemapElement.Type.SUNBURST) {
             treemap.setHint(CircularVOText.HINT_ELLIPSIS, "true");
          }
+
+         // circle outlines take the axis-line colour instead of light grey
+         if(mapType == TreemapElement.Type.CIRCLE) {
+            treemap.setOutlineFallback(VSChartChromeDefaults.axisLineColor(vizContext));
+         }
       }
    }
 

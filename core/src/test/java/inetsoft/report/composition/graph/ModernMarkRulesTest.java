@@ -1115,6 +1115,82 @@ class ModernMarkRulesTest {
       return new Chart(cinfo, rows);
    }
 
+   @Test
+   void aMarkedCirclePackingOutlineFallsBackToTheAxisLineOnBothBrushingLayers() {
+      Map<VizMark, Color> lines = Map.of(VizMark.MODERN_LIGHT, new Color(0x85827A),
+                                         VizMark.MODERN_DARK, new Color(0x7E7B86));
+
+      for(Map.Entry<VizMark, Color> line : lines.entrySet()) {
+         ChartDescriptor desc = new ChartDescriptor();
+         String msg = String.valueOf(line.getKey());
+
+         assertEquals(new Color(0xEEEEEE), desc.getPlotDescriptor().getBorderColor(),
+                      "premise: Border Color untouched");
+
+         List<TreemapElement> elems = circlePackings(line.getKey(), true, desc);
+
+         assertEquals(2, elems.size(), "premise: the all-data and the brushed element, " + msg);
+         assertTrue(elems.stream().anyMatch(e -> e.getHint("overlaid") != null),
+                    "premise: the all-data element, " + msg);
+         assertTrue(elems.stream().anyMatch(e -> e.getHint("overlay") != null),
+                    "premise: the brushed element, " + msg);
+
+         for(TreemapElement elem : elems) {
+            assertEquals(line.getValue(), elem.getOutlineFallback(), msg);
+            assertNull(elem.getBorderColor(), "no border colour is written, " + msg);
+         }
+      }
+   }
+
+   @Test
+   void anAuthorBorderColorIsStillSetOnAMarkedCirclePacking() {
+      for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK }) {
+         ChartDescriptor desc = new ChartDescriptor();
+         desc.getPlotDescriptor().setBorderColor(new Color(0xFF0000));
+         List<TreemapElement> elems = circlePackings(mark, true, desc);
+
+         assertEquals(2, elems.size(), "premise: both brushing layers, " + mark);
+         elems.forEach(e -> assertEquals(new Color(0xFF0000), e.getBorderColor(), "" + mark));
+      }
+   }
+
+   @Test
+   void aClassicCirclePackingHasNoOutlineFallback() {
+      List<TreemapElement> elems = circlePackings(null, true, new ChartDescriptor());
+
+      assertEquals(2, elems.size(), "premise: both brushing layers");
+      elems.forEach(e -> assertNull(e.getOutlineFallback()));
+   }
+
+   @Test
+   void otherMarkedHierarchiesHaveNoOutlineFallback() {
+      for(int type : SEAM_TYPES) {
+         List<TreemapElement> elems = treemaps(hierarchyChart(type), VizMark.MODERN_DARK, true);
+
+         assertEquals(2, elems.size(), "premise: both brushing layers, chart type " + type);
+         elems.forEach(e -> assertNull(e.getOutlineFallback(), "chart type " + type));
+      }
+   }
+
+   // the circle packing of hierarchyChart; with brushing, the first data row is the brushed data
+   private static List<TreemapElement> circlePackings(VizMark mark, boolean brushed,
+                                                      ChartDescriptor desc)
+   {
+      Chart chart = hierarchyChart(GraphTypes.CHART_CIRCLE_PACKING);
+      Object[][] rows = brushed ? new Object[][] { chart.rows()[0], chart.rows()[1] } : null;
+      EGraph graph = generator(chart, mark, rows, desc).createEGraph();
+      List<TreemapElement> elems = new ArrayList<>();
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         if(graph.getElement(i) instanceof TreemapElement elem) {
+            assertEquals(TreemapElement.Type.CIRCLE, elem.getMapType(), "premise: circle packing");
+            elems.add(elem);
+         }
+      }
+
+      return elems;
+   }
+
    private static double milestoneSize(VizMark mark) {
       Chart chart = ganttChart();
       VSChartAggregateRef milestone = agg("Due", "Max");
