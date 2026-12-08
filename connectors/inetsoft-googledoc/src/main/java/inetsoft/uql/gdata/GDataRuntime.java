@@ -51,16 +51,16 @@ public class GDataRuntime extends TabularRuntime {
       GDataDataSource ds = (GDataDataSource) query.getDataSource();
 
       if(gdataQuery.getSpreadsheet().getSelectedFile() == null) {
-         table.complete();
-         table.dispose();
-         String msg = ResourceBundle.getBundle("inetsoft.uql.gdata.Bundle")
-            .getString("error.nullSheet");
-         Tool.addUserMessage(msg);
-         return new XTableTableNode(table);
+         return emptyResult(table, "error.nullSheet");
+      }
+
+      // no worksheet chosen in the query dialog (Bug #83463)
+      if(gdataQuery.getWorksheetId() == null || gdataQuery.getWorksheetId().isEmpty()) {
+         return emptyResult(table, "error.nullWorksheet");
       }
 
       try {
-         Sheets service = getSheets(ds, true);
+         Sheets service = createSheets(ds);
          Spreadsheet spreadsheet = service.spreadsheets()
             .get(gdataQuery.getSpreadsheet().getSelectedFile().getId())
             .setFields("properties.title,sheets(properties.sheetId,properties.title,properties.gridProperties)")
@@ -69,9 +69,17 @@ public class GDataRuntime extends TabularRuntime {
             .filter(s -> gdataQuery.getWorksheetId().equals(s.getProperties().getSheetId().toString()))
             .findFirst()
             .orElseThrow(() -> new IllegalStateException("Worksheet not found"));
+
+         GridProperties grid = worksheet.getProperties().getGridProperties();
+
+         // a chart (object) sheet has no grid and no cells (Bug #83463)
+         if(grid == null || grid.getColumnCount() == null || grid.getRowCount() == null) {
+            return emptyResult(table, "error.notGridSheet");
+         }
+
          String wsName = worksheet.getProperties().getTitle();
-         int columnCount = worksheet.getProperties().getGridProperties().getColumnCount();
-         int rowCount = worksheet.getProperties().getGridProperties().getRowCount();
+         int columnCount = grid.getColumnCount();
+         int rowCount = grid.getRowCount();
          String range = wsName + "!" + "A1:" + getColumnName(columnCount) + rowCount;
 
          spreadsheet = service.spreadsheets()
@@ -80,9 +88,16 @@ public class GDataRuntime extends TabularRuntime {
             .setRanges(Collections.singletonList(range))
             .execute();
 
+         List<RowData> rows = getRowData(spreadsheet);
+
+         // a sheet without any cell has no row data in the response (Bug #83463)
+         if(rows == null) {
+            return emptyResult(table, "error.emptySheet");
+         }
+
          int maxColumns = 0;
 
-         for(RowData rowData : spreadsheet.getSheets().get(0).getData().get(0).getRowData()) {
+         for(RowData rowData : rows) {
             if(rowData != null && rowData.getValues() != null) {
                maxColumns = Math.max(maxColumns, rowData.getValues().size());
             }
@@ -113,7 +128,7 @@ public class GDataRuntime extends TabularRuntime {
             headersInit = true;
          }
 
-         for(RowData rowData : spreadsheet.getSheets().get(0).getData().get(0).getRowData()) {
+         for(RowData rowData : rows) {
             if(rowData == null || rowData.getValues() == null) {
                continue;
             }
@@ -183,6 +198,37 @@ public class GDataRuntime extends TabularRuntime {
       return new XTableTableNode(table);
    }
 
+   /**
+    * Completes the table without data and tells the user why via a message from the bundle.
+    */
+   private XTableNode emptyResult(XSwappableTable table, String messageKey) {
+      table.complete();
+      table.dispose();
+      Tool.addUserMessage(ResourceBundle.getBundle("inetsoft.uql.gdata.Bundle")
+                             .getString(messageKey));
+      return new XTableTableNode(table);
+   }
+
+   /**
+    * Gets the row data of the first range of the first sheet, or null if the response has none.
+    */
+   private static List<RowData> getRowData(Spreadsheet spreadsheet) {
+      if(spreadsheet.getSheets() == null || spreadsheet.getSheets().isEmpty()) {
+         return null;
+      }
+
+      List<GridData> data = spreadsheet.getSheets().get(0).getData();
+      return data == null || data.isEmpty() || data.get(0) == null ?
+         null : data.get(0).getRowData();
+   }
+
+   /**
+    * Creates the Sheets client; overridable so that tests can supply a mock transport.
+    */
+   Sheets createSheets(GDataDataSource ds) {
+      return getSheets(ds, true);
+   }
+
    public void testDataSource(TabularDataSource ds, VariableTable params) throws Exception {
       GDataDataSource gdataDs = (GDataDataSource) ds;
       getDrive(gdataDs).about().get().setFields("user").execute();
@@ -237,10 +283,19 @@ public class GDataRuntime extends TabularRuntime {
    }
 
    static String[][] listWorksheets(GDataDataSource ds, String spreadsheetId) throws IOException {
+      return listWorksheets(getSheets(ds, false), spreadsheetId);
+   }
+
+   static String[][] listWorksheets(Sheets service, String spreadsheetId) throws IOException {
       List<String[]> worksheets = new ArrayList<>();
-      Spreadsheet response = getSheets(ds, false).spreadsheets().get(spreadsheetId).execute();
+      Spreadsheet response = service.spreadsheets().get(spreadsheetId).execute();
 
       for(Sheet sheet : response.getSheets()) {
+         // skip chart (object) sheets, they have no cells to query (Bug #83463)
+         if(sheet.getProperties().getGridProperties() == null) {
+            continue;
+         }
+
          worksheets.add(new String[] {
             sheet.getProperties().getTitle(), Integer.toString(sheet.getProperties().getSheetId())
          });
