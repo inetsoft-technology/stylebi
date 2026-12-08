@@ -442,3 +442,51 @@ describe("TooltipDirective focus, hoverable and Escape [#83489]", () => {
       });
    });
 });
+
+// Bug #83489 T11.1-4: the one-shot keyup swallow after Escape expires when no keyup comes.
+describe("TooltipDirective Escape keyup swallow expiry [#83489 T11.1-4]", () => {
+   let fixture: ComponentFixture<FocusHostComponent>;
+
+   beforeEach(async() => {
+      vi.useFakeTimers();
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function(this: Element) {
+         return rect(10, 10, 20, 20);
+      });
+      const matches = Element.prototype.matches;
+      vi.spyOn(Element.prototype, "matches").mockImplementation(function(this: Element, s: string) {
+         return s === ":focus-visible" ? true : matches.call(this, s);
+      });
+      await TestBed.configureTestingModule({ imports: [FocusHostComponent] }).compileComponents();
+      fixture = TestBed.createComponent(FocusHostComponent);
+      fixture.detectChanges();
+   });
+
+   afterEach(() => {
+      fixture.destroy();
+      document.querySelectorAll("w-tooltip").forEach(e => e.remove());
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+   });
+
+   it("removes the capture keyup listener after 500 ms and lets a later keyup through", () => {
+      const add = vi.spyOn(document, "addEventListener");
+      const remove = vi.spyOn(document, "removeEventListener");
+      const up = vi.fn();
+      window.addEventListener("keyup", up);
+
+      fixture.nativeElement.querySelector("button").dispatchEvent(new FocusEvent("focus"));
+      expect(document.querySelector("w-tooltip")).not.toBeNull();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(add.mock.calls.filter(c => c[0] === "keyup").length).toBe(1);
+      expect(remove.mock.calls.filter(c => c[0] === "keyup").length).toBe(0);
+
+      vi.advanceTimersByTime(499);
+      expect(remove.mock.calls.filter(c => c[0] === "keyup").length).toBe(0);
+      vi.advanceTimersByTime(2);
+      expect(remove.mock.calls.filter(c => c[0] === "keyup").length).toBe(1);
+
+      document.body.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", bubbles: true }));
+      expect(up).toHaveBeenCalledTimes(1);
+      window.removeEventListener("keyup", up);
+   });
+});
