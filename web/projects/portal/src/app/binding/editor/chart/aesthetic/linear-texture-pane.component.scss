@@ -22,3 +22,19 @@
   max-height: 24px;
   width: auto;
 }
+
+// Bug #83518: the swatches of a modern chart, in the pop-up's text colour; the strip may be
+// heavier than the row label (high contrast, by design)
+.ltp-swatches {
+  display: block;
+  flex: none;
+  overflow: visible;
+  color: inherit;
+
+  &--pending {
+    // a neutral placeholder while the chart look is read; never the old stripes
+    border-radius: 3.6px;
+    background: currentColor;
+    opacity: 0.15;
+  }
+}

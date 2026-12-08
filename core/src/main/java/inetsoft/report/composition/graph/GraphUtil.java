@@ -156,13 +156,46 @@ public class GraphUtil {
          return;
       }
 
+      // the linear frames (left tilt, right tilt, grid, orientation) keep their classic stripes in
+      // a 3D bar, 3D bar stack or 3D pie (Bug #83518): the frame is told, so the marks and the
+      // legend agree
+      boolean threeD = is3D(graph.getCoordinate());
+
       for(int i = 0; i < graph.getElementCount(); i++) {
          TextureFrame frame = graph.getElement(i).getTextureFrame();
 
          if(frame != null) {
+            frame.setThreeD(threeD);
             frame.setModernPatterns(true);
          }
       }
+   }
+
+   /**
+    * Check if a coordinate draws 3D bars or a 3D pie.
+    */
+   static boolean is3D(Coordinate coord) {
+      if(coord instanceof Rect25Coord) {
+         return true;
+      }
+
+      if(coord instanceof PolarCoord) {
+         return ((PolarCoord) coord).getCoordinate() instanceof Rect25Coord;
+      }
+
+      if(coord instanceof FacetCoord) {
+         Coordinate[] inners = ((FacetCoord) coord).getInnerCoordinates();
+
+         if(inners != null) {
+            for(Coordinate inner : inners) {
+               if(is3D(inner)) {
+                  return true;
+               }
+            }
+         }
+      }
+
+      return false;
    }
 
    /**

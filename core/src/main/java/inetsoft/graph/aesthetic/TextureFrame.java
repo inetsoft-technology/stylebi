@@ -46,9 +46,11 @@ public abstract class TextureFrame extends VisualFrame {
    /**
     * Set whether the built-in textures (GTexture.PATTERN_0 to PATTERN_19) of this frame are
     * drawn as the upright patterns of a modern chart. The default is false, which keeps the
-    * classic diagonal patterns. Only the frames that hand out the built-in textures
-    * (static, categorical and stacked measures) read the flag; the tilt, orientation, grid and
-    * linear frames build their own lines and ignore it.
+    * classic diagonal patterns. The frames that hand out the built-in textures (static,
+    * categorical and stacked measures) read the flag. The linear frames (left tilt, right tilt,
+    * grid and orientation) read it too: with it on they hand out upright patterns (generated line
+    * tiles, or the built-in tiles for orientation) unless the frame is set to three
+    * dimensional, and with it off they keep the classic diagonal stripes.
     */
    public void setModernPatterns(boolean modernPatterns) {
       this.modernPatterns = modernPatterns;
@@ -59,6 +61,22 @@ public abstract class TextureFrame extends VisualFrame {
     */
    public boolean isModernPatterns() {
       return modernPatterns;
+   }
+
+   /**
+    * Set whether this frame paints a three dimensional element (3D bar, 3D bar stack or 3D pie).
+    * The linear frames keep their classic diagonal stripes there even when the modern patterns
+    * are on.
+    */
+   public void setThreeD(boolean threeD) {
+      this.threeD = threeD;
+   }
+
+   /**
+    * Check if this frame paints a three dimensional element.
+    */
+   public boolean isThreeD() {
+      return threeD;
    }
 
    /**
@@ -84,6 +102,7 @@ public abstract class TextureFrame extends VisualFrame {
    }
 
    private boolean modernPatterns = false;
+   private boolean threeD = false;
    private static final Logger LOG =
       LoggerFactory.getLogger(TextureFrame.class);
 }

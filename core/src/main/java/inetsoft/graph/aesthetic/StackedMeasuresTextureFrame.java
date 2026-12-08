@@ -71,6 +71,28 @@ public class StackedMeasuresTextureFrame extends TextureFrame implements Stacked
       if(isModernPatterns() && frame != null) {
          frame.setModernPatterns(true);
       }
+
+      if(isThreeD() && frame != null) {
+         frame.setThreeD(true);
+      }
+   }
+
+   /**
+    * Set the three dimensional flag on this frame and on every frame it delegates to.
+    */
+   @Override
+   public void setThreeD(boolean threeD) {
+      super.setThreeD(threeD);
+
+      for(TextureFrame frame : frameMap.values()) {
+         if(frame != null) {
+            frame.setThreeD(threeD);
+         }
+      }
+
+      if(defaultFrame != null) {
+         defaultFrame.setThreeD(threeD);
+      }
    }
 
    /**

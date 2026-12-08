@@ -1072,6 +1072,69 @@ describe("Aesthetic Pane Unit Test", () => {
          expect(modernOf(f)).toBe(false);
       });
 
+      const pendingOf = (f: ComponentFixture<AestheticPane>) =>
+         f.debugElement.injector.get(TexturePatternContext).pending();
+
+      it("Bug #83518 the chart look is pending until the answer arrives, then modern or classic", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         const req = http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode"));
+
+         expect(pendingOf(f)).toBe(true);
+         expect(modernOf(f)).toBe(false);
+         req.flush(true);
+         expect(pendingOf(f)).toBe(false);
+         expect(modernOf(f)).toBe(true);
+      });
+
+      it("Bug #83518 a failed request or a false answer ends pending as classic", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode"))
+            .flush("error", { status: 500, statusText: "Server Error" });
+         expect(pendingOf(f)).toBe(false);
+         expect(modernOf(f)).toBe(false);
+      });
+
+      it("Bug #83518 reads the mark again when the chart is drawn again (Modernize or Revert), pending in between", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode")).flush(true);
+         expect(modernOf(f)).toBe(true);
+
+         // Revert: the chart is drawn again with a new generation
+         f.componentInstance.chartModel.genTime = 2;
+         f.detectChanges();
+         expect(pendingOf(f)).toBe(true);
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode")).flush(false);
+         expect(pendingOf(f)).toBe(false);
+         expect(modernOf(f)).toBe(false);
+
+         // Modernize
+         f.componentInstance.chartModel.genTime = 3;
+         f.detectChanges();
+         expect(pendingOf(f)).toBe(true);
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode")).flush(true);
+         expect(modernOf(f)).toBe(true);
+
+         // an unchanged chart asks nothing
+         f.detectChanges();
+         http.expectNone(r => r.url.endsWith("api/composer/chart/texturemode"));
+      });
+
+      it("Bug #83518 drops the answer of an older request", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         const first = http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode"));
+
+         f.componentInstance.chartModel.genTime = 2;
+         f.detectChanges();
+         const second = http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode"));
+         second.flush(false);
+         first.flush(true);
+         expect(modernOf(f)).toBe(false);
+      });
+
       it("is classic and asks nothing when there is no vsId or assembly", () => {
          const http = TestBed.inject(HttpTestingController);
          const f = open(null, "Chart1");

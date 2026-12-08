@@ -21,10 +21,22 @@ import { Injectable, signal } from "@angular/core";
  * Tells the texture pickers below the aesthetic pane which patterns to show. A modern (marked)
  * chart draws the upright patterns; a classic chart keeps the classic diagonal ones, so the picker
  * must show what the chart will draw. The aesthetic pane provides one instance and sets it from
- * the chart's own mark. Without a provider, or before the mark is known, the picker is classic.
+ * the chart's own mark. Without a provider the picker is classic.
+ *
+ * The chart look has three states: pending (the mark is being read: no answer yet, or a re-read
+ * after the chart changed), modern and classic. A reader that only tests modern() sees pending
+ * as classic; the Linear picker shows a neutral placeholder while pending (Bug #83518).
  */
 @Injectable()
 export class TexturePatternContext {
-   /** True if the chart the pickers edit is marked modern. */
+   /** True if the chart the pickers edit is marked modern. False while pending. */
    readonly modern = signal(false);
+   /** True while the chart's mark is not known. */
+   readonly pending = signal(true);
+
+   /** Set the chart look: null for pending, otherwise modern or classic. */
+   set(modern: boolean | null): void {
+      this.pending.set(modern == null);
+      this.modern.set(modern === true);
+   }
 }

@@ -144,7 +144,16 @@ class TexturePatternModeTest {
       tilt.setModernPatterns(true);
       GTexture t = tilt.getTexture((Object) 85);
       assertEquals(-1, GTexture.getPatternIndex(t));
-      assertEquals(GTexture.PATTERN_12, t, "a tilt frame ignores the flag");
+      // Bug #83518: a tilt frame in a modern chart hands out a generated line tile, which is
+      // never one of the built-in textures
+      assertEquals(GTexture.Kind.LEFT_TILT, t.getKind());
+      assertNotEquals(GTexture.PATTERN_12, t);
+
+      // flag off: the classic texture, equal to PATTERN_12 but not the singleton
+      tilt.setModernPatterns(false);
+      GTexture classic = tilt.getTexture((Object) 85);
+      assertEquals(-1, GTexture.getPatternIndex(classic));
+      assertEquals(GTexture.PATTERN_12, classic, "a classic tilt frame keeps its stripes");
    }
 
    @Test

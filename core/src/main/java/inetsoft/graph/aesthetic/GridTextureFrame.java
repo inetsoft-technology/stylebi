@@ -52,6 +52,12 @@ public class GridTextureFrame extends LinearTextureFrame {
     */
    @Override
    protected GTexture getTexture(double ratio) {
+      ratio = ramp(ratio);
+
+      if(isModernLinear()) {
+         return GTexture.generated(GTexture.Kind.GRID, gridPeriod(ratio), swatchLines(ratio));
+      }
+
       return new GTexture((int) (2 + 10 * (1 - ratio)), Math.PI / 4, 2);
    }
 

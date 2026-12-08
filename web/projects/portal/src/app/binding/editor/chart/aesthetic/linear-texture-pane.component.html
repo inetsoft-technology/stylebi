@@ -15,6 +15,74 @@
   ~ You should have received a copy of the GNU Affero General Public License
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
+<!-- Bug #83518: the strip of a row. A modern chart shows four swatches drawn by the legend's
+     swatch rule in the pop-up's text colour; while the chart look is pending, a neutral
+     placeholder; a classic chart, a failed lookup or no signal, the old picture. -->
+<ng-template #strip let-row="row" let-image="image">
+  @switch (stripMode) {
+    @case ("modern") {
+      <svg class="ltp-swatches" [attr.width]="width" [attr.height]="size"
+           [attr.viewBox]="'0 0 ' + width + ' ' + size" fill="currentColor" stroke="none"
+           aria-hidden="true" [attr.data-strip]="row">
+        <defs>
+          <clipPath [attr.id]="'ltp-clip-' + row">
+            <rect [attr.x]="band" [attr.y]="band" [attr.width]="bandSize" [attr.height]="bandSize"
+                  [attr.rx]="bandRadius"/>
+          </clipPath>
+        </defs>
+        @for (sw of strips[row]; track $index) {
+          <g class="ltp-swatch" [attr.transform]="'translate(' + sw.x + ' 0)'">
+            <rect [attr.x]="0" [attr.y]="0" [attr.width]="size" [attr.height]="size"
+                  [attr.rx]="radius" fill="none" stroke="currentColor" stroke-width="1"/>
+            <g [attr.clip-path]="'url(#ltp-clip-' + row + ')'">
+              @for (d of sw.vertical; track $index) {
+                <rect class="ltp-line-v" [attr.x]="0.5 + d" y="0" width="1" [attr.height]="size"/>
+              }
+              @for (d of sw.horizontal; track $index) {
+                <rect class="ltp-line-h" x="0" [attr.y]="size - 0.5 - d - 1" [attr.width]="size"
+                      height="1"/>
+              }
+              @if (sw.tile) {
+                @for (t of sw.tiles; track $index) {
+                  <g [attr.transform]="'translate(' + t.x + ' ' + t.y + ')'">
+                    @for (s of sw.tile.shapes; track $index) {
+                      @switch (s.type) {
+                        @case ("rect") {
+                          <rect [attr.x]="s.x" [attr.y]="s.y" [attr.width]="s.w" [attr.height]="s.h"/>
+                        }
+                        @case ("dot") {
+                          <circle [attr.cx]="s.cx" [attr.cy]="s.cy" [attr.r]="s.r"/>
+                        }
+                        @case ("ring") {
+                          <circle [attr.cx]="s.cx" [attr.cy]="s.cy" [attr.r]="s.r" fill="none"
+                                  stroke="currentColor" stroke-width="1.2"/>
+                        }
+                        @case ("outline") {
+                          <rect [attr.x]="s.x" [attr.y]="s.y" [attr.width]="s.w" [attr.height]="s.h"
+                                fill="none" stroke="currentColor" stroke-width="1.2"/>
+                        }
+                        @case ("poly") {
+                          <polygon [attr.points]="s.points"/>
+                        }
+                      }
+                    }
+                  </g>
+                }
+              }
+            </g>
+          </g>
+        }
+      </svg>
+    }
+    @case ("pending") {
+      <span class="ltp-swatches ltp-swatches--pending" data-strip="pending"
+            [style.width.px]="width" [style.height.px]="size"></span>
+    }
+    @default {
+      <img class="ltp-strip" [src]="image" alt=""/>
+    }
+  }
+</ng-template>
 @if (vizShell) {
   <!-- Bug #83387: one frame with the Linear Shape pop-up: 32 px rows, then Reset to Default and Apply.
        The strips are the diagonal images the server draws. -->
@@ -23,25 +91,25 @@
       <input type="radio" class="form-check-input" name="ltgroup" id="leftTilt"
            value="{{leftTiltModel.clazz}}" [(ngModel)]="frameModel.clazz"/>
       <span class="lsp-label">_#(Left Tilt)</span>
-      <img class="ltp-strip" src="assets/left_texture.png" alt=""/>
+      <ng-container *ngTemplateOutlet="strip; context: {row: 'leftTilt', image: 'assets/left_texture.png'}"></ng-container>
     </label>
     <label class="lsp-row" [class.lsp-row--checked]="frameModel.clazz == rightTiltModel.clazz">
       <input type="radio" class="form-check-input" name="ltgroup" id="rightTilt"
            value="{{rightTiltModel.clazz}}" [(ngModel)]="frameModel.clazz"/>
       <span class="lsp-label">_#(Right Tilt)</span>
-      <img class="ltp-strip" src="assets/right_texture.png" alt=""/>
+      <ng-container *ngTemplateOutlet="strip; context: {row: 'rightTilt', image: 'assets/right_texture.png'}"></ng-container>
     </label>
     <label class="lsp-row" [class.lsp-row--checked]="frameModel.clazz == gridModel.clazz">
       <input type="radio" class="form-check-input" name="ltgroup" id="grid"
            value="{{gridModel.clazz}}" [(ngModel)]="frameModel.clazz"/>
       <span class="lsp-label">_#(Grid)</span>
-      <img class="ltp-strip" src="assets/grid.png" alt=""/>
+      <ng-container *ngTemplateOutlet="strip; context: {row: 'grid', image: 'assets/grid.png'}"></ng-container>
     </label>
     <label class="lsp-row" [class.lsp-row--checked]="frameModel.clazz == orientationModel.clazz">
       <input type="radio" class="form-check-input" name="ltgroup" id="orientation"
            value="{{orientationModel.clazz}}" [(ngModel)]="frameModel.clazz"/>
       <span class="lsp-label">_#(Orientation)</span>
-      <img class="ltp-strip" src="assets/orientation.png" alt=""/>
+      <ng-container *ngTemplateOutlet="strip; context: {row: 'orientation', image: 'assets/orientation.png'}"></ng-container>
     </label>
   <div class="sp-footer">
     <button type="button" class="btn btn-secondary" title="_#(Reset to Default)"
@@ -64,7 +132,7 @@
           </label>
         </div>
       </div>
-      <div class="col-auto"><img src="assets/left_texture.png"/></div>
+      <div class="col-auto"><ng-container *ngTemplateOutlet="strip; context: {row: 'leftTilt', image: 'assets/left_texture.png'}"></ng-container></div>
      </div>
      <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
          [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
@@ -79,7 +147,7 @@
            </label>
          </div>
        </div>
-       <div class="col-auto"><img src="assets/right_texture.png"/></div>
+       <div class="col-auto"><ng-container *ngTemplateOutlet="strip; context: {row: 'rightTilt', image: 'assets/right_texture.png'}"></ng-container></div>
      </div>
      <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
          [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
@@ -93,7 +161,7 @@
            </label>
          </div>
        </div>
-       <div class="col-auto"><img src="assets/grid.png"/></div>
+       <div class="col-auto"><ng-container *ngTemplateOutlet="strip; context: {row: 'grid', image: 'assets/grid.png'}"></ng-container></div>
      </div>
      <div [class.shell-form-row]="vizShell" [class.shell-form-row--checkbox]="vizShell"
          [class.row]="!vizShell" [class.form-row-checkbox]="!vizShell">
@@ -108,7 +176,7 @@
            </label>
          </div>
        </div>
-       <div class="col-auto"><img src="assets/orientation.png"/></div>
+       <div class="col-auto"><ng-container *ngTemplateOutlet="strip; context: {row: 'orientation', image: 'assets/orientation.png'}"></ng-container></div>
      </div>
   </div>
 }
