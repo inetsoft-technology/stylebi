@@ -17,6 +17,7 @@
  */
 package inetsoft.web.wiz.service;
 
+import inetsoft.sree.schedule.FTPUtil;
 import inetsoft.sree.schedule.ScheduleAction;
 import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.TimeCondition;
@@ -25,6 +26,7 @@ import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.util.Identity;
 import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.util.Tool;
+import inetsoft.web.admin.schedule.ScheduleSecretIdChecker;
 import inetsoft.web.admin.schedule.ScheduleTaskService.ActionFeatures;
 import inetsoft.web.admin.schedule.model.*;
 import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
@@ -284,6 +286,138 @@ final class WizScheduleEditorOptions {
             }
          }
       }
+   }
+
+   /**
+    * Refuses a Save to Disk path that is not inside a server location while the server has
+    * locations (Bug #83523). The Schedule page offers a location and a path inside it and cannot
+    * make any other path, and the simple schedule tools refuse one naming {@code location}; the
+    * editor model carries the whole path, so it is checked here, naming the field.
+    *
+    * <p>Only what the save stores is checked: the entries of an action that saves to disk, one per
+    * save format. A path the stored task already holds is accepted, so a task made before the
+    * locations were configured can be read and sent back, and so renamed or enabled. The caller
+    * runs it only for a user who holds Save to Disk, whose other refusal is the option's.
+    *
+    * @param stored    reads the actions of the stored task on an update, null on a create; read
+    *                  only when a path outside every location is asked for.
+    * @param locations the server's Save to Disk locations, read only when an action saves to
+    *                  disk.
+    */
+   static void requireLocationKept(List<ScheduleActionModel> asked, StoredActions stored,
+                                   Supplier<List<ServerLocation>> locations)
+      throws Exception
+   {
+      List<ServerLocation> found = null;
+
+      for(int i = 0; i < asked.size(); i++) {
+         if(!(asked.get(i) instanceof GeneralActionModel want) ||
+            !Boolean.TRUE.equals(want.saveToServerEnabled()))
+         {
+            continue;
+         }
+
+         int count = Math.min(want.saveFormats().length, want.serverFilePaths().size());
+
+         for(int j = 0; j < count; j++) {
+            ServerPathInfoModel info = want.serverFilePaths().get(j);
+            String path = info.path();
+
+            if(path == null || path.isBlank()) {
+               continue;
+            }
+
+            if(found == null) {
+               found = locations.get();
+            }
+
+            if(found.isEmpty()) {
+               return;
+            }
+
+            if(insideLocation(info, found) || stored != null && storedPath(stored, path)) {
+               continue;
+            }
+
+            throw new IllegalArgumentException(
+               "'actions[" + i + "].serverFilePaths[" + j + "].path' \"" + hideLogin(path) +
+               "\" is not inside a server location: this server saves files to one of its " +
+               "server locations (" + describe(found) + "); give the file's path inside one of " +
+               "these folders, such as \"" + hideLogin(found.get(0).path()) + "/<file name>\". " +
+               "get_dashboard_schedule_options lists them as 'serverLocationPaths'.");
+         }
+      }
+   }
+
+   /** Whether any action of the stored task holds the path. */
+   private static boolean storedPath(StoredActions stored, String path) throws Exception {
+      for(ScheduleActionModel have : stored.actions()) {
+         if(have instanceof GeneralActionModel g &&
+            g.serverFilePaths().stream().anyMatch(info -> path.equals(info.path())))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Whether the path is a location's folder or inside it. A file path is compared with the
+    * separators of both unified, and a parent reference is never inside; an FTP or SFTP path is
+    * compared by server, as the save compares it with a location's login.
+    */
+   private static boolean insideLocation(ServerPathInfoModel info, List<ServerLocation> locations) {
+      // the path as the save stores it: the editor route does not trim, so a leading space makes
+      // a relative path outside every location
+      String path = info.path();
+      boolean remote = info.ftp() || isRemote(path);
+
+      for(ServerLocation location : locations) {
+         String folder = location.path();
+
+         if(remote) {
+            FTPUtil.Endpoint asked = endpoint(path);
+            FTPUtil.Endpoint offered = endpoint(folder);
+
+            if(asked != null && asked.isSameServer(offered) &&
+               ScheduleSecretIdChecker.isInFolder(asked.path(), offered.path()))
+            {
+               return true;
+            }
+         }
+         else if(!isRemote(folder) && ScheduleSecretIdChecker.isInFolder(
+            path.replace('\\', '/'), folder.trim().replace('\\', '/')))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static boolean isRemote(String path) {
+      String lower = path.toLowerCase(java.util.Locale.ROOT);
+      return lower.startsWith("ftp://") || lower.startsWith("sftp://");
+   }
+
+   private static FTPUtil.Endpoint endpoint(String path) {
+      try {
+         return FTPUtil.parseEndpoint(path);
+      }
+      catch(Exception e) {
+         return null;
+      }
+   }
+
+   private static String describe(List<ServerLocation> locations) {
+      return String.join(", ", locations.stream()
+         .map(l -> "\"" + l.label() + "\": " + hideLogin(l.path())).toList());
+   }
+
+   /** The path of an FTP or SFTP location without the login in front of its host. */
+   static String hideLogin(String path) {
+      return path == null ? "" : path.replaceFirst("^((?:s?ftp)://)[^/@]*@", "$1");
    }
 
    private static boolean anyCredential(GeneralActionModel action) {
