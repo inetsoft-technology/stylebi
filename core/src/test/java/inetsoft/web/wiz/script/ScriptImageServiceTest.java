@@ -23,6 +23,7 @@ import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.internal.XNodeMetaTable;
 import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.report.TableLens;
+import inetsoft.uql.VariableTable;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.asset.Worksheet;
@@ -45,6 +46,7 @@ import inetsoft.uql.viewsheet.internal.SelectionListVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.PopVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.SelectionVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TabVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TextVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.TipVSAssemblyInfo;
 import inetsoft.util.cachefs.BinaryTransfer;
 import inetsoft.web.service.BinaryTransferService;
@@ -1595,5 +1597,149 @@ class ScriptImageServiceTest {
 
       assertNull(exportTableService(images).exportTable(rvs, "T1", null, user));
       verify(images).exportViewsheetTable("rt1", "T1", null, user);
+   }
+
+   // Bug #83351: a Text whose HTML sets an inline style attribute is painted with it by the export
+   // but loses it in the Viewer, so the image note names it.
+
+   private static TextVSAssembly styledText(Viewsheet vs, String name, String html) {
+      TextVSAssembly text = new TextVSAssembly(vs, name);
+      text.setTextValue(html);
+      text.setPixelOffset(new Point(0, 0));
+      text.setPixelSize(new Dimension(150, 30));
+      vs.addAssembly(text);
+      return text;
+   }
+
+   private static String wholeSheetNoteFor(Viewsheet vs, ViewsheetSandbox box) throws Exception {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.ofNullable(box));
+      VSExportService exportService = mock(VSExportService.class);
+      stubExport(exportService, fakePng(400, 300));
+      ScriptImageService svc = new ScriptImageService(
+         mock(AssemblyImageService.class), mock(BinaryTransferService.class), exportService);
+
+      return svc.getViewsheetImage(rvs, null, null, TestPrincipals.user("alice", "host-org")).note();
+   }
+
+   @Test
+   void notesATextWhoseHtmlSetsAnInlineStyle() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "Styled", "<html><span style=\"color:#FF0000\">red</span></html>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"Styled\" is a Text assembly"), note);
+      assertTrue(note.contains("removes style attributes"), note);
+   }
+
+   @Test
+   void notesAStyleOnANestedTagWithUpperCaseNameAndSpacesAroundEquals() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "Nested",
+                 "<html><div><p>a</p><SPAN STYLE = \"color:red\">b</SPAN></div></html>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"Nested\""), note);
+   }
+
+   @Test
+   void doesNotNoteTextWithoutAStyleAttribute() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "Plain", "Revenue by region");
+      styledText(vs, "Font", "<html><font color=\"#FF0000\" size=\"5\"><b>x</b></font></html>");
+      styledText(vs, "DataAttr", "<html><span data-style=\"x\">x</span></html>");
+
+      assertNull(wholeSheetNoteFor(vs, null));
+   }
+
+   @Test
+   void doesNotNoteTheWordStyleInPlainTextOrInATextNode() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "Prose", "Set style=bold to emphasise");
+      styledText(vs, "InNode", "<html><b>use style=\"x\" here</b></html>");
+      // not HTML by the exporter's own test, so it is not painted through HTMLPresenter either
+      styledText(vs, "NotHtml", "a < b and style=1 > c");
+
+      assertNull(wholeSheetNoteFor(vs, null));
+   }
+
+   @Test
+   void doesNotNoteAHiddenStyledText() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TextVSAssembly hidden =
+         styledText(vs, "Hidden", "<html><span style=\"color:red\">x</span></html>");
+      hidden.getVSAssemblyInfo().setVisibleValue("false");
+      styledText(vs, "Shown", "<html><span style=\"color:red\">x</span></html>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"Shown\""), note);
+      assertFalse(note.contains("\"Hidden\""), note);
+   }
+
+   @Test
+   void readsTheRuntimeTextNotTheDesignValue() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      TextVSAssembly text = styledText(vs, "Scripted", "<html>plain</html>");
+      // what a script does: the runtime value replaces the design value and is what is painted
+      ((TextVSAssemblyInfo) text.getVSAssemblyInfo())
+         .setText("<html><span style=\"color:red\">x</span></html>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"Scripted\""), note);
+   }
+
+   @Test
+   void readsTextAfterParameterSubstitution() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      styledText(vs, "Param", "<html><span {parameter.attr}>x</span></html>");
+      VariableTable vars = new VariableTable();
+      vars.put("attr", "style=\"color:red\"");
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(box.getVariableTable()).thenReturn(vars);
+
+      String note = wholeSheetNoteFor(vs, box);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"Param\""), note);
+   }
+
+   @Test
+   void capsTheNamedStyledTexts() throws Exception {
+      Viewsheet vs = new Viewsheet();
+
+      for(int i = 1; i <= 8; i++) {
+         styledText(vs, "T" + i, "<html><span style=\"color:red\">x</span></html>");
+      }
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertNotNull(note);
+      assertTrue(note.contains("\"T5\""), note);
+      assertFalse(note.contains("\"T6\""), note);
+      assertTrue(note.contains("and 3 more are Text assemblies"), note);
+   }
+
+   @Test
+   void joinsTheStyledTextNoteWithTheOtherNotes() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      SelectionListVSAssembly list = new SelectionListVSAssembly(vs, "DropList");
+      ((SelectionListVSAssemblyInfo) list.getVSAssemblyInfo())
+         .setShowType(SelectionVSAssemblyInfo.DROPDOWN_SHOW_TYPE);
+      vs.addAssembly(list);
+      styledText(vs, "Styled", "<html><span style=\"color:red\">x</span></html>");
+
+      String note = wholeSheetNoteFor(vs, null);
+
+      assertTrue(note.contains("\"DropList\""), note);
+      assertTrue(note.contains("\"Styled\""), note);
    }
 }
