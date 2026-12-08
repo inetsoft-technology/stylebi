@@ -185,38 +185,11 @@ public class MetadataApiService {
                                       JDBCDataSource jdbcDataSource)
       throws Exception
    {
-      DefaultMetaDataProvider metaDataProvider = getMetaDataProvider(dsName);
-
-      if(metaDataProvider == null) {
-         throw new Exception("No meta data provider found for data source " + dsName);
-      }
-
-      XNode rootMetaData = MetadataCallGuard.requireMetaData(
-         metaDataProvider.getRootMetaData(XUtil.OUTER_MOSE_LAYER_DATABASE), dsName);
-      MetadataCallGuard.markConnected();
-
-      if(rootMetaData == null) {
-         throw new Exception("No meta data found for data source " + dsName);
-      }
-
-      SQLTypes sqlTypes = SQLTypes.getSQLTypes(jdbcDataSource);
-      XNode node = sqlTypes.getQualifiedTableNode(data.getTableName(),
-         "true".equals(rootMetaData.getAttribute("hasCatalog")),
-         "true".equals(rootMetaData.getAttribute("hasSchema")),
-         (String) rootMetaData.getAttribute("catalogSep"), jdbcDataSource,
-         data.getCatalog(), data.getSchema());
-
-      if(rootMetaData.getAttribute("supportCatalog") != null) {
-         node.setAttribute("supportCatalog", rootMetaData.getAttribute("supportCatalog"));
-      }
-
-      XNode tableData =
-         MetadataCallGuard.requireMetaData(metaDataProvider.getMetaData(node, true), dsName);
-      XNode tableNode = tableData != null ? tableData.getChild(0) : null;
-
-      if(tableNode == null) {
-         throw new Exception(Tool.buildString("Table ", data.getTableName(), " not found in data source ", dsName));
-      }
+      JdbcTableLookup lookup = lookupJdbcTable(dsName, jdbcDataSource, data.getCatalog(),
+                                               data.getSchema(), data.getTableName());
+      XNode rootMetaData = lookup.rootMetaData();
+      XNode tableData = lookup.tableData();
+      XNode tableNode = lookup.tableNode();
 
       // Derive table name/catalog/schema from the request directly to avoid a second DB round-trip.
       String tableName = data.getTableName();
@@ -288,6 +261,70 @@ public class MetadataApiService {
       dataset.setFields(fields);
 
       return dataset;
+   }
+
+   private record JdbcTableLookup(XNode rootMetaData, XNode qualifiedNode, XNode tableData,
+                                  XNode tableNode) {
+   }
+
+   private JdbcTableLookup lookupJdbcTable(String dsName, JDBCDataSource jdbcDataSource,
+                                           String catalog, String schema, String tableName)
+      throws Exception
+   {
+      DefaultMetaDataProvider metaDataProvider = getMetaDataProvider(dsName);
+
+      if(metaDataProvider == null) {
+         throw new Exception("No meta data provider found for data source " + dsName);
+      }
+
+      XNode rootMetaData = MetadataCallGuard.requireMetaData(
+         metaDataProvider.getRootMetaData(XUtil.OUTER_MOSE_LAYER_DATABASE), dsName);
+      MetadataCallGuard.markConnected();
+
+      if(rootMetaData == null) {
+         throw new Exception("No meta data found for data source " + dsName);
+      }
+
+      SQLTypes sqlTypes = SQLTypes.getSQLTypes(jdbcDataSource);
+      XNode node = sqlTypes.getQualifiedTableNode(tableName,
+         "true".equals(rootMetaData.getAttribute("hasCatalog")),
+         "true".equals(rootMetaData.getAttribute("hasSchema")),
+         (String) rootMetaData.getAttribute("catalogSep"), jdbcDataSource,
+         catalog, schema);
+
+      if(rootMetaData.getAttribute("supportCatalog") != null) {
+         node.setAttribute("supportCatalog", rootMetaData.getAttribute("supportCatalog"));
+      }
+
+      XNode tableData =
+         MetadataCallGuard.requireMetaData(metaDataProvider.getMetaData(node, true), dsName);
+      XNode tableNode = tableData != null ? tableData.getChild(0) : null;
+
+      if(tableNode == null) {
+         throw new Exception(Tool.buildString("Table ", tableName, " not found in data source ", dsName));
+      }
+
+      return new JdbcTableLookup(rootMetaData, node, tableData, tableNode);
+   }
+
+   /**
+    * Locates a physical JDBC table from its annotated coordinates — the same resolution
+    * /datasource/table/meta uses — and builds the table entry the raw-data export qualifies it with.
+    */
+   public ResolvedJdbcTable resolveJdbcTable(String dsName, String catalog, String schema,
+                                             String tableName)
+      throws Exception
+   {
+      JDBCDataSource jdbcDataSource = getJDBCDatasource(dsName);
+      String cat = Tool.isEmptyString(catalog) ? null : catalog;
+      String sch = Tool.isEmptyString(schema) ? null : schema;
+
+      return MetadataCallGuard.call(dsName, () -> {
+         JdbcTableLookup lookup = lookupJdbcTable(dsName, jdbcDataSource, cat, sch, tableName);
+         AssetEntry entry = buildTableAssetEntry(jdbcDataSource, lookup.qualifiedNode(), dsName,
+                                                 cat, sch, tableName, lookup.rootMetaData());
+         return new ResolvedJdbcTable(jdbcDataSource, entry, lookup.tableNode());
+      });
    }
 
    private String buildSource(String catalog, String schema, String table) {
