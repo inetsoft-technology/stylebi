@@ -76,6 +76,16 @@ public final class GlyphFallback {
       return new TextLayout(text.getIterator(), frc).getOutline(null);
    }
 
+   /**
+    * The advance width of {@code str} as drawn with the fallback applied, so the measured width
+    * matches the width {@link #drawString} and {@link #outline} produce. The text must not be
+    * empty.
+    */
+   public static float advance(String str, Font font, FontRenderContext frc) {
+      return new TextLayout(attributed(str, font, font::canDisplay).getIterator(), frc)
+         .getAdvance();
+   }
+
    /** The text with the undisplayable runs set in the logical fallback font. */
    static AttributedString attributed(String str, Font font, IntPredicate canDisplay) {
       AttributedString result = new AttributedString(str);

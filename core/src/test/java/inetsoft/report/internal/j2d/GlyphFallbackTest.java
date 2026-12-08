@@ -18,12 +18,15 @@
 package inetsoft.report.internal.j2d;
 
 import inetsoft.util.CoreTool;
+import inetsoft.sree.SreeEnv;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.RenderingHints;
@@ -40,6 +43,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -202,5 +206,49 @@ class GlyphFallbackTest {
       }
 
       return img;
+   }
+
+   /** Bug #83575: the measured width must cover what is drawn, or rotated labels are clipped. */
+   @Test
+   void measuredWidthCoversTheFallbackGlyphsThatAreDrawn() {
+      Font font = fontLackingTriangle();
+      assumeTrue(font != null, "no installed font lacking U+25B2");
+      assumeTrue(new Font(Font.DIALOG, Font.PLAIN, 28).canDisplay(0x25B2),
+                 "no installed font has U+25B2");
+
+      String text = "▲ 84 pts";
+      BufferedImage img = new BufferedImage(10, 10, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+
+      try(MockedStatic<SreeEnv> env = mockStatic(SreeEnv.class)) {
+         // the spacing adjustment reads a property; no Spring context here
+         env.when(() -> SreeEnv.getProperty(anyString())).thenReturn(null);
+         FontMetrics fm = g.getFontMetrics(font);
+         float measured = new Gop2D().stringWidth(text, font, fm);
+         FontRenderContext frc = new FontRenderContext(new AffineTransform(), false, true);
+         double drawn = GlyphFallback.outline(text, font, frc).getBounds2D().getMaxX();
+
+         assertTrue(measured >= drawn - 0.5,
+                    "measured " + measured + " is narrower than the drawn " + drawn);
+         // text the font can display keeps the font metrics width
+         assertEquals(fm.stringWidth("pts"), new Gop2D().stringWidth("pts", font, fm), 0.5f);
+      }
+      finally {
+         g.dispose();
+      }
+   }
+
+   private static Font fontLackingTriangle() {
+      for(String family : GraphicsEnvironment.getLocalGraphicsEnvironment()
+         .getAvailableFontFamilyNames())
+      {
+         Font candidate = new Font(family, Font.PLAIN, 28);
+
+         if(candidate.canDisplay('A') && !candidate.canDisplay(0x25B2)) {
+            return candidate;
+         }
+      }
+
+      return null;
    }
 }
