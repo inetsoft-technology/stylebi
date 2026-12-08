@@ -92,4 +92,21 @@ class LinearTextureDriftTest {
             value.get("tile").asText()), "tile name at r " + r);
       }
    }
+
+   @Test
+   @DisplayName("N9 the shared list of TexturePattern names, which the portal's hand-typed list is compared to, is the enum order")
+   void patternNamesFixtureIsTheEnumOrder() throws Exception {
+      JsonNode names;
+
+      try(InputStream in = getClass().getResourceAsStream("texture-pattern-names.json")) {
+         names = new ObjectMapper().readTree(in);
+      }
+
+      TexturePattern[] values = TexturePattern.values();
+      assertEquals(values.length, names.size());
+
+      for(int i = 0; i < values.length; i++) {
+         assertEquals(values[i].name(), names.get(i).asText(), "index " + i);
+      }
+   }
 }

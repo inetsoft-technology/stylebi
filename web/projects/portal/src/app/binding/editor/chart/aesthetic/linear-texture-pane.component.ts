@@ -47,6 +47,9 @@ export class LinearTexturePane implements OnInit {
    // the chart look, from the aesthetic pane; a place with none (the visual dropdown wrapper)
    // shows the classic strips
    private readonly context = inject(TexturePatternContext, { optional: true });
+   // the clip ids of the strips are unique per pane instance (two panes can be in one document)
+   private static nextId = 0;
+   private readonly uid = ++LinearTexturePane.nextId;
    readonly size = STRIP_SWATCH_SIZE;
    readonly width = STRIP_WIDTH;
    readonly radius = STRIP_RADIUS;
@@ -88,6 +91,10 @@ export class LinearTexturePane implements OnInit {
       }
 
       return this.context.modern() ? "modern" : "classic";
+   }
+
+   clipId(row: string): string {
+      return "ltp-clip-" + this.uid + "-" + row;
    }
 
    /** The choice differs from the one at open. */

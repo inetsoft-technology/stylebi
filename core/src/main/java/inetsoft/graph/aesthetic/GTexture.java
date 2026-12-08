@@ -518,8 +518,8 @@ public class GTexture implements Cloneable, Serializable {
       Rectangle2D rect = clip.getBounds2D();
       // whole inner sizes: the bounding box is rounded to the nearest whole size, the origin
       // stays fractional
-      int w = (int) Math.round(rect.getWidth());
-      int h = (int) Math.round(rect.getHeight());
+      long w = Math.round(rect.getWidth());
+      long h = Math.round(rect.getHeight());
       int[] vertical = {};
       int[] horizontal = {};
       boolean forcedV = false;
@@ -528,28 +528,46 @@ public class GTexture implements Cloneable, Serializable {
       boolean hor = kind == Kind.LEFT_TILT || kind == Kind.GRID;
 
       if(swatch) {
-         int size = Math.min(w, h);
+         int size = (int) Math.min(Math.min(w, h), Integer.MAX_VALUE);
          int[] offsets = swatchOffsets(size, lines);
          vertical = ver ? offsets : vertical;
          horizontal = hor ? offsets : horizontal;
       }
-      else {
-         if(ver) {
-            vertical = lineOffsets(w - 1, period);
-            forcedV = isForcedLine(w - 1, period);
-         }
-
-         if(hor) {
-            horizontal = lineOffsets(h - 1, period);
-            forcedH = isForcedLine(h - 1, period);
-         }
-      }
-
       double left = rect.getX() + 0.5;
       // the chart is painted on a graphics flipped in y (GDefaults.FLIPY), where the largest y is
       // the screen top: the screen bottom edge is then the smallest y. d for horizontal lines is
       // counted from the screen bottom, so the lattice of an even inner size sits nearer to it.
       boolean flipped = g2.getTransform().getScaleY() < 0;
+
+      if(!swatch) {
+         // only the lines that reach the visible part of the shape (as the built-in tiles do), so
+         // a mark far larger than the plot costs no more than the plot; the positions stay
+         // anchored to the bounding box
+         Rectangle2D vis = g2.getClipBounds() == null ? rect : g2.getClipBounds();
+
+         if(ver) {
+            vertical = lineOffsets(w - 1, period, (long) Math.floor(vis.getMinX() - left) - 1,
+                                   (long) Math.ceil(vis.getMaxX() - left) + 1);
+            forcedV = isForcedLine(w - 1, period);
+         }
+
+         if(hor) {
+            long lo;
+            long hi;
+
+            if(flipped) {
+               lo = (long) Math.floor(vis.getMinY() - rect.getY() - 0.5) - 1;
+               hi = (long) Math.ceil(vis.getMaxY() - rect.getY() - 0.5) + 1;
+            }
+            else {
+               lo = (long) Math.floor(rect.getMaxY() - 1.5 - vis.getMaxY()) - 1;
+               hi = (long) Math.ceil(rect.getMaxY() - 1.5 - vis.getMinY()) + 1;
+            }
+
+            horizontal = lineOffsets(h - 1, period, lo, hi);
+            forcedH = isForcedLine(h - 1, period);
+         }
+      }
 
       if(!forcedV) {
          for(int d : vertical) {
@@ -610,32 +628,53 @@ public class GTexture implements Cloneable, Serializable {
     * @param period the line period, at least 1.
     */
    static int[] lineOffsets(int n, int period) {
+      return lineOffsets(n, period, 0, n);
+   }
+
+   /**
+    * Get the offsets of {@link #lineOffsets(int, int)} that lie in lo..hi. The positions do not
+    * depend on the range; the range only bounds the work (and the result) to the visible part of
+    * a huge mark.
+    */
+   static int[] lineOffsets(long n, int period, long lo, long hi) {
       if(n <= 2 || period < 1) {
          return new int[0];
       }
 
-      int c = (n - 1) / 2;
+      long c = (n - 1) / 2;
 
       if(isForcedLine(n, period)) {
-         return new int[] { c };
+         return c >= lo && c <= hi && c <= Integer.MAX_VALUE ? new int[] { (int) c } : new int[0];
       }
 
-      java.util.List<Integer> list = new ArrayList<>();
-      int first = c % period;
+      long first = c % period;
+      long from = Math.max(lo, 2);
+      long to = Math.min(Math.min(hi, n - 3), Integer.MAX_VALUE - period);
 
-      for(int d = first; d <= n - 1; d += period) {
-         if(d >= 2 && d <= n - 3) {
-            list.add(d);
-         }
+      if(to < from) {
+         return new int[0];
       }
 
-      return list.stream().mapToInt(Integer::intValue).toArray();
+      // the first d >= from with d = first (mod period)
+      long d0 = first + Math.floorDiv(from - first + period - 1, (long) period) * period;
+
+      if(d0 > to) {
+         return new int[0];
+      }
+
+      int[] offsets = new int[(int) ((to - d0) / period + 1)];
+
+      for(int i = 0; i < offsets.length; i++) {
+         offsets[i] = (int) (d0 + (long) i * period);
+      }
+
+      return offsets;
    }
 
    /**
     * Check if the lines of a mark along one axis are the single forced centre line.
     */
-   static boolean isForcedLine(int n, int period) {
+   static boolean isForcedLine(long n, int period) {
       return n > 2 && n < 2 * period;
    }
 
@@ -833,7 +872,7 @@ public class GTexture implements Cloneable, Serializable {
    @Override
    public int hashCode() {
       return gaps.hashCode() + widths.hashCode() + rotations.hashCode() +
-         Objects.hashCode(pattern) + Objects.hashCode(kind) + 31 * period + 17 * lines;
+         Objects.hashCode(pattern) + (kind == null ? 0 : kind.ordinal()) + 31 * period + 17 * lines;
    }
 
    public String toString() {

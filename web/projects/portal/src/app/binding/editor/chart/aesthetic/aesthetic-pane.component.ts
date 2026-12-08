@@ -66,6 +66,10 @@ export class AestheticPane implements OnChanges, DoCheck {
    private textureGenTime: number = null;
    // the request in flight, so a stale answer is dropped
    private textureRequest: number = 0;
+   // a read is in flight; a redraw meanwhile only marks the answer stale (one trailing read), so a
+   // burst of redraws costs at most two requests
+   private textureInFlight: boolean = false;
+   private textureStale: boolean = false;
 
    constructor(private chartService: ChartEditorService,
                private http: HttpClient,
@@ -100,7 +104,12 @@ export class AestheticPane implements OnChanges, DoCheck {
          this.textureGenTime = genTime;
 
          if(this.vsId && this.assemblyName) {
-            this.updateTexturePatterns();
+            if(this.textureInFlight) {
+               this.textureStale = true;
+            }
+            else {
+               this.updateTexturePatterns();
+            }
          }
       }
    }
@@ -112,11 +121,15 @@ export class AestheticPane implements OnChanges, DoCheck {
     */
    private updateTexturePatterns(): void {
       const request = ++this.textureRequest;
+      this.textureStale = false;
 
       if(!this.vsId || !this.assemblyName) {
+         this.textureInFlight = false;
          this.texturePatterns.set(false);
          return;
       }
+
+      this.textureInFlight = true;
 
       this.texturePatterns.set(null);
 
@@ -132,7 +145,15 @@ export class AestheticPane implements OnChanges, DoCheck {
             if(request === this.textureRequest && vsId === this.vsId &&
                assemblyName === this.assemblyName)
             {
-               this.texturePatterns.set(modern === true);
+               this.textureInFlight = false;
+
+               if(this.textureStale) {
+                  // the chart was drawn again while this was in flight: read the mark again
+                  this.updateTexturePatterns();
+               }
+               else {
+                  this.texturePatterns.set(modern === true);
+               }
             }
          });
    }

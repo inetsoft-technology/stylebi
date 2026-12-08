@@ -661,6 +661,113 @@ class LinearTextureModernTest {
    }
 
    @Test
+   @DisplayName("F1 a mark far larger than the plot: only the lines in the clip are emitted, at the positions of the whole box")
+   void hugeMarkIsBoundedByTheClip() {
+      // n = 9 999 999 (W = 1e7): c = 4 999 999, c % 3 = 1: lines at d = 4, 7, 10, ... (1 < 2 dropped)
+      int[] visible = GTexture.lineOffsets(9_999_999L, 3, 0, 120);
+      assertEquals(4, visible[0]);
+      assertEquals(7, visible[1]);
+      assertEquals(39, visible.length, "d = 4 .. 118 step 3, bounded by the range");
+      // positions do not depend on the range: a range deep inside the box gives the same lattice
+      int[] deep = GTexture.lineOffsets(9_999_999L, 3, 4_999_990L, 5_000_010L);
+      assertArrayEquals(new int[] { 4_999_990 + 0, 4_999_993, 4_999_996, 4_999_999, 5_000_002,
+                                    5_000_005, 5_000_008 }, deep);
+      // a saturated extent does not overflow or explode
+      assertTrue(GTexture.lineOffsets(Long.MAX_VALUE, 3, 0, 100).length <= 40);
+      assertEquals(0, GTexture.lineOffsets(9_999_999L, 3, 20_000_000L, 30_000_000L).length);
+   }
+
+   @Test
+   @DisplayName("F1 painting a 1e7 px wide mark into a small clip is quick and shows the lattice of the whole box")
+   void hugeMarkPaint() {
+      Rectangle2D shape = new Rectangle2D.Double(10, 10, 1e7, 40);
+      BufferedImage img = assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> {
+         BufferedImage image = new BufferedImage(120 * SCALE, 120 * SCALE,
+                                                 BufferedImage.TYPE_INT_ARGB);
+         Graphics2D g = image.createGraphics();
+         g.scale(SCALE, SCALE);
+         g.setClip(0, 0, 120, 120);
+         g.setColor(Color.black);
+         GTexture.generated(GTexture.Kind.RIGHT_TILT, 3, 1).paint(g, shape);
+         g.dispose();
+         return image;
+      });
+
+      // d = 4, 7, ... centred at x = 10 + 1 + d, inside x <= 109
+      List<Double> found = new ArrayList<>();
+
+      for(double c : verticalLines(img, 40)) {
+         if(c <= 109.25) {
+            found.add(c);
+         }
+      }
+
+      List<Double> expected = new ArrayList<>();
+
+      for(int d = 4; 11 + d <= 109; d += 3) {
+         expected.add(11.0 + d);
+      }
+
+      assertCentres(found, expected.stream().mapToDouble(Double::doubleValue).toArray(), "huge");
+   }
+
+   @Test
+   @DisplayName("F1 flipped graphics: a 1e7 px tall mark paints the lines counted from the screen bottom inside the clip")
+   void hugeMarkPaintFlipped() {
+      Rectangle2D shape = new Rectangle2D.Double(10, 10, 40, 1e7);
+      BufferedImage img = assertTimeoutPreemptively(java.time.Duration.ofSeconds(10), () -> {
+         BufferedImage image = new BufferedImage(120 * SCALE, 120 * SCALE,
+                                                 BufferedImage.TYPE_INT_ARGB);
+         Graphics2D g = image.createGraphics();
+         g.scale(SCALE, SCALE);
+         g.setClip(0, 0, 120, 120);
+         g.translate(0, 120);
+         g.scale(1, -1);
+         g.setColor(Color.black);
+         GTexture.generated(GTexture.Kind.LEFT_TILT, 3, 1).paint(g, shape);
+         g.dispose();
+         return image;
+      });
+
+      // the screen bottom of the shape is y = 110; n = 9 999 999: d = 4, 7, ...
+      List<Double> found = new ArrayList<>();
+
+      for(double c : horizontalLines(img, 12.25)) {
+         if(c >= 10.75) {
+            found.add(c);
+         }
+      }
+
+      List<Double> expected = new ArrayList<>();
+
+      for(int d = 4; 109 - d >= 11; d += 3) {
+         expected.add(0, 109.0 - d);
+      }
+
+      assertCentres(found, expected.stream().mapToDouble(Double::doubleValue).toArray(),
+                    "huge flipped");
+   }
+
+   @Test
+   @DisplayName("N3 the hash of a generated tile is stable: it does not use an identity hash of the kind")
+   void stableHash() {
+      assertEquals(GTexture.generated(GTexture.Kind.GRID, 5, 2).hashCode(),
+                   GTexture.generated(GTexture.Kind.GRID, 5, 2).hashCode());
+      GTexture t = GTexture.generated(GTexture.Kind.GRID, 5, 2);
+      assertEquals(3 + 31 * 5 + 17 * 2, t.hashCode() - new GTexture().hashCode());
+   }
+
+   @Test
+   @DisplayName("N1 the classic path is exactly today's output for a ratio outside 0..1")
+   void classicRatioNotClamped() {
+      LeftTiltTextureFrame lt = new LeftTiltTextureFrame();
+      assertEquals(new GTexture((int) (2 + 10 * (1 - 1.5)), 3 * Math.PI / 4, 1),
+                   lt.getTexture(1.5));
+      assertEquals(new GTexture((int) (2 + 10 * (1 + 0.5)), 3 * Math.PI / 4, 1),
+                   lt.getTexture(-0.5));
+   }
+
+   @Test
    @DisplayName("A2 Right Tilt: vertical lines, the same counts and offsets along the width")
    void rightTiltBarPixels() {
       Rectangle2D box = new Rectangle2D.Double(10, 10, 20, 20);

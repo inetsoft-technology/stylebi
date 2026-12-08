@@ -51,14 +51,15 @@ public class OrientationTextureFrame extends LinearTextureFrame {
     */
    @Override
    protected GTexture getTexture(double ratio) {
-      ratio = ramp(ratio);
-
       if(isModernLinear()) {
+         ratio = ramp(ratio);
          // returned by identity (never a copy): the Excel exporter and the pattern lookup match
          // the built-in tiles by reference
          return modeTexture(TILES[orientationIndex(ratio)]);
       }
 
+      // classic: today's output, no clamp of the ratio; only a NaN is mapped to 1
+      ratio = Double.isNaN(ratio) ? 1 : ratio;
       return new GTexture(3, -0.5 * ratio * Math.PI, 1);
    }
 

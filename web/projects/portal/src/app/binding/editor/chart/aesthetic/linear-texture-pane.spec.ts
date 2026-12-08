@@ -78,12 +78,30 @@ describe("LinearTexturePane strips", () => {
             expect(tiles).toEqual([true, true, true, true]);
          });
 
+         it("clip ids are unique per pane instance", () => {
+            const context = new TexturePatternContext();
+            context.set(true);
+            const a = render(context, vizShell);
+            const ids = Array.from(a.querySelectorAll("clipPath")).map(c => c.id);
+            const b = TestBed.createComponent(LinearTexturePane);
+            b.componentInstance.frameModel = new Visual.LeftTiltTextureModel();
+            b.detectChanges();
+            const ids2 = Array.from((b.nativeElement as HTMLElement).querySelectorAll("clipPath"))
+               .map(c => c.id);
+
+            expect(ids.length).toBe(4);
+            expect(ids2.length).toBe(4);
+            expect(new Set([...ids, ...ids2]).size).toBe(8);
+         });
+
          it("pending shows a neutral placeholder, never the old pictures", () => {
             const context = new TexturePatternContext();
             const el = render(context, vizShell);
 
             expect(context.pending()).toBe(true);
             expect(el.querySelectorAll("[data-strip=pending]").length).toBe(4);
+            expect(el.querySelector("[data-strip=pending]").getAttribute("aria-hidden"))
+               .toBe("true");
             expect(el.querySelector("img")).toBeNull();
             expect(el.querySelector("svg.ltp-swatches")).toBeNull();
             // the rows and radios stay usable

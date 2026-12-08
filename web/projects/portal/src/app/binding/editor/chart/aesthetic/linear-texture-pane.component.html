@@ -25,7 +25,7 @@
            [attr.viewBox]="'0 0 ' + width + ' ' + size" fill="currentColor" stroke="none"
            aria-hidden="true" [attr.data-strip]="row">
         <defs>
-          <clipPath [attr.id]="'ltp-clip-' + row">
+          <clipPath [attr.id]="clipId(row)">
             <rect [attr.x]="band" [attr.y]="band" [attr.width]="bandSize" [attr.height]="bandSize"
                   [attr.rx]="bandRadius"/>
           </clipPath>
@@ -34,7 +34,7 @@
           <g class="ltp-swatch" [attr.transform]="'translate(' + sw.x + ' 0)'">
             <rect [attr.x]="0" [attr.y]="0" [attr.width]="size" [attr.height]="size"
                   [attr.rx]="radius" fill="none" stroke="currentColor" stroke-width="1"/>
-            <g [attr.clip-path]="'url(#ltp-clip-' + row + ')'">
+            <g [attr.clip-path]="'url(#' + clipId(row) + ')'">
               @for (d of sw.vertical; track $index) {
                 <rect class="ltp-line-v" [attr.x]="0.5 + d" y="0" width="1" [attr.height]="size"/>
               }
@@ -75,7 +75,7 @@
       </svg>
     }
     @case ("pending") {
-      <span class="ltp-swatches ltp-swatches--pending" data-strip="pending"
+      <span class="ltp-swatches ltp-swatches--pending" data-strip="pending" aria-hidden="true"
             [style.width.px]="width" [style.height.px]="size"></span>
     }
     @default {

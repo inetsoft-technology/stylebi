@@ -79,6 +79,30 @@ class GraphUtilModernLinearTexturesTest {
    }
 
    @Test
+   @DisplayName("T13 R7.6 a script reading a Linear frame before the modern flag is set gets the classic output; a frame the script puts on an element gets the new look once the flag is set")
+   void scriptReadsAreClassic() {
+      // VGraphPair runs the chart script first and calls GraphUtil.setModernTextures on the final
+      // graph afterwards. The script path itself is not driven here (it needs a viewsheet
+      // sandbox); this is the seam it uses: the read before the flag, then the flag.
+      LeftTiltTextureFrame read = left();
+      GTexture seen = read.getTexture((Object) 50);
+      assertEquals(GTexture.Kind.NONE, seen.getKind(), "script read: classic output");
+      assertEquals(new GTexture((int) (2 + 10 * (1 - 0.5)), 3 * Math.PI / 4, 1), seen);
+
+      // a frame the script put on an element
+      LeftTiltTextureFrame scripted = left();
+      EGraph graph = graph(rect(), scripted);
+      assertEquals(GTexture.Kind.NONE, scripted.getTexture((Object) 50).getKind());
+      GraphUtil.setModernTextures(graph);
+      assertEquals(GTexture.Kind.LEFT_TILT, scripted.getTexture((Object) 50).getKind());
+
+      // the earlier read stays what it was
+      assertEquals(GTexture.Kind.NONE, seen.getKind());
+      // a read after the flag, on the same frame, is the new look
+      assertEquals(GTexture.Kind.LEFT_TILT, scripted.getTexture((Object) 50).getKind());
+   }
+
+   @Test
    @DisplayName("A11 3D bar and 3D bar stack (Rect25Coord): the Linear frame keeps today's stripes")
    void threeDBarKeepsStripes() {
       LeftTiltTextureFrame frame = left();

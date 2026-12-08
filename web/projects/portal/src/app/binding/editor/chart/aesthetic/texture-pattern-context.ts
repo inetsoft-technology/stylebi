@@ -34,9 +34,16 @@ export class TexturePatternContext {
    /** True while the chart's mark is not known. */
    readonly pending = signal(true);
 
-   /** Set the chart look: null for pending, otherwise modern or classic. */
+   /**
+    * Set the chart look: null for pending, otherwise modern or classic. While pending, modern()
+    * keeps its last known value, so the Static and Categorical pickers do not flash the classic
+    * tiles during a re-read; only the Linear picker reads pending().
+    */
    set(modern: boolean | null): void {
       this.pending.set(modern == null);
-      this.modern.set(modern === true);
+
+      if(modern != null) {
+         this.modern.set(modern === true);
+      }
    }
 }

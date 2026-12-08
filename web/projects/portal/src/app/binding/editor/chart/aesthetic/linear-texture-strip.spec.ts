@@ -61,6 +61,16 @@ describe("linear texture strip", () => {
       expect(TEXTURE_PATTERNS[3].w).toBe(8);
    });
 
+   it("N9 the hand-typed TEXTURE_PATTERN_NAMES are in the order of the Java TexturePattern enum", () => {
+      // texture-pattern-names.json is checked against TexturePattern.values() by the server's
+      // LinearTextureDriftTest
+      const names = JSON.parse(readFileSync(
+         resolve(__dirname, "../../../../../../../../../core/src/test/resources/inetsoft/graph/" +
+            "aesthetic/texture-pattern-names.json"), "utf8"));
+
+      expect(TEXTURE_PATTERN_NAMES).toEqual(names);
+   });
+
    it("A13 the strip is four 12 px swatches at x = 0, 15, 29, 44, 56 px wide", () => {
       expect(STRIP_SWATCH_SIZE).toBe(12);
       expect(STRIP_X).toEqual([0, 15, 29, 44]);
