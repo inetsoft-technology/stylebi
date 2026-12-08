@@ -409,4 +409,55 @@ class AutoSaveRecycleBinChangesetApplyServiceTest {
       assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
       verifyNoInteractions(autoSaveServiceProxy);
    }
+
+   // -------------------------------------------------------------------------
+   // Bug #83347: a delete requested through the plugin is recorded in Modification History by the
+   // shared delete-with-audit method, and a restore's draft cleanup is not a user delete.
+   // -------------------------------------------------------------------------
+
+   @Test
+   void applyDeleteGoesThroughTheAuditedDeleteExactlyOnce() throws Exception {
+      AutoSaveRecycleBinEntryProjection entry = worksheetEntry("id9", "ws9");
+
+      when(autoSaveRecycleBinService.requireEntry("id9", user)).thenReturn(entry);
+      when(autoSaveRecycleBinService.exists("id9", user)).thenReturn(false);
+
+      String hash = planService.resolve(
+         planRequest("delete ws9", Arrays.asList(delete("id9"))), user).planHash();
+      AutoSaveRecycleBinApplyRequest req = applyRequest("delete ws9", hash, delete("id9"));
+      req.setAcknowledgeIrreversibleDelete(true);
+      req.setReviewOutcome("looks good");
+      AutoSaveRecycleBinApplyResult result;
+
+      try(MockedStatic<Audit> audit = mockAudit()) {
+         result = service.apply(req, user);
+      }
+
+      assertEquals(AdminChangeRecord.STATUS_VERIFIED, outcomeFor(result, "autosave:id9").status());
+      autoSaveUtils.verify(() -> AutoSaveUtils.deleteAutoSaveFileWithAudit("id9", user), times(1));
+      autoSaveUtils.verify(() -> AutoSaveUtils.deleteAutoSaveFile("id9", user), never());
+   }
+
+   @Test
+   void applyRestoreDraftCleanupIsNotAuditedAsADelete() throws Exception {
+      AutoSaveRecycleBinEntryProjection entry = worksheetEntry("id10", "ws10");
+
+      when(autoSaveRecycleBinService.requireEntry("id10", user)).thenReturn(entry);
+      when(autoSaveRecycleBinService.occupantOf(entry, "ws10", user))
+         .thenReturn(AutoSaveRecycleBinService.Occupant.NONE);
+      when(autoSaveServiceProxy.restoreAutoSaveAssets("id10", "ws10", false, user)).thenReturn(true);
+      when(assetRepository.containsEntry(any(AssetEntry.class))).thenReturn(true);
+      when(autoSaveRecycleBinService.exists("id10", user)).thenReturn(false);
+
+      String hash = planService.resolve(
+         planRequest("restore ws10", Arrays.asList(restore("id10", false))), user).planHash();
+
+      try(MockedStatic<Audit> audit = mockAudit()) {
+         service.apply(applyRequest("restore ws10", hash, restore("id10", false)), user);
+      }
+
+      autoSaveUtils.verify(() -> AutoSaveUtils.deleteAutoSaveFile("id10", user), times(1));
+      autoSaveUtils.verify(() -> AutoSaveUtils.deleteAutoSaveFileWithAudit(anyString(), any()),
+                           never());
+   }
 }
