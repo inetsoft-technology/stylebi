@@ -817,6 +817,15 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
     box-shadow: inset 0 0 0 1px $dark-warning-text;
   }
 
+  // The designer's active Row Alignment toggle: its glyph is an ineticon, which colours itself with
+  // var(--inet-icon-color) (assets/ineticons/style.scss), so a color on the button never reaches it. The
+  // icon token is set on the button and inherited by the glyph, as the dialog close button's hover does
+  // (_bootstrap-override.scss): the on-primary text role, 5.51 on the orange fill (meets 1.4.11). Light
+  // keeps today's glyph.
+  text-layout-designer .style-toggle.active {
+    --inet-icon-color: var(--inet-dark-on-primary-text-color);
+  }
+
   // The product's own greyscale line art: the four texture strips (shown only in the classic strip mode;
   // modern swatches are SVG in currentColor) and the empty-image placeholder. invert(.88) turns the white
   // box #1F1F1F and the strokes #B1B1B1 (7.75). An uploaded image never matches: the placeholder is named

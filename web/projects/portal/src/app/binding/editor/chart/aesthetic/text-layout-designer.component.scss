@@ -350,7 +350,7 @@
    line-height: 26px;
    flex-shrink: 0;
 
-   &.active { background: var(--inet-primary-color, #0d6efd); color: var(--inet-dark-on-primary-text-color, #fff); }
+   &.active { background: var(--inet-primary-color, #0d6efd); color: #fff; }
 }
 
 // ─── Drop insertion indicator ────────────────────────────────────────────────

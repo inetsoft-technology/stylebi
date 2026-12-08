@@ -150,7 +150,7 @@ const contrast = (fg: string, bg: string): number => {
 
 // the classes PR13's global rules name; each such rule must be dark-scoped
 const PR13_CLASSES = ["field-mc-hint", "show-drag-field", "text-chip", "static-item", "linear-texture-pane",
-                      "emptyimage"];
+                      "emptyimage", "style-toggle"];
 
 // names `name` as a whole word: a class, an element, or part of an attribute value (emptyimage.gif)
 const names = (selector: string, name: string): boolean =>
@@ -202,10 +202,21 @@ describe("shell dark binding colours: date-comparison tip and align toggle (V3, 
       expect(contrast("#E6E0E9", over("#1C1B1F", .7, "#FFFFFF"))).toBeGreaterThanOrEqual(4.5);
    });
 
-   it("activeAlignToggleUsesOnPrimaryText", () => {
+   it("activeAlignToggleGlyphUsesOnPrimaryText", () => {
+      // the glyph is an ineticon, which colours itself with var(--inet-icon-color) (assets/ineticons), so a
+      // color on the button never reaches it: the dark rule sets the icon token on the button, inherited
+      // by the <i>, as the dialog close button's hover does (_bootstrap-override.scss)
+      const dark = globalRules.filter(r => r.selectors.some(s => names(s, "style-toggle")));
+      expect(dark, "one global rule names the toggle").toHaveLength(1);
+      expect(dark[0].selectors).toEqual([".shell-dark text-layout-designer .style-toggle.active"]);
+      expect(dark[0].declarations, "the icon token only, the on-primary text role")
+         .toEqual(["--inet-icon-color: var(--inet-dark-on-primary-text-color)"]);
+
+      // the component's light rule is back to its base text (pinned literal)
       const toggle = block(read(TEXT_LAYOUT_DESIGNER), /^\.style-toggle\s*\{/m);
-      expect(block(toggle, /&\.active\s*\{/), "the on-primary text role, white in light")
-         .toMatch(/color:\s*var\(--inet-dark-on-primary-text-color,\s*#fff\);/);
+      expect(toggle, "the base active rule").toContain(
+         "&.active { background: var(--inet-primary-color, #0d6efd); color: #fff; }");
+      expect(toggle, "no dark-only token in the component's toggle").not.toContain("--inet-dark-");
    });
 });
 
@@ -472,12 +483,13 @@ describe("shell dark binding colours: custom theme and dark values (O3, V1-V13)"
 
    it("customThemeComputesPreValues", () => {
       // every PR13 global rule names .shell-dark, which a custom-themed page never gets (ShellDarkMode.isDark):
-      // the hint, the ghost, the chip, the placed static item, the image invert and Task 6b's toolbar fill
+      // the hint, the ghost, the chip, the placed static item, the image invert, the active align toggle's
+      // glyph and Task 6b's toolbar fill
       const pr13 = globalRules.filter(r =>
          r.selectors.some(s => PR13_CLASSES.some(c => names(s, c))) ||
          r.selectors.some(s => names(s, "chart-toolbar-btn")) &&
          r.declarations.some(d => d.includes("var(--inet-shell-selected-bg-color)")));
-      expect(pr13, "the six PR13 global rules").toHaveLength(6);
+      expect(pr13, "the seven PR13 global rules").toHaveLength(7);
 
       for(const s of pr13.flatMap(r => r.selectors)) {
          expect(s, "dark-scoped").toMatch(SHELL_DARK);
@@ -514,7 +526,6 @@ describe("shell dark binding colours: custom theme and dark values (O3, V1-V13)"
          [join(app, "format", "objects", "binding-border-pane.component.ts"),
           /getPropertyValue\("(--inet-dark-[\w-]+)"\)\.trim\(\) \|\| "black"/],
          [BINDING_EDITOR, /color: var\((--inet-dark-[\w-]+), darkgray\)/],
-         [TEXT_LAYOUT_DESIGNER, /color: var\((--inet-dark-[\w-]+), #fff\)/],
          [join(app, "binding", "widget", "slider.component.scss"), /var\((--inet-dark-[\w-]+), #9e9e9e\)/],
          [join(app, "binding", "widget", "slider.component.scss"), /var\((--inet-dark-[\w-]+), #e0e0e0\)/],
          [join(app, "binding", "widget", "slider.component.scss"), /var\((--inet-dark-[\w-]+), rgba\(0, 0, 0, 0\.30\)\)/],
@@ -604,11 +615,12 @@ describe("shell dark binding colours: custom theme and dark values (O3, V1-V13)"
       pin("V3 tip over the canvas", tip, over(scrim, scrimAlpha, canvas), 13.22, TEXT);
       pin("V3 tip over the subtle surface", tip, over(scrim, scrimAlpha, subtle), 12.51, TEXT);
 
-      // V4 active align toggle: the glyph on the primary fill
-      const toggle = read(TEXT_LAYOUT_DESIGNER).match(
-         /&\.active \{ background: var\((--inet-[\w-]+), #0d6efd\); color: var\((--inet-dark-[\w-]+), #fff\); \}/);
-      expect(toggle, "the active toggle").not.toBeNull();
-      pin("V4 active toggle glyph", shell(toggle[2]), shell(toggle[1]), 5.51, NON_TEXT);
+      // V4 active align toggle: the compiled icon token (the glyph) on the component's primary fill
+      const toggleGlyph = resolve(valueOf(global(".shell-dark text-layout-designer .style-toggle.active"),
+                                          "--inet-icon-color"), dark);
+      const toggleFill = read(TEXT_LAYOUT_DESIGNER).match(/&\.active \{ background: var\((--inet-[\w-]+), #0d6efd\);/);
+      expect(toggleFill, "the active toggle's fill").not.toBeNull();
+      pin("V4 active toggle glyph", toggleGlyph, shell(toggleFill[1]), 5.51, NON_TEXT);
 
       // V5, V5b grip stripes on a shelf and in the left container (accepted: decorative)
       const grip = read(app, "binding", "editor", "fieldmc.component.scss");
