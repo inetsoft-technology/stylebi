@@ -43,6 +43,13 @@ import java.util.regex.Pattern;
  * list; a placeholder it cannot classify with confidence ({@code dd-mm-YYYY}, {@code yyyy}, a
  * non-date alternative) stays a hint.</p>
  *
+ * <p>A vendor that also resolves a signed day offset from today ({@code -3days}, {@code +0days})
+ * declares it per parameter by adding the {@link #OFFSET_MARKER} part to the date placeholder
+ * ({@code YYYY-MM-DD|-Ndays}). The marker is not a date format and {@link #dateFormats} ignores
+ * it; {@link #resolveDate} then also accepts a value of the form {@code [+-]N day(s)} and
+ * forwards it as typed, so a saved table keeps the rolling window. A placeholder without the
+ * marker refuses an offset like any other value the vendor cannot parse.</p>
+ *
  * <p>The rule is mirrored by the composer plugin
  * ({@code plugin/shared/core/src/tabular/restParameterChoices.ts}) and both are pinned by the same
  * golden fixture ({@code rest-parameter-choices-golden.json}); change them together.</p>
@@ -82,6 +89,12 @@ final class RestParameterChoices {
       Pattern.compile("^(\\d{4})[/.](\\d{2})[/.](\\d{2})$");
 
    private static final Pattern COMPACT_DATE = Pattern.compile("^(\\d{4})(\\d{2})(\\d{2})$");
+
+   /** The placeholder part by which a date parameter declares that the vendor takes an offset. */
+   static final String OFFSET_MARKER = "-Ndays";
+
+   /** A signed day offset from today: {@code -3days}, {@code +0days}, {@code -1day}. */
+   private static final Pattern DAY_OFFSET = Pattern.compile("^[+-]\\d+days?$");
 
    private static final Pattern EPOCH = Pattern.compile("^\\d{10,13}(?:\\.\\d+)?$");
 
@@ -125,6 +138,11 @@ final class RestParameterChoices {
 
       for(String raw : placeholder.split("\\|", -1)) {
          String t = raw.trim();
+
+         if(OFFSET_MARKER.equals(t)) {
+            continue;
+         }
+
          String layout = t.toLowerCase().replace("'", "").replace("\u2019", "");
 
          if(!DATE_LAYOUT.matcher(layout).matches()) {
@@ -135,6 +153,24 @@ final class RestParameterChoices {
       }
 
       return List.copyOf(parts);
+   }
+
+   /**
+    * Whether a date-format placeholder declares, with the {@link #OFFSET_MARKER} part, that the
+    * vendor also takes a signed day offset from today.
+    */
+   static boolean acceptsDayOffset(String placeholder) {
+      if(placeholder == null || dateFormats(placeholder).isEmpty()) {
+         return false;
+      }
+
+      for(String part : placeholder.split("\\|", -1)) {
+         if(OFFSET_MARKER.equals(part.trim())) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -223,10 +259,12 @@ final class RestParameterChoices {
     *
     * <p>A value is kept when it is a real calendar date ({@code 2020-01-01}) or, when the
     * placeholder declares a time, a date-time in the ISO layout or a Unix epoch of 10-13 digits.
-    * A year-first date written with {@code /} or {@code .} (and {@code yyyyMMdd} for a date-only
-    * placeholder) is rewritten to {@code yyyy-MM-dd}. Anything else, including a day-first date
-    * that cannot be told from a month-first one, is refused. A placeholder that is not a date
-    * format, a blank value or a variable reference is accepted unchanged.</p>
+    * A signed day offset ({@code -3days}) is kept as typed when the placeholder declares it with
+    * {@link #OFFSET_MARKER}. A year-first date written with {@code /} or {@code .} (and
+    * {@code yyyyMMdd} for a date-only placeholder) is rewritten to {@code yyyy-MM-dd}.
+    * Anything else, including a day-first date that cannot be told from a month-first one, is
+    * refused. A placeholder that is not a date format, a blank value or a variable reference is
+    * accepted unchanged.</p>
     *
     * @return the value to use, or {@code null} when the value is refused.
     */
@@ -243,6 +281,11 @@ final class RestParameterChoices {
 
       boolean withTime = formats.stream().anyMatch(f -> f.length() > 10);
       String v = value.trim();
+
+      if(acceptsDayOffset(placeholder) && DAY_OFFSET.matcher(v).matches()) {
+         return v;
+      }
+
       Matcher m = ISO_DATE.matcher(v);
 
       if(m.matches()) {
