@@ -619,7 +619,7 @@ public class ViewsheetChangesetApplyService {
 
       // The product-level DELETE record ViewsheetService.deleteViewsheet writes for a permanent
       // delete; the recycle util writes none. Best effort, like writeAudit.
-      ActionRecord record = newDeleteActionRecord(user, entry.getName(), objectType);
+      ActionRecord record = newDeleteActionRecord(user, entry.getDescription(), objectType);
 
       mutationEntered.set(true);
 

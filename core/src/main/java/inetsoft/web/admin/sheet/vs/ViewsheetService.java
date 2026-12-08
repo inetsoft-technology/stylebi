@@ -227,7 +227,7 @@ public class ViewsheetService {
          // Bug #79257: alias and the "description" property are not part of the entry path,
          // so carry them over or the rename silently resets them.
          AssetUtil.copyWSInfo(oldEntry, newEntry);
-         record.setObjectName(oldEntry.getName());
+         record.setObjectName(oldEntry.getDescription());
          record.setActionError("Target Entry: " + newEntry.getDescription());
 
          assetRepository.changeSheet(oldEntry, newEntry, user, true, true, false);
@@ -269,7 +269,7 @@ public class ViewsheetService {
 
       try {
          AssetEntry entry = getAssetEntry(id, user);
-         record.setObjectName(entry.getName());
+         record.setObjectName(entry.getDescription());
          // a scheduled task that uses the dashboard would be left naming a missing sheet (#77599)
          RecycleUtils.checkScheduledTasks(entry);
          assetRepository.removeSheet(entry, user, true);

@@ -23,6 +23,8 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.util.ConfigurationContext;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.content.repository.RepletRegistryService;
 import inetsoft.web.admin.sheet.SheetList;
 import inetsoft.web.security.auth.MissingResourceException;
@@ -241,6 +243,25 @@ class WorksheetServiceTest {
          any(AssetEntry.class), captor.capture(), any(Principal.class), eq(true), eq(true),
          eq(false));
       return captor.getValue();
+   }
+
+   // Bug #83295: the audit Object Name must be the Data Worksheet/<path> form Composer writes, not the
+   // bare entry name, so Modification History filters and per-sheet history line up.
+   @Test
+   void renameWorksheetAuditsTheWorksheetQualifiedObjectName() throws Exception {
+      SRPrincipal principal = createPrincipal("user1", "host-org");
+      AssetEntry oldEntry = stubStoredEntry("AliasX", "DescX", "original");
+      Audit auditInstance = mock(Audit.class);
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class)) {
+         audit.when(Audit::getInstance).thenReturn(auditInstance);
+         service.renameWorksheet(oldEntry.toIdentifier(), "renamed", true, null, principal);
+      }
+
+      ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(auditInstance).auditAction(captor.capture(), eq(principal));
+      assertEquals("Data Worksheet/original", captor.getValue().getObjectName());
+      assertEquals("Target Entry: Data Worksheet/renamed", captor.getValue().getActionError());
    }
 
    private static SRPrincipal createPrincipal(String name, String orgId) {
