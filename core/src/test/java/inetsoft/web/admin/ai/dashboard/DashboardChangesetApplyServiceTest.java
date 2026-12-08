@@ -17,6 +17,9 @@
  */
 package inetsoft.web.admin.ai.dashboard;
 
+import inetsoft.report.internal.Util;
+import inetsoft.sree.RepositoryEntry;
+import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.security.ResourceAction;
@@ -27,6 +30,8 @@ import inetsoft.sree.web.dashboard.DashboardRegistryManager;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.ai.AdminBackupService;
 import inetsoft.web.admin.ai.AdminChangesetApplyService;
 import inetsoft.web.admin.content.repository.RepositoryDashboardService;
@@ -83,6 +88,10 @@ class DashboardChangesetApplyServiceTest {
    private inetsoft.sree.security.SecurityProvider ownerProvider;
    private MockedStatic<inetsoft.util.Tool> tool;
    private MockedStatic<AssetUtil> assetUtilStatic;
+   private MockedStatic<Audit> auditStatic;
+   private MockedStatic<SUtil> sutilStatic;
+   private MockedStatic<Util> utilStatic;
+   private Audit audit;
 
    private static final IdentityID OWNER = new IdentityID("bob", "host-org");
 
@@ -140,6 +149,29 @@ class DashboardChangesetApplyServiceTest {
          .thenAnswer(inv -> inv.getArgument(0));
       assetUtilStatic = mockStatic(AssetUtil.class, withSettings().lenient());
       assetUtilStatic.when(() -> AssetUtil.getAssetRepository(false)).thenReturn(assetRepository);
+
+      // Bug #83342: Modification History rows go through Audit.auditAction; a real ActionRecord
+      // and the Catalog-backed object path need the security engine, so these stand in for them
+      // and keep the arguments the service passes.
+      audit = mock(Audit.class);
+      auditStatic = mockStatic(Audit.class, withSettings().lenient());
+      auditStatic.when(Audit::getInstance).thenReturn(audit);
+      sutilStatic = mockStatic(SUtil.class, withSettings().lenient()
+         .defaultAnswer(Answers.CALLS_REAL_METHODS));
+      sutilStatic.when(() -> SUtil.getActionRecord(
+         any(Principal.class), anyString(), any(), anyString())).thenAnswer(inv -> {
+            ActionRecord record = new ActionRecord();
+            record.setActionName(inv.getArgument(1));
+            record.setObjectName(inv.getArgument(2));
+            record.setObjectType(inv.getArgument(3));
+            record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+            return record;
+         });
+      utilStatic = mockStatic(Util.class, withSettings().lenient()
+         .defaultAnswer(Answers.CALLS_REAL_METHODS));
+      utilStatic.when(() -> Util.getObjectFullPath(
+         eq(RepositoryEntry.DASHBOARD), anyString(), any(), any()))
+         .thenAnswer(inv -> "Dashboard/" + inv.getArgument(1));
 
       lenient().when(backupService.backup(anyString())).thenReturn("backup-ref-1");
       lenient().when(dashboardRegistryManager.getRegistry()).thenReturn(globalRegistry);
@@ -229,6 +261,9 @@ class DashboardChangesetApplyServiceTest {
       securityEngineStatic.close();
       tool.close();
       assetUtilStatic.close();
+      auditStatic.close();
+      sutilStatic.close();
+      utilStatic.close();
    }
 
    // -------------------------------------------------------------------------
@@ -299,6 +334,83 @@ class DashboardChangesetApplyServiceTest {
       assertFalse(dashboardStore.containsKey("OtherDashboard__GLOBAL"),
                  "the first item's create must have been rolled back");
       verify(repositoryDashboardService, times(1)).addDashboard(any(), eq(user));
+   }
+
+   private List<ActionRecord> auditedActionRecords() {
+      ArgumentCaptor<ActionRecord> cap = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(audit, atLeast(0)).auditAction(cap.capture(), eq(user));
+      return cap.getAllValues();
+   }
+
+   // Bug #83342: Enterprise Manager's Repository tree writes a Modification History row
+   // (dashboard / delete) for a dashboard delete; a plugin delete must write the same row.
+   @Test void writesTheModificationHistoryRowForADashboardDelete() throws Exception {
+      seedDashboard("Dashboard1__GLOBAL", "desc", vsAssetId(), true, null);
+
+      var result = service.apply(applyRequest("delete", deleteDashboardChange("Dashboard1__GLOBAL")),
+                                 user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      List<ActionRecord> records = auditedActionRecords();
+      assertEquals(1, records.size());
+      ActionRecord record = records.get(0);
+      assertEquals(ActionRecord.ACTION_NAME_DELETE, record.getActionName());
+      assertEquals(ActionRecord.OBJECT_TYPE_DASHBOARD, record.getObjectType());
+      assertEquals("Dashboard/Dashboard1__GLOBAL", record.getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, record.getActionStatus());
+   }
+
+   @Test void writesAFailureRowAndRethrowsWhenTheDashboardDeleteThrows() throws Exception {
+      seedDashboard("Dashboard1__GLOBAL", "desc", vsAssetId(), true, null);
+      doThrow(new IllegalStateException("delete refused"))
+         .when(repositoryDashboardService).delete(eq("Dashboard1__GLOBAL"), any(), any());
+
+      var result = service.apply(applyRequest("delete", deleteDashboardChange("Dashboard1__GLOBAL")),
+                                 user);
+
+      assertNotEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      List<ActionRecord> records = auditedActionRecords();
+      assertEquals(1, records.size());
+      assertEquals(ActionRecord.ACTION_NAME_DELETE, records.get(0).getActionName());
+      assertEquals("Dashboard/Dashboard1__GLOBAL", records.get(0).getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, records.get(0).getActionStatus());
+      assertEquals("delete refused", records.get(0).getActionError());
+   }
+
+   @Test void writesAFailureRowWhenTheDashboardIsStillPresentAfterDelete() throws Exception {
+      seedDashboard("Dashboard1__GLOBAL", "desc", vsAssetId(), true, null);
+      doAnswer(inv -> null).when(repositoryDashboardService)
+         .delete(eq("Dashboard1__GLOBAL"), any(), any());
+
+      service.apply(applyRequest("delete", deleteDashboardChange("Dashboard1__GLOBAL")), user);
+
+      List<ActionRecord> records = auditedActionRecords();
+      assertEquals(1, records.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, records.get(0).getActionStatus());
+      assertEquals("dashboard still present after delete", records.get(0).getActionError());
+   }
+
+   @Test void writesTheDeleteRowForARolledBackCreate() throws Exception {
+      DashboardChangeRequest create = createDashboardChange("Dashboard1");
+      seedDashboard("Other__GLOBAL", "desc", vsAssetId(), true, null);
+      DashboardChangeRequest doomedDelete = deleteDashboardChange("Other__GLOBAL");
+      // A no-op delete leaves the dashboard present, so verification fails and the plan rolls
+      // back the already-applied create.
+      doAnswer(inv -> null).when(repositoryDashboardService)
+         .delete(eq("Other__GLOBAL"), any(), any());
+
+      var result = service.apply(applyRequest("mixed", create, doomedDelete), user);
+
+      assertEquals(AdminChangesetApplyService.STATUS_ROLLED_BACK, result.status());
+      List<ActionRecord> deletes = auditedActionRecords().stream()
+         .filter(r -> ActionRecord.ACTION_NAME_DELETE.equals(r.getActionName())).toList();
+      // the no-op delete of Other__GLOBAL (still present: failure), then the create's rollback
+      assertEquals(2, deletes.size());
+      assertEquals("Dashboard/Other__GLOBAL", deletes.get(0).getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, deletes.get(0).getActionStatus());
+      assertEquals("Dashboard/Dashboard1__GLOBAL", deletes.get(1).getObjectName());
+      assertEquals(ActionRecord.OBJECT_TYPE_DASHBOARD, deletes.get(1).getObjectType());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, deletes.get(1).getActionStatus());
    }
 
    /** Owner-scoped dashboards are stored WITHOUT the {@code __GLOBAL} suffix. */
