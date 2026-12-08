@@ -555,13 +555,13 @@
       "lookups": [
         {
           "endpoint": "Company Contacts",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.companies[*]",
           "key": "companyId",
           "parameterName": "Company ID"
         },
         {
           "endpoint": "Contacts IDs",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.companies[*]",
           "key": "companyId",
           "parameterName": "Company ID"
         }
@@ -623,13 +623,13 @@
       "lookups": [
         {
           "endpoint": "Company Contacts",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.results[*]",
           "key": "companyId",
           "parameterName": "Company ID"
         },
         {
           "endpoint": "Contacts IDs",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.results[*]",
           "key": "companyId",
           "parameterName": "Company ID"
         }
@@ -691,14 +691,14 @@
       "lookups": [
         {
           "endpoint": "Company Contacts",
-          "jsonPath": "$.[*]",
-          "key": "companyID",
+          "jsonPath": "$.results[*]",
+          "key": "companyId",
           "parameterName": "Company ID"
         },
         {
           "endpoint": "Contacts IDs",
-          "jsonPath": "$.[*]",
-          "key": "companyID",
+          "jsonPath": "$.results[*]",
+          "key": "companyId",
           "parameterName": "Company ID"
         }
       ],
@@ -1970,13 +1970,13 @@
       "lookups": [
         {
           "endpoint": "Contacts In A List",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.lists[*]",
           "key": "listId",
           "parameterName": "List ID"
         },
         {
           "endpoint": "Recently Added Contacts From A List",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.lists[*]",
           "key": "listId",
           "parameterName": "List ID"
         }
@@ -2076,13 +2076,13 @@
       "lookups": [
         {
           "endpoint": "Contacts In A List",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.lists[*]",
           "key": "listId",
           "parameterName": "List ID"
         },
         {
           "endpoint": "Recently Added Contacts From A List",
-          "jsonPath": "$.[*]",
+          "jsonPath": "$.lists[*]",
           "key": "listId",
           "parameterName": "List ID"
         }
