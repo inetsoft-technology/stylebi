@@ -76,6 +76,11 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    @Input() scrollbarWidth: number;
    @Input() hideSortIcon: boolean = false;
    @Input() supportHyperlink: boolean;
+   /**
+    * The Composer preview. supportHyperlink is true there as well as in the viewer, so the link
+    * cue needs this to tell the two apart.
+    */
+   @Input() previewMode: boolean = false;
    @Input() resizeEnable: boolean;
    @Input() container: Element;
    @Input() onTitle: boolean = false;
@@ -105,7 +110,14 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    eventYdown: number;
    drillVisible: boolean = false;
    drillHover: boolean = false;
+   // the pointer cursor is shown over a link
    isShowPointer: boolean;
+   // the pointer is over a link, whether or not the cursor shows it: a click opens the link
+   private linkHit = false;
+   // the linked label under the pointer, which has the hover underline
+   private hoverRegion: ChartRegion = null;
+   // how many touch dots the last redraw drew and left out, for reporting
+   dotStats: ChartTool.LinkDotStats = null;
    resizeCursor: string = null;
    resizeIdx: number = 0;
    altDown = false;
@@ -154,8 +166,96 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       const context = this.getContext();
 
       if(context) {
+         // a scroll or a new model moves the labels from under the pointer
+         this.hoverRegion = null;
          this.chartService.clearCanvas(context);
+
+         // the cue marks belong to the canvas, so they are back at once rather than after the
+         // debounce below
+         if(this.linkCueEnabled) {
+            this.redrawCanvas();
+         }
+
          this.debounceService.debounce("axis.scrolled", () => this.ngAfterViewInit(), 500, []);
+      }
+   }
+
+   /**
+    * Whether the labels of a linked axis show a link cue, a hover underline or a touch dot: the
+    * modern look in the viewer (not the Composer, not its preview), with the hyperlink indicator
+    * on. The classic look keeps the underline in the tile instead.
+    */
+   private get linkCueEnabled(): boolean {
+      return this.vizModern && !!this.supportHyperlink && !this.previewMode &&
+         this.hyperlinkIndicator;
+   }
+
+   /**
+    * The server's hyperlink.indicator. A model without it (an older one) has it on.
+    */
+   private get hyperlinkIndicator(): boolean {
+      return (<any> this.model)?.hyperlinkIndicator !== false;
+   }
+
+   /**
+    * Whether the device has no hover: the cue is then a dot after the label, not an underline.
+    * A browser without matchMedia is taken to have hover.
+    */
+   private isTouchOnly(): boolean {
+      try {
+         return typeof window.matchMedia === "function" &&
+            !!window.matchMedia("(hover: none)")?.matches;
+      }
+      catch(e) {
+         return false;
+      }
+   }
+
+   protected drawOverlay(): void {
+      this.dotStats = null;
+      const context = this.getContext();
+      const color = this.chartObject?.labelColor;
+
+      // without the colour the server rendered the labels in (an old model) there is no cue
+      if(!context || !color || !this.linkCueEnabled) {
+         return;
+      }
+
+      if(this.isTouchOnly()) {
+         this.hoverRegion = null;
+         this.dotStats = ChartTool.drawLinkDots(context, this.chartObject.regions, color,
+                                                this.canvasX, this.canvasY, this.viewsheetScale);
+      }
+      else if(this.hoverRegion) {
+         ChartTool.drawLinkUnderline(context, this.hoverRegion, color, this.canvasX, this.canvasY,
+                                     this.viewsheetScale);
+      }
+   }
+
+   protected scaleChanged(): void {
+      if(this.linkCueEnabled) {
+         this.drawSelectedRegions();
+      }
+   }
+
+   /**
+    * Set the label that has the hover underline: the linked label under the pointer that the tile
+    * draws. Redraws only when it changes.
+    */
+   private updateHover(regions: ChartRegion[]): void {
+      let next: ChartRegion = null;
+
+      if(this.linkCueEnabled && !this.isTouchOnly()) {
+         const region = regions.find(r => !!r && !!r.hyperlinks && r.hyperlinks.length > 0);
+
+         if(ChartTool.hasLinkTextBox(region)) {
+            next = region;
+         }
+      }
+
+      if(next !== this.hoverRegion) {
+         this.hoverRegion = next;
+         this.redrawCanvas();
       }
    }
 
@@ -403,6 +503,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       const regions = this.getTreeRegions(eventX, eventY);
 
       this.isLinkPointer(regions);
+      this.updateHover(regions);
       let chartSelection = {
          chartObject: this.chartObject,
          regions: regions
@@ -458,7 +559,10 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
 
       let hyperlinkRegion: ChartRegion =
          regions.find(r => !!r && !!r.hyperlinks && r.hyperlinks.length > 0);
-      this.isShowPointer = !!findlink || (!!hyperlinkRegion && !!this.supportHyperlink);
+      this.linkHit = !!findlink || (!!hyperlinkRegion && !!this.supportHyperlink);
+      // the modern look with the hyperlink indicator off shows no pointer over a link; a click on
+      // it still opens it (linkHit)
+      this.isShowPointer = this.linkHit && !(this.vizModern && !this.hyperlinkIndicator);
    }
 
    onDown(event: MouseEvent): void {
@@ -555,7 +659,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       // Only allow a hyperlink to show if we don't click + drag
       hyperlinkRegion = regions.find((region) => region && region.hyperlinks != null);
 
-      if(this.isShowPointer || hyperlinkRegion) {
+      if(this.isShowPointer || this.linkHit || hyperlinkRegion) {
          this.showHyperlink.emit(event);
       }
    }
@@ -593,6 +697,12 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
     * When the mouse leaves a chart object reset the tooltip and cursor
     */
    onLeave(event: MouseEvent): void {
+      // the hover underline goes first: the early returns below leave the label
+      if(this.hoverRegion) {
+         this.hoverRegion = null;
+         this.redrawCanvas();
+      }
+
       if(!this.resizeHandling()) {
          this.changeCursor.emit(this.resizeCursor = null);
       }
@@ -693,6 +803,9 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    }
 
    public updateChartObject(): void {
+      // the labels under the pointer belong to the old chart object
+      this.hoverRegion = null;
+
       if(this.chartObject.axisType == "x") {
          this.chartObject.axisOps = this.chartObject.axisOps.reverse();
       }

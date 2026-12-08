@@ -170,6 +170,8 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
 
    @HostBinding("style.cursor") hostCursor: string = "inherit";
    private cursorStyle: string = "inherit";
+   // the pointer was last over a link, whether or not the cursor shows it
+   private linkClick = false;
 
    private _clientRect: ClientRect;
 
@@ -696,6 +698,18 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
       event.preventDefault();
    }
 
+   /**
+    * The pointer is over a link: a hyperlink region, a script link (Replet.addLink) or the link of
+    * an empty plot. The modern look with the hyperlink indicator off shows no pointer for it, but
+    * a click on it still opens the link, so the click does not depend on the cursor.
+    */
+   private linkPointer(): void {
+      this.linkClick = true;
+      const model: any = this.model;
+      this.changeCursor0(!!model?.vizModern && model?.hyperlinkIndicator === false ?
+                         "inherit" : "pointer");
+   }
+
    private changeCursor0(cursor: string) {
       this.cursorStyle = cursor;
       // alt prevents hyperlink from being triggered
@@ -793,6 +807,7 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
 
          if(this.viewerMode || this.previewMode) {
             let hasLinkPoint = false;
+            this.linkClick = false;
 
             if(!!this.links) {
                this.links.forEach((link) => {
@@ -805,7 +820,7 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
                         (region.rowIdx == row || row < 0);
                   }))
                   {
-                     this.changeCursor0("pointer");
+                     this.linkPointer();
                      hasLinkPoint = true;
                   }
                });
@@ -813,10 +828,10 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
 
             if(!hasLinkPoint && regions.some((region) =>
                   !!region && !!region.hyperlinks && region.hyperlinks.length > 0)) {
-               this.changeCursor0("pointer");
+               this.linkPointer();
             }
             else if (!hasLinkPoint && this.hasEmptyPlotLinkModel && regions.length == 0) {
-               this.changeCursor0("pointer");
+               this.linkPointer();
             }
             else if(!hasLinkPoint) {
                this.changeCursor0("inherit");
@@ -982,7 +997,7 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
          }
 
          // emit if there is hyperlink or link event (Replet.addLink) on the region
-         if(hyperlinkRegion || this.hostCursor == "pointer") {
+         if(hyperlinkRegion || this.hostCursor == "pointer" || this.linkClick && !this.altDown) {
             this.showHyperlink.emit(event);
          }
 

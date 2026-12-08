@@ -92,6 +92,12 @@ public abstract class Axis extends ChartObject {
    public abstract Optional<DrillLevel[]> drillLevels();
 
    /**
+    * The colour of the axis label text as the server rendered it, as #rrggbb. The client draws
+    * the hover cue of a linked label in this colour.
+    */
+   public abstract Optional<String> labelColor();
+
+   /**
     * Whether the sort filed is calc agg.
     * @return
     */

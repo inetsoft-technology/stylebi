@@ -812,7 +812,7 @@ public class VGraphPair {
 
       // underline for hyperlink text
       if(box.getMode() == Viewsheet.SHEET_RUNTIME_MODE) {
-         GraphUtil.processHyperlink(chart.getVSChartInfo(), getExpandedVGraph(), data);
+         GraphUtil.processHyperlink(chart.getVSChartInfo(), getExpandedVGraph(), data, modern);
       }
 
       if(cancelled) {
@@ -948,7 +948,7 @@ public class VGraphPair {
          }
 
          if(evgraph != null && box.getMode() == Viewsheet.SHEET_RUNTIME_MODE) {
-            GraphUtil.processHyperlink(chart.getVSChartInfo(), getExpandedVGraph(), data);
+            GraphUtil.processHyperlink(chart.getVSChartInfo(), getExpandedVGraph(), data, modern);
          }
       }
 

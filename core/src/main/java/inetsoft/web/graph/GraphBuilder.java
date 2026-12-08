@@ -38,6 +38,7 @@ import inetsoft.report.composition.graph.GraphTypeUtil;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.composition.region.TextArea;
 import inetsoft.report.composition.region.*;
+import inetsoft.sree.SreeEnv;
 import inetsoft.report.internal.*;
 import inetsoft.uql.XCube;
 import inetsoft.uql.asset.*;
@@ -195,6 +196,7 @@ public class GraphBuilder {
          VSChartModel vmodel = (VSChartModel) this.model;
 
          vmodel.setPlotFilterEnabled(isPlotFilterEnabled());
+         vmodel.setHyperlinkIndicator("true".equals(SreeEnv.getProperty("hyperlink.indicator")));
          vmodel.setDateComparisonEnabled(assembly.getChartInfo().isDateComparisonEnabled());
          vmodel.setDateComparisonDefined(
             DateComparisonUtil.isDateComparisonDefined(assembly.getChartInfo()));
@@ -667,6 +669,9 @@ public class GraphBuilder {
          if(drills != null) {
             axisBuilder.axisLevels(drills[0]).axisUpLevels(drills[1]).axisDownLevels(drills[2]);
          }
+
+         // the colour the labels are drawn in, for the client's hover cue of a linked label
+         axisBuilder.labelColor(getAxisLabelColor(axisArea));
 
          chartObject = axisBuilder.build();
       }
@@ -1528,6 +1533,16 @@ public class GraphBuilder {
          }
       }
 
+      // the axis label's drawn flag and text baseline, for the client's hover cue (linked only)
+      Boolean drawn = null;
+      double[] textBox = null;
+
+      if(childArea instanceof DimensionLabelArea && !hyperlinks.isEmpty()) {
+         DimensionLabelArea larea = (DimensionLabelArea) childArea;
+         drawn = larea.getDrawn();
+         textBox = larea.getTextBox();
+      }
+
       Boolean valueText = (Boolean) ((childArea instanceof TextArea)
          ? childArea.getChartAreaInfo().getProperty("valueText") : null);
 
@@ -1563,7 +1578,24 @@ public class GraphBuilder {
          .stackDimension(stackDimension)
          .outerEdgeOffset(outerEdgeOffset)
          .innerEdgeOffset(innerEdgeOffset)
+         .drawn(drawn)
+         .textBox(textBox)
          .build();
+   }
+
+   /**
+    * Get the colour (#rrggbb) the labels of an axis are drawn in: the first label's rendered
+    * colour, else the chrome default of the look.
+    */
+   private String getAxisLabelColor(AxisArea axisArea) {
+      Color color = axisArea.getLabelColor();
+
+      if(color == null) {
+         color = VSChartChromeDefaults.labelColor(
+            assembly == null ? VizContext.LEGACY : VizContext.of(assembly.getVSAssemblyInfo()));
+      }
+
+      return "#" + Tool.colorToHTMLString(color);
    }
 
    // reduce edges to reduce the json size

@@ -3742,7 +3742,7 @@ public abstract class AbstractVSExporter implements VSExporter {
       }
 
       processAxisLink(vgraph, bounds, vsinfo);
-      drawLinkUnderLine(vgraph, data, vsinfo);
+      drawLinkUnderLine(vgraph, data, vsinfo, VizContext.of(info).modern);
    }
 
    /**
@@ -3766,8 +3766,10 @@ public abstract class AbstractVSExporter implements VSExporter {
     * @param data the data set
     * @param vsinfo chart info
     */
-   private void drawLinkUnderLine(VGraph vgraph, DataSet data, VSChartInfo vsinfo) {
-      GraphUtil.processHyperlink(vsinfo, vgraph, data);
+   private void drawLinkUnderLine(VGraph vgraph, DataSet data, VSChartInfo vsinfo,
+                                  boolean modern)
+   {
+      GraphUtil.processHyperlink(vsinfo, vgraph, data, modern);
    }
 
    /**

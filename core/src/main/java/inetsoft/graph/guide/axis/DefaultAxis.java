@@ -1865,7 +1865,64 @@ public class DefaultAxis extends Axis {
    }
 
    /**
-    * Check if the labels read from the last index, the top of a transposed axis: a reversed
+    * Get the baseline of the text a label draws: the line the client draws a hover underline
+    * along. For a label of several lines it is the last (lowest) line.
+    * Call after prepareLabels().
+    * @return {startX, startY, endX, endY, lineHeight} in graph coordinates (y up), or null if
+    * the label is drawn in a way the baseline is not known for (a composite label, or lines
+    * spaced out across the label).
+    */
+   public double[] getLabelBaseline(VDimensionLabel vl) {
+      if(vl.getLabel() instanceof CompositeLabel || !Double.isNaN(vl.getTextSpec().getLineSpacing()))
+      {
+         return null;
+      }
+
+      String[] dlabels = vl.getDisplayLabel();
+
+      if(dlabels == null || dlabels.length == 0) {
+         return null;
+      }
+
+      Font font = vl.getFont();
+      FontMetrics fm = GTool.getFontMetrics(font);
+      String last = dlabels[dlabels.length - 1];
+      // the text draws at its fractional advance, as in LabelBox
+      double w = Math.max(fm.stringWidth(last), font.getStringBounds(last, DRAWN_TEXT).getWidth());
+      double tx = 0;
+
+      // the lines are aligned within the widest one, as VLabel.paint() does
+      if(dlabels.length > 1) {
+         double mw = GTool.stringWidth(dlabels, font);
+
+         if(vl.getAlignmentX() == GraphConstants.RIGHT_ALIGNMENT) {
+            tx = mw - fm.stringWidth(last);
+         }
+         else if(vl.getAlignmentX() == GraphConstants.CENTER_ALIGNMENT) {
+            tx = (mw - fm.stringWidth(last)) / 2;
+         }
+      }
+
+      Point2D pos = vl.getTextPosition();
+      double angle = Math.toRadians(vl.getTextSpec().getRotation());
+      double cos = Math.cos(angle);
+      double sin = Math.sin(angle);
+      // the last line's baseline is the descent above the text position
+      double y = fm.getDescent();
+      double[] local = { tx, y, tx + w, y };
+      double[] box = new double[5];
+
+      for(int i = 0; i < 2; i++) {
+         box[i * 2] = pos.getX() + local[i * 2] * cos - local[i * 2 + 1] * sin;
+         box[i * 2 + 1] = pos.getY() + local[i * 2] * sin + local[i * 2 + 1] * cos;
+      }
+
+      box[4] = fm.getHeight();
+      return box;
+   }
+
+   /**
+    * Check if the labels read from the last index,the top of a transposed axis: a reversed
     * category scale with a modern label property.
     */
    private boolean isReadFromLast() {

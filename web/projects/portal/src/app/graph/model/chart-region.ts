@@ -41,4 +41,12 @@ export interface ChartRegion {
    stackDimension?: number;
    outerEdgeOffset?: number;
    innerEdgeOffset?: number;
+   /** Axis label: whether the axis tile draws the label. False for a label the tile omits. */
+   drawn?: boolean;
+   /**
+    * Axis label: the baseline of the rendered text (not the wider hit region), in the region
+    * coordinates, as [startX, startY, endX, endY, angle, textHeight]. The angle is the text
+    * direction in degrees (y down, clockwise positive); the height is the font's line height.
+    */
+   textBox?: number[];
 }
