@@ -877,6 +877,41 @@ class WizScheduleServiceTest {
          .build();
    }
 
+   /**
+    * Bug #83503: the layout flags need the Expand Components action; the request is refused naming
+    * the field before the save's build throws its bare text, on a create and on an update.
+    */
+   @Test
+   void anEditorSaveWithALayoutOtherThanMatchIsRefusedNamingTheFieldWithoutExpandComponents()
+      throws Exception
+   {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+      when(f.tasks.getActionFeatures(any())).thenReturn(
+         new ScheduleTaskService.ActionFeatures(true, true, true, false));
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .taskName("mine")
+         .oldTaskName("")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .addActions(GeneralActionModel.builder().label("a").actionType("ViewsheetAction")
+                        .deliverEmailsEnabled(true).to("a@example.com")
+                        .emailMatchLayout(false).build())
+         .build();
+
+      SecurityException created = assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel(null, null, model, false, f.wiz, "u/"));
+      assertTrue(created.getMessage().contains("actions[0].emailMatchLayout"),
+                 created.getMessage());
+      SecurityException updated = assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel("mine", null, model, true, f.wiz, "u/"));
+      assertTrue(updated.getMessage().contains("actions[0].emailMatchLayout"),
+                 updated.getMessage());
+      verify(f.tasks, never()).createTask(any(), any(), any(), any(), any(), anyBoolean());
+      verify(f.tasks, never()).validateTask(any(), any(), any(), anyBoolean(), any());
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+   }
+
    /** The From address is a server setting: while mail.from.enabled is off a custom one is refused. */
    @Test
    void anEditorSaveWithACustomFromIsRefusedWhileTheServerDoesNotAllowIt() throws Exception {

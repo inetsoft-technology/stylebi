@@ -512,6 +512,121 @@ class WizScheduleEditorOptionsTest {
       assertEquals(List.of(), bookmarks(List.of(), built, null));
    }
 
+   private static final ActionFeatures NO_EXPAND = new ActionFeatures(true, true, true, false);
+   private static final ActionFeatures NO_EXPAND_NO_DISK =
+      new ActionFeatures(true, false, true, false);
+
+   private static void expand(List<ScheduleActionModel> asked, List<ScheduleActionModel> stored,
+                              ActionFeatures features) throws Exception
+   {
+      WizScheduleEditorOptions.requireExpandKept(
+         asked, stored == null ? null : () -> stored, features);
+   }
+
+   private static GeneralActionModel.Builder diskAction() {
+      return action().saveToServerEnabled(true)
+         .addServerFilePaths(ServerPathInfoModel.builder().path("/tmp/x").build());
+   }
+
+   private static void refusedEmailLayout(GeneralActionModel.Builder layout, String field) {
+      ScheduleActionModel asked = layout.deliverEmailsEnabled(true).build();
+      SecurityException e = assertThrows(SecurityException.class,
+                                         () -> expand(List.of(asked), null, NO_EXPAND));
+      assertTrue(e.getMessage().contains("'actions[0]." + field + "'"), e.getMessage());
+      assertTrue(e.getMessage().contains("ScheduleExpandComponents"), e.getMessage());
+   }
+
+   @Test
+   void anEmailLayoutOtherThanMatchIsRefusedNamingTheFieldAndTheRight() {
+      refusedEmailLayout(action().emailMatchLayout(false), "emailMatchLayout");
+      refusedEmailLayout(action().emailExpandSelections(true), "emailExpandSelections");
+      refusedEmailLayout(action().emailOnlyDataComponents(true), "emailOnlyDataComponents");
+   }
+
+   @Test
+   void everyOffendingFlagOfAnActionIsNamed() {
+      ScheduleActionModel asked = action().emailMatchLayout(false).emailExpandSelections(true)
+         .build();
+      SecurityException e = assertThrows(SecurityException.class,
+                                         () -> expand(List.of(action().build(), asked), null,
+                                                      NO_EXPAND));
+      assertTrue(e.getMessage().contains("'actions[1].emailMatchLayout'"), e.getMessage());
+      assertTrue(e.getMessage().contains("'actions[1].emailExpandSelections'"), e.getMessage());
+      assertFalse(e.getMessage().contains("emailOnlyDataComponents"), e.getMessage());
+   }
+
+   @Test
+   void unsetOrMatchLayoutFlagsAndAUserWithTheRightPass() {
+      assertDoesNotThrow(() -> expand(List.of(action().build()), null, NO_EXPAND));
+      assertDoesNotThrow(() -> expand(
+         List.of(action().emailMatchLayout(true).emailExpandSelections(false)
+                    .emailOnlyDataComponents(false).saveMatchLayout(true).build()),
+         null, NO_EXPAND));
+      assertDoesNotThrow(() -> expand(
+         List.of(diskAction().emailMatchLayout(false).saveMatchLayout(false)
+                    .emailOnlyDataComponents(true).saveExpandSelections(true).build()),
+         null, ALL));
+   }
+
+   @Test
+   void anEmailLayoutIsRefusedEvenWhenTheStoredActionHasIt() {
+      ScheduleActionModel same = action().emailMatchLayout(false).build();
+      assertThrows(SecurityException.class,
+                   () -> expand(List.of(same), List.of(same), NO_EXPAND));
+   }
+
+   @Test
+   void onlyDashboardActionsAreChecked() {
+      ScheduleActionModel other = GeneralActionModel.builder().label("b")
+         .actionType("BackupAction").emailMatchLayout(false).build();
+      assertDoesNotThrow(() -> expand(List.of(other), null, NO_EXPAND));
+   }
+
+   @Test
+   void aSaveToDiskLayoutIsRefusedOnACreateAndWhenChangedFromTheStoredAction() {
+      ScheduleActionModel asked = diskAction().saveMatchLayout(false).build();
+      SecurityException e = assertThrows(SecurityException.class,
+                                         () -> expand(List.of(asked), null, NO_EXPAND));
+      assertTrue(e.getMessage().contains("'actions[0].saveMatchLayout'"), e.getMessage());
+
+      ScheduleActionModel storedMatch = diskAction().saveMatchLayout(true).build();
+      assertThrows(SecurityException.class,
+                   () -> expand(List.of(asked), List.of(storedMatch), NO_EXPAND));
+
+      ScheduleActionModel expandAsked = diskAction().saveExpandSelections(true)
+         .saveOnlyDataComponents(true).build();
+      SecurityException f = assertThrows(SecurityException.class,
+                                         () -> expand(List.of(expandAsked), null, NO_EXPAND));
+      assertTrue(f.getMessage().contains("'actions[0].saveExpandSelections'"), f.getMessage());
+      assertTrue(f.getMessage().contains("'actions[0].saveOnlyDataComponents'"), f.getMessage());
+   }
+
+   @Test
+   void aSaveToDiskLayoutTheStoredActionAlreadyHasPasses() {
+      ScheduleActionModel same = diskAction().saveMatchLayout(false).saveExpandSelections(true)
+         .build();
+      assertDoesNotThrow(() -> expand(List.of(same), List.of(same), NO_EXPAND));
+   }
+
+   @Test
+   void aSaveToDiskLayoutNeedsSaveToDiskInUseAndHeld() {
+      ScheduleActionModel noDisk = action().saveMatchLayout(false).build();
+      assertDoesNotThrow(() -> expand(List.of(noDisk), null, NO_EXPAND));
+      ScheduleActionModel asked = diskAction().saveMatchLayout(false).build();
+      assertDoesNotThrow(() -> expand(List.of(asked), null, NO_EXPAND_NO_DISK));
+   }
+
+   @Test
+   void theStoredTaskIsOnlyReadForASaveToDiskLayout() {
+      boolean[] read = {false};
+      assertDoesNotThrow(() -> WizScheduleEditorOptions.requireExpandKept(
+         List.of(action().deliverEmailsEnabled(true).build()), () -> {
+            read[0] = true;
+            return List.of();
+         }, NO_EXPAND));
+      assertFalse(read[0]);
+   }
+
    @Test
    void theStoredTaskIsOnlyReadForASecret() {
       boolean[] read = {false};
