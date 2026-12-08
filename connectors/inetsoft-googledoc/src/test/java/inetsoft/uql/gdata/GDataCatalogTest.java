@@ -80,6 +80,10 @@ class GDataCatalogTest {
       return new File().setId(id);
    }
 
+   private static File file(String id, String name) {
+      return new File().setId(id).setName(name);
+   }
+
    private static SheetProperties sheetProps(int sheetId, String title) {
       return new SheetProperties().setSheetId(sheetId).setTitle(title);
    }
@@ -143,11 +147,62 @@ class GDataCatalogTest {
       TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
 
       assertEquals(List.of(
-         new TabularDatasetRef("F1~0"),
-         new TabularDatasetRef("F2~10"),
-         new TabularDatasetRef("F2~20")), catalog.datasets());
+         new TabularDatasetRef("F1~0", "Sheet1"),
+         new TabularDatasetRef("F2~10", "A"),
+         new TabularDatasetRef("F2~20", "B")), catalog.datasets());
       // N5: Sheets declares no edges between one sheet and another.
       assertEquals(List.of(), catalog.relationships());
+   }
+
+   @Test
+   void listDatasets_nameIsSpreadsheetNameSlashSheetTitle() throws Exception {
+      runtimeStatic = mockStatic(GDataRuntime.class);
+      runtimeStatic.when(() -> GDataRuntime.listSpreadsheetFiles(any()))
+         .thenReturn(List.of(file("F1", "wiz-tabular-test Sales"),
+                             file("F2", "wiz-tabular-test Inventory")));
+      runtimeStatic.when(() -> GDataRuntime.listSheetProperties(any(), eq("F1")))
+         .thenReturn(List.of(sheetProps(101, "Orders"), sheetProps(102, "Q1")));
+      runtimeStatic.when(() -> GDataRuntime.listSheetProperties(any(), eq("F2")))
+         .thenReturn(List.of(sheetProps(0, "Stock")));
+
+      TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
+
+      // The id stays the opaque composite; only the display name carries the titles.
+      assertEquals(List.of(
+         new TabularDatasetRef("F1~101", "wiz-tabular-test Sales / Orders"),
+         new TabularDatasetRef("F1~102", "wiz-tabular-test Sales / Q1"),
+         new TabularDatasetRef("F2~0", "wiz-tabular-test Inventory / Stock")),
+         catalog.datasets());
+   }
+
+   @Test
+   void listDatasets_blankSpreadsheetName_fallsBackToSheetTitleAlone() throws Exception {
+      runtimeStatic = mockStatic(GDataRuntime.class);
+      runtimeStatic.when(() -> GDataRuntime.listSpreadsheetFiles(any()))
+         .thenReturn(List.of(file("F1", "  "), file("F2", null)));
+      runtimeStatic.when(() -> GDataRuntime.listSheetProperties(any(), eq("F1")))
+         .thenReturn(List.of(sheetProps(1, "Orders")));
+      runtimeStatic.when(() -> GDataRuntime.listSheetProperties(any(), eq("F2")))
+         .thenReturn(List.of(sheetProps(2, "Q1")));
+
+      TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
+
+      assertEquals(List.of(
+         new TabularDatasetRef("F1~1", "Orders"),
+         new TabularDatasetRef("F2~2", "Q1")), catalog.datasets());
+   }
+
+   @Test
+   void listDatasets_blankSheetTitle_fallsBackToSpreadsheetNameAlone() throws Exception {
+      runtimeStatic = mockStatic(GDataRuntime.class);
+      runtimeStatic.when(() -> GDataRuntime.listSpreadsheetFiles(any()))
+         .thenReturn(List.of(file("F1", "Sales")));
+      runtimeStatic.when(() -> GDataRuntime.listSheetProperties(any(), eq("F1")))
+         .thenReturn(List.of(new SheetProperties().setSheetId(5)));
+
+      TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
+
+      assertEquals(List.of(new TabularDatasetRef("F1~5", "Sales")), catalog.datasets());
    }
 
    @Test
@@ -202,24 +257,19 @@ class GDataCatalogTest {
 
       TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
 
-      assertEquals(List.of(new TabularDatasetRef("F1~0")), catalog.datasets());
+      assertEquals(List.of(new TabularDatasetRef("F1~0", "Sheet1")), catalog.datasets());
    }
 
    @Test
-   void listSpreadsheetFiles_realBody_fieldMaskRequestsIdAndPageTokenButNotName() throws Exception {
-      // P6 review round 2, item 1: listSpreadsheetFiles' own field mask -- unlike
-      // listSheetProperties' and fetchSampleRows' (P6 round 1) -- had no real-body test at all,
-      // which is exactly why the mask requesting `name` (a field File.getName() is never read
-      // anywhere in this connector) drifted past four readings unnoticed. Runs the real body via
-      // CALLS_REAL_METHODS with only getDrive stubbed (the same wiring
+   void listSpreadsheetFiles_realBody_fieldMaskRequestsIdNameAndPageToken() throws Exception {
+      // Runs the real body via CALLS_REAL_METHODS with only getDrive stubbed (the same wiring
       // listDatasets_pagesDriveToExhaustion above uses), and captures the string passed to
       // setFields.
       //
-      // Rejects two different wrong implementations: one that DROPS "nextPageToken" (without it
-      // in the mask the field filter strips it from the response, and the paging loop terminates
-      // after page one -- the exact silent truncation X3 forbids), and one that ADDS "name" back
-      // (dead weight nothing reads -- verified by hand: both mutations turn this test RED, see
-      // 07-fix-r2.md §3).
+      // Rejects three wrong implementations: one that DROPS "nextPageToken" (without it in the
+      // mask the field filter strips it from the response, and the paging loop terminates after
+      // page one -- the silent truncation X3 forbids), one that drops "id", and one that drops
+      // "name" (the spreadsheet name is half of every dataset's display name).
       FileList page = new FileList().setFiles(List.of(file("F1"))).setNextPageToken(null);
       Drive.Files.List listRequest = mock(Drive.Files.List.class, RETURNS_SELF);
       when(listRequest.execute()).thenReturn(page);
@@ -239,7 +289,7 @@ class GDataCatalogTest {
 
       assertTrue(mask.contains("nextPageToken"), mask);
       assertTrue(mask.contains("id"), mask);
-      assertFalse(mask.contains("name"), mask);
+      assertTrue(mask.contains("name"), mask);
    }
 
    @Test
@@ -256,7 +306,7 @@ class GDataCatalogTest {
 
       TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
 
-      assertEquals(List.of(new TabularDatasetRef("F1~0")), catalog.datasets());
+      assertEquals(List.of(new TabularDatasetRef("F1~0", "Sheet1")), catalog.datasets());
    }
 
    @Test
@@ -284,7 +334,7 @@ class GDataCatalogTest {
 
       TabularCatalog catalog = GDataCatalog.listDatasets(fakeDataSource());
 
-      assertEquals(List.of(new TabularDatasetRef("F1~0")), catalog.datasets());
+      assertEquals(List.of(new TabularDatasetRef("F1~0", "Sheet1")), catalog.datasets());
    }
 
    @Test

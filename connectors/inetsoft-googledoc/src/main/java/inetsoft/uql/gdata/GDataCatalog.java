@@ -68,12 +68,30 @@ final class GDataCatalog {
             }
 
             datasets.add(new TabularDatasetRef(
-               SheetsDatasetId.compose(file.getId(), props.getSheetId().toString())));
+               SheetsDatasetId.compose(file.getId(), props.getSheetId().toString()),
+               displayName(file, props)));
          }
       }
 
       // No relationships: Sheets declares no edges between one sheet and another (N5).
       return new TabularCatalog(datasets, List.of());
+   }
+
+   /**
+    * The human-readable title of a sheet target, {@code "<spreadsheet name> / <sheet title>"}, so a
+    * caller can tell the sheets of different spreadsheets apart without describing every id. The
+    * sheet title alone when the spreadsheet name is absent; display only -- the dataset id stays
+    * the {@link SheetsDatasetId} composite.
+    */
+   private static String displayName(File file, SheetProperties props) {
+      String fileName = file.getName();
+
+      if(fileName == null || fileName.isBlank()) {
+         return props.getTitle();
+      }
+
+      String sheetTitle = props.getTitle();
+      return sheetTitle == null || sheetTitle.isBlank() ? fileName : fileName + " / " + sheetTitle;
    }
 
    /**
