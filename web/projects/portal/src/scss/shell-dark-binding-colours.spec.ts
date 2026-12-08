@@ -301,7 +301,12 @@ describe("shell dark binding colours: text chip and placed static item (V9)", ()
       expect(declarationsOf(".shell-dark text-layout-designer .palette-chip.text-chip"),
              "the hover surface, an amber border").toEqual(["background: #36343a", "border-color: #eac27d"]);
 
-      // the placed item takes an inset ring, so its size doesn't change
+      // the placed item takes an inset ring, so its size doesn't change. The row's drag preview is a copy in
+      // <body>, outside the designer, so the same rule covers it; scoped to the static item only.
+      expect(globalRules.find(r => r.selectors.includes(".shell-dark text-layout-designer .layout-item.static-item"))
+                ?.selectors, "the designer's placed item and its drag preview copy")
+         .toEqual([".shell-dark text-layout-designer .layout-item.static-item",
+                   ".shell-dark .cdk-drag-preview .layout-item.static-item"]);
       expect(declarationsOf(".shell-dark text-layout-designer .layout-item.static-item"),
              "the hover surface, an amber inset ring")
          .toEqual(["background: #36343a", "box-shadow: inset 0 0 0 1px #eac27d"]);

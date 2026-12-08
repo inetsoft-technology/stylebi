@@ -804,12 +804,15 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   // fill in the dark shell, so they take the neutral hover surface with an amber edge (8.34 on the palette,
   // meets 1.4.11). The chip keeps its 1px dashed style; the placed item gets an inset ring, so its size
   // doesn't change and the selection outline still draws outside it. The token itself is untouched.
+  // A row dragged to reorder is previewed by a CDK copy in <body>, outside the designer, so the placed
+  // item's rule names that copy too; scoped to the static item, so other CDK previews are untouched.
   text-layout-designer .palette-chip.text-chip {
     background: $dark-surface-hover;
     border-color: $dark-warning-text;
   }
 
-  text-layout-designer .layout-item.static-item {
+  text-layout-designer .layout-item.static-item,
+  .cdk-drag-preview .layout-item.static-item {
     background: $dark-surface-hover;
     box-shadow: inset 0 0 0 1px $dark-warning-text;
   }
