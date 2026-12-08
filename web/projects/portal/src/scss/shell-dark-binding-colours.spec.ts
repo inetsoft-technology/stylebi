@@ -190,3 +190,21 @@ describe("shell dark binding colours: hint text (V1)", () => {
       }
    });
 });
+
+describe("shell dark binding colours: date-comparison tip and align toggle (V3, V4)", () => {
+   it("dcTipUsesTheStrokeRole", () => {
+      expect(block(read(BINDING_EDITOR), /^\.dc-applied-indicator\s*\{/m), "the strong text role, darkgray in light")
+         .toMatch(/color:\s*var\(--inet-dark-stroke-color,\s*darkgray\);/);
+      expect(read(src, "scss", "_shell-dark.scss"), "the shared drag-indicator token stays muted")
+         .toContain("--inet-dark-drag-indicator-text-color: var(--inet-text-muted-color)");
+
+      // WCAG 1.4.3 (text 4.5:1): the strong text on the indicator's scrim over a white chart, the worst case
+      expect(contrast("#E6E0E9", over("#1C1B1F", .7, "#FFFFFF"))).toBeGreaterThanOrEqual(4.5);
+   });
+
+   it("activeAlignToggleUsesOnPrimaryText", () => {
+      const toggle = block(read(TEXT_LAYOUT_DESIGNER), /^\.style-toggle\s*\{/m);
+      expect(block(toggle, /&\.active\s*\{/), "the on-primary text role, white in light")
+         .toMatch(/color:\s*var\(--inet-dark-on-primary-text-color,\s*#fff\);/);
+   });
+});

@@ -122,7 +122,7 @@
 }
 
 .dc-applied-indicator {
-  color: darkgray;
+  color: var(--inet-dark-stroke-color, darkgray);
   z-index: 10000;
 }
 
