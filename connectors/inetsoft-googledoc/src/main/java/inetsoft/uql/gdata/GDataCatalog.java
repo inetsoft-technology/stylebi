@@ -90,7 +90,10 @@ final class GDataCatalog {
    }
 
    /**
-    * One sheet's columns, sampled from its header row plus up to 3 data rows.
+    * One sheet's columns, sampled from its header row plus up to 3 data rows. The header row is
+    * the first non-blank row of the sheet's first 4 rows -- the row {@code runQuery} takes as the
+    * header, since it skips blank rows -- and the type sample is the non-blank rows after it within
+    * those 4 rows.
     *
     * Exactly two Google API calls: {@link GDataRuntime#listSheetProperties} resolves the dataset
     * id's numeric {@code sheetId} to the sheet's current title (required because
@@ -108,24 +111,36 @@ final class GDataCatalog {
       String a1Range = quoteTitle(title) + "!1:4";
       List<RowData> rows = GDataRuntime.fetchSampleRows(ds, parsed.spreadsheetId(), a1Range);
 
-      // T1, copied from GDataRuntime:83-93 (minus its columnCount fallback -- there is no
-      // fallback here; width == 0 means the first four rows are entirely empty and we throw
-      // rather than trust gridProperties.columnCount, which is the grid width, not the data
-      // width, and is deliberately never fetched by listSheetProperties' field mask).
-      int width = 0;
+      // The header is the first non-blank row, as in runQuery (which skips blank rows through the
+      // same GDataRows.isBlank), so a sheet that starts with blank rows describes the columns the
+      // read builds.
+      int headerIndex = -1;
 
-      for(RowData row : rows) {
-         if(row != null && row.getValues() != null) {
-            width = Math.max(width, row.getValues().size());
+      for(int r = 0; r < rows.size(); r++) {
+         if(!GDataRows.isBlank(rows.get(r))) {
+            headerIndex = r;
+            break;
          }
       }
 
-      if(width == 0) {
+      // T1, copied from GDataRuntime:83-93 (minus its columnCount fallback -- there is no
+      // fallback here; no non-blank row means the first four rows are entirely empty and we throw
+      // rather than trust gridProperties.columnCount, which is the grid width, not the data
+      // width, and is deliberately never fetched by listSheetProperties' field mask).
+      if(headerIndex < 0) {
          throw new Exception("Google Sheets dataset '" + datasetId + "' (sheet '" + title +
             "') has no data in its first 4 rows; nothing to describe.");
       }
 
-      RowData headerRow = rows.isEmpty() ? null : rows.get(0);
+      int width = 0;
+
+      for(RowData row : rows) {
+         if(!GDataRows.isBlank(row)) {
+            width = Math.max(width, row.getValues().size());
+         }
+      }
+
+      RowData headerRow = rows.get(headerIndex);
       List<TabularColumn> columns = new ArrayList<>();
       Set<String> seenNames = new HashSet<>();
       int droppedCount = 0;
@@ -164,7 +179,7 @@ final class GDataCatalog {
             continue;
          }
 
-         String type = resolveColumnType(rows, c);
+         String type = resolveColumnType(rows, headerIndex, c);
          // Q7: label is the raw (untrimmed) header only when it differs from the trimmed name;
          // null when they agree, to avoid a redundant key on every field.
          String label = name.equals(raw) ? null : raw;
@@ -176,14 +191,14 @@ final class GDataCatalog {
          // TabularCatalogProvider's own contract: "never with an empty column list -- throw
          // instead."
          throw new Exception("Google Sheets dataset '" + datasetId + "' (sheet '" + title +
-            "') has no usable column headers in its first row.");
+            "') has no usable column headers in its header row.");
       }
 
       Map<String, String> params = new LinkedHashMap<>();
       params.put("spreadsheetId", parsed.spreadsheetId());
       params.put("worksheetId", parsed.sheetId());
-      // Pinned, not merely reported: the column names above were built ASSUMING row 1 is the
-      // header. If a query were filled with firstRowAsHeader=false, runQuery synthesizes A/B/C...
+      // Pinned, not merely reported: the column names above were built ASSUMING the first
+      // non-blank row is the header. If a query were filled with firstRowAsHeader=false, runQuery synthesizes A/B/C...
       // instead, and every annotated column name would be wrong.
       params.put("firstRowAsHeader", "true");
 
@@ -259,14 +274,15 @@ final class GDataCatalog {
    }
 
    /**
-    * X1/Q4: rows 2-4 (index 1..3) of the sample, in order; the first row whose cell in this
-    * column returns a non-null type signal wins. All-empty/all-error -> {@link XSchema#STRING} --
+    * X1/Q4: the up to 3 rows after the header row within the 4-row sample, in order (a blank row
+    * has no cell and signals nothing); the first row whose cell in this column returns a non-null
+    * type signal wins. All-empty/all-error -> {@link XSchema#STRING} --
     * never a null type, and never an {@code XSchema.UNKNOWN} either (a legal constant, but one
     * that tells the annotating LLM nothing it can use; {@code runQuery} would put a {@code null}
     * in the cell, which an {@code XObjectColumn} of nulls is read as a string column downstream).
     */
-   private static String resolveColumnType(List<RowData> rows, int col) {
-      for(int r = 1; r < rows.size() && r <= 3; r++) {
+   private static String resolveColumnType(List<RowData> rows, int headerIndex, int col) {
+      for(int r = headerIndex + 1; r < rows.size() && r <= 3; r++) {
          String type = GDataColumnTypes.typeOfCell(cellAt(rows.get(r), col));
 
          if(type != null) {

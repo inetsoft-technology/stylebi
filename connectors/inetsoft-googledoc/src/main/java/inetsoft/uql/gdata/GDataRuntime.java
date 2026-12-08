@@ -126,7 +126,7 @@ public class GDataRuntime extends TabularRuntime implements TabularCatalogProvid
          }
 
          for(RowData rowData : spreadsheet.getSheets().get(0).getData().get(0).getRowData()) {
-            if(rowData == null || rowData.getValues() == null) {
+            if(GDataRows.isBlank(rowData)) {
                continue;
             }
 
