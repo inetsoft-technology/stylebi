@@ -20,6 +20,7 @@ package inetsoft.web.wiz.viewsheet;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.ChangedAssemblyList;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.uql.asset.*;
@@ -41,6 +42,7 @@ import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
 import inetsoft.web.wiz.dispatch.CommandErrorException;
 import inetsoft.report.composition.execution.AssetDataCache;
 import inetsoft.test.*;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -90,6 +92,17 @@ class InputValueServiceWriteBackTest {
       AssetDataCache assetDataCache() {
          return mock(AssetDataCache.class);
       }
+   }
+
+   /**
+    * The refused writes make the sandbox record its column and row failures in the thread's
+    * ASSET_EXCEPTIONS list whenever one is installed (an earlier test on this fork thread
+    * leaves one). Production drains that list per request; a unit test runs on the fork's
+    * main thread, so clear it here or the next test that drains it (Bug #83534) reports them.
+    */
+   @AfterEach
+   void clearAssetExceptions() {
+      WorksheetService.ASSET_EXCEPTIONS.remove();
    }
 
    private static final String TABLE = "T78579";
