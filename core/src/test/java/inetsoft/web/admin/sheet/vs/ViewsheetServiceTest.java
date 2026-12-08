@@ -25,6 +25,8 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.util.XSessionService;
 import inetsoft.util.ConfigurationContext;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.content.repository.RepletRegistryService;
 import inetsoft.web.admin.sheet.Sheet;
 import inetsoft.web.admin.sheet.SheetList;
@@ -258,6 +260,25 @@ class ViewsheetServiceTest {
          any(AssetEntry.class), captor.capture(), any(Principal.class), eq(true), eq(true),
          eq(false));
       return captor.getValue();
+   }
+
+   // Bug #83295: the audit Object Name must be the Dashboard/<path> form Composer writes, not the
+   // bare entry name, so Modification History filters and per-sheet history line up.
+   @Test
+   void renameViewsheetAuditsTheDashboardQualifiedObjectName() throws Exception {
+      SRPrincipal principal = createPrincipal("user1", "host-org");
+      AssetEntry oldEntry = stubStoredEntry("AliasX", "DescX", "original");
+      Audit auditInstance = mock(Audit.class);
+
+      try(MockedStatic<Audit> audit = mockStatic(Audit.class)) {
+         audit.when(Audit::getInstance).thenReturn(auditInstance);
+         service.renameViewsheet(oldEntry.toIdentifier(), "renamed", true, null, principal);
+      }
+
+      ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(auditInstance).auditAction(captor.capture(), eq(principal));
+      assertEquals("Dashboard/original", captor.getValue().getObjectName());
+      assertEquals("Target Entry: Dashboard/renamed", captor.getValue().getActionError());
    }
 
    private static SRPrincipal createPrincipal(String name, String orgId) {
