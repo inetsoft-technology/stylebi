@@ -212,16 +212,7 @@ final class WsServiceHelper {
       AssetEntry folder = new AssetEntry(
          AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.FOLDER, WORKSHEET_ROOT_FOLDER_PATH, null);
 
-      if(!repo.containsEntry(folder)) {
-         try {
-            repo.addFolder(folder, user);
-         }
-         catch(Exception e) {
-            if(!repo.containsEntry(folder)) {
-               throw e;
-            }
-         }
-      }
+      inetsoft.uql.viewsheet.internal.WizUtil.ensureSessionRootFolder(repo, folder, user);
 
       IdentityID pId = IdentityID.getIdentityIDFromKey(user.getName());
       String path = WORKSHEET_ROOT_FOLDER_PATH + "/" + UUID.randomUUID();

@@ -115,4 +115,60 @@ class WizSessionFolderPermissionTest {
                    permission.getOrgScopedUserGrants(ResourceAction.ADMIN, ORG).stream()
                       .map(i -> i.name).collect(Collectors.toSet()));
    }
+
+   @Test
+   void theFirstUseCreatesTheRootFolderWithoutCheckingTheGlobalRoot() throws Exception {
+      AssetRepository repository = mock(AssetRepository.class);
+      AssetEntry folder = entry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.FOLDER,
+                                WizUtil.SESSION_WORKSHEET_FOLDER);
+      Principal user = mock(Principal.class);
+      boolean[] ignored = new boolean[1];
+      // the real engine checks WRITE on "/" in addFolder, which this flag skips
+      doAnswer(inv -> {
+         ignored[0] = AssetRepository.IGNORE_PERM.get();
+         return null;
+      }).when(repository).addFolder(folder, user);
+
+      WizUtil.ensureSessionRootFolder(repository, folder, user);
+
+      assertTrue(ignored[0], "the folder is created with the permission check skipped");
+      assertFalse(AssetRepository.IGNORE_PERM.get(), "the flag is restored afterwards");
+   }
+
+   @Test
+   void anExistingRootFolderIsLeftAlone() throws Exception {
+      AssetRepository repository = mock(AssetRepository.class);
+      AssetEntry folder = entry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.REPOSITORY_FOLDER,
+                                WizUtil.SESSION_VISUALIZATION_FOLDER);
+      when(repository.containsEntry(folder)).thenReturn(true);
+
+      WizUtil.ensureSessionRootFolder(repository, folder, mock(Principal.class));
+
+      verify(repository, never()).addFolder(any(), any());
+   }
+
+   @Test
+   void aFailedCreationIsRethrownUnlessAnotherRequestCreatedTheFolder() throws Exception {
+      AssetRepository repository = mock(AssetRepository.class);
+      AssetEntry folder = entry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.FOLDER,
+                                WizUtil.SESSION_WORKSHEET_FOLDER);
+      Principal user = mock(Principal.class);
+      doThrow(new IllegalStateException("boom")).when(repository).addFolder(folder, user);
+
+      assertThrows(IllegalStateException.class,
+                   () -> WizUtil.ensureSessionRootFolder(repository, folder, user));
+      assertFalse(AssetRepository.IGNORE_PERM.get(), "the flag is restored after a failure");
+
+      when(repository.containsEntry(folder)).thenReturn(false, true);
+      WizUtil.ensureSessionRootFolder(repository, folder, user);
+   }
+
+   @Test
+   void onlyASessionRootFolderMaySkipTheCheck() {
+      AssetRepository repository = mock(AssetRepository.class);
+      AssetEntry other = entry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.FOLDER, "Examples");
+
+      assertThrows(IllegalArgumentException.class,
+                   () -> WizUtil.ensureSessionRootFolder(repository, other, mock(Principal.class)));
+   }
 }

@@ -545,6 +545,48 @@ public final class WizUtil {
    }
 
    /**
+    * Creates one of the two session root folders when it does not exist yet. Creating a folder
+    * under the global root checks WRITE on {@code "/"}, which an ordinary user does not hold. The
+    * path is a constant of this class, never taken from a request, so the check is skipped for
+    * this one call; everything created inside the folder is still checked and permissioned.
+    *
+    * @param repository the asset repository.
+    * @param folder     the session root folder entry.
+    * @param user       the user whose chat creates it.
+    */
+   public static void ensureSessionRootFolder(AssetRepository repository, AssetEntry folder,
+                                              Principal user)
+      throws Exception
+   {
+      if(!isSessionRootFolder(folder)) {
+         throw new IllegalArgumentException("Not a session root folder: " + folder);
+      }
+
+      if(repository.containsEntry(folder)) {
+         return;
+      }
+
+      Boolean previous = AssetRepository.IGNORE_PERM.get();
+      AssetRepository.IGNORE_PERM.set(true);
+
+      try {
+         repository.addFolder(folder, user);
+      }
+      catch(Exception e) {
+         // created concurrently by another request
+         if(!repository.containsEntry(folder)) {
+            throw e;
+         }
+
+         LOG.debug("Exception during folder creation (folder now exists, proceeding): {}",
+                   e.getMessage());
+      }
+      finally {
+         AssetRepository.IGNORE_PERM.set(previous);
+      }
+   }
+
+   /**
     * Gives {@code creator}, and nobody else, access to a conversation working copy that is about
     * to be created. This writes the same resource permission the Enterprise Manager writes from the
     * Security page of a repository resource with "Derive Permissions from Parent" cleared and one
