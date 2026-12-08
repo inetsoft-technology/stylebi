@@ -118,6 +118,73 @@ class TextUtilTypeDetectionTest {
       assertEquals(format, TextUtil.getType(value).getFormat(), value);
    }
 
+   // Bug #83226: what follows the date. An ISO T, a zone offset or Z, or a zone name after the
+   // time is part of the format, so the time is not lost. A tail that still can't be read keeps
+   // the date-only format (never a string). Quoted with " because the formats contain '.
+   @ParameterizedTest(name = "{0} is {1} read with {2}")
+   @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+      // ISO T separator, with and without a zone
+      "2026-02-05T14:30:00+01:00|timeInstant|yyyy-MM-dd'T'HH:mm:ssXXX",
+      "2026-02-05T14:30:00-05:00|timeInstant|yyyy-MM-dd'T'HH:mm:ssXXX",
+      "2026-02-05T14:30:00.123+01:00|timeInstant|yyyy-MM-dd'T'HH:mm:ss.SXXX",
+      "2026-02-05T14:30:00.5Z|timeInstant|yyyy-MM-dd'T'HH:mm:ss.SXXX",
+      "2026-02-05T14:30:00Z|timeInstant|yyyy-MM-dd'T'HH:mm:ssXXX",
+      "2026-02-05T14:30:00+0100|timeInstant|yyyy-MM-dd'T'HH:mm:ssXX",
+      "2026-02-05T14:30:00+01|timeInstant|yyyy-MM-dd'T'HH:mm:ssX",
+      "2026-02-05T14:30:00|timeInstant|yyyy-MM-dd'T'HH:mm:ss",
+      "2026-02-05T14:30|timeInstant|yyyy-MM-dd'T'HH:mm",
+      "2026-2-5T9:05:07|timeInstant|yyyy-M-d'T'H:mm:ss",
+      // a space separator with a zone (Z used to give the pattern letter Z, which can't read it)
+      "2026-02-05 14:30:00+01:00|timeInstant|yyyy-MM-dd HH:mm:ssXXX",
+      "2026-02-05 14:30:00Z|timeInstant|yyyy-MM-dd HH:mm:ssXXX",
+      "2026-02-05 2:30 PM|timeInstant|yyyy-MM-dd K:mm a",
+      // a zone name after the time
+      "2026-02-05 14:30 PST|timeInstant|yyyy-MM-dd HH:mm z",
+      "2026-02-05 14:30 UTC|timeInstant|yyyy-MM-dd HH:mm z",
+      "2026-02-05 14:30 CET|timeInstant|yyyy-MM-dd HH:mm z",
+      "2026-02-05 14:30 CEST|timeInstant|yyyy-MM-dd HH:mm z",
+      "2026-02-05 14:30 GMT+01:00|timeInstant|yyyy-MM-dd HH:mm z",
+      "2026-02-05 14:30:00 PST|timeInstant|yyyy-MM-dd HH:mm:ss z",
+      "2026-02-05 2:30 PM EST|timeInstant|yyyy-MM-dd K:mm a z",
+      "2026-02-05T14:30:00 UTC|timeInstant|yyyy-MM-dd'T'HH:mm:ss z",
+      "02/05/2026 14:30 PST|timeInstant|MM/dd/yyyy HH:mm z",
+      // tails that can't be read keep the date
+      "2026-02-05 14:30 XYZT|date|yyyy-MM-dd",
+      "2026-02-05 14:30 ABC|date|yyyy-MM-dd",
+      // z reads UTC but not the +01:00 after it
+      "2026-02-05 14:30 UTC+01:00|date|yyyy-MM-dd",
+      // SimpleDateFormat reads every fraction digit as milliseconds, so 4-9 digits are not read
+      "2026-02-05 14:30:00.123456|date|yyyy-MM-dd",
+      "2026-02-05T14:30:00.123456+01:00|date|yyyy-MM-dd",
+      "2026-02-05 hello|date|yyyy-MM-dd",
+      "2026-02-05Thello|date|yyyy-MM-dd",
+      // a time on its own with a zone
+      "14:30:00Z|time|HH:mm:ssXXX",
+      "14:30:00+01:00|time|HH:mm:ssXXX",
+      "14:30Z|time|HH:mmXXX",
+      // a +/- offset needs seconds or the ISO T, so hour ranges stay what they were: a range is
+      // text, and a date followed by a range is the date
+      "2026-02-05T14:30+01:00|timeInstant|yyyy-MM-dd'T'HH:mmXXX",
+      "2026-02-05 14:30Z|timeInstant|yyyy-MM-dd HH:mmXXX",
+      "2026-02-05 09:00-17:00|date|yyyy-MM-dd",
+      "2026-02-05 9:30-11|date|yyyy-MM-dd",
+      "2026-02-05 14:00-1600|date|yyyy-MM-dd"
+   })
+   void typeAndFormatOfWhatFollowsADate(String value, String type, String format) {
+      TextUtil.TypeFormat typeFormat = TextUtil.getType(value);
+      assertEquals(type, typeFormat.getType(), value);
+      assertEquals(format, typeFormat.getFormat(), value);
+   }
+
+   // hour ranges are not a time with an offset (string before Bug #83226, still string)
+   @ParameterizedTest(name = "{0} is a string")
+   @CsvSource({ "09:00-17:00", "10:00-12:00", "9:30-11", "14:00-1600", "14:30+01:00" })
+   void hourRangeIsAString(String value) {
+      TextUtil.TypeFormat typeFormat = TextUtil.getType(value);
+      assertEquals(XSchema.STRING, typeFormat.getType(), value);
+      assertNull(typeFormat.getFormat(), value);
+   }
+
    @Test
    void nullValueIsAString() {
       assertEquals(XSchema.STRING, TextUtil.getType(null).getType());

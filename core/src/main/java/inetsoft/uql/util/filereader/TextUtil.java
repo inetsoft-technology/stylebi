@@ -637,15 +637,78 @@ public final class TextUtil {
 
       // Detect Time Component
       if(m.group(7) != null) {
-         String timeFormat = getTimeFormat(m.group(7));
+         String separator = m.group(6) == null ? "" : m.group(6);
+         String tail = m.group(7);
+
+         // ISO 8601 date-time, e.g. 2026-02-05T14:30:00+01:00. The T must be quoted, an
+         // unquoted T is not a valid pattern letter
+         if(separator.isEmpty() && tail.startsWith("T")) {
+            separator = "'T'";
+            tail = tail.substring(1);
+         }
+
+         boolean iso = "'T'".equals(separator);
+         String timeFormat = getTimeFormat(tail, iso);
 
          if(timeFormat != null) {
-            format.append((m.group(6) == null ? "" : m.group(6)));
+            format.append(separator);
             format.append(timeFormat);
+         }
+         else {
+            String zonedFormat = getZoneNameFormat(str, format + separator, tail, iso);
+
+            // a tail that can't be read keeps the date (the time is lost, as before)
+            if(zonedFormat != null) {
+               return zonedFormat;
+            }
          }
       }
 
       return format.toString();
+   }
+
+   /**
+    * Gets the format of a date followed by a time and a time zone name, e.g.
+    * 2026-02-05 14:30 PST or 2026-02-05 2:30 PM GMT+01:00.
+    * @param str  the whole value.
+    * @param dateFormat  the format of the date and the separator before the time.
+    * @param tail  the text after the separator.
+    * @param iso  true if the time follows the ISO T separator.
+    * @return  the format, or <tt>null</tt> if the tail is not a time and a zone name that the
+    * format reads to the end of the value.
+    */
+   private static String getZoneNameFormat(String str, String dateFormat, String tail,
+                                           boolean iso)
+   {
+      Matcher zm = zoneNamePattern.matcher(tail);
+
+      if(!zm.matches()) {
+         return null;
+      }
+
+      String timeFormat = getTimeFormat(zm.group(1), iso);
+
+      if(timeFormat == null) {
+         return null;
+      }
+
+      String format = dateFormat + timeFormat + zm.group(2) + "z";
+
+      // letters that are not a zone (e.g. ABC) and zones that z doesn't read whole
+      // (e.g. UTC+01:00) are rejected here, without a list of zone names
+      try {
+         ParsePosition pos = new ParsePosition(0);
+         Object date = Tool.createDateFormat(format).parse(str, pos);
+
+         if(date != null && pos.getErrorIndex() < 0 && pos.getIndex() == str.length()) {
+            return format;
+         }
+      }
+      catch(Exception ex) {
+         // not a date with a zone name
+      }
+
+      return null;
    }
 
    /**
@@ -655,9 +718,26 @@ public final class TextUtil {
     * if the pattern could not be determined.
     */
    public static String getTimeFormat(String str) {
+      return getTimeFormat(str, false);
+   }
+
+   /**
+    * Determines a time format pattern that matches a string.
+    * @param str  the string to create the time pattern for
+    * @param iso  true if the time follows the ISO T separator of a date.
+    * @return  the format pattern that satisfies the string, or <tt>null</tt>
+    * if the pattern could not be determined.
+    */
+   private static String getTimeFormat(String str, boolean iso) {
       Matcher m = timePattern.matcher(str);
 
       if(!m.matches() || m.group(1) == null) {
+         return null;
+      }
+
+      // a +/- offset is read only after seconds or the ISO T, so an hour range such as
+      // 09:00-17:00 or 9:30-11 is not a time with an offset
+      if(m.group(5) != null && !"Z".equals(m.group(5)) && m.group(3) == null && !iso) {
          return null;
       }
 
@@ -669,11 +749,24 @@ public final class TextUtil {
       format.append(":mm");
       format.append(m.group(3) == null ? "" : ":ss");
       format.append(m.group(4) == null ? "" : ".S");
-      format.append(m.group(5) == null ? "" : m.group(5));
+      format.append(m.group(5) == null ? "" : getOffsetFormat(m.group(5)));
       format.append(m.group(6) == null ? "" : m.group(6));
       format.append(is24hour ? "" : "a");
 
       return format.toString();
+   }
+
+   /**
+    * Gets the pattern that reads a zone offset after a time. Z and +hh:mm both get XXX, which
+    * reads either, so a column that mixes them has one format. The pattern letter Z does not
+    * read a literal Z.
+    */
+   private static String getOffsetFormat(String offset) {
+      if("Z".equals(offset) || offset.length() == 6) {
+         return "XXX"; // Z or +hh:mm
+      }
+
+      return offset.length() == 5 ? "XX" : "X"; // +hhmm or +hh
    }
 
    /**
@@ -725,7 +818,10 @@ public final class TextUtil {
    private static final ThreadLocal<ArrayList<String>> LISTS =
       ThreadLocal.withInitial(ArrayList::new);
 
-   private static final Pattern timePattern = Pattern.compile("^([0-9]|[01][0-9]|2[0-3]){1}(:[0-5][0-9]){1}(:[0-5][0-9]){0,1}(\\.[0-9]{1,3}){0,1}(Z){0,1}(\\ )*([[aA]|[pP]][mM]){0,1}$");
+   private static final Pattern timePattern = Pattern.compile("^([0-9]|[01][0-9]|2[0-3]){1}(:[0-5][0-9]){1}(:[0-5][0-9]){0,1}(\\.[0-9]{1,3}){0,1}(Z|[+-][0-9]{2}:[0-9]{2}|[+-][0-9]{4}|[+-][0-9]{2}){0,1}(\\ )*([[aA]|[pP]][mM]){0,1}$");
+   // a time, spaces and a zone name, e.g. "14:30 PST", "2:30 PM EST" or "14:30 GMT+01:00"
+   private static final Pattern zoneNamePattern =
+      Pattern.compile("^(.*\\S)( +)([A-Za-z]{2,5}|(?:GMT|UTC)[+-][0-9]{2}:[0-9]{2})$");
    private static final Pattern structuredDatePattern = Pattern.compile("^([0-9]{1,4}){1}([\\.\\-/])([0-9]{1,2}){1}([\\.\\-/])([0-9]{1,4}){1}( *)(.*)$");
    private static final Pattern DATE_FIELDS = Pattern.compile("[GyMwWDdFE]");
    private static final Pattern TIME_FIELDS = Pattern.compile("[aHkKhmsSzA]");
