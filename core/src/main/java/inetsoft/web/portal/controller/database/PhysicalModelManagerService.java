@@ -431,6 +431,7 @@ public class PhysicalModelManagerService {
    private void renameAttribute(XLogicalModel logicalModel, PhysicalTableModel table) {
       String path;
       AssetEntry.Type type;
+      boolean changed = false;
       Enumeration<XEntity> entities = logicalModel.getEntities();
 
       while(entities.hasMoreElements()) {
@@ -442,8 +443,15 @@ public class PhysicalModelManagerService {
 
             if(Tool.equals(table.getOldAlias(), xAttribute.getTable())) {
                xAttribute.setTable(table.getAlias());
+               changed = true;
             }
          }
+      }
+
+      // Bug #83483, the rewrite is a change of the stored model; stamp it so that a logical
+      // model editor opened before the rename is refused as stale (LogicalModelService.updateModel)
+      if(changed) {
+         logicalModel.setLastModified(System.currentTimeMillis());
       }
 
       if(logicalModel.getBaseModel() != null) {
