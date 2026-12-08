@@ -27,6 +27,7 @@ import inetsoft.graph.geometry.*;
 import inetsoft.graph.guide.VLabel;
 import inetsoft.graph.internal.DimensionD;
 import inetsoft.graph.internal.GDefaults;
+import inetsoft.graph.internal.GTool;
 import inetsoft.util.graphics.SVGSupport;
 
 import java.awt.*;
@@ -135,6 +136,10 @@ public class MekkoVO extends ElementVO {
 
          if(borderColor != null) {
             g2.setColor(borderColor);
+         }
+         else if(elem instanceof MekkoElement mekko && mekko.getSeparatorFallback() != null) {
+            // the colour painted behind the plot
+            g2.setColor(GTool.getSurfaceColor(coord, mekko.getSeparatorFallback()));
          }
          else {
             g2.setColor(Color.WHITE);

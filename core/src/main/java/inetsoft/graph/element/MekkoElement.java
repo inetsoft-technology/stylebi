@@ -26,6 +26,7 @@ import inetsoft.graph.geometry.MekkoGeometry;
 import inetsoft.graph.scale.CategoricalScale;
 import inetsoft.graph.scale.Scale;
 
+import java.awt.Color;
 import java.util.*;
 
 /**
@@ -83,6 +84,23 @@ public class MekkoElement extends GraphElement {
     */
    public void setThinSegmentLine(boolean thinSegmentLine) {
       this.thinSegmentLine = thinSegmentLine;
+   }
+
+   /**
+    * Set the card colour a separator without a border colour falls back to. The separator takes
+    * the colour painted behind the plot, or this card colour where the plot paints none.
+    * @param card the card colour, null to draw the separators white.
+    */
+   public void setSeparatorFallback(Color card) {
+      this.separatorFallback = card;
+   }
+
+   /**
+    * Get the card colour a separator without a border colour falls back to, null for white
+    * separators.
+    */
+   public Color getSeparatorFallback() {
+      return separatorFallback;
    }
 
    @Override
@@ -218,7 +236,8 @@ public class MekkoElement extends GraphElement {
 
       if(obj instanceof MekkoElement) {
          MekkoElement elem = (MekkoElement) obj;
-         return Objects.equals(dim2, elem.dim2) && thinSegmentLine == elem.thinSegmentLine;
+         return Objects.equals(dim2, elem.dim2) && thinSegmentLine == elem.thinSegmentLine &&
+            Objects.equals(separatorFallback, elem.separatorFallback);
       }
 
       return false;
@@ -226,5 +245,6 @@ public class MekkoElement extends GraphElement {
 
    private String dim2; // inner stacking dimension
    private boolean thinSegmentLine;
+   private Color separatorFallback;
    private static final long serialVersionUID = 1L;
 }

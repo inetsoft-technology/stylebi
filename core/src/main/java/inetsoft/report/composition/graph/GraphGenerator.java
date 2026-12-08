@@ -5820,6 +5820,8 @@ public abstract class GraphGenerator {
       }
       else if(elem instanceof MekkoElement mekko) {
          mekko.setThinSegmentLine(true);
+         // separators take the colour behind the plot instead of white
+         mekko.setSeparatorFallback(VSObjectChromeDefaults.cardComposite(vizContext));
       }
       else if(elem instanceof SchemaElement box && box.getPainter() instanceof BoxPainter) {
          box.setBoxCornerRadius(desc.getPlotDescriptor().getBarCornerRadius());
