@@ -84,6 +84,7 @@ export class ChartBindingModel extends BindingModel implements ChartAestheticMod
    startField?: ChartRef;
    endField?: ChartRef;
    milestoneField?: ChartRef;
+   progressField?: ChartRef;
    supportsPathField: boolean;
    pointLine: boolean;
    geoCols: DataRef[];

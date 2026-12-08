@@ -674,11 +674,30 @@ public final class ChartDndHandler {
     * @throws MessageException if the dimension is not a date.
     */
    public ChartRef toGanttMeasure(ChartRef dim) {
+      return toGanttMeasure(dim, false);
+   }
+
+   /**
+    * Turn a dimension dropped on a Gantt slot into the measure the slot takes.
+    *
+    * @param dim      the dropped field.
+    * @param progress true for the Progress slot, which takes a numeric field; false for the
+    *                 other slots, which take a date.
+    *
+    * @throws MessageException if the dimension is not of the type the slot takes.
+    */
+   private ChartRef toGanttMeasure(ChartRef dim, boolean progress) {
       if(dim == null || dim.isMeasure()) {
          return dim;
       }
 
-      if(!XSchema.isDateType(dim.getDataType())) {
+      if(progress) {
+         if(!XSchema.isNumericType(dim.getDataType())) {
+            throw new MessageException(
+               Catalog.getCatalog().getString("common.DataEditor.ganttProgressNumeric"));
+         }
+      }
+      else if(!XSchema.isDateType(dim.getDataType())) {
          throw new MessageException(
             Catalog.getCatalog().getString("common.DataEditor.ganttDateField"));
       }
@@ -700,11 +719,14 @@ public final class ChartDndHandler {
    }
 
    /**
-    * Drop a field on a Gantt Start, End or Milestone slot.
+    * Drop a field on a Gantt Start, End, Milestone or Progress slot.
+    *
+    * The Progress slot is modern-only: a Progress drop on a classic chart is ignored.
     *
     * @return the notes for the user about what the drop did beyond placing the field (a
-    *         date dimension turned into a measure, a Milestone field replaced); empty if
-    *         none. They never block the drop.
+    *         date dimension turned into a measure, or a numeric dimension into the Progress
+    *         measure; a Milestone or Progress field replaced); empty if none. They never
+    *         block the drop.
     */
    public List<String> dropToGantt(ChartRef ref, ChartInfo cinfo, ChartTransfer transfer,
                                    BindingDropTarget target, VizContext ctx)
@@ -717,21 +739,36 @@ public final class ChartDndHandler {
 
       Catalog catalog = Catalog.getCatalog();
 
+      int dropType = Integer.parseInt(target.getDropType());
+      boolean progress = dropType == ChartConstants.DROP_REGION_PROGRESS;
+
+      // the Progress slot is modern-only, classic charts draw nothing for it
+      if(progress && !ctx.modern) {
+         return notes;
+      }
+
       if(!ref.isMeasure()) {
          String name = ref.getFullName();
-         ref = toGanttMeasure(ref);
+         ref = toGanttMeasure(ref, progress);
 
          if(ref instanceof VSChartAggregateRef) {
             ((VSChartAggregateRef) ref).setAggregated(cinfo.shouldAggregate(ref));
          }
 
-         notes.add(catalog.getString("common.DataEditor.ganttDimensionConverted", name));
+         notes.add(catalog.getString(progress ? "common.DataEditor.ganttProgressConverted" :
+                                        "common.DataEditor.ganttDimensionConverted", name));
       }
 
-      int dropType = Integer.parseInt(target.getDropType());
-
       if(ref instanceof ChartAggregateRef) {
-         if(!XSchema.isDateType(((ChartAggregateRef) ref).getOriginalDataType())) {
+         String dtype = ((ChartAggregateRef) ref).getOriginalDataType();
+
+         if(progress) {
+            if(!XSchema.isNumericType(dtype)) {
+               throw new MessageException(
+                  Catalog.getCatalog().getString("common.DataEditor.ganttProgressNumeric"));
+            }
+         }
+         else if(!XSchema.isDateType(dtype)) {
             throw new MessageException(
                Catalog.getCatalog().getString("common.DataEditor.ganttDateField"));
          }
@@ -740,10 +777,8 @@ public final class ChartDndHandler {
 
          // classic Gantt drops never re-picked
          if(ctx.modern) {
-            // the milestone stands apart from the bars
-            if(dropType != ChartConstants.DROP_REGION_START &&
-               dropType != ChartConstants.DROP_REGION_END)
-            {
+            // the milestone stands apart from the bars; the progress goes with them
+            if(dropType == ChartConstants.DROP_REGION_MILESTONE) {
                GraphUtil.fixMilestoneColor((ChartAggregateRef) ref, (GanttChartInfo) cinfo,
                                            false, ctx);
             }
@@ -780,6 +815,16 @@ public final class ChartDndHandler {
          {
             cinfo2.setStartField(null);
          }
+      }
+      else if(progress) {
+         ChartRef old = cinfo2.getProgressField();
+
+         // the slot holds one field, the new one takes its place
+         if(old != null && !old.getFullName().equals(ref.getFullName())) {
+            notes.add(catalog.getString("common.DataEditor.ganttProgressOneField"));
+         }
+
+         cinfo2.setProgressField(ref);
       }
       else {
          ChartRef old = cinfo2.getMilestoneField();
@@ -1074,6 +1119,9 @@ public final class ChartDndHandler {
       }
       else if(isMilestoneRegion(transfer.getDragType())) {
          ((GanttChartInfo) cinfo).setMilestoneField(null);
+      }
+      else if(isProgressRegion(transfer.getDragType())) {
+         ((GanttChartInfo) cinfo).setProgressField(null);
       }
    }
 
@@ -1520,6 +1568,10 @@ public final class ChartDndHandler {
          removeRefs.add(((GanttChartInfo) cinfo).getMilestoneField());
          ((GanttChartInfo) cinfo).setMilestoneField(null);
       }
+      else if(dragType == ChartConstants.DROP_REGION_PROGRESS) {
+         removeRefs.add(((GanttChartInfo) cinfo).getProgressField());
+         ((GanttChartInfo) cinfo).setProgressField(null);
+      }
 
       return removeRefs;
    }
@@ -1678,6 +1730,15 @@ public final class ChartDndHandler {
    private boolean isMilestoneRegion(String type) {
       try {
          return Integer.parseInt(type) == ChartConstants.DROP_REGION_MILESTONE;
+      }
+      catch(NumberFormatException e) {
+         return false;
+      }
+   }
+
+   private boolean isProgressRegion(String type) {
+      try {
+         return Integer.parseInt(type) == ChartConstants.DROP_REGION_PROGRESS;
       }
       catch(NumberFormatException e) {
          return false;

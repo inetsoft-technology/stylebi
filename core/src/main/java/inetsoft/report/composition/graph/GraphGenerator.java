@@ -3894,7 +3894,7 @@ public abstract class GraphGenerator {
    /**
     * The columns that identify one Gantt bar segment: the dimensions (the task) and the
     * Start and End fields the bar element plots.
-    * @param names the gantt fields [start, end, milestone], ALL-prefixed for the element that
+    * @param names the gantt fields [start, end, milestone, progress], ALL-prefixed for the element that
     *              plots the unbrushed data.
     */
    private String[] getGanttSegmentKeys(String[] names) {
@@ -3974,7 +3974,7 @@ public abstract class GraphGenerator {
     * legend) of the bars become a fixed color; a milestone with no color field gets one legend
     * entry, its diamond and its name, so the legend shows only the fields the author bound
     * plus what the diamond stands for.
-    * @param names the gantt fields [start, end, milestone].
+    * @param names the gantt fields [start, end, milestone, progress].
     */
    private void scopeGanttColors(GraphElement elem, String[] names) {
       ColorFrame color = elem.getColorFrame();
@@ -4027,7 +4027,7 @@ public abstract class GraphGenerator {
     * Initialize the milestone's bound categorical frames (shape, size, and color unless the bars
     * share its color field) with the rows that have a milestone, so a row without one adds no
     * legend entry. Called once all the element's frames are set.
-    * @param names the gantt fields [start, end, milestone].
+    * @param names the gantt fields [start, end, milestone, progress].
     */
    private void initGanttMilestoneFrames(GraphElement elem, String[] names) {
       if(!isGanttMilestone(elem)) {
@@ -4511,6 +4511,12 @@ public abstract class GraphGenerator {
          if(vizContext.modern) {
             elem.setZeroHeight(1);
             elem.setMinStepPx(2);
+
+            // [start, end, milestone, progress]: each bar carries its row's progress. the
+            // brushed pass names the 'all' column
+            if(names.length > 3 && names[3] != null) {
+               elem.setProgressVar(names[3]);
+            }
          }
 
          elements.add(elem);
@@ -5274,7 +5280,8 @@ public abstract class GraphGenerator {
             }
          }
          else if(GraphTypes.isGantt((chartType))) {
-            // [start, end, milestone]
+            // [start, end, milestone, progress]. progress is never a var: the bar reads it
+            // per row (setProgressVar), a var would draw a second bar
             if(elem instanceof IntervalElement) {
                chartType2 = CHART_BAR;
 
@@ -5287,7 +5294,7 @@ public abstract class GraphGenerator {
                   }
                }
             }
-            else if(elem instanceof PointElement && i >= 2) {
+            else if(elem instanceof PointElement && i == 2) {
                chartType2 = CHART_POINT;
                elem.addVar(names[i]);
             }
@@ -5728,6 +5735,13 @@ public abstract class GraphGenerator {
 
       if(txtframe != null) {
          tiprefs.add(txtframe.getField());
+      }
+
+      // a Gantt bar's Progress is not a var, so list it for the tooltip to show
+      if(elem instanceof IntervalElement &&
+         ((IntervalElement) elem).getProgressVar() != null)
+      {
+         tiprefs.add(((IntervalElement) elem).getProgressVar());
       }
 
       String[] paths = {};

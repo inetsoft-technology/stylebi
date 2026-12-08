@@ -18,6 +18,10 @@
 package inetsoft.web.binding.handler;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.graph.aesthetic.GShape;
+import inetsoft.graph.aesthetic.ShapeFrame;
+import inetsoft.graph.aesthetic.StaticShapeFrame;
+import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.composition.region.ChartConstants;
 import inetsoft.sree.AnalyticRepository;
 import inetsoft.test.BaseTestConfiguration;
@@ -32,6 +36,9 @@ import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper;
+import inetsoft.uql.viewsheet.internal.VizContext;
+import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.util.MessageException;
 import inetsoft.web.binding.dnd.BindingDropTarget;
 import inetsoft.web.binding.service.graph.ChartRefModelFactoryService;
@@ -187,6 +194,111 @@ class ChartDndHandlerGanttDropTest {
                     .anyMatch(c -> MILESTONE_NOTE.equals(c.getMessage())));
    }
 
+   @Test
+   void testProgressDropRefusedOnClassic() {
+      GanttVSChartInfo info = gantt();
+
+      List<String> notes = dnd.dropToGantt(numeric("Done"), info, null,
+                                           target(ChartConstants.DROP_REGION_PROGRESS),
+                                           VizContext.LEGACY);
+
+      assertNull(info.getProgressField());
+      assertTrue(notes.isEmpty(), notes.toString());
+   }
+
+   @Test
+   void testNumericMeasureLandsOnProgress() {
+      GanttVSChartInfo info = gantt();
+
+      List<String> notes = dnd.dropToGantt(numeric("Done"), info, null,
+                                           target(ChartConstants.DROP_REGION_PROGRESS),
+                                           MODERN);
+
+      assertEquals("Done", info.getProgressField().getFullName());
+      assertEquals(AggregateFormula.NONE,
+                   ((ChartAggregateRef) info.getProgressField()).getFormula());
+      assertTrue(notes.isEmpty(), notes.toString());
+   }
+
+   @Test
+   void testNumericDimensionConvertsToProgressMeasure() {
+      GanttVSChartInfo info = gantt();
+
+      List<String> notes = dnd.dropToGantt(dimension("Done", XSchema.DOUBLE), info, null,
+                                           target(ChartConstants.DROP_REGION_PROGRESS),
+                                           MODERN);
+
+      assertInstanceOf(ChartAggregateRef.class, info.getProgressField());
+      ChartAggregateRef agg = (ChartAggregateRef) info.getProgressField();
+      assertEquals(AggregateFormula.NONE, agg.getFormula());
+      assertEquals(XSchema.DOUBLE, agg.getOriginalDataType());
+      assertEquals(1, notes.size());
+      assertTrue(notes.get(0).contains("Done"), notes.get(0));
+   }
+
+   @Test
+   void testDateOrStringRejectedOnProgress() {
+      for(ChartRef bad : List.of(dimension("Owner", XSchema.STRING), date("Begin"),
+                                 dimension("Begin", XSchema.DATE)))
+      {
+         GanttVSChartInfo info = gantt();
+
+         MessageException ex = assertThrows(
+            MessageException.class,
+            () -> dnd.dropToGantt(bad, info, null,
+                                  target(ChartConstants.DROP_REGION_PROGRESS), MODERN));
+
+         assertTrue(ex.getMessage().contains("Progress takes a numeric measure."),
+                    ex.getMessage());
+         assertNull(info.getProgressField());
+      }
+   }
+
+   @Test
+   void testSecondProgressReplacesFirstWithNote() {
+      GanttVSChartInfo info = gantt();
+      dnd.dropToGantt(numeric("Done"), info, null, target(ChartConstants.DROP_REGION_PROGRESS),
+                      MODERN);
+
+      List<String> notes = dnd.dropToGantt(numeric("Pct"), info, null,
+                                           target(ChartConstants.DROP_REGION_PROGRESS),
+                                           MODERN);
+
+      assertEquals("Pct", info.getProgressField().getFullName());
+      assertEquals(List.of("Progress takes one field."), notes);
+      assertTrue(dnd.dropToGantt(numeric("Pct"), info, null,
+                                 target(ChartConstants.DROP_REGION_PROGRESS), MODERN).isEmpty());
+   }
+
+   @Test
+   void testProgressDoesNotGetMilestoneColorOrShape() {
+      GanttVSChartInfo info = gantt();
+      info.setStartField(date("Begin"));
+      info.setEndField(date("Finish"));
+      ChartVSAssembly chart = chart(info);
+      chart.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+      VizContext ctx = VizContext.of(chart.getVSAssemblyInfo());
+      assertTrue(ctx.modern);
+
+      dnd.dropToGantt(numeric("Done"), info, null,
+                      target(ChartConstants.DROP_REGION_PROGRESS), ctx);
+
+      ChartAggregateRef progress = (ChartAggregateRef) info.getProgressField();
+      ShapeFrame shape = progress.getShapeFrame();
+      assertFalse(shape instanceof StaticShapeFrame &&
+                     ((StaticShapeFrame) shape).getShape() == GShape.FILLED_DIAMOND);
+
+      // the Start/End color path, not the milestone one
+      GanttVSChartInfo twin = gantt();
+      twin.setStartField(date("Begin"));
+      twin.setEndField(date("Finish"));
+      VSChartAggregateRef expected = numeric("Done");
+      expected.setFormula(AggregateFormula.NONE);
+      GraphUtil.fixStaticColorFrame(expected, twin, null, ctx);
+      assertEquals(((StaticColorFrameWrapper) expected.getColorFrameWrapper()).getColor(),
+                   ((StaticColorFrameWrapper) progress.getColorFrameWrapper()).getColor());
+   }
+
    private ChartVSAssembly chart(VSChartInfo info) {
       ChartVSAssembly chart = new ChartVSAssembly(viewsheet, "Chart1");
       chart.setVSChartInfo(info);
@@ -214,6 +326,13 @@ class ChartDndHandlerGanttDropTest {
       return ref;
    }
 
+   private static VSChartAggregateRef numeric(String name) {
+      VSChartAggregateRef ref = new VSChartAggregateRef();
+      ref.setColumnValue(name);
+      ref.setOriginalDataType(XSchema.DOUBLE);
+      return ref;
+   }
+
    // a date column of the Tasks table, dropped as a dimension
    private static AssetEntry dateDimension(String name) {
       AssetEntry entry = new AssetEntry(AssetRepository.COMPONENT_SCOPE, AssetEntry.Type.COLUMN,
@@ -235,9 +354,12 @@ class ChartDndHandlerGanttDropTest {
       return switch(region) {
          case ChartConstants.DROP_REGION_START -> info.getStartField();
          case ChartConstants.DROP_REGION_END -> info.getEndField();
+         case ChartConstants.DROP_REGION_PROGRESS -> info.getProgressField();
          default -> info.getMilestoneField();
       };
    }
+
+   private static final VizContext MODERN = VizContext.of(VizMark.MODERN_LIGHT);
 
    private ChartDndHandler dnd;
    private VSChartBindingHandler handler;

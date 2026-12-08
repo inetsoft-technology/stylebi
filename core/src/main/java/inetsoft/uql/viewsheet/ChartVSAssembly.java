@@ -1188,6 +1188,10 @@ public class ChartVSAssembly extends DataVSAssembly
          if(cdlinfo.getMilestoneField() != null && equalsFieldName(refName, cdlinfo.getMilestoneField())) {
             cdlinfo.setMilestoneField(null);
          }
+
+         if(cdlinfo.getProgressField() != null && equalsFieldName(refName, cdlinfo.getProgressField())) {
+            cdlinfo.setProgressField(null);
+         }
       }
    }
 

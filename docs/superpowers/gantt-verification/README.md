@@ -48,3 +48,29 @@ slot stays empty); new = "Start Date was converted to a date measure for Gantt."
 - Live (worktree server): `scenarios/newhead/` (all six dashboards), `findings/faceted-newhead.png` (all 7 rows draw), `newhead-live/tasks/` (axis min/max, sort by Start, string-dimension drop).
 - Milestone diamonds are now orange-red instead of blue: upstream fad28e12e6 (second palette colour) and ee571a4c81 (opaque swatches), not this branch.
 - Not re-run live: date-dimension drop (t3-2).
+
+## Progress (item 12), 2026-12-07
+
+Built: an optional Progress slot on the modern Gantt. When a numeric Progress field is bound, each task bar is drawn with a filled portion proportional to the value (clamped to 0..1), with the Progress value available in the bar tooltip. A Gantt without Progress is unchanged.
+
+Units (user decision 2026-12-07): Progress is always read as a fraction 0 to 1 (0.4 = 40%), clamped; a field stored as 0 to 100 needs a worksheet column that divides by 100. The first draft's percent-format rule was removed because no UI sets the format.
+
+Live check (worktree server), all passed under the EARLIER percent-format rule; the new always-0..1 reading was covered by unit tests (51 core, 3 web) and NOT re-run live: the slot and fills for 0, 40, 100, 150, blank and -5 (taken under the earlier rule), the milestone case, the axis minimum at the true-date boundary, tooltips, hover/dim/fade, PNG export, classic has no slot, selection list filtering.
+
+Commands run (from `Q:/src/stylebi-wt-progress`, branch gantt-progress-spec):
+
+- Java: `./mvnw -o test -pl core -Dtest='Gantt*,ModernGantt*,ModernMark*,ChartDndHandler*,VSChartBindingHandler*,ChangeChart*,ClassicChart*,PlotArea*,ChartToolTip*,FunnelStageStepRenderTest,ColorLegend*' -Dmaven.repo.local=Q:/m` : Tests run: 407, Failures: 0, Errors: 0, Skipped: 0, BUILD SUCCESS.
+- Web (from `web/`): `npx ng test portal --include='**/binding/**/*.spec.ts' --watch=false` : 47 test files passed, 348 tests passed, 0 failed. (An `AssertionError: expected '' to deeply equal '3'` is printed to stderr from calc-group-option.component.spec.ts but the run reports all tests passing.)
+
+New tests and specs:
+
+- GanttProgressBindingTest, GanttProgressElementTest, GanttProgressRenderTest, GanttProgressTooltipTest
+- new cases in ChartDndHandlerGanttDropTest
+- vs-chart-editor.service.spec.ts, chart-high-low-pane-gantt.spec.ts, change-chart-ref-event.spec.ts
+
+Not run:
+
+- Live check, not run: chart-to-chart brushing, milestone labels with Progress, a visual PDF check, SVG export, faceted Gantt, dark theme.
+- The Gallery e2e suite (ProjectManagement must still match base).
+- Brushed charts with Progress.
+- fr/ja/zh translations (English placeholders only).

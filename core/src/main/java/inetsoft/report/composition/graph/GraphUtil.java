@@ -2297,6 +2297,12 @@ public class GraphUtil {
          if(GraphUtil.equalsName(milestone, fld)) {
             return milestone;
          }
+
+         ChartRef progress = ((GanttChartInfo) info).getRTProgressField();
+
+         if(GraphUtil.equalsName(progress, fld)) {
+            return progress;
+         }
       }
 
       if(includeGroup) {
@@ -3666,7 +3672,8 @@ public class GraphUtil {
    public static boolean isGanttRegion(int type) {
       return type == ChartConstants.DROP_REGION_START ||
          type == ChartConstants.DROP_REGION_END ||
-         type == ChartConstants.DROP_REGION_MILESTONE;
+         type == ChartConstants.DROP_REGION_MILESTONE ||
+         type == ChartConstants.DROP_REGION_PROGRESS;
    }
 
    public static int getHighLowRegionType(String name) {

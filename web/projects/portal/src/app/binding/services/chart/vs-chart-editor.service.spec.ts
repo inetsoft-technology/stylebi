@@ -18,6 +18,7 @@
 import { DataRefType } from "../../../common/data/data-ref-type";
 import { DndService } from "../../../common/dnd/dnd.service";
 import { GraphTypes } from "../../../common/graph-types";
+import { ChartConstants } from "../../../common/util/chart-constants";
 import { ChartBindingModel } from "../../data/chart/chart-binding-model";
 import { VSChartEditorService } from "./vs-chart-editor.service";
 
@@ -94,4 +95,53 @@ describe("VSChartEditorService.isDropPaneAccept gantt date slots", () => {
          expect(service.isDropPaneAccept(dnd(textDimension), gantt(), slot)).toBe(false);
       });
    }
+});
+
+describe("VSChartEditorService.isDropPaneAccept gantt progress slot", () => {
+   const service = new VSChartEditorService(<any> {}, <any> {}, <any> {}, <any> {});
+
+   const numericMeasure = {
+      path: "Orders/_#(js:Measures)/Percent Done",
+      properties: { refType: `${DataRefType.MEASURE}`, dtype: "double" }
+   };
+   const dateMeasure = {
+      path: "Orders/_#(js:Measures)/Ship Date",
+      properties: { refType: `${DataRefType.MEASURE}`, dtype: "date" }
+   };
+   const dateDimension = {
+      path: "Orders/_#(js:Dimensions)/Order Date", properties: { dtype: "date" }
+   };
+   const textDimension = {
+      path: "Orders/_#(js:Dimensions)/Region", properties: { dtype: "string" }
+   };
+
+   function dnd(entry: any): DndService {
+      return <any> { getTransfer: () => ({ column: [entry] }) };
+   }
+
+   function gantt(): ChartBindingModel {
+      return <any> { chartType: GraphTypes.CHART_GANTT, vizModern: true };
+   }
+
+   it("accepts a numeric measure on the progress slot", () => {
+      expect(service.isDropPaneAccept(dnd(numericMeasure), gantt(), "progress")).toBe(true);
+   });
+
+   it("refuses a date measure and a string dimension on the progress slot", () => {
+      expect(service.isDropPaneAccept(dnd(dateMeasure), gantt(), "progress")).toBe(false);
+      expect(service.isDropPaneAccept(dnd(dateDimension), gantt(), "progress")).toBe(false);
+      expect(service.isDropPaneAccept(dnd(textDimension), gantt(), "progress")).toBe(false);
+   });
+
+   it("still gates start, end and milestone on date", () => {
+      for(const slot of ["start", "end", "milestone"]) {
+         expect(service.isDropPaneAccept(dnd(dateMeasure), gantt(), slot)).toBe(true);
+         expect(service.isDropPaneAccept(dnd(numericMeasure), gantt(), slot)).toBe(false);
+      }
+   });
+
+   it("maps the progress field type to the progress drop region", () => {
+      expect(service.getDNDType("progress")).toBe(ChartConstants.DROP_REGION_PROGRESS);
+      expect(ChartConstants.DROP_REGION_PROGRESS).toBe(23);
+   });
 });

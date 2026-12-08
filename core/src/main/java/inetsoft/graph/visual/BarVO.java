@@ -101,6 +101,24 @@ public class BarVO extends ElementVO {
       }
 
       geomShape = shape;
+      progress = geom.getProgress();
+
+      // a Gantt bar's done share runs from its Start end, the end away from the base, over
+      // the progress share of the whole interval. it is kept in the bar's own logic space
+      // (a rect coord does not move shapes), so the fill ends at the true date even when an
+      // axis bound cuts the bar off, and grows from Start on a reversed axis too
+      if(!Double.isNaN(progress) && !isPolar()) {
+         Rectangle2D bounds = shape.getBounds2D();
+         double start = negative ? bounds.getMinY() : bounds.getMaxY();
+         double done = negative ? start + progress * bounds.getHeight()
+            : start - progress * bounds.getHeight();
+
+         progressFrom = Math.min(start, done);
+         progressTo = Math.max(start, done);
+      }
+      else {
+         progress = Double.NaN;
+      }
 
       if(label != null) {
          Object stackLabel = null;
@@ -385,6 +403,55 @@ public class BarVO extends ElementVO {
    }
 
    /**
+    * The colour of the part of a bar that is not done yet (a Gantt Progress): the bar colour
+    * blended 70% toward white, alpha kept. A bar so light the tint would hardly differ (under
+    * 24 on every channel) is blended 25% toward black instead, so the two parts stay apart.
+    * @param bar the bar's colour.
+    */
+   public static Color progressTint(Color bar) {
+      Color tint = blendToward(bar, 255, 0.7);
+
+      if(Math.abs(tint.getRed() - bar.getRed()) < 24 &&
+         Math.abs(tint.getGreen() - bar.getGreen()) < 24 &&
+         Math.abs(tint.getBlue() - bar.getBlue()) < 24)
+      {
+         tint = blendToward(bar, 0, 0.25);
+      }
+
+      return tint;
+   }
+
+   // the colour moved the share toward the grey level target on each channel, alpha kept
+   private static Color blendToward(Color color, int target, double share) {
+      return new Color((int) Math.round(color.getRed() + (target - color.getRed()) * share),
+                       (int) Math.round(color.getGreen() + (target - color.getGreen()) * share),
+                       (int) Math.round(color.getBlue() + (target - color.getBlue()) * share),
+                       color.getAlpha());
+   }
+
+   /**
+    * The part of the painted bar that is done (a Gantt Progress): the done share's extent
+    * along the bar, from the bar's logic space, and the whole painted bar across it.
+    * @param path the painted bar.
+    */
+   private Shape getProgressClip(Shape path) {
+      Rectangle2D bounds = shape.getBounds2D();
+      Rectangle2D logic = new Rectangle2D.Double(bounds.getX(), progressFrom,
+                                                 bounds.getWidth(), progressTo - progressFrom);
+      Rectangle2D done = transformShape(logic, getScreenTransform()).getBounds2D();
+      Rectangle2D box = path.getBounds2D();
+
+      // with no rotation the bar runs up the screen, otherwise across it
+      if(GTool.isHorizontal(getScreenTransform())) {
+         return new Rectangle2D.Double(box.getX() - 1, done.getY(),
+                                       box.getWidth() + 2, done.getHeight());
+      }
+
+      return new Rectangle2D.Double(done.getX(), box.getY() - 1,
+                                    done.getWidth(), box.getHeight() + 2);
+   }
+
+   /**
     * Paint the bar shape.
     */
    protected void paintBar(Graphics2D g2, Shape path, Color color,
@@ -398,6 +465,9 @@ public class BarVO extends ElementVO {
       boolean smallInterval = elem.getBaseVar(0) != null &&
          (bounds.getHeight() < 1 && bounds.getHeight() > 0 ||
             bounds.getWidth() < 1 && bounds.getWidth() > 0);
+      // a Gantt Progress below full: the done share in the bar colour, the rest in the tint
+      boolean split = !Double.isNaN(progress) && progress < 1;
+      Color tint = split ? applyAlpha(progressTint(color)) : null;
 
       color = applyAlpha(color);
       g2.setColor(color);
@@ -406,15 +476,34 @@ public class BarVO extends ElementVO {
          g2.setStroke(line.getStroke());
       }
 
-      if(!textured) {
-         shape.paint(g2, path);
+      if(!split) {
+         fillBar(g2, path, color, shape, fill, applyEffect);
+      }
+      else if(progress <= 0) {
+         g2.setColor(tint);
+         fillBar(g2, path, tint, shape, fill, applyEffect);
+         g2.setColor(color);
       }
       else {
-         fill.paint(g2, path);
-      }
+         // each part fills the painted path under its own clip, so the path's edge (rounded
+         // corners, the 1pt gap) is kept and every pixel is painted once: an alpha, the
+         // shine and the anti-aliased edge composite over the background as a plain bar's
+         Shape clip = g2.getClip();
+         Shape done = getProgressClip(path);
+         Rectangle2D box = path.getBounds2D();
+         Area rest = new Area(new Rectangle2D.Double(box.getX() - 1, box.getY() - 1,
+                                                     box.getWidth() + 2, box.getHeight() + 2));
+         rest.subtract(new Area(done));
 
-      if(applyEffect && fill == null) {
-         applyEffect(g2, path, color);
+         g2.setColor(tint);
+         g2.clip(rest);
+         fillBar(g2, path, tint, shape, fill, applyEffect);
+         g2.setClip(clip);
+
+         g2.setColor(color);
+         g2.clip(done);
+         fillBar(g2, path, color, shape, fill, applyEffect);
+         g2.setClip(clip);
       }
 
       if(line != null && shape.isFill()) {
@@ -424,6 +513,24 @@ public class BarVO extends ElementVO {
       // if interval is very small, force it to show or it would appear missing.
       else if(textured || smallInterval || lineColor != null) {
          paintLine(g2, path, new GLine(1), lineColor != null ? lineColor : color);
+      }
+   }
+
+   /**
+    * Fill the bar shape in the graphics' colour, with the texture and the shine effect.
+    */
+   private void fillBar(Graphics2D g2, Shape path, Color color, GShape shape, GTexture fill,
+                        boolean applyEffect)
+   {
+      if(fill == null) {
+         shape.paint(g2, path);
+      }
+      else {
+         fill.paint(g2, path);
+      }
+
+      if(applyEffect && fill == null) {
+         applyEffect(g2, path, color);
       }
    }
 
@@ -2158,6 +2265,11 @@ public class BarVO extends ElementVO {
    // a funnel stage's place from the top and the number of stages, -1 for no stage
    private int stage = -1;
    private int stageCount = 0;
+   // the share of the bar that is done (a Gantt Progress), NaN for a plain bar
+   private double progress = Double.NaN;
+   // the done share's extent along the bar in logic space, from the Start end
+   private double progressFrom;
+   private double progressTo;
    // the centre a clamped bar scales about, pre-screen; null for its own centre
    private Point2D clusterCenter;
    // the bars dodged into this bar's slot, which share its width floor

@@ -577,6 +577,14 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
       this.milestoneField = milestoneField;
    }
 
+   public ChartRefModel getProgressField() {
+      return progressField;
+   }
+
+   public void setProgressField(ChartRefModel progressField) {
+      this.progressField = progressField;
+   }
+
    public boolean isStackMeasures() {
       return stackMeasures;
    }
@@ -687,6 +695,7 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
    private ChartRefModel startField;
    private ChartRefModel endField;
    private ChartRefModel milestoneField;
+   private ChartRefModel progressField;
    // tree chart info
    private boolean supportsPathField;
    private boolean pointLine;

@@ -220,6 +220,8 @@ public class IntervalElement extends StackableElement {
       double[] prevBridgeHalf = (bridgeLineStyle != null && waterfall) ? new double[getVarCount()] : null;
       List<IntervalGeometry> posStackGeoms = new ArrayList<>();
       List<IntervalGeometry> negStackGeoms = new ArrayList<>();
+      // the bars carry their row's progress (a Gantt Progress field)
+      boolean progressCol = progressVar != null && data.indexOfHeader(progressVar) >= 0;
 
       if(prevBridgeX != null) {
          Arrays.fill(prevBridgeX, Double.NaN);
@@ -448,6 +450,10 @@ public class IntervalElement extends StackableElement {
             gobj.setSubRowIndex(ridx);
             gobj.setRowIndex(getRootRowIndex(data, i));
             gobj.setColIndex(getRootColIndex(data, vname));
+
+            if(progressCol) {
+               gobj.setProgress(progressFraction(data.getData(progressVar, i)));
+            }
 
             if(stack) {
                first = false;
@@ -826,6 +832,43 @@ public class IntervalElement extends StackableElement {
    }
 
    /**
+    * Get the column holding each bar's progress, null for none.
+    */
+   public String getProgressVar() {
+      return progressVar;
+   }
+
+   /**
+    * Set the column holding each bar's progress (a Gantt Progress field). The column is not a
+    * var of the element: it takes no part in the scales, it only gives each bar the share
+    * that is done, see {@link IntervalGeometry#getProgress()}.
+    * @param column the column, null for none.
+    */
+   public void setProgressVar(String column) {
+      this.progressVar = column;
+   }
+
+   /**
+    * The share of a bar that is done for a progress value: the value read as a fraction 0 to 1,
+    * clamped to [0, 1].
+    * @param value the progress value.
+    * @return the share, NaN for a null, non-numeric or NaN value.
+    */
+   public static double progressFraction(Object value) {
+      if(!(value instanceof Number number)) {
+         return Double.NaN;
+      }
+
+      double fraction = number.doubleValue();
+
+      if(Double.isNaN(fraction)) {
+         return Double.NaN;
+      }
+
+      return Math.max(0, Math.min(1, fraction));
+   }
+
+   /**
     * Set the colour a funnel's stages step down from, and the card colour each lower stage is
     * mixed toward.
     * @param base the funnel's own colour, null for no steps.
@@ -914,6 +957,7 @@ public class IntervalElement extends StackableElement {
             stageOverlay == elem.stageOverlay &&
             dodgeReversed == elem.dodgeReversed &&
             minStepPx == elem.minStepPx &&
+            Objects.equals(progressVar, elem.progressVar) &&
             Objects.equals(stageStepBase, elem.stageStepBase) &&
             Objects.equals(stageStepCard, elem.stageStepCard) &&
             Objects.equals(bridgeLineColor, elem.bridgeLineColor) &&
@@ -1095,6 +1139,7 @@ public class IntervalElement extends StackableElement {
    private boolean stageOverlay = false;
    private boolean dodgeReversed = false;
    private double minStepPx = 0;
+   private String progressVar; // the column of each bar's progress, null for none
    private Color stageStepBase;
    private Color stageStepCard;
    private Boolean visualStacked;
