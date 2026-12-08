@@ -46,6 +46,7 @@ import org.apache.poi.xddf.usermodel.chart.*;
 import org.openxmlformats.schemas.drawingml.x2006.chart.STMarkerStyle;
 import org.openxmlformats.schemas.drawingml.x2006.main.STCompoundLine;
 import org.openxmlformats.schemas.drawingml.x2006.main.STPresetLineDashVal;
+import org.openxmlformats.schemas.drawingml.x2006.main.STPresetPatternVal;
 
 import java.awt.Color;
 import java.awt.Point;
@@ -865,10 +866,16 @@ public class ExcelChartHelper {
          minfo = new MarkerInfo((int) size * 2, id2);
       }
       else if(texture != null && !GraphTypes.isCandle(style)) {
-         int id = TextureFrameWrapper.getID(texture);
-         // if the texture is not supported, we specify one at random
-         id = id < 0 ? Math.abs(random.nextInt() % textureCount) : id;
-         dinfo.setPattFillPrst(XSSFChartUtil.getPrst(id));
+         // a generated line tile of a modern chart maps by its kind (Bug #83518); the shared id
+         // lookup is not used for it
+         STPresetPatternVal.Enum prst = XSSFChartUtil.getPrst(texture);
+
+         if(prst == null) {
+            // if the texture is not supported, we specify one at random
+            prst = XSSFChartUtil.getPrst(Math.abs(random.nextInt() % textureCount));
+         }
+
+         dinfo.setPattFillPrst(prst);
       }
 
       GLine line = getLine(vo, serieIdx, valIdx);

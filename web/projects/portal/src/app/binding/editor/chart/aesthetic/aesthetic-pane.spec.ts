@@ -1072,6 +1072,87 @@ describe("Aesthetic Pane Unit Test", () => {
          expect(modernOf(f)).toBe(false);
       });
 
+      const pendingOf = (f: ComponentFixture<AestheticPane>) =>
+         f.debugElement.injector.get(TexturePatternContext).pending();
+
+      it("Bug #83518 the chart look is pending until the answer arrives, then modern or classic", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         const req = http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode"));
+
+         expect(pendingOf(f)).toBe(true);
+         expect(modernOf(f)).toBe(false);
+         req.flush(true);
+         expect(pendingOf(f)).toBe(false);
+         expect(modernOf(f)).toBe(true);
+      });
+
+      it("Bug #83518 a failed request or a false answer ends pending as classic", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode"))
+            .flush("error", { status: 500, statusText: "Server Error" });
+         expect(pendingOf(f)).toBe(false);
+         expect(modernOf(f)).toBe(false);
+      });
+
+      it("Bug #83518 reads the mark again when the chart is drawn again (Modernize or Revert), pending in between", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode")).flush(true);
+         expect(modernOf(f)).toBe(true);
+
+         // Revert: the chart is drawn again with a new generation
+         f.componentInstance.chartModel.genTime = 2;
+         f.detectChanges();
+         expect(pendingOf(f)).toBe(true);
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode")).flush(false);
+         expect(pendingOf(f)).toBe(false);
+         expect(modernOf(f)).toBe(false);
+
+         // Modernize
+         f.componentInstance.chartModel.genTime = 3;
+         f.detectChanges();
+         expect(pendingOf(f)).toBe(true);
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode")).flush(true);
+         expect(modernOf(f)).toBe(true);
+
+         // an unchanged chart asks nothing
+         f.detectChanges();
+         http.expectNone(r => r.url.endsWith("api/composer/chart/texturemode"));
+      });
+
+      it("Bug #83518 a redraw while a read is in flight asks once more after it, not for every redraw", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         const first = http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode"));
+
+         f.componentInstance.chartModel.genTime = 2;
+         f.detectChanges();
+         f.componentInstance.chartModel.genTime = 3;
+         f.detectChanges();
+         http.expectNone(r => r.url.endsWith("api/composer/chart/texturemode"));
+         first.flush(true);
+         // the stale answer is not shown; the chart look is read again
+         expect(pendingOf(f)).toBe(true);
+         const second = http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode"));
+         second.flush(false);
+         expect(pendingOf(f)).toBe(false);
+         expect(modernOf(f)).toBe(false);
+      });
+
+      it("Bug #83518 the Static and Categorical pickers keep their last look while it is re-read", () => {
+         const http = TestBed.inject(HttpTestingController);
+         const f = open("rvs-1", "Chart1");
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode")).flush(true);
+         f.componentInstance.chartModel.genTime = 2;
+         f.detectChanges();
+
+         expect(pendingOf(f)).toBe(true);
+         expect(modernOf(f)).toBe(true);
+         http.expectOne(r => r.url.endsWith("api/composer/chart/texturemode")).flush(true);
+      });
+
       it("is classic and asks nothing when there is no vsId or assembly", () => {
          const http = TestBed.inject(HttpTestingController);
          const f = open(null, "Chart1");

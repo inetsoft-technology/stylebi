@@ -86,3 +86,14 @@ export const TEXTURE_PATTERNS: TexturePatternTile[] = [
    // HALFTONE
    { w: 12, h: 12, shapes: [dot(3, 3, 2.2), dot(9, 9, 1), dot(9, 3, 1), dot(3, 9, 1)] }
 ];
+
+/**
+ * The names of the built-in patterns, in the order of TEXTURE_PATTERNS: the names of the
+ * server's TexturePattern constants.
+ */
+export const TEXTURE_PATTERN_NAMES: string[] = [
+   "H_LINES_FINE", "DOTS_FINE", "V_LINES_FINE", "CHECKER_SMALL", "GRID_FINE", "H_LINES_BOLD",
+   "RINGS", "V_LINES_BOLD", "PLUS_MARKS", "BRICK", "DOTS_LARGE", "SQUARES_OPEN",
+   "CHECKER_LARGE", "TRIANGLES", "GRID_BOLD", "LADDER", "DIAMONDS", "H_THICK_THIN",
+   "V_THICK_THIN", "HALFTONE"
+];

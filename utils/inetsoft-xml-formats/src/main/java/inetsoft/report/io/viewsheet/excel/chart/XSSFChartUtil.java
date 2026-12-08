@@ -17,10 +17,12 @@
  */
 package inetsoft.report.io.viewsheet.excel.chart;
 
+import inetsoft.graph.aesthetic.GTexture;
 import inetsoft.report.StyleConstants;
 import inetsoft.report.StyleFont;
 import inetsoft.report.io.excel.PoiExcelUtil;
 import inetsoft.uql.viewsheet.graph.GraphTypes;
+import inetsoft.uql.viewsheet.graph.aesthetic.TextureFrameWrapper;
 import org.apache.poi.common.usermodel.fonts.FontGroup;
 import org.apache.poi.xddf.usermodel.chart.XDDFDataSource;
 import org.apache.poi.xddf.usermodel.chart.XDDFNumericalDataSource;
@@ -705,6 +707,31 @@ public class XSSFChartUtil {
    public static STPresetPatternVal.Enum getPrst(int textureID) {
       textureID = textureID > prstVals.length ? 0 : textureID;
       return prstVals[textureID];
+   }
+
+   /**
+    * Get the preset of a texture. A generated line tile of a modern chart maps by its kind, the
+    * same preset for every value: left tilt to light horizontal (LT_HORZ, id 18), right tilt to
+    * light vertical (LT_VERT, id 0) and grid to a small grid (SM_GRID, which none of the 20 ids
+    * is). A built-in texture maps by its id. The density of a ramp is not reproduced.
+    * @return the preset, or null if the texture has none (the caller picks one).
+    */
+   public static STPresetPatternVal.Enum getPrst(GTexture texture) {
+      if(texture == null) {
+         return null;
+      }
+
+      switch(texture.getKind()) {
+      case LEFT_TILT:
+         return getPrst(18);
+      case RIGHT_TILT:
+         return getPrst(0);
+      case GRID:
+         return STPresetPatternVal.SM_GRID;
+      default:
+         int id = TextureFrameWrapper.getID(texture);
+         return id < 0 ? null : getPrst(id);
+      }
    }
 
    /**

@@ -51,8 +51,22 @@ public class OrientationTextureFrame extends LinearTextureFrame {
     */
    @Override
    protected GTexture getTexture(double ratio) {
+      if(isModernLinear()) {
+         ratio = ramp(ratio);
+         // returned by identity (never a copy): the Excel exporter and the pattern lookup match
+         // the built-in tiles by reference
+         return modeTexture(TILES[orientationIndex(ratio)]);
+      }
+
+      // classic: today's output, no clamp of the ratio; only a NaN is mapped to 1
+      ratio = Double.isNaN(ratio) ? 1 : ratio;
       return new GTexture(3, -0.5 * ratio * Math.PI, 1);
    }
 
+   // plus marks, rings, diamonds, open squares, small checker (ink 13 % to 50 %)
+   private static final GTexture[] TILES = {
+      GTexture.PATTERN_8, GTexture.PATTERN_6, GTexture.PATTERN_16, GTexture.PATTERN_11,
+      GTexture.PATTERN_3
+   };
    private static final long serialVersionUID = 1L;
 }

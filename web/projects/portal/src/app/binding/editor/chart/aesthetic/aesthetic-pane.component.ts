@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, EventEmitter, Input, Output, OnChanges, SimpleChanges,
+import { Component, DoCheck, EventEmitter, Input, Output, OnChanges, SimpleChanges,
          ViewChild } from "@angular/core";
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { catchError } from "rxjs/operators";
@@ -50,7 +50,7 @@ const TEXTURE_MODE_URI: string = "../api/composer/chart/texturemode";
     providers: [TexturePatternContext],
     imports: [NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, ColorFieldMc, ShapeFieldMc, SizeFieldMc, TextFieldMc, NgTemplateOutlet]
 })
-export class AestheticPane implements OnChanges {
+export class AestheticPane implements OnChanges, DoCheck {
    @Input() vsId: string;
    @Input() assetId: string;
    @Input() assemblyName: string;
@@ -61,6 +61,15 @@ export class AestheticPane implements OnChanges {
    @Output() onSizeChange = new EventEmitter<any>();
    @Output() onUpdateData: EventEmitter<string> = new EventEmitter<string>();
    _aggrIndex: number = 0;
+   // the generation of the chart the texture mode was last read for; a new one means the chart
+   // was drawn again, for example after Modernize or Revert (Bug #83518)
+   private textureGenTime: number = null;
+   // the request in flight, so a stale answer is dropped
+   private textureRequest: number = 0;
+   // a read is in flight; a redraw meanwhile only marks the answer stale (one trailing read), so a
+   // burst of redraws costs at most two requests
+   private textureInFlight: boolean = false;
+   private textureStale: boolean = false;
 
    constructor(private chartService: ChartEditorService,
                private http: HttpClient,
@@ -70,6 +79,7 @@ export class AestheticPane implements OnChanges {
 
    ngOnChanges(changes: SimpleChanges) {
       if(changes.hasOwnProperty("vsId") || changes.hasOwnProperty("assemblyName")) {
+         this.textureGenTime = this.chartModel?.genTime ?? null;
          this.updateTexturePatterns();
       }
 
@@ -83,16 +93,45 @@ export class AestheticPane implements OnChanges {
    }
 
    /**
+    * The chart's mark changes while the editor is open (Modernize or Revert) and the chart is
+    * drawn again with a new generation: read the mark again. The chart look is pending while
+    * it is read.
+    */
+   ngDoCheck(): void {
+      const genTime = this.chartModel?.genTime ?? null;
+
+      if(genTime !== this.textureGenTime) {
+         this.textureGenTime = genTime;
+
+         if(this.vsId && this.assemblyName) {
+            if(this.textureInFlight) {
+               this.textureStale = true;
+            }
+            else {
+               this.updateTexturePatterns();
+            }
+         }
+      }
+   }
+
+   /**
     * The texture pickers show the patterns the chart will draw: the upright ones for a chart
     * marked modern, the classic ones for any other. A chart whose mark cannot be resolved is
-    * classic.
+    * classic. Until the answer arrives the chart look is pending (Bug #83518).
     */
    private updateTexturePatterns(): void {
-      this.texturePatterns.modern.set(false);
+      const request = ++this.textureRequest;
+      this.textureStale = false;
 
       if(!this.vsId || !this.assemblyName) {
+         this.textureInFlight = false;
+         this.texturePatterns.set(false);
          return;
       }
+
+      this.textureInFlight = true;
+
+      this.texturePatterns.set(null);
 
       const params = new HttpParams().set("vsId", this.vsId)
          .set("assemblyName", this.assemblyName);
@@ -102,9 +141,19 @@ export class AestheticPane implements OnChanges {
       this.http.get<boolean>(TEXTURE_MODE_URI, { params })
          .pipe(catchError(() => of(false)))
          .subscribe(modern => {
-            // ignore the answer for a chart the pane has moved off
-            if(vsId === this.vsId && assemblyName === this.assemblyName) {
-               this.texturePatterns.modern.set(modern === true);
+            // ignore the answer for a chart the pane has moved off, or an older request
+            if(request === this.textureRequest && vsId === this.vsId &&
+               assemblyName === this.assemblyName)
+            {
+               this.textureInFlight = false;
+
+               if(this.textureStale) {
+                  // the chart was drawn again while this was in flight: read the mark again
+                  this.updateTexturePatterns();
+               }
+               else {
+                  this.texturePatterns.set(modern === true);
+               }
             }
          });
    }

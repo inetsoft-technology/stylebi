@@ -46,6 +46,14 @@ public class RightTiltTextureFrame extends LinearTextureFrame {
     */
    @Override
    protected GTexture getTexture(double ratio) {
+      if(isModernLinear()) {
+         ratio = ramp(ratio);
+         return GTexture.generated(GTexture.Kind.RIGHT_TILT, linePeriod(ratio),
+                                   swatchLines(ratio));
+      }
+
+      // classic: today's output, no clamp of the ratio; only a NaN is mapped to 1
+      ratio = Double.isNaN(ratio) ? 1 : ratio;
       return new GTexture((int) (2 + 10 * (1 - ratio)), Math.PI / 4, 1);
    }
 

@@ -62,7 +62,7 @@ public class TextureLegendItem extends LegendItem {
       }
 
       if(gt != null) {
-         gt.paint(g2, rect);
+         gt.paintSwatch(g2, rect);
       }
       else {
          g2.fill(rect);
