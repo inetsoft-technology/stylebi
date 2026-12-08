@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.worksheet;
 
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.internal.Util;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -80,7 +81,7 @@ public class WorksheetReadService {
       }
 
       return new WorksheetModel(tables, variables, namedGroups, mirrors,
-                                primaryName);
+                                primaryName, Util.getOrganizationMaxColumn());
    }
 
    /**

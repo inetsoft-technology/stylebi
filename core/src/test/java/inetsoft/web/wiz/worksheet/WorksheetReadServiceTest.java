@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.worksheet;
 
 import inetsoft.report.composition.RuntimeWorksheet;
+import inetsoft.report.internal.Util;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.Condition;
@@ -2530,5 +2531,23 @@ class WorksheetReadServiceTest {
       TableAssemblyOperator top = new TableAssemblyOperator();
       top.addOperator(op);
       return top;
+   }
+
+   // Bug #83351: a table can be built with more columns than the organization's column limit and
+   // nothing in the table says so, so the model carries the limit for the reader to compare.
+   @Test
+   void carriesTheOrganizationColumnLimit() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a", "b"));
+      RuntimeWorksheet rws = mock(RuntimeWorksheet.class);
+      when(rws.getWorksheet()).thenReturn(ws);
+
+      try(MockedStatic<Util> util = mockStatic(Util.class)) {
+         util.when(Util::getOrganizationMaxColumn).thenReturn(200);
+
+         WorksheetModel m = new WorksheetReadService().read(rws);
+
+         assertEquals(200, m.maxColumns());
+      }
    }
 }
