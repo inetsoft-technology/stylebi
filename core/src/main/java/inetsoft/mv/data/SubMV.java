@@ -1161,8 +1161,11 @@ public class SubMV implements Cloneable {
             XMVColumn col1 = dim ? table0.dcols[c] : table0.mcols[c];
             XMVColumn col2 = dim ? table1.dcols[c] : table1.mcols[c];
 
-            // DefaultTableBlock.addRow() can change the column type, based on data
-            // so if that occurs, it need to be propagated across the block merge.
+            // A timestamp column is written as a MVDoubleColumn, but a block written by an
+            // older version (or an older block of an incrementally updated MV) can still
+            // hold it as a MVTimestampIntColumn, so promote it when merging with a new
+            // block (Bug #83422). A date column is never mixed: an incremental update
+            // keeps the types of the MV (MVBuilder), so its blocks are all MVDateIntColumn.
             // col1 needs to change from MVTimestampIntColumn to MVDoubleColumn
             if(!dim && col1 instanceof MVTimestampIntColumn &&
                col2 instanceof MVDoubleColumn)

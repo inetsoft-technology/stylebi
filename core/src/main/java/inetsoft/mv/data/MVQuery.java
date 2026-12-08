@@ -262,6 +262,9 @@ public final class MVQuery {
          mdates[j] = ref.getDataType();
          types[j] = mv.types[idx];
          intcols[j] = isIntColumn(types[j], attrName);
+         // a date column that holds timestamps (see MVCreatorUtil.getColType) or a timestamp
+         // column returns a timestamp for min/max, not a date (Bug #83422)
+         tscols[j] = Timestamp.class.equals(types[j]);
       }
    }
 
