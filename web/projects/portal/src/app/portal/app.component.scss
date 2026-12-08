@@ -152,4 +152,18 @@
     outline: 3px solid var(--wiz-primary);
     outline-offset: 3px;
   }
+
+  // Shown without the Visual Composer permissions: greyed out and not clickable. It can still be
+  // dragged out of the way, and its title explains what is missing.
+  &.disabled {
+    filter: grayscale(1);
+    opacity: 0.5;
+    cursor: not-allowed;
+
+    &:hover {
+      box-shadow: 0 4px 12px color-mix(in srgb, var(--wiz-primary) 50%, transparent),
+        inset 0 1px 0 rgba(255, 255, 255, 0.4);
+      transform: none;
+    }
+  }
 }

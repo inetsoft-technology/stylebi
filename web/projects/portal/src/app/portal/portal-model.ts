@@ -22,6 +22,7 @@ export interface PortalModel {
    helpVisible: boolean;
    aiAssistantVisible: boolean;
    wizVisible: boolean;
+   wizEnabled: boolean;
    wizUrl: string;
    preferencesVisible: boolean;
    logoutVisible: boolean;

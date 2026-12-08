@@ -119,8 +119,14 @@ public class PortalController {
       boolean aiAssistantVisible = aiSettingsService.isAiAssistantVisible() &&
          securityEngine.checkPermission(principal, ResourceType.AI_ASSISTANT, "*", ResourceAction.ACCESS);
 
+      // The Wiz button has three states. Hidden: Wiz is not configured, or the user lacks the
+      // portal.tab.chat Wiz permission. Disabled: shown, but the user lacks Visual Composer >
+      // Viewsheet or Worksheet, both of which a chat turn needs to build its worksheet and chart.
+      // Enabled: the user holds all of them. A disabled button is not given the Wiz URL.
       boolean wizVisible = WizPortalEntry.isVisible() && securityEngine.checkPermission(
          principal, ResourceType.WIZ_PERMISSION, "portal.tab.chat", ResourceAction.ACCESS);
+      boolean wizEnabled = wizVisible && creationModel.newViewsheetEnabled() &&
+         creationModel.newWorksheetEnabled();
 
       return PortalModel.builder()
          .currentUser(getCurrentUser(principal))
@@ -128,7 +134,8 @@ public class PortalController {
          .aiAssistantVisible(aiAssistantVisible)
          .aiAssistantVisible(aiAssistantVisible)
          .wizVisible(wizVisible)
-         .wizUrl(wizVisible ? WizPortalEntry.getUrl(request) : null)
+         .wizEnabled(wizEnabled)
+         .wizUrl(wizEnabled ? WizPortalEntry.getUrl(request) : null)
          .preferencesVisible(manager.isButtonVisible(PortalThemesManager.PREFERENCES_BUTTON))
          .logoutVisible(manager.isButtonVisible(PortalThemesManager.LOGOUT_BUTTON))
          .homeLink(homeLink)
