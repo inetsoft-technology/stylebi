@@ -17,11 +17,20 @@
  */
 package inetsoft.report.internal.j2d;
 
+import inetsoft.util.CoreTool;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.awt.BasicStroke;
+import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.font.FontRenderContext;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.awt.font.TextAttribute;
 import java.text.AttributedCharacterIterator;
@@ -29,6 +38,7 @@ import java.text.AttributedString;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyFloat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -115,5 +125,82 @@ class GlyphFallbackTest {
       finally {
          g.dispose();
       }
+   }
+
+   /** Bug #83575: rotated text is drawn as shapes and must not turn a missing glyph into a box. */
+   @Test
+   void rotatedTextFallsBackForGlyphsTheFontLacks() {
+      Font font = null;
+
+      for(String family : GraphicsEnvironment.getLocalGraphicsEnvironment()
+         .getAvailableFontFamilyNames())
+      {
+         Font candidate = new Font(family, Font.PLAIN, 28);
+
+         if(candidate.canDisplay('A') && !candidate.canDisplay(0x25B2)) {
+            font = candidate;
+            break;
+         }
+      }
+
+      // the Dialog fallback needs an installed font that has the triangle
+      assumeTrue(font != null, "no installed font lacking U+25B2");
+      assumeTrue(new Font(Font.DIALOG, Font.PLAIN, 28).canDisplay(0x25B2),
+                 "no installed font has U+25B2");
+
+      FontRenderContext frc = new FontRenderContext(new AffineTransform(), false, true);
+      String text = "▲";
+      Rectangle2D box = font.createGlyphVector(frc, text).getOutline().getBounds2D();
+      Rectangle2D drawn = GlyphFallback.outline(text, font, frc).getBounds2D();
+
+      assertFalse(drawn.isEmpty());
+      // the plain glyph vector yields the font's missing-glyph box; the fallback must differ from it
+      assertTrue(Math.abs(drawn.getHeight() - box.getHeight()) > 0.01
+                    || Math.abs(drawn.getWidth() - box.getWidth()) > 0.01,
+                 "fallback outline is the same as the missing-glyph box");
+
+      // CoreTool.drawGlyph (the rotated-text path) must draw the fallback, not the box
+      BufferedImage viaDrawGlyph = render(font, text, true);
+      BufferedImage boxOnly = render(font, text, false);
+      boolean differs = false;
+
+      for(int y = 0; y < viaDrawGlyph.getHeight() && !differs; y++) {
+         for(int x = 0; x < viaDrawGlyph.getWidth(); x++) {
+            if(viaDrawGlyph.getRGB(x, y) != boxOnly.getRGB(x, y)) {
+               differs = true;
+               break;
+            }
+         }
+      }
+
+      assertTrue(differs, "CoreTool.drawGlyph drew the missing-glyph box");
+   }
+
+   private static BufferedImage render(Font font, String text, boolean viaDrawGlyph) {
+      BufferedImage img = new BufferedImage(60, 50, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+
+      try {
+         g.setFont(font);
+         g.setColor(Color.BLACK);
+
+         if(viaDrawGlyph) {
+            CoreTool.drawGlyph(g, text, 5, 35);
+         }
+         else {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.translate(5, 35);
+            Shape box = font.createGlyphVector(g.getFontRenderContext(), text).getOutline();
+            g.setStroke(new BasicStroke(0.1f));
+            g.fill(box);
+            g.setColor(g.getColor().brighter().brighter());
+            g.draw(box);
+         }
+      }
+      finally {
+         g.dispose();
+      }
+
+      return img;
    }
 }

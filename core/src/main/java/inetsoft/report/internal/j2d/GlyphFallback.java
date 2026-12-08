@@ -19,7 +19,10 @@ package inetsoft.report.internal.j2d;
 
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.Shape;
+import java.awt.font.FontRenderContext;
 import java.awt.font.TextAttribute;
+import java.awt.font.TextLayout;
 import java.text.AttributedString;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,7 +39,7 @@ import java.util.function.IntPredicate;
  * width can overlap or leave a small gap. At least one installed font must contain the glyphs
  * for the platform's Dialog fallback to find.</p>
  */
-final class GlyphFallback {
+public final class GlyphFallback {
    private GlyphFallback() {
    }
 
@@ -60,6 +63,17 @@ final class GlyphFallback {
          // AttributedCharacterIterator; a degraded glyph box is better than a failed export
          g.drawString(str, x, y);
       }
+   }
+
+   /**
+    * The outline of {@code str} with the characters {@code font} cannot display taken from the
+    * logical fallback font, for text drawn as shapes (rotated text). The text must not be empty and
+    * must contain a character the font cannot display; the caller keeps the plain glyph vector
+    * for anything else.
+    */
+   public static Shape outline(String str, Font font, FontRenderContext frc) {
+      AttributedString text = attributed(str, font, font::canDisplay);
+      return new TextLayout(text.getIterator(), frc).getOutline(null);
    }
 
    /** The text with the undisplayable runs set in the logical fallback font. */
