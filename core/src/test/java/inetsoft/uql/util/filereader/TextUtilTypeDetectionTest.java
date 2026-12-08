@@ -160,12 +160,29 @@ class TextUtilTypeDetectionTest {
       "2026-02-05Thello|date|yyyy-MM-dd",
       // a time on its own with a zone
       "14:30:00Z|time|HH:mm:ssXXX",
-      "14:30+01:00|time|HH:mmXXX"
+      "14:30:00+01:00|time|HH:mm:ssXXX",
+      "14:30Z|time|HH:mmXXX",
+      // a +/- offset needs seconds or the ISO T, so hour ranges stay what they were: a range is
+      // text, and a date followed by a range is the date
+      "2026-02-05T14:30+01:00|timeInstant|yyyy-MM-dd'T'HH:mmXXX",
+      "2026-02-05 14:30Z|timeInstant|yyyy-MM-dd HH:mmXXX",
+      "2026-02-05 09:00-17:00|date|yyyy-MM-dd",
+      "2026-02-05 9:30-11|date|yyyy-MM-dd",
+      "2026-02-05 14:00-1600|date|yyyy-MM-dd"
    })
    void typeAndFormatOfWhatFollowsADate(String value, String type, String format) {
       TextUtil.TypeFormat typeFormat = TextUtil.getType(value);
       assertEquals(type, typeFormat.getType(), value);
       assertEquals(format, typeFormat.getFormat(), value);
+   }
+
+   // hour ranges are not a time with an offset (string before Bug #83226, still string)
+   @ParameterizedTest(name = "{0} is a string")
+   @CsvSource({ "09:00-17:00", "10:00-12:00", "9:30-11", "14:00-1600", "14:30+01:00" })
+   void hourRangeIsAString(String value) {
+      TextUtil.TypeFormat typeFormat = TextUtil.getType(value);
+      assertEquals(XSchema.STRING, typeFormat.getType(), value);
+      assertNull(typeFormat.getFormat(), value);
    }
 
    @Test
