@@ -865,6 +865,8 @@ public class WizScheduleService {
       Principal real = WizDashboardAccess.realUser(user);
       ScheduleTask task;
       List<String> warnings;
+      // the folder a create dry run shows: the unstored task has no path to read it from
+      String previewFolder = null;
 
       if(name == null) {
          AssetEntry parent = folder == null || folder.isBlank() ? null :
@@ -875,6 +877,7 @@ public class WizScheduleService {
          }
 
          AssetEntry folderEntry = parent;
+         previewFolder = store ? null : folderEntry == null ? "/" : folderEntry.getPath();
          requireExpandKept(model, null, real);
          // Bug #83140: the save's sanitizer drops the parts a user without the matching schedule
          // option may not set, so the task is built without storing, compared with the request,
@@ -910,7 +913,9 @@ public class WizScheduleService {
          }
       }
 
-      return views.view(task, user, false).withWarnings(warnings);
+      TaskView view = views.view(task, user, false);
+      return (previewFolder == null ? view : view.withFolder(previewFolder))
+         .withWarnings(warnings);
    }
 
    /**
