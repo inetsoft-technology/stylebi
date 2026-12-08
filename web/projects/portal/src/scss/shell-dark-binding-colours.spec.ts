@@ -325,3 +325,31 @@ describe("shell dark binding colours: text chip and placed static item (V9)", ()
       expect(contrast("#CAC4D0", "#36343A")).toBeGreaterThanOrEqual(4.5);
    });
 });
+
+describe("shell dark binding colours: texture strips and empty-image placeholder (V12)", () => {
+   it("onlyTheLegacyGreyscaleImagesAreFiltered", () => {
+      // one rule inverts the product's own greyscale images; an uploaded image is never matched
+      const inverted = globalRules.filter(r => r.declarations.some(d => /^filter:\s*invert\(0\.88\)$/i.test(d)));
+      expect(inverted, "one invert rule").toHaveLength(1);
+      expect(inverted[0].selectors, "the texture strips and the empty-image placeholder only").toEqual([
+         ".shell-dark linear-texture-pane img.ltp-strip",
+         ".shell-dark image-scale-pane img[src$=\"assets/emptyimage.gif\"]",
+         ".shell-dark image-preview-pane img[src$=\"assets/emptyimage.gif\"]",
+      ]);
+      expect(inverted[0].declarations).toEqual(["filter: invert(0.88)"]);
+
+      // no other PR13 rule filters anything
+      const pr13 = globalRules.filter(r => r.selectors.some(s => PR13_CLASSES.some(c => names(s, c))));
+      expect(pr13.filter(r => r !== inverted[0] && r.declarations.some(d => /^filter\s*:/i.test(d))),
+             "no other PR13 filter").toEqual([]);
+
+      // the white box becomes #1F1F1F and the #3E3E3E stroke #B1B1B1: invert(a) is c(1-a) + (255-c)a
+      const invert = (c: number) => c * (1 - .88) + (255 - c) * .88;
+      const grey = (c: number) => `rgb(${c}, ${c}, ${c})`;
+      expect(Math.round(invert(255))).toBe(0x1F);
+      expect(Math.round(invert(0x3E))).toBe(0xB1);
+
+      // WCAG 1.4.11 (non-text 3:1): the inverted stroke on the inverted box
+      expect(contrast(grey(invert(0x3E)), grey(invert(255)))).toBeGreaterThanOrEqual(3);
+   });
+});

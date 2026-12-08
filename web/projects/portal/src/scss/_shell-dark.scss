@@ -816,6 +816,17 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
     background: $dark-surface-hover;
     box-shadow: inset 0 0 0 1px $dark-warning-text;
   }
+
+  // The product's own greyscale line art: the four texture strips (shown only in the classic strip mode;
+  // modern swatches are SVG in currentColor) and the empty-image placeholder. invert(.88) turns the white
+  // box #1F1F1F and the strokes #B1B1B1 (7.75). An uploaded image never matches: the placeholder is named
+  // by its src. Known limit: scale-9 preview with no image paints emptyimage.gif through
+  // border-image-source (image-scale-pane.component.ts), which a selector can't reach.
+  linear-texture-pane img.ltp-strip,
+  image-scale-pane img[src$="assets/emptyimage.gif"],
+  image-preview-pane img[src$="assets/emptyimage.gif"] {
+    filter: invert(.88);
+  }
 }
 
 // Every rich text editor edits authored content: an annotation, or an email message that is mailed
