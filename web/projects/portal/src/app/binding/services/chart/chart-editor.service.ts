@@ -174,6 +174,9 @@ export abstract class ChartEditorService {
       else if(fieldType == "milestone") {
          return ChartConstants.DROP_REGION_MILESTONE;
       }
+      else if(fieldType == "progress") {
+         return ChartConstants.DROP_REGION_PROGRESS;
+      }
 
       return -1;
    }

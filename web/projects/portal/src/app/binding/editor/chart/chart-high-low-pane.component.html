@@ -99,5 +99,14 @@
         [displayLabel]="'_#(Date Measure)'" [binding]="bindingModel"
       [grayedOutValues]="grayedOutValues"></field-pane>
     </div>
+    @if (bindingModel.vizModern) {
+      <div class="field-row mt-1">
+        <div class="aesthetic-row-label">_#(Progress)</div>
+        <field-pane class="fill-width" [field]="bindingModel.progressField" [fieldType]="'progress'"
+          [isPrimaryField]="true" dropHighlight
+          [displayLabel]="'_#(Progress Measure)'" [binding]="bindingModel"
+        [grayedOutValues]="grayedOutValues"></field-pane>
+      </div>
+    }
   </div>
 }

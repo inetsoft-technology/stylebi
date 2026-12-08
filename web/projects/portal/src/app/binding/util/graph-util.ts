@@ -113,6 +113,7 @@ export class GraphUtil {
          arr.push(bindingModel.startField);
          arr.push(bindingModel.endField);
          arr.push(bindingModel.milestoneField);
+         arr.push(bindingModel.progressField);
       }
 
       return arr.concat(GraphUtil.getAllAestheticRefs(bindingModel)).filter(a => a != null);
@@ -831,7 +832,8 @@ export class GraphUtil {
          return true;
       }
       else if(fieldType == "source" || fieldType == "target" ||
-         fieldType == "start" || fieldType == "end" || fieldType == "milestone")
+         fieldType == "start" || fieldType == "end" || fieldType == "milestone" ||
+         fieldType == "progress")
       {
          return false;
       }

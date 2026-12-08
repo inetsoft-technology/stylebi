@@ -105,6 +105,10 @@ export class ChartConstants {
     */
    public static DROP_REGION_TEXT_APPEND = 22;
    /**
+    * Drop to progress field of gantt.
+    */
+   public static DROP_REGION_PROGRESS = 23;
+   /**
     * Drill down op.
     */
    public static DRILL_DOWN_OP = "+";

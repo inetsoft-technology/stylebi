@@ -657,6 +657,7 @@ public class ChartPropertyDialogService {
          refs.add(info2.getRTStartField());
          refs.add(info2.getRTEndField());
          refs.add(info2.getRTMilestoneField());
+         refs.add(info2.getRTProgressField());
       }
 
       return refs;

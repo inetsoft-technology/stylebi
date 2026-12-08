@@ -231,6 +231,11 @@ public abstract class ChartInfoModelBuilder {
             model.setMilestoneField(createRefModel(ganttInfo.getMilestoneField(), cinfo,
                new OriginalDescriptor(OriginalDescriptor.MILESTONE)));
          }
+
+         if(ganttInfo.getProgressField() != null) {
+            model.setProgressField(createRefModel(ganttInfo.getProgressField(), cinfo,
+               new OriginalDescriptor(OriginalDescriptor.PROGRESS)));
+         }
       }
 
       model.setSupportsPathField(cinfo.supportsPathField());
@@ -409,6 +414,7 @@ public abstract class ChartInfoModelBuilder {
          ganttInfo.setStartField(refService.pasteChartRef(ocinfo, model.getStartField()));
          ganttInfo.setEndField(refService.pasteChartRef(ocinfo, model.getEndField()));
          ganttInfo.setMilestoneField(refService.pasteChartRef(ocinfo, model.getMilestoneField()));
+         ganttInfo.setProgressField(refService.pasteChartRef(ocinfo, model.getProgressField()));
       }
 
       ncinfo.setPathField(refService.pasteChartRef(ocinfo, model.getPathField()));

@@ -1128,6 +1128,13 @@ public class VSChartDataHandler {
                ganttVSChartInfo.setMilestoneField(null);
                changed = true;
             }
+
+            if(ganttVSChartInfo.getProgressField() != null &&
+               chartHandler.equalsFieldName(refName, ganttVSChartInfo.getProgressField()))
+            {
+               ganttVSChartInfo.setProgressField(null);
+               changed = true;
+            }
          }
       }
       else if(changeType == CONVERT_TO_MEASURE) {

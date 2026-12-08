@@ -286,8 +286,10 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
     */
    private void addGanttFields() {
       GanttChartInfo ginfo = (GanttChartInfo) info;
+      // [start, end, milestone, progress], a null kept for an unbound field so the indices
+      // stay fixed. progress is per-bar data only, never on the time scale
       ChartRef[] chartRefs = { ginfo.getRTStartField(), ginfo.getRTEndField(),
-                             ginfo.getRTMilestoneField() };
+                             ginfo.getRTMilestoneField(), ginfo.getRTProgressField() };
 
       for(ChartRef ref : chartRefs) {
          if(ref == null) {
@@ -624,7 +626,7 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
       if(ref == null) {
          GanttChartInfo ginfo = (GanttChartInfo) info;
          ChartRef[] grefs = { ginfo.getRTStartField(), ginfo.getRTEndField(),
-                             ginfo.getRTMilestoneField() };
+                             ginfo.getRTMilestoneField(), ginfo.getRTProgressField() };
 
          for(ChartRef gref : grefs) {
             if(gref != null && (fullname && GraphUtil.equalsName(gref, fld) ||
@@ -657,9 +659,9 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
       return fields.length > 0 ? fields[0] : null;
    }
 
-   // get non-null gantt fields.
+   // get non-null gantt date fields (start, end, milestone), the fields of the time scale.
    private String[] getGanttFields() {
-      return ganttFields.stream().filter(Objects::nonNull).toArray(String[]::new);
+      return ganttFields.stream().limit(3).filter(Objects::nonNull).toArray(String[]::new);
    }
 
    private final List<String> ganttFields = new ArrayList<>();

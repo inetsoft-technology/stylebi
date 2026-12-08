@@ -73,6 +73,21 @@ public interface GanttChartInfo extends MergedChartInfo {
     */
    public void setMilestoneField(ChartRef ref);
 
+   /**
+    * Get the progress field.
+    */
+   public ChartRef getProgressField();
+
+   /**
+    * Get the runtime progress field.
+    */
+   public ChartRef getRTProgressField();
+
+   /**
+    * Set the progress field.
+    */
+   public void setProgressField(ChartRef ref);
+
    default List<ChartAggregateRef> getGanttFields(boolean runtime) {
       return getGanttFields(runtime, true);
    }

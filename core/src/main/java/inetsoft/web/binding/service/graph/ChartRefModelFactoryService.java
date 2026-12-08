@@ -152,6 +152,9 @@ public class ChartRefModelFactoryService {
       else if(OriginalDescriptor.MILESTONE.equals(source) && cinfo instanceof GanttChartInfo) {
          return ((GanttChartInfo) cinfo).getMilestoneField();
       }
+      else if(OriginalDescriptor.PROGRESS.equals(source) && cinfo instanceof GanttChartInfo) {
+         return ((GanttChartInfo) cinfo).getProgressField();
+      }
       else if(OriginalDescriptor.ALL.equals(source)) {
          // use clone info insteadof cinfo, to avoid the bug like drag color
          // field to shape, the colorfield will be updated to null, when

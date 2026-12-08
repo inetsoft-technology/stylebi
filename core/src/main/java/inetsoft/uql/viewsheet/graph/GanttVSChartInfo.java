@@ -73,6 +73,15 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    }
 
    /**
+    * Set the progress field. Does not call updateChartTypes(), progress has no
+    * chart type of its own.
+    */
+   @Override
+   public void setProgressField(ChartRef field) {
+      this.progressField = (VSChartRef) field;
+   }
+
+   /**
     * Get the start field.
     */
    @Override
@@ -94,6 +103,14 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    @Override
    public ChartRef getMilestoneField() {
       return this.milestoneField;
+   }
+
+   /**
+    * Get the progress field.
+    */
+   @Override
+   public ChartRef getProgressField() {
+      return this.progressField;
    }
 
    /**
@@ -124,6 +141,12 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          list.add(milestone);
       }
 
+      ChartRef progress = runtime ? getRTProgressField() : getProgressField();
+
+      if(progress != null) {
+         list.add(progress);
+      }
+
       return list.toArray(new ChartRef[0]);
    }
 
@@ -147,6 +170,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          list.add(milestoneField);
       }
 
+      if(progressField != null) {
+         list.add(progressField);
+      }
+
       return list.toArray(new VSDataRef[0]);
    }
 
@@ -160,6 +187,7 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
       startField = null;
       endField = null;
       milestoneField = null;
+      progressField = null;
    }
 
    /**
@@ -210,6 +238,12 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          writer.println("</milestone>");
       }
 
+      if(progressField != null) {
+         writer.println("<progress>");
+         progressField.writeXML(writer);
+         writer.println("</progress>");
+      }
+
       if(rstartField != null) {
          writer.println("<rstart>");
          rstartField.writeXML(writer);
@@ -226,6 +260,12 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          writer.println("<rmilestone>");
          rmilestoneField.writeXML(writer);
          writer.println("</rmilestone>");
+      }
+
+      if(rprogressField != null) {
+         writer.println("<rprogress>");
+         rprogressField.writeXML(writer);
+         writer.println("</rprogress>");
       }
    }
 
@@ -255,6 +295,13 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          setMilestoneField(
             (ChartRef) AbstractDataRef.createDataRef(Tool.getFirstChildNode(milestoneNode)));
       }
+
+      Element progressNode = Tool.getChildNodeByTagName(elem, "progress");
+
+      if(progressNode != null) {
+         setProgressField(
+            (ChartRef) AbstractDataRef.createDataRef(Tool.getFirstChildNode(progressNode)));
+      }
    }
 
    /**
@@ -280,6 +327,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
          if(milestoneField != null) {
             obj.milestoneField = (VSChartRef) milestoneField.clone();
+         }
+
+         if(progressField != null) {
+            obj.progressField = (VSChartRef) progressField.clone();
          }
 
          return obj;
@@ -326,6 +377,12 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          return false;
       }
 
+      VSChartRef progressField2 = chartInfo.progressField;
+
+      if(!Tool.equalsContent(progressField, progressField2)) {
+         return false;
+      }
+
       return true;
    }
 
@@ -343,6 +400,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
       if(milestoneField != null) {
          milestoneField.renameDepended(oname, nname, vs);
+      }
+
+      if(progressField != null) {
+         progressField.renameDepended(oname, nname, vs);
       }
    }
 
@@ -362,6 +423,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          list.addAll(milestoneField.getDynamicValues());
       }
 
+      if(progressField != null) {
+         list.addAll(progressField.getDynamicValues());
+      }
+
       return list;
    }
 
@@ -375,6 +440,7 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
       rstartField = null;
       rendField = null;
       rmilestoneField = null;
+      rprogressField = null;
 
       if(startField != null) {
          List list = startField.update(vs, columns);
@@ -397,6 +463,14 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
          if(list.size() > 0) {
             rmilestoneField = (VSChartRef) list.get(0);
+         }
+      }
+
+      if(progressField != null) {
+         List list = progressField.update(vs, columns);
+
+         if(list.size() > 0) {
+            rprogressField = (VSChartRef) list.get(0);
          }
       }
 
@@ -455,6 +529,23 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    }
 
    /**
+    * Set the runtime progress field.
+    * @param field the specified runtime progress field.
+    */
+   public void setRTProgressField(VSChartRef field) {
+      this.rprogressField = field;
+   }
+
+   /**
+    * Get the runtime progress field.
+    * @return the runtime progress field.
+    */
+   @Override
+   public synchronized ChartRef getRTProgressField() {
+      return rprogressField;
+   }
+
+   /**
     * Get merge info special fields, not including x, y and aesthetic fields.
     */
    @Override
@@ -471,6 +562,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
       if(rmilestoneField != null) {
          list.add(rmilestoneField);
+      }
+
+      if(rprogressField != null) {
+         list.add(rprogressField);
       }
 
       VSDataRef[] arr = new VSDataRef[list.size()];
@@ -496,8 +591,8 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    @Override
    public ChartRef getFieldByName(String name, boolean rt) {
       ChartRef[] refs = rt ?
-         new ChartRef[] {rstartField, rendField, rmilestoneField} :
-         new ChartRef[] {startField, endField, milestoneField};
+         new ChartRef[] {rstartField, rendField, rmilestoneField, rprogressField} :
+         new ChartRef[] {startField, endField, milestoneField, progressField};
 
       for(int i = 0; i < refs.length; i++) {
          if(refs[i] != null && refs[i].getFullName().equals(name)) {
@@ -511,8 +606,8 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    @Override
    public ChartRef getFieldByName(String name, boolean rt, boolean ignoreDataGroup) {
       ChartRef[] refs = rt ?
-         new ChartRef[] {rstartField, rendField, rmilestoneField} :
-         new ChartRef[] {startField, endField, milestoneField};
+         new ChartRef[] {rstartField, rendField, rmilestoneField, rprogressField} :
+         new ChartRef[] {startField, endField, milestoneField, progressField};
 
       for(int i = 0; i < refs.length; i++) {
          if(isSameField(refs[i], name, ignoreDataGroup)) {
@@ -543,6 +638,12 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
       if(milestoneField != null && Tool.equals(milestoneField.getFullName(), oldFiled.getFullName())) {
          milestoneField = (VSChartRef) newFiled;
+
+         return true;
+      }
+
+      if(progressField != null && Tool.equals(progressField.getFullName(), oldFiled.getFullName())) {
+         progressField = (VSChartRef) newFiled;
 
          return true;
       }
@@ -596,6 +697,8 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    private VSChartRef rstartField;
    private VSChartRef rendField;
    private VSChartRef rmilestoneField;
+   private VSChartRef progressField;
+   private VSChartRef rprogressField;
 
    private static final Logger LOG = LoggerFactory.getLogger(GanttVSChartInfo.class);
 }

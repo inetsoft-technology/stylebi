@@ -897,8 +897,9 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
     * @param col the column of the indexes in the visual object, specified used
     *  for LineVO, AreaVO and Pie3DVO, others are -1.
     */
-   private ChartToolTip getToolTip(ElementVO evo, int col, VGraph vgraph,
-                                   boolean isText, VOText vtext)
+   // package-private so the tooltip can be tested without driving the whole area
+   ChartToolTip getToolTip(ElementVO evo, int col, VGraph vgraph,
+                           boolean isText, VOText vtext)
    {
       return getToolTip(evo, col, vgraph, isText, vtext, false);
    }
@@ -1113,6 +1114,8 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             list.add(((GanttChartInfo) chartInfo).getRTStartField());
             list.add(((GanttChartInfo) chartInfo).getRTEndField());
             list.add(((GanttChartInfo) chartInfo).getRTMilestoneField());
+            // last, so a custom tooltip's {n} indices for the other fields do not move
+            list.add(((GanttChartInfo) chartInfo).getRTProgressField());
          }
       }
 
@@ -1558,6 +1561,15 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             }
          }
 
+         // the modern Gantt bar's Progress (null for any other element): its line reads
+         // "Progress" and shows the normalized fraction the bar paints, not the raw value
+         final String progressVar = element instanceof IntervalElement ?
+            ((IntervalElement) element).getProgressVar() : null;
+
+         if(progressVar != null) {
+            tips.put(progressVar, Catalog.getCatalog().getString("Progress"));
+         }
+
          int measurePairs = 0;
 
          for(int k = 0; k < cols.length; k++) {
@@ -1638,6 +1650,19 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
                         getDataString(subset, nameNoCalc, subidx, fmt, true, evo, egraph, null) :
                         getDataString(dataset, nameNoCalc, index, fmt, true, evo, egraph, null);
                   }
+               }
+
+               if(progressVar != null && progressVar.equals(name)) {
+                  double fraction = IntervalElement.progressFraction(
+                     getData(useSub ? subset : dataset, name, useSub ? subidx : index, evo,
+                             egraph));
+
+                  // a blank or non-numeric Progress adds no line
+                  if(Double.isNaN(fraction)) {
+                     continue;
+                  }
+
+                  label = value = new DecimalFormat("0.#%").format(fraction);
                }
 
                boolean originalFirst = cardMeasureFirst && cols[k] == measures &&

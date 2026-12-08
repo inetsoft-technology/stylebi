@@ -232,11 +232,26 @@ export class VSChartEditorService extends ChartEditorService {
          // a date dimension is accepted too, the server converts it to a measure
          return this.isDateField(val);
       }
+      else if(dropType == "progress") {
+         return this.isNumericField(val, isDimension);
+      }
       else if(dropType == "source" || dropType == "target") {
          return isDimension;
       }
 
       return true;
+   }
+
+   // A numeric column, as a measure or as a dimension (the server converts the latter). When the
+   // entry carries no type information a measure is accepted and a dimension is not.
+   private isNumericField(entry: any, isDimension: boolean): boolean {
+      if(!entry) {
+         return false;
+      }
+
+      const type = entry.properties?.["dtype"] || entry.originalDataType || entry.dataType;
+
+      return type ? XSchema.isNumericType(type) : !isDimension;
    }
 
    // A date column, whether dragged from the data tree or from another region as a dimension

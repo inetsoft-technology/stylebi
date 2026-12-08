@@ -179,6 +179,10 @@ public class ChartConstants {
     */
    public static final int DROP_REGION_TEXT_APPEND = 22;
    /**
+    * Drop to progress field of gantt.
+    */
+   public static final int DROP_REGION_PROGRESS = 23;
+   /**
     * String type in script.
     */
    public static final String STRING = "string";

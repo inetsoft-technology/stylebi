@@ -101,6 +101,10 @@ export function getChartBindingContext(bindingModel: ChartBindingModel): string 
       bindingFields.milestone = convertDataRef(bindingModel.milestoneField);
    }
 
+   if(bindingModel.progressField) {
+      bindingFields.progress = convertDataRef(bindingModel.progressField);
+   }
+
    if(bindingModel.nodeColorField) {
       bindingFields.node_color = convertDataRef(bindingModel.nodeColorField?.dataInfo);
    }

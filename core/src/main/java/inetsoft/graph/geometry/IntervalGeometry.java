@@ -191,6 +191,21 @@ public class IntervalGeometry extends ElementGeometry {
       this.cumulativeStackInterval = cumulativeStackInterval;
    }
 
+   /**
+    * Get the share of the bar that is done, 0 to 1, from the Start end. NaN when the bar has
+    * no progress (no Progress field, or a blank or non-numeric value): a plain bar.
+    */
+   public double getProgress() {
+      return progress;
+   }
+
+   /**
+    * Set the share of the bar that is done, 0 to 1, or NaN for none.
+    */
+   public void setProgress(double progress) {
+      this.progress = progress;
+   }
+
    private double[] tuple;
    private double interval = 0;
    private int ridx; // row index
@@ -200,4 +215,5 @@ public class IntervalGeometry extends ElementGeometry {
    private boolean stackInnermost = false;
    private double totalStackInterval = 0;
    private double cumulativeStackInterval = 0;
+   private double progress = Double.NaN;
 }
