@@ -43,7 +43,7 @@ public final class WizPermissions {
    /** Ordinary-use permissions: allowed by default when no permission is defined. */
    public static final List<String> END_USER = List.of(
       "plugin.use",
-      "portal.tab.chat", "portal.tab.visualizations", "portal.tab.datasources",
+      "portal.tab.chat", "portal.tab.visualizations",
       "portal.tab.annotation", "portal.tab.annotationBrowser", "portal.tab.documents",
       "portal.tab.boards",
       "chart.save", "chart.saveToBoard", "chart.export",

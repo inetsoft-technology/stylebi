@@ -179,7 +179,7 @@ class ActionPermissionControllerRealTreeTest {
       ThreadContext.setContextPrincipal(orgAdmin);
       List<String> leaves = wizLeaves(controller.getActionTree(orgAdmin));
 
-      assertEquals(28, leaves.size(), leaves.toString());
+      assertEquals(27, leaves.size(), leaves.toString());
       assertFalse(leaves.contains("config.read"));
       assertFalse(leaves.contains("config.write"));
       assertFalse(leaves.contains("config.write.critical"));
