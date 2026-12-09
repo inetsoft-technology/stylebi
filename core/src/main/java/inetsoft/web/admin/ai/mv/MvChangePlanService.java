@@ -120,7 +120,8 @@ public class MvChangePlanService {
                                     Map<String, List<MVSupportService.MVStatus>> candidatesByAnalysisId,
                                     CycleNames cycleNames, Principal user) throws Exception
    {
-      requireCandidate(fc, candidatesByAnalysisId, user);
+      MVSupportService.MVStatus status = requireCandidate(fc, candidatesByAnalysisId, user);
+      requireSourcesExist(fc, status);
       requireKnownCycle(fc, cycleNames);
       boolean noData = fc.source.getNoData() == null || fc.source.getNoData();
       // Mirrors applyCreate's gating in MvChangesetApplyService so this preview string describes
@@ -156,6 +157,22 @@ public class MvChangePlanService {
       return new PlanChange(fc.mvName, orgId, currentCycle, fc.source.getCycle(),
                             AdminChangeRecord.RISK_LOW, AdminChangeRecord.SCOPE_STORAGE, true,
                             "set mv data cycle");
+   }
+
+   /** Refuses a create whose source viewsheet, worksheet or parent viewsheet was deleted after the
+    * analysis. The cached candidate would still build from its own worksheet copy, producing an MV
+    * whose source no longer exists. Create only: set_cycle targets an existing MV and never reads
+    * the source. */
+   private void requireSourcesExist(FlatChange fc, MVSupportService.MVStatus status)
+      throws Exception
+   {
+      List<String> missing = mvGateway.missingSources(status.getDefinition());
+
+      if(!missing.isEmpty()) {
+         throw new IllegalArgumentException(
+            fc.label + ".mvNames: the source of \"" + fc.mvName + "\" no longer exists (" +
+            String.join(", ", missing) + "); re-run analyze_mv to get the current candidates");
+      }
    }
 
    /** Refuses a non-empty {@code cycle} that is not the name of an existing data cycle -- the same
