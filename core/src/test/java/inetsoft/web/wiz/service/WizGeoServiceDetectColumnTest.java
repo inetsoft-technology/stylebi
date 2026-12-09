@@ -187,6 +187,9 @@ class WizGeoServiceDetectColumnTest {
 
       assertTrue(e.getMessage().contains("'STATE'"), e.getMessage());
       assertTrue(e.getMessage().contains("Chart1"), e.getMessage());
+      assertTrue(e.getMessage().contains("update_binding") &&
+                 e.getMessage().contains("set_chart_shelf") &&
+                 e.getMessage().contains("set_chart_geo_shelf"), e.getMessage());
       verify(chartHandler, never()).changeGeographic(any(), anyString(), anyString(), anyBoolean());
       verify(chartHandler, never()).updateAllGeoColumns(any(), any(), any());
    }

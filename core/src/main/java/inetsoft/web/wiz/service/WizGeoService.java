@@ -163,8 +163,10 @@ public class WizGeoService {
       }
 
       throw new IllegalArgumentException(
-         "Column '" + column + "' is not bound on chart '" + assembly + "'; bind it to the chart " +
-         "as a dimension (update_binding) before geo_detect/geo_apply.");
+         "Column '" + column + "' is not bound on chart '" + assembly + "', so its values are " +
+         "not in the chart's data. Bind it to the chart as a dimension first (viz-chat: " +
+         "update_binding; Composer: set_chart_shelf, or set_chart_geo_shelf with a layer on a map " +
+         "chart), then detect again.");
    }
 
    private static void addAll(List<Object> list, Object[] arr) {
