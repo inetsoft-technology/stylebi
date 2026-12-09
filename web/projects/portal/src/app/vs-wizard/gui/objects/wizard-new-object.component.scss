@@ -84,3 +84,18 @@
   color: var(--inet-primary-color);
   border-color: currentColor;
 }
+
+// Dark shell: no ghost opacity (50% orange over the dark grid composites to brown, text 2.34:1). At rest the frame and text are neutral and the orange plus is the accent; hover turns them primary. Light keeps the ghost.
+:host-context(.shell-dark) .wizard-add {
+  opacity: 1;
+}
+
+:host-context(.shell-dark) .wizard-add--accent {
+  color: var(--inet-text-muted-color);
+  border-color: var(--inet-shell-border-strong);
+
+  &:hover {
+    color: var(--inet-primary-color);
+    border-color: currentColor;
+  }
+}
