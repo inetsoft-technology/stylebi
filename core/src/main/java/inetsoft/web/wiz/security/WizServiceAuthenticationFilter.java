@@ -433,8 +433,14 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          // Use null defaults
       }
 
+      // A plugin-login token is issued session-unbound (Bug #83567): ending the browser session
+      // that clicked Authorize must not end the plugin's fixed-lifetime login. Only an explicit
+      // JSON false counts; a missing, string or otherwise odd claim stays bound (fail closed).
+      boolean sessionBound = !Boolean.FALSE.equals(
+         claims.getClaim(SSOTokenService.SESSION_BOUND_CLAIM));
+
       // The browser session this token was issued to has logged out
-      if(WizTokenDenylist.isSessionRevoked(clientSession)) {
+      if(sessionBound && WizTokenDenylist.isSessionRevoked(clientSession)) {
          throw new WizAuthenticationException("Session has logged out", Reason.REVOKED);
       }
 
@@ -457,6 +463,12 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       // accepts it as authenticated). It grants no permission: every check evaluates the roles,
       // groups and organization this principal carries.
       principal.setProperty("wiz", "true");
+
+      // Kept on the principal (which the session stores) so a reissue, such as an organization
+      // switch, can issue an equally unbound token; set only for an unbound token.
+      if(!sessionBound) {
+         principal.setProperty(SESSION_BOUND_PROPERTY, "false");
+      }
 
       if(clientLocale != null) {
          principal.setProperty("locale", clientLocale.toString());
@@ -588,6 +600,12 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
     */
    public static final String VERIFIED_TOKEN_HASH_ATTR =
       WizServiceAuthenticationFilter.class.getName() + ".verifiedTokenHash";
+
+   /**
+    * Principal property, set to "false" (and absent otherwise) when the principal came from a
+    * session-unbound token, see {@link SSOTokenService#SESSION_BOUND_CLAIM}.
+    */
+   public static final String SESSION_BOUND_PROPERTY = "wizSessionBound";
 
    private static final String TOKEN_HASH_ATTR =
       WizServiceAuthenticationFilter.class.getName() + ".tokenHash";
