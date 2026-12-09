@@ -726,18 +726,6 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    }
 
    /**
-    * The width of the chart title. In the enlarged chart the title (shifted right by the left
-    * padding) ends at the box edge instead of sticking out of the box, which would make the
-    * viewer scroll range larger than the pane.
-    */
-   getTitleWidth(): number {
-      const padding = this.model.padding;
-      const left = padding?.left || 0;
-      return this.model.objectFormat.width - left - (padding?.right || 0) -
-         (this.model.maxMode && this.model.maxBox ? left : 0);
-   }
-
-   /**
     * The chart areas of the held box arrived: the tile urls take its size from now on.
     */
    private applyMaxBoxTileSize(m: VSChartModel): void {

@@ -18,6 +18,7 @@
 package inetsoft.web.viewsheet.model.chart;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
@@ -32,9 +33,11 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Dimension;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Bug #83687 (criterion 25): the chart model carries the authored size, which is the device
@@ -122,6 +125,50 @@ class VSChartModelOriginalSizeTest {
       model.setOriginalHeight(111);
       assertEquals(444, model.getOriginalWidth());
       assertEquals(111, model.getOriginalHeight());
+   }
+
+   // the wiring of createModel itself, with a mocked runtime viewsheet: the authored size is read
+   // before the enlarged size replaces the object size
+   @Test
+   void createModelKeepsTheAuthoredSizeWhileTheObjectFormatTakesTheMaxSize() {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly assembly = assembly(vs, new Dimension(444, 111));
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getInfo();
+      info.setMaxSize(new Dimension(1049, 262));
+
+      VSChartModel model = createModel(assembly, vs);
+
+      assertEquals(444, model.getOriginalWidth());
+      assertEquals(111, model.getOriginalHeight());
+      assertEquals(1049, model.getObjectFormat().getWidth());
+      assertEquals(262, model.getObjectFormat().getHeight());
+   }
+
+   @Test
+   void createModelPrefersTheLayoutSizeAndSurvivesNoMaxSize() {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly assembly = assembly(vs, new Dimension(444, 111));
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getInfo();
+      info.setLayoutSize(new Dimension(320, 240));
+      info.setMaxSize(new Dimension(1018, 764));
+
+      VSChartModel enlarged = createModel(assembly, vs);
+      assertEquals(320, enlarged.getOriginalWidth());
+      assertEquals(240, enlarged.getOriginalHeight());
+      assertEquals(1018, enlarged.getObjectFormat().getWidth());
+
+      info.setMaxSize(null);
+      VSChartModel normal = createModel(assembly, vs);
+      assertEquals(320, normal.getOriginalWidth());
+      assertEquals(240, normal.getOriginalHeight());
+   }
+
+   private static VSChartModel createModel(ChartVSAssembly assembly, Viewsheet vs) {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      when(box.getViewsheet()).thenReturn(vs);
+      return new VSChartModel.VSChartModelFactory().createModel(assembly, rvs);
    }
 
    private static ChartVSAssembly assembly(Viewsheet vs, Dimension pixelSize) {

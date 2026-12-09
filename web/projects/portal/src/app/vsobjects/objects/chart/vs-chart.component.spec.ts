@@ -35,6 +35,7 @@ import { TestUtils } from "../../../common/test/test-utils";
 import { GuiTool } from "../../../common/util/gui-tool";
 import { ViewsheetClientService } from "../../../common/viewsheet-client";
 import { ChartService } from "../../../graph/services/chart.service";
+import { InteractService } from "../../../widget/interact/interact.service";
 import { ViewDataService } from "../../../viewer/services/view-data.service";
 import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropdown.service";
 import { ModelService } from "../../../widget/services/model.service";
@@ -151,6 +152,7 @@ describe("VSChart Tests", () => {
             { provide: ViewDataService, useValue: viewDataService },
             AppInfoService,
             VSTabService,
+            { provide: InteractService, useValue: new Proxy({}, {get: () => vi.fn()}) },
             { provide: FullScreenService, useValue: fullscreenService }
          ]
       });
@@ -551,19 +553,39 @@ describe("VSChart Tests", () => {
          expect(old.maxBox.tileSize).toEqual({width: 1018, height: 764});
       });
 
-      // criterion b14: the title ends at the box edge when enlarged
-      it("keeps the title inside the enlarged box and the title width as is otherwise", () => {
-         const chart = createChart();
-         chart.model.padding = <any> {left: 12, right: 5, top: 0, bottom: 0};
-         chart.model.objectFormat.width = 320;
-         expect(chart.getTitleWidth()).toBe(303);
+      // criterion b14, rework: the title host is a block as wide as the title inside the box,
+      // so it never ends past the box (the viewer scroll range); not enlarged: markup as before
+      it("makes the title host a block inside the box when enlarged and leaves it otherwise", () => {
+         const fixture = TestBed.createComponent(VSChart);
+         const chart = fixture.componentInstance;
+         chart.container = mockPane(PANE_W, PANE_H);
+         const m = TestUtils.createMockVSChartModel("Chart1");
+         m.sheetMaxMode = true;
+         m.titleVisible = true;
+         m.title = "Title";
+         m.titleFormat = <any> {height: 24, padding: {}, border: {top: "", left: "", bottom: "", right: ""}, wrapping: {}};
+         m.padding = <any> {left: 12, right: 5, top: 3, bottom: 0};
+         m.originalWidth = 320;
+         m.originalHeight = 240;
+         m.objectFormat = <any> {width: 320, height: 240, top: 40, left: 30, border: {}};
+         chart.model = m;
+         fixture.detectChanges();
+         let host: HTMLElement = fixture.nativeElement.querySelector("vs-title");
+         expect(host.style.display).toBe("");
+         expect(host.style.width).toBe("");
 
          chart.openMaxMode();
          vi.advanceTimersByTime(100);
-         const arriving = enlargedModel(1018, 764);
-         arriving.padding = <any> {left: 12, right: 5, top: 0, bottom: 0};
-         chart.model = arriving;
-         expect(chart.getTitleWidth()).toBe(1018 - 12 - 5 - 12);
+         const big = enlargedModel(1018, 764);
+         big.titleVisible = true;
+         big.title = "Title";
+         big.titleFormat = <any> {height: 24, padding: {}, border: {top: "", left: "", bottom: "", right: ""}, wrapping: {}};
+         big.padding = <any> {left: 12, right: 5, top: 3, bottom: 0};
+         chart.model = big;
+         fixture.detectChanges();
+         host = fixture.nativeElement.querySelector("vs-title");
+         expect(host.style.display).toBe("block");
+         expect(host.style.width).toBe((1018 - 12 - 5) + "px");
       });
 
       it("does not give an unknown size an offset", () => {
