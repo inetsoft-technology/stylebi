@@ -235,7 +235,24 @@ public class MVRow2 extends MVRow {
       }
       else if(type != null && Number.class.isAssignableFrom(type)) {
          // should keep the correct type. (50301)
-         if(type == Integer.class) {
+         if(type == Float.class) {
+            // a float is stored as its shortest decimal double (Bug #83426); hand a Float back
+            // so the item equals the value the selection list rebuilds from the declared type.
+            // A value that is not the stored form of a float (e.g. an integer cell of a
+            // Float-declared column) stays a Double.
+            if(Double.isNaN(val)) {
+               return Float.NaN;
+            }
+
+            float fval = Float.parseFloat(Double.toString(val));
+
+            if(Double.parseDouble(Float.toString(fval)) == val || (double) fval == val) {
+               return fval;
+            }
+
+            return val;
+         }
+         else if(type == Integer.class) {
             return (int) val;
          }
          else if(type == Long.class) {
