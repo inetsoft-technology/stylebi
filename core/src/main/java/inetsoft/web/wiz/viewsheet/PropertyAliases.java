@@ -392,7 +392,7 @@ public final class PropertyAliases {
       "embedUrl", "Embed content from URL",
       // DataOutputPaneModel.num: the N of Nth*/the P of PthPercentile, captioned "N/P" in
       // data-output-pane (bug #80464). Not lexically related to "num".
-      "nthOperand", "N/P",
+      "nthOperand", "N or P (the Nth/Pth operand; the dialog captions it N or P to match the aggregate)",
       // dataInputPaneModel.table: the write-back "Target" tree of data-input-pane, as opposed to
       // the list's own "table" query (bug #80464).
       "writeBackTable", "Target",
@@ -457,6 +457,26 @@ public final class PropertyAliases {
       labels.put("maxRangeSize", "Maximum Increment");
       labels.put("applySelectionDisabled",
                  "Apply Selection is UNCHECKED when true (inverse of the Apply Selection checkbox)");
+      // Bug #83617: Selection List/Tree, Calendar and Range Slider captions that were still null.
+      // Each alias below names one control with one caption on every type that aliases it
+      // (selection-general-pane, selection-measure-pane, calendar-advanced-pane,
+      // range-slider-size-pane, slider-label-pane).
+      labels.put("showType", "Show as (list or dropdown)");
+      labels.put("listHeight", "Height (rows shown when Show as is List)");
+      labels.put("singleSelection", "Single Selection");
+      labels.put("daySelection", "Day Selection");
+      labels.put("submitOnChange", "Submit on Change");
+      labels.put("suppressBlank", "Suppress Blank");
+      labels.put("measure", "Measure");
+      labels.put("formula", "Aggregate (the measure's aggregate formula)");
+      labels.put("showText", "Text (Measure: show the measure value as text)");
+      labels.put("showBar", "Bar (Measure: show the measure value as a bar)");
+      labels.put("logScale", "Logarithmic Scale");
+      labels.put("upperInclusive", "Upper Bound Inclusive");
+      labels.put("tick", "Tick (Show Labels)");
+      labels.put("currentValue", "Current Value (Show Labels)");
+      labels.put("showMin", "Minimum (Show Labels)");
+      labels.put("showMax", "Maximum (Show Labels)");
       return Collections.unmodifiableMap(labels);
    }
 
@@ -476,6 +496,8 @@ public final class PropertyAliases {
       "Label (Advanced > Show Labels > Label: label the tick marks; not the Label tab's showLabel)",
       "inputLabelPaneModel.showLabel",
       "Show Label (Label tab: show the label beside the input; not Advanced > Show Labels > Label)",
+      "calendarAdvancedPaneModel.min", "Min (earliest selectable date)",
+      "calendarAdvancedPaneModel.max", "Max (latest selectable date)",
       "textGeneralPaneModel.tipPaneModel.tipOption",
       "Tooltip (checked: show a tooltip; the text's tip pane is tooltip-only, no Data Tip View)");
 
