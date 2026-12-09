@@ -129,13 +129,24 @@ public class ChartArea extends DefaultArea {
     * Constructor.
     */
    public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI, ChartInfo cinfo) {
-      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null);
+      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null, false);
+   }
+
+   /**
+    * Constructor.
+    * @param modern true for a chart of the modern look, which gets the axis-label link cue
+    * fields; the classic look is built exactly as before.
+    */
+   public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI, ChartInfo cinfo,
+                    boolean modern)
+   {
+      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null, modern);
    }
 
    public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI,
                     ChartInfo cinfo, String chartName)
    {
-      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, chartName);
+      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, chartName, false);
    }
 
    /**
@@ -164,7 +175,7 @@ public class ChartArea extends DefaultArea {
    {
       this(graphPair.getRealSizeVGraph(), graphPair.getExpandedVGraph(),
            graphPair.getEGraph(), graphPair.getData(), linkURI, cinfo, cube,
-           drill, lightWeight, chartName);
+           drill, lightWeight, chartName, graphPair.isModern());
       this.cscript = graphPair.isChangedByScript();
    }
 
@@ -178,10 +189,11 @@ public class ChartArea extends DefaultArea {
     */
    private ChartArea(VGraph vgraph, VGraph evgraph, EGraph egraph, DataSet data,
                      String linkURI, ChartInfo cinfo, XCube cube, boolean drill,
-                     boolean lightWeight, String chartName)
+                     boolean lightWeight, String chartName, boolean modern)
    {
       super(vgraph, GTool.getFlipYTransform(vgraph));
 
+      this.modern = modern;
       this.setLightWeight(lightWeight);
       this.cube = cube;
       this.vgraph = vgraph;
@@ -194,6 +206,13 @@ public class ChartArea extends DefaultArea {
 
    public EGraph getEGraph() {
       return egraph;
+   }
+
+   /**
+    * Check if the chart is of the modern look.
+    */
+   public boolean isModern() {
+      return modern;
    }
 
    /**
@@ -829,9 +848,13 @@ public class ChartArea extends DefaultArea {
          int row = r == null ? 0 : r;
          int col = data.indexOfHeader(field);
          boolean textHit = axis[i].isThinnedByTextBox();
+         // the client draws a hover cue under a linked label the tile draws, so it needs to know
+         // which labels the tile draws and where their text is
+         boolean cue = hasLinkCue(axis[i], field);
 
-         // thin as the paint will, so a hidden label takes no hit
-         if(textHit) {
+         // thin as the paint will, so a hidden label takes no hit. Lay out a linked axis as
+         // well, so the overlap removal has run and the labels are where the tile draws them.
+         if(textHit || cue) {
             axis[i].prepareLabels();
          }
 
@@ -884,6 +907,11 @@ public class ChartArea extends DefaultArea {
 
             if(textHit) {
                dArea.setHitBox(axis[i].getLabelHitBox(vlbl));
+            }
+
+            if(cue && !alinks.isEmpty()) {
+               // a hidden label has a negative z-index once the labels are laid out
+               dArea.setDrawn(vlbl.getZIndex() >= 0, axis[i].getLabelBaseline(vlbl));
             }
 
             Shape shape = dArea.getRegion().getBounds();
@@ -1261,6 +1289,27 @@ public class ChartArea extends DefaultArea {
    }
 
    /**
+    * Check if the labels of an axis may carry a link the client shows a hover cue for: a
+    * dimension hyperlink or a drill.
+    */
+   private boolean hasLinkCue(DefaultAxis axis, String field) {
+      // the classic look draws its links as before and takes no cue
+      if(!modern || field == null || isLightWeight()) {
+         return false;
+      }
+
+      // the top axis of a mekko takes no hyperlink and the resting underline never marked it, so
+      // it takes no cue either (a drill is added to its regions regardless)
+      if(cinfo != null && GraphTypes.isMekko(cinfo.getChartType()) &&
+         axis.getPrimaryAxis() != null)
+      {
+         return false;
+      }
+
+      return dimHyperlinks.containsKey(field) || GraphUtil.containsDrill(data, field);
+   }
+
+   /**
     * Get hyperlink.
     */
    private Hyperlink.Ref getHyperlink(DefaultAxis axis, String field, Map<String, Object> param) {
@@ -1323,6 +1372,7 @@ public class ChartArea extends DefaultArea {
    private FixedArea facetBRArea;
    private boolean hasLegend;
    private boolean cscript;
+   private final boolean modern;
    private boolean drill = true;
    private IndexedSet<String> palette;
    private String linkURI;

@@ -37,4 +37,6 @@ export interface Axis extends ChartObject {
    drillLevels?: DrillLevel[];
    drillFilter?: boolean;
    sortFieldIsCalc?: boolean;
+   /** The colour (#rrggbb) the axis labels are drawn in; the hover cue of a linked label uses it. */
+   labelColor?: string;
 }

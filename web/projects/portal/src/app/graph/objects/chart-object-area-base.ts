@@ -132,7 +132,14 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
                scaleService: ScaleService)
    {
       this.addSubscription(
-         scaleService.getScale().subscribe((scale) => this.viewsheetScale = scale)
+         scaleService.getScale().subscribe((scale) => {
+            const changed = scale !== this.viewsheetScale;
+            this.viewsheetScale = scale;
+
+            if(changed) {
+               this.scaleChanged();
+            }
+         })
       );
 
       inject(NgZone).runOutsideAngular(() => {
@@ -150,33 +157,65 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
       this.drawSelectedRegions();
    }
 
-   private drawSelectedRegions() {
+   protected drawSelectedRegions() {
       if(this.objectCanvas) {
-         let regions: ChartRegion[] = ChartTool.getSelectedRegions(
-            this.chartSelection, this._chartObject.areaName);
-         let chartObject: ChartObject = this._chartObject;
-
-         regions = regions.reduce(function(final, region) {
-            let index: number = region.index;
-            let updatedRegion: ChartRegion = chartObject.regions[index];
-
-            if(updatedRegion && updatedRegion.valIdx === region.valIdx) {
-               final.push(updatedRegion);
-            }
-
-            return final;
-         }, []);
+         const regions = this.getSelectedRegionsToDraw();
 
          // draw the region after convas is updated in case size changed.
-         // this.model is typed ChartModel, but VSChartModel extends VSObjectModel, ChartModel, so
-         // on the viewsheet path it always carries vizModern too; the cast mirrors the established
-         // idiom this file already uses for the same situation (sheetMaxMode below).
-         setTimeout(() => ChartTool.drawRegions(this.getContext(), regions, this.canvasX,
-                                                this.canvasY, this.viewsheetScale, undefined,
-                                                undefined, false,
-                                                this._chartObject.areaName,
-                                                (<any> this.model)?.vizModern), 0);
+         setTimeout(() => this.paintCanvas(regions), 0);
       }
+   }
+
+   // the selected regions of this area, as they are in the current chart object
+   private getSelectedRegionsToDraw(): ChartRegion[] {
+      let regions: ChartRegion[] = ChartTool.getSelectedRegions(
+         this.chartSelection, this._chartObject.areaName);
+      let chartObject: ChartObject = this._chartObject;
+
+      return regions.reduce(function(final, region) {
+         let index: number = region.index;
+         let updatedRegion: ChartRegion = chartObject.regions[index];
+
+         if(updatedRegion && updatedRegion.valIdx === region.valIdx) {
+            final.push(updatedRegion);
+         }
+
+         return final;
+      }, []);
+   }
+
+   /**
+    * Clear the object canvas and draw on it again, at once: the selection outline, then whatever
+    * the area adds on top (drawOverlay). Drawing the selection resets the canvas, so anything an
+    * area draws on the canvas has to be drawn from here, after it.
+    */
+   protected redrawCanvas(): void {
+      if(this.objectCanvas && this._chartObject) {
+         this.paintCanvas(this.getSelectedRegionsToDraw());
+      }
+   }
+
+   private paintCanvas(regions: ChartRegion[]): void {
+      // this.model is typed ChartModel, but VSChartModel extends VSObjectModel, ChartModel, so
+      // on the viewsheet path it always carries vizModern too; the cast mirrors the established
+      // idiom this file already uses for the same situation (sheetMaxMode below).
+      ChartTool.drawRegions(this.getContext(), regions, this.canvasX, this.canvasY,
+                            this.viewsheetScale, undefined, undefined, false,
+                            this._chartObject.areaName, (<any> this.model)?.vizModern);
+      this.drawOverlay();
+   }
+
+   /**
+    * Draw on the object canvas after the selection outline. Called from the same callback that
+    * draws the selection, so nothing wipes it. Nothing in the base.
+    */
+   protected drawOverlay(): void {
+   }
+
+   /**
+    * Called when the viewsheet scale changed, after viewsheetScale is set.
+    */
+   protected scaleChanged(): void {
    }
 
    ngOnDestroy(): void {

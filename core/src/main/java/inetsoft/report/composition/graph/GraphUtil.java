@@ -1937,6 +1937,20 @@ public class GraphUtil {
     * Process on vgraph to add underline for hyperlink text.
     */
    public static void processHyperlink(ChartInfo info, VGraph evgraph, DataSet data) {
+      processHyperlink(info, evgraph, data, false);
+   }
+
+   /**
+    * Process on vgraph to add underline for hyperlink text.
+    *
+    * @param modern true for a modern-look chart. The resting underline is then not added
+    *               to data labels or to the labels of rectangular axes (the client shows a
+    *               hover cue instead). The polar axes of a radar are painted inside the plot
+    *               and have no hover path, so they keep the underline.
+    */
+   public static void processHyperlink(ChartInfo info, VGraph evgraph, DataSet data,
+                                       boolean modern)
+   {
       if(info == null || data == null) {
          return;
       }
@@ -1945,7 +1959,7 @@ public class GraphUtil {
          return;
       }
 
-      List<?> vec = GTool.getVOs(evgraph);
+      List<?> vec = modern ? new ArrayList<>() : GTool.getVOs(evgraph);
 
       for(int i = 0; i < vec.size(); i++) {
          VisualObject vo = (VisualObject) vec.get(i);
@@ -1989,6 +2003,13 @@ public class GraphUtil {
       // hyperlink not allowed on top axis of mekko, same as gui. (49677)
       if(GraphTypes.isMekko(info.getChartType())) {
          tops = new Axis[0];
+      }
+
+      if(modern) {
+         tops = new Axis[0];
+         bottoms = new Axis[0];
+         lefts = new Axis[0];
+         rights = new Axis[0];
       }
 
       Axis[][] axes = { tops, bottoms, lefts, rights, radarAxes };
@@ -2408,7 +2429,7 @@ public class GraphUtil {
    /**
     * Check contains drill.
     */
-   private static boolean containsDrill(DataSet data, String field) {
+   public static boolean containsDrill(DataSet data, String field) {
       if(!(data instanceof VSDataSet)) {
          while(data instanceof DataSetFilter) {
             data = ((DataSetFilter) data).getDataSet();

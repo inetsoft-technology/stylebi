@@ -55,6 +55,9 @@ export interface ChartModel {
    // the part of the title row inside contentBounds (0 for a classic chart or a row that sits
    // entirely above it)
    titleLaneHeight: number;
+   // false when the server's hyperlink.indicator is not "true": the modern look then shows no
+   // hover cue, touch dot or pointer for a link. Absent (an older model) means true.
+   hyperlinkIndicator?: boolean;
    chartType: number;
    multiStyles: boolean;
    enableAdhoc: boolean;

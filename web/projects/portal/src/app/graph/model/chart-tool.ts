@@ -1224,6 +1224,286 @@ export namespace ChartTool {
       }
    }
 
+   /** How far the hover underline lies below the text baseline, in css px (centre of the line). */
+   export const LINK_CUE_OFFSET = 1.5;
+   /** The diameter of the touch dot after a linked label, in css px. */
+   export const LINK_DOT_DIAMETER = 4;
+   /** The gap between the end of the text and the touch dot, in css px. */
+   export const LINK_DOT_GAP = 2;
+   /** How high the centre of the touch dot is above the baseline, as a fraction of the text height. */
+   export const LINK_DOT_RISE = 0.7;
+
+   /** What drawLinkDots did, for the caller to report. */
+   export interface LinkDotStats {
+      drawn: number;
+      /** dots left out because they would fall off the canvas */
+      skippedEdge: number;
+      /** dots left out because they would fall on another label */
+      skippedNeighbor: number;
+   }
+
+   /**
+    * Check if an axis label region can take a link cue (hover underline or touch dot): it is
+    * linked, the axis tile draws the label, and the server gave the text baseline.
+    */
+   export function hasLinkTextBox(region: ChartRegion): boolean {
+      return !!region && !!region.hyperlinks && region.hyperlinks.length > 0 &&
+         region.drawn === true && !!region.textBox && region.textBox.length >= 6;
+   }
+
+   /**
+    * Draw the hover underline of a linked axis label: a line 1 css px thick in the label colour,
+    * parallel to the text baseline, just below the text and as long as the rendered text. A flat
+    * label's line is snapped to whole device pixels; a rotated label's is anti-aliased.
+    * The context is the object canvas of the axis, whose bitmap is in device pixels.
+    *
+    * @param context the canvas context
+    * @param region  an axis label region with {@link hasLinkTextBox}
+    * @param color   the colour of the line
+    * @param offsetX the distance the canvas is shifted from the origin of the regions
+    * @param offsetY the distance the canvas is shifted from the origin of the regions
+    * @param currentScale the viewsheet scale
+    */
+   export function drawLinkUnderline(context: CanvasRenderingContext2D, region: ChartRegion,
+                                     color: string, offsetX: number, offsetY: number,
+                                     currentScale: number = 1): void
+   {
+      if(!context || !hasLinkTextBox(region)) {
+         return;
+      }
+
+      const k = (window.devicePixelRatio || 1) * (currentScale || 1);
+      const [sx, sy, ex, ey, angle] = region.textBox;
+      const rad = angle * Math.PI / 180;
+      // the side below the text
+      const nx = -Math.sin(rad);
+      const ny = Math.cos(rad);
+      const dx = (nx * LINK_CUE_OFFSET - offsetX);
+      const dy = (ny * LINK_CUE_OFFSET - offsetY);
+
+      context.save();
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.fillStyle = color;
+      context.strokeStyle = color;
+
+      if(Math.abs(Math.sin(rad)) < 1e-6) {
+         // flat: whole device pixels, so the line is one row of one colour
+         const thickness = Math.max(1, Math.round(k));
+         const x0 = Math.round((Math.min(sx, ex) - offsetX) * k);
+         const x1 = Math.round((Math.max(sx, ex) - offsetX) * k);
+         const top = Math.round((sy + dy) * k - thickness / 2);
+         context.fillRect(x0, top, x1 - x0, thickness);
+      }
+      else {
+         context.lineWidth = k;
+         context.lineCap = "butt";
+         context.beginPath();
+         context.moveTo((sx + dx) * k, (sy + dy) * k);
+         context.lineTo((ex + dx) * k, (ey + dy) * k);
+         context.stroke();
+      }
+
+      context.restore();
+   }
+
+   /**
+    * Draw the touch dots: a filled dot of the label colour after the end of each linked axis
+    * label the tile draws, for a device that has no hover. A dot that would fall off the canvas
+    * or on another label is left out.
+    *
+    * @param context the canvas context
+    * @param regions all the regions of the axis
+    * @param color   the colour of the dots
+    * @param offsetX the distance the canvas is shifted from the origin of the regions
+    * @param offsetY the distance the canvas is shifted from the origin of the regions
+    * @param currentScale the viewsheet scale
+    * @param isNeighbor   whether a region is something a dot must not fall on; the default is any
+    *                     selectable region. The caller leaves out what is no label, such as the
+    *                     axis line and the resize edge, which lie at the edge of a vertical axis
+    *                     where the dot would otherwise always be taken to touch them.
+    * @return how many dots were drawn and left out
+    */
+   export function drawLinkDots(context: CanvasRenderingContext2D, regions: ChartRegion[],
+                                color: string, offsetX: number, offsetY: number,
+                                currentScale: number = 1,
+                                isNeighbor: (region: ChartRegion) => boolean = () => true)
+      : LinkDotStats
+   {
+      const stats: LinkDotStats = { drawn: 0, skippedEdge: 0, skippedNeighbor: 0 };
+
+      if(!context || !regions) {
+         return stats;
+      }
+
+      const k = (window.devicePixelRatio || 1) * (currentScale || 1);
+      // the canvas in region units
+      const width = context.canvas.width / k;
+      const height = context.canvas.height / k;
+      const r = LINK_DOT_DIAMETER / 2;
+      const labels = regions.filter(reg => !!reg && !reg.noselect && !!reg.pts && isNeighbor(reg));
+      const bounds = new Map<ChartRegion, number[]>();
+      // the labels indexed once by the grid cells their boxes cover, so a dot is tested only
+      // against the labels near it and a few hundred labels cost no more than a few hundred tests
+      const index = new LinkRegionIndex(labels, bounds);
+
+      context.save();
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.fillStyle = color;
+
+      for(const region of regions) {
+         if(!hasLinkTextBox(region)) {
+            continue;
+         }
+
+         const [, , ex, ey, angle, textHeight] = region.textBox;
+         const rad = angle * Math.PI / 180;
+         const dirX = Math.cos(rad);
+         const dirY = Math.sin(rad);
+         // the dot sits in the reading direction after the text, raised above the baseline
+         const cx = ex + dirX * (LINK_DOT_GAP + r) + dirY * LINK_DOT_RISE * textHeight - offsetX;
+         const cy = ey + dirY * (LINK_DOT_GAP + r) - dirX * LINK_DOT_RISE * textHeight - offsetY;
+         const x0 = Math.min(cx - r, ex - offsetX);
+         const x1 = Math.max(cx + r, ex - offsetX);
+         const y0 = Math.min(cy - r, ey - offsetY);
+         const y1 = Math.max(cy + r, ey - offsetY);
+
+         if(x0 < 0 || y0 < 0 || x1 > width || y1 > height) {
+            stats.skippedEdge++;
+            continue;
+         }
+
+         const corners = [[cx, cy], [cx - r, cy - r], [cx + r, cy - r], [cx - r, cy + r],
+                          [cx + r, cy + r]];
+         const onLabel = corners.some(([px, py]) =>
+            index.candidates(px + offsetX, py + offsetY).some(other => other !== region &&
+               regionContains(other, px + offsetX, py + offsetY, bounds)));
+
+         if(onLabel) {
+            stats.skippedNeighbor++;
+            continue;
+         }
+
+         context.beginPath();
+         context.arc(cx * k, cy * k, r * k, 0, Math.PI * 2);
+         context.fill();
+         stats.drawn++;
+      }
+
+      context.restore();
+      return stats;
+   }
+
+   const LINK_INDEX_CELL = 64;
+   // a box covering more cells than this is kept apart and tried for every point
+   const LINK_INDEX_MAX_CELLS = 16;
+
+   /** A grid over the bounding boxes of regions: the regions whose box may contain a point. */
+   class LinkRegionIndex {
+      private cells = new Map<string, ChartRegion[]>();
+      private large: ChartRegion[] = [];
+
+      constructor(regions: ChartRegion[], bounds: Map<ChartRegion, number[]>) {
+         for(const region of regions) {
+            const box = regionBounds(region, bounds);
+
+            if(box[0] > box[2] || box[1] > box[3]) {
+               continue;
+            }
+
+            const c0 = Math.floor(box[0] / LINK_INDEX_CELL);
+            const c1 = Math.floor(box[2] / LINK_INDEX_CELL);
+            const r0 = Math.floor(box[1] / LINK_INDEX_CELL);
+            const r1 = Math.floor(box[3] / LINK_INDEX_CELL);
+
+            if((c1 - c0 + 1) * (r1 - r0 + 1) > LINK_INDEX_MAX_CELLS) {
+               this.large.push(region);
+               continue;
+            }
+
+            for(let c = c0; c <= c1; c++) {
+               for(let r = r0; r <= r1; r++) {
+                  const key = c + "," + r;
+                  const list = this.cells.get(key);
+
+                  if(list) {
+                     list.push(region);
+                  }
+                  else {
+                     this.cells.set(key, [region]);
+                  }
+               }
+            }
+         }
+      }
+
+      candidates(x: number, y: number): ChartRegion[] {
+         const list = this.cells.get(Math.floor(x / LINK_INDEX_CELL) + "," +
+                                     Math.floor(y / LINK_INDEX_CELL));
+         return list ? (this.large.length ? list.concat(this.large) : list) : this.large;
+      }
+   }
+
+   // the bounding box [minX, minY, maxX, maxY] of a region; bounds caches it
+   function regionBounds(region: ChartRegion, bounds: Map<ChartRegion, number[]>): number[] {
+      let box = bounds.get(region);
+
+      if(!box) {
+         box = [Infinity, Infinity, -Infinity, -Infinity];
+
+         region.pts.forEach((sub, n) => sub.forEach((poly) => {
+            const rect = isRectPath(region, n);
+            const pts = rect ? [poly[0], [poly[0][0] + poly[1][0], poly[0][1] + poly[1][1]]] : poly;
+
+            pts.forEach(p => {
+               box[0] = Math.min(box[0], p[0]);
+               box[1] = Math.min(box[1], p[1]);
+               box[2] = Math.max(box[2], p[0]);
+               box[3] = Math.max(box[3], p[1]);
+            });
+         }));
+
+         bounds.set(region, box);
+      }
+
+      return box;
+   }
+
+   // check if a point is inside a (rectangle or polygon) region; bounds caches the region boxes
+   function regionContains(region: ChartRegion, x: number, y: number,
+                           bounds: Map<ChartRegion, number[]>): boolean
+   {
+      const box = regionBounds(region, bounds);
+
+      if(x < box[0] || x > box[2] || y < box[1] || y > box[3]) {
+         return false;
+      }
+
+      return region.pts.some((sub, n) => sub.some((poly) => {
+         if(isRectPath(region, n)) {
+            return x >= poly[0][0] && x <= poly[0][0] + poly[1][0] &&
+               y >= poly[0][1] && y <= poly[0][1] + poly[1][1];
+         }
+
+         let inside = false;
+
+         for(let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const [xi, yi] = poly[i];
+            const [xj, yj] = poly[j];
+
+            if((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) {
+               inside = !inside;
+            }
+         }
+
+         return inside;
+      }));
+   }
+
+   function isRectPath(region: ChartRegion, n: number): boolean {
+      const types = region.segTypes && region.segTypes[Math.min(n, region.segTypes.length - 1)];
+      return !!types && types.length == 1 && types[0] == RECT;
+   }
+
    export function getSelectedString(model: ChartModel, chartSelection: ChartSelection,
                                      includeParent: boolean = true): string
    {

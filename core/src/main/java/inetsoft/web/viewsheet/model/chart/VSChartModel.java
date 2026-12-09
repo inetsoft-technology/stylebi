@@ -309,6 +309,19 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       this.titleLaneHeight = titleLaneHeight;
    }
 
+   /**
+    * Check if the hyperlink indicator is on ("hyperlink.indicator" is "true"). In the modern look
+    * the indicator is a hover cue and a touch dot on linked axis labels, and with it off none of
+    * the cue, the dot and the pointer cursor of a linked label or element shows.
+    */
+   public boolean isHyperlinkIndicator() {
+      return hyperlinkIndicator;
+   }
+
+   public void setHyperlinkIndicator(boolean hyperlinkIndicator) {
+      this.hyperlinkIndicator = hyperlinkIndicator;
+   }
+
    public boolean isBrushed() {
       return brushed;
    }
@@ -663,6 +676,7 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
    private RectangularShape contentBounds;
    private boolean titleLane;
    private double titleLaneHeight;
+   private boolean hyperlinkIndicator = true;
    private boolean showResizePreview;
    private VSFormatModel titleFormat;
    private boolean titleVisible;

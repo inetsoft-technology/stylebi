@@ -78,6 +78,7 @@ public class DimensionLabelArea extends DefaultArea
       this.objectIdx = palette.put(Tool.getDataString(obj, true, true));
       this.vtextIdx = palette.put(vtext);
       this.palette = palette;
+      this.labelColor = dlabel.getColor();
       this.haxis = GTool.isHorizontal(axis.getScreenTransform());
       this.axisBounds = axis.getBounds();
       processHyperlinks(links, linkURI);
@@ -287,6 +288,54 @@ public class DimensionLabelArea extends DefaultArea
    }
 
    /**
+    * Get the colour the label text is drawn in.
+    */
+   public Color getLabelColor() {
+      return labelColor;
+   }
+
+   /**
+    * Set whether the axis tile draws the label (it omits a thinned or overlapping one), and the
+    * baseline of its text. Only set for a label the client may draw a hover cue under.
+    * @param drawn true if the tile draws the label.
+    * @param baseline {startX, startY, endX, endY, lineHeight} of the text in graph coordinates,
+    *                 or null if not known.
+    */
+   public void setDrawn(boolean drawn, double[] baseline) {
+      this.drawn = drawn;
+      this.baseline = baseline;
+   }
+
+   /**
+    * Get whether the axis tile draws the label.
+    * @return null if not set, see {@link #setDrawn(boolean, double[])}.
+    */
+   public Boolean getDrawn() {
+      return drawn;
+   }
+
+   /**
+    * Get the baseline of the label text in region coordinates (the coordinates of the regions
+    * of this area): {startX, startY, endX, endY, angle, lineHeight}, the angle in degrees
+    * (y down, clockwise positive).
+    * @return the text box, or null if not set or not known.
+    */
+   public double[] getTextBox() {
+      if(baseline == null) {
+         return null;
+      }
+
+      Point2D p = getRelPos();
+      AffineTransform toArea = AffineTransform.getTranslateInstance(-p.getX(), -p.getY());
+      toArea.concatenate(trans);
+      double[] pts = { baseline[0], baseline[1], baseline[2], baseline[3] };
+      toArea.transform(pts, 0, pts, 0, 2);
+      double angle = Math.toDegrees(Math.atan2(pts[3] - pts[1], pts[2] - pts[0]));
+
+      return new double[] { pts[0], pts[1], pts[2], pts[3], angle, baseline[4] };
+   }
+
+   /**
     * Get the regions the label takes the mouse in: its hit box if set, none for a hidden label,
     * else its regions.
     */
@@ -375,6 +424,10 @@ public class DimensionLabelArea extends DefaultArea
    // whether the label takes the mouse in its hit box only
    private boolean textHit;
    private Shape hitBox;
+   private Color labelColor;
+   // whether the axis tile draws the label, and its text baseline (graph coordinates)
+   private Boolean drawn;
+   private double[] baseline;
    // parent values (index in palette): name1,value1,name2,value2
    private List<Integer> parentValues = new ArrayList<>();
 }

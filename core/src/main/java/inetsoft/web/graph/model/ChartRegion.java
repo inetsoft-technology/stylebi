@@ -120,6 +120,24 @@ public interface ChartRegion {
    @Nullable
    Double innerEdgeOffset();
 
+   /**
+    * For a linked axis label, whether the axis tile actually draws the label. False for a label
+    * the tile omits (thinned or dropped as overlapping). Null for every other region.
+    */
+   @Nullable
+   Boolean drawn();
+
+   /**
+    * For a linked axis label, the baseline of the rendered text (not the hit region, which is
+    * wider than the text), in the same coordinates as {@link #pts()}:
+    * {startX, startY, endX, endY, angle, textHeight}. The angle is the direction of the text
+    * baseline in degrees (y down, clockwise positive) and the text height is the line height of
+    * the label font. For a label of several lines the box is that of the last (lowest) line.
+    * Null for every other region, and for a label that takes no hover cue.
+    */
+   @Nullable
+   double[] textBox();
+
    static Builder builder() {
       return new Builder();
    }

@@ -165,6 +165,21 @@ public class AxisArea extends SortedContainerArea implements GraphComponentArea 
    }
 
    /**
+    * Get the colour the first label of this axis is drawn in.
+    * @return the colour, or null if the axis has no label.
+    */
+   public Color getLabelColor() {
+      for(DefaultArea area : getAllAreas()) {
+         if(area instanceof DimensionLabelArea && ((DimensionLabelArea) area).getLabelColor() != null)
+         {
+            return ((DimensionLabelArea) area).getLabelColor();
+         }
+      }
+
+      return null;
+   }
+
+   /**
     * Check the field is period dimension.
     */
    private boolean isPeriod(String field, ChartInfo cinfo, DataRef[] rtrefs,
