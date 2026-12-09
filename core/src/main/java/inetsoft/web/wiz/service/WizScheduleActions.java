@@ -295,7 +295,7 @@ final class WizScheduleActions {
    }
 
    /** Refuses a text that is not a value of the type; the dialog would keep it as plain text. */
-   private static void requireTyped(String type, String text, String field) {
+   static void requireTyped(String type, String text, String field) {
       String expected = switch(type) {
       case XSchema.INTEGER -> parses(() -> Integer.parseInt(text)) ? null : "a whole number";
       case XSchema.DOUBLE -> parses(() -> Double.parseDouble(text)) ? null : "a number";

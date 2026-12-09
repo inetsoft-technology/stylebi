@@ -862,6 +862,8 @@ public class WizScheduleService {
       }
 
       access.requireScheduleAccess(user);
+      // Bug #83648: before the build, which cannot read a null number back and drops the action
+      WizScheduleEditorOptions.requireNumericParameters(model.actions());
       Principal real = WizDashboardAccess.realUser(user);
       ScheduleTask task;
       List<String> warnings;
