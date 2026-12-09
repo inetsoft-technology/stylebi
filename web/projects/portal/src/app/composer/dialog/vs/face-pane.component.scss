@@ -49,3 +49,24 @@
 :host-context(.shell-dark) .face-pane--dark .gauge-face-container > td {
   background-color: #1C1B1F;
 }
+
+// Dark shell: the selected face gets a 2px orange outline, with its own 2px border transparent so a
+// 2px gap in the dialog colour separates the outline from the tile. The ring touches only the
+// dialog (#252428) on both sides: modern #D97A1A 4.96:1, classic #ED711C 5.13:1 (WCAG 1.4.11, 3:1).
+// Specificity (0,5,0) beats .hover-bd-selectable.bd-selected (0,2,0); hover keeps the shared
+// .hover-bd-selectable border. The face containers are not keyboard-focusable today (no tabindex),
+// so the outline is free to carry the selected state. If a later change makes them focusable, move
+// the selected mark to a box-shadow so it doesn't fight the focus ring.
+:host-context(.shell-dark) .gauge-face-container.bd-selected {
+  border-color: transparent;
+  outline: 2px solid var(--inet-primary-color);
+  outline-offset: 0;
+}
+
+// Dark shell: the outline uses 2px of the container's 3px margin, which is not enough below the
+// first row at the opening scroll position (the scroll area is about 110px, the first row's outline
+// ends at about 112.25px). The pane grows so the outline is not clipped; light keeps 112px.
+// 116px is planned; P14-GAUGE-STATES measures it and sets the final value.
+:host-context(.shell-dark) .face-pane {
+  max-height: 116px;
+}

@@ -169,4 +169,56 @@ describe("gauge face tiles (PR14)", () => {
          .filter(s => s.includes("face-pane--") && !s.startsWith(`${DARK} `));
       expect(outside, "face-pane--* outside :host-context(.shell-dark)").toEqual([]);
    });
+
+   it("marks the selected face with an orange outline and a gap in the dark shell", () => {
+      const selector = `${DARK} .gauge-face-container.bd-selected`;
+      const rules = compiled.filter(r => r.selector === selector);
+      expect(rules.length, `rules for ${selector}`).toBe(1);
+      expect(rules[0].body).toBe(
+         "border-color: transparent; outline: 2px solid var(--inet-primary-color); outline-offset: 0;");
+
+      // no other rule sets an outline; hover keeps the shared .hover-bd-selectable border
+      const outlined = compiled.filter(r => /(^|[\s;])outline(-[\w-]+)?\s*:/.test(r.body));
+      expect(outlined.map(r => r.selector), "rules setting outline").toEqual([selector]);
+
+      // V9b: the outline against the dialog on both sides (the gap is the dialog), 3:1 non-text
+      const dialog = "#252428";
+      for(const [orange, expected] of [["#D97A1A", 4.96], ["#ED711C", 5.13]] as [string, number][]) {
+         const r = ratio(orange, dialog);
+         expect(Math.abs(r - expected) <= 0.01, `${orange} on ${dialog} = ${r.toFixed(4)}, planned ${expected}`)
+            .toBe(true);
+         expect(r).toBeGreaterThanOrEqual(3);
+      }
+   });
+
+   it("lets the face pane fit the selected outline in the dark shell", () => {
+      // 116px is the planned value; P14-GAUGE-STATES measures and may change it, with this test
+      expect(compiled.filter(r => r.selector === `${DARK} .face-pane`))
+         .toEqual([{ selector: `${DARK} .face-pane`, body: "max-height: 116px;" }]);
+      expect(compiled.filter(r => r.selector === ".face-pane"))
+         .toEqual([{ selector: ".face-pane", body: "max-height: 112px;" }]);
+   });
+
+   it("has exactly the dark rules PR14 plans", () => {
+      const dark = compiled.filter(r => r.selector.includes("shell-dark")).map(r => r.selector);
+      expect(dark).toEqual([
+         PAPERS.light.selector,
+         PAPERS.classic.selector,
+         PAPERS.dark.selector,
+         `${DARK} .gauge-face-container.bd-selected`,
+         `${DARK} .face-pane`,
+      ]);
+   });
 });
+
+// WCAG 2.x contrast ratio
+function luminance(hex: string): number {
+   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function ratio(a: string, b: string): number {
+   const [l1, l2] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+   return (l1 + 0.05) / (l2 + 0.05);
+}
