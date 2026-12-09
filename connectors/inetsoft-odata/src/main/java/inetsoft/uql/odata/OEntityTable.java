@@ -558,7 +558,7 @@ public class OEntityTable extends XTableNode {
    private final List<Class<?>> types = new ArrayList<>();
    private final Map<String, Class<?>> typeMap = new HashMap<>();
    private final Set<String> prefixes = new HashSet<>();
-   private final XSwappableObjectList<ExpandedRows> allRows = new XSwappableObjectList<>(null);
+   private final XSwappableObjectList<ExpandedRows> allRows = new XSwappableObjectList<>(null, getClass().getClassLoader());
    private final boolean expandArrays;
    private int index = 0; // index in allRows
    private int subIdx = -1; // index in ExpandedRows at (index)
