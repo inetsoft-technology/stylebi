@@ -94,7 +94,10 @@ class ColumnMetaData implements Cloneable, Serializable {
     * @return item index or -1 if the item is not added.
     */
    public int addValue(Object val) {
-      val = "".equals(val) ? null : val;
+      if("".equals(val)) {
+         val = null;
+         emptyString = true;
+      }
 
       if(val != null) {
          if(val.equals(pval)) { // optimization
@@ -212,6 +215,13 @@ class ColumnMetaData implements Cloneable, Serializable {
    }
 
    /**
+    * Check if an empty string was added, which is kept as the null item.
+    */
+   public boolean hasEmptyString() {
+      return emptyString;
+   }
+
+   /**
     * Get the index of the value in the column value list.
     */
    public int getValueIndex(Object val) {
@@ -296,6 +306,7 @@ class ColumnMetaData implements Cloneable, Serializable {
    }
 
    private ArrayList<Object> items = new ArrayList<>(); // column distinct values
+   private boolean emptyString = false; // true if an empty string was added as the null item
    private SelectionMap infomap = new SelectionMap(); // item value -> Integer (index)
    private String type = Tool.STRING;
    private int index = 0; // column index in the original table

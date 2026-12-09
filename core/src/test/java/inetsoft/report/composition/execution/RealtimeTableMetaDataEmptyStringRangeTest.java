@@ -53,7 +53,7 @@ class RealtimeTableMetaDataEmptyStringRangeTest {
 
    // product 6 has '', 12 and 25 have NULL, 5 has ' abc'
    private static final Object[][] ROWS = {
-      { " abc", 5 }, { "", 6 }, { "a%c", 7 }, { null, 12 }, { null, 25 }
+      { " abc", 5 }, { "", 6 }, { "a%c", 7 }, { null, 12 }, { null, 25 }, { null, 3 }
    };
 
    private static RealtimeTableMetaData metaData() {
@@ -76,6 +76,12 @@ class RealtimeTableMetaDataEmptyStringRangeTest {
    }
 
    private static Set<Object> blankAndValues(Object[] mins, Object[] maxes) throws Exception {
+      return targetValues("VS", mins, maxes);
+   }
+
+   private static Set<Object> targetValues(String target, Object[] mins, Object[] maxes)
+      throws Exception
+   {
       DataRef[] refs = {
          new AttributeRef(null, "VS"), new AttributeRef(null, "PID") };
       ((AttributeRef) refs[0]).setDataType(XSchema.STRING);
@@ -90,7 +96,7 @@ class RealtimeTableMetaDataEmptyStringRangeTest {
       sel.put(SelectionVSAssembly.RANGE + VSUtil.getSelectionKey(refs),
               new ArrayList<>(List.of(range)));
       SelectionSet set = metaData().getAssociatedValues(
-         "List1", sel, new DataRef[] { new AttributeRef(null, "VS") }, null,
+         "List1", sel, new DataRef[] { new AttributeRef(null, target) }, null,
          new SelectionMeasureAggregation(false));
       Set<Object> result = new HashSet<>();
 
@@ -122,5 +128,21 @@ class RealtimeTableMetaDataEmptyStringRangeTest {
       Set<Object> result = blankAndValues(new Object[] { "a%c", 7 }, new Object[] { "a%c", 7 });
       assertEquals(1, result.size(), result.toString());
       assertFalse(result.contains("null"), result.toString());
+   }
+
+   @Test
+   void otherColumnKeepsNullAndEmptyStringApart() throws Exception {
+      // ::6 .. ' abc'::5 selects products 5 and 6, not the NULL rows 12, 25 and 3
+      Set<Object> result = targetValues(
+         "PID", new Object[] { "", 6 }, new Object[] { " abc", 5 });
+      assertEquals(Set.of("5.0", "6.0"), result);
+   }
+
+   @Test
+   void rangeEndingOnEmptyStringDoesNotIncludeOtherNullRows() throws Exception {
+      // the NULL ticks sort ahead of the empty string: product 3 is before 25
+      Set<Object> result = targetValues(
+         "PID", new Object[] { "__null__", 25 }, new Object[] { "", 6 });
+      assertEquals(Set.of("6.0", "25.0"), result);
    }
 }

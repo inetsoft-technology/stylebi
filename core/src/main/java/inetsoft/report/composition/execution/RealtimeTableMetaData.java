@@ -29,7 +29,6 @@ import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.asset.internal.ColumnIndexMap;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
-import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.SelectionVSAssembly;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.xmla.MemberObject;
@@ -556,6 +555,10 @@ public class RealtimeTableMetaData extends TableMetaData {
                }
                else {
                   tuple.set(i, cols[i].addValue(val));
+
+                  if(val instanceof CharSequence && ((CharSequence) val).length() == 0) {
+                     tuple.setEmpty(i);
+                  }
                }
             }
 
@@ -690,12 +693,14 @@ public class RealtimeTableMetaData extends TableMetaData {
       /**
        * Check if the row meets the range conditions.
        */
-      boolean accept(int[] tuple) {
+      boolean accept(int[] tuple, long emptyMask) {
          if(evaluated != null) {
             int vidx = tuple[metas[0].getIndex()];
 
-            // -1 is an overflow column value, evaluated as before (not cached)
-            if(vidx >= 0) {
+            // -1 is an overflow column value, evaluated as before (not cached). The null item
+            // of a column with empty strings is not cached either, as its rows are a mix of
+            // null and empty string values that a range tells apart (Bug #82974)
+            if(vidx >= 0 && !(metas[0].hasEmptyString() && metas[0].getValue(vidx) == null)) {
                if(evaluated.get(vidx)) {
                   return matched.get(vidx);
                }
@@ -707,10 +712,10 @@ public class RealtimeTableMetaData extends TableMetaData {
                }
                catch(Exception ex) {
                   // ignore it for cancelling query, evaluated as before (not cached)
-                  return evaluate(tuple, new Object[0]);
+                  return evaluate(tuple, new Object[0], emptyMask);
                }
 
-               boolean ok = evaluate(tuple, new Object[] { val });
+               boolean ok = evaluate(tuple, new Object[] { val }, emptyMask);
                evaluated.set(vidx);
 
                if(ok) {
@@ -736,10 +741,10 @@ public class RealtimeTableMetaData extends TableMetaData {
             // ignore it for cancelling query
          }
 
-         return evaluate(tuple, vals);
+         return evaluate(tuple, vals, emptyMask);
       }
 
-      private boolean evaluate(int[] tuple, Object[] vals) {
+      private boolean evaluate(int[] tuple, Object[] vals, long emptyMask) {
          for(int g = 0, i = 0; g < groupEnds.length; g++) {
             int end = groupEnds[g];
             boolean ok = false;
@@ -749,7 +754,7 @@ public class RealtimeTableMetaData extends TableMetaData {
                Object cond = conds[i];
 
                if(cond instanceof CubeRange ? ((CubeRange) cond).evaluate(tuple) :
-                  evaluateRange((RangeCondition) cond, vals))
+                  evaluateRange((RangeCondition) cond, vals, emptyMask))
                {
                   ok = true;
                   break;
@@ -770,43 +775,23 @@ public class RealtimeTableMetaData extends TableMetaData {
       /**
        * Evaluate a range on the values of a row. The meta data keeps an empty string and a
        * null as one null item, but a slider range distinguishes them (an empty string sorts
-       * after null, Bug #82974). A null item is therefore accepted if it meets the range
-       * either as null or as an empty string, so the blank item stays compatible when the
-       * range ends or starts on the empty string tick.
+       * after null, Bug #82974). The row remembers which of its null items were an empty
+       * string, and those are compared as an empty string, the others as null.
        */
-      private boolean evaluateRange(RangeCondition cond, Object[] vals) {
-         if(cond.evaluate(vals)) {
-            return true;
-         }
+      private boolean evaluateRange(RangeCondition cond, Object[] vals, long emptyMask) {
+         if(emptyMask != 0 && vals.length > 0) {
+            vals = vals.clone();
 
-         List<Integer> blanks = new ArrayList<>();
+            for(int i = 0; i < vals.length && i < metas.length; i++) {
+               int col = metas[i].getIndex();
 
-         for(int i = 0; i < vals.length && i < metas.length; i++) {
-            if(vals[i] == null && (metas[i].getType() == null || XSchema.STRING.equals(metas[i].getType()))) {
-               blanks.add(i);
-            }
-         }
-
-         if(blanks.isEmpty() || blanks.size() > 4) {
-            return false;
-         }
-
-         // try every combination of null / empty string for the blank items, except all null
-         for(int mask = 1; mask < (1 << blanks.size()); mask++) {
-            Object[] copy = vals.clone();
-
-            for(int b = 0; b < blanks.size(); b++) {
-               if((mask & (1 << b)) != 0) {
-                  copy[blanks.get(b)] = "";
+               if(vals[i] == null && col < 64 && (emptyMask & (1L << col)) != 0) {
+                  vals[i] = "";
                }
             }
-
-            if(cond.evaluate(copy)) {
-               return true;
-            }
          }
 
-         return false;
+         return cond.evaluate(vals);
       }
 
       private final ColumnMetaData[] metas;
@@ -1064,6 +1049,15 @@ public class RealtimeTableMetaData extends TableMetaData {
       }
 
       /**
+       * Mark that the value of a tuple element was an empty string, not a null.
+       */
+      public final void setEmpty(int idx) {
+         if(idx < 64) {
+            emptyMask |= 1L << idx;
+         }
+      }
+
+      /**
        * Set the measure value.
        */
       public final void setMeasure(int idx, Object val) {
@@ -1129,7 +1123,7 @@ public class RealtimeTableMetaData extends TableMetaData {
 
          // if range conditions are defined, make sure this row meets condition
          for(RangeFilter range : ranges) {
-            if(!range.accept(tuple)) {
+            if(!range.accept(tuple, emptyMask)) {
                return null;
             }
          }
@@ -1216,6 +1210,8 @@ public class RealtimeTableMetaData extends TableMetaData {
 
       private int[] tuple;
       private Object[] measures;
+      // bit i is set if the value of column i was an empty string (kept as the null item)
+      private long emptyMask;
    }
 
    // table lens for a single column
