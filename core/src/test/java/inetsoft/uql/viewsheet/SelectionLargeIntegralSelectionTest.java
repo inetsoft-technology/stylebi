@@ -69,6 +69,15 @@ class SelectionLargeIntegralSelectionTest {
    }
 
    @Test
+   void viewerDoubleTextAndHighItemKeepBoth() {
+      // the viewer sends the 2^53 item as the double text of the item value
+      Collection<Object> set = selectionSet("9.007199254740992E15", HIGH);
+      assertTrue(set.contains(new BigDecimal(LOW)), set.toString());
+      assertTrue(set.contains(new BigDecimal(HIGH)), set.toString());
+      assertTrue(set.contains(Double.valueOf(9007199254740992d)), set.toString());
+   }
+
+   @Test
    void ordinaryNumbersStillMatch() {
       Collection<Object> set = selectionSet("15", "1.5", "100000000000000000000");
       assertTrue(set.contains(15), set.toString());

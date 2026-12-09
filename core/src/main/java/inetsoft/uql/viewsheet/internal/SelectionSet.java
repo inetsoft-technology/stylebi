@@ -97,6 +97,21 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    }
 
    /**
+    * Check if two normalized values are the same key. A whole number above 2^53 that a double
+    * cannot hold is compared exactly, so it is not the same as its neighbour Double (83027);
+    * other values are compared as Tool.equals does.
+    */
+   public static boolean equalsKey(Object obj, Object obj2) {
+      if(obj != null && obj2 != null &&
+         (isExactLargeIntegral(obj) || isExactLargeIntegral(obj2)))
+      {
+         return obj.equals(obj2);
+      }
+
+      return Tool.equals(obj, obj2);
+   }
+
+   /**
     * Get the exact key of a Long/BigInteger/BigDecimal whole number that a double cannot hold.
     * @return a stripped BigDecimal for such a value, or null if the value normalizes as before.
     */
