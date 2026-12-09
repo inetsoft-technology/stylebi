@@ -51,6 +51,7 @@ import java.io.Serializable;
 import java.text.Format;
 import java.util.List;
 import java.util.*;
+import java.util.stream.IntStream;
 
 /**
  * GanttGraphGenerator generates gantt element graph.
@@ -137,6 +138,11 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
       }
 
       String startCol = GraphUtil.getName(start);
+      // the fallback for a task with no Start, only when both baseline slots are bound
+      ChartRef baselineStart = ((GanttChartInfo) info).getRTBaselineStartField();
+      String baselineCol = baselineStart != null &&
+         ((GanttChartInfo) info).getRTBaselineEndField() != null ?
+         GraphUtil.getName(baselineStart) : null;
 
       for(ChartRef ref : info.getRTYFields()) {
          if(!(ref instanceof XDimensionRef dim)) {
@@ -160,7 +166,8 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
                field.equals(fields[fields.length - 1]))
             {
                ((CategoricalScale) scale).setComparator(
-                  new StartOrder(field, startCol, order == XConstants.SORT_VALUE_ASC));
+                  new StartOrder(field, startCol, baselineCol,
+                                 order == XConstants.SORT_VALUE_ASC));
             }
          }
       }
@@ -180,26 +187,35 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
 
    /**
     * Orders the values of a task column by the earliest Start of their rows, ties (and
-    * values with no Start, placed last) in the order the values first appear in the data.
+    * values with no Start, placed last) in the order the values first appear in the data. A
+    * task with no Start on any row (only a baseline) is ordered by its earliest Baseline Start
+    * instead, when there is a baseline column.
     */
    static class StartOrder implements DataSetComparator {
-      StartOrder(String col, String startCol, boolean asc) {
+      StartOrder(String col, String startCol, String baselineCol, boolean asc) {
          this.col = col;
          this.startCol = startCol;
+         this.baselineCol = baselineCol;
          this.asc = asc;
       }
 
       private StartOrder(StartOrder proto, DataSet data) {
-         this(proto.col, proto.startCol, proto.asc);
+         this(proto.col, proto.startCol, proto.baselineCol, proto.asc);
          this.data = data;
          // the 'all' column when brushed, so the rows don't move on brushing
          String vcol = data.indexOfHeader(BrushDataSet.ALL_HEADER_PREFIX + startCol) >= 0
             ? BrushDataSet.ALL_HEADER_PREFIX + startCol : startCol;
          boolean hasStart = data.indexOfHeader(vcol) >= 0;
+         String bcol = baselineCol == null ? null :
+            data.indexOfHeader(BrushDataSet.ALL_HEADER_PREFIX + baselineCol) >= 0 ?
+            BrushDataSet.ALL_HEADER_PREFIX + baselineCol : baselineCol;
+         boolean hasBaseline = bcol != null && data.indexOfHeader(bcol) >= 0;
+         Map<Object, Object> baselines = new HashMap<>();
 
          for(int i = 0; i < data.getRowCount(); i++) {
             Object key = key(data.getData(col, i));
             Object start = hasStart ? data.getData(vcol, i) : null;
+            Object baseline = hasBaseline ? data.getData(bcol, i) : null;
             Entry entry = entries.get(key);
 
             if(entry == null) {
@@ -207,6 +223,19 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
             }
             else if(start != null && (entry.start == null || Tool.compare(start, entry.start) < 0)) {
                entry.start = start;
+            }
+
+            Object earliest = baselines.get(key);
+
+            if(baseline != null && (earliest == null || Tool.compare(baseline, earliest) < 0)) {
+               baselines.put(key, baseline);
+            }
+         }
+
+         // a task with no Start on any row takes its earliest Baseline Start
+         for(Map.Entry<Object, Entry> e : entries.entrySet()) {
+            if(e.getValue().start == null) {
+               e.getValue().start = baselines.get(e.getKey());
             }
          }
       }
@@ -276,6 +305,7 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
 
       private final String col;
       private final String startCol;
+      private final String baselineCol;
       private final boolean asc;
       private final Map<Object, Entry> entries = new HashMap<>();
       private transient DataSet data;
@@ -286,10 +316,12 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
     */
    private void addGanttFields() {
       GanttChartInfo ginfo = (GanttChartInfo) info;
-      // [start, end, milestone, progress], a null kept for an unbound field so the indices
-      // stay fixed. progress is per-bar data only, never on the time scale
+      // [start, end, milestone, progress, baselineStart, baselineEnd], a null kept for an
+      // unbound field so the indices stay fixed. progress is per-bar data only, never on the
+      // time scale; the baseline dates are on it (modern only), so the axis covers them
       ChartRef[] chartRefs = { ginfo.getRTStartField(), ginfo.getRTEndField(),
-                             ginfo.getRTMilestoneField(), ginfo.getRTProgressField() };
+                             ginfo.getRTMilestoneField(), ginfo.getRTProgressField(),
+                             ginfo.getRTBaselineStartField(), ginfo.getRTBaselineEndField() };
 
       for(ChartRef ref : chartRefs) {
          if(ref == null) {
@@ -626,7 +658,8 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
       if(ref == null) {
          GanttChartInfo ginfo = (GanttChartInfo) info;
          ChartRef[] grefs = { ginfo.getRTStartField(), ginfo.getRTEndField(),
-                             ginfo.getRTMilestoneField(), ginfo.getRTProgressField() };
+                             ginfo.getRTMilestoneField(), ginfo.getRTProgressField(),
+                             ginfo.getRTBaselineStartField(), ginfo.getRTBaselineEndField() };
 
          for(ChartRef gref : grefs) {
             if(gref != null && (fullname && GraphUtil.equalsName(gref, fld) ||
@@ -659,9 +692,17 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
       return fields.length > 0 ? fields[0] : null;
    }
 
-   // get non-null gantt date fields (start, end, milestone), the fields of the time scale.
+   // get non-null gantt date fields (start, end, milestone, and on a modern chart baseline
+   // start and end when both are bound), the fields of the time scale. progress (index 3) is
+   // never on it, nor a lone baseline slot, which draws no strip.
    private String[] getGanttFields() {
-      return ganttFields.stream().limit(3).filter(Objects::nonNull).toArray(String[]::new);
+      boolean baseline = vizContext.modern && ganttFields.size() > 5 &&
+         ganttFields.get(4) != null && ganttFields.get(5) != null;
+
+      return IntStream.range(0, ganttFields.size())
+         .filter(i -> i <= 2 || (i == 4 || i == 5) && baseline)
+         .mapToObj(ganttFields::get)
+         .filter(Objects::nonNull).toArray(String[]::new);
    }
 
    private final List<String> ganttFields = new ArrayList<>();

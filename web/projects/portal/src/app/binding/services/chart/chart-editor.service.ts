@@ -177,6 +177,12 @@ export abstract class ChartEditorService {
       else if(fieldType == "progress") {
          return ChartConstants.DROP_REGION_PROGRESS;
       }
+      else if(fieldType == "baselineStart") {
+         return ChartConstants.DROP_REGION_BASELINE_START;
+      }
+      else if(fieldType == "baselineEnd") {
+         return ChartConstants.DROP_REGION_BASELINE_END;
+      }
 
       return -1;
    }

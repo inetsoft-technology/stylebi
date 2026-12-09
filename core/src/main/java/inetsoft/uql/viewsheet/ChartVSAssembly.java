@@ -1210,6 +1210,18 @@ public class ChartVSAssembly extends DataVSAssembly
          if(cdlinfo.getProgressField() != null && equalsFieldName(refName, cdlinfo.getProgressField())) {
             cdlinfo.setProgressField(null);
          }
+
+         if(cdlinfo.getBaselineStartField() != null &&
+            equalsFieldName(refName, cdlinfo.getBaselineStartField()))
+         {
+            cdlinfo.setBaselineStartField(null);
+         }
+
+         if(cdlinfo.getBaselineEndField() != null &&
+            equalsFieldName(refName, cdlinfo.getBaselineEndField()))
+         {
+            cdlinfo.setBaselineEndField(null);
+         }
       }
    }
 

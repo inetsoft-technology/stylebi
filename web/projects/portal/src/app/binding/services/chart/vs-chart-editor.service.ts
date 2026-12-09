@@ -228,7 +228,9 @@ export class VSChartEditorService extends ChartEditorService {
       {
          return !isDimension;
       }
-      else if(dropType == "start" || dropType == "end" || dropType == "milestone") {
+      else if(dropType == "start" || dropType == "end" || dropType == "milestone" ||
+              dropType == "baselineStart" || dropType == "baselineEnd")
+      {
          // a date dimension is accepted too, the server converts it to a measure
          return this.isDateField(val);
       }

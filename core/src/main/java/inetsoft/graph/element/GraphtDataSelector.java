@@ -33,4 +33,12 @@ public interface GraphtDataSelector extends Serializable {
     * @param fields if not null, the fields that are used in the caller's calculation.
     */
    boolean accept(DataSet data, int row, String[] fields);
+
+   /**
+    * Check if an accepted row is kept for an auxiliary mark only, with no primary shape of
+    * its own to draw.
+    */
+   default boolean isStripOnly(DataSet data, int row) {
+      return false;
+   }
 }

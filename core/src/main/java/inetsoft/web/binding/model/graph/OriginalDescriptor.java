@@ -70,6 +70,8 @@ public class OriginalDescriptor {
    public static final String END = "End";
    public static final String MILESTONE = "Milestone";
    public static final String PROGRESS = "Progress";
+   public static final String BASELINE_START = "BaselineStart";
+   public static final String BASELINE_END = "BaselineEnd";
    /**
     * Shape legend.
     */

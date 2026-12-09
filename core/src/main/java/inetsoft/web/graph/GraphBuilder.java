@@ -1125,6 +1125,9 @@ public class GraphBuilder {
       // Only report a centroid we actually derived from a shape; a degenerate region would
       // otherwise publish (0,0) and pull anything anchored to it into the corner.
       boolean hasCentroid = false;
+      // a bar's first sub-region is the bar, a second its Gantt baseline strip: the bar anchors
+      boolean firstCentroid = childArea instanceof VisualObjectArea &&
+         childArea.getVisualizable() instanceof BarVO;
 
       for(int i = 0; i < shapes.size(); i++) {
          Shape shape = shapes.get(i);
@@ -1134,7 +1137,10 @@ public class GraphBuilder {
          if(!Double.isNaN(bounds.getY()) && !Double.isNaN(bounds.getX())) {
             // Inside the guard: a trailing NaN sub-shape would otherwise round to (0,0) and
             // overwrite a good centroid from an earlier one.
-            centroid.setLocation(bounds.getCenterX(), bounds.getCenterY());
+            if(!hasCentroid || !firstCentroid) {
+               centroid.setLocation(bounds.getCenterX(), bounds.getCenterY());
+            }
+
             hasCentroid = true;
             List<double[][]> subRegionCoordinates = new ArrayList<>();
 

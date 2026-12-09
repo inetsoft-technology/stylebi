@@ -585,6 +585,41 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
       this.progressField = progressField;
    }
 
+   public ChartRefModel getBaselineStartField() {
+      return baselineStartField;
+   }
+
+   public void setBaselineStartField(ChartRefModel baselineStartField) {
+      this.baselineStartField = baselineStartField;
+   }
+
+   public ChartRefModel getBaselineEndField() {
+      return baselineEndField;
+   }
+
+   public void setBaselineEndField(ChartRefModel baselineEndField) {
+      this.baselineEndField = baselineEndField;
+   }
+
+   /**
+    * Get the baseline strip color as a hex string, null for the default gray.
+    */
+   public String getBaselineColor() {
+      return baselineColor;
+   }
+
+   public void setBaselineColor(String baselineColor) {
+      this.baselineColor = baselineColor;
+   }
+
+   public boolean isBaselineFollowsBar() {
+      return baselineFollowsBar;
+   }
+
+   public void setBaselineFollowsBar(boolean baselineFollowsBar) {
+      this.baselineFollowsBar = baselineFollowsBar;
+   }
+
    public boolean isStackMeasures() {
       return stackMeasures;
    }
@@ -709,6 +744,10 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
    private ChartRefModel endField;
    private ChartRefModel milestoneField;
    private ChartRefModel progressField;
+   private ChartRefModel baselineStartField;
+   private ChartRefModel baselineEndField;
+   private String baselineColor;
+   private boolean baselineFollowsBar;
    // tree chart info
    private boolean supportsPathField;
    private boolean pointLine;

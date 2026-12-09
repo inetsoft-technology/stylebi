@@ -25,4 +25,19 @@ describe("ChangeChartRefEvent", () => {
 
       expect(event.model.progressField).toBe(progress);
    });
+
+   it("change-chart-ref-event carries the baseline fields", () => {
+      const start = <any> { name: "Planned Start" };
+      const end = <any> { name: "Planned End" };
+      const model = <any> {
+         baselineStartField: start, baselineEndField: end, baselineColor: "#336699",
+         baselineFollowsBar: true
+      };
+      const event = new ChangeChartRefEvent("Chart1", null, model, "baselineStart");
+
+      expect(event.model.baselineStartField).toBe(start);
+      expect(event.model.baselineEndField).toBe(end);
+      expect(event.model.baselineColor).toBe("#336699");
+      expect(event.model.baselineFollowsBar).toBe(true);
+   });
 });

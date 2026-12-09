@@ -155,6 +155,12 @@ public class ChartRefModelFactoryService {
       else if(OriginalDescriptor.PROGRESS.equals(source) && cinfo instanceof GanttChartInfo) {
          return ((GanttChartInfo) cinfo).getProgressField();
       }
+      else if(OriginalDescriptor.BASELINE_START.equals(source) && cinfo instanceof GanttChartInfo) {
+         return ((GanttChartInfo) cinfo).getBaselineStartField();
+      }
+      else if(OriginalDescriptor.BASELINE_END.equals(source) && cinfo instanceof GanttChartInfo) {
+         return ((GanttChartInfo) cinfo).getBaselineEndField();
+      }
       else if(OriginalDescriptor.ALL.equals(source)) {
          // use clone info insteadof cinfo, to avoid the bug like drag color
          // field to shape, the colorfield will be updated to null, when

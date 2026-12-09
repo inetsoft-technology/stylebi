@@ -497,7 +497,9 @@ export class BindingEditor implements OnInit, AfterViewInit, OnDestroy {
             !!chartBModel.startField ||
             !!chartBModel.endField ||
             !!chartBModel.milestoneField ||
-            !!chartBModel.progressField;
+            !!chartBModel.progressField ||
+            !!chartBModel.baselineStartField ||
+            !!chartBModel.baselineEndField;
       }
       else if(bmodel.groups) {
          let tableBModel: TableBindingModel = <TableBindingModel> bmodel;

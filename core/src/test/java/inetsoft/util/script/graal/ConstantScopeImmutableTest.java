@@ -345,7 +345,7 @@ class ConstantScopeImmutableTest {
 
    // member counts of the two scopes (less the map-type names); bump these when a constant is
    // added to ChartConstants or StyleConstants
-   private static final Map<String, Integer> EXPECTED_SIZES = Map.of("Chart", 221, "StyleConstant", 511);
+   private static final Map<String, Integer> EXPECTED_SIZES = Map.of("Chart", 223, "StyleConstant", 513);
    // the map-type names added to each scope from the installed map data
    private static final int EXPECTED_MAP_TYPES = 6;
 

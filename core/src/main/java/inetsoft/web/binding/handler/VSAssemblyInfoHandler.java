@@ -785,6 +785,14 @@ public class VSAssemblyInfoHandler {
          if(!isAvailableQueryField(ginfo.getProgressField(), ncols)) {
             ginfo.setProgressField(null);
          }
+
+         if(!isAvailableQueryField(ginfo.getBaselineStartField(), ncols)) {
+            ginfo.setBaselineStartField(null);
+         }
+
+         if(!isAvailableQueryField(ginfo.getBaselineEndField(), ncols)) {
+            ginfo.setBaselineEndField(null);
+         }
       }
 
       validateAestheticFields(info, ncols);

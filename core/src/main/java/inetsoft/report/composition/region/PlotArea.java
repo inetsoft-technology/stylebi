@@ -1116,6 +1116,8 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             list.add(((GanttChartInfo) chartInfo).getRTMilestoneField());
             // last, so a custom tooltip's {n} indices for the other fields do not move
             list.add(((GanttChartInfo) chartInfo).getRTProgressField());
+            list.add(((GanttChartInfo) chartInfo).getRTBaselineStartField());
+            list.add(((GanttChartInfo) chartInfo).getRTBaselineEndField());
          }
       }
 
@@ -1570,6 +1572,21 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             tips.put(progressVar, Catalog.getCatalog().getString("Progress"));
          }
 
+         // the modern Gantt bar's Baseline Start and End (null unless both are bound): one
+         // "Baseline" line, the two dates formatted like the Start and End
+         final String baselineStart = element instanceof IntervalElement bar ?
+            bar.getBaselineStartVar() : null;
+         final String baselineEnd = baselineStart == null ? null :
+            ((IntervalElement) element).getBaselineEndVar();
+
+         if(baselineStart != null) {
+            tips.put(baselineStart, Catalog.getCatalog().getString("Baseline"));
+         }
+
+         // a row with only a baseline has no bar: just its labels and the baseline line
+         final boolean stripOnly = evo.getGeometry() instanceof IntervalGeometry ig &&
+            ig.isStripOnly();
+
          int measurePairs = 0;
 
          for(int k = 0; k < cols.length; k++) {
@@ -1590,6 +1607,11 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
                boolean useSub = false;
 
                if(name == null || name.trim().length() == 0) {
+                  continue;
+               }
+
+               // the Start, End and Milestone of a row with no bar
+               if(stripOnly && cols[k] == measures) {
                   continue;
                }
 
@@ -1652,13 +1674,36 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
                   }
                }
 
+               if(baselineStart != null && baselineStart.equals(name)) {
+                  ChartRef startRef = ((GanttChartInfo) chartInfo).getRTStartField();
+                  Format dfmt = fmts.getFormat(
+                     startRef == null ? baselineStart : GraphUtil.getName(startRef));
+                  String from = getDataString(useSub ? subset : dataset, baselineStart,
+                                              useSub ? subidx : index, dfmt, false, evo, egraph,
+                                              null);
+                  String to = getDataString(useSub ? subset : dataset, baselineEnd,
+                                            useSub ? subidx : index, dfmt, false, evo, egraph,
+                                            null);
+
+                  // the line is for a baseline with both dates
+                  if(from.isEmpty() || to.isEmpty()) {
+                     continue;
+                  }
+
+                  label = value = from + " " + Catalog.getCatalog().getString("to") + " " + to;
+               }
+               // printed with the Baseline Start
+               else if(baselineEnd != null && baselineEnd.equals(name)) {
+                  continue;
+               }
+
                if(progressVar != null && progressVar.equals(name)) {
                   double fraction = IntervalElement.progressFraction(
                      getData(useSub ? subset : dataset, name, useSub ? subidx : index, evo,
                              egraph));
 
-                  // a blank or non-numeric Progress adds no line
-                  if(Double.isNaN(fraction)) {
+                  // a blank or non-numeric Progress adds no line, nor does a row with no bar
+                  if(Double.isNaN(fraction) || stripOnly) {
                      continue;
                   }
 

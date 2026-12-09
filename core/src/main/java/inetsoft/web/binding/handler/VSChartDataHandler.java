@@ -1135,6 +1135,20 @@ public class VSChartDataHandler {
                ganttVSChartInfo.setProgressField(null);
                changed = true;
             }
+
+            if(ganttVSChartInfo.getBaselineStartField() != null &&
+               chartHandler.equalsFieldName(refName, ganttVSChartInfo.getBaselineStartField()))
+            {
+               ganttVSChartInfo.setBaselineStartField(null);
+               changed = true;
+            }
+
+            if(ganttVSChartInfo.getBaselineEndField() != null &&
+               chartHandler.equalsFieldName(refName, ganttVSChartInfo.getBaselineEndField()))
+            {
+               ganttVSChartInfo.setBaselineEndField(null);
+               changed = true;
+            }
          }
       }
       else if(changeType == CONVERT_TO_MEASURE) {

@@ -1560,7 +1560,8 @@ public class ChangeChartTypeProcessor extends ChangeChartProcessor {
 
          List<ChartRef> ganttFields = new ArrayList<>(
             Arrays.asList(info2.getStartField(), info2.getEndField(), info2.getMilestoneField(),
-                          info2.getProgressField()));
+                          info2.getProgressField(), info2.getBaselineStartField(),
+                          info2.getBaselineEndField()));
 
          while(!ganttFields.isEmpty()) {
             ChartRef ref = ganttFields.remove(0);

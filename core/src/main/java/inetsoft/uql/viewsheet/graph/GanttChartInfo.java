@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet.graph;
 
+import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -87,6 +88,56 @@ public interface GanttChartInfo extends MergedChartInfo {
     * Set the progress field.
     */
    public void setProgressField(ChartRef ref);
+
+   /**
+    * Get the baseline start field.
+    */
+   public ChartRef getBaselineStartField();
+
+   /**
+    * Get the runtime baseline start field.
+    */
+   public ChartRef getRTBaselineStartField();
+
+   /**
+    * Set the baseline start field.
+    */
+   public void setBaselineStartField(ChartRef ref);
+
+   /**
+    * Get the baseline end field.
+    */
+   public ChartRef getBaselineEndField();
+
+   /**
+    * Get the runtime baseline end field.
+    */
+   public ChartRef getRTBaselineEndField();
+
+   /**
+    * Set the baseline end field.
+    */
+   public void setBaselineEndField(ChartRef ref);
+
+   /**
+    * Get the baseline strip color, null for the default gray.
+    */
+   public Color getBaselineColor();
+
+   /**
+    * Set the baseline strip color, null for the default gray.
+    */
+   public void setBaselineColor(Color color);
+
+   /**
+    * Check if the baseline strip follows the bar color.
+    */
+   public boolean isBaselineFollowsBar();
+
+   /**
+    * Set whether the baseline strip follows the bar color.
+    */
+   public void setBaselineFollowsBar(boolean follows);
 
    default List<ChartAggregateRef> getGanttFields(boolean runtime) {
       return getGanttFields(runtime, true);

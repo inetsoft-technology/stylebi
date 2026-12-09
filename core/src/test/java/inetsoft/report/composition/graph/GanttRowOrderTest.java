@@ -108,6 +108,40 @@ class GanttRowOrderTest {
                    plot(XConstants.SORT_VALUE_ASC, false).order());
    }
 
+   @Test
+   void testTaskWithoutStartSortsByBaselineStart() {
+      // Gamma and Delta have no Start on any row (baseline only); they order by their earliest
+      // Baseline Start (Gamma has two rows, its earliest is Jan 1) among the tasks with a Start
+      // order: a task with no Start of any kind still goes last
+      Object[][] body = {
+         { "Early", date(2, 1), date(2, 10), date(4, 1), date(4, 9) },
+         { "Delta", null, null, date(1, 20), date(1, 28) },
+         { "Gamma", null, null, date(3, 1), date(3, 9) },
+         { "Gamma", null, null, date(1, 1), date(1, 9) },
+         { "Blank", null, null, null, null },
+      };
+
+      Rows asc = plot(XConstants.SORT_VALUE_ASC, true, body, true);
+      assertEquals(List.of("Gamma", "Delta", "Early", "Blank"), asc.order(),
+                   "baseline-only tasks sort by their earliest Baseline Start, as the others "
+                   + "sort by their Start");
+   }
+
+   @Test
+   void testTaskWithStartIgnoresBaseline() {
+      // the Baseline Start never overrides a Start: Late starts Feb 1 though its baseline
+      // began Jan 1, Soon starts Jan 15 though its baseline begins Mar 1
+      Object[][] body = {
+         { "Late", date(2, 1), date(2, 10), date(1, 1), date(1, 9) },
+         { "Soon", date(1, 15), date(1, 20), date(3, 1), date(3, 9) },
+      };
+
+      assertEquals(List.of("Soon", "Late"),
+                   plot(XConstants.SORT_VALUE_ASC, true, body, true).order());
+      assertEquals(List.of("Late", "Soon"),
+                   plot(XConstants.SORT_VALUE_DESC, true, body, true).order());
+   }
+
    private record Rows(DataSet data, VGraph vgraph, CategoricalScale scale) {
       // the task names from the top row down
       List<String> order() {
@@ -165,10 +199,17 @@ class GanttRowOrderTest {
    }
 
    private static Rows plot(int order, boolean modern) {
+      return plot(order, modern, ROWS, false);
+   }
+
+   // the body's columns are Task, Start, End, then Baseline Start and End when baseline
+   private static Rows plot(int order, boolean modern, Object[][] body, boolean baseline) {
       VSChartDimensionRef dim = new VSChartDimensionRef(new BaseField("Task"));
       dim.setGroupColumnValue("Task");
       VSChartAggregateRef start = agg("Start", "Min");
       VSChartAggregateRef end = agg("End", "Max");
+      VSChartAggregateRef bls = baseline ? agg("BaselineStart", "Min") : null;
+      VSChartAggregateRef ble = baseline ? agg("BaselineEnd", "Max") : null;
       dim.setOrder(order);
 
       if(order == XConstants.SORT_VALUE_ASC || order == XConstants.SORT_VALUE_DESC) {
@@ -185,9 +226,19 @@ class GanttRowOrderTest {
       gantt.setRTStartField(start);
       gantt.setRTEndField(end);
 
-      Object[][] rows = new Object[ROWS.length + 1][];
-      rows[0] = new Object[] { "Task", GraphUtil.getName(start), GraphUtil.getName(end) };
-      System.arraycopy(ROWS, 0, rows, 1, ROWS.length);
+      if(baseline) {
+         gantt.setBaselineStartField(bls);
+         gantt.setRTBaselineStartField(bls);
+         gantt.setBaselineEndField(ble);
+         gantt.setRTBaselineEndField(ble);
+      }
+
+      Object[][] rows = new Object[body.length + 1][];
+      rows[0] = baseline ?
+         new Object[] { "Task", GraphUtil.getName(start), GraphUtil.getName(end),
+                        GraphUtil.getName(bls), GraphUtil.getName(ble) } :
+         new Object[] { "Task", GraphUtil.getName(start), GraphUtil.getName(end) };
+      System.arraycopy(body, 0, rows, 1, body.length);
       DefaultDataSet data = new DefaultDataSet(rows);
       // the column order the dimension gives, as VSDataSet sets it from the binding
       data.setComparator("Task", dim.createComparator(data));

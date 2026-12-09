@@ -1,0 +1,6 @@
+Task,Start Date,End Date,Baseline Start,Baseline End,Progress,Milestone Date,Milestone
+Design,2026-01-05,2026-01-16,2026-01-05,2026-01-12,0.8,,
+Build,2026-01-14,2026-02-06,2026-01-12,2026-01-30,0.4,,
+Test,2026-02-02,2026-02-13,,,0.1,,
+Plan only,,,2026-01-08,2026-01-20,,,
+Ship,2026-02-13,2026-02-13,2026-02-10,2026-02-10,,2026-02-13,Release
