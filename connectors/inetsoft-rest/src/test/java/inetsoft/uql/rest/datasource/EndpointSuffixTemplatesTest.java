@@ -175,6 +175,39 @@ class EndpointSuffixTemplatesTest {
    }
 
    @Test
+   void zohoRecordSearchAcceptsAnyOneOfTheSearchParameters() throws Exception {
+      String raw = suffix("zohocrm", "Record Search");
+      SuffixTemplate template = new SuffixTemplate(raw);
+      List<String> required = new ArrayList<>();
+
+      for(TemplateComponent c : template.getPath()) {
+         if(c.isVariable() && c.isRequired()) {
+            required.add(c.getValue());
+         }
+      }
+
+      for(TemplateComponent c : template.getQuery().values()) {
+         if(c.isVariable() && c.isRequired()) {
+            required.add(c.getValue());
+         }
+      }
+
+      assertEquals(Collections.singletonList("Module API Name"), required, raw);
+
+      template.setVariable("Module API Name", "Leads");
+      template.setVariable("Email", "omar@haddad.example.com");
+      String built = template.build();
+      assertTrue(built.startsWith("/crm/v2/Leads/search?email=omar"), built);
+      assertFalse(built.contains("criteria"), built);
+
+      SuffixTemplate withCriteria = new SuffixTemplate(raw);
+      withCriteria.setVariable("Module API Name", "Leads");
+      withCriteria.setVariable("Criteria", "(Lead_Source:equals:Trade Show)");
+      assertTrue(withCriteria.build().startsWith("/crm/v2/Leads/search?criteria="),
+                 withCriteria.build());
+   }
+
+   @Test
    void twitterUsersByIdsNamesTheIdsParameter() throws Exception {
       assertTrue(suffix("twitter", "Users by IDs").contains("/2/users?ids={User IDs}"));
    }
