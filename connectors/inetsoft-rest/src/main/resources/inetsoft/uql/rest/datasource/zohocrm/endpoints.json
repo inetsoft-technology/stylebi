@@ -106,7 +106,7 @@
     {
       "name": "Record Search",
       "paged": true,
-      "suffix": "/crm/v2/{Module API Name}/search?criteria={Criteria}&email={Email?}&phone={Phone?}&word={Word?}&converted={Converted?:true|false|both}&approved={Approved?:true|false|both}"
+      "suffix": "/crm/v2/{Module API Name}/search?criteria={Criteria?}&email={Email?}&phone={Phone?}&word={Word?}&converted={Converted?:true|false|both}&approved={Approved?:true|false|both}"
     },
     {
       "name": "Related Records",
