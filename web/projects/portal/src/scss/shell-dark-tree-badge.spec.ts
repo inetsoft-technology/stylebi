@@ -24,8 +24,9 @@
  * strong text) in place of the brown primary mix; the light shell compiles identically, and inside
  * content the roles are reset to initial so the fallback applies there too.
  *
- * The pill edge is under 3:1 against the tree surfaces. That is accepted: the count text carries the
- * meaning (#E6E0E9 on #5E5A66, 5.18, 1.4.3); the pill is decorative.
+ * The pill edge is under 3:1 against the tree surfaces (2.09 on the binding tree, 1.64 on a hovered
+ * row, 1.36 on a selected row). That is accepted: the count text carries the meaning (#E6E0E9 on
+ * #5E5A66, 5.18, 1.4.3); the pill is decorative.
  */
 import { readFileSync } from "fs";
 import { dirname, join } from "path";
@@ -139,16 +140,21 @@ describe("shell dark tree badge (#9443)", () => {
 
       // the colours, read from _shell-dark.scss: pill $dark-border-strong, text $dark-text-strong; the
       // binding tree and its container are $dark-surface-subtle (--inet-shell-surface-subtle; measured
-      // live), a selected row $dark-selected-bg (--inet-shell-selected-bg-color)
+      // live), a hovered row $dark-surface-hover-subtle (the subtle hover the $surface-hover-containers
+      // map in _variables.scss gives .binding-editor .left-container), a selected row $dark-selected-bg
+      // (--inet-shell-selected-bg-color)
       const pill = sassLiteral(dark, "dark-border-strong");
       const text = sassLiteral(dark, "dark-text-strong");
       const surface = sassLiteral(dark, "dark-surface-subtle");
+      const hover = sassLiteral(dark, "dark-surface-hover-subtle");
       const selected = sassLiteral(dark, "dark-selected-bg");
-      expect([pill, text, surface, selected]).toEqual(["#5E5A66", "#E6E0E9", "#2D2B30", "#4A4750"]);
+      expect([pill, text, surface, hover, selected])
+         .toEqual(["#5E5A66", "#E6E0E9", "#2D2B30", "#3E3B42", "#4A4750"]);
 
       expectRatio(contrast(text, pill), 5.18, "count text on the pill (1.4.3)");
       expect(contrast(text, pill)).toBeGreaterThanOrEqual(4.5);
       expectRatio(contrast(pill, surface), 2.09, "pill against the binding tree");
+      expectRatio(contrast(pill, hover), 1.64, "pill against a hovered row");
       expectRatio(contrast(pill, selected), 1.36, "pill against a selected row");
    });
 });
