@@ -38,8 +38,8 @@ import inetsoft.report.composition.graph.GraphTypeUtil;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.composition.region.TextArea;
 import inetsoft.report.composition.region.*;
-import inetsoft.sree.SreeEnv;
 import inetsoft.report.internal.*;
+import inetsoft.sree.SreeEnv;
 import inetsoft.uql.XCube;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
@@ -196,7 +196,7 @@ public class GraphBuilder {
          VSChartModel vmodel = (VSChartModel) this.model;
 
          vmodel.setPlotFilterEnabled(isPlotFilterEnabled());
-         vmodel.setHyperlinkIndicator("true".equals(SreeEnv.getProperty("hyperlink.indicator")));
+         vmodel.setHyperlinkIndicator(isHyperlinkIndicator());
          vmodel.setDateComparisonEnabled(assembly.getChartInfo().isDateComparisonEnabled());
          vmodel.setDateComparisonDefined(
             DateComparisonUtil.isDateComparisonDefined(assembly.getChartInfo()));
@@ -671,7 +671,10 @@ public class GraphBuilder {
          }
 
          // the colour the labels are drawn in, for the client's hover cue of a linked label
-         axisBuilder.labelColor(getAxisLabelColor(axisArea));
+         // (the classic look ships no cue fields)
+         if(chartArea != null && chartArea.isModern()) {
+            axisBuilder.labelColor(getAxisLabelColor(axisArea));
+         }
 
          chartObject = axisBuilder.build();
       }
@@ -1596,6 +1599,13 @@ public class GraphBuilder {
       }
 
       return "#" + Tool.colorToHTMLString(color);
+   }
+
+   /**
+    * Check if the client shows the link cue of a hyperlink (the hyperlink.indicator property).
+    */
+   static boolean isHyperlinkIndicator() {
+      return "true".equals(SreeEnv.getProperty("hyperlink.indicator"));
    }
 
    // reduce edges to reduce the json size

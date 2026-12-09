@@ -118,6 +118,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    private hoverRegion: ChartRegion = null;
    // how many touch dots the last redraw drew and left out, for reporting
    dotStats: ChartTool.LinkDotStats = null;
+   private touchOnly: boolean = null;
    resizeCursor: string = null;
    resizeIdx: number = 0;
    altDown = false;
@@ -194,7 +195,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
     * The server's hyperlink.indicator. A model without it (an older one) has it on.
     */
    private get hyperlinkIndicator(): boolean {
-      return (<any> this.model)?.hyperlinkIndicator !== false;
+      return this.model?.hyperlinkIndicator !== false;
    }
 
    /**
@@ -202,6 +203,15 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
     * A browser without matchMedia is taken to have hover.
     */
    private isTouchOnly(): boolean {
+      // evaluated once per redraw (drawOverlay); the mouse moves between redraws reuse it
+      if(this.touchOnly == null) {
+         this.touchOnly = this.queryTouchOnly();
+      }
+
+      return this.touchOnly;
+   }
+
+   private queryTouchOnly(): boolean {
       try {
          return typeof window.matchMedia === "function" &&
             !!window.matchMedia("(hover: none)")?.matches;
@@ -213,6 +223,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
 
    protected drawOverlay(): void {
       this.dotStats = null;
+      this.touchOnly = null;
       const context = this.getContext();
       const color = this.chartObject?.labelColor;
 

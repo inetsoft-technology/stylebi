@@ -129,13 +129,24 @@ public class ChartArea extends DefaultArea {
     * Constructor.
     */
    public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI, ChartInfo cinfo) {
-      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null);
+      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null, false);
+   }
+
+   /**
+    * Constructor.
+    * @param modern true for a chart of the modern look, which gets the axis-label link cue
+    * fields; the classic look is built exactly as before.
+    */
+   public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI, ChartInfo cinfo,
+                    boolean modern)
+   {
+      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null, modern);
    }
 
    public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI,
                     ChartInfo cinfo, String chartName)
    {
-      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, chartName);
+      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, chartName, false);
    }
 
    /**
@@ -164,7 +175,7 @@ public class ChartArea extends DefaultArea {
    {
       this(graphPair.getRealSizeVGraph(), graphPair.getExpandedVGraph(),
            graphPair.getEGraph(), graphPair.getData(), linkURI, cinfo, cube,
-           drill, lightWeight, chartName);
+           drill, lightWeight, chartName, graphPair.isModern());
       this.cscript = graphPair.isChangedByScript();
    }
 
@@ -178,10 +189,11 @@ public class ChartArea extends DefaultArea {
     */
    private ChartArea(VGraph vgraph, VGraph evgraph, EGraph egraph, DataSet data,
                      String linkURI, ChartInfo cinfo, XCube cube, boolean drill,
-                     boolean lightWeight, String chartName)
+                     boolean lightWeight, String chartName, boolean modern)
    {
       super(vgraph, GTool.getFlipYTransform(vgraph));
 
+      this.modern = modern;
       this.setLightWeight(lightWeight);
       this.cube = cube;
       this.vgraph = vgraph;
@@ -194,6 +206,13 @@ public class ChartArea extends DefaultArea {
 
    public EGraph getEGraph() {
       return egraph;
+   }
+
+   /**
+    * Check if the chart is of the modern look.
+    */
+   public boolean isModern() {
+      return modern;
    }
 
    /**
@@ -1274,7 +1293,8 @@ public class ChartArea extends DefaultArea {
     * dimension hyperlink or a drill.
     */
    private boolean hasLinkCue(DefaultAxis axis, String field) {
-      if(field == null || isLightWeight()) {
+      // the classic look draws its links as before and takes no cue
+      if(!modern || field == null || isLightWeight()) {
          return false;
       }
 
@@ -1352,6 +1372,7 @@ public class ChartArea extends DefaultArea {
    private FixedArea facetBRArea;
    private boolean hasLegend;
    private boolean cscript;
+   private final boolean modern;
    private boolean drill = true;
    private IndexedSet<String> palette;
    private String linkURI;

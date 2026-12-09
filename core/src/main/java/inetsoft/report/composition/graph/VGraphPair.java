@@ -2949,6 +2949,13 @@ public class VGraphPair {
    }
 
    /**
+    * Check if the chart is of the modern look.
+    */
+   public boolean isModern() {
+      return modern;
+   }
+
+   /**
     * Check if the chart is changed by script (element, data, etc).
     */
    public boolean isChangedByScript() {

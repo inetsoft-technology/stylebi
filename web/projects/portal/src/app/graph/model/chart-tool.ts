@@ -1342,6 +1342,9 @@ export namespace ChartTool {
       const r = LINK_DOT_DIAMETER / 2;
       const labels = regions.filter(reg => !!reg && !reg.noselect && !!reg.pts && isNeighbor(reg));
       const bounds = new Map<ChartRegion, number[]>();
+      // the labels indexed once by the grid cells their boxes cover, so a dot is tested only
+      // against the labels near it and a few hundred labels cost no more than a few hundred tests
+      const index = new LinkRegionIndex(labels, bounds);
 
       context.save();
       context.setTransform(1, 0, 0, 1, 0, 0);
@@ -1371,8 +1374,9 @@ export namespace ChartTool {
 
          const corners = [[cx, cy], [cx - r, cy - r], [cx + r, cy - r], [cx - r, cy + r],
                           [cx + r, cy + r]];
-         const onLabel = labels.some(other => other !== region &&
-            corners.some(([px, py]) => regionContains(other, px + offsetX, py + offsetY, bounds)));
+         const onLabel = corners.some(([px, py]) =>
+            index.candidates(px + offsetX, py + offsetY).some(other => other !== region &&
+               regionContains(other, px + offsetX, py + offsetY, bounds)));
 
          if(onLabel) {
             stats.skippedNeighbor++;
@@ -1389,10 +1393,58 @@ export namespace ChartTool {
       return stats;
    }
 
-   // check if a point is inside a (rectangle or polygon) region; bounds caches the region boxes
-   function regionContains(region: ChartRegion, x: number, y: number,
-                           bounds: Map<ChartRegion, number[]>): boolean
-   {
+   const LINK_INDEX_CELL = 64;
+   // a box covering more cells than this is kept apart and tried for every point
+   const LINK_INDEX_MAX_CELLS = 16;
+
+   /** A grid over the bounding boxes of regions: the regions whose box may contain a point. */
+   class LinkRegionIndex {
+      private cells = new Map<string, ChartRegion[]>();
+      private large: ChartRegion[] = [];
+
+      constructor(regions: ChartRegion[], bounds: Map<ChartRegion, number[]>) {
+         for(const region of regions) {
+            const box = regionBounds(region, bounds);
+
+            if(box[0] > box[2] || box[1] > box[3]) {
+               continue;
+            }
+
+            const c0 = Math.floor(box[0] / LINK_INDEX_CELL);
+            const c1 = Math.floor(box[2] / LINK_INDEX_CELL);
+            const r0 = Math.floor(box[1] / LINK_INDEX_CELL);
+            const r1 = Math.floor(box[3] / LINK_INDEX_CELL);
+
+            if((c1 - c0 + 1) * (r1 - r0 + 1) > LINK_INDEX_MAX_CELLS) {
+               this.large.push(region);
+               continue;
+            }
+
+            for(let c = c0; c <= c1; c++) {
+               for(let r = r0; r <= r1; r++) {
+                  const key = c + "," + r;
+                  const list = this.cells.get(key);
+
+                  if(list) {
+                     list.push(region);
+                  }
+                  else {
+                     this.cells.set(key, [region]);
+                  }
+               }
+            }
+         }
+      }
+
+      candidates(x: number, y: number): ChartRegion[] {
+         const list = this.cells.get(Math.floor(x / LINK_INDEX_CELL) + "," +
+                                     Math.floor(y / LINK_INDEX_CELL));
+         return list ? (this.large.length ? list.concat(this.large) : list) : this.large;
+      }
+   }
+
+   // the bounding box [minX, minY, maxX, maxY] of a region; bounds caches it
+   function regionBounds(region: ChartRegion, bounds: Map<ChartRegion, number[]>): number[] {
       let box = bounds.get(region);
 
       if(!box) {
@@ -1412,6 +1464,15 @@ export namespace ChartTool {
 
          bounds.set(region, box);
       }
+
+      return box;
+   }
+
+   // check if a point is inside a (rectangle or polygon) region; bounds caches the region boxes
+   function regionContains(region: ChartRegion, x: number, y: number,
+                           bounds: Map<ChartRegion, number[]>): boolean
+   {
+      const box = regionBounds(region, bounds);
 
       if(x < box[0] || x > box[2] || y < box[1] || y > box[3]) {
          return false;

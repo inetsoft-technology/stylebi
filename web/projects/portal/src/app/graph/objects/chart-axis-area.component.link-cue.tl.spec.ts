@@ -656,3 +656,90 @@ describe("ChartAxisArea link cue - matchMedia (D9)", () => {
       expect(Object.getOwnPropertyDescriptor(window, "matchMedia")).toEqual(before);
    });
 });
+
+describe("ChartTool.drawLinkDots - neighbour test scales with the labels", () => {
+   // the rule written out the plain way: a dot is left out when it would fall off the canvas, or
+   // on a corner or the centre of another label's rectangle
+   function bruteForce(regions: ChartRegion[], width: number, height: number): any {
+      const stats = { drawn: 0, skippedEdge: 0, skippedNeighbor: 0 };
+      const r = ChartTool.LINK_DOT_DIAMETER / 2;
+      const inside = (reg: ChartRegion, x: number, y: number) => {
+         const [[rx, ry], [rw, rh]] = (<any> reg).pts[0][0];
+         return x >= rx && x <= rx + rw && y >= ry && y <= ry + rh;
+      };
+
+      for(const region of regions) {
+         const [, , ex, ey, angle, h] = region.textBox;
+         const rad = angle * Math.PI / 180;
+         const cx = ex + Math.cos(rad) * (ChartTool.LINK_DOT_GAP + r) +
+            Math.sin(rad) * ChartTool.LINK_DOT_RISE * h;
+         const cy = ey + Math.sin(rad) * (ChartTool.LINK_DOT_GAP + r) -
+            Math.cos(rad) * ChartTool.LINK_DOT_RISE * h;
+
+         if(Math.min(cx - r, ex) < 0 || Math.min(cy - r, ey) < 0 ||
+            Math.max(cx + r, ex) > width || Math.max(cy + r, ey) > height)
+         {
+            stats.skippedEdge++;
+            continue;
+         }
+
+         const corners = [[cx, cy], [cx - r, cy - r], [cx + r, cy - r], [cx - r, cy + r],
+                          [cx + r, cy + r]];
+         const hit = regions.some(o => o !== region && corners.some(([x, y]) => inside(o, x, y)));
+         hit ? stats.skippedNeighbor++ : stats.drawn++;
+      }
+
+      return stats;
+   }
+
+   // labels of 40 px; every third one's text runs to the end of its slot, so its dot lands on
+   // the next label, and the last ones run off the canvas
+   function row(count: number): ChartRegion[] {
+      return Array.from({ length: count }, (_, i) =>
+         label(i, i * 40, 40, { textBox: [i * 40 + 2, 20, i * 40 + (i % 3 == 0 ? 39 : 20), 20, 0, 14] }));
+   }
+
+   it("[perf] a small row gives the same counts as the plain test of every label against every other", () => {
+      const regions = row(12);
+      const ctx = new FakeContext();
+      ctx.canvas = { width: 12 * 40 - 20, height: 60 };
+
+      const stats = ChartTool.drawLinkDots(ctx as any, regions, COLOR, 0, 0, 1);
+
+      expect(stats).toEqual(bruteForce(regions, 12 * 40 - 20, 60));
+      expect(stats.skippedNeighbor).toBeGreaterThan(0);
+      expect(stats.skippedEdge).toBeGreaterThan(0);
+      expect(stats.drawn).toBeGreaterThan(0);
+      expect(ctx.of("arc")).toHaveLength(stats.drawn);
+   });
+
+   it("[perf] a few hundred labels are drawn quickly and give the plain test's counts", () => {
+      const count = 800;
+      const regions = row(count);
+      const ctx = new FakeContext();
+      ctx.canvas = { width: count * 40 - 20, height: 60 };
+      const expected = bruteForce(regions, count * 40 - 20, 60);
+
+      const start = performance.now();
+      const stats = ChartTool.drawLinkDots(ctx as any, regions, COLOR, 0, 0, 1);
+      const elapsed = performance.now() - start;
+
+      expect(stats).toEqual(expected);
+      expect(stats.skippedNeighbor).toBeGreaterThan(100);
+      expect(elapsed).toBeLessThan(250);
+   });
+
+   it("[D9] mouse moves between redraws do not ask matchMedia again", () => {
+      const mm = mockMatchMedia([]);
+      const s = setup();
+
+      move(s, [LABELS[0]]);
+      mm.mockClear();
+      move(s, [LABELS[1]]);
+      move(s, [LABELS[2]]);
+      move(s, [LABELS[0]]);
+
+      // each of these moves changes the hover label and so redraws once: one query per redraw
+      expect(mm.mock.calls.length).toBeLessThanOrEqual(3);
+   });
+});

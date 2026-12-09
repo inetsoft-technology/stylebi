@@ -1922,7 +1922,7 @@ public class DefaultAxis extends Axis {
    }
 
    /**
-    * Check if the labels read from the last index,the top of a transposed axis: a reversed
+    * Check if the labels read from the last index, the top of a transposed axis: a reversed
     * category scale with a modern label property.
     */
    private boolean isReadFromLast() {

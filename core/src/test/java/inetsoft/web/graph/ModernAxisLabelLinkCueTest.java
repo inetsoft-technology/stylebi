@@ -21,6 +21,7 @@ import inetsoft.graph.EGraph;
 import inetsoft.graph.Plotter;
 import inetsoft.graph.VGraph;
 import inetsoft.graph.coord.Coordinate;
+import inetsoft.graph.data.DataSet;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.guide.axis.DefaultAxis;
 import inetsoft.graph.guide.axis.VDimensionLabel;
@@ -28,6 +29,8 @@ import inetsoft.graph.internal.GTool;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.composition.graph.GraphGenerator;
 import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.composition.graph.VSDataSet;
+import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.report.composition.region.*;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.sree.SreeEnv;
@@ -35,7 +38,11 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.VariableTable;
+import inetsoft.uql.XDrillInfo;
+import inetsoft.uql.XMetaInfo;
+import inetsoft.uql.DrillPath;
 import inetsoft.uql.util.XSourceInfo;
+import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
@@ -191,30 +198,59 @@ class ModernAxisLabelLinkCueTest {
       assertTrue(checked > 0, "premise: some rotated labels are drawn");
    }
 
-   // [15a, N4] a label the paint hides keeps its region and its index, with the flag false. A
-   // classic axis is not thinned by the areas, but a linked one is laid out so the flag is known.
+   // [11, 3a, 15a] the classic look is built as before: a linked axis is not laid out early and
+   // its regions carry no cue fields, and the axis carries no label colour
    @Test
-   void aHiddenLabelOfALinkedClassicAxisKeepsItsRegionAndIsNotDrawn() {
+   void aLinkedClassicAxisCarriesNoCueFields() {
       Axes axes = axes(bar(stores(30), true), null, 220, 240, Coordinate.BOTTOM_AXIS);
-      int labels = axes.axis.getLabels().length;
-      int hidden = 0;
 
-      assertEquals(labels, axes.areas.size(), "a region per label, so no index shifts");
+      assertEquals(axes.axis.getLabels().length, axes.areas.size(),
+                   "a region per label, so no index shifts");
 
       for(int i = 0; i < axes.areas.size(); i++) {
-         VDimensionLabel label = (VDimensionLabel) axes.areas.get(i).getVisualizable();
          ChartRegion region = axes.regions.get(i);
-         boolean shown = label.getZIndex() >= 0;
-         hidden += shown ? 0 : 1;
+         String name = String.valueOf(((VDimensionLabel) axes.areas.get(i).getVisualizable())
+                                         .getValue());
 
-         assertEquals(shown, Boolean.TRUE.equals(region.drawn()), label.getValue() + " drawn");
-         assertNotNull(region.drawn(), label.getValue() + " has the flag");
-         assertNotNull(region.hyperlinks(), label.getValue() + " keeps its link");
-         assertTrue(region.pts().length > 0, label.getValue() + " keeps its region");
+         assertNotNull(region.hyperlinks(), name + " keeps its link");
+         assertNull(region.drawn(), name + " has no drawn flag");
+         assertNull(region.textBox(), name + " has no text box");
       }
 
-      assertTrue(hidden > 0, "premise: the paint hides some labels");
-      assertTrue(hidden < labels, "premise: it draws some");
+      assertEquals(Optional.empty(), axisModel(axes, "bottom_x_axis").labelColor());
+   }
+
+   // [D2] a label whose only link is a drill gets the flag and the text box
+   @Test
+   void aDrillOnlyLabelCarriesTheCueFields() {
+      Axes axes = axes(drillBar(stores(3)), VizMark.MODERN_LIGHT, 400, 240,
+                       Coordinate.BOTTOM_AXIS);
+
+      assertEquals(3, axes.areas.size(), "premise: a region per label");
+
+      for(int i = 0; i < axes.areas.size(); i++) {
+         ChartRegion region = axes.regions.get(i);
+         assertNotNull(region.hyperlinks(), "premise: the drill is the link of label " + i);
+         assertEquals(Boolean.TRUE, region.drawn(), "label " + i + " is drawn");
+         assertNotNull(region.textBox(), "label " + i + " has a text box");
+         assertEquals(6, region.textBox().length);
+      }
+   }
+
+   // [D3] the chart model carries the hyperlink.indicator property
+   @Test
+   void theHyperlinkIndicatorFollowsTheProperty() {
+      String saved = SreeEnv.getProperty("hyperlink.indicator");
+
+      try {
+         SreeEnv.setProperty("hyperlink.indicator", "true");
+         assertTrue(GraphBuilder.isHyperlinkIndicator());
+         SreeEnv.setProperty("hyperlink.indicator", "false");
+         assertFalse(GraphBuilder.isHyperlinkIndicator());
+      }
+      finally {
+         SreeEnv.setProperty("hyperlink.indicator", saved);
+      }
    }
 
    // [15a] an axis thinned by the text boxes gives a hidden label no hit region, and flag false
@@ -260,7 +296,7 @@ class ModernAxisLabelLinkCueTest {
       GraphGenerator gen = generator(chart, VizMark.MODERN_LIGHT, new Dimension(400, 240));
       EGraph egraph = gen.createEGraph();
       VGraph vgraph = Plotter.getPlotter(egraph).plotAndLayout(gen.getData(), 0, 0, 400, 240);
-      ChartArea chartArea = new ChartArea(vgraph, egraph, gen.getData(), null, chart.info());
+      ChartArea chartArea = new ChartArea(vgraph, egraph, gen.getData(), null, chart.info(), true);
       int labels = 0;
 
       for(AxisArea area : new AxisArea[] { chartArea.getTopXAxisArea() }) {
@@ -286,7 +322,7 @@ class ModernAxisLabelLinkCueTest {
    // [17a] the model colour is the first label's own colour, exactly
    @Test
    void theAxisColourIsTheRenderedLabelColour() {
-      for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK, null }) {
+      for(VizMark mark : new VizMark[] { VizMark.MODERN_LIGHT, VizMark.MODERN_DARK }) {
          Axes axes = axes(bar(stores(3), true), mark, 400, 240, Coordinate.BOTTOM_AXIS);
          Axis model = axisModel(axes, "bottom_x_axis");
          String expected = "#" + Tool.colorToHTMLString(
@@ -320,7 +356,8 @@ class ModernAxisLabelLinkCueTest {
       EGraph egraph = gen.createEGraph();
       VGraph vgraph = Plotter.getPlotter(egraph)
          .plotAndLayout(gen.getData(), 0, 0, width, height);
-      ChartArea chartArea = new ChartArea(vgraph, egraph, gen.getData(), null, chart.info());
+      ChartArea chartArea = new ChartArea(vgraph, egraph, gen.getData(), null, chart.info(),
+                                          mark != null);
       AxisArea axisArea = pos == Coordinate.BOTTOM_AXIS ? chartArea.getBottomXAxisArea()
          : chartArea.getLeftYAxisArea();
       ChartModel model = Mockito.mock(ChartModel.class);
@@ -396,11 +433,41 @@ class ModernAxisLabelLinkCueTest {
       return names;
    }
 
-   private record Chart(VSChartInfo info, Object[][] rows) {
+   private record Chart(VSChartInfo info, Object[][] rows, DataSet dataset) {
    }
 
    private static Chart bar(String[] categories, boolean linked) {
       return chart(GraphTypes.CHART_BAR, categories, false, linked);
+   }
+
+   // a bar chart whose dimension has a drill and no hyperlink
+   private static Chart drillBar(String[] categories) {
+      Chart chart = bar(categories, false);
+      VSChartDimensionRef dim = (VSChartDimensionRef) chart.info().getXFields()[0];
+      VSChartAggregateRef total = (VSChartAggregateRef) chart.info().getYFields()[0];
+      DefaultTableLens lens = new DefaultTableLens(chart.rows().length, 2);
+
+      for(int r = 0; r < chart.rows().length; r++) {
+         for(int c = 0; c < 2; c++) {
+            lens.setObject(r, c, chart.rows()[r][c]);
+         }
+      }
+
+      lens.setHeaderRowCount(1);
+      XDrillInfo drill = new XDrillInfo();
+      DrillPath path = new DrillPath("drill");
+      path.setLink("http://example.org/");
+      path.setLinkType(Hyperlink.WEB_LINK);
+      drill.addDrillPath(path);
+      XMetaInfo meta = new XMetaInfo();
+      meta.setXDrillInfo(drill);
+
+      for(int r = 1; r < chart.rows().length; r++) {
+         lens.setXMetaInfo(r, 0, meta);
+      }
+
+      return new Chart(chart.info(), chart.rows(),
+                       new VSDataSet(lens, new VSDataRef[] { dim, total }));
    }
 
    private static Chart chart(int type, String[] categories, boolean down, boolean linked) {
@@ -435,7 +502,7 @@ class ModernAxisLabelLinkCueTest {
          rows[i + 1] = new Object[] { categories[i], (i + 1) * 10.0 };
       }
 
-      return new Chart(cinfo, rows);
+      return new Chart(cinfo, rows, null);
    }
 
    private static GraphGenerator generator(Chart chart, VizMark mark, Dimension size) {
@@ -454,7 +521,7 @@ class ModernAxisLabelLinkCueTest {
       assemblyInfo.setChartDescriptor(new ChartDescriptor());
       assemblyInfo.setVizMark(mark);
 
-      return GraphGenerator.getGenerator(assemblyInfo, null, new DefaultDataSet(chart.rows()),
+      return GraphGenerator.getGenerator(assemblyInfo, null, chart.dataset() != null ? chart.dataset() : new DefaultDataSet(chart.rows()),
                                          new VariableTable(), null, XSourceInfo.NONE, size);
    }
 }
