@@ -18,7 +18,10 @@
 package inetsoft.uql.table;
 
 import inetsoft.test.*;
+import inetsoft.uql.Condition;
+import inetsoft.uql.XCondition;
 import inetsoft.uql.XTable;
+import inetsoft.uql.schema.XSchema;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -83,23 +86,88 @@ class XBDDoubleColumnTest {
       XBDDoubleColumn column = new XBDDoubleColumn((char) 10, (char) 20);
 
       // integral, within 2^53, fractional, negative, fractional with many digits, and the
-      // largest long that is still exact in a double (2^53 itself)
+      // the largest long below 2^53 (2^53 itself is an exact object, bug #83522)
       assertNull(column.addObject(new BigDecimal("12345")));
       assertNull(column.addObject(new BigDecimal("-7")));
       assertNull(column.addObject(new BigDecimal("1.25")));
       assertNull(column.addObject(new BigDecimal("0.1")));
       assertNull(column.addObject(new BigDecimal("123456789012345678.5")));
-      assertNull(column.addObject(new BigDecimal(TWO_53)));
+      assertNull(column.addObject(new BigDecimal(TWO_53 - 1)));
       assertNull(column.addObject(Long.valueOf(42L)));
       assertNull(column.addObject(Double.valueOf(2.5)));
       assertNull(column.addObject(null));
 
       assertEquals(12345.0, column.getDouble(0));
       assertEquals(-7.0, column.getDouble(1));
-      assertEquals(TWO_53, column.getLong(5));
+      assertEquals(TWO_53 - 1, column.getLong(5));
       assertEquals(42L, column.getLong(6));
       assertEquals(2.5, column.getDouble(7));
       assertNull(column.getObject(8));
+   }
+
+   /**
+    * Bug #83522: a double 2^53 is also the rounding of 2^53+1, so an in-memory equality against
+    * a Long 2^53+1 matched the 2^53 rows too. +-2^53 is an exact object like larger values.
+    */
+   @Test
+   void twoPow53IsAnExactObjectNotADouble() {
+      XBDDoubleColumn column = new XBDDoubleColumn((char) 4, (char) 20);
+      assertNotNull(column.addObject(new BigDecimal(TWO_53)));
+      assertNotNull(new XBDDoubleColumn((char) 4, (char) 20).addObject(new BigDecimal(-TWO_53)));
+   }
+
+   @Test
+   void justBelowTwoPow53StaysADouble() {
+      XBDDoubleColumn column = new XBDDoubleColumn((char) 4, (char) 20);
+      assertNull(column.addObject(new BigDecimal(TWO_53 - 1)));
+      assertNull(column.addObject(new BigDecimal(-(TWO_53 - 1))));
+      assertEquals(Double.valueOf(TWO_53 - 1), column.getObject(0));
+   }
+
+   @Test
+   void equalityAgainstALongNeighbourOfTwoPow53MatchesOnlyThatRow() {
+      long[] data = { TWO_53, TWO_53, TWO_53 + 1, TWO_53 + 2, TWO_53 };
+      XTableColumn[] holder = { new XBDDoubleColumn((char) 4, (char) 20) };
+
+      for(long v : data) {
+         add(holder, new BigDecimal(v));
+      }
+
+      for(String type : new String[] { XSchema.LONG, XSchema.DOUBLE, XSchema.DECIMAL }) {
+         assertEquals("00100", matches(holder[0], data.length, type, Long.valueOf(TWO_53 + 1)));
+         assertEquals("00100", matches(holder[0], data.length, type, new BigDecimal(TWO_53 + 1)));
+         assertEquals("00100",
+                      matches(holder[0], data.length, type, Long.toString(TWO_53 + 1)));
+         assertEquals("11001", matches(holder[0], data.length, type, Long.valueOf(TWO_53)));
+      }
+   }
+
+   @Test
+   void negativeTwoPow53NeighbourMatchesOnlyThatRow() {
+      long[] data = { -TWO_53, -TWO_53 - 1, -TWO_53 - 2, -TWO_53 };
+      XTableColumn[] holder = { new XBDDoubleColumn((char) 4, (char) 20) };
+
+      for(long v : data) {
+         add(holder, new BigDecimal(v));
+      }
+
+      assertEquals("0100", matches(holder[0], data.length, XSchema.LONG,
+                                   Long.valueOf(-TWO_53 - 1)));
+      assertEquals("0100", matches(holder[0], data.length, XSchema.DECIMAL,
+                                   new BigDecimal(-TWO_53 - 1)));
+   }
+
+   private static String matches(XTableColumn column, int rows, String type, Object value) {
+      Condition condition = new Condition(type);
+      condition.setOperation(XCondition.EQUAL_TO);
+      condition.addValue(value);
+      StringBuilder sb = new StringBuilder();
+
+      for(int i = 0; i < rows; i++) {
+         sb.append(condition.evaluate(column.getObject(i)) ? 1 : 0);
+      }
+
+      return sb.toString();
    }
 
    @Test
