@@ -383,6 +383,21 @@ describe("ViewerAppComponent — Fit to Screen and custom zoom", () => {
       expect(SCALE_SERVICE_MOCK.setScale).toHaveBeenCalledWith(expect.closeTo(0.5));
    });
 
+   it("should fit only the width for Fit Width, ignoring a taller content height", async () => {
+      const { comp } = await renderComponent();
+      // a tall dashboard: Fit to Screen is limited by height (0.4), Fit Width by width (1.0)
+      setViewport(comp, 1000, 400, 1000, 1000);
+
+      comp.zoomLayout(ZoomOptions.ZOOM_FIT);
+      expect(comp.scale).toBeCloseTo(0.4);
+
+      comp.zoomLayout(ZoomOptions.ZOOM_FIT_WIDTH);
+      expect(comp.fitMode).toBe("width");
+      expect(comp.scale).toBeCloseTo(1.0);
+      expect(comp.isZoomItemSelected(ZoomOptions.ZOOM_FIT_WIDTH)).toBe(true);
+      expect(comp.isZoomItemSelected(ZoomOptions.ZOOM_FIT)).toBe(false);
+   });
+
    it("should clamp the fit scale to the zoom range", async () => {
       const { comp } = await renderComponent();
       setViewport(comp, 100, 100, 10000, 10000);

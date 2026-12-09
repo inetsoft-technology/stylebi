@@ -20,6 +20,8 @@ export enum ZoomOptions {
    ZOOM_OUT = -1,
    // viewer only: scale the content to fit the viewer area
    ZOOM_FIT = -3,
+   // viewer only: scale the content to the viewer width and keep vertical scrolling
+   ZOOM_FIT_WIDTH = -4,
 
    ZOOM_20 = 0.2,
    ZOOM_40 = 0.4,
