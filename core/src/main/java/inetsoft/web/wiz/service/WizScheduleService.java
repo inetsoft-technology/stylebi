@@ -864,6 +864,9 @@ public class WizScheduleService {
       access.requireScheduleAccess(user);
       Principal real = WizDashboardAccess.realUser(user);
       ScheduleTask task;
+      List<String> warnings;
+      // the folder a create dry run shows: the unstored task has no path to read it from
+      String previewFolder = null;
 
       if(name == null) {
          AssetEntry parent = folder == null || folder.isBlank() ? null :
@@ -874,12 +877,15 @@ public class WizScheduleService {
          }
 
          AssetEntry folderEntry = parent;
+         previewFolder = store ? null : folderEntry == null ? "/" : folderEntry.getPath();
+         requireExpandKept(model, null, real);
          // Bug #83140: the save's sanitizer drops the parts a user without the matching schedule
          // option may not set, so the task is built without storing, compared with the request,
          // and only then stored
          ScheduleTask built = refused(() -> scheduleTaskService.createTask(
             model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, false));
          requireOptionsKept(model, built, null, real);
+         warnings = WizScheduleEditorOptions.requireBookmarksKept(model.actions(), built, null);
          task = !store ? built : refused(() -> scheduleTaskService.createTask(
             model, folderEntry, linkUri, real, ScheduleTaskScope.OWN, true));
       }
@@ -891,9 +897,11 @@ public class WizScheduleService {
             .orgId(null)
             .build(), stored, scope);
 
+         requireExpandKept(model, stored, real);
          ScheduleTask built = refused(() -> scheduleTaskService.validateTask(
             bound, linkUri, real, false, scope));
          requireOptionsKept(model, built, stored, real);
+         warnings = WizScheduleEditorOptions.requireBookmarksKept(model.actions(), built, stored);
 
          if(store) {
             ScheduleTaskDialogModel saved = refused(() -> scheduleTaskService.saveTask(
@@ -905,7 +913,30 @@ public class WizScheduleService {
          }
       }
 
-      return views.view(task, user, false);
+      TaskView view = views.view(task, user, false);
+      return (previewFolder == null ? view : view.withFolder(previewFolder))
+         .withWarnings(warnings);
+   }
+
+   /**
+    * Refuses a layout other than the match layout from a user without the Expand Components
+    * action, naming the field, before the save's build throws its bare text (Bug #83503). It must
+    * run before the build: the build is what throws.
+    */
+   private void requireExpandKept(ScheduleTaskEditorModel asked, ScheduleTask stored,
+                                  Principal real)
+      throws Exception
+   {
+      WizScheduleEditorOptions.requireExpandKept(
+         asked.actions(), storedActions(stored, real), scheduleTaskService.getActionFeatures(real));
+   }
+
+   /** Reads the actions of the stored task in the order of the editor model, null on a create. */
+   private WizScheduleEditorOptions.StoredActions storedActions(ScheduleTask stored,
+                                                                 Principal real)
+   {
+      return stored == null ? null :
+         () -> scheduleTaskService.getEditorModel(stored, real).actions();
    }
 
    /**
@@ -919,8 +950,7 @@ public class WizScheduleService {
       // the From address and the secrets store are server settings, not user options, so they
       // are checked first and are not skipped when the user holds every option
       IdentityID owner = WizDashboardAccess.caller(real);
-      WizScheduleEditorOptions.StoredActions storedActions = stored == null ? null :
-         () -> scheduleTaskService.getEditorModel(stored, real).actions();
+      WizScheduleEditorOptions.StoredActions storedActions = storedActions(stored, real);
       WizScheduleEditorOptions.requireFromKept(
          asked.actions(), storedActions,
          environment.fromEmailEnabled(), () -> environment.defaultSenders(owner));
@@ -928,6 +958,13 @@ public class WizScheduleService {
       WizScheduleEditorOptions.requireSecretsKept(
          asked.actions(), storedActions, Tool.isCloudSecrets());
       ScheduleTaskService.ActionFeatures features = scheduleTaskService.getActionFeatures(real);
+
+      // Bug #83523: a user without Save to Disk keeps the option's refusal below
+      if(features.saveToDisk()) {
+         WizScheduleEditorOptions.requireLocationKept(
+            asked.actions(), storedActions, () -> scheduleTaskService.getServerLocations(real));
+      }
+
       boolean startTime = scheduleTaskService.isStartTimeEnabled(real);
 
       if(startTime && features.notificationEmail() && features.saveToDisk() &&
@@ -2901,7 +2938,8 @@ public class WizScheduleService {
     * update stores or, as a dry run, would store. {@code editable} is what the page itself lets the
     * caller do; {@code changeable} is what the editor, update and delete routes accept for the task
     * (Bug #83320): {@link ScheduleTaskService#canDeleteTask}, which holds the "Modify By Owner
-    * Only" setting.
+    * Only" setting. {@code warnings} is set only by an editor create or update (a dry run or the
+    * save) that removed something the caller asked for without failing (Bug #83408).
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record TaskView(String name, String owner, boolean ownerIsYou, String folder,
@@ -2910,13 +2948,21 @@ public class WizScheduleService {
                           StatusView status, OptionsView options, String path, String scope,
                           List<String> schedule, List<String> to, List<String> cc,
                           List<String> bcc, String subject, String message, String format,
-                          List<String> bookmarks)
+                          List<String> bookmarks, List<String> warnings)
    {
       /** This view with {@code folder} replaced. */
       TaskView withFolder(String folder) {
          return new TaskView(name, owner, ownerIsYou, folder, enabled, description, editable,
                              changeable, conditions, actions, status, options, path, scope, schedule, to, cc,
-                             bcc, subject, message, format, bookmarks);
+                             bcc, subject, message, format, bookmarks, warnings);
+      }
+
+      /** This view with {@code warnings} set; none leaves the answer as it was. */
+      TaskView withWarnings(List<String> warnings) {
+         return new TaskView(name, owner, ownerIsYou, folder, enabled, description, editable,
+                             changeable, conditions, actions, status, options, path, scope, schedule, to, cc,
+                             bcc, subject, message, format, bookmarks,
+                             warnings == null || warnings.isEmpty() ? null : warnings);
       }
    }
 

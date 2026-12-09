@@ -41,6 +41,8 @@ import inetsoft.web.admin.schedule.ScheduleTaskService.ExecuteAsChoices;
 import inetsoft.web.admin.schedule.ScheduleTaskService.LocaleOption;
 import inetsoft.web.admin.schedule.model.ScheduleAlertModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskNamesModel;
+import inetsoft.web.admin.schedule.model.ServerLocation;
+import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
 import inetsoft.web.portal.data.TaskFolderBrowserModel;
 import inetsoft.web.admin.schedule.model.UsersModel;
 import inetsoft.web.composer.model.TreeNodeModel;
@@ -52,6 +54,7 @@ import inetsoft.web.wiz.service.WizScheduleOptionsService.FolderView;
 import inetsoft.web.wiz.service.WizScheduleOptionsService.FormatsView;
 import inetsoft.web.wiz.service.WizScheduleOptionsService.HighlightView;
 import inetsoft.web.wiz.service.WizScheduleOptionsService.LocaleView;
+import inetsoft.web.wiz.service.WizScheduleOptionsService.LocationPath;
 import inetsoft.web.wiz.service.WizScheduleOptionsService.Permissions;
 import inetsoft.web.wiz.service.WizScheduleOptionsService.RecipientsView;
 import inetsoft.web.wiz.service.WizScheduleOptionsService.TimeRangeView;
@@ -299,6 +302,30 @@ class WizScheduleOptionsServiceTest {
    }
 
    @Test
+   void theLocationPathsOfTheEditorToolsFollowTheSaveToDiskOption() throws Exception {
+      when(tasks.getServerLocations(any())).thenReturn(List.of(
+         ServerLocation.builder().label("Reports share").path("/tmp/qa-loc").build(),
+         ServerLocation.builder().label("Remote").path("sftp://robot:pw@files.example.com/drop")
+            .pathInfoModel(ServerPathInfoModel.builder()
+               .path("sftp://robot:pw@files.example.com/drop").ftp(true).password("pw").build())
+            .build()));
+
+      Map<String, Object> allowed = service.getOptions(
+         null, null, List.of("serverLocationPaths"), wiz);
+
+      // the folder and no login, and the label list of the simple tool stays as it is
+      assertEquals(List.of(new LocationPath("Reports share", "/tmp/qa-loc", false),
+                           new LocationPath("Remote", "sftp://files.example.com/drop", true)),
+                   section(allowed, "serverLocationPaths"));
+
+      when(tasks.getActionFeatures(any())).thenReturn(new ActionFeatures(true, false, false, true));
+      Map<String, Object> refused = service.getOptions(
+         null, null, List.of("serverLocationPaths"), wiz);
+      assertTrue(((Unavailable) section(refused, "serverLocationPaths")).reason()
+                    .contains("Save to Disk"));
+   }
+
+   @Test
    void theLocationsAreNamedByLabelOnly() throws Exception {
       when(tasks.getServerLocationLabels(any())).thenReturn(List.of("Reports share"));
 
@@ -500,7 +527,8 @@ class WizScheduleOptionsServiceTest {
       Map<String, Object> options = service.getOptions("Sales/Overview", null, null, wiz);
 
       assertEquals(List.of("permissions", "timeRanges", "timeZones", "locales", "formats",
-                           "serverLocations", "chainableTasks", "executeAs", "folders",
+                           "serverLocations", "serverLocationPaths", "chainableTasks", "executeAs",
+                           "folders",
                            "bookmarks", "parameters", "highlights", "tableAssemblies"),
                    List.copyOf(options.keySet()));
    }

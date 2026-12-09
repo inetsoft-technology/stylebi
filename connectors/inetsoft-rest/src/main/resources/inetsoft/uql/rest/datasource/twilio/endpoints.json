@@ -588,7 +588,7 @@
     {
       "name": "Usage Records",
       "paged": true,
-      "suffix": "/2010-04-01/Accounts/{Account ID}/Usage/Records.json?Category={Category?:calls|sms|...}&StartDate={Start Date?:YYYY-MM-DD}&EndDate={End Date?:YYYY-MM-DD}&IncludeSubaccounts={Include Subaccounts?:true|false}",
+      "suffix": "/2010-04-01/Accounts/{Account ID}/Usage/Records.json?Category={Category?:calls|sms|...}&StartDate={Start Date?:YYYY-MM-DD|-Ndays}&EndDate={End Date?:YYYY-MM-DD}&IncludeSubaccounts={Include Subaccounts?:true|false}",
       "description": "Billed usage by category over a date range -- calls, sms, mms, recordings, phone numbers, and dozens more -- each with the count, the usage quantity, the price and the unit. THE COST TABLE: it answers what was spent and on what, without summing the price column across the calls and messages tables, and it covers categories those tables do not represent at all, such as phone number rental and storage. Set IncludeSubaccounts to reach a whole platform's spend rather than the parent account's own. Note the categories are Twilio's own and are finer than the product names, so a total for a product may span several.",
       "responseSchema": {
         "end": "double",

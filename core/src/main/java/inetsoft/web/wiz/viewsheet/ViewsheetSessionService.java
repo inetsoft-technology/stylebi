@@ -298,6 +298,17 @@ public class ViewsheetSessionService {
       throws Exception
    {
       RuntimeViewsheet rvs = open(session, agent);
+
+      // refused before any write, including persistCalcFieldAggregates below (Bug #82612)
+      try(ExportWriteGuard guard = ExportWriteGuard.begin(rvs, agent)) {
+         return mutateGuarded(session, agent, mutation, rvs);
+      }
+   }
+
+   private List<String> mutateGuarded(JoinSession session, Principal agent,
+                                      CellMutation mutation, RuntimeViewsheet rvs)
+      throws Exception
+   {
       boolean cellScoped = PaneScopeService.isCellGrant(session.editorContext());
       // set when a refused dependency cycle was rolled back, so no undo step is added for it
       boolean rolledBack = false;

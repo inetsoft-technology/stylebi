@@ -746,9 +746,14 @@ public class WizDatabaseController {
       ConnectionStatus status;
 
       try {
+         String savePath = parentPath == null ? "" : parentPath;
+         // Audit under "Data Source/<path>" like the Portal/EM save; a create is not a rename, so
+         // there is no action error.
+         String auditPath = databaseDatasourcesService.getDataSourceAuditPath(
+            savePath, database, principal);
          status = databaseDatasourcesService.saveDatabase(
-            parentPath == null ? "" : parentPath, toSettingsModel(database),
-            ActionRecord.ACTION_NAME_CREATE, principal);
+            savePath, toSettingsModel(database), ActionRecord.ACTION_NAME_CREATE, auditPath, null,
+            principal);
       }
       catch(MessageException ex) {
          return refused(ex);
@@ -811,8 +816,13 @@ public class WizDatabaseController {
       ConnectionStatus status;
 
       try {
+         // The audit path is resolved before the save, while the old path still exists, and a
+         // rename is recorded as the native save does.
+         String auditPath = databaseDatasourcesService.getDataSourceAuditPath(
+            database, updated, principal);
+         String actionError = name.equals(lastSegment(database)) ? null : "new Name:" + name;
          status = databaseDatasourcesService.saveDatabase(
-            database, toSettingsModel(updated), actionName, principal);
+            database, toSettingsModel(updated), actionName, auditPath, actionError, principal);
       }
       catch(MessageException ex) {
          return refused(ex);

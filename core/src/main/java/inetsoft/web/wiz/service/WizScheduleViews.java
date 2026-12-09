@@ -158,7 +158,7 @@ public class WizScheduleViews {
                           first == null ? null : first.getSubject(),
                           first == null ? null :
                              WizMessageText.ofStored(first.getMessage(), first.isMessageHtml()),
-                          first == null ? null : first.getFileFormat(), bookmarks);
+                          first == null ? null : first.getFileFormat(), bookmarks, null);
    }
 
    /**

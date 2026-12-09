@@ -740,6 +740,8 @@ class ViewsheetChangesetApplyServiceTest {
          assertEquals(1, records.constructed().size());
          assertEquals(inetsoft.util.audit.ActionRecord.ACTION_NAME_DELETE,
                       ctorArgs.get(0).get(1));
+         // Bug #83295: the Dashboard/<path> form Composer writes, not the bare entry name.
+         assertEquals("Dashboard/Examples/Census", ctorArgs.get(0).get(2));
          assertEquals(inetsoft.util.audit.ActionRecord.OBJECT_TYPE_DASHBOARD,
                       ctorArgs.get(0).get(3));
          var record = records.constructed().get(0);

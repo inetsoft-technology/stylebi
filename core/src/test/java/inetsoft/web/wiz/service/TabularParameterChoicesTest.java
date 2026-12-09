@@ -279,6 +279,49 @@ class TabularParameterChoicesTest {
    }
 
    @Test
+   void endpointFormForwardsADayOffsetOnlyWhereTheParameterDeclaresIt() throws Exception {
+      FakeChoiceEndpointQuery query = new FakeChoiceEndpointQuery();
+
+      for(String offset : new String[] { "-3days", "-30days", "+0days", " -1day " }) {
+         endpointForm(query, params("Rolling Since", offset));
+         assertEquals(offset.trim(),
+                      query.getParameters().findParameter("Rolling Since").getValue());
+      }
+
+      // a plain date is still normalized on the declaring parameter
+      endpointForm(query, params("Rolling Since", "2020/01/01"));
+      assertEquals("2020-01-01", query.getParameters().findParameter("Rolling Since").getValue());
+
+      // the same offset is refused where the placeholder does not declare it
+      String m = refusal(() -> endpointForm(query, params("Since", "-3days"))).getMessage();
+      assertTrue(m.contains("Since = '-3days' (must be a date in the format: YYYY-MM-DD)"), m);
+      assertFalse(m.contains("Since = '-3days' (must be a date in the format: YYYY-MM-DD or"), m);
+   }
+
+   @Test
+   void endpointFormRefusesGarbageOnAnOffsetParameterNamingBothForms() {
+      FakeChoiceEndpointQuery query = new FakeChoiceEndpointQuery();
+
+      for(String bad : new String[] { "garbage", "3days", "-3weeks", "-days", "- 3days" }) {
+         String m = refusal(() -> endpointForm(query, params("Rolling Since", bad))).getMessage();
+
+         assertTrue(m.contains("Rolling Since = '" + bad + "' (must be a date in the format: " +
+                               "YYYY-MM-DD or a day offset from today such as -3days)"), m);
+      }
+   }
+
+   @Test
+   void queryFormForwardsADayOffsetWhereDeclared() throws Exception {
+      FakeChoiceEndpointQuery query = new FakeChoiceEndpointQuery();
+
+      queryForm(query, "Report", params("Rolling Since", "-3days"));
+      assertEquals("-3days", query.getParameters().findParameter("Rolling Since").getValue());
+
+      String m = refusal(() -> queryForm(query, "Report", params("Since", "-3days"))).getMessage();
+      assertTrue(m.contains("Since = '-3days' (must be a date in the format: YYYY-MM-DD)"), m);
+   }
+
+   @Test
    void queryFormRefusesAnUnparsableDate() {
       FakeChoiceEndpointQuery query = new FakeChoiceEndpointQuery();
 

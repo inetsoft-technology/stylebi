@@ -347,8 +347,11 @@ public class WizAdditionalConnectionController {
       ConnectionStatus status;
 
       try {
+         // Audit under "Data Source/<path>" like the Portal/EM save.
+         String auditPath = databaseDatasourcesService.getDataSourceAuditPath(
+            base, definition, principal);
          status = databaseDatasourcesService.saveDatabase(
-            base, model, ActionRecord.ACTION_NAME_EDIT, principal);
+            base, model, ActionRecord.ACTION_NAME_EDIT, auditPath, null, principal);
       }
       catch(MessageException ex) {
          LOG.info("Additional connection save rejected for \"{}\": {}", base, ex.getMessage());
