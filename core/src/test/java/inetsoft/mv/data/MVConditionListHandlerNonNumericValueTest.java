@@ -78,6 +78,24 @@ class MVConditionListHandlerNonNumericValueTest {
       }
    }
 
+   /** Bug #83563: a blank variable (a cleared text input) is not a number, it matches no row. */
+   @Test
+   void blankVariableMatchesNoRow() throws Exception {
+      for(String type : new String[] { XSchema.INTEGER, XSchema.LONG }) {
+         for(int o : new int[] { XCondition.EQUAL_TO, XCondition.LESS_THAN,
+                                 XCondition.GREATER_THAN, XCondition.ONE_OF })
+         {
+            assertEquals(List.of(), rows(type, o, false, false, ""), type + " op " + o);
+            assertEquals(List.of(0, 1, 2, 3, 4, 5), rows(type, o, false, true, ""),
+                         type + " negated op " + o);
+         }
+
+         assertEquals(List.of(), rows(type, XCondition.BETWEEN, false, false, "", "2"));
+         // the blank item of a list is left out, as a text that is not a number
+         assertEquals(List.of(0, 5), rows(type, XCondition.ONE_OF, false, false, ",0"));
+      }
+   }
+
    @Test
    void numbersAreUnchanged() throws Exception {
       for(String type : new String[] { XSchema.INTEGER, XSchema.LONG }) {

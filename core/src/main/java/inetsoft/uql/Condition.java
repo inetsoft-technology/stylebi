@@ -353,7 +353,7 @@ public class Condition extends AbstractCondition {
          List<Object> list = new ArrayList<>();
 
          for(Object elem : arr) {
-            if(!isNonNumericText(elem)) {
+            if(!isNonNumericValue(elem)) {
                list.add(elem);
             }
          }
@@ -499,13 +499,13 @@ public class Condition extends AbstractCondition {
 
       switch(op) {
       case EQUAL_TO:
-         return isNonNumericText(firstElement(values.get(0)));
+         return isNonNumericValue(firstElement(values.get(0)));
       case LESS_THAN:
       case GREATER_THAN:
-         return !isSubQueryComparison() && isNonNumericText(firstElement(values.get(0)));
+         return !isSubQueryComparison() && isNonNumericValue(firstElement(values.get(0)));
       case BETWEEN:
-         return values.size() > 1 && (isNonNumericText(firstElement(values.get(0))) ||
-            isNonNumericText(firstElement(values.get(1))));
+         return values.size() > 1 && (isNonNumericValue(firstElement(values.get(0))) ||
+            isNonNumericValue(firstElement(values.get(1))));
       case ONE_OF:
          int count = 0;
 
@@ -515,7 +515,7 @@ public class Condition extends AbstractCondition {
                   if(elem != null) {
                      count++;
 
-                     if(!isNonNumericText(elem)) {
+                     if(!isNonNumericValue(elem)) {
                         return false;
                      }
                   }
@@ -524,7 +524,7 @@ public class Condition extends AbstractCondition {
             else if(val != null) {
                count++;
 
-               if(!isNonNumericText(val)) {
+               if(!isNonNumericValue(val)) {
                   return false;
                }
             }
@@ -541,7 +541,7 @@ public class Condition extends AbstractCondition {
     * number. Such a value matches nothing and is left out of the list (bug #83269).
     */
    public boolean isNonNumericOneOfValue(Object val) {
-      return ctype && op == ONE_OF && isNumericComparisonType(type) && isNonNumericText(val);
+      return ctype && op == ONE_OF && isNumericComparisonType(type) && isNonNumericValue(val);
    }
 
    private static Object firstElement(Object val) {
@@ -553,12 +553,17 @@ public class Condition extends AbstractCondition {
    }
 
    /**
-    * Check if the value is text that is not a number. A blank text (an unset variable) is
-    * not, it keeps its behavior.
+    * Check if the value is text that is not a number. A blank text is not, it keeps its
+    * behavior, unless it comes from a variable (bug #83563, see isBlankVariable()): then it
+    * is not a number either and matches no row, as the text of bug #83269.
     */
-   private static boolean isNonNumericText(Object val) {
-      if(!(val instanceof String) || ((String) val).isBlank() || isVariable(val)) {
+   private boolean isNonNumericValue(Object val) {
+      if(!(val instanceof String) || isVariable(val)) {
          return false;
+      }
+
+      if(((String) val).isBlank()) {
+         return blankVariable;
       }
 
       try {
@@ -671,6 +676,7 @@ public class Condition extends AbstractCondition {
             }
             else if(userv != null) {
                values.set(i, userv);
+               checkBlankVariable(i);
             }
             else {
                ignored = true;
@@ -2903,7 +2909,53 @@ public class Condition extends AbstractCondition {
       this.emptyStringIsValue = emptyStringIsValue;
    }
 
+   /**
+    * Check if a variable of this condition has a blank text value (bug #83563), e.g. a
+    * cleared text input. On a numeric condition a blank text that comes from a variable is
+    * not a number, it matches no row (see isNonNumericComparison()), instead of becoming the
+    * default value 0 in sql and the mv, a text that sql rejects in a one of, and nothing in
+    * memory. A blank value saved in the condition itself (a literal, the empty string
+    * sentinel) is not affected. It is a runtime-only marker set by replaceVariable() (not
+    * written to XML, not part of equals), copied by clone().
+    */
+   public boolean isBlankVariable() {
+      return blankVariable;
+   }
+
+   /**
+    * Set whether a variable of this condition has a blank text value.
+    */
+   public void setBlankVariable(boolean blankVariable) {
+      this.blankVariable = blankVariable;
+   }
+
+   /**
+    * Update the blank variable marker with the value that a variable has been replaced with,
+    * after the value was set (a one of text is split into its items, "2,,5" has a blank one).
+    * @param idx the index of the value that was set from a variable.
+    */
+   protected void checkBlankVariable(int idx) {
+      Object userv = values.get(idx);
+
+      if(isBlankText(userv)) {
+         blankVariable = true;
+      }
+      else if(userv instanceof Object[]) {
+         for(Object elem : (Object[]) userv) {
+            if(isBlankText(elem)) {
+               blankVariable = true;
+               break;
+            }
+         }
+      }
+   }
+
+   private static boolean isBlankText(Object val) {
+      return val instanceof String && ((String) val).isBlank() && !isVariable(val);
+   }
+
    private boolean caseSensitive;
+   private transient boolean blankVariable;
    private boolean memoryOnly;
    private boolean emptyStringIsValue;
    // @by stephenwebster, For #621
