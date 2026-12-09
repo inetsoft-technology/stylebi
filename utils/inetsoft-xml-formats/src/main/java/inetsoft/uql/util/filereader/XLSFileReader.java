@@ -90,7 +90,9 @@ public class XLSFileReader implements ExcelFileReader {
                                  TextOutput output, int rowLimit, int colLimit) throws Exception
    {
       XTypeNode meta = new XTypeNode("table");
-      XTableNode data = read(input, encoding, null, output, 2, -1, true, null, false);
+      // read more rows to make sure that the type is correct for column
+      rowLimit = rowLimit > 0 ? rowLimit : 50000;
+      XTableNode data = read(input, encoding, null, output, rowLimit, -1, true, null, false);
 
       if(data.next()) {
          String[] formats = (String[]) data.getAttribute("formats");
