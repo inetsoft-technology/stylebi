@@ -6655,61 +6655,17 @@ public final class WorksheetMutationSupport {
    }
 
    /**
-    * Resolves a {@code DATE_IN} clause's value -- a named range such as {@code "Last month"} --
-    * into the {@link XCondition} that actually carries date-range semantics, mirroring
-    * {@code ConditionUtil.fromModelToConditionList}'s {@code DATE_IN} branch: the built-in ranges
-    * from {@code dateConditions.xml} ({@link DateCondition#getBuiltinDateConditions()}) are tried
-    * first by exact name, then a worksheet-level {@link DateRangeAssembly} of that name.
+    * Resolves a {@code DATE_IN} clause's named range (e.g. {@code "Last month"}) into the
+    * {@link XCondition} that carries date-range semantics. Eager rather than left to query time:
+    * a plain string value is converted to a timestamp on every XML read and never resolves a
+    * user-defined named range. See {@link DateInConditionResolver}, shared by every Wiz writer of
+    * a {@code DATE_IN} condition.
     *
-    * <p>This is deliberately eager rather than left to query time. {@code addFilter}/
-    * {@code setConditions} built a plain {@link Condition} with the literal string as its value;
-    * that string is only ever rescued later by {@code Condition.toSqlCondition(boolean, String)},
-    * which (a) has no {@code DateRangeAssembly} fallback at all -- a user-defined named range never
-    * resolves through it -- and (b) on any other unmatched/typo'd name silently returns
-    * {@code toNullSqlCondition(1)}, a hardcoded "one year ago" range, with no error. Resolving here
-    * closes both gaps and, as a side effect, keeps the non-SQL-mergeable evaluate() path correct
-    * too: a {@link DateCondition} is not a {@link Condition} subclass, so it can never reach
-    * {@code Condition.evaluate()}'s separate, hardcoded {@code isInDateRange} name table.
-    *
-    * @param ws    the worksheet to check for a matching {@link DateRangeAssembly}; may be
-    *              {@code null} if no worksheet is available, in which case only built-in ranges
-    *              are checked
-    * @param value the named range, e.g. {@code "Last month"}
     * @throws IllegalArgumentException if {@code value} is blank or matches neither a built-in
     *                                  range nor a worksheet {@link DateRangeAssembly}
     */
    private static XCondition resolveDateInCondition(Worksheet ws, String value) {
-      if(value == null || value.isBlank()) {
-         throw new IllegalArgumentException(
-            "'date_in' needs a value naming a built-in range (e.g. \"Last month\") or a worksheet " +
-            "date-range assembly -- call list_condition_date_ranges for the exact names.");
-      }
-
-      for(DateCondition dc : DateCondition.getBuiltinDateConditions()) {
-         if(dc.getName().equalsIgnoreCase(value)) {
-            return dc.clone();
-         }
-      }
-
-      if(ws != null) {
-         if(ws.getAssembly(value) instanceof DateRangeAssembly dra) {
-            return dra.getDateRange().clone();
-         }
-
-         // fall back to a case-insensitive scan only when no assembly is named exactly
-         // value, so two assemblies differing only by case never shadow the one the
-         // caller actually named -- mirrors ConditionUtil.fromModelToConditionList's
-         // DATE_IN branch
-         for(Assembly assembly : ws.getAssemblies()) {
-            if(assembly instanceof DateRangeAssembly dra && assembly.getName().equalsIgnoreCase(value)) {
-               return dra.getDateRange().clone();
-            }
-         }
-      }
-
-      throw new IllegalArgumentException(
-         "'" + value + "' is not a known date range. Call list_condition_date_ranges for the exact " +
-         "built-in names (e.g. \"Last month\"), or name a worksheet date-range assembly.");
+      return DateInConditionResolver.resolve(ws, value);
    }
 
    /**

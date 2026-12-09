@@ -61,6 +61,7 @@ import inetsoft.web.portal.controller.database.QueryManagerService;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.model.osi.*;
 import inetsoft.web.wiz.request.GetDatabaseTableMetaRequest;
+import inetsoft.web.wiz.worksheet.DateInConditionResolver;
 import inetsoft.web.wiz.worksheet.WorksheetEditService;
 import inetsoft.web.wiz.worksheet.WorksheetMutationSupport;
 import org.springframework.stereotype.Service;
@@ -3285,6 +3286,13 @@ public class WorksheetTableService {
          }
 
          firstOp = false;
+
+         if(op == XCondition.DATE_IN && isNamedRangeOperand(item)) {
+            list.append(new ConditionItem(
+               ref, resolveDateInRange(item, worksheet), opLevel));
+            continue;
+         }
+
          AssetCondition ac = new AssetCondition();
          ac.setOperation(op);
          ac.setType(dataType);
@@ -3297,6 +3305,55 @@ public class WorksheetTableService {
          }
 
          list.append(new ConditionItem(ref, ac, opLevel));
+      }
+   }
+
+   /**
+    * True when a DATE_IN condition names a date range (a VALUE label such as "Last year"), as
+    * opposed to an expression, session variable or other operand that has its own handling.
+    */
+   private static boolean isNamedRangeOperand(WorksheetTable.ConditionItem item) {
+      List<WorksheetTable.WorksheetConditionValue> values = item.getValues();
+
+      if(values == null || values.size() != 1) {
+         return true;
+      }
+
+      String type = values.get(0) == null ? null : values.get(0).getType();
+      return type == null || "VALUE".equals(type);
+   }
+
+   /**
+    * Resolves a DATE_IN label to the date condition that carries its relative meaning. A label
+    * stored as a plain string is converted to a timestamp on every XML read, so "Last year" and
+    * "This year" would both read back as the moment the worksheet was loaded.
+    *
+    * @throws IllegalArgumentException naming the field when the condition does not carry exactly
+    *                                  one label, or the label is not a known date range.
+    */
+   private static XCondition resolveDateInRange(WorksheetTable.ConditionItem item,
+                                                Worksheet worksheet)
+   {
+      List<WorksheetTable.WorksheetConditionValue> values = item.getValues();
+
+      if(values == null || values.size() != 1) {
+         throw new IllegalArgumentException(
+            "Condition on \"" + item.getField() + "\": DATE_IN takes exactly one date range name " +
+            "(e.g. \"Last year\"), got " + (values == null ? 0 : values.size()) +
+            ". Use BETWEEN for an explicit from/to pair.");
+      }
+
+      Object label = values.get(0) == null ? null : values.get(0).getValue();
+
+      try {
+         XCondition resolved = DateInConditionResolver.resolve(
+            worksheet, label == null ? null : label.toString());
+         resolved.setNegated(item.isNegated());
+         return resolved;
+      }
+      catch(IllegalArgumentException e) {
+         throw new IllegalArgumentException(
+            "Condition on \"" + item.getField() + "\": " + e.getMessage(), e);
       }
    }
 

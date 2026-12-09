@@ -77,6 +77,7 @@ import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.script.ScriptImageService;
 import inetsoft.web.wiz.viewsheet.DateComparisonService;
+import inetsoft.web.wiz.worksheet.DateInConditionResolver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -5739,6 +5740,14 @@ public class WizVsService {
       DateGroupedField grouped = spec.getAggregateFormula() != null
          ? null : resolveDateRangeField(spec, dimColumnMapping);
 
+      if(spec.getAggregateFormula() == null && condition.getOperation() == XCondition.DATE_IN) {
+         // DATE_IN names a date range ("Last year"). Stored as a plain string it reads back as the
+         // moment the viewsheet is loaded, so resolve it to the date condition now.
+         String field = grouped != null ? grouped.name() : spec.getField();
+         return new ConditionItem(
+            new AttributeRef(null, field), resolveDateInRange(spec, condition.isNegated()), level);
+      }
+
       // Set the condition's data type before adding values so each value is coerced to the type
       // the field expects (e.g. "100" -> 100.0, date strings -> Date). Without this the values
       // stay as raw strings and numeric/date comparisons fail.
@@ -5788,6 +5797,33 @@ public class WizVsService {
       String fieldName = grouped != null ? grouped.name() : spec.getField();
 
       return new ConditionItem(new AttributeRef(null, fieldName), condition, level);
+   }
+
+   static XCondition resolveDateInRange(VisualizationConditionModel.ConditionSpec spec,
+                                        boolean negated)
+   {
+      List<VisualizationConditionModel.ValueSpec> values = spec.getValues();
+      VisualizationConditionModel.ValueSpec only = values != null && values.size() == 1
+         ? values.get(0) : null;
+
+      if(only == null || only.getType() != null && !"VALUE".equals(only.getType())) {
+         throw new IllegalArgumentException(
+            "Condition on \"" + spec.getField() + "\": DATE_IN takes exactly one date range name " +
+            "(e.g. \"Last year\"), got " + (values == null ? 0 : values.size()) +
+            (only == null ? "" : " operand of type " + only.getType()) +
+            ". Use BETWEEN for an explicit from/to pair.");
+      }
+
+      try {
+         XCondition resolved = DateInConditionResolver.resolve(
+            null, only.getValue() == null ? null : only.getValue().toString());
+         resolved.setNegated(negated);
+         return resolved;
+      }
+      catch(IllegalArgumentException e) {
+         throw new IllegalArgumentException(
+            "Condition on \"" + spec.getField() + "\": " + e.getMessage(), e);
+      }
    }
 
    /**
