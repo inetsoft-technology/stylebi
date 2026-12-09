@@ -26,9 +26,9 @@
     (click)="click($event)"
     [class.vs-chart--max-mode]="model.maxMode"
     [style.position]="viewer || model.inEmbeddedViewsheet ? 'absolute' : 'relative'"
-     [style.top.px]="model.maxMode ? 0 : (!isBinding && (viewer || model.inEmbeddedViewsheet) ?
+     [style.top.px]="model.maxMode ? (model.maxBox ? model.objectFormat.top : 0) : (!isBinding && (viewer || model.inEmbeddedViewsheet) ?
      model.objectFormat.top : 0)"
-     [style.left.px]="model.maxMode ? 0 : (!isBinding && (viewer || model.inEmbeddedViewsheet) ?
+     [style.left.px]="model.maxMode ? (model.maxBox ? model.objectFormat.left : 0) : (!isBinding && (viewer || model.inEmbeddedViewsheet) ?
      model.objectFormat.left : 0)"
     [style.width.px]="model.objectFormat.width"
     [style.height.px]="model.objectFormat.height"

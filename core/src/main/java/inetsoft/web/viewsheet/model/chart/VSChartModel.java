@@ -304,6 +304,41 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       return titleLaneHeight;
    }
 
+   /**
+    * Gets the width the chart is authored at (the device layout size when set, otherwise the
+    * assembly's pixel size). Unlike the object format size, it is not replaced by the enlarged
+    * size, so the client can keep the authored shape when the chart is enlarged.
+    */
+   public int getOriginalWidth() {
+      return originalWidth;
+   }
+
+   public void setOriginalWidth(int originalWidth) {
+      this.originalWidth = originalWidth;
+   }
+
+   /**
+    * Gets the height the chart is authored at.
+    *
+    * @see #getOriginalWidth()
+    */
+   public int getOriginalHeight() {
+      return originalHeight;
+   }
+
+   public void setOriginalHeight(int originalHeight) {
+      this.originalHeight = originalHeight;
+   }
+
+   /**
+    * Gets the authored size of a chart: the device layout size when set, otherwise the pixel
+    * size of the assembly (the pair VSEventUtil uses for the same purpose).
+    */
+   static Dimension getOriginalSize(ChartVSAssemblyInfo info, Viewsheet viewsheet) {
+      final Dimension size = info.getLayoutSize(false);
+      return size != null ? size : viewsheet.getPixelSize(info);
+   }
+
    @Override
    public void setTitleLaneHeight(double titleLaneHeight) {
       this.titleLaneHeight = titleLaneHeight;
@@ -676,6 +711,8 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
    private RectangularShape contentBounds;
    private boolean titleLane;
    private double titleLaneHeight;
+   private int originalWidth;
+   private int originalHeight;
    private boolean hyperlinkIndicator = true;
    private boolean showResizePreview;
    private VSFormatModel titleFormat;
@@ -737,6 +774,11 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
          cinfo.setLocalMap(VSUtil.getLocalMap(viewsheet, assembly.getName()));
          final VSChartModel model = new VSChartModel(assembly, rvs);
          model.setInvalid(true);
+
+         // the authored size, read before the enlarged size below replaces the object size
+         final Dimension originalSize = getOriginalSize(info, viewsheet);
+         model.originalWidth = originalSize.width;
+         model.originalHeight = originalSize.height;
 
          if(maxSize != null) {
             final VSFormatModel objectFormat = model.getObjectFormat();

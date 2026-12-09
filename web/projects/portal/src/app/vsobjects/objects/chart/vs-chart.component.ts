@@ -121,6 +121,14 @@ import { VSDataTipDirective } from "../data-tip/vs-data-tip.directive";
 
 const CHART_AREAS_URI: string = "/events/vschart/areas";
 const CHART_PLOT_RESIZE_URL: string = "/events/vschart/resize-plot";
+
+/**
+ * The width in px of a css border such as "1px solid #000", 0 for none or unparsable.
+ */
+function cssBorderWidth(border: string): number {
+   const match = /^\s*(\d+(?:\.\d+)?)px/.exec(border || "");
+   return match ? parseFloat(match[1]) : 0;
+}
 const CHART_CANCEL_QUERY_URL: string = "/events/vschart/cancel-query";
 const CHART_REFRESH_URL: string = "/events/vschart/refresh-chart";
 const CHART_MAX_MODE_URL: string = "/events/vschart/toggle-max-mode";
@@ -212,6 +220,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
    @Input()
    set model(m: VSChartModel) {
+      this.holdMaxBox(m);
       this._model = m;
 
       // The server never sends this transient scroll state, so a freshly-received model
@@ -622,9 +631,93 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       }
    }
 
+   /**
+    * Whether an enlarged chart keeps its authored shape: the Portal viewer only. The composer,
+    * the preview, the binding pane, the wizard preview and the embedded chart fill the pane.
+    */
+   private isMaxBoxContext(): boolean {
+      const context = this.contextProvider;
+      return !!this.container && context.viewer && !context.preview && !context.composer &&
+         !context.binding && !context.vsWizard && !context.vsWizardPreview && !context.embed &&
+         !context.embedAssembly;
+   }
+
+   /**
+    * What the chart takes from its box for the border (width), and for the border and the title
+    * (height), the same way the server computes the content area (VSUtil.getContentSize).
+    */
+   private getMaxBoxReserve(): {width: number, height: number} {
+      const border = this.model.objectFormat?.border;
+      const width = (cssBorderWidth(border?.left) + cssBorderWidth(border?.right));
+      let height = cssBorderWidth(border?.top) + cssBorderWidth(border?.bottom);
+
+      if(this.model.titleVisible) {
+         height += this.model.titleFormat?.height || 0;
+      }
+
+      return {width, height};
+   }
+
+   /**
+    * Measures the viewer pane once and holds the box of the enlarged chart on the model. Every
+    * reader (events, tile urls, position) takes this box and nothing measures again.
+    */
+   private measureMaxBox(): void {
+      if(!this.isMaxBoxContext()) {
+         return;
+      }
+
+      const box = GuiTool.getChartMaxBox(
+         GuiTool.getMaxModeSize(this.container), this.model.originalWidth,
+         this.model.originalHeight, this.getMaxBoxReserve());
+      // the offset of the box on screen is kept until a model of the new size arrives
+      box.applied = this.model.maxBox?.applied;
+      this.model.maxBox = box;
+   }
+
+   /**
+    * Carries the held box over to a model that arrives from the server (the server never sends
+    * it) and writes the offset of the box to the model's position when the model has the size
+    * of the box. A model of another size (the server re-applies the stored size during a browser
+    * resize refresh) keeps the offset last shown, and the old size does not get the new offset.
+    */
+   private holdMaxBox(m: VSChartModel): void {
+      const old = this._model;
+
+      if(!m.maxMode || !this.isMaxBoxContext()) {
+         return;
+      }
+
+      if(!m.maxBox && old?.maxBox && old !== m) {
+         m.maxBox = old.maxBox;
+      }
+
+      const box = m.maxBox;
+      const format = m.objectFormat;
+
+      if(!box || !format) {
+         return;
+      }
+
+      const applied = box.applied;
+
+      if(format.width === box.width && format.height === box.height) {
+         format.left = box.left;
+         format.top = box.top;
+         box.applied = {width: box.width, height: box.height, left: box.left, top: box.top};
+      }
+      else if(applied) {
+         // not the size of the box: the model the server re-applies during a browser resize
+         // refresh, the held offset stays and the new offset is only for the new size
+         format.left = applied.left;
+         format.top = applied.top;
+      }
+   }
+
    openMaxMode(): void {
       // make sure dom is fully initialized so the max-size is correct.
       setTimeout(() => {
+         this.measureMaxBox();
          let chartEvent = new VSChartEvent(this.model, true, this.container);
          this.viewsheetClient.sendEvent(CHART_MAX_MODE_URL, chartEvent);
          this.maxModeChange.emit({assembly: this.model.absoluteName, maxMode: true});

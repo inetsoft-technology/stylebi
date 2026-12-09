@@ -269,7 +269,8 @@ export abstract class ChartObjectAreaBase<T extends ChartObject>
       let maxHeight = 0;
 
       if(this.maxMode) {
-         const viewSize = this.getMaxModeSize(container);
+         // the box held for an enlarged chart in the Portal viewer, else the measured size
+         const viewSize = this._model?.maxBox || this.getMaxModeSize(container);
          maxWidth = viewSize.width;
          maxHeight = viewSize.height;
       }
