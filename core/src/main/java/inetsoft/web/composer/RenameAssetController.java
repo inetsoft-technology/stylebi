@@ -388,7 +388,7 @@ public class RenameAssetController {
       // its library root folder (Scripts, Table Styles) and these entries have no scope prefix in
       // their description, so the prefix taken from the description repeated that root folder.
       if(nentry.isScript() || nentry.isTableStyle() || nentry.isTableStyleFolder()) {
-         return localized;
+         return "" + localized;
       }
 
       String desc = nentry.getDescription();
