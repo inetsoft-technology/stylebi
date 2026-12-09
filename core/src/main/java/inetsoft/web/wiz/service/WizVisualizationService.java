@@ -1207,9 +1207,12 @@ public class WizVisualizationService {
          // current=true is required: with current=false and no bookmarks, the exporter's
          // export() method is never called and write() produces 0 bytes.
          ByteArrayOutputStream baos = new ByteArrayOutputStream();
+         // an in-memory thumbnail source, not a requested export
+         ExportResponse exportResponse = new ExportResponse(baos);
+         exportResponse.setAuditExport(false);
          vsExportService.exportViewsheet(rvs, FileFormatInfo.EXPORT_TYPE_PNG,
             true, false, true, false, false, null, false,
-            new ExportResponse(baos), principal);
+            exportResponse, principal);
 
          byte[] pngBytes = baos.toByteArray();
          LOG.debug("renderFallbackThumbnail: export produced {} bytes for assembly '{}'",

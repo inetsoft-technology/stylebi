@@ -449,7 +449,7 @@ public class VSExportService {
                rvs, response.getOutputStream(), principal, format, previewPrintLayout, print, match,
                expandSelections, current, bookmarks, onlyDataComponents, csvConfig, null,
                response.getTableObserver(),
-               excelToCSV, exportAllTabbedCrosstab);
+               excelToCSV, exportAllTabbedCrosstab, response.isAuditExport());
          }
       }
       finally {
@@ -738,7 +738,7 @@ public class VSExportService {
          try(OutputStream out = new FileOutputStream(excelFile)) {
             writeViewsheetExport(rvs, out, principal, fmt, previewPrintLayout, print, match,
                expandSelections,  current, bookmarks, onlyDataComponents, csvConfig, null, null, true,
-               false);
+               false, true);
          }
 
          // export to csv. add the excel file to csv zip.
@@ -746,7 +746,7 @@ public class VSExportService {
             tempFile.write(out -> {
                writeViewsheetExport(rvs, out, principal, format,  previewPrintLayout, print,
                   false, expandSelections, current, bookmarks, onlyDataComponents, csvConfig,
-                     excelFile, null, true, false);
+                     excelFile, null, true, false, true);
             });
 
             response.setContentLength(tempFile.getLength());
@@ -761,7 +761,7 @@ public class VSExportService {
             writeViewsheetExport(
                     rvs, out, principal, format,  previewPrintLayout, print, match,
                     expandSelections, current, bookmarks, onlyDataComponents, csvConfig,
-                    null, null, false, exportAllTabbedCrosstab);
+                    null, null, false, exportAllTabbedCrosstab, true);
          });
 
          response.setContentLength(tempFile.getLength());
@@ -789,7 +789,7 @@ public class VSExportService {
                                      CSVConfig csvConfig, File excelFile,
                                      BiConsumer<String, TableLens> tableObserver,
                                      boolean excelToCSV,
-                                     boolean exportAllTabbedTables)
+                                     boolean exportAllTabbedTables, boolean audit)
       throws Exception
    {
       if(format == FileFormatInfo.EXPORT_TYPE_SNAPSHOT) {
@@ -821,7 +821,7 @@ public class VSExportService {
          }
 
          writeViewsheetExport(rvs, exporter, principal, match, expandSelections, current, bookmarks,
-            onlyDataComponents, previewPrintLayout);
+            onlyDataComponents, previewPrintLayout, audit);
       }
    }
 
@@ -834,7 +834,8 @@ public class VSExportService {
    private void writeViewsheetExport(RuntimeViewsheet rvs, VSExporter exporter, Principal principal,
                                      boolean match, boolean expandSelections,
                                      boolean current, String[] bookmarks,
-                                     boolean onlyDataComponents, boolean previewPrintLayout)
+                                     boolean onlyDataComponents, boolean previewPrintLayout,
+                                     boolean audit)
       throws Exception
    {
       exporter.setExpandSelections(expandSelections);
@@ -856,8 +857,10 @@ public class VSExportService {
          throw new RuntimeException("Can not find viewsheet: " + rvs.getID());
       }
 
-      exporter.setLogExecution(true);
-      exporter.setLogExport(true);
+      // an internal render (ExportResponse.setAuditExport(false)) is not a requested export, so
+      // it leaves no execution or Export History record
+      exporter.setLogExecution(audit);
+      exporter.setLogExport(audit);
 
       // Bug #77609: dispose every sandbox created here (each bookmark box and the design-mode
       // export box), but only after write(). A print-layout PDF export renders its queued

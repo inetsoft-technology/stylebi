@@ -125,6 +125,28 @@ class ScriptImageServiceTest {
          any(), anyBoolean(), any(ExportResponse.class), any());
    }
 
+   /**
+    * The whole-sheet snapshot the agent takes to look at its own work is not a requested export:
+    * it opts out of the execution and Export History audit records.
+    */
+   @Test
+   void getViewsheetImageOptsOutOfExportAuditing() throws Exception {
+      RuntimeViewsheet rvs = viewsheetWithChart("Chart1");
+      VSExportService exportService = mock(VSExportService.class);
+      stubExport(exportService, fakePng(200, 150));
+
+      ScriptImageService svc = new ScriptImageService(
+         mock(AssemblyImageService.class), mock(BinaryTransferService.class), exportService);
+      svc.getViewsheetImage(rvs, null, null, TestPrincipals.user("alice", "host-org"));
+
+      org.mockito.ArgumentCaptor<ExportResponse> response =
+         org.mockito.ArgumentCaptor.forClass(ExportResponse.class);
+      verify(exportService).exportViewsheet(
+         any(), anyInt(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(), anyBoolean(),
+         any(), anyBoolean(), response.capture(), any());
+      assertFalse(response.getValue().isAuditExport());
+   }
+
    @Test
    void rejectsANonExistentAssembly() {
       Viewsheet vs = new Viewsheet();

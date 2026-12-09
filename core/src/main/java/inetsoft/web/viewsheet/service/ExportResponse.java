@@ -84,7 +84,21 @@ public class ExportResponse {
       this.tableObserver = tableObserver;
    }
 
+   /**
+    * Whether the export writes the execution and Export History audit records. True for every
+    * export a person asked for; an internal render the agent takes to look at its own work
+    * (not delivered as an export) turns it off.
+    */
+   public boolean isAuditExport() {
+      return auditExport;
+   }
+
+   public void setAuditExport(boolean auditExport) {
+      this.auditExport = auditExport;
+   }
+
    private BiConsumer<String, TableLens> tableObserver;
+   private boolean auditExport = true;
    private final OutputStream output;
    private final HttpServletResponse response;
 }
