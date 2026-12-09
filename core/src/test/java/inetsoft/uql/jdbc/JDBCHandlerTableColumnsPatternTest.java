@@ -145,6 +145,16 @@ class JDBCHandlerTableColumnsPatternTest {
    }
 
    @Test
+   void keepsAllRowsWhenNoRowMatchesTheRequestedName() throws Exception {
+      // e.g. the handler quotes a dotted MySQL table name but the driver reports the bare name
+      XNode root = tableColumns("`a.b`", List.of(
+         new ColumnRow("public", "a.b", "x"),
+         new ColumnRow("public", "a.b", "y")));
+
+      assertEquals(List.of("x", "y"), columnNames(root));
+   }
+
+   @Test
    void helperKeepsRowsWithNullSchemaOrTable() throws Exception {
       ResultSet row = mock(ResultSet.class);
       when(row.getString(2)).thenReturn(null);
