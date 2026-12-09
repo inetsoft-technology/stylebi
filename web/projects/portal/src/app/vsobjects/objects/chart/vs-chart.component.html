@@ -70,7 +70,7 @@
         [formatPainterMode]="vsInfo?.formatPainterMode"
         [titleSelected]="model.titleSelected"
         [titleVisible]="model.titleVisible"
-        [titleWidth]="model.objectFormat.width - (model.padding?.left || 0) - (model.padding?.right || 0)"
+        [titleWidth]="getTitleWidth()"
         (selectTitle)="selectTitle($event)"
         (changeTitle)="changeTitle($event)"
         (titleResizeMove)="titleResizeMove($event)"

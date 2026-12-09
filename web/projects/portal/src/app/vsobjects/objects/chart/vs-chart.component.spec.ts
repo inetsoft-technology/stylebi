@@ -527,11 +527,43 @@ describe("VSChart Tests", () => {
          expect(chart.model.maxBox).toMatchObject({width: 920, height: 690});
          expect(chart.model.maxBox.tileSize).toEqual({width: 1018, height: 764});
 
+         // the model of the new size arrives: no tile is asked with the old max size and the
+         // new genTime, nothing until the areas laid out for the new box arrive
          const fresh = enlargedModel(920, 690);
          chart.model = fresh;
-         expect(fresh.maxBox.tileSize).toEqual({width: 1018, height: 764});
+         expect(fresh.maxBox.tileSize).toBeUndefined();
          chart.processSetChartAreasCommand(<any> {completed: true, genTime: 6, axes: []});
          expect(chart.model.maxBox.tileSize).toEqual({width: 920, height: 690});
+      });
+
+      it("keeps the old tile size for a model of the old size during a resize", () => {
+         const chart = createChart();
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         chart.model = enlargedModel(1018, 764);
+         chart.processSetChartAreasCommand(<any> {completed: true, genTime: 5, axes: []});
+         chart.container = mockPane(939, 1251);
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+
+         const old = enlargedModel(1018, 764);
+         chart.model = old;
+         expect(old.maxBox.tileSize).toEqual({width: 1018, height: 764});
+      });
+
+      // criterion b14: the title ends at the box edge when enlarged
+      it("keeps the title inside the enlarged box and the title width as is otherwise", () => {
+         const chart = createChart();
+         chart.model.padding = <any> {left: 12, right: 5, top: 0, bottom: 0};
+         chart.model.objectFormat.width = 320;
+         expect(chart.getTitleWidth()).toBe(303);
+
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         const arriving = enlargedModel(1018, 764);
+         arriving.padding = <any> {left: 12, right: 5, top: 0, bottom: 0};
+         chart.model = arriving;
+         expect(chart.getTitleWidth()).toBe(1018 - 12 - 5 - 12);
       });
 
       it("does not give an unknown size an offset", () => {

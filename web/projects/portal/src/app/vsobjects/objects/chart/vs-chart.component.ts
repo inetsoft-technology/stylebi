@@ -707,6 +707,15 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          format.left = box.left;
          format.top = box.top;
          box.applied = {width: box.width, height: box.height, left: box.left, top: box.top};
+
+         // the model of the new size is here: the tiles of the previous layout (the old max
+         // size) are not asked again with its new genTime, the areas laid out for the box are
+         // awaited (applyMaxBoxTileSize)
+         if(box.tileSize && (box.tileSize.width !== box.width ||
+                             box.tileSize.height !== box.height))
+         {
+            box.tileSize = undefined;
+         }
       }
       else if(applied) {
          // not the size of the box: the model the server re-applies during a browser resize
@@ -714,6 +723,18 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          format.left = applied.left;
          format.top = applied.top;
       }
+   }
+
+   /**
+    * The width of the chart title. In the enlarged chart the title (shifted right by the left
+    * padding) ends at the box edge instead of sticking out of the box, which would make the
+    * viewer scroll range larger than the pane.
+    */
+   getTitleWidth(): number {
+      const padding = this.model.padding;
+      const left = padding?.left || 0;
+      return this.model.objectFormat.width - left - (padding?.right || 0) -
+         (this.model.maxMode && this.model.maxBox ? left : 0);
    }
 
    /**
