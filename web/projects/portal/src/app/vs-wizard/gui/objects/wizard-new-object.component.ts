@@ -36,6 +36,7 @@ import { WizardNewObjectModel } from "./wizard-new-object-model";
 import { Rectangle } from "../../../common/data/rectangle";
 import { VSWizardConstants } from "../../model/vs-wizard-constants";
 import { OutOfZoneDirective } from "../../../widget/directive/out-of-zone.directive";
+import { wizardIconSrc } from "../wizard-dark-icons";
 
 interface InsertObject {
    type: AssemblyType;
@@ -63,6 +64,10 @@ export class WizardNewObject implements OnChanges {
                private changeRef: ChangeDetectorRef,
                private zone: NgZone)
    {
+   }
+
+   get plusSrc(): string {
+      return wizardIconSrc("assets/vs-wizard/plus.svg");
    }
 
    ngOnChanges(changes: SimpleChanges) {
