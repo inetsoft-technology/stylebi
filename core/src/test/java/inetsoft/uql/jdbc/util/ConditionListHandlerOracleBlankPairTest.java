@@ -284,21 +284,50 @@ class ConditionListHandlerOracleBlankPairTest {
       assertEquals(List.of("abc"), r.binds, r.text);
    }
 
-   /** A user "= ''" or "<> ''" that is not paired with "is null" is unchanged on Oracle. */
+   /**
+    * Bug #83604: an unpaired "<> ''" is "is not null" on Oracle ('' is NULL there, so
+    * "not (v = '')" would be unknown for every row); every other dialect still pushes it as is.
+    */
+   @Test
+   void unpairedNegatedEmptyStringIsNotNullOnOracle() throws Exception {
+      for(boolean ctype : new boolean[] { true, false }) {
+         Condition empty = new Condition(XSchema.STRING);
+         empty.setConvertingType(ctype);
+         empty.setOperation(XCondition.EQUAL_TO);
+         empty.setNegated(true);
+         empty.addValue("");
+
+         Result r = generate(oracle(), single(empty));
+         assertEquals("t.v is not null", r.text);
+         assertTrue(r.binds.isEmpty(), r.binds.toString());
+
+         for(JDBCDataSource ds : others()) {
+            r = generate(ds, single((Condition) empty.clone()));
+            assertEquals("not (t.v = ?)", r.text, ds.getName());
+            assertEquals(List.of(""), r.binds, ds.getName());
+         }
+      }
+
+      // a non-empty value is unchanged
+      Condition abc = new Condition(XSchema.STRING);
+      abc.setOperation(XCondition.EQUAL_TO);
+      abc.setNegated(true);
+      abc.addValue("abc");
+      assertEquals("not t.v = ?", generate(oracle(), single(abc)).text);
+   }
+
+   /** A user "= ''" that is not paired with "is null" is unchanged on Oracle. */
    @Test
    void unpairedEmptyStringIsUnchanged() throws Exception {
       for(boolean ctype : new boolean[] { true, false }) {
-         for(boolean negated : new boolean[] { false, true }) {
-            Condition empty = new Condition(XSchema.STRING);
-            empty.setConvertingType(ctype);
-            empty.setOperation(XCondition.EQUAL_TO);
-            empty.setNegated(negated);
-            empty.addValue("");
+         Condition empty = new Condition(XSchema.STRING);
+         empty.setConvertingType(ctype);
+         empty.setOperation(XCondition.EQUAL_TO);
+         empty.addValue("");
 
-            Result r = generate(oracle(), single(empty));
-            assertEquals(negated ? "not t.v = ?" : "t.v = ?", r.text);
-            assertEquals(List.of(""), r.binds);
-         }
+         Result r = generate(oracle(), single(empty));
+         assertEquals("t.v = ?", r.text);
+         assertEquals(List.of(""), r.binds);
       }
 
       // "is null" of another column next to "= ''" is not a blank pair
