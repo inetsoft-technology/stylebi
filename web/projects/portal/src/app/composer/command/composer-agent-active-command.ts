@@ -15,7 +15,13 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-export interface SetAgentActiveCommand {
-   readonly active: boolean;
-   readonly ownerLabel?: string;
+
+/**
+ * Composer-level command (Bug #82242): whether an agent is connected to this Composer browser
+ * tab. Sent on /user/composer-client; drives the toolbar's link icon.
+ */
+export interface ComposerAgentActiveCommand {
+   type: "composerAgentActive";
+   active: boolean;
+   ownerLabel?: string | null;
 }

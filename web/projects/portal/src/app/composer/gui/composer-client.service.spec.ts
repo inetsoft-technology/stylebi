@@ -17,7 +17,7 @@
  */
 
 import { NgZone } from "@angular/core";
-import { of } from "rxjs";
+import { of, Subject } from "rxjs";
 import { ComposerClientService } from "./composer-client.service";
 
 /**
@@ -29,6 +29,7 @@ describe("ComposerClientService", () => {
    let deliver: (body: any) => void;
    let connection: { subscribe: ReturnType<typeof vi.fn>; send: ReturnType<typeof vi.fn>;
                      disconnect: ReturnType<typeof vi.fn> };
+   let reconnectError: Subject<string>;
 
    beforeEach(() => {
       deliver = null;
@@ -41,7 +42,12 @@ describe("ComposerClientService", () => {
          send: vi.fn(),
          disconnect: vi.fn(),
       };
-      const client: any = { connect: vi.fn(() => of(connection)) };
+      reconnectError = new Subject<string>();
+      const client: any = {
+         connect: vi.fn(() => of(connection)),
+         whenDisconnected: vi.fn(() => new Subject<void>().asObservable()),
+         reconnectError: vi.fn(() => reconnectError.asObservable()),
+      };
       const zone = { run: (fn: () => any) => fn() } as unknown as NgZone;
       service = new ComposerClientService(client, zone);
       service.connect();
@@ -78,5 +84,47 @@ describe("ComposerClientService", () => {
       service.disconnect();
 
       expect(done).toHaveBeenCalled();
+   });
+   describe("Composer pairing (Bug #82242)", () => {
+      it("routes a composerAgentActive command to agentState only", () => {
+         const open = vi.fn();
+         const states: any[] = [];
+         service.editAsset.subscribe(open);
+         service.agentState.subscribe(s => states.push(s));
+
+         deliver({ type: "composerAgentActive", active: true, ownerLabel: "alice" });
+
+         expect(states[states.length - 1]).toEqual({ active: true, ownerLabel: "alice" });
+         expect(service.agentStateValue.active).toBe(true);
+         expect(open).not.toHaveBeenCalled();
+
+         deliver({ type: "composerAgentActive", active: false });
+         expect(service.agentStateValue).toEqual({ active: false, ownerLabel: null });
+      });
+
+      it("exposes the page connection for minting", () => {
+         const seen = vi.fn();
+         service.whenConnected().subscribe(seen);
+         expect(seen).toHaveBeenCalledWith(connection);
+      });
+
+      it("re-points its Composer pairing once after a reconnect, by its own tab id", () => {
+         reconnectError.next("lost");
+         expect(connection.send).not.toHaveBeenCalled();
+
+         reconnectError.next(null);
+
+         expect(connection.send).toHaveBeenCalledTimes(1);
+         expect(connection.send).toHaveBeenCalledWith(
+            "/events/wiz/pairing/rebind", {},
+            JSON.stringify({ runtimeId: "composer", tabId: service.tabId }));
+      });
+
+      it("has a tab id unique to the page", () => {
+         const zone = { run: (fn: () => any) => fn() } as unknown as NgZone;
+         const other = new ComposerClientService({} as any, zone);
+         expect(service.tabId).toMatch(/^[0-9a-f]{32}$/);
+         expect(other.tabId).not.toBe(service.tabId);
+      });
    });
 });

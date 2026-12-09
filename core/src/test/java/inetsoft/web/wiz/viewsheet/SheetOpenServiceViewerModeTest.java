@@ -75,7 +75,7 @@ class SheetOpenServiceViewerModeTest {
    }
 
    private void acting(JoinSession s) throws Exception {
-      when(sheetSessions.resolve(eq("tok"), eq(OWNER))).thenReturn(s);
+      when(sheetSessions.resolveActing(eq("tok"), eq(OWNER))).thenReturn(s);
       when(viewsheetSessions.requireSessionAllowingPaneScope(eq("tok"), any())).thenReturn(s);
    }
 

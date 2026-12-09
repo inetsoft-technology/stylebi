@@ -17,16 +17,15 @@
  */
 
 /**
- * ComposerMainComponent — AI agent connect state (bug #81980)
+ * ComposerMainComponent — AI agent connect state (bug #82242)
  *
- * agentConnectedCount counts every open sheet, not just the focused one, and is bound into the
- * toolbar; a no-sheet click on the toolbar opens a viewsheet and hands it to the toolbar so the
- * auto-connect is pinned to that sheet.
+ * The toolbar's link icon shows whether an agent is connected to this Composer tab, as the server
+ * says, not a count of connected sheets; and no blank viewsheet is opened to anchor a pairing.
  */
 
 import "@angular/compiler";
 import { Viewsheet } from "../data/vs/viewsheet";
-import { makeMocks, renderComponent } from "./composer-main.spec-helpers";
+import { renderComponent } from "./composer-main.spec-helpers";
 
 beforeAll(() => {
    (window as any).BroadcastChannel = (window as any).BroadcastChannel ?? class {
@@ -43,71 +42,35 @@ afterEach(() => {
    localStorage.clear();
 });
 
-function addSheet(comp: any, id: number, agentConnected = false): Viewsheet {
+function addSheet(comp: any, id: number): Viewsheet {
    const vs = new Viewsheet();
    vs.localId = id;
-   vs.agentConnected = agentConnected;
    comp.sheets.push(vs);
    return vs;
 }
 
-describe("ComposerMainComponent — agentConnectedCount", () => {
-   it("is 0 with no sheets", async () => {
+describe("ComposerMainComponent — Composer-level agent state (Bug #82242)", () => {
+   it("starts not connected", async () => {
       const { comp } = await renderComponent();
-      expect(comp.agentConnectedCount).toBe(0);
+      expect(comp.composerAgentState.active).toBe(false);
    });
 
-   it("counts connected sheets across all open sheets, not only the focused one", async () => {
-      const { comp } = await renderComponent();
-      const background = addSheet(comp, 101, true);
-      addSheet(comp, 102, false);
-      addSheet(comp, 103, true);
-      expect(comp.agentConnectedCount).toBe(2);
-
-      background.agentConnected = false;
-      expect(comp.agentConnectedCount).toBe(1);
-   });
-
-   it("returns to 0 when all sheets are closed", async () => {
-      const { comp } = await renderComponent();
-      addSheet(comp, 101, true);
-      addSheet(comp, 102, true);
-      expect(comp.agentConnectedCount).toBe(2);
-      comp.sheets.splice(0, comp.sheets.length);
-      expect(comp.agentConnectedCount).toBe(0);
-   });
-
-   it("is bound into the toolbar", async () => {
+   it("does not derive the toolbar's connected state from open sheets", async () => {
       const { fixture, comp } = await renderComponent();
-      addSheet(comp, 101, true);
+      addSheet(comp, 101);
       fixture.detectChanges();
       const toolbarEl = fixture.nativeElement.querySelector("composer-toolbar");
-      expect(toolbarEl.agentConnectedCount).toBe(1);
-      comp.sheets[0].agentConnected = false;
+      expect(toolbarEl.composerAgentConnected).toBe(false);
+
+      comp.composerAgentState = { active: true, ownerLabel: "alice" };
+      comp.sheets.length = 0;
       fixture.detectChanges();
-      expect(toolbarEl.agentConnectedCount).toBe(0);
+      expect(toolbarEl.composerAgentConnected).toBe(true);
+      expect(toolbarEl.composerAgentOwner).toBe("alice");
    });
-});
 
-describe("ComposerMainComponent — no-sheet AI connect", () => {
-   it("toolbar output opens a blank viewsheet via openNewViewsheet(null) and pins the toolbar to it", async () => {
-      const { comp, fixture } = await renderComponent();
-      const beginSpy = vi.fn();
-      (comp as any).toolbar = { beginAutoConnect: beginSpy };
-      const openSpy = vi.spyOn(comp, "openNewViewsheet").mockImplementation(() => {
-         addSheet(comp, 201);
-      });
-
-      fixture.nativeElement.querySelector("composer-toolbar")
-         .dispatchEvent(new CustomEvent("onConnectWithoutSheet"));
-
-      expect(openSpy).toHaveBeenCalledWith(null);
-      expect(beginSpy).toHaveBeenCalledTimes(1);
-      const [target, isOpen] = beginSpy.mock.calls[0];
-      expect(target).toBe(comp.sheets[comp.sheets.length - 1]);
-      expect(isOpen()).toBe(true);
-
-      comp.sheets.splice(comp.sheets.indexOf(target), 1);
-      expect(isOpen()).toBe(false);
+   it("no longer opens a blank viewsheet to anchor a pairing", async () => {
+      const { comp } = await renderComponent();
+      expect((comp as any).openNewViewsheetForAgent).toBeUndefined();
    });
 });

@@ -41,14 +41,6 @@ export abstract class Sheet {
    public annotationChanged: boolean = false;
    public closeOnServer: boolean = true;
    public closedOnServer: boolean = false;
-   /**
-    * Whether an AI agent session is currently paired to this sheet's runtime -- driven by
-    * SetAgentActiveCommand, pushed server-side on join/detach/expiry/socket-close. Absent (false)
-    * until the first such command arrives; never set optimistically client-side.
-    */
-   public agentConnected: boolean = false;
-   /** Present only when agentConnected -- display label of the joined agent's owner, if the server sent one. */
-   public agentOwnerLabel: string | undefined;
    public messageLevels: string[];
    private _loading: boolean;
    public gettingStarted: boolean = false;
@@ -131,11 +123,6 @@ export abstract class Sheet {
          // the runtime the agent is paired to.
          this.closeOnServer = sheet.closeOnServer;
          this.closedOnServer = sheet.closedOnServer;
-         // Bug #80372: same trap as closeOnServer. The agent-connected state is pushed once (on
-         // open or join) onto the current object, but worksheets are replaced by copy on every
-         // OpenWorksheetCommand init and UpdateUndoStateCommand, which would silently drop it.
-         this.agentConnected = sheet.agentConnected;
-         this.agentOwnerLabel = sheet.agentOwnerLabel;
       }
    }
 

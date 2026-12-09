@@ -16,10 +16,17 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { Injectable, NgZone } from "@angular/core";
-import { Observable ,  Subject } from "rxjs";
+import { BehaviorSubject, Observable, ReplaySubject, Subject } from "rxjs";
 import { StompClientService } from "../../common/viewsheet-client";
 import { StompClientConnection } from "../../../../../shared/stomp/stomp-client-connection";
+import { ComposerAgentActiveCommand } from "../command/composer-agent-active-command";
 import { FocusSheetCommand } from "../command/focus-sheet-command";
+
+/** Whether an agent is connected to this Composer tab (Bug #82242), and as whom. */
+export interface ComposerAgentState {
+   active: boolean;
+   ownerLabel?: string | null;
+}
 
 @Injectable()
 export class ComposerClientService {
@@ -27,6 +34,16 @@ export class ComposerClientService {
    private connecting: boolean = false;
    private editComposerAssetSubject: Subject<any> = new Subject<any>();
    private focusSheetSubject: Subject<FocusSheetCommand> = new Subject<FocusSheetCommand>();
+   private agentStateSubject = new BehaviorSubject<ComposerAgentState>({ active: false });
+   private connected = new ReplaySubject<StompClientConnection>(1);
+   private connectionErrorSubject = new ReplaySubject<string>(1);
+
+   /**
+    * This page's own id (Bug #82242), sent with a Composer pairing mint and with the rebind after
+    * a reconnect, so the server can re-point the page's Composer pairing at its new socket. New on
+    * every page load, so a reload never inherits the old page's pairing.
+    */
+   readonly tabId: string = ComposerClientService.newTabId();
 
    /**
     * Creates a new instance of <tt>ComposerClientService</tt>.
@@ -39,14 +56,28 @@ export class ComposerClientService {
     */
    public connect(): void {
       if(!this.connecting && !this.connection) {
+         this.client.whenDisconnected().subscribe(() => {
+            this.connectionErrorSubject.next("Client disconnected!");
+         });
+         this.client.reconnectError().subscribe((error) => {
+            this.connectionErrorSubject.next(error);
+
+            // a null error is a successful reconnect: the page now holds a new socket session
+            if(error == null) {
+               this.rebindComposerPairing();
+            }
+         });
          this.client.connect("../vs-events").subscribe(
             (connection) => {
                this.connecting = false;
                this.connection = connection;
                this.subscribe();
+               this.connectionErrorSubject.next(null);
+               this.connected.next(connection);
             },
             (error: any) => {
                this.connecting = false;
+               this.connectionErrorSubject.next("Client disconnected!");
                console.error("Failed to connect to server: ", error);
                this.editComposerAssetSubject.error(error);
             }
@@ -67,11 +98,63 @@ export class ComposerClientService {
             if(event?.type === "focusSheet") {
                this.focusSheetSubject.next(event);
             }
+            else if(event?.type === "composerAgentActive") {
+               const command = event as ComposerAgentActiveCommand;
+               this.agentStateSubject.next(
+                  { active: !!command.active, ownerLabel: command.ownerLabel ?? null });
+            }
             else {
                this.editComposerAssetSubject.next(event);
             }
          });
       });
+   }
+
+   /**
+    * The page's connection, once it is up: what a Composer pairing is minted on (Bug #82242). Every
+    * sheet of this page shares it, so it outlives any sheet.
+    */
+   public whenConnected(): Observable<StompClientConnection> {
+      return this.connected.asObservable();
+   }
+
+   /** Like ViewsheetClientService.connectionError: non-null while the socket is down. */
+   public connectionError(): Observable<string> {
+      return this.connectionErrorSubject.asObservable();
+   }
+
+   /** Whether an agent is connected to this Composer tab, as the server last said. */
+   public get agentState(): Observable<ComposerAgentState> {
+      return this.agentStateSubject.asObservable();
+   }
+
+   /** The last {@link agentState}. */
+   public get agentStateValue(): ComposerAgentState {
+      return this.agentStateSubject.value;
+   }
+
+   /**
+    * After a reconnect the page has a new socket session id; tells the server so a Composer
+    * pairing of this page follows it (Bug #82242). Nothing happens unless one exists.
+    */
+   private rebindComposerPairing(): void {
+      if(this.connection) {
+         this.connection.send("/events/wiz/pairing/rebind", {},
+                              JSON.stringify({ runtimeId: "composer", tabId: this.tabId }));
+      }
+   }
+
+   private static newTabId(): string {
+      const bytes = new Uint8Array(16);
+      globalThis.crypto?.getRandomValues?.(bytes);
+
+      if(bytes.every(b => b === 0)) {
+         for(let i = 0; i < bytes.length; i++) {
+            bytes[i] = Math.floor(Math.random() * 256);
+         }
+      }
+
+      return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
    }
 
    private unsubscribe(): void {
