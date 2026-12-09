@@ -14,6 +14,7 @@
  *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
 package inetsoft.uql.rest.datasource;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -29,6 +30,7 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Bug #83622, the Zoho CRM Type hints must list values that the Zoho API accepts. Reads
@@ -71,16 +73,15 @@ class ZohoCrmEndpointChoicesTest {
 
          for(JsonNode node : list) {
             if(endpoint.equals(node.path("name").asText())) {
-               Matcher m = Pattern.compile("[{]Type\?:([^}]*)[}]")
+               Matcher m = Pattern.compile("[{]Type[?]:([^}]*)[}]")
                   .matcher(node.path("suffix").asText());
-               assertFalse(!m.find(), "no Type choices in " + endpoint);
-               return Arrays.asList(m.group(1).split("\|"));
+               assertTrue(m.find(),"no Type choices in " + endpoint);
+               return Arrays.asList(m.group(1).split("[|]"));
             }
          }
       }
 
-      assertNotNull(null, "endpoint not found: " + endpoint);
-      return List.of();
+      throw new AssertionError("endpoint not found: " + endpoint);
    }
 
    private static InputStream open() {
