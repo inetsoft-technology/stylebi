@@ -64,7 +64,7 @@ const PAPERS = {
    dark: { selector: `${DARK} .face-pane--dark ${TD}`, value: "#1C1B1F" },
 };
 
-// the base face-pane rules, pinned from 49ab2403b8 (the light shell compiles them unchanged)
+// the base face-pane rules, as at the base 369343362b (the light shell compiles them unchanged)
 const BASE = [
    { selector: ".face-pane", body: "max-height: 112px;" },
    { selector: ".gauge-face-container", body: "display: inline-block; margin: 3px; width: 104px; height: 104px;" },
@@ -182,8 +182,29 @@ describe("gauge face tiles (PR14)", () => {
       expect(outlined.map(r => r.selector), "rules setting outline").toEqual([selector]);
 
       // V9b: the outline against the dialog on both sides (the gap is the dialog), 3:1 non-text
-      const dialog = "#252428";
-      for(const [orange, expected] of [["#D97A1A", 4.96], ["#ED711C", 5.13]] as [string, number][]) {
+      // (WCAG 1.4.11). The colours come from source: the primary (modern and classic) and the dark
+      // dialog surface, through the custom-property chain checked below.
+      const vars = read(join(src, "scss", "_variables.scss"), "_variables.scss");
+      const darkScss = read(join(src, "scss", "_shell-dark.scss"), "_shell-dark.scss");
+      const modern = vars.match(/^\$shell-primary:\s*(#[0-9A-Fa-f]{6});/m);
+      const classic = vars.match(/body\.viz-classic \{\s*--inet-primary-color:\s*(#[0-9A-Fa-f]{6});/);
+      const surface = darkScss.match(/^\$dark-surface-default:\s*(#[0-9A-Fa-f]{6});/m);
+      expect(modern, "$shell-primary in _variables.scss").not.toBeNull();
+      expect(classic, "the body.viz-classic --inet-primary-color in _variables.scss").not.toBeNull();
+      expect(surface, "$dark-surface-default in _shell-dark.scss").not.toBeNull();
+
+      // the chain: the primary is $shell-primary (classic overrides it), the dialog is the shell surface
+      for(const link of ["$inet-orange: $shell-primary;", "--inet-primary-color: #{$inet-orange};",
+         "--inet-dialog-bg-color: var(--inet-shell-surface-default);"]) {
+         expect(vars.includes(link), `${link} in _variables.scss`).toBe(true);
+      }
+      expect(darkScss.includes("--inet-shell-surface-default: #{$dark-surface-default};"),
+         "--inet-shell-surface-default: #{$dark-surface-default}; in _shell-dark.scss").toBe(true);
+      expect(/--inet-primary-color\s*:/.test(darkScss), "the dark shell keeps the primary").toBe(false);
+
+      const dialog = surface[1].toUpperCase();
+      const oranges: [string, number][] = [[modern[1].toUpperCase(), 4.96], [classic[1].toUpperCase(), 5.13]];
+      for(const [orange, expected] of oranges) {
          const r = ratio(orange, dialog);
          expect(Math.abs(r - expected) <= 0.01, `${orange} on ${dialog} = ${r.toFixed(4)}, planned ${expected}`)
             .toBe(true);
@@ -192,9 +213,9 @@ describe("gauge face tiles (PR14)", () => {
    });
 
    it("lets the face pane fit the selected outline in the dark shell", () => {
-      // 116px is the planned value; P14-GAUGE-STATES measures and may change it, with this test
+      // 120px: the last row's outline, scrolled to the end, needs 119.75px (measured live); light keeps 112px
       expect(compiled.filter(r => r.selector === `${DARK} .face-pane`))
-         .toEqual([{ selector: `${DARK} .face-pane`, body: "max-height: 116px;" }]);
+         .toEqual([{ selector: `${DARK} .face-pane`, body: "max-height: 120px;" }]);
       expect(compiled.filter(r => r.selector === ".face-pane"))
          .toEqual([{ selector: ".face-pane", body: "max-height: 112px;" }]);
    });

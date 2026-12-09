@@ -34,10 +34,12 @@
  *     height 14 at y 8.5 and height 8 at y 23.5, and the white rect removed.
  * The Inkscape `<sodipodi:namedview …>` block (which may span lines) draws nothing and is copied as is.
  *
- * When a light icon changes or a chart type is added, regenerate the dark set with the desk
- * generator (it applies the same map with the same counts and keeps each file's line endings):
- *   node gen-dark.js <repo>/web/projects/portal/src <repo>/web/projects/portal/src/assets/shell-dark/chart-type
- * and if the map itself must change, change `derive` below with it.
+ * When a light icon changes or a chart type is added, regenerate its dark twin from this spec: the
+ * twin is exactly `derive(stem, light)` below, written unchanged (it keeps the light file's line
+ * endings) to assets/shell-dark/chart-type/<stem>-dark.svg. `must` and `derive` import nothing, so
+ * they run as a plain node script once the type annotations are dropped. A new chart type also needs
+ * its class in PINNED, its entry in chart-style-pane.component.scss's $chart-type-icons map, and the
+ * counts of 40 raised. If the map itself must change, change `derive` and the list above together.
  */
 import { execFileSync } from "node:child_process";
 import { execPath } from "node:process";
@@ -51,7 +53,7 @@ const assets = join(src, "assets");
 const darkDir = join(assets, "shell-dark", "chart-type");
 const read = (...p: string[]) => readFileSync(join(...p), "utf-8");
 
-const REGEN = "regenerate the dark set with gen-dark.js (see this spec's header)";
+const REGEN = "regenerate it as derive(<stem>, light) from this spec, written to assets/shell-dark/chart-type/<stem>-dark.svg (see the header)";
 
 // the 40 (class, stem) pairs, read from the light rules only: the dark rules' `#{$class}` is not [\w-]+
 const paneScss = read(src, "app", "binding", "widget", "chart-style-pane.component.scss");
@@ -156,7 +158,7 @@ function ratio(a: string, b: string): number {
 
 // exactly 40 distinct light rules
 function expectFortyLightRules(): void {
-   expect(pairs.length, "light chart-style-img rules").toBe(40);
+   expect(pairs.length, "light chart-style-img rules (adding a chart type: see the header)").toBe(40);
    expect(new Set(stems).size, "distinct light stems").toBe(40);
 }
 
@@ -288,7 +290,7 @@ describe("dark chart-type icons (PR14)", () => {
          expect(rest.replace(/[\s,]/g, ""), "an unquoted map entry").toBe("");
 
          expectFortyLightRules();
-         expect(entries.length, "map entries").toBe(40);
+         expect(entries.length, "map entries (adding a chart type: see the header)").toBe(40);
          expect(entries).toEqual(pairs);
       });
 

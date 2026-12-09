@@ -138,25 +138,17 @@ describe("shell dark tree badge (#9443)", () => {
          .toMatch(/@each \$role in \$dark-only-tokens \{\s*--inet-dark-#\{\$role\}: initial;/);
 
       // the colours, read from _shell-dark.scss: pill $dark-border-strong, text $dark-text-strong; the
-      // tree is $dark-surface-default (--inet-shell-surface-default), the left container
-      // $dark-surface-subtle (--inet-shell-surface-subtle), a selected row $dark-selected-bg
-      // (--inet-shell-selected-bg-color)
+      // binding tree and its container are $dark-surface-subtle (--inet-shell-surface-subtle; measured
+      // live), a selected row $dark-selected-bg (--inet-shell-selected-bg-color)
       const pill = sassLiteral(dark, "dark-border-strong");
       const text = sassLiteral(dark, "dark-text-strong");
-      const tree = sassLiteral(dark, "dark-surface-default");
-      const left = sassLiteral(dark, "dark-surface-subtle");
+      const surface = sassLiteral(dark, "dark-surface-subtle");
       const selected = sassLiteral(dark, "dark-selected-bg");
-      expect([pill, text, tree, left, selected]).toEqual(["#5E5A66", "#E6E0E9", "#252428", "#2D2B30", "#4A4750"]);
+      expect([pill, text, surface, selected]).toEqual(["#5E5A66", "#E6E0E9", "#2D2B30", "#4A4750"]);
 
       expectRatio(contrast(text, pill), 5.18, "count text on the pill (1.4.3)");
       expect(contrast(text, pill)).toBeGreaterThanOrEqual(4.5);
-      expectRatio(contrast(pill, tree), 2.30, "pill against the tree");
-      expectRatio(contrast(pill, left), 2.09, "pill against the left container");
+      expectRatio(contrast(pill, surface), 2.09, "pill against the binding tree");
       expectRatio(contrast(pill, selected), 1.36, "pill against a selected row");
-
-      // before, for the record: #F6C590 ($dark-primary-text) on the brown mix #644223
-      expect(sassLiteral(dark, "dark-primary-text")).toBe("#F6C590");
-      expectRatio(contrast("#F6C590", "#644223"), 5.67, "today's text on the brown pill");
-      expectRatio(contrast("#644223", tree), 1.72, "today's brown pill against the tree");
    });
 });

@@ -63,10 +63,10 @@
   outline-offset: 0;
 }
 
-// Dark shell: the outline uses 2px of the container's 3px margin, which is not enough below the
-// first row at the opening scroll position (the scroll area is about 110px, the first row's outline
-// ends at about 112.25px). The pane grows so the outline is not clipped; light keeps 112px.
-// 116px is planned; P14-GAUGE-STATES measures it and sets the final value.
+// Dark shell: the selected outline uses 2px of the container's 3px margin, and the scroll area clips
+// it. Scrolled to the end, the last row's outline loses its top 3.75px at 116px (measured: the pane
+// needs 119.75px); at the opening position the first row needs 114.25px. 120px shows the outline
+// whole on every row; light keeps 112px.
 :host-context(.shell-dark) .face-pane {
-  max-height: 116px;
+  max-height: 120px;
 }
