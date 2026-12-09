@@ -82,6 +82,31 @@ class GanttMilestoneAestheticScopeTest {
    }
 
    @Test
+   void testBarLevelTextLabelsTheBars() {
+      Gantt g = gantt(true);
+      // the task has one value for each bar, as the TC number of a progress dashboard does
+      g.start.setTextField(aesthetic("Task", new DefaultTextFrameWrapper()));
+      g.due.setTextField(aesthetic("Task", new DefaultTextFrameWrapper()));
+      EGraph graph = g.generator().createEGraph();
+
+      assertNotNull(bar(graph).getTextFrame(), "a bar-level Text field labels the bars");
+      assertEquals("Task", bar(graph).getTextFrame().getField());
+      assertEquals("Task", milestone(graph).getTextFrame().getField(),
+                   "and still labels the milestones");
+   }
+
+   @Test
+   void testBarLevelTextOnTheBarsAloneLabelsThem() {
+      Gantt g = gantt(true);
+      g.start.setTextField(aesthetic("Task", new DefaultTextFrameWrapper()));
+      g.due.setTextField(null);
+      EGraph graph = g.generator().createEGraph();
+
+      assertNotNull(bar(graph).getTextFrame());
+      assertEquals("Task", bar(graph).getTextFrame().getField());
+   }
+
+   @Test
    void testEmptyMilestoneRowsAddNoLegendEntries() {
       Gantt g = gantt(true);
       // Status changes from milestone to milestone, so it means nothing for a whole bar
