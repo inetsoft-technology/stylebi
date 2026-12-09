@@ -232,8 +232,24 @@ public class ConditionListHandler {
    protected XFilterNode createItemNode(ConditionItem item, Condition cond, XExpression field,
                                         VariableTable vars)
    {
-      return oracleBlankPartners.contains(item) ?
-         createNoRowNode(field, cond.isNegated()) : createCondNode(cond, field, vars);
+      if(oracleBlankPartners.contains(item)) {
+         return createNoRowNode(field, cond.isNegated());
+      }
+
+      // Bug #83604: Oracle stores '' as NULL, so an unpaired "not (col = '')" is unknown for
+      // every row. In memory every non-null value differs from '', so push "col is not null".
+      if(cond != null && cond.isNegated() && isOracle() && isEmptyStringItem(item)) {
+         XUnaryCondition notNull = new XUnaryCondition(field, "IS NULL");
+         notNull.setIsNot(true);
+         return notNull;
+      }
+
+      return createCondNode(cond, field, vars);
+   }
+
+   private boolean isOracle() {
+      return sql != null && sql.getDataSource() instanceof JDBCDataSource &&
+         ((JDBCDataSource) sql.getDataSource()).getDatabaseType() == JDBCDataSource.JDBC_ORACLE;
    }
 
    /**
@@ -246,7 +262,8 @@ public class ConditionListHandler {
     * negated pair keeps no row on Oracle. So on Oracle the "= ''" of such a pair is pushed as
     * a condition that is false for every row (see createNoRowNode), which gives the same rows
     * as in memory, i.e. the pair's "is null" alone. A "= ''" that is not paired with an
-    * "is null" of the same column is left as is.
+    * "is null" of the same column is left as is, except that an unpaired negated one is pushed
+    * as "is not null" (#83604, see createItemNode).
     * @return the "= ''" items of the blank pairs in the list, empty if not on Oracle.
     */
    private Set<ConditionItem> findOracleBlankPartners(ConditionList conds) {

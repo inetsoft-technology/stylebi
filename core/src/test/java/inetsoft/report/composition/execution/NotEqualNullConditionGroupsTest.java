@@ -82,6 +82,44 @@ class NotEqualNullConditionGroupsTest {
       check(group);
    }
 
+   /** Bug #83604: "<> ''" drops a null value like any other value, and keeps a non-empty one. */
+   @Test
+   void notEqualToEmptyStringDropsNull() {
+      List<ConditionGroup> groups = new ArrayList<>();
+      groups.add(new AssetConditionGroup(list(notEqual(XSchema.STRING, "")), 0, null));
+      ConditionGroup group = new ConditionGroup(
+         list(notEqual(XSchema.STRING, "")), name -> 0);
+      group.setNullNotEqualDropped(true);
+      groups.add(group);
+
+      for(ConditionGroup g : groups) {
+         assertFalse(g.evaluate(new Object[] { (Object) null }));
+         assertFalse(g.evaluate(new Object[] { "" }));
+         assertTrue(g.evaluate(new Object[] { "v01" }));
+      }
+
+      // not marked: highlight behavior keeps matching null
+      group = new ConditionGroup(list(notEqual(XSchema.STRING, "")), name -> 0);
+      assertTrue(group.evaluate(new Object[] { (Object) null }));
+   }
+
+   /** The blank pairs are unchanged: "is not null and <> ''" and "is null or = ''". */
+   @Test
+   void blankPairsUnchanged() {
+      for(boolean negated : new boolean[] { false, true }) {
+         inetsoft.uql.Condition isNull = new inetsoft.uql.Condition(XSchema.STRING);
+         isNull.setOperation(XCondition.NULL);
+         isNull.setNegated(negated);
+         ConditionList pair = inetsoft.uql.viewsheet.internal.VSUtil.createBlankCondition(
+            new ColumnRef(new AttributeRef(null, "DIM")), isNull);
+         ConditionGroup g = new AssetConditionGroup(pair, 0, null);
+
+         assertEquals(!negated, g.evaluate(new Object[] { (Object) null }));
+         assertEquals(!negated, g.evaluate(new Object[] { "" }));
+         assertEquals(negated, g.evaluate(new Object[] { "v01" }));
+      }
+   }
+
    @Test
    void numericColumn() {
       AssetCondition cond = notEqual(XSchema.INTEGER, 5);
