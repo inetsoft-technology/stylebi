@@ -90,7 +90,10 @@ class AggregateBigintWideningTest {
             for(String type : new String[] { XSchema.STRING, XSchema.DOUBLE, XSchema.LONG, XSchema.FLOAT,
                                              XSchema.DATE, null })
             {
-               assertFalse(AggregateRef.needsBigintCast(db, f, type), db + " " + f + " " + type);
+               // Bug #83552: only the AVG of a BIGINT column is widened
+               boolean expected = f == AggregateFormula.AVG && XSchema.LONG.equals(type);
+               assertEquals(expected, AggregateRef.needsBigintCast(db, f, type),
+                            db + " " + f + " " + type);
             }
          }
 
@@ -123,6 +126,9 @@ class AggregateBigintWideningTest {
       assertEquals("SUM(t.v)", sum.getExpression(helper("sql server"), null));
       assertEquals("SUM(t.v)", sum.getExpression(helper("sql server"), XSchema.DOUBLE));
       assertEquals("SUM(t.v)", sum.getExpression(helper("sql server"), XSchema.LONG));
+      assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper("sql server"), XSchema.LONG));
+      assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper("db2"), XSchema.LONG));
+      assertEquals("AVG(t.v)", avg.getExpression(helper("postgresql"), XSchema.LONG));
       assertEquals("COUNT(t.v)", cnt.getExpression(helper("sql server"), XSchema.INTEGER));
       // the one argument form is what every other caller still gets
       assertEquals("SUM(t.v)", sum.getExpression(helper("sql server")));
@@ -284,6 +290,27 @@ class AggregateBigintWideningTest {
       }
       finally {
          stmt.execute("drop table a");
+      }
+   }
+
+   /** Bug #83552, the pushed AVG of a BIGINT column returns the fraction on Derby. */
+   @Test
+   void bigintAverageKeepsFraction() throws Exception {
+      AggregateRef avg = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.AVG);
+      stmt.execute("create table b (s bigint)");
+
+      try {
+         stmt.execute("insert into b values (1), (2)");
+         String agg = avg.getExpression(helper("derby"), XSchema.LONG).replace("t.v", "b.s");
+         String sql = "select " + agg + " from b";
+
+         try(ResultSet rs = stmt.executeQuery(sql)) {
+            assertTrue(rs.next(), sql);
+            assertEquals(1.5, rs.getDouble(1), 0.0001, sql);
+         }
+      }
+      finally {
+         stmt.execute("drop table b");
       }
    }
 

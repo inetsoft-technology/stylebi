@@ -190,7 +190,17 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
          ("sql server".equals(dbType) || "db2".equals(dbType) || "derby".equals(dbType)) &&
          (formula == AggregateFormula.SUM || formula == AggregateFormula.AVG) &&
          (XSchema.INTEGER.equals(dtype) || XSchema.SHORT.equals(dtype) ||
-          XSchema.BYTE.equals(dtype));
+          XSchema.BYTE.equals(dtype) || needsFloatAverage(formula, dtype));
+   }
+
+   /**
+    * AVG of a BIGINT column also returns BIGINT on these databases and drops the fraction
+    * (Bug #83552). A SUM of a BIGINT needs no widening, and an average that keeps the input
+    * type (formula.avg.keep.type) is intended to be integral.
+    */
+   private static boolean needsFloatAverage(AggregateFormula formula, String dtype) {
+      return formula == AggregateFormula.AVG && XSchema.LONG.equals(dtype) &&
+         AggregateFormula.AVG.getDataType() != null;
    }
 
    /**
