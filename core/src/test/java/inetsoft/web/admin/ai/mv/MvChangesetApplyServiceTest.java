@@ -641,4 +641,28 @@ class MvChangesetApplyServiceTest {
       assertTrue(records.isEmpty());
       assertTrue(existingMvs.contains("MV1"));
    }
+
+   // Bug #83644: a create whose source was deleted after the preview is refused by apply's own
+   // resolve, before any backup, MV creation or audit row.
+   @Test void createIsRefusedBeforeAnyMutationWhenSourceWasDeleted() throws Throwable {
+      lenient().when(mvGateway.getAnalysisResult(eq("A1"), any()))
+         .thenAnswer(inv -> analysisResultFor(1, 0, "MV1"));
+      wireCreateAndDispose();
+      lenient().when(mvGateway.missingSources(any()))
+         .thenReturn(List.of("1^2^__NULL__^ws1^host-org"));
+
+      MvChangeRequest c1 = createChange("A1", "MV1");
+      MvApplyRequest req = applyRequest("task", "any-hash", "looks good", null, c1);
+
+      try(MockedStatic<Audit> audit = mockAudit()) {
+         IllegalArgumentException e =
+            assertThrows(IllegalArgumentException.class, () -> service.apply(req, user));
+         assertTrue(e.getMessage().contains("no longer exists"), e.getMessage());
+         verify(Audit.getInstance(), never()).auditAction(any(), any());
+      }
+
+      verify(mvGateway, never()).createMV(anyList(), anyList(), anyBoolean(), anyBoolean(), any());
+      verify(backupService, never()).backup(anyString());
+      assertTrue(existingMvs.isEmpty());
+   }
 }

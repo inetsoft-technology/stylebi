@@ -17,12 +17,15 @@
  */
 package inetsoft.web.admin.ai.mv;
 
+import inetsoft.mv.MVDef;
 import inetsoft.mv.trans.UserInfo;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SecurityEngine;
 import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.web.admin.content.repository.MVService;
 import inetsoft.web.admin.content.repository.MVSupportService;
 import inetsoft.web.admin.content.repository.model.MaterializedModel;
@@ -133,6 +136,34 @@ public class AdminMvGateway {
     * cluster files. No live inverse. */
    public void dispose(List<String> mvNames) {
       mvSupportService.dispose(mvNames);
+   }
+
+   /** Returns the identifiers among the viewsheet, worksheet and parent viewsheets {@code def}
+    * was analyzed from that no longer exist in the repository. The cached {@code MVDef} keeps its
+    * own worksheet copy, so a build would otherwise succeed from a source that was deleted after
+    * the analysis. Existence only (no permission check), like the create-time guard in {@code
+    * AbstractMVCreator}. */
+   public List<String> missingSources(MVDef def) throws Exception {
+      AssetRepository repository = AssetUtil.getAssetRepository(false);
+      List<String> ids = new ArrayList<>();
+      ids.add(def.getVsId());
+      ids.add(def.getWsId());
+
+      if(def.getParentVsIds() != null) {
+         ids.addAll(def.getParentVsIds());
+      }
+
+      List<String> missing = new ArrayList<>();
+
+      for(String id : ids) {
+         if(id != null && !id.isEmpty() &&
+            !repository.containsEntry(AssetEntry.createAssetEntry(id)))
+         {
+            missing.add(id);
+         }
+      }
+
+      return missing;
    }
 
    /** Resolves an MV name within the caller's own organization, guarding against a caller reaching
