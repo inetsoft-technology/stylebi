@@ -18,11 +18,14 @@
 package inetsoft.util.script.graal;
 
 import inetsoft.graph.EGraph;
+import inetsoft.graph.GraphConstants;
 import inetsoft.graph.aesthetic.StackTextFrame;
 import inetsoft.graph.aesthetic.TextFrame;
 import inetsoft.graph.element.GraphElement;
 import inetsoft.graph.element.IntervalElement;
 import inetsoft.graph.element.LineElement;
+import inetsoft.graph.guide.form.GraphForm;
+import inetsoft.graph.guide.form.LineForm;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
@@ -116,6 +119,35 @@ class HostBeanProxyTest {
                      .asBoolean());
       assertEquals(30, ctx.eval("js",
          "var o = new inetsoft.graph.TextSpec(); o.rotation = 30; o.getRotation()").asDouble());
+   }
+
+   @Test
+   void beanWriteReachesSetterOnScriptConstructedForm() {
+      // the "today" line of a progress chart: `tform.line = GraphConstants.DASH_LINE` was
+      // dropped silently, so the line was drawn solid
+      LegacyJavaShim.install(ctx, ctx.getBindings("js"), ScriptHostAccess.classFilter());
+
+      ctx.eval("js",
+         "var graph = new inetsoft.graph.EGraph();" +
+         "var tform = new inetsoft.graph.guide.form.LineForm();" +
+         "tform.addTuple([0, 5]);" +
+         "tform.addTuple([10, 5]);" +
+         "tform.line = inetsoft.graph.GraphConstants.DASH_LINE;" +
+         "tform.setColor(new java.awt.Color(0x418cd1));" +
+         "tform.alpha = 40;" +
+         "graph.addForm(tform);" +
+         "globalThis.__graph = graph;");
+
+      EGraph graph = (EGraph) ScriptValueConverter.toHost(
+         ctx.getBindings("js").getMember("__graph"));
+      assertEquals(1, graph.getFormCount());
+      GraphForm form = graph.getForm(0);
+      assertEquals(GraphConstants.DASH_LINE, form.getLine(), "the dash line style is kept");
+      assertEquals(40, form.getAlpha());
+      assertEquals(new java.awt.Color(0x418cd1), form.getColor());
+      assertEquals(2, ((LineForm) form).getTupleCount());
+      // and reads back through the bean property
+      assertEquals(GraphConstants.DASH_LINE, ctx.eval("js", "tform.line").asInt());
    }
 
    @Test
