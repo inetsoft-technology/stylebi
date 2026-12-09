@@ -28,7 +28,7 @@ import java.sql.Timestamp;
 
 /**
  * Writes the product-level {@link ActionRecord} (what Modification History lists) for a schedule
- * task created, deleted or restored through the admin plugin, matching the rows Enterprise
+ * task created, deleted, imported or restored through the admin plugin, matching the rows Enterprise
  * Manager writes: type {@code task}, the task id ({@code owner:name}) as the object, success only
  * when the write was verified and otherwise a failure row carrying the error. Never throws, so a
  * failing audit cannot replace the outcome of the write.
