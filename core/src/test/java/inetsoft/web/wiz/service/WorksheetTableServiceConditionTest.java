@@ -25,6 +25,7 @@ import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.Condition;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.asset.DateCondition;
 import inetsoft.uql.asset.DateRangeRef;
 import inetsoft.uql.asset.ExpressionValue;
 import inetsoft.uql.asset.Worksheet;
@@ -458,5 +459,48 @@ class WorksheetTableServiceConditionTest {
          cs, req.getPreAggregateCondition(), new Worksheet(), false, null);
 
       assertEquals("sales_stage", list.getConditionItem(0).getAttribute().getName());
+   }
+
+   // -- DATE_IN with a built-in range label. The raw label used to be stored as a string on a
+   // date-typed condition, parsed to "now" by AbstractCondition.getObject() and matched no rows
+   // (Bug #83512). It must become the built-in DateCondition. --
+
+   private static ConditionList dateInList(String label) throws Exception {
+      WorksheetTable req = request("""
+         {
+           "preAggregateCondition": [
+             { "field": "order_date", "operation": "DATE_IN",
+               "values": [{ "type": "VALUE", "value": "%s" }] }
+           ]
+         }
+         """.formatted(label));
+
+      return service().buildConditionList(
+         columns("order_date"), req.getPreAggregateCondition(), new Worksheet(), false);
+   }
+
+   @Test
+   void dateInBuiltInLabelBecomesTheBuiltInDateCondition() throws Exception {
+      ConditionList list = dateInList("This year");
+
+      assertEquals(1, list.getSize());
+      assertTrue(list.getConditionItem(0).getXCondition() instanceof DateCondition,
+                 "a built-in label must be a DateCondition, not a raw string value");
+      assertEquals("This year",
+                   ((DateCondition) list.getConditionItem(0).getXCondition()).getName());
+   }
+
+   @Test
+   void dateInBuiltInLabelMatchesCaseInsensitively() throws Exception {
+      ConditionList list = dateInList("last 12 months");
+
+      assertTrue(list.getConditionItem(0).getXCondition() instanceof DateCondition);
+   }
+
+   @Test
+   void dateInUnknownLabelIsNotReplaced() throws Exception {
+      ConditionList list = dateInList("Not a range");
+
+      assertFalse(list.getConditionItem(0).getXCondition() instanceof DateCondition);
    }
 }
