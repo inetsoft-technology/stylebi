@@ -32,3 +32,41 @@
   vertical-align: middle;
   text-align: center;
 }
+
+// Dark shell: each face on the page background of the dashboard it will sit on. The server draws
+// faces with fixed colours and no background, the same for every mark
+// (GetImageController.processGetFaceImage; the dashboard's gauge is identical on light and
+// dark-marked dashboards). Papers = VSObjectChromeDefaults PAGE_BG / PAGE_BG_DARK and the classic
+// #f5f5f5 (ViewsheetVSAssemblyInfo). The image is content and is never altered.
+:host-context(.shell-dark) .gauge-face-container > td {
+  background-color: #F8F7F4;
+}
+
+:host-context(.shell-dark) .face-pane--classic .gauge-face-container > td {
+  background-color: #F5F5F5;
+}
+
+:host-context(.shell-dark) .face-pane--dark .gauge-face-container > td {
+  background-color: #1C1B1F;
+}
+
+// Dark shell: the selected face gets a 2px orange outline, with its own 2px border transparent so a
+// 2px gap in the dialog colour separates the outline from the tile. The ring touches only the
+// dialog (#252428) on both sides: modern #D97A1A 4.96:1, classic #ED711C 5.13:1 (WCAG 1.4.11, 3:1).
+// Specificity (0,5,0) beats .hover-bd-selectable.bd-selected (0,2,0); hover keeps the shared
+// .hover-bd-selectable border. The face containers are not keyboard-focusable today (no tabindex),
+// so the outline is free to carry the selected state. If a later change makes them focusable, move
+// the selected mark to a box-shadow so it doesn't fight the focus ring.
+:host-context(.shell-dark) .gauge-face-container.bd-selected {
+  border-color: transparent;
+  outline: 2px solid var(--inet-primary-color);
+  outline-offset: 0;
+}
+
+// Dark shell: the selected outline uses 2px of the container's 3px margin, and the scroll area clips
+// it. Scrolled to the end, the last row's outline loses its top 3.75px at 116px (measured: the pane
+// needs 119.75px); at the opening position the first row needs 114.25px. 120px shows the outline
+// whole on every row; light keeps 112px.
+:host-context(.shell-dark) .face-pane {
+  max-height: 120px;
+}

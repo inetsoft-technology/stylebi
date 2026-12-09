@@ -25,6 +25,7 @@
         <a ngbNavLink>_#(General)</a>
         <ng-template ngbNavContent>
           <gauge-general-pane [model]="model.gaugeGeneralPaneModel" [linkUri]="linkUri"
+            [dashboardPaper]="dashboardPaper"
             [variableValues]="variableValues"
             [form]="form.controls['gaugeGeneralPaneForm']" [vsId]="runtimeId"
             [columnTreeRoot]="scriptTreeModel?.columnTree"

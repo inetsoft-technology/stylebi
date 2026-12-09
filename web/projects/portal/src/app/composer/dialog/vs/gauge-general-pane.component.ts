@@ -25,6 +25,7 @@ import { TipPane } from "../../../vsobjects/dialog/graph/tip-pane.component";
 import { FacePane } from "./face-pane.component";
 import { NumberRangePane } from "./number-range-pane.component";
 import { OutputGeneralPane } from "./output-general-pane.component";
+import { DashboardPaper } from "./dashboard-paper";
 
 @Component({
     selector: "gauge-general-pane",
@@ -43,6 +44,7 @@ export class GaugeGeneralPane implements OnInit {
    @Input() form: UntypedFormGroup;
    @Input() variableValues: string[];
    @Input() linkUri: string;
+   @Input() dashboardPaper: DashboardPaper = "light";
    @Input() vsId: string = null;
    @Input() columnTreeRoot: TreeNodeModel = null;
    @Input() functionTreeRoot: TreeNodeModel = null;

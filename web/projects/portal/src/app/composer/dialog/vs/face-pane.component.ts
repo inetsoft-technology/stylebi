@@ -17,6 +17,7 @@
  */
 import { Component, Input } from "@angular/core";
 import { FacePaneModel } from "../../data/vs/face-pane-model";
+import { DashboardPaper } from "./dashboard-paper";
 
 
 @Component({
@@ -28,6 +29,7 @@ import { FacePaneModel } from "../../data/vs/face-pane-model";
 export class FacePane {
    @Input() model: FacePaneModel;
    @Input() linkUri: string;
+   @Input() dashboardPaper: DashboardPaper = "light";
 
    public getFaceSource(id: string): string {
       return this.linkUri + "getFaceImage/" + this.model.faceType + "/" + encodeURIComponent(id);
