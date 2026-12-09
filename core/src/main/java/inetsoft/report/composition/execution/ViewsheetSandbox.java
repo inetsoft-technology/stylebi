@@ -3952,7 +3952,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             // up-to-date value (48754).
             if(tassembly instanceof SingleInputVSAssembly) {
                getVariableTable().put(tassembly.getName(),
-                                      ((SingleInputVSAssembly) tassembly).getSelectedObject());
+                                      ((SingleInputVSAssembly) tassembly).getSelectedDataObject());
             }
             else if(tassembly instanceof CompositeInputVSAssembly) {
                getVariableTable().put(tassembly.getName(),
@@ -4686,7 +4686,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       Object mdata = null; // multiple value (null or array)
 
       if(iassembly instanceof SingleInputVSAssembly) {
-         cdata = ((SingleInputVSAssembly) iassembly).getSelectedObject();
+         cdata = ((SingleInputVSAssembly) iassembly).getSelectedDataObject();
       }
       // checkbox should always be array so script don't need to check for different types
       else if(iassembly instanceof CompositeInputVSAssembly) {
@@ -7440,7 +7440,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             InputVSAssembly assembly = (InputVSAssembly) obj;
 
             if(assembly instanceof SingleInputVSAssembly) {
-               data = ((SingleInputVSAssembly) assembly).getSelectedObject();
+               data = ((SingleInputVSAssembly) assembly).getSelectedDataObject();
             }
             else if(assembly instanceof CompositeInputVSAssembly) {
                Object[] objs =
@@ -7564,7 +7564,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          Object data = null;
 
          if(assembly instanceof SingleInputVSAssembly) {
-            data = ((SingleInputVSAssembly) assembly).getSelectedObject();
+            data = ((SingleInputVSAssembly) assembly).getSelectedDataObject();
          }
          else if(assembly instanceof CompositeInputVSAssembly) {
             Object[] objs =

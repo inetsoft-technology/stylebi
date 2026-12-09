@@ -2946,7 +2946,10 @@ public class VSInputService {
 
          baseBox.writeBackFormDataDirectly(viewsheetService.getAssetRepository(),
                                            tableName, info.getColumnValue(),
-                                           info.getRow(), info.getSelectedObject());
+                                           info.getRow(),
+                                           info instanceof ComboBoxVSAssemblyInfo cbi ?
+                                              cbi.getSelectedDataObject() :
+                                              info.getSelectedObject());
       }
 
       final AssetQuerySandbox wbox = box.get().getAssetQuerySandbox();
@@ -3819,7 +3822,7 @@ public class VSInputService {
       Object mdata = null;
 
       if(iassembly instanceof SingleInputVSAssembly) {
-         cdata = ((SingleInputVSAssembly) iassembly).getSelectedObject();
+         cdata = ((SingleInputVSAssembly) iassembly).getSelectedDataObject();
       }
       else if(iassembly instanceof CompositeInputVSAssembly) {
          Object[] objs =
