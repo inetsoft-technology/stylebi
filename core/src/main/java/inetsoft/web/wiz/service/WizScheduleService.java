@@ -1020,7 +1020,7 @@ public class WizScheduleService {
    {
       List<TaskView> views = new ArrayList<>();
 
-      for(ScheduleTask task : requireDeletableBatch(refs(names, tasks), user)) {
+      for(ScheduleTask task : requireDeletableBatch(refs(names, tasks), user, false)) {
          views.add(this.views.view(task, user, false));
       }
 
@@ -1041,7 +1041,7 @@ public class WizScheduleService {
    public List<String> deleteTasks(List<String> names, List<TaskRef> refs, Principal user)
       throws Exception
    {
-      List<ScheduleTask> tasks = requireDeletableBatch(refs(names, refs), user);
+      List<ScheduleTask> tasks = requireDeletableBatch(refs(names, refs), user, true);
       List<ScheduleTask> pending = new ArrayList<>(tasks);
 
       while(!pending.isEmpty()) {
@@ -1057,7 +1057,7 @@ public class WizScheduleService {
          // a task cannot wait on itself, so some task is always free
          ScheduleTask removing = next == null ? pending.get(0) : next;
          pending.remove(removing);
-         scheduleManager.removeScheduleTask(removing.getTaskId(), user, true);
+         removeAudited(removing, user);
       }
 
       return tasks.stream().map(ScheduleTask::getName).toList();
@@ -1095,7 +1095,8 @@ public class WizScheduleService {
       return false;
    }
 
-   private List<ScheduleTask> requireDeletableBatch(List<TaskRef> refs, Principal user)
+   private List<ScheduleTask> requireDeletableBatch(List<TaskRef> refs, Principal user,
+                                                    boolean audit)
       throws Exception
    {
       access.requireScheduleAccess(user);
@@ -1122,7 +1123,7 @@ public class WizScheduleService {
       List<ScheduleTask> tasks = new ArrayList<>();
 
       for(TaskRef ref : refs) {
-         tasks.add(requireDeletable(ref.name(), ref.owner(), user, ids));
+         tasks.add(requireDeletable(ref.name(), ref.owner(), user, ids, audit));
       }
 
       return tasks;
@@ -1135,10 +1136,20 @@ public class WizScheduleService {
 
    /** {@link #delete(String, Principal)} for the task of {@code owner} (Bug #83320). */
    public void delete(String name, String owner, Principal user) throws Exception {
-      ScheduleTask task = requireDeletable(name, owner, user, Set.of());
+      ScheduleTask task = requireDeletable(name, owner, user, Set.of(), true);
       // the manager repeats the dependency check as a backstop, but its refusal is an untyped
       // exception that the wiz error handler would report as a server bug
-      scheduleManager.removeScheduleTask(task.getTaskId(), user, true);
+      removeAudited(task, user);
+   }
+
+   /**
+    * Removes a task and writes the same Modification History record as the Schedule page, which
+    * the manager does not write.
+    */
+   private void removeAudited(ScheduleTask task, Principal user) throws Exception {
+      ScheduleService.auditTaskDelete(
+         task.getTaskId(), user,
+         () -> scheduleManager.removeScheduleTask(task.getTaskId(), user, true));
    }
 
    /**
@@ -1152,7 +1163,7 @@ public class WizScheduleService {
 
    /** {@link #validateDelete(String, Principal)} for the task of {@code owner} (Bug #83320). */
    public TaskView validateDelete(String name, String owner, Principal user) throws Exception {
-      ScheduleTask task = requireDeletable(name, owner, user, Set.of());
+      ScheduleTask task = requireDeletable(name, owner, user, Set.of(), false);
       return views.view(task, user, false);
    }
 
@@ -1160,14 +1171,18 @@ public class WizScheduleService {
     * The task "Run Now" would start, refusing what "Run Now" refuses (a task the caller cannot
     * see, no read right on the task's owner, a scheduler that is not started, a disabled task),
     * with the portal's own text; nothing is started, so a caller can show the user what the run
-    * would do (the task's actions) before asking for the go-ahead.
+    * would do (the task's actions) before asking for the go-ahead. A refusal because the
+    * scheduler is not started or the task is disabled is audited as the Schedule page audits it:
+    * the caller cannot reach {@link #run} after this refusal, so this is the only record of the
+    * attempt. A dry run that succeeds, or a refusal for a task that does not resolve or that the
+    * caller may not read, writes none.
     *
     * @param owner the owner's user name; null for the caller's own task.
     */
    public TaskView validateRun(String name, String owner, Principal user) throws Exception {
       Principal real = WizDashboardAccess.realUser(user);
       ScheduleTask task = requireRunTarget(name, owner, user, real);
-      portal(() -> scheduleService.checkRunNow(Tool.byteEncode(task.getTaskId()), real));
+      portal(() -> scheduleService.checkRunNow(Tool.byteEncode(task.getTaskId()), real, true));
       return views.view(task, user, false);
    }
 
@@ -1260,10 +1275,11 @@ public class WizScheduleService {
     * caller's own or one the caller may change (see {@link #requireWritableTask}), the Schedule
     * tab would let them remove it, and no other task is set to run after it or to run it. A task
     * deleted together with the tasks in {@code together} (their ids) does not stop a task that
-    * waits on it and is deleted too.
+    * waits on it and is deleted too. With {@code audit} a refusal because another task waits on
+    * the task is recorded as a failed delete.
     */
    private ScheduleTask requireDeletable(String name, String owner, Principal user,
-                                         Set<String> together)
+                                         Set<String> together, boolean audit)
       throws Exception
    {
       access.requireScheduleAccess(user);
@@ -1282,9 +1298,17 @@ public class WizScheduleService {
 
       while((dependant = scheduleManager.findDependant(all, task.getTaskId())) != null) {
          if(!together.contains(dependant)) {
-            throw new IllegalArgumentException(Catalog.getCatalog().getString(
+            String refusal = Catalog.getCatalog().getString(
                "em.schedule.task.removeDependencyOn", requireName(name),
-               taskLabel(dependant, task)));
+               taskLabel(dependant, task));
+
+            // the Schedule page records a delete that a dependency blocks; a validation that
+            // removes nothing does not
+            if(audit) {
+               ScheduleService.auditTaskDeleteRefused(task.getTaskId(), user, refusal);
+            }
+
+            throw new IllegalArgumentException(refusal);
          }
 
          final String waiting = dependant;

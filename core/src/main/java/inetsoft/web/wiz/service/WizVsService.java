@@ -5815,6 +5815,8 @@ public class WizVsService {
       }
 
       try {
+         // No worksheet is in scope for a viewsheet binding condition, so only the built-in ranges
+         // resolve here; a worksheet date-range assembly name is refused as an unknown range.
          XCondition resolved = DateInConditionResolver.resolve(
             null, only.getValue() == null ? null : only.getValue().toString());
          resolved.setNegated(negated);

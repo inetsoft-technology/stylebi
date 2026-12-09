@@ -580,4 +580,43 @@ class WorksheetTableServiceConditionTest {
       assertTrue(ex.getMessage().contains("order_date"), ex.getMessage());
       assertTrue(ex.getMessage().contains("exactly one"), ex.getMessage());
    }
+
+   // -- Bug #83512 (#9484) tests, kept: a built-in label must become the built-in DateCondition. The
+   // two behaviors below changed on purpose when #83612 merged with it: an unknown label now fails
+   // loud naming the field (it used to be left as a raw string, which reads back as "now"), and a
+   // DATE_IN with a count of labels other than one is rejected (the first used to win, the rest
+   // were ignored). --
+
+   @Test
+   void dateInBuiltInLabelBecomesTheBuiltInDateCondition() throws Exception {
+      ConditionList list = dateInList("This year", false);
+
+      assertEquals(1, list.getSize());
+      assertTrue(list.getConditionItem(0).getXCondition() instanceof DateCondition,
+                 "a built-in label must be a DateCondition, not a raw string value");
+      assertEquals("This year",
+                   ((DateCondition) list.getConditionItem(0).getXCondition()).getName());
+   }
+
+   @Test
+   void dateInBuiltInLabelMatchesCaseInsensitively() throws Exception {
+      ConditionList list = dateInList("last 12 months", false);
+
+      assertTrue(list.getConditionItem(0).getXCondition() instanceof DateCondition);
+   }
+
+   @Test
+   void dateInBuiltInLabelIgnoresSurroundingWhitespace() throws Exception {
+      ConditionList list = dateInList("  Last year ", false);
+
+      assertEquals("Last year",
+                   ((DateCondition) list.getConditionItem(0).getXCondition()).getName());
+   }
+
+   @Test
+   void dateInUnknownLabelFailsLoudInsteadOfBeingLeftAsAString() {
+      // #9484 asserted the unknown label was merely "not replaced"; a raw string value reads back
+      // as the current time, so the label is refused instead.
+      assertThrows(IllegalArgumentException.class, () -> dateInList("Not a range", false));
+   }
 }

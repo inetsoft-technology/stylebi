@@ -295,7 +295,7 @@ class WizScheduleRunTest {
    /**
     * What the portal's run did before the refusals were shared stays: a run refused because the
     * scheduler is not started or the task is disabled writes a failure audit record, a task that
-    * does not resolve or is not readable writes none, and the dry run never writes one.
+    * does not resolve or is not readable writes none. The plain {@code checkRunNow} writes none.
     */
    @Test
    void theAuditRecordOfARefusedRunIsAsThePortalWroteIt() throws Exception {
@@ -303,10 +303,11 @@ class WizScheduleRunTest {
       String encoded = Tool.byteEncode(task.getTaskId());
       String missing = Tool.byteEncode(ORG + "/Nope");
 
-      // nothing is audited by the dry run, or by a run of a task that does not resolve or that
+      // nothing is audited by the plain check, or by a run of a task that does not resolve or that
       // the caller may not read
       when(client.isReady()).thenReturn(false);
       assertThrows(MessageException.class, () -> portal.checkRunNow(encoded, wiz));
+      assertThrows(MessageException.class, () -> portal.checkRunNow(encoded, wiz, false));
       assertThrows(MessageException.class, () -> portal.runScheduledTask(missing, wiz));
       ownerReadable = false;
       assertThrows(inetsoft.sree.security.SecurityException.class,
@@ -337,9 +338,88 @@ class WizScheduleRunTest {
 
       assertEquals("Daily", view.name());
       verify(client, never()).runNow(anyString());
-      // no audit record: "Run Now" has not happened
+      // no audit record: "Run Now" would be accepted, nothing was refused
       sutilStatic.verify(() -> SUtil.getActionRecord(
          any(Principal.class), anyString(), anyString(), anyString()), never());
+   }
+
+   /**
+    * Redmine #83606: the dry run is the only call the plugin can make when the run would be
+    * refused, so the refusals the Schedule page audits (scheduler not started, task disabled) are
+    * audited by the dry run, once, as the page's run writes them; a task that does not resolve and
+    * no read right write none, as on the page.
+    */
+   @Test
+   void aDryRunRefusedBySchedulerStateOrDisabledTaskWritesTheFailureRecordOnce() throws Exception {
+      ScheduleTask task = store("Daily", BOB);
+      ActionRecord record = mock(ActionRecord.class);
+      sutilStatic.when(() -> SUtil.getActionRecord(
+         any(Principal.class), eq(ActionRecord.ACTION_NAME_RUN), eq(task.getTaskId()),
+         eq(ActionRecord.OBJECT_TYPE_TASK))).thenReturn(record);
+      Audit audit = Audit.getInstance();
+
+      // scheduler not started
+      when(client.isReady()).thenReturn(false);
+      MessageException notStarted = assertThrows(MessageException.class,
+         () -> service.validateRun("Daily", null, wiz));
+      sutilStatic.verify(() -> SUtil.getActionRecord(
+         any(Principal.class), eq(ActionRecord.ACTION_NAME_RUN), eq(task.getTaskId()),
+         eq(ActionRecord.OBJECT_TYPE_TASK)), times(1));
+      verify(record).setObjectUser(BOB.name);
+      verify(record).setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+      verify(record).setActionError(notStarted.getMessage());
+      verify(audit, times(1)).auditAction(eq(record), any(Principal.class));
+
+      // task disabled
+      when(client.isReady()).thenReturn(true);
+      task.setEnabled(false);
+      MessageException disabled = assertThrows(MessageException.class,
+         () -> service.validateRun("Daily", null, wiz));
+      verify(record).setActionError(disabled.getMessage());
+      verify(audit, times(2)).auditAction(eq(record), any(Principal.class));
+
+      // the real run is refused with the same text and writes its own single row; nothing else did
+      assertThrows(MessageException.class, () -> service.run("Daily", null, wiz));
+      verify(audit, times(3)).auditAction(eq(record), any(Principal.class));
+      verify(client, never()).runNow(anyString());
+   }
+
+   @Test
+   void aDryRunRefusedBeforeTheRunRefusalsWritesNoRecord() throws Exception {
+      store("Daily", BOB);
+      when(client.isReady()).thenReturn(false);
+
+      // no read right on the owner
+      ownerReadable = false;
+      assertThrows(inetsoft.sree.security.SecurityException.class,
+                   () -> service.validateRun("Daily", null, wiz));
+      ownerReadable = true;
+      // a task that does not resolve in the caller's organization
+      assertThrows(MessageException.class,
+                   () -> portal.checkRunNow(Tool.byteEncode(ORG + "/Nope"), wiz, true));
+      // a task the caller cannot see
+      doReturn(false).when(portal).isPortalVisible(any(), any());
+      assertThrows(IllegalArgumentException.class,
+                   () -> service.validateRun("Daily", null, wiz));
+
+      sutilStatic.verify(() -> SUtil.getActionRecord(
+         any(Principal.class), anyString(), anyString(), anyString()), never());
+      Audit audit = Audit.getInstance();
+      verify(audit, never()).auditAction(any(ActionRecord.class), any(Principal.class));
+   }
+
+   @Test
+   void aFailingAuditNeverReplacesTheRefusalOfTheDryRun() throws Exception {
+      store("Daily", BOB);
+      when(client.isReady()).thenReturn(false);
+      Audit audit = Audit.getInstance();
+      doThrow(new RuntimeException("audit down")).when(audit)
+         .auditAction(any(ActionRecord.class), any(Principal.class));
+
+      MessageException refused = assertThrows(MessageException.class,
+         () -> service.validateRun("Daily", null, wiz));
+
+      assertNotEquals("audit down", refused.getMessage());
    }
 
    @Test

@@ -16,6 +16,8 @@ DENIED GET /api/wiz/v1/agent/binding/{sessionToken}/chart/type
 DENIED GET /api/wiz/v1/agent/binding/{sessionToken}/fields
 DENIED GET /api/wiz/v1/agent/binding/{sessionToken}/table/binding
 DENIED GET /api/wiz/v1/agent/binding/{sessionToken}/table/options
+DENIED GET /api/wiz/v1/agent/composer/{sessionToken}/sheets
+DENIED GET /api/wiz/v1/agent/composer/{sessionToken}/status
 UNGATED GET /api/wiz/v1/agent/pairing/peek
 UNGATED GET /api/wiz/v1/agent/script/signature
 DENIED GET /api/wiz/v1/agent/script/{sessionToken}/context
@@ -97,6 +99,10 @@ DENIED POST /api/wiz/v1/agent/binding/{sessionToken}/table/ranking
 DENIED POST /api/wiz/v1/agent/binding/{sessionToken}/table/row-height
 DENIED POST /api/wiz/v1/agent/binding/{sessionToken}/table/sort
 DENIED POST /api/wiz/v1/agent/binding/{sessionToken}/table/source
+UNGATED POST /api/wiz/v1/agent/composer/join
+DENIED POST /api/wiz/v1/agent/composer/{sessionToken}/attach
+DENIED POST /api/wiz/v1/agent/composer/{sessionToken}/detach
+DENIED POST /api/wiz/v1/agent/composer/{sessionToken}/keep-alive
 UNGATED POST /api/wiz/v1/agent/script/join
 DENIED POST /api/wiz/v1/agent/script/{sessionToken}/detach
 DENIED POST /api/wiz/v1/agent/script/{sessionToken}/enable

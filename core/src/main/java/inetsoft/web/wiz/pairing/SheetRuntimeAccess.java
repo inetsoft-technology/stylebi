@@ -78,6 +78,12 @@ public class SheetRuntimeAccess {
       this.viewsheetAccessor = viewsheetAccessor;
    }
 
+   /** Why a sheet operation refuses a Composer session token (Bug #82242). */
+   public static final String COMPOSER_SESSION_TEXT =
+      "This is a Composer session, which connects the Composer but no sheet. Open or attach a " +
+      "sheet first (open_viewsheet, open_worksheet, create_viewsheet, create_worksheet or " +
+      "attach_open_sheet) and use that sheet's session.";
+
    /**
     * Fetch the RuntimeSheet for pairing-authorized access, bypassing matches().
     * Touches the runtime (access(true)) and audits the access.
@@ -91,6 +97,9 @@ public class SheetRuntimeAccess {
       RuntimeSheet sheet = switch (sheetType) {
          case WORKSHEET -> getWorksheetForPairing(runtimeId, agentUser);
          case VIEWSHEET -> getViewsheetForPairing(runtimeId, agentUser);
+         // A Composer session (Bug #82242) names no runtime: refuse it cleanly, never NPE.
+         case COMPOSER -> throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+                                                      COMPOSER_SESSION_TEXT);
       };
 
       grantOwnershipBypass(sheet == null ? null : sheet.getUser(), runtimeId, agentUser);
@@ -191,6 +200,7 @@ public class SheetRuntimeAccess {
       return switch (sheetType) {
          case WORKSHEET -> worksheetAccessor.getSheetDirect(runtimeId);
          case VIEWSHEET -> viewsheetAccessor.getSheetDirect(runtimeId);
+         case COMPOSER -> null;
       };
    }
 
@@ -209,6 +219,8 @@ public class SheetRuntimeAccess {
       SheetDirectAccessor accessor = switch(sheetType) {
          case WORKSHEET -> worksheetAccessor;
          case VIEWSHEET -> viewsheetAccessor;
+         case COMPOSER -> throw new PairingException(PairingException.Kind.INVALID_ARGUMENT,
+                                                      COMPOSER_SESSION_TEXT);
       };
       RuntimeSheet rs = accessor.getSheetLocal(runtimeId);
       boolean typeOk = sheetType == SheetType.WORKSHEET ? rs instanceof RuntimeWorksheet

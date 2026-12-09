@@ -3277,6 +3277,7 @@ public class WorksheetTableService {
       // level deeper so it forms a self-contained "(> OR =)" group. A single-op condition is
       // unchanged (keeps the item's level).
       int opLevel = ops.size() > 1 ? item.getConditionLevel() + 1 : item.getConditionLevel();
+
       boolean firstOp = true;
 
       for(int op : ops) {
@@ -3347,7 +3348,7 @@ public class WorksheetTableService {
 
       try {
          XCondition resolved = DateInConditionResolver.resolve(
-            worksheet, label == null ? null : label.toString());
+            worksheet, label == null ? null : label.toString().trim());
          resolved.setNegated(item.isNegated());
          return resolved;
       }

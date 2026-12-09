@@ -49,9 +49,8 @@
  *   Group 17 [Risk 3]  — openWorksheet: runtimeId → attaches to a server-provided runtime
  *                         (closeOnServer=false); no runtimeId → new runtime (closeOnServer=true)
  *                         (open_base_worksheet Task 4)
- *   Group 18 [Risk 3]  — editAsset: agentActive on OpenComposerAssetCommand sets the new sheet's
- *                         agentConnected/agentOwnerLabel directly, instead of racing a separate
- *                         SetAgentActiveCommand push against the tab's own subscription (Bug #76737)
+ *   Group 18 [Risk 3]  — editAsset: opening a sheet for an agent sets no per-sheet agent state;
+ *                         the Composer-level state follows composerClient.agentState (Bug #82242)
  *
  * Confirmed bugs (it.fails): none in this pass
  *
@@ -788,15 +787,13 @@ describe("ComposerMainComponent — openWorksheet: runtimeId (open_base_workshee
 });
 
 // ---------------------------------------------------------------------------
-// Group 18: editAsset — agentActive carried on OpenComposerAssetCommand (Bug #76737) (Risk 3)
+// Group 18: editAsset -- agent pairing is Composer-level, not per sheet (Bug #82242) (Risk 3)
 // ---------------------------------------------------------------------------
 
-describe("ComposerMainComponent — editAsset: agentActive (Bug #76737)", () => {
-   // 🔁 Regression-sensitive: a separate SetAgentActiveCommand push (the pre-fix shape) rides the
-   // per-runtime channel, which the browser only has a subscriber for once it has processed THIS
-   // command -- so the indicator state has to be carried here instead, and applied once the new
-   // sheet's model object exists (openViewsheet/openWorksheet create it synchronously).
-   it("should set agentConnected on a newly-opened viewsheet when the command carries agentActive", async () => {
+describe("ComposerMainComponent -- editAsset and agent state (Bug #82242)", () => {
+   // The agent pairing belongs to the whole Composer tab: opening a sheet for an agent must not
+   // mark the sheet itself, and the toolbar state comes only from composerClient.agentState.
+   it("should open a viewsheet for an agent without any per-sheet agent state", async () => {
       const editAsset = new Subject<OpenComposerAssetCommand>();
       const mocks = makeMocks();
       mocks.composerClient.editAsset = editAsset as any;
@@ -804,16 +801,16 @@ describe("ComposerMainComponent — editAsset: agentActive (Bug #76737)", () => 
 
       editAsset.next({
          assetId: "vs-new-1", folderId: null, viewsheet: true, wsWizard: false,
-         runtimeId: "vs-rt-1", agentActive: true, agentOwnerLabel: "alice(host-org)",
+         runtimeId: "vs-rt-1",
       } as OpenComposerAssetCommand);
 
       const vs = comp.sheets.find(s => s.runtimeId === "vs-rt-1");
       expect(vs).toBeTruthy();
-      expect(vs.agentConnected).toBe(true);
-      expect(vs.agentOwnerLabel).toBe("alice(host-org)");
+      expect((vs as any).agentConnected).toBeUndefined();
+      expect(comp.composerAgentState.active).toBe(false);
    });
 
-   it("should set agentConnected on a newly-opened worksheet when the command carries agentActive", async () => {
+   it("should open a worksheet for an agent without any per-sheet agent state", async () => {
       const editAsset = new Subject<OpenComposerAssetCommand>();
       const mocks = makeMocks();
       mocks.composerClient.editAsset = editAsset as any;
@@ -821,30 +818,24 @@ describe("ComposerMainComponent — editAsset: agentActive (Bug #76737)", () => 
 
       editAsset.next({
          assetId: null, folderId: null, viewsheet: false, wsWizard: false,
-         runtimeId: "ws-rt-1", agentActive: true, agentOwnerLabel: "alice(host-org)",
+         runtimeId: "ws-rt-1",
       } as OpenComposerAssetCommand);
 
       const ws = comp.sheets.find(s => s.runtimeId === "ws-rt-1");
       expect(ws).toBeTruthy();
-      expect(ws.agentConnected).toBe(true);
-      expect(ws.agentOwnerLabel).toBe("alice(host-org)");
+      expect((ws as any).agentConnected).toBeUndefined();
    });
 
-   // 🔁 Regression-sensitive: the ordinary human-driven open (no agent involved) must not light
-   // up the indicator -- agentActive defaults to falsy when the server omits it.
-   it("should leave agentConnected false when the command does not carry agentActive", async () => {
-      const editAsset = new Subject<OpenComposerAssetCommand>();
+   it("should follow composerClient.agentState for the Composer-level state", async () => {
+      const agentState = new Subject<any>();
       const mocks = makeMocks();
-      mocks.composerClient.editAsset = editAsset as any;
+      mocks.composerClient.agentState = agentState as any;
       const { comp } = await renderComponent({ deployed: false }, mocks);
 
-      editAsset.next({
-         assetId: "vs-new-2", folderId: null, viewsheet: true, wsWizard: false,
-         runtimeId: "vs-rt-2",
-      } as OpenComposerAssetCommand);
+      agentState.next({ active: true, ownerLabel: "alice(host-org)" });
+      expect(comp.composerAgentState).toEqual({ active: true, ownerLabel: "alice(host-org)" });
 
-      const vs = comp.sheets.find(s => s.runtimeId === "vs-rt-2");
-      expect(vs).toBeTruthy();
-      expect(vs.agentConnected).toBe(false);
+      agentState.next({ active: false });
+      expect(comp.composerAgentState.active).toBe(false);
    });
 });

@@ -2053,6 +2053,7 @@ public class ScheduleService {
       // use the resolved task id from here on, the raw name may have been matched by the legacy
       // fallback in getScheduleTask() and name a different quartz job (another org's task)
       taskName = taskToDelete.getTaskId();
+      final String finalName = taskName;
 
       if(!ScheduleManager.hasTaskPermission(taskToDelete.getOwner(), principal, ResourceAction.DELETE)) {
          throw new SecurityException(String.format(
@@ -2060,37 +2061,72 @@ public class ScheduleService {
       }
 
       String dependant = scheduleManager.findDependant(allTasks, taskName);
-      boolean dependence = dependant != null;
+      final String blocker = dependant;
+      auditTaskDelete(taskName, principal, () -> {
+         if(blocker != null) {
+            throw new MessageException(catalog.getString(
+               "em.schedule.task.removeDependencyOn", SUtil.getTaskNameWithoutOrg(finalName),
+               SUtil.getTaskNameWithoutOrg(blocker)));
+         }
 
-      // log delete task action
-      String actionName = ActionRecord.ACTION_NAME_DELETE;
-      String objectType = ActionRecord.OBJECT_TYPE_TASK;
-      Timestamp actionTimestamp = new Timestamp(System.currentTimeMillis());
-      ActionRecord actionRecord = new ActionRecord(SUtil.getUserName(principal), actionName, taskName,
-                                      objectType, actionTimestamp, ActionRecord.ACTION_STATUS_FAILURE,
-                                      null);
+         scheduleManager.removeScheduleTask(finalName, principal);
+      });
+   }
+
+   /**
+    * Runs the removal of a schedule task and writes the Modification History record (task /
+    * delete) for it, the one record the Schedule page writes. Every path that deletes a task
+    * on behalf of a user goes through here so that the record cannot be forgotten. The record
+    * is a failure when the removal throws; the exception is rethrown. A failing audit never
+    * replaces the outcome of the removal.
+    *
+    * @param taskId    the id of the task, owner included.
+    * @param principal the user that deletes the task.
+    * @param removal   removes the task, or refuses to.
+    */
+   public static void auditTaskDelete(String taskId, Principal principal, TaskRemoval removal)
+      throws Exception
+   {
+      long time = System.currentTimeMillis();
 
       try {
-         if(!dependence) {
-            scheduleManager.removeScheduleTask(taskName, principal);
-            actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
-         }
-         else {
-            actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
-            actionRecord.setActionError(catalog.getString(
-               "em.schedule.task.removeDependencyOn", SUtil.getTaskNameWithoutOrg(taskName),
-               SUtil.getTaskNameWithoutOrg(dependant)));
-            throw new MessageException(actionRecord.getActionError());
-         }
+         removal.run();
       }
       catch(Exception ex) {
-         actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
-         actionRecord.setActionError(ex.getMessage());
+         writeDeleteAudit(taskId, principal, time, false, ex.getMessage());
          throw ex;
       }
-      finally {
+
+      writeDeleteAudit(taskId, principal, time, true, null);
+   }
+
+   /**
+    * Writes the failure record of a task delete that was refused before anything was removed.
+    */
+   public static void auditTaskDeleteRefused(String taskId, Principal principal, String error) {
+      writeDeleteAudit(taskId, principal, System.currentTimeMillis(), false, error);
+   }
+
+   private static void writeDeleteAudit(String taskId, Principal principal, long time,
+                                        boolean success, String error)
+   {
+      try {
+         ActionRecord actionRecord = new ActionRecord(
+            SUtil.getUserName(principal), ActionRecord.ACTION_NAME_DELETE, taskId,
+            ActionRecord.OBJECT_TYPE_TASK, new Timestamp(time),
+            success ? ActionRecord.ACTION_STATUS_SUCCESS : ActionRecord.ACTION_STATUS_FAILURE,
+            error);
          Audit.getInstance().auditAction(actionRecord, principal);
       }
+      catch(Exception ex) {
+         LOG.warn("Failed to audit the delete of schedule task {}", taskId, ex);
+      }
+   }
+
+   /** Removes a schedule task, see {@link #auditTaskDelete}. */
+   @FunctionalInterface
+   public interface TaskRemoval {
+      void run() throws Exception;
    }
 
    /**
@@ -2113,11 +2149,26 @@ public class ScheduleService {
     * too.
     */
    public void checkRunNow(String taskName, Principal principal) throws Exception {
+      checkRunNow(taskName, principal, false);
+   }
+
+   /**
+    * @param audit true to write the failure record that {@link #runScheduledTask} writes for the
+    *              refusals of {@link #runRefusal} (not for a task that does not resolve or is not
+    *              readable, which {@link #runScheduledTask} does not audit either). For a caller
+    *              whose own run is unreachable once this check refuses, so that the refused
+    *              attempt is recorded once, as the Schedule page's Run Now records it.
+    */
+   public void checkRunNow(String taskName, Principal principal, boolean audit) throws Exception {
       Catalog catalog = Catalog.getCatalog(principal);
       ScheduleTask task = resolveRunOrStopTask(Tool.byteDecode(taskName), principal, catalog);
       RunRefusal refusal = runRefusal(task, catalog);
 
       if(refusal != null) {
+         if(audit) {
+            auditRunRefused(task, principal, refusal.message());
+         }
+
          throw new MessageException(refusal.message(), LogLevel.INFO, refusal.dumpException());
       }
    }
@@ -2170,6 +2221,25 @@ public class ScheduleService {
    private record RunRefusal(String message, boolean dumpException) {
    }
 
+   /**
+    * Writes the failure record of a Run Now that was refused, best effort: a failing audit never
+    * replaces the refusal.
+    */
+   private static void auditRunRefused(ScheduleTask task, Principal principal, String message) {
+      try {
+         ActionRecord actionRecord = SUtil.getActionRecord(
+            principal, ActionRecord.ACTION_NAME_RUN, task.getTaskId(),
+            ActionRecord.OBJECT_TYPE_TASK);
+         actionRecord.setObjectUser(task.getOwner().name);
+         actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+         actionRecord.setActionError(message);
+         Audit.getInstance().auditAction(actionRecord, principal);
+      }
+      catch(Exception ex) {
+         LOG.warn("Failed to audit the refused run of schedule task {}", task.getTaskId(), ex);
+      }
+   }
+
    public void runScheduledTask(String taskName, Principal principal)
       throws Exception
    {
@@ -2201,19 +2271,18 @@ public class ScheduleService {
       }
 
       // log run task action
-      String actionName = ActionRecord.ACTION_NAME_RUN;
-      String objectType = ActionRecord.OBJECT_TYPE_TASK;
-      ActionRecord actionRecord = SUtil.getActionRecord(principal, actionName, taskId, objectType);
-      actionRecord.setObjectUser(task.getOwner().name);
-
       if(errorMsg != null) {
-         actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
-         actionRecord.setActionError(errorMsg);
-         Audit.getInstance().auditAction(actionRecord, principal);
+         auditRunRefused(task, principal, errorMsg);
 
          throw new MessageException(errorMsg, LogLevel.INFO, dumpException);
       }
       else {
+         String actionName = ActionRecord.ACTION_NAME_RUN;
+         String objectType = ActionRecord.OBJECT_TYPE_TASK;
+         ActionRecord actionRecord =
+            SUtil.getActionRecord(principal, actionName, taskId, objectType);
+         actionRecord.setObjectUser(task.getOwner().name);
+
          try {
             Thread.sleep(3000);
          }
