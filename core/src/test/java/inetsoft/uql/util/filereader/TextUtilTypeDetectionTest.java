@@ -230,4 +230,20 @@ class TextUtilTypeDetectionTest {
       java.text.SimpleDateFormat out = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm");
       assertEquals(expected, out.format(in.parse(value)), value);
    }
+
+   // ---- Bug #83572: day-first dates ----
+
+   @ParameterizedTest
+   @CsvSource({
+      "25/06/2026, dd/MM/yyyy",
+      "25.06.2026, dd.MM.yyyy",
+      "13-1-2026, dd-M-yyyy",
+      "06/25/2026, MM/dd/yyyy",
+      "03/07/2026, MM/dd/yyyy",
+      "12/31/2026, MM/dd/yyyy",
+      "25/13/2026, MM/dd/yyyy"
+   })
+   void dayFirstOnlyWhenTheFirstFieldCannotBeAMonth(String value, String expected) {
+      assertEquals(expected, TextUtil.getDateType(value).getFormat());
+   }
 }

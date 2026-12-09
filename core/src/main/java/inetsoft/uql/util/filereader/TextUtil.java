@@ -619,17 +619,13 @@ public final class TextUtil {
       else {
          // Ends with ?-?-yyyy assume Month/Day/YYYY
          if(len5 > 2) {
-            format.append(len1 == 1 ? "M" : "MM");
-            format.append(m.group(2).charAt(0));
-            format.append(len3 == 1 ? "d" : "dd");
+            appendMonthDay(format, m, len1, len3);
             format.append(m.group(4).charAt(0));
             format.append("yyyy");
          }
          // Ends with ?-?-yy assume Month/Day/YY
          else {
-            format.append(len1 == 1 ? "M" : "MM");
-            format.append(m.group(2).charAt(0));
-            format.append(len3 == 1 ? "d" : "dd");
+            appendMonthDay(format, m, len1, len3);
             format.append(m.group(4).charAt(0));
             format.append("yy");
          }
@@ -665,6 +661,28 @@ public final class TextUtil {
       }
 
       return format.toString();
+   }
+
+   /**
+    * Appends the first two fields of a date that ends with the year. They are month/day unless the
+    * first field can only be a day (above 12) and the second can be a month, e.g. 25/06/2026,
+    * which is day/month. Month/day stays the default for values that fit both readings.
+    */
+   private static void appendMonthDay(StringBuilder format, Matcher m, int len1, int len3) {
+      char sep = m.group(2).charAt(0);
+      int first = Integer.parseInt(m.group(1));
+      int second = Integer.parseInt(m.group(3));
+
+      if(first > 12 && first <= 31 && second >= 1 && second <= 12) {
+         format.append(len1 == 1 ? "d" : "dd");
+         format.append(sep);
+         format.append(len3 == 1 ? "M" : "MM");
+      }
+      else {
+         format.append(len1 == 1 ? "M" : "MM");
+         format.append(sep);
+         format.append(len3 == 1 ? "d" : "dd");
+      }
    }
 
    /**
