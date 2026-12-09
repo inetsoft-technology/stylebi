@@ -40,8 +40,10 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.VSDataRef;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.XDimensionRef;
+import inetsoft.uql.viewsheet.graph.AestheticRef;
 import inetsoft.uql.viewsheet.graph.ChartDescriptor;
 import inetsoft.uql.viewsheet.graph.ChartRef;
 import inetsoft.uql.viewsheet.graph.PlotDescriptor;
@@ -136,6 +138,50 @@ public class WizGeoService {
    }
 
    /**
+    * Refuses a column the chart does not bind as a dimension (x/y/group, an aesthetic field or a
+    * map geo field). The chart's own data set only carries bound columns; an unbound source column
+    * is otherwise located through {@link GraphUtil#indexOfHeader}'s base-table fallback and the
+    * values of an unrelated column (typically the measure) get detected as geographic names.
+    * Decided from the binding, before any chart change, so a refusal leaves the chart untouched.
+    */
+   static void requireBoundDimension(VSChartInfo cinfo, String column, String assembly) {
+      List<Object> refs = new ArrayList<>();
+
+      if(cinfo != null) {
+         addAll(refs, cinfo.getBindingRefs(false));
+         addAll(refs, cinfo.getAestheticRefs(false));
+      }
+
+      for(Object o : refs) {
+         DataRef ref = o instanceof AestheticRef aref ? aref.getDataRef() : (DataRef) o;
+
+         if(ref instanceof XDimensionRef dim && (matches(dim.getName(), column) ||
+            ref instanceof VSDataRef vref && matches(vref.getFullName(), column)))
+         {
+            return;
+         }
+      }
+
+      throw new IllegalArgumentException(
+         "Column '" + column + "' is not bound on chart '" + assembly + "'; bind it to the chart " +
+         "as a dimension (update_binding) before geo_detect/geo_apply.");
+   }
+
+   private static void addAll(List<Object> list, Object[] arr) {
+      if(arr != null) {
+         for(Object o : arr) {
+            if(o != null) {
+               list.add(o);
+            }
+         }
+      }
+   }
+
+   private static boolean matches(String name, String column) {
+      return name != null && name.equalsIgnoreCase(column);
+   }
+
+   /**
     * Marks {@code column} geographic on the chart and auto-detects its geo type/layer + matching.
     */
    public GeoDetectResponse detect(GeoDetectRequest request, Principal user) throws Exception {
@@ -163,6 +209,7 @@ public class WizGeoService {
       }
 
       refName = resolveSourceColumn(rvs.getID(), request.getAssemblyName(), refName, user);
+      requireBoundDimension(cinfo, refName, request.getAssemblyName());
 
       // 1. Mark the dimension geographic (adds a VSChartGeoRef to the design geo columns).
       chartHandler.changeGeographic(cinfo, refName, VSChartHandler.SET_GEOGRAPHIC, true);
@@ -289,6 +336,7 @@ public class WizGeoService {
       }
 
       refName = resolveSourceColumn(rvs.getID(), request.getAssemblyName(), refName, user);
+      requireBoundDimension(cinfo, refName, request.getAssemblyName());
 
       // Refresh runtime geo columns + data so the geo ref and its mapping are available.
       chartHandler.updateAllGeoColumns(box, vs, chart);
