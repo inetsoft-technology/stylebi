@@ -17,13 +17,26 @@
  */
 package inetsoft.web.wiz.service;
 
+import inetsoft.sree.schedule.FTPUtil;
+import inetsoft.sree.schedule.ScheduleAction;
+import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.TimeCondition;
+import inetsoft.sree.schedule.ViewsheetAction;
+import inetsoft.sree.security.IdentityID;
+import inetsoft.uql.util.Identity;
+import inetsoft.uql.viewsheet.VSBookmark;
+import inetsoft.util.Tool;
+import inetsoft.web.admin.schedule.ScheduleSecretIdChecker;
 import inetsoft.web.admin.schedule.ScheduleTaskService.ActionFeatures;
 import inetsoft.web.admin.schedule.model.*;
+import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
 import inetsoft.web.viewsheet.model.dialog.schedule.TimeConditionModel;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -71,6 +84,96 @@ final class WizScheduleEditorOptions {
             {
                requireActionKept(i, want, got, features);
             }
+         }
+      }
+   }
+
+   /**
+    * Refuses a layout other than the match layout on a dashboard action while the user lacks the
+    * Expand Components action of the Schedule page (Bug #83503). The save throws the page's bare
+    * "You do not have permission to Expand Components." for the email layout flags while it builds
+    * the task, before {@link #requireKept} can run, and it does not check the Save to Disk layout
+    * flags at all. The request is refused up front instead, naming each field and the missing
+    * right, as the simple schedule tools do.
+    *
+    * <p>Only what the request asks is read, as for {@link #requireFromKept}; an unset flag is the
+    * match layout. The email flags are refused whenever they ask for another layout, as the page
+    * refuses them. A Save to Disk flag is refused only when it differs from the action at the
+    * same position of the stored task, so a task read back from the editor can be sent again, and
+    * only for an action that saves to disk, by a user who holds that option (a user without it
+    * has the section reset by the save and is refused by {@link #requireKept}).
+    *
+    * @param stored reads the actions of the stored task on an update, null on a create; read only
+    *               when a Save to Disk layout flag is asked for.
+    */
+   static void requireExpandKept(List<ScheduleActionModel> asked, StoredActions stored,
+                                 ActionFeatures features)
+      throws Exception
+   {
+      if(features.expandComponents()) {
+         return;
+      }
+
+      for(int i = 0; i < asked.size(); i++) {
+         if(!(asked.get(i) instanceof GeneralActionModel want) ||
+            !"ViewsheetAction".equals(want.actionType()))
+         {
+            continue;
+         }
+
+         List<String> fields = new ArrayList<>();
+
+         if(Boolean.FALSE.equals(want.emailMatchLayout())) {
+            fields.add("emailMatchLayout");
+         }
+
+         if(Boolean.TRUE.equals(want.emailExpandSelections())) {
+            fields.add("emailExpandSelections");
+         }
+
+         if(Boolean.TRUE.equals(want.emailOnlyDataComponents())) {
+            fields.add("emailOnlyDataComponents");
+         }
+
+         boolean saveFlags = features.saveToDisk() &&
+            (Boolean.FALSE.equals(want.saveMatchLayout()) ||
+             Boolean.TRUE.equals(want.saveExpandSelections()) ||
+             Boolean.TRUE.equals(want.saveOnlyDataComponents())) &&
+            (Boolean.TRUE.equals(want.saveToServerEnabled()) || !paths(want).isEmpty());
+
+         if(saveFlags) {
+            List<ScheduleActionModel> have = stored == null ? null : stored.actions();
+            GeneralActionModel same = have != null && i < have.size() &&
+               have.get(i) instanceof GeneralActionModel g ? g : null;
+
+            if(Boolean.FALSE.equals(want.saveMatchLayout()) &&
+               (same == null || !Boolean.FALSE.equals(same.saveMatchLayout())))
+            {
+               fields.add("saveMatchLayout");
+            }
+
+            if(Boolean.TRUE.equals(want.saveExpandSelections()) &&
+               (same == null || !Boolean.TRUE.equals(same.saveExpandSelections())))
+            {
+               fields.add("saveExpandSelections");
+            }
+
+            if(Boolean.TRUE.equals(want.saveOnlyDataComponents()) &&
+               (same == null || !Boolean.TRUE.equals(same.saveOnlyDataComponents())))
+            {
+               fields.add("saveOnlyDataComponents");
+            }
+         }
+
+         if(!fields.isEmpty()) {
+            final int index = i;
+            String names = fields.stream().map(f -> "'actions[" + index + "]." + f + "'")
+               .collect(java.util.stream.Collectors.joining(", "));
+            throw new SecurityException(
+               names + " cannot be set: a user without the Expand Components " +
+               "(ScheduleExpandComponents) action of the Schedule page cannot choose a layout " +
+               "other than the match layout, expand selection lists and trees, or export only " +
+               "the data components. Leave it out to keep the match layout.");
          }
       }
    }
@@ -183,6 +286,138 @@ final class WizScheduleEditorOptions {
             }
          }
       }
+   }
+
+   /**
+    * Refuses a Save to Disk path that is not inside a server location while the server has
+    * locations (Bug #83523). The Schedule page offers a location and a path inside it and cannot
+    * make any other path, and the simple schedule tools refuse one naming {@code location}; the
+    * editor model carries the whole path, so it is checked here, naming the field.
+    *
+    * <p>Only what the save stores is checked: the entries of an action that saves to disk, one per
+    * save format. A path the stored task already holds is accepted, so a task made before the
+    * locations were configured can be read and sent back, and so renamed or enabled. The caller
+    * runs it only for a user who holds Save to Disk, whose other refusal is the option's.
+    *
+    * @param stored    reads the actions of the stored task on an update, null on a create; read
+    *                  only when a path outside every location is asked for.
+    * @param locations the server's Save to Disk locations, read only when an action saves to
+    *                  disk.
+    */
+   static void requireLocationKept(List<ScheduleActionModel> asked, StoredActions stored,
+                                   Supplier<List<ServerLocation>> locations)
+      throws Exception
+   {
+      List<ServerLocation> found = null;
+
+      for(int i = 0; i < asked.size(); i++) {
+         if(!(asked.get(i) instanceof GeneralActionModel want) ||
+            !Boolean.TRUE.equals(want.saveToServerEnabled()))
+         {
+            continue;
+         }
+
+         int count = Math.min(want.saveFormats().length, want.serverFilePaths().size());
+
+         for(int j = 0; j < count; j++) {
+            ServerPathInfoModel info = want.serverFilePaths().get(j);
+            String path = info.path();
+
+            if(path == null || path.isBlank()) {
+               continue;
+            }
+
+            if(found == null) {
+               found = locations.get();
+            }
+
+            if(found.isEmpty()) {
+               return;
+            }
+
+            if(insideLocation(info, found) || stored != null && storedPath(stored, path)) {
+               continue;
+            }
+
+            throw new IllegalArgumentException(
+               "'actions[" + i + "].serverFilePaths[" + j + "].path' \"" + hideLogin(path) +
+               "\" is not inside a server location: this server saves files to one of its " +
+               "server locations (" + describe(found) + "); give the file's path inside one of " +
+               "these folders, such as \"" + hideLogin(found.get(0).path()) + "/<file name>\". " +
+               "get_dashboard_schedule_options lists them as 'serverLocationPaths'.");
+         }
+      }
+   }
+
+   /** Whether any action of the stored task holds the path. */
+   private static boolean storedPath(StoredActions stored, String path) throws Exception {
+      for(ScheduleActionModel have : stored.actions()) {
+         if(have instanceof GeneralActionModel g &&
+            g.serverFilePaths().stream().anyMatch(info -> path.equals(info.path())))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Whether the path is a location's folder or inside it. A file path is compared with the
+    * separators of both unified, and a parent reference is never inside; an FTP or SFTP path is
+    * compared by server, as the save compares it with a location's login.
+    */
+   private static boolean insideLocation(ServerPathInfoModel info, List<ServerLocation> locations) {
+      // the path as the save stores it: the editor route does not trim, so a leading space makes
+      // a relative path outside every location
+      String path = info.path();
+      boolean remote = info.ftp() || isRemote(path);
+
+      for(ServerLocation location : locations) {
+         String folder = location.path();
+
+         if(remote) {
+            FTPUtil.Endpoint asked = endpoint(path);
+            FTPUtil.Endpoint offered = endpoint(folder);
+
+            if(asked != null && asked.isSameServer(offered) &&
+               ScheduleSecretIdChecker.isInFolder(asked.path(), offered.path()))
+            {
+               return true;
+            }
+         }
+         else if(!isRemote(folder) && ScheduleSecretIdChecker.isInFolder(
+            path.replace('\\', '/'), folder.trim().replace('\\', '/')))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static boolean isRemote(String path) {
+      String lower = path.toLowerCase(java.util.Locale.ROOT);
+      return lower.startsWith("ftp://") || lower.startsWith("sftp://");
+   }
+
+   private static FTPUtil.Endpoint endpoint(String path) {
+      try {
+         return FTPUtil.parseEndpoint(path);
+      }
+      catch(Exception e) {
+         return null;
+      }
+   }
+
+   private static String describe(List<ServerLocation> locations) {
+      return String.join(", ", locations.stream()
+         .map(l -> "\"" + l.label() + "\": " + hideLogin(l.path())).toList());
+   }
+
+   /** The path of an FTP or SFTP location without the login in front of its host. */
+   static String hideLogin(String path) {
+      return path == null ? "" : path.replaceFirst("^((?:s?ftp)://)[^/@]*@", "$1");
    }
 
    private static boolean anyCredential(GeneralActionModel action) {
@@ -333,6 +568,119 @@ final class WizScheduleEditorOptions {
       }
 
       return paths;
+   }
+
+   /**
+    * Reports the bookmarks of a dashboard action that the save removed, because the identity the
+    * task runs as cannot use them (Bug #83408). The save keeps only the bookmarks the run-as
+    * identity owns, the all-shared ones, and the group-shared ones of its own group, and says
+    * nothing about the rest, so an action can be stored with no bookmark, which fails every run.
+    * The request is compared with the task the save built, action by action, so the answer is the
+    * server's own resolution of the run-as identity and its groups.
+    *
+    * <p>An action left with none is refused, naming the field, when this call caused it: a create,
+    * a changed run-as identity, or a changed bookmark list. Any other drop is returned as a
+    * warning, so a task whose bookmarks were already unusable can still be paused or renamed.
+    * Nothing is compared when the action counts differ (an action without a sheet is not kept).
+    *
+    * @param stored the task before an update, null on a create.
+    * @return the warnings, empty when nothing was removed.
+    */
+   static List<String> requireBookmarksKept(List<ScheduleActionModel> asked, ScheduleTask built,
+                                            ScheduleTask stored)
+   {
+      List<String> warnings = new ArrayList<>();
+
+      if(asked.size() != built.getActionCount()) {
+         return warnings;
+      }
+
+      boolean runAsChanged =
+         stored != null && !sameRunAs(built.getIdentity(), stored.getIdentity());
+      String runAs = stored == null || runAsChanged ? runAsName(built) : null;
+
+      for(int i = 0; i < asked.size(); i++) {
+         if(!(asked.get(i) instanceof GeneralActionModel want) ||
+            !"ViewsheetAction".equals(want.actionType()) || want.bookmarks() == null ||
+            want.bookmarks().isEmpty() || !(built.getAction(i) instanceof ViewsheetAction got))
+         {
+            continue;
+         }
+
+         Set<List<Object>> kept = keys(got);
+         List<String> dropped = new ArrayList<>();
+         List<String> left = new ArrayList<>();
+         Set<List<Object>> askedKeys = new HashSet<>();
+
+         for(VSBookmarkInfoModel bookmark : want.bookmarks()) {
+            List<Object> key = key(bookmark.name(), bookmark.owner());
+            askedKeys.add(key);
+            (kept.contains(key) ? left : dropped).add(label(bookmark.name(), bookmark.owner()));
+         }
+
+         if(dropped.isEmpty()) {
+            continue;
+         }
+
+         String list = String.join(", ", dropped);
+         String why = runAs == null ? "the save removes them" :
+            "the task runs as " + runAs + ", who cannot use them";
+         ScheduleAction before = stored != null && i < stored.getActionCount() ?
+            stored.getAction(i) : null;
+         boolean listChanged = !(before instanceof ViewsheetAction was) ||
+            !askedKeys.equals(keys(was));
+
+         if(left.isEmpty() && (stored == null || runAsChanged || listChanged)) {
+            throw new IllegalArgumentException(
+               "'actions[" + i + "].bookmarks' would be left empty: " + list + " cannot be " +
+               "used (a private bookmark of another user, or a bookmark shared with another " +
+               "group), and " + why + ". A dashboard action with no bookmark fails every run. " +
+               "Give bookmarks the run-as identity can use, for example \"" +
+               VSBookmark.HOME_BOOKMARK + "\", or keep the task's run-as as it is.");
+         }
+
+         warnings.add("actions[" + i + "].bookmarks: " + list + " will be removed, " + why +
+                      "; kept: " + (left.isEmpty() ? "none" : String.join(", ", left)) + ".");
+      }
+
+      return warnings;
+   }
+
+   private static boolean sameRunAs(Identity a, Identity b) {
+      return a == null || b == null ? a == b :
+         a.getType() == b.getType() && Tool.equals(a.getIdentityID(), b.getIdentityID());
+   }
+
+   private static String runAsName(ScheduleTask task) {
+      IdentityID id = task.getIdentity() != null ? task.getIdentity().getIdentityID() :
+         task.getOwner();
+      return id == null ? null : id.getName();
+   }
+
+   /**
+    * The bookmarks an action stores, keyed by name and owner as the save's filter does; the home
+    * bookmark by name only, since the editor shows its owner as the reader.
+    */
+   private static Set<List<Object>> keys(ViewsheetAction action) {
+      Set<List<Object>> keys = new HashSet<>();
+      String[] names = action.getBookmarks();
+      IdentityID[] users = action.getBookmarkUsers();
+
+      for(int i = 0; names != null && i < names.length; i++) {
+         keys.add(key(names[i], users != null && i < users.length ? users[i] : null));
+      }
+
+      return keys;
+   }
+
+   private static List<Object> key(String name, IdentityID owner) {
+      return VSBookmark.HOME_BOOKMARK.equals(name) ? Arrays.asList(name) :
+         Arrays.asList(name, owner);
+   }
+
+   private static String label(String name, IdentityID owner) {
+      return owner == null || VSBookmark.HOME_BOOKMARK.equals(name) ? name :
+         name + "(" + owner.getName() + ")";
    }
 
    private static List<String> split(String text) {

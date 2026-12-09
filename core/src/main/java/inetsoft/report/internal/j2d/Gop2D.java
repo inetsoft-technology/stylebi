@@ -733,7 +733,7 @@ public class Gop2D extends Gop {
                RenderingHints.VALUE_ANTIALIAS_OFF);
          }
 
-         g2d.drawString(str, x, y);
+         GlyphFallback.drawString(g2d, str, x, y);
 
          if(hint != null) {
             g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, hint);

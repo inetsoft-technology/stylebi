@@ -130,6 +130,48 @@ class RestParameterChoicesTest {
    }
 
    @Test
+   void resolveDateKeepsADayOffsetOnlyWhereThePlaceholderDeclaresIt() {
+      String declared = "YYYY-MM-DD|-Ndays";
+
+      for(String offset : new String[] { "-3days", "-30days", "+0days", "-1day", "+12days" }) {
+         assertEquals(offset, RestParameterChoices.resolveDate(declared, offset));
+         // never rewritten, and not accepted where the placeholder does not declare it
+         assertNull(RestParameterChoices.resolveDate("YYYY-MM-DD", offset), offset);
+         assertNull(RestParameterChoices.resolveDate("yyyy-MM-dd|yyyy-MM-ddTHH:mm:ssZ", offset),
+                    offset);
+      }
+
+      assertEquals("-3days", RestParameterChoices.resolveDate(declared, " -3days "));
+      assertEquals("2020-01-01", RestParameterChoices.resolveDate(declared, "2020/01/01"));
+
+      for(String bad : new String[] {
+         "garbage", "3days", "-3", "-3weeks", "-days", "- 3days", "--3days", "-3days;x", "Today",
+         "2021-02-29", "-3 days"
+      })
+      {
+         assertNull(RestParameterChoices.resolveDate(declared, bad), "value: " + bad);
+      }
+   }
+
+   @Test
+   void theOffsetMarkerIsNotADateFormatAndNeverMakesAClosedList() {
+      assertEquals(List.of("YYYY-MM-DD"), RestParameterChoices.dateFormats("YYYY-MM-DD|-Ndays"));
+      assertEquals(List.of("yyyy-MM-dd", "yyyy-MM-ddTHH:mm:ssZ"),
+                   RestParameterChoices.dateFormats("yyyy-MM-dd|yyyy-MM-ddTHH:mm:ssZ|-Ndays"));
+      assertTrue(RestParameterChoices.closedChoices("YYYY-MM-DD|-Ndays").isEmpty());
+      assertTrue(RestParameterChoices.acceptsDayOffset("YYYY-MM-DD|-Ndays"));
+      assertFalse(RestParameterChoices.acceptsDayOffset("YYYY-MM-DD"));
+
+      // the marker alone, or beside a non-date part, declares nothing: the placeholder stays a hint
+      assertTrue(RestParameterChoices.dateFormats("-Ndays").isEmpty());
+      assertTrue(RestParameterChoices.dateFormats("milliseconds|-Ndays").isEmpty());
+      assertFalse(RestParameterChoices.acceptsDayOffset("-Ndays"));
+      assertFalse(RestParameterChoices.acceptsDayOffset(null));
+      assertEquals("-3days", RestParameterChoices.resolveDate("-Ndays", "-3days"));
+      assertEquals("garbage", RestParameterChoices.resolveDate("-Ndays", "garbage"));
+   }
+
+   @Test
    void resolveDateNormalizesOnlyYearFirstShapes() {
       assertEquals("2020-01-01", RestParameterChoices.resolveDate("YYYY-MM-DD", "2020/01/01"));
       assertEquals("2020-01-01", RestParameterChoices.resolveDate("YYYY-MM-DD", "2020.01.01"));

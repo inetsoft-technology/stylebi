@@ -66,6 +66,7 @@ public class FakeChoiceEndpointQuery extends FakeNamedConnectorQuery {
       REPORT_PLACEHOLDERS.put("Language", "en|en-gb|es|...");
       REPORT_PLACEHOLDERS.put("Utm", "utm-[campaigns|contents|mediums|sources]");
       REPORT_PLACEHOLDERS.put("Since", "YYYY-MM-DD");
+      REPORT_PLACEHOLDERS.put("Rolling Since", "YYYY-MM-DD|-Ndays");
       REPORT_PLACEHOLDERS.put("Note", null);
    }
 

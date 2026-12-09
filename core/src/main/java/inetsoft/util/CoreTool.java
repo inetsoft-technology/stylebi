@@ -18,6 +18,7 @@
 package inetsoft.util;
 
 import com.google.common.collect.ImmutableMap;
+import inetsoft.report.internal.j2d.GlyphFallback;
 import inetsoft.report.pdf.PDFDevice;
 import inetsoft.sree.ClientInfo;
 import inetsoft.sree.SreeEnv;
@@ -40,7 +41,6 @@ import javax.xml.parsers.*;
 import javax.xml.stream.*;
 import java.awt.*;
 import java.awt.font.FontRenderContext;
-import java.awt.font.GlyphVector;
 import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.*;
@@ -3091,10 +3091,26 @@ public class CoreTool {
                                                    false, true);
       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                           RenderingHints.VALUE_ANTIALIAS_ON);
-      GlyphVector glyphs = g2.getFont().createGlyphVector(fc, str);
+      Font font = g2.getFont();
       g2.translate((float) x, (float) y);
 
-      Shape cshape = glyphs.getOutline();
+      Shape cshape = null;
+
+      // characters the font has no glyph for would be drawn as boxes (Bug #83575)
+      if(!str.isEmpty() && font.canDisplayUpTo(str) != -1) {
+         try {
+            cshape = GlyphFallback.outline(str, font, fc);
+         }
+         catch(RuntimeException ex) {
+            // keep the plain outline below rather than failing the whole render
+            LOG.debug("Failed to build the fallback outline for: {}", str, ex);
+         }
+      }
+
+      if(cshape == null) {
+         cshape = font.createGlyphVector(fc, str).getOutline();
+      }
+
       g2.setStroke(new BasicStroke(0.1f));
       g2.fill(cshape);
       g2.setColor(g2.getColor().brighter().brighter());

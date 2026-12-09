@@ -96,9 +96,13 @@ final class SheetListSupport {
    }
 
    /**
-    * Applies the checks {@code XUtil.runQuery} makes for a {@code ws:} reference, which the flat
-    * listing does not: the private-tree READ/My Dashboards check, and the READ walk over the
-    * sheet and each of its parent folders.
+    * Applies the check the matching open path makes, which the flat listing does not. A private
+    * sheet gets the private-tree READ/My Dashboards check. A viewsheet gets the one repository
+    * READ decision {@code open_viewsheet} makes ({@code checkAssetPermission}): it is checked as
+    * its own REPORT resource, with folder inheritance resolved inside that check, so an explicit
+    * grant on the dashboard is honored even when its folder is not readable. A worksheet gets the
+    * ASSET READ walk over the sheet and each of its parent folders that {@code XUtil.runQuery}
+    * makes for a {@code ws:} reference.
     */
    private static boolean isRunnable(AssetEntry entry, Principal principal,
                                      AssetRepository assetRepository) throws Exception
@@ -106,6 +110,20 @@ final class SheetListSupport {
       if(entry.getScope() == AssetRepository.USER_SCOPE) {
          try {
             assetRepository.checkAssetPermission(principal, entry, ResourceAction.READ, true);
+            return true;
+         }
+         catch(Exception e) {
+            return false;
+         }
+      }
+
+      if(entry.isViewsheet()) {
+         if(principal == null) {
+            return true;
+         }
+
+         try {
+            assetRepository.checkAssetPermission(principal, entry, ResourceAction.READ);
             return true;
          }
          catch(Exception e) {

@@ -164,7 +164,7 @@ public class WorksheetService {
          // Bug #79257: alias and the "description" property are not part of the entry path,
          // so carry them over or the rename silently resets them.
          AssetUtil.copyWSInfo(oldEntry, newEntry);
-         record.setObjectName(oldEntry.getName());
+         record.setObjectName(oldEntry.getDescription());
          record.setActionError("Target Entry: " + newEntry.getDescription());
 
          assetRepository.changeSheet(oldEntry, newEntry, user, true, true, false);
@@ -202,7 +202,7 @@ public class WorksheetService {
 
       try {
          AssetEntry entry = getAssetEntry(id, user);
-         record.setObjectName(entry.getName());
+         record.setObjectName(entry.getDescription());
          assetRepository.removeSheet(entry, user, true);
          record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
       }

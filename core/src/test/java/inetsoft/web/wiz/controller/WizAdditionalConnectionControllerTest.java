@@ -144,6 +144,22 @@ class WizAdditionalConnectionControllerTest {
    // ---- add --------------------------------------------------------------------------------
 
    @Test
+   void additionalConnectionSavesAuditUnderTheBaseDataSourcePath() throws Exception {
+      Fixture f = new Fixture();
+      f.allowAll();
+      f.stored("reports");
+      when(f.service.getDataSourceAuditPath(eq(BASE), any(), eq(f.principal)))
+         .thenReturn("Data Source/db/orders");
+
+      f.controller.addAdditionalConnection(
+         BASE, new WizAdditionalDefinitionRequest(wiz("warehouse")), f.principal);
+
+      verify(f.service).saveDatabase(
+         eq(BASE), any(), eq(ActionRecord.ACTION_NAME_EDIT), eq("Data Source/db/orders"),
+         isNull(), eq(f.principal));
+   }
+
+   @Test
    void addSavesTheCompleteListThroughTheAuditedSaveWithUntouchedEntriesIntact() throws Exception {
       Fixture f = new Fixture();
       f.allowAll();
@@ -185,7 +201,7 @@ class WizAdditionalConnectionControllerTest {
 
       assertFalse(result.ok());
       assertEquals("DUPLICATE_NAME", result.reason());
-      verify(f.service, never()).saveDatabase(any(), any(), any(), any());
+      verify(f.service, never()).saveDatabase(any(), any(), any(), any(), any(), any());
    }
 
    @Test
@@ -196,7 +212,7 @@ class WizAdditionalConnectionControllerTest {
 
       assertThrows(IllegalArgumentException.class, () -> f.controller.addAdditionalConnection(
          BASE, new WizAdditionalDefinitionRequest(wiz("a.b")), f.principal));
-      verify(f.service, never()).saveDatabase(any(), any(), any(), any());
+      verify(f.service, never()).saveDatabase(any(), any(), any(), any(), any(), any());
    }
 
    @Test
@@ -204,7 +220,7 @@ class WizAdditionalConnectionControllerTest {
       Fixture f = new Fixture();
       f.allowAll();
       f.stored("reports");
-      when(f.service.saveDatabase(any(), any(), any(), any()))
+      when(f.service.saveDatabase(any(), any(), any(), any(), any(), any()))
          .thenThrow(new MessageException("the credential id is not allowed for the caller"));
 
       WizDatabaseSaveResult refused = f.controller.addAdditionalConnection(
@@ -215,7 +231,7 @@ class WizAdditionalConnectionControllerTest {
       assertEquals("the credential id is not allowed for the caller", refused.message());
 
       doReturn(new ConnectionStatus("Duplicate")).when(f.service)
-         .saveDatabase(any(), any(), any(), any());
+         .saveDatabase(any(), any(), any(), any(), any(), any());
 
       assertEquals("DUPLICATE_NAME", f.controller.addAdditionalConnection(
          BASE, new WizAdditionalDefinitionRequest(wiz("warehouse")), f.principal).reason());
@@ -289,7 +305,7 @@ class WizAdditionalConnectionControllerTest {
 
       assertThrows(SecurityException.class, () -> f.controller.updateAdditionalConnection(
          BASE, "hidden", new WizAdditionalDefinitionRequest(wiz("hidden")), f.principal));
-      verify(f.service, never()).saveDatabase(any(), any(), any(), any());
+      verify(f.service, never()).saveDatabase(any(), any(), any(), any(), any(), any());
    }
 
    @Test
@@ -302,7 +318,7 @@ class WizAdditionalConnectionControllerTest {
          BASE, "nope", new WizAdditionalDefinitionRequest(wiz("nope")), f.principal).reason());
       assertEquals("DUPLICATE_NAME", f.controller.updateAdditionalConnection(
          BASE, "reports", new WizAdditionalDefinitionRequest(wiz("analytics")), f.principal).reason());
-      verify(f.service, never()).saveDatabase(any(), any(), any(), any());
+      verify(f.service, never()).saveDatabase(any(), any(), any(), any(), any(), any());
    }
 
    @Test
@@ -358,7 +374,7 @@ class WizAdditionalConnectionControllerTest {
       assertNotNull(result.results().get(1).dependencyMessage());
       assertEquals(WizAdditionalRemoveResult.DATASOURCE_LOST, result.results().get(2).reason());
 
-      verify(f.service, times(1)).saveDatabase(any(), any(), any(), any());
+      verify(f.service, times(1)).saveDatabase(any(), any(), any(), any(), any(), any());
       assertEquals(List.of("analytics", "warehouse"),
                    names(f.savedModel(ActionRecord.ACTION_NAME_EDIT)));
    }
@@ -374,7 +390,7 @@ class WizAdditionalConnectionControllerTest {
          BASE, new WizAdditionalRemoveRequest(List.of("reports"), false), f.principal);
 
       assertEquals(WizAdditionalRemoveResult.HAS_DEPENDENCIES, refused.results().get(0).reason());
-      verify(f.service, never()).saveDatabase(any(), any(), any(), any());
+      verify(f.service, never()).saveDatabase(any(), any(), any(), any(), any(), any());
 
       WizAdditionalRemoveResult forced = f.controller.removeAdditionalConnections(
          BASE, new WizAdditionalRemoveRequest(List.of("reports"), true), f.principal);
@@ -388,7 +404,7 @@ class WizAdditionalConnectionControllerTest {
       Fixture f = new Fixture();
       f.allowAll();
       f.stored("reports", "analytics");
-      when(f.service.saveDatabase(any(), any(), any(), any()))
+      when(f.service.saveDatabase(any(), any(), any(), any(), any(), any()))
          .thenThrow(new MessageException("refused"));
 
       WizAdditionalRemoveResult result = f.controller.removeAdditionalConnections(
@@ -528,7 +544,8 @@ class WizAdditionalConnectionControllerTest {
       DataSourceSettingsModel savedModel(String action) throws Exception {
          ArgumentCaptor<DataSourceSettingsModel> model =
             ArgumentCaptor.forClass(DataSourceSettingsModel.class);
-         verify(service).saveDatabase(eq(BASE), model.capture(), eq(action), eq(principal));
+         verify(service).saveDatabase(eq(BASE), model.capture(), eq(action), any(), any(),
+                                      eq(principal));
          return model.getValue();
       }
 

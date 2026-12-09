@@ -30,10 +30,12 @@ import inetsoft.sree.security.ResourceAction;
 import inetsoft.sree.security.ResourceType;
 import inetsoft.sree.security.SRPrincipal;
 import inetsoft.sree.security.SecurityEngine;
+import inetsoft.sree.security.User;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
+import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
 import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskScope;
@@ -857,6 +859,76 @@ class WizScheduleServiceTest {
                                  eq(ScheduleTaskScope.OWN), eq(true));
    }
 
+   /** Bug #83523: a Save to Disk path outside every server location is refused before it is stored. */
+   private ScheduleTaskEditorModel pathModel(Fixture f, String path) {
+      ScheduleTaskEditorModel base = saveToDiskModel(f, false);
+      GeneralActionModel built = GeneralActionModel.builder().label("a")
+         .actionType("ViewsheetAction").saveToServerEnabled(true)
+         .saveFormats(new String[] {"2"})
+         .addServerFilePaths(ServerPathInfoModel.builder().path(path).build()).build();
+      f.itemOf.put(built, f.itemOf.get(base.actions().get(0)));
+      return ScheduleTaskEditorModel.builder().from(base).actions(List.of(built)).build();
+   }
+
+   private void withLocation(Fixture f) {
+      when(f.tasks.getServerLocations(any())).thenReturn(List.of(
+         inetsoft.web.admin.schedule.model.ServerLocation.builder().label("QA-LOC")
+            .path("/tmp/qa-loc").build()));
+   }
+
+   @Test
+   void anEditorCreateOutsideEveryServerLocationIsRefusedAndNothingIsStored() throws Exception {
+      Fixture f = new Fixture(BOB);
+      withLocation(f);
+
+      IllegalArgumentException dry = assertThrows(IllegalArgumentException.class, () ->
+         f.service.saveEditorModel(null, null, pathModel(f, "/var/tmp/out"), false, f.wiz, "u/"));
+      assertTrue(dry.getMessage().contains("actions[0].serverFilePaths[0].path"),
+                 dry.getMessage());
+      assertThrows(IllegalArgumentException.class, () ->
+         f.service.saveEditorModel(null, null, pathModel(f, "qa/out"), true, f.wiz, "u/"));
+      verify(f.tasks, never()).createTask(any(), any(), any(), any(), any(), eq(true));
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(), any());
+   }
+
+   @Test
+   void anEditorUpdateOutsideEveryServerLocationIsRefusedAndTheTaskIsUnchanged()
+      throws Exception
+   {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+      withLocation(f);
+
+      assertThrows(IllegalArgumentException.class, () ->
+         f.service.saveEditorModel("mine", null, pathModel(f, "/var/tmp/out"), true, f.wiz, "u/"));
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+   }
+
+   @Test
+   void anEditorSaveInsideAServerLocationIsAccepted() throws Exception {
+      Fixture f = new Fixture(BOB);
+      withLocation(f);
+
+      ScheduleTaskEditorModel inside = pathModel(f, "/tmp/qa-loc/qa/out");
+      f.service.saveEditorModel(null, null, inside, true, f.wiz, "u/");
+
+      verify(f.tasks).createTask(eq(inside), any(), eq("u/"), any(),
+                                 eq(ScheduleTaskScope.OWN), eq(true));
+   }
+
+   @Test
+   void aUserWithoutSaveToDiskKeepsTheOptionRefusalForAPathOutsideTheLocations()
+      throws Exception
+   {
+      Fixture f = new Fixture(BOB);
+      withLocation(f);
+      withoutSaveToDisk(f, saveToDiskModel(f, false));
+
+      SecurityException e = assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel(null, null, pathModel(f, "/var/tmp/out"), true, f.wiz, "u/"));
+      assertTrue(e.getMessage().contains("actions[0].saveToDisk"), e.getMessage());
+   }
+
    private ScheduleTaskEditorModel mailModel(Fixture f, String from) {
       GeneralActionModel built = GeneralActionModel.builder().label("a")
          .actionType("ViewsheetAction").deliverEmailsEnabled(true).to("a@example.com")
@@ -875,6 +947,41 @@ class WizScheduleServiceTest {
          .build();
    }
 
+   /**
+    * Bug #83503: the layout flags need the Expand Components action; the request is refused naming
+    * the field before the save's build throws its bare text, on a create and on an update.
+    */
+   @Test
+   void anEditorSaveWithALayoutOtherThanMatchIsRefusedNamingTheFieldWithoutExpandComponents()
+      throws Exception
+   {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+      when(f.tasks.getActionFeatures(any())).thenReturn(
+         new ScheduleTaskService.ActionFeatures(true, true, true, false));
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .taskName("mine")
+         .oldTaskName("")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .addActions(GeneralActionModel.builder().label("a").actionType("ViewsheetAction")
+                        .deliverEmailsEnabled(true).to("a@example.com")
+                        .emailMatchLayout(false).build())
+         .build();
+
+      SecurityException created = assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel(null, null, model, false, f.wiz, "u/"));
+      assertTrue(created.getMessage().contains("actions[0].emailMatchLayout"),
+                 created.getMessage());
+      SecurityException updated = assertThrows(SecurityException.class, () ->
+         f.service.saveEditorModel("mine", null, model, true, f.wiz, "u/"));
+      assertTrue(updated.getMessage().contains("actions[0].emailMatchLayout"),
+                 updated.getMessage());
+      verify(f.tasks, never()).createTask(any(), any(), any(), any(), any(), anyBoolean());
+      verify(f.tasks, never()).validateTask(any(), any(), any(), anyBoolean(), any());
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+   }
+
    /** The From address is a server setting: while mail.from.enabled is off a custom one is refused. */
    @Test
    void anEditorSaveWithACustomFromIsRefusedWhileTheServerDoesNotAllowIt() throws Exception {
@@ -890,6 +997,134 @@ class WizScheduleServiceTest {
                                    f.wiz, "u/"));
       verify(f.tasks, never()).createTask(any(), any(), any(), any(), any(), eq(true));
       verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+   }
+
+   private static final VSBookmarkInfoModel HOME_MARK = VSBookmarkInfoModel.builder()
+      .name(VSBookmark.HOME_BOOKMARK).type(VSBookmarkInfo.ALLSHARE).owner(BOB).build();
+   private static final VSBookmarkInfoModel PRIV_MARK = VSBookmarkInfoModel.builder()
+      .name("priv").type(VSBookmarkInfo.PRIVATE).owner(BOB).build();
+
+   private static void storeBookmarks(ViewsheetAction action, VSBookmarkInfoModel... marks) {
+      action.setBookmarks(java.util.Arrays.stream(marks).map(VSBookmarkInfoModel::name)
+                             .toArray(String[]::new));
+      action.setBookmarkUsers(java.util.Arrays.stream(marks).map(VSBookmarkInfoModel::owner)
+                                 .toArray(IdentityID[]::new));
+      action.setBookmarkTypes(java.util.Arrays.stream(marks).mapToInt(VSBookmarkInfoModel::type)
+                                 .toArray());
+   }
+
+   /**
+    * An editor model asking for {@code asked} on its dashboard action, whose save keeps only
+    * {@code kept}, as the Schedule tab's save does for a run-as identity that cannot use the rest.
+    */
+   private ScheduleTaskEditorModel bookmarkModel(Fixture f, List<VSBookmarkInfoModel> asked,
+                                                 VSBookmarkInfoModel... kept)
+   {
+      GeneralActionModel model = GeneralActionModel.builder().label("a")
+         .actionType("ViewsheetAction").sheet("Sales/Overview").bookmarks(asked).build();
+      ViewsheetAction sheet = new ViewsheetAction();
+      sheet.setViewsheet(new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "Sales/Overview", null, ORG).toIdentifier());
+      storeBookmarks(sheet, kept);
+      f.itemOf.put(model, sheet);
+      return ScheduleTaskEditorModel.builder()
+         .taskName("mine")
+         .oldTaskName("")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .addConditions(f.conditionModelOf(TimeCondition.at(8, 0, 0)))
+         .addActions(model)
+         .build();
+   }
+
+   /** Bug #83408: a save that would leave a dashboard action with no bookmark is refused. */
+   @Test
+   void anEditorCreateThatLeavesNoBookmarkIsRefusedAndNothingIsStored() throws Exception {
+      Fixture f = new Fixture(BOB);
+
+      for(boolean store : new boolean[] { false, true }) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+            f.service.saveEditorModel(null, null, bookmarkModel(f, List.of(PRIV_MARK)), store,
+                                      f.wiz, "u/"));
+         assertTrue(e.getMessage().contains("'actions[0].bookmarks'"), e.getMessage());
+      }
+
+      verify(f.tasks, never()).createTask(any(), any(), any(), any(), any(), eq(true));
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(), any());
+   }
+
+   @Test
+   void anEditorUpdateThatChangesTheRunAsAndLeavesNoBookmarkIsRefusedAndTheTaskIsUnchanged()
+      throws Exception
+   {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      storeBookmarks((ViewsheetAction) mine.getAction(0), HOME_MARK, PRIV_MARK);
+      f.store(mine);
+      f.runAs = new User(ALICE);
+
+      for(boolean store : new boolean[] { false, true }) {
+         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+            f.service.saveEditorModel("mine", null, bookmarkModel(f, List.of(PRIV_MARK)), store,
+                                      f.wiz, "u/"));
+         assertTrue(e.getMessage().contains("'actions[0].bookmarks'"), e.getMessage());
+         assertTrue(e.getMessage().contains("runs as alice"), e.getMessage());
+      }
+
+      verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+      verify(f.manager, never()).setScheduleTask(anyString(), any(), any(), any());
+      assertSame(mine, f.stored.get(mine.getTaskId()));
+   }
+
+   @Test
+   void anEditorUpdateThatRemovesSomeBookmarksReportsThemOnTheDryRunAndTheSave() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      storeBookmarks((ViewsheetAction) mine.getAction(0), HOME_MARK, PRIV_MARK);
+      f.store(mine);
+      f.runAs = new User(ALICE);
+      List<VSBookmarkInfoModel> asked = List.of(HOME_MARK, PRIV_MARK);
+
+      for(boolean store : new boolean[] { false, true }) {
+         TaskView view = f.service.saveEditorModel(
+            "mine", null, bookmarkModel(f, asked, HOME_MARK), store, f.wiz, "u/");
+
+         assertEquals(1, view.warnings().size());
+         assertTrue(view.warnings().get(0).startsWith(
+            "actions[0].bookmarks: priv(bob) will be removed"), view.warnings().get(0));
+         assertTrue(view.warnings().get(0).contains("kept: (Home)"), view.warnings().get(0));
+      }
+
+      verify(f.tasks, times(1)).saveTask(any(), any(), any(), anyBoolean(), any());
+   }
+
+   /** A task whose bookmarks were already unusable can still be paused: the save only warns. */
+   @Test
+   void anEditorUpdateThatChangesNothingAboutTheBookmarksIsStoredWithAWarning() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      storeBookmarks((ViewsheetAction) mine.getAction(0), PRIV_MARK);
+      f.store(mine);
+
+      TaskView view = f.service.saveEditorModel(
+         "mine", null, bookmarkModel(f, List.of(PRIV_MARK)), true, f.wiz, "u/");
+
+      assertEquals(1, view.warnings().size());
+      assertTrue(view.warnings().get(0).contains("kept: none"), view.warnings().get(0));
+      verify(f.tasks, times(1)).saveTask(any(), any(), any(), anyBoolean(), any());
+   }
+
+   @Test
+   void anEditorSaveThatRemovesNoBookmarkHasNoWarnings() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+
+      assertNull(f.service.saveEditorModel(
+         null, null, bookmarkModel(f, List.of(HOME_MARK), HOME_MARK), true, f.wiz, "u/")
+                    .warnings());
+      assertNull(f.service.saveEditorModel(
+         "mine", null, bookmarkModel(f, List.of(HOME_MARK), HOME_MARK), false, f.wiz, "u/")
+                    .warnings());
    }
 
    @Test
@@ -952,6 +1187,54 @@ class WizScheduleServiceTest {
                                  any(),
                                  eq(ScheduleTaskScope.OWN), eq(true));
       assertEquals("Reports", folder.getValue().getPath());
+   }
+
+   /** Bug #83524: a create dry run shows the folder it was asked for, not the unstored task's. */
+   @Test
+   void anEditorCreateDryRunShowsTheRequestedFolder() throws Exception {
+      Fixture f = new Fixture(BOB);
+      when(f.folders.checkFolderExists("Reports")).thenReturn(true);
+      when(f.folders.checkFolderExists("Reports/Daily")).thenReturn(true);
+
+      assertEquals("Reports", folderOfCreate(f, "Reports", false));
+      assertEquals("Reports/Daily", folderOfCreate(f, "Reports/Daily", false));
+      assertEquals("/", folderOfCreate(f, null, false));
+      assertEquals("/", folderOfCreate(f, "/", false));
+   }
+
+   /** Bug #83524: a stored create shows what was stored, whatever the request said. */
+   @Test
+   void anEditorCreateThatIsStoredShowsTheFolderOfTheStoredTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      when(f.folders.checkFolderExists("Reports")).thenReturn(true);
+
+      // the stored task carries no path in this fixture, so the view is not overridden
+      assertEquals("/", folderOfCreate(f, "Reports", true));
+   }
+
+   /** Bug #83524: an update dry run keeps showing the folder the stored task is in. */
+   @Test
+   void anEditorUpdateDryRunShowsTheFolderOfTheStoredTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask mine = task("mine", BOB);
+      mine.setPath("Finance");
+      f.store(mine);
+      ScheduleTaskEditorModel asRead = mailModel(f, "old@example.com");
+      when(f.tasks.getEditorModel(any(ScheduleTask.class), any())).thenReturn(asRead);
+
+      assertEquals("Finance",
+                   f.service.saveEditorModel("mine", null, asRead, false, f.wiz, "u/").folder());
+   }
+
+   private static String folderOfCreate(Fixture f, String folder, boolean store) throws Exception {
+      ScheduleTaskEditorModel model = ScheduleTaskEditorModel.builder()
+         .taskName("new")
+         .oldTaskName("")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .addConditions(f.conditionModelOf(TimeCondition.at(8, 0, 0)))
+         .build();
+      return f.service.saveEditorModel(null, folder, model, store, f.wiz, "u/").folder();
    }
 
    /**
@@ -2166,6 +2449,8 @@ class WizScheduleServiceTest {
          });
       /** The server setting mail.from.enabled. */
       boolean fromEnabled;
+      /** When set, the save's run-as identity, as the Schedule tab's save resolves it. */
+      inetsoft.uql.util.Identity runAs;
       final SRPrincipal wiz;
 
       Fixture(IdentityID caller) {
@@ -2296,6 +2581,10 @@ class WizScheduleServiceTest {
                                      Principal principal)
       {
          ScheduleTask task = existing.clone();
+
+         if(runAs != null) {
+            task.setIdentity(runAs);
+         }
 
          for(int i = task.getConditionCount() - 1; i >= 0; i--) {
             task.removeCondition(i);

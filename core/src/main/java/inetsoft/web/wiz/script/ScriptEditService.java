@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.script;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.web.wiz.viewsheet.ExportWriteGuard;
 import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.viewsheet.Viewsheet;
@@ -146,12 +147,14 @@ public class ScriptEditService {
          SheetType.VIEWSHEET, session.runtimeId(), agent);
       applySocketSession(rvs, session);
 
-      mutation.accept(rvs);
+      try(ExportWriteGuard guard = ExportWriteGuard.begin(rvs, agent)) {
+         mutation.accept(rvs);
 
-      Viewsheet vs = rvs.getViewsheet();
+         Viewsheet vs = rvs.getViewsheet();
 
-      if(vs != null) {
-         rvs.addCheckpoint(vs.prepareCheckpoint());
+         if(vs != null) {
+            rvs.addCheckpoint(vs.prepareCheckpoint());
+         }
       }
 
       // Write coordination: this is a direct live write, not routed through any

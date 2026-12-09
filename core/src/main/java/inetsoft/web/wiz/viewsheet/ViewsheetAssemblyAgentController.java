@@ -564,7 +564,8 @@ public class ViewsheetAssemblyAgentController {
       return formatService.getChartRegionFormat(sessionToken, user, request);
    }
 
-   public record ImageResponse(String image, String format, int width, int height, String note) {}
+   public record ImageResponse(String image, String format, int width, int height, String note,
+                               int naturalWidth, int naturalHeight, double scale) {}
 
    @GetMapping("/api/wiz/v1/agent/viewsheet/{sessionToken}/image")
    public ImageResponse image(@PathVariable String sessionToken,
@@ -595,7 +596,8 @@ public class ViewsheetAssemblyAgentController {
 
       return new ImageResponse(Base64.getEncoder().encodeToString(image.pngBytes()),
                                image.isPng() ? "png" : "svg",
-                               image.width(), image.height(), image.note());
+                               image.width(), image.height(), image.note(),
+                               image.naturalWidth(), image.naturalHeight(), image.scale());
    }
 
    /**

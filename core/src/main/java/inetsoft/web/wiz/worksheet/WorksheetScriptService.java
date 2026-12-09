@@ -26,6 +26,7 @@ import inetsoft.uql.ConditionListWrapper;
 import inetsoft.uql.HierarchyItem;
 import inetsoft.uql.XCondition;
 import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.asset.AggregateInfo;
 import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.ExpressionValue;
 import inetsoft.uql.asset.ColumnRef;
@@ -973,6 +974,8 @@ public class WorksheetScriptService {
             "worksheet-chat's add_expression_column to create one first.");
       }
 
+      refuseHiddenPreGroupingColumn(resolveTable(session, agent, table), table, name);
+
       return new EditRequest(
          "edit_expression",   // op
          table,                // table
@@ -1002,6 +1005,34 @@ public class WorksheetScriptService {
          null, null, null, null, null, null, null  // endpoint, parameters, lookup, lookupExpandArrays,
                                               // lookupTopLevelOnly, suffix, customLookups
       );
+   }
+
+   /**
+    * A grouped table's query only outputs group keys and aggregate formulas, so an expression
+    * column that is neither never reaches the output; editing it would report success while
+    * the grouped result stays unchanged. Mirrors the plugin's edit_expression guard, which a
+    * pane-scoped session cannot reach (the worksheet model read is whole-sheet only).
+    */
+   private static void refuseHiddenPreGroupingColumn(TableAssembly t, String table, String name)
+      throws PairingException
+   {
+      AggregateInfo aggregate = t.getAggregateInfo();
+
+      if(aggregate == null || aggregate.isEmpty() ||
+         ColumnLossReport.aggregateLosesColumn(aggregate, attr -> name.equals(attr)))
+      {
+         return;
+      }
+
+      throw new PairingException(
+         PairingException.Kind.INVALID_ARGUMENT,
+         "Table '" + table + "' has a group/aggregate applied (set_group_aggregate), and a " +
+         "grouped table's query only outputs columns that are a group key or an aggregate " +
+         "formula -- expression column '" + name + "' is neither, so editing it would not " +
+         "change the grouped output. Two ways to fix it: mirror this table first (add_mirror) " +
+         "and edit the expression on the mirror instead, or, if '" + name + "' should behave " +
+         "as another group key, add it to the groups list via a follow-up set_group_aggregate " +
+         "call.");
    }
 
    /**

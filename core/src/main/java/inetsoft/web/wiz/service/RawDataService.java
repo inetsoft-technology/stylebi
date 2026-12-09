@@ -33,8 +33,6 @@ import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.jdbc.*;
-import inetsoft.uql.jdbc.util.JDBCUtil;
-import inetsoft.uql.util.XSourceInfo;
 import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
 import inetsoft.util.TimedQueue;
@@ -236,7 +234,7 @@ public class RawDataService {
       query.setDataSource(dataSource);
       query.setMaxRows(RAW_DATA_MAX_ROW);
 
-      setupTable(query, tableEntry, principal);
+      WizJdbcTableSql.setupTable(query, tableEntry, xrepository, principal);
 
       AssetRepository assetRepository = AssetUtil.getAssetRepository(false);
       AssetEntry.Selector selector =
@@ -254,50 +252,6 @@ public class RawDataService {
       XNode result = service.execute(principal.getName(), query, null, principal, true, null);
 
       writeCsvContent(new XNodeTableLens(result), outputStream, null);
-   }
-
-   private void setupTable(JDBCQuery query, AssetEntry table, XPrincipal principal) throws Exception {
-      JDBCDataSource dataSource = (JDBCDataSource) query.getDataSource();
-      UniformSQL sql = (UniformSQL) query.getSQLDefinition();
-      String name = table.getProperty("source_with_no_quote");
-      String catalog = table.getProperty(XSourceInfo.CATALOG);
-      String schema = table.getProperty(XSourceInfo.SCHEMA);
-      name = buildQualifiedTableName(name, catalog, schema, table);
-      SelectTable selectTable = sql.addTable(name);
-      selectTable.setCatalog(catalog);
-      selectTable.setSchema(schema);
-      sql.removeAllFields();
-      JDBCUtil.fixUniformSQLInfo(sql, xrepository, principal.getName(), dataSource, principal);
-   }
-
-   private String buildQualifiedTableName(String name, String catalog, String schema,
-                                          AssetEntry tableEntry)
-   {
-      // Capability flags are set on the entry by MetadataApiService.buildTableAssetEntry().
-      // For databases with neither catalog nor schema (SQLite, MS Access, etc.) the
-      // catalog/schema strings on the entry are empty, so the Tool.isEmptyString() guards
-      // below are sufficient without consulting the database.
-      boolean supportsCatalog = "true".equals(tableEntry.getProperty("supportCatalog"));
-      boolean supportsSchema = "true".equals(tableEntry.getProperty("hasSchema"));
-
-      // Strip the catalog prefix already present in name before checking the schema prefix,
-      // so that "mydb.dbo.mytable" does not get a redundant "dbo." prepended.
-      String nameWithoutCatalog = !Tool.isEmptyString(catalog) && name.startsWith(catalog + ".")
-         ? name.substring(catalog.length() + 1)
-         : name;
-
-      StringBuilder qualified = new StringBuilder();
-
-      if(supportsCatalog && !Tool.isEmptyString(catalog) && !name.startsWith(catalog + ".")) {
-         qualified.append(catalog).append(".");
-      }
-
-      if(supportsSchema && !Tool.isEmptyString(schema) && !nameWithoutCatalog.startsWith(schema + ".")) {
-         qualified.append(schema).append(".");
-      }
-
-      qualified.append(name);
-      return qualified.toString();
    }
 
    private void setupColumns(JDBCQuery query, AssetEntry[] entries) {

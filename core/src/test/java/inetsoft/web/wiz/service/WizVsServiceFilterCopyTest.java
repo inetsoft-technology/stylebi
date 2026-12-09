@@ -183,8 +183,8 @@ class WizVsServiceFilterCopyTest {
       CreateVisualizationModel model = request(false);
       model.setAssemblyName("nope");
 
-      IllegalStateException ex =
-         assertThrows(IllegalStateException.class, () -> service.createViewsheet(model, user));
+      IllegalArgumentException ex =
+         assertThrows(IllegalArgumentException.class, () -> service.createViewsheet(model, user));
       assertTrue(ex.getMessage().contains("nope"), "the message should name the missing assembly");
       verify(assembly, never()).setPreConditionList(any());
    }

@@ -1160,6 +1160,13 @@ class ScriptImageServiceTest {
       // Downscaled to fit the default 800x600 cap, preserving the 4:3 aspect ratio.
       assertEquals(800, img.width());
       assertEquals(600, img.height());
+      // Bug #82612: the shrink is reported, not hidden.
+      assertEquals(3200, img.naturalWidth());
+      assertEquals(2400, img.naturalHeight());
+      assertEquals(0.25, img.scale(), 0.001);
+      assertNotNull(img.note());
+      assertTrue(img.note().contains("3200x2400"));
+      assertTrue(img.note().contains("1600"));
    }
 
    @Test
@@ -1176,6 +1183,9 @@ class ScriptImageServiceTest {
 
       assertEquals(200, img.width());
       assertEquals(150, img.height());
+      assertEquals(200, img.naturalWidth());
+      assertEquals(1.0, img.scale(), 0.0001);
+      assertNull(img.note());
    }
 
    /**

@@ -20,6 +20,7 @@ package inetsoft.web.wiz.viewsheet;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.WorksheetService;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.test.*;
 import inetsoft.uql.ConditionItem;
@@ -79,6 +80,7 @@ import inetsoft.web.wiz.binding.model.BindableTable;
 import inetsoft.web.wiz.dispatch.CapturingCommandDispatcher;
 import inetsoft.web.wiz.viewsheet.model.AssemblyNode;
 import inetsoft.web.wiz.viewsheet.model.ViewsheetModel;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -120,6 +122,16 @@ import static org.mockito.Mockito.*;
 @Tag("core")
 @Tag("integration")
 class ChartWriteGuardRealStackTest {
+   /**
+    * editObjectProperty reports every exception in the thread's ASSET_EXCEPTIONS list as an
+    * error. Production drains the list per request; here a list another test class left on
+    * the shared fork thread would be reported as this test's own failure (Bug #83534).
+    */
+   @BeforeEach
+   void clearAssetExceptions() {
+      WorksheetService.ASSET_EXCEPTIONS.remove();
+   }
+
    // ── highlight ────────────────────────────────────────────────────────────
 
    @Test
