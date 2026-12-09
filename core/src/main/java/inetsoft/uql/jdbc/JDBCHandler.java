@@ -3249,6 +3249,26 @@ public class JDBCHandler extends XHandler {
    }
 
    /**
+    * Check that a DatabaseMetaData.getColumns() row belongs to the requested table.
+    * The schema and table name arguments of getColumns() are LIKE patterns, so "_" matches any
+    * single character and a request for "oauth_tokens" also returns the rows of "oauth2tokens".
+    * Rows of other tables must be dropped or their columns would be merged into the result.
+    */
+   static boolean matchesRequestedTable(ResultSet row, String schema, String table)
+      throws SQLException
+   {
+      String rowTable = row.getString(3);
+      String rowSchema = row.getString(2);
+
+      if(rowTable != null && table != null && !rowTable.equalsIgnoreCase(table)) {
+         return false;
+      }
+
+      return rowSchema == null || schema == null || schema.isEmpty() ||
+         rowSchema.equalsIgnoreCase(schema);
+   }
+
+   /**
     * Get the table/view columns. [catalog, schema, table]
     * @param conn, the connection used to retrieve meta data.
     * @param meta, the retrieved meta data.
@@ -3373,6 +3393,10 @@ public class JDBCHandler extends XHandler {
 
          try(ResultSet result = meta.getColumns(cat, user, tablename, null)) {
             while(result != null && result.next()) {
+               if(!matchesRequestedTable(result, user, tablename)) {
+                  continue;
+               }
+
                isSynonym = false;
                String col = result.getString(4).trim();
                int sqltype = result.getMetaData().getColumnType(5) == Types.INTEGER  ?
@@ -3510,6 +3534,10 @@ public class JDBCHandler extends XHandler {
 
                   try(ResultSet res = meta.getColumns("", tuser, tname, null)) {
                      while(res.next()) {
+                        if(!matchesRequestedTable(res, tuser, tname)) {
+                           continue;
+                        }
+
                         String col = res.getString(4);
                         int sqltype = res.getShort(5);
                         int length = res.getInt(7);
@@ -3538,6 +3566,10 @@ public class JDBCHandler extends XHandler {
 
                            try(ResultSet res = meta.getColumns("", tuser, tname, null)) {
                               while(res.next()) {
+                                 if(!matchesRequestedTable(res, tuser, tname)) {
+                                    continue;
+                                 }
+
                                  String col = res.getString(4);
                                  int sqltype = res.getShort(5);
                                  int length = res.getInt(7);
