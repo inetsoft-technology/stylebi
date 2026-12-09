@@ -18,6 +18,8 @@
 export enum ZoomOptions {
    ZOOM_IN = -2,
    ZOOM_OUT = -1,
+   // viewer only: scale the content to fit the viewer area
+   ZOOM_FIT = -3,
 
    ZOOM_20 = 0.2,
    ZOOM_40 = 0.4,

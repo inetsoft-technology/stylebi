@@ -160,6 +160,11 @@
 
             <div class="dropdown-divider"></div>
 
+            <button class="dropdown-item" *ngIf="isFitZoomVisible()"
+                    (click)="zoomLayout(zoomOptions.ZOOM_FIT)"
+                    [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_FIT)">
+              _#(Fit to Screen)
+            </button>
             <button class="dropdown-item" (click)="zoomLayout(zoomOptions.ZOOM_40)"
                     [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_40)">
               40%
@@ -180,6 +185,19 @@
                     [class.selected]="isZoomItemSelected(zoomOptions.ZOOM_160)">
               160%
             </button>
+
+            <div class="dropdown-divider"></div>
+
+            <div class="custom-zoom px-3 py-1 d-flex align-items-center"
+                 (click)="$event.stopPropagation()">
+              <label class="me-2 mb-0">_#(Custom)</label>
+              <input type="number" class="form-control form-control-sm custom-zoom-input"
+                     #customZoom [value]="zoomPercent"
+                     [min]="minZoomPercent" [max]="maxZoomPercent" step="5"
+                     (keydown.enter)="setCustomZoom(customZoom)"
+                     (change)="setCustomZoom(customZoom)"/>
+              <span class="ms-1">%</span>
+            </div>
           </div>
         </ng-template>
       </ng-container>
@@ -376,7 +394,7 @@
        tabindex="0"
        [class.mobile-viewer-root]="mobileDevice && !drillTabsTop"
        [class.show-hints]="_showHints"
-       [class.overflow-hide]="(scaleToScreen && !fitToWidth && !showScroll && !embed) || (maxMode && !embed)"
+       [class.overflow-hide]="(scaleToScreen && !fitToWidth && !showScroll && !embed) || (maxMode && !embed) || (fitToScreen && !embed)"
        [class.overflow-x-hide]="(scaleToScreen && fitToWidth && !showScroll && !mobileDevice && !embed) || (maxMode && !embed)"
        [class.overflow-visible]="!fullScreen && embed"
        [style.bottom]="bottomPx"
