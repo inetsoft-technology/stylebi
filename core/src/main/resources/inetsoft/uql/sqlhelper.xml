@@ -281,7 +281,7 @@
    <sqlfunc type="db2" function="day" command="timestamp(rtrim(char(year(TIMESTAMP_ISO({0}))))||''-''||rtrim(char(month(TIMESTAMP_ISO({0}))))||''-''||rtrim(char(day(TIMESTAMP_ISO({0}))))||'' 00:00:00'')"/>
    <sqlfunc type="db2" function="hour" command="timestamp(rtrim(char(year(TIMESTAMP_ISO({0}))))||''-''||rtrim(char(month(TIMESTAMP_ISO({0}))))||''-''||rtrim(char(day(TIMESTAMP_ISO({0}))))||'' ''||rtrim(char(hour(TIMESTAMP_ISO({0}))))||'':00:00'')"/>
    <sqlfunc type="db2" function="minute" command="timestamp(rtrim(char(year(TIMESTAMP_ISO({0}))))||''-''||rtrim(char(month(TIMESTAMP_ISO({0}))))||''-''||rtrim(char(day(TIMESTAMP_ISO({0}))))||'' ''||rtrim(char(hour(TIMESTAMP_ISO({0}))))||'':''||rtrim(substr(char(time(TIMESTAMP_ISO({0}))),4,2))||'':00'')"/>
-   <sqlfunc type="db2" function="second" command="timestamp(TIMESTAMP_ISO({0}))"/>
+   <sqlfunc type="db2" function="second" command="timestamp(date(TIMESTAMP_ISO({0})), time(TIMESTAMP_ISO({0})))"/>
    <sqlfunc type="db2" function="time_hour" command="time(rtrim(char(hour(TIMESTAMP_ISO({0}))))||'':00:00'')"/>
    <sqlfunc type="db2" function="time_minute" command="time(rtrim(char(hour(TIMESTAMP_ISO({0}))))||'':''||rtrim(substr(char(time(TIMESTAMP_ISO({0}))),4,2))||'':00'')"/>
    <sqlfunc type="db2" function="time_second" command="time(TIMESTAMP_ISO({0}))"/>

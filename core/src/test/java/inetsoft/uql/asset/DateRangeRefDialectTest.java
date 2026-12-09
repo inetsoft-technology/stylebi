@@ -184,6 +184,22 @@ class DateRangeRefDialectTest {
       }
    }
 
+   /** Bug #83551: the DB2 Second group of a timestamp must drop the fraction of the second. */
+   @Test
+   void db2SecondOfTimestampTruncatesFraction() {
+      String expression = DateRangeRef.getExpression(
+         "db2", new AttributeRef(null, "c"), DateRangeRef.SECOND_INTERVAL);
+      assertEquals("timestamp(date(TIMESTAMP_ISO(field['c'])), time(TIMESTAMP_ISO(field['c'])))",
+                   expression);
+
+      // the other DB2 levels are not changed by the fix
+      assertFalse(DateRangeRef.getExpression(
+         "db2", new AttributeRef(null, "c"), DateRangeRef.MINUTE_INTERVAL).contains("date("));
+      assertTrue(DateRangeRef.getExpression(
+         "db2", new AttributeRef(null, "c"), DateRangeRef.MINUTE_INTERVAL)
+                    .contains("substr(char(time("));
+   }
+
    @Test
    void noGroupIsTheColumnItself() {
       for(Object[] row : (Iterable<Object[]>) pushedLevels()::iterator) {
