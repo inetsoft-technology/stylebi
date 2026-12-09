@@ -465,8 +465,9 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    backgroundImageRepeat: string;
    scale: number = 1;
    scaleToScreen: boolean = false;
-   // viewer-chosen zoom that scales the content to fit the viewer area (client side only)
-   fitToScreen: boolean = false;
+   // viewer-chosen zoom that scales the content to the viewer area (client side only): "screen"
+   // fits the whole content, "width" fits the width and leaves vertical scrolling
+   fitMode: "screen" | "width" | null = null;
    fitToWidth: boolean = false;
    balancePadding: boolean = false;
    //is open the formatPane
@@ -1550,7 +1551,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          return;
       }
 
-      this.fitToScreen = false;
+      this.fitMode = null;
       // a custom zoom may not be a multiple of the step, so keep the result in range
       this.scale = this.clampZoom(out ? this.scale - 0.2 : this.scale + 0.2);
       this.scaleService.setScale(this.scale);
@@ -1577,7 +1578,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          return;
       }
 
-      this.fitToScreen = false;
+      this.fitMode = null;
       this.scale = this.clampZoom(Number((percent / 100).toFixed(2)));
       this.scaleService.setScale(this.scale);
       input.value = String(this.zoomPercent);
@@ -1590,12 +1591,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       else if(zoom == ZoomOptions.ZOOM_IN) {
          this.zoom(false);
       }
-      else if(zoom == ZoomOptions.ZOOM_FIT) {
-         this.fitToScreen = true;
+      else if(zoom == ZoomOptions.ZOOM_FIT || zoom == ZoomOptions.ZOOM_FIT_WIDTH) {
+         this.fitMode = zoom == ZoomOptions.ZOOM_FIT ? "screen" : "width";
          this.applyFitScale();
       }
       else {
-         this.fitToScreen = false;
+         this.fitMode = null;
          this.scale = zoom;
          this.scaleService.setScale(this.scale);
       }
@@ -1603,10 +1604,19 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
 
    isZoomItemSelected(zoom: ZoomOptions): boolean {
       if(zoom == ZoomOptions.ZOOM_FIT) {
-         return this.fitToScreen;
+         return this.fitMode === "screen";
       }
 
-      return !this.fitToScreen && this.scale == zoom;
+      if(zoom == ZoomOptions.ZOOM_FIT_WIDTH) {
+         return this.fitMode === "width";
+      }
+
+      return this.fitMode === null && this.scale == zoom;
+   }
+
+   /** True while either fit zoom is active. */
+   get fitToScreen(): boolean {
+      return this.fitMode !== null;
    }
 
    /**
@@ -1619,20 +1629,22 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    /**
-    * Scale the content so that all visible assemblies fit in the viewer area, within the
-    * same range as the manual zoom.
+    * Scale the content so that all visible assemblies fit in the viewer area (or, for fit width,
+    * the viewer width), within the same range as the manual zoom.
     */
    private applyFitScale(): void {
       const root = this.viewerRoot?.nativeElement;
       const bounds = this.allAssemblyBounds;
 
-      if(!this.fitToScreen || !root || !bounds || !(bounds.right > 0) || !(bounds.bottom > 0)) {
+      if(!this.fitMode || !root || !bounds || !(bounds.right > 0) || !(bounds.bottom > 0)) {
          return;
       }
 
       // include the bottom/right edge of the content, but ignore the top/left margin so the
       // content is not shrunk further than needed
-      const fit = Math.min(root.clientWidth / bounds.right, root.clientHeight / bounds.bottom);
+      const widthFit = root.clientWidth / bounds.right;
+      const fit = this.fitMode === "width" ?
+         widthFit : Math.min(widthFit, root.clientHeight / bounds.bottom);
 
       if(!isFinite(fit) || fit <= 0) {
          return;
@@ -4218,6 +4230,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             visible: toolbarVisible && this.isZoomVisible(),
             disabled: this.zoomOutEnabled(),
             action: () => this.zoomLayout(ZoomOptions.ZOOM_OUT)
+         },
+         {
+            name: "_#(js:Fit to Width)",
+            visible: toolbarVisible && this.isZoomVisible() && this.isFitZoomVisible(),
+            disabled: false,
+            action: () => this.zoomLayout(ZoomOptions.ZOOM_FIT_WIDTH)
          },
          {
             name: "_#(js:Fit to Screen)",
