@@ -31,6 +31,7 @@ import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStreamWriter;
 import java.net.*;
@@ -229,13 +230,54 @@ public class ElasticRestRuntime extends TabularRuntime implements TabularCatalog
          conn.getInputStream();
       }
       catch(Exception exc) {
-         if(conn.getResponseCode() == 401) {
+         if(conn == null) {
             throw exc;
          }
-         else if(conn.getResponseCode() == 403) {
+
+         int status;
+
+         try {
+            status = conn.getResponseCode();
+         }
+         catch(IOException ex) {
+            throw new Exception(describeTransportFailure((ElasticRestDataSource) ds0, ex), ex);
+         }
+
+         if(status == 401) {
+            throw exc;
+         }
+         else if(status == 403) {
             conn.connect();
          }
       }
+   }
+
+   /**
+    * Describes a failure to reach Elasticsearch at all (no HTTP answer) in one line that names the
+    * data source and the cause. {@code HttpURLConnection} reports these with bare JDK texts
+    * ("Connection refused", or just the host name for an unknown host) that tell the user nothing.
+    * The URL, host and port are left out on purpose: Bug #34464 keeps connection details from end
+    * users.
+    */
+   static String describeTransportFailure(ElasticRestDataSource ds, IOException ex) {
+      String cause;
+
+      if(ex instanceof ConnectException) {
+         cause = "the server refused the connection";
+      }
+      else if(ex instanceof UnknownHostException) {
+         cause = "its host could not be resolved (unknown host)";
+      }
+      else if(ex instanceof SocketTimeoutException) {
+         cause = "the connection timed out";
+      }
+      else {
+         String detail = ex.getMessage();
+         cause = ex.getClass().getSimpleName() +
+            (detail == null || detail.isBlank() ? "" : ": " + detail.replaceAll("\\s+", " "));
+      }
+
+      return "Cannot reach the Elasticsearch data source '" + ds.getFullName() + "': " + cause;
    }
 
    /**
@@ -287,7 +329,14 @@ public class ElasticRestRuntime extends TabularRuntime implements TabularCatalog
       conn.setRequestProperty("Accept", "application/json");
       applyBasicAuth(conn, ds);
 
-      int status = conn.getResponseCode();
+      int status;
+
+      try {
+         status = conn.getResponseCode();
+      }
+      catch(IOException ex) {
+         throw new Exception(describeTransportFailure(ds, ex), ex);
+      }
 
       if(status < 200 || status >= 300) {
          String body;
@@ -305,6 +354,9 @@ public class ElasticRestRuntime extends TabularRuntime implements TabularCatalog
 
       try(InputStream input = conn.getInputStream()) {
          return IOUtils.toString(input, StandardCharsets.UTF_8);
+      }
+      catch(IOException ex) {
+         throw new Exception(describeTransportFailure(ds, ex), ex);
       }
    }
 
