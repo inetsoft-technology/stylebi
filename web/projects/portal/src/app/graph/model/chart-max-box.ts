@@ -30,6 +30,11 @@ export interface ChartMaxBox {
    // A model of any other size (the server re-applies the old stored size on a browser
    // resize refresh) keeps this offset instead of receiving the new one.
    applied?: ChartMaxBoxShown;
+   // The max size the tile urls carry. Set only when the chart areas laid out for the box are
+   // applied, so the tiles of the previous layout are neither requested with the new size
+   // (enlarge) nor reloaded with it (resize) before the new layout arrives: one tile set per
+   // enlarge or resize. Absent: the chart areas of the box have not arrived yet.
+   tileSize?: {width: number, height: number};
 }
 
 export interface ChartMaxBoxShown {

@@ -243,6 +243,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          // briefly re-show stale axis positions on Pareto charts. (Bug #74260)
          if(this.freshChartAreas?.completed) {
             Object.assign(this._model, this.freshChartAreas);
+            this.applyMaxBoxTileSize(this._model);
             this.freshChartAreas = null;
             // Keep chart hidden until tiles finish loading (onLoad fires). (Bug #74260)
             this.chartLoading = true;
@@ -672,6 +673,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          this.model.originalHeight, this.getMaxBoxReserve());
       // the offset of the box on screen is kept until a model of the new size arrives
       box.applied = this.model.maxBox?.applied;
+      box.tileSize = this.model.maxBox?.tileSize;
       this.model.maxBox = box;
    }
 
@@ -711,6 +713,15 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          // refresh, the held offset stays and the new offset is only for the new size
          format.left = applied.left;
          format.top = applied.top;
+      }
+   }
+
+   /**
+    * The chart areas of the held box arrived: the tile urls take its size from now on.
+    */
+   private applyMaxBoxTileSize(m: VSChartModel): void {
+      if(m.maxMode && m.maxBox) {
+         m.maxBox.tileSize = {width: m.maxBox.width, height: m.maxBox.height};
       }
    }
 
@@ -1402,6 +1413,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       }
 
       Object.assign(this.model, command);
+      this.applyMaxBoxTileSize(this.model);
       ChartTool.fillIndex(this.model);
 
       if(this.chartSelection && this.chartSelection.chartObject && this.chartSelection.regions) {

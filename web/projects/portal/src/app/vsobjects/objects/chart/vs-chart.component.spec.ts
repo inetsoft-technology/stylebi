@@ -506,6 +506,34 @@ describe("VSChart Tests", () => {
          expect(replay.objectFormat.top).toBe(280);
       });
 
+      // criterion 8: one tile set per enlarge or resize; the tile urls take the size of the box
+      // only once the chart areas laid out for it arrive
+      it("gives the tile urls the box size only when its chart areas arrive", () => {
+         const chart = createChart();
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         expect(chart.model.maxBox.tileSize).toBeUndefined();
+
+         chart.model = enlargedModel(1018, 764);
+         expect(chart.model.maxBox.tileSize).toBeUndefined();
+
+         chart.processSetChartAreasCommand(<any> {completed: true, genTime: 5, axes: []});
+         expect(chart.model.maxBox.tileSize).toEqual({width: 1018, height: 764});
+
+         // a resize measures a new box; the tiles keep the old size until its areas arrive
+         chart.container = mockPane(939, 1251);
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         expect(chart.model.maxBox).toMatchObject({width: 920, height: 690});
+         expect(chart.model.maxBox.tileSize).toEqual({width: 1018, height: 764});
+
+         const fresh = enlargedModel(920, 690);
+         chart.model = fresh;
+         expect(fresh.maxBox.tileSize).toEqual({width: 1018, height: 764});
+         chart.processSetChartAreasCommand(<any> {completed: true, genTime: 6, axes: []});
+         expect(chart.model.maxBox.tileSize).toEqual({width: 920, height: 690});
+      });
+
       it("does not give an unknown size an offset", () => {
          const chart = createChart();
          chart.openMaxMode();
