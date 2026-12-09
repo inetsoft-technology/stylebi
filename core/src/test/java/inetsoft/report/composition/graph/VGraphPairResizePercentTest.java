@@ -48,7 +48,8 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * An author's stored resize percent folds into an axis's unit ratio only while that axis is
  * resized, so a percent Reset Size left behind is never applied. A relation chart folds it
- * against the initial ratio 1 it reports, so its size holds from draw to draw.
+ * against the initial ratio 1 it reports, so its size holds from draw to draw. The height of
+ * any other chart keeps the author's unit ratio, so it follows the number of rows.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -114,10 +115,43 @@ class VGraphPairResizePercentTest {
    }
 
    @Test
-   void aResizedBarChartAppliesThePercent() {
+   void aResizedBarChartAppliesThePercentToItsWidthOnly() {
       for(VizMark mark : new VizMark[] { null, VizMark.MODERN_LIGHT }) {
-         assertApplied(bar(mark, true, true), INITIAL_W, INITIAL_H);
+         Chart chart = bar(mark, true, true);
+         chart.info().setUnitHeightRatio(0.1);
+         VGraphPair.applyResizePercent(chart.info(), chart.graph(), INITIAL_W, INITIAL_H);
+
+         assertEquals(INITIAL_W * PERCENT, chart.info().getUnitWidthRatio(), 1e-9, "width");
+         assertEquals(0.1, chart.info().getUnitHeightRatio(), 0, "height keeps the author's");
       }
+   }
+
+   /**
+    * The initial height ratio is the plot height over the minimum plot height, so it grows as a
+    * filter leaves fewer rows. The percent of it must not hold the plot at the same height.
+    */
+   @Test
+   void aResizedHeightFollowsTheRowsNotThePlotHeight() {
+      double plotHeight = 400;
+      double minHeightManyRows = 4000;
+      double minHeightFewRows = 200;
+      double ratio = 0.1;
+
+      double[] heights = new double[2];
+      double[] mins = { minHeightManyRows, minHeightFewRows };
+
+      for(int i = 0; i < 2; i++) {
+         Chart chart = bar(null, false, true);
+         chart.info().setUnitHeightRatio(ratio);
+         chart.info().setUnitHeightRatioPercent(ratio / (plotHeight / minHeightManyRows));
+         VGraphPair.applyResizePercent(chart.info(), chart.graph(), INITIAL_W,
+                                       plotHeight / mins[i]);
+         heights[i] = mins[i] * chart.info().getUnitHeightRatio();
+      }
+
+      assertEquals(ratio * minHeightManyRows, heights[0], 1e-9, "many rows");
+      assertEquals(ratio * minHeightFewRows, heights[1], 1e-9, "few rows shrink with them");
+      assertTrue(heights[1] < heights[0] / 10);
    }
 
    @Test
@@ -132,8 +166,7 @@ class VGraphPairResizePercentTest {
       VGraphPair.applyResizePercent(height.info(), height.graph(), INITIAL_W, INITIAL_H);
 
       assertEquals(1, height.info().getUnitWidthRatio(), 0, "width not resized");
-      assertEquals(INITIAL_H * PERCENT, height.info().getUnitHeightRatio(), 1e-9,
-                   "height resized");
+      assertEquals(1, height.info().getUnitHeightRatio(), 0, "height keeps the stored ratio");
    }
 
    @Test
