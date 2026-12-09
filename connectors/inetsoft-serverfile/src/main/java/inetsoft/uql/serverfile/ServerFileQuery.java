@@ -463,11 +463,11 @@ public class ServerFileQuery extends SelectableTabularQuery {
       try {
          fileInput = new FileInputStream(firstFile.getAbsolutePath());
 
-         if(firstFile.getName().endsWith(".xlsx")) {
+         if(ServerFileUtil.hasExtension(firstFile.getName(), ".xlsx")) {
             ExcelFileReader xlsx = ExcelFileSupport.getInstance().createXLSXReader();
             sheets = xlsx.getSheetNames(fileInput);
          }
-         else if(firstFile.getName().endsWith("xls")) {
+         else if(ServerFileUtil.hasExtension(firstFile.getName(), ".xls")) {
             ExcelFileReader xls = ExcelFileSupport.getInstance().createXLSReader();
             sheets = xls.getSheetNames(fileInput);
          }

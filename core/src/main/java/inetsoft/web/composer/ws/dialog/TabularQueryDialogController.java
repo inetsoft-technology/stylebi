@@ -268,7 +268,7 @@ public class TabularQueryDialogController extends WorksheetController {
             }
 
             for(String type : acceptTypes) {
-               if(file.getName().endsWith(type)) {
+               if(file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(type.toLowerCase(java.util.Locale.ROOT))) {
                   return true;
                }
             }
