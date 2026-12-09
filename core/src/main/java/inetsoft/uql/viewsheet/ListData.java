@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet;
 
 import inetsoft.uql.asset.AssetObject;
 import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.internal.InputVSAssemblyInfo;
 import inetsoft.util.Tool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -191,7 +192,7 @@ public class ListData implements AssetObject {
       }
 
       for(int i = 0; i < values.length; i++) {
-         String str = Tool.getPersistentDataString(values[i], dtype);
+         String str = InputVSAssemblyInfo.getPersistentDataString(values[i], dtype);
          writer.print("<value" + Tool.cdataDataAttr(str) + ">");
          writer.print("<![CDATA[" + Tool.cdataData(str) + "]]>");
          writer.print("</value>");
@@ -229,7 +230,7 @@ public class ListData implements AssetObject {
    }
 
    public Object getPersistentData(String type, String val) {
-      return Tool.getPersistentData(type, val, strictNull);
+      return InputVSAssemblyInfo.getPersistentData(type, val, strictNull);
    }
 
    /**

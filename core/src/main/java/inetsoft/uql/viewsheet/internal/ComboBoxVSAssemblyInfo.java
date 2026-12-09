@@ -272,7 +272,7 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
    protected void writeContents(PrintWriter writer) {
       super.writeContents(writer);
 
-      String str = Tool.getPersistentDataString(selectedObject, getDataType());
+      String str = getPersistentDataString(selectedObject, getDataType());
       writer.print("<selectedObject" + Tool.cdataDataAttr(str) + ">");
       writer.print("<![CDATA[" + Tool.cdataData(str) + "]]>");
       writer.print("</selectedObject>");
