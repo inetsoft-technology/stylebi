@@ -184,10 +184,19 @@ public class ScheduleCycleChangesetApplyService {
       throws Exception
    {
       String name = original.spec().name();
-      cycleGateway.createCycle(original.spec(), user);
+      try {
+         cycleGateway.createCycle(original.spec(), user);
+      }
+      catch(Exception e) {
+         // Enterprise Manager leaves a failure row for a create that did not complete
+         ScheduleCycleAudit.write(user, ActionRecord.ACTION_NAME_CREATE, name, false, messageOf(e));
+         throw e;
+      }
 
       DataCycleManager.DataCycleAsset after = cycleGateway.currentAsset(name, orgId);
       boolean verified = after != null;
+      ScheduleCycleAudit.write(user, ActionRecord.ACTION_NAME_CREATE, name, verified,
+                               verified ? null : "scheduled cycle not found after create");
       String afterProjection = verified ? AdminScheduleCycleGateway.projectXml(after) : null;
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new ApplyOutcome(change.property(), null, afterProjection, status,
