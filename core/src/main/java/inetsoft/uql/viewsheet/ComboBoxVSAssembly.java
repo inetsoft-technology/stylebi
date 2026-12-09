@@ -76,6 +76,14 @@ public class ComboBoxVSAssembly extends ListInputVSAssembly
    }
 
    /**
+    * Get the selected value for data use, null for the blank item of a non-string list.
+    */
+   @Override
+   public Object getSelectedDataObject() {
+      return getComboBoxInfo().getSelectedDataObject();
+   }
+
+   /**
     * Set the selected object of this assembly info.
     * @param obj the selected object of this assembly info.
     * @return the hint to reset output data.

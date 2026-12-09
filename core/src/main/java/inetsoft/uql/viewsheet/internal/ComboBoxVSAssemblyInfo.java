@@ -73,6 +73,29 @@ public class ComboBoxVSAssemblyInfo extends ListInputVSAssemblyInfo {
    }
 
    /**
+    * Get the selected value for data use (variables, conditions, shared filters, write-back).
+    * The blank item of a combo box list is displayed as "", but for a list that is not a string
+    * list it has no typed value and stands for NULL; passing "" on would make a condition such as
+    * <tt>col = $(var)</tt> match 0 / true / now() instead of being ignored like the radio
+    * button's blank item (Bug #83521). The display value of {@link #getSelectedObject()} is
+    * unchanged.
+    * @return the selected object, or null for the blank item of a non-string, non-calendar list.
+    */
+   public Object getSelectedDataObject() {
+      Object obj = getSelectedObject();
+
+      if("".equals(obj) && !isCalendar()) {
+         String type = getDataType();
+
+         if(!XSchema.STRING.equals(type) && !XSchema.CHAR.equals(type)) {
+            return null;
+         }
+      }
+
+      return obj;
+   }
+
+   /**
     * Get the values of this assembly info.
     * @return the values of this assembly info.
     */
