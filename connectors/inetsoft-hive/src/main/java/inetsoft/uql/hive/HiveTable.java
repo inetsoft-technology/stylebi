@@ -276,7 +276,7 @@ public class HiveTable extends XTableNode {
       private Object[] rowContent;
    }
 
-   private XSwappableObjectList<ResultSetRow> table = new XSwappableObjectList<>(null);
+   private XSwappableObjectList<ResultSetRow> table = new XSwappableObjectList<>(null, getClass().getClassLoader());
    private HiveSQLTypes sqlhandler = new HiveSQLTypes();
    private Class[] types;
    private int columnCount;

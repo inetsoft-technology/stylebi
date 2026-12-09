@@ -44,9 +44,23 @@ public final class XObjectFragment<T> extends XSwappable {
     * @param size the specified max size.
     */
    public XObjectFragment(char isize, char size, Class kryoClass) {
+      this(isize, size, kryoClass, null);
+   }
+
+   /**
+    * Create an instance of <tt>XObjectFrament</tt>.
+    * @param isize the specified initial size.
+    * @param size the specified max size.
+    * @param kryoClass the class of the objects if Kryo is used, null for Java serialization.
+    * @param loader the class loader that owns the classes of the objects, tried first when the
+    *               swapped objects are read back with Java serialization. Null to use the
+    *               default resolution only.
+    */
+   public XObjectFragment(char isize, char size, Class kryoClass, ClassLoader loader) {
       super();
 
       this.kryoClass = kryoClass;
+      this.loader = loader;
       this.size = size;
       this.pos = 0;
       this.arr = new Object[isize];
@@ -656,7 +670,7 @@ public final class XObjectFragment<T> extends XSwappable {
 
          Input kin = kryoClass != null ? new Input(in) : null;
          kryo = kryoClass != null ? XSwapUtil.getKryo() : null;
-         ObjectInputStream oin = kryoClass == null ? new ObjectInputStream(in) : null;
+         ObjectInputStream oin = kryoClass == null ? new LoaderObjectInputStream(in, loader) : null;
 
          if(holder.arr == null) {
             holder.arr = new Object[holder.pos];
@@ -941,11 +955,43 @@ public final class XObjectFragment<T> extends XSwappable {
    private AtomicInteger holding = new AtomicInteger(0); // suspend swapping
    private char spos; // next serialization position
    private Class kryoClass;
+   // owner's class loader for Java deserialization of swapped objects, not serialized
+   private transient ClassLoader loader;
    // @by jasons, CacheMonitorService is not serializable, so this needs to
    // be transient
    private transient XSwappableMonitor monitor;
    private transient boolean isCountHM;
    private transient boolean isCountRW;
+
+   /**
+    * Object input stream that resolves classes with the loader of the list owner first. Classes
+    * defined by a plugin class loader are not visible to the loader of this class, which the
+    * default resolution would use (e.g. through fastutil collections).
+    */
+   private static final class LoaderObjectInputStream extends ObjectInputStream {
+      LoaderObjectInputStream(InputStream in, ClassLoader loader) throws IOException {
+         super(in);
+         this.loader = loader;
+      }
+
+      @Override
+      protected Class<?> resolveClass(ObjectStreamClass desc)
+         throws IOException, ClassNotFoundException
+      {
+         if(loader != null) {
+            try {
+               return Class.forName(desc.getName(), false, loader);
+            }
+            catch(ClassNotFoundException ignore) {
+               // fall back to the default resolution
+            }
+         }
+
+         return super.resolveClass(desc);
+      }
+
+      private final ClassLoader loader;
+   }
 
    private static class ObjectArrayHolder {
       private Object[] arr;
