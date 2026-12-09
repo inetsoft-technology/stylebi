@@ -545,6 +545,37 @@ public final class WizUtil {
    }
 
    /**
+    * Whether a permission resource is a conversation working copy, a direct child of one of the
+    * two session root folders ({@link #SESSION_VISUALIZATION_FOLDER} holds viewsheets, a REPORT
+    * permission; {@link #SESSION_WORKSHEET_FOLDER} holds worksheets, an ASSET permission). The
+    * folder itself and anything nested deeper do not match.
+    *
+    * @param type the resource type of the permission.
+    * @param path the resource path of the permission.
+    */
+   public static boolean isSessionWorkingCopyPath(ResourceType type, String path) {
+      if(path == null) {
+         return false;
+      }
+
+      String folder;
+
+      if(type == ResourceType.REPORT) {
+         folder = SESSION_VISUALIZATION_FOLDER;
+      }
+      else if(type == ResourceType.ASSET) {
+         folder = SESSION_WORKSHEET_FOLDER;
+      }
+      else {
+         return false;
+      }
+
+      String prefix = folder + "/";
+      return path.length() > prefix.length() && path.startsWith(prefix) &&
+         path.indexOf('/', prefix.length()) < 0;
+   }
+
+   /**
     * Creates one of the two session root folders when it does not exist yet. Creating a folder
     * under the global root checks WRITE on {@code "/"}, which an ordinary user does not hold. The
     * path is a constant of this class, never taken from a request, so the check is skipped for
