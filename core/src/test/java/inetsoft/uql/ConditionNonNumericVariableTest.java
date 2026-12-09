@@ -167,14 +167,29 @@ class ConditionNonNumericVariableTest {
 
    @Test
    void blankAndNumberTextKeepBehavior() {
-      // an empty text (unset variable) is not changed by this fix: pushed as 0, memory no match
+      // bug #83563: an empty text from a variable (a cleared text input) is not a number, it
+      // matches no row (ConditionListHandlerBlankVariableTest compares sql and memory); an empty
+      // text that is saved in the condition keeps its behavior: pushed as 0, memory no match
       for(String type : new String[] { XSchema.LONG, XSchema.DOUBLE, XSchema.FLOAT }) {
          AssetCondition cond = cond(type, XCondition.EQUAL_TO, "");
-         assertFalse(cond.isNonNumericComparison(), type);
+         assertTrue(cond.isNonNumericComparison(), type);
+         assertFalse(cond.evaluate(0), type);
+         assertTrue(cond.isNonNumericOneOfValue("") == false);
+
+         Condition literal = new Condition(type);
+         literal.setOperation(XCondition.EQUAL_TO);
+         literal.addValue("");
+         assertFalse(literal.isNonNumericComparison(), type);
       }
 
-      assertEquals(0L, cond(XSchema.LONG, XCondition.EQUAL_TO, "").getComparisonValue(0));
-      assertEquals(0d, cond(XSchema.DOUBLE, XCondition.EQUAL_TO, "").getComparisonValue(0));
+      Condition literalLong = new Condition(XSchema.LONG);
+      literalLong.setOperation(XCondition.EQUAL_TO);
+      literalLong.addValue("");
+      assertEquals(0L, literalLong.getComparisonValue(0));
+      Condition literalDouble = new Condition(XSchema.DOUBLE);
+      literalDouble.setOperation(XCondition.EQUAL_TO);
+      literalDouble.addValue("");
+      assertEquals(0d, literalDouble.getComparisonValue(0));
 
       // numbers: double and decimal keep working, decimal is exact
       assertTrue(cond(XSchema.DOUBLE, XCondition.EQUAL_TO, "2.5").evaluate(2.5d));
