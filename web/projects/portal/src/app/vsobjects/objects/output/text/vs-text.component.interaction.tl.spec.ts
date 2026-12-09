@@ -1135,6 +1135,22 @@ describe("VSText - single-pass interaction", () => {
          it("should keep the original url at a device pixel ratio of 1", () => {
             expect(presenterUrlAt(1).endsWith("viewsheet1?7")).toBe(true);
          });
+
+         it.each([1, 2])("should size the presenter image to the css size at a device pixel ratio of %s", async (ratio) => {
+            Object.defineProperty(window, "devicePixelRatio", {value: ratio, configurable: true});
+            const fixture = await renderTextFixture({presenter: true} as any);
+
+            try {
+               const img = fixture.debugElement.query(By.css("img")).nativeElement as HTMLImageElement;
+               const format = fixture.componentInstance.model.objectFormat;
+
+               expect(img.style.width).toBe(format.width + "px");
+               expect(img.style.height).toBe(format.height + "px");
+            }
+            finally {
+               fixture.destroy();
+            }
+         });
       });
 
       it("should return correct width derived from objectFormat and borders", () => {
