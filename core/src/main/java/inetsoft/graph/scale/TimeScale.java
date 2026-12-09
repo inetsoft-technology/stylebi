@@ -106,17 +106,30 @@ public class TimeScale extends Scale {
     */
    @Override
    public void init(DataSet data) {
+      init(data, null, null);
+   }
+
+   /**
+    * Initialize the scale to use the values in the dataset, reusing the result of reading the
+    * dates from the dataset if it was already read for the same source, fields and options.
+    * Reading the dates is the cost of this method when the scale is initialised once for
+    * every tile of a faceted chart, each tile with a copy of the same dataset.
+    * @param scans  a cache of the dates read from datasets.
+    * @param source identifies the values a dataset holds, compared with equals: datasets with
+    *               an equal source and the same number of rows must return the same values for
+    *               the fields. The dates are not cached if it is null, if the scale selects or
+    *               trims rows, or if scans is null.
+    * @hidden
+    */
+   public void init(DataSet data, Map<Object, Object> scans, Object source) {
       String[] flds = getDataFields();
       int option = getScaleOption();
-      List<Long> dates = new ArrayList<>();
 
       // use fields if data fields are not defined
       if(flds == null || flds.length == 0) {
          flds = getFields();
       }
 
-      long min0 = Long.MAX_VALUE;
-      long max0 = Long.MIN_VALUE;
       boolean nonull = (option & NO_NULL) != 0;
       boolean trimLeading = (getScaleOption() & NO_LEADING_NULL_VAR) != 0;
       boolean trimTrailing = (getScaleOption() & NO_TRAILING_NULL_VAR) != 0;
@@ -126,47 +139,31 @@ public class TimeScale extends Scale {
       fitStep = 0;
       ticks = null;
 
-      int rowCnt = data.getRowCount();
-      Set nullVals = new HashSet();
+      // the result depends only on the dataset, the fields and nonull unless rows are selected
+      // or trimmed using the scale's own state
+      boolean cacheable = scans != null && source != null && getGraphDataSelector() == null &&
+         !trimLeading && !trimTrailing;
+      ScanKey key = cacheable ? new ScanKey(source, flds, nonull, data.getRowCount()) : null;
+      Scan scan = cacheable ? (Scan) scans.get(key) : null;
 
-      for(int i = 0; i < rowCnt; i++) {
-         if(!isAccepted(data, i)) {
-            continue;
-         }
+      if(scan == null) {
+         scan = scan(data, flds, nonull, trimLeading, trimTrailing);
 
-         for(int j = 0; j < flds.length; j++) {
-            Object val = data.getData(flds[j], i);
-            Date date = (val instanceof Date) ? (Date) val : null;
-            isTime = date instanceof Time;
-
-            if(j == 0) {
-               dates.add(date == null ? null : date.getTime());
-            }
-
-            if(date != null) {
-               long time = date.getTime();
-
-               if(time < min0) {
-                  if(!trimLeading || !isNullMeasures(data, i)) {
-                     min0 = time;
-                  }
-               }
-
-               if(time > max0) {
-                  if(!trimTrailing || !isNullMeasures(data, i)) {
-                     max0 = time;
-                  }
-               }
-            }
-            else if(!nonull) {
-               nullVals.add(val);
-               nullValue = true;
-            }
+         if(cacheable) {
+            scans.put(key, scan);
          }
       }
 
+      // isTime keeps its value if no row was read
+      if(scan.isTime != null) {
+         isTime = scan.isTime;
+      }
+
+      nullValue = scan.nullValue;
       // others label (52619)
-      nullLabel = nullVals.size() == 1 ? nullVals.iterator().next() : null;
+      nullLabel = scan.nullLabel;
+      long min0 = scan.min0;
+      long max0 = scan.max0;
 
       // no data
       if(min0 == Long.MAX_VALUE) {
@@ -182,39 +179,8 @@ public class TimeScale extends Scale {
          }
       }
 
-      // calculate interval
-      Collections.sort(dates, new Comparator() {
-         @Override
-         public int compare(Object a, Object b) {
-            if(a == null) {
-               return b == null ? 0 : -1;
-            }
-            else if(b == null) {
-               return 1;
-            }
-            else {
-               return ((Comparable) a).compareTo(b);
-            }
-         }
-      });
-
-      Long ldate = dates.size() > 0 ? dates.get(0) : null;
-      // year is the largest interval for time
-      interval = 1000L * 60 * 60 * 24 * 365; // year
-
-      // get min interval
-      for(int i = 1; i < dates.size(); i++) {
-         if(ldate != null && dates.get(i) != null) {
-            double interval2 = dates.get(i) - ldate;
-
-            // ignore millisecond
-            if(interval2 >= 1000) {
-               interval = Math.min(interval, interval2);
-            }
-         }
-
-         ldate = dates.get(i);
-      }
+      // the smallest interval between the dates
+      interval = scan.interval;
 
       // type not specified? calculate type
       if(type0 == null && interval > 0) {
@@ -265,6 +231,133 @@ public class TimeScale extends Scale {
 
       // force min/max to include ticks
       getTicks();
+   }
+
+   /**
+    * Read the dates of the fields from the dataset.
+    */
+   private Scan scan(DataSet data, String[] flds, boolean nonull, boolean trimLeading,
+                     boolean trimTrailing)
+   {
+      Scan scan = new Scan();
+      List<Long> dates = new ArrayList<>();
+      int rowCnt = data.getRowCount();
+      Set nullVals = new HashSet();
+
+      for(int i = 0; i < rowCnt; i++) {
+         if(!isAccepted(data, i)) {
+            continue;
+         }
+
+         for(int j = 0; j < flds.length; j++) {
+            Object val = data.getData(flds[j], i);
+            Date date = (val instanceof Date) ? (Date) val : null;
+            scan.isTime = date instanceof Time;
+
+            if(j == 0) {
+               dates.add(date == null ? null : date.getTime());
+            }
+
+            if(date != null) {
+               long time = date.getTime();
+
+               if(time < scan.min0) {
+                  if(!trimLeading || !isNullMeasures(data, i)) {
+                     scan.min0 = time;
+                  }
+               }
+
+               if(time > scan.max0) {
+                  if(!trimTrailing || !isNullMeasures(data, i)) {
+                     scan.max0 = time;
+                  }
+               }
+            }
+            else if(!nonull) {
+               nullVals.add(val);
+               scan.nullValue = true;
+            }
+         }
+      }
+
+      scan.nullLabel = nullVals.size() == 1 ? nullVals.iterator().next() : null;
+
+      // calculate interval
+      Collections.sort(dates, new Comparator() {
+         @Override
+         public int compare(Object a, Object b) {
+            if(a == null) {
+               return b == null ? 0 : -1;
+            }
+            else if(b == null) {
+               return 1;
+            }
+            else {
+               return ((Comparable) a).compareTo(b);
+            }
+         }
+      });
+
+      Long ldate = dates.size() > 0 ? dates.get(0) : null;
+      // year is the largest interval for time
+      scan.interval = 1000L * 60 * 60 * 24 * 365; // year
+
+      // get min interval
+      for(int i = 1; i < dates.size(); i++) {
+         if(ldate != null && dates.get(i) != null) {
+            double interval2 = dates.get(i) - ldate;
+
+            // ignore millisecond
+            if(interval2 >= 1000) {
+               scan.interval = Math.min(scan.interval, interval2);
+            }
+         }
+
+         ldate = dates.get(i);
+      }
+
+      return scan;
+   }
+
+   /**
+    * The dates read from a dataset.
+    */
+   private static final class Scan {
+      long min0 = Long.MAX_VALUE;
+      long max0 = Long.MIN_VALUE;
+      Boolean isTime;
+      boolean nullValue;
+      Object nullLabel;
+      double interval;
+   }
+
+   /**
+    * What the dates read from a dataset depend on.
+    */
+   private static final class ScanKey {
+      ScanKey(Object source, String[] fields, boolean nonull, int rows) {
+         this.source = source;
+         this.fields = fields.clone();
+         this.nonull = nonull;
+         this.rows = rows;
+      }
+
+      @Override
+      public boolean equals(Object obj) {
+         return obj instanceof ScanKey other && other.source.equals(source) &&
+            other.nonull == nonull && other.rows == rows && Arrays.equals(other.fields, fields);
+      }
+
+      @Override
+      public int hashCode() {
+         return 31 * (31 * (31 * source.hashCode() + Arrays.hashCode(fields)) +
+            Boolean.hashCode(nonull)) + rows;
+      }
+
+      private final Object source;
+      private final String[] fields;
+      private final boolean nonull;
+      private final int rows;
    }
 
    /**
@@ -615,6 +708,46 @@ public class TimeScale extends Scale {
    @Override
    public double[] getTicks() {
       if(ticks == null) {
+         // a faceted chart initialises the scale for each tile with the same state, and the
+         // ticks are a function of that state only
+         TickKey tkey = new TickKey(getMin0(), getMax0(), type, fitStep, increment, maxTicks,
+                                    umin, nullValue, nodata, getScaleOption(), cmin, cmax,
+                                    getAxisSpec().isAllTicks(),
+                                    getAxisSpec().getTextSpec().getFormat());
+         TickResult cached = lastTicks;
+
+         if(cached != null && cached.key.equals(tkey)) {
+            ticks = cached.ticks;
+            type = cached.type;
+            cmin = cached.cmin;
+            cmax = cached.cmax;
+            return ticks.clone();
+         }
+
+         calcTicks();
+         lastTicks = new TickResult(tkey, ticks, type, cmin, cmax);
+      }
+
+      return ticks.clone();
+   }
+
+   /**
+    * The state the ticks are calculated from.
+    */
+   private record TickKey(double min, double max, int type, int fitStep, Number increment,
+                          Integer maxTicks, Long umin, boolean nullValue, boolean nodata,
+                          int option, long cmin, long cmax, boolean allTicks, Format format)
+   {
+   }
+
+   /**
+    * The ticks calculated from a state, and the range the calculation left on the scale.
+    */
+   private record TickResult(TickKey key, double[] ticks, int type, long cmin, long cmax) {
+   }
+
+   private void calcTicks() {
+      {
          double diff = Double.MAX_VALUE;
          long min = (long) getMin0();
          long max = (long) getMax0();
@@ -765,8 +898,6 @@ public class TimeScale extends Scale {
             cmax = Math.max(max, dates.get(ticks.length - 1).getTime());
          }
       }
-
-      return ticks.clone();
    }
 
    @Override
@@ -1051,6 +1182,7 @@ public class TimeScale extends Scale {
    private int fitStep = 0; // units between ticks picked by the fit, 0 is off
    private boolean isTime = false;
    private transient double[] ticks;
+   private transient TickResult lastTicks;
    private transient boolean gen = false; // true if VGraph generation started
 
    private static final long serialVersionUID = 1L;

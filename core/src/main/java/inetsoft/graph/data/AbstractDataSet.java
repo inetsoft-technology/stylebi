@@ -95,6 +95,14 @@ public abstract class AbstractDataSet implements DataSet {
    }
 
    /**
+    * Check if the data set has calc columns or calc rows. Without them prepareCalc does nothing
+    * and the values of the data set do not change while a graph is created from it.
+    */
+   protected final boolean hasCalcs() {
+      return calcs != null && !calcs.isEmpty() || rcalcs != null && !rcalcs.isEmpty();
+   }
+
+   /**
     * Check if the column is a calc column.
     */
    private boolean isCalcColumn(String col) {
