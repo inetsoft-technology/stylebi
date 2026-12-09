@@ -712,9 +712,11 @@ public class ScriptImageService {
     */
    private byte[] exportViewsheetToPng(RuntimeViewsheet rvs, Principal principal) throws Exception {
       ByteArrayOutputStream baos = new ByteArrayOutputStream();
+      // an internal snapshot the agent takes to look at its own work, not a requested export
+      ExportResponse response = new ExportResponse(baos);
+      response.setAuditExport(false);
       vsExportService.exportViewsheet(rvs, FileFormatInfo.EXPORT_TYPE_PNG,
-         true, false, true, false, false, null, false,
-         new ExportResponse(baos), principal);
+         true, false, true, false, false, null, false, response, principal);
       byte[] bytes = baos.toByteArray();
 
       if(bytes.length == 0) {
