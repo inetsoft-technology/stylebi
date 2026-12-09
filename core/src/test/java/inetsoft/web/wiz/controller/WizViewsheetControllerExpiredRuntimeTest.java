@@ -55,7 +55,7 @@ class WizViewsheetControllerExpiredRuntimeTest {
 
       assertEquals(HttpStatus.NOT_FOUND, resp.getStatusCode());
       String error = (String) ((Map<?, ?>) resp.getBody()).get("error");
-      assertTrue(error.contains("ghost-runtime"), error);
+      assertTrue(error.contains("ghost-runtime-1"), error);
       assertFalse(error.contains("StyleBI-side bug"), error);
    }
 }
