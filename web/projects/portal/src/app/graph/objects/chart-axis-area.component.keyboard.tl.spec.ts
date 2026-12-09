@@ -561,6 +561,58 @@ describe("ChartAxisArea ring and the other states (6, 7)", () => {
       expect(focusedIndex(s)).toBe(1);
    });
 
+   it("[7.1] row 7.1: the chart hides while it reloads and the browser drops the focus; it is back on the same label when the chart shows", () => {
+      const s = setup();
+      const wrap = document.createElement("div");
+      const host = document.createElement("div");
+      host.tabIndex = 0;
+      wrap.append(host);
+      document.body.append(wrap);
+      (s.comp as any).axisArea = { nativeElement: host };
+      host.addEventListener("focus", () => (s.comp as any).onHostFocus());
+      host.addEventListener("blur", () => (s.comp as any).onHostBlur());
+      host.focus();
+      s.comp.onKeydown(key("ArrowRight"));
+      s.comp.onKeydown(key("ArrowRight"));
+      expect(focusedIndex(s)).toBe(2);
+      // the refresh: chart-area gets visibility hidden, the browser blurs the host
+      wrap.style.visibility = "hidden";
+      host.blur();
+      expect(focusedIndex(s)).toBe(-1);
+      // the new model arrives while hidden
+      s.comp.chartObject = makeAxis({ labelColor: COLOR, backgroundColor: BACKGROUND,
+                                      regions: LABELS(),
+                                      layoutBounds: { x: 0, y: 0, width: 300, height: 23 } as any });
+      vi.advanceTimersByTime(500);
+      expect(document.activeElement).toBe(document.body);
+      // the chart shows again
+      wrap.style.visibility = "";
+      vi.advanceTimersByTime(100);
+      expect(document.activeElement).toBe(host);
+      expect(focusedIndex(s)).toBe(2);
+      expect(s.ctx.rings().length).toBe(1);
+   });
+
+   it("[7.1] row 7.1: a focus that moved elsewhere while the chart was hidden is not taken back", () => {
+      const s = setup();
+      const wrap = document.createElement("div");
+      const host = document.createElement("div");
+      const other = document.createElement("button");
+      host.tabIndex = 0;
+      wrap.append(host);
+      document.body.append(wrap, other);
+      (s.comp as any).axisArea = { nativeElement: host };
+      host.addEventListener("focus", () => (s.comp as any).onHostFocus());
+      host.addEventListener("blur", () => (s.comp as any).onHostBlur());
+      host.focus();
+      wrap.style.visibility = "hidden";
+      host.blur();
+      other.focus();
+      wrap.style.visibility = "";
+      vi.advanceTimersByTime(500);
+      expect(document.activeElement).toBe(other);
+   });
+
    it("[7.2] a label that is gone moves the ring to the nearest one that is left", () => {
       const s = setup();
       tabIn(s);

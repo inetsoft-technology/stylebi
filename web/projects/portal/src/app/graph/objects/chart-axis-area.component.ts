@@ -150,6 +150,9 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    private ringOn = false;
    // the pointer went down on the area and the focus it gives is not the keyboard's
    private pointerFocus = false;
+   // the browser took the focus away because the chart was hidden while it reloaded (a refresh):
+   // the focus goes back to the host when it shows again
+   private restoreTimer: any = null;
    // the link menu opened from a label is open
    private menuOpen = false;
    private grid: ChartFocusRing.Grid = null;
@@ -361,6 +364,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    }
 
    protected cleanup(): void {
+      this.cancelRestore();
       this.clearDocMouseListener();
    }
 
@@ -1187,7 +1191,54 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    /** Focus left the area; the ring stays while the link menu it opened is open. */
    onHostBlur(): void {
       this.hostFocused = false;
+
+      // an area that gets hidden loses its focus: the chart hides itself while it reloads after
+      // a refresh or a model update, and nothing but this brings the focus back
+      if(this.ringOn && this.isHidden()) {
+         this.scheduleRestore(200);
+      }
+
       this.refreshRing();
+   }
+
+   private isHidden(): boolean {
+      const host: HTMLElement = this.axisArea?.nativeElement;
+      return !!host && host.isConnected && getComputedStyle(host).visibility === "hidden";
+   }
+
+   private cancelRestore(): void {
+      if(this.restoreTimer != null) {
+         clearTimeout(this.restoreTimer);
+         this.restoreTimer = null;
+      }
+   }
+
+   /** Wait for the area to show again, then give it the focus, if the user has not moved it. */
+   private scheduleRestore(tries: number): void {
+      this.cancelRestore();
+
+      this.restoreTimer = setTimeout(() => {
+         this.restoreTimer = null;
+         const host: HTMLElement = this.axisArea?.nativeElement;
+         const active = document.activeElement;
+
+         // the focus moved on, the host is gone or it is no stop any more (the More button took
+         // the focus then, see syncFocus)
+         if(!host?.isConnected || active && active !== document.body ||
+            this.focusKey == null || !this.keyboardStop)
+         {
+            return;
+         }
+
+         if(this.isHidden()) {
+            if(tries > 0) {
+               this.scheduleRestore(tries - 1);
+            }
+         }
+         else {
+            host.focus({ preventScroll: true });
+         }
+      }, 50);
    }
 
    private focusLabel(label: ChartFocusRing.Label): void {
@@ -1496,7 +1547,8 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       const grid = this.getGrid();
 
       if(grid.all.length == 0) {
-         const hadFocus = this.hostFocused;
+         const hadFocus = this.hostFocused || this.restoreTimer != null;
+         this.cancelRestore();
          this.focusKey = null;
          this.ringOn = false;
          CanvasOverlays.set(this.getContext()?.canvas, null);
