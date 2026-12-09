@@ -470,7 +470,10 @@ public class MapGenerator extends MergedGraphGenerator {
 
    protected VSFrameVisitor.FrameInitializer getFrameInitializer() {
       // need to apply the same filter for sync color as when it's actually displayed.
-      return frame -> setFrameDataSelector(frame);
+      return frame -> {
+         setFrameDataSelector(frame);
+         initLegendLabelFormat(frame);
+      };
    }
 
    /**

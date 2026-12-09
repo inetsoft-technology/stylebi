@@ -48,12 +48,8 @@ public class CategoricalFontFrame extends FontFrame implements CategoricalFrame 
       Font font = null;
 
       if(cmap.size() > 0) {
-         Object formatted = formatValue(val);
-         font = cmap.get(GTool.toString(val));
-
-         if(font == null && formatted != val) {
-            font = cmap.get(formatted);
-         }
+         Object key = findKey(cmap, val);
+         font = key == null ? null : cmap.get(key);
       }
 
       return font;
@@ -81,7 +77,7 @@ public class CategoricalFontFrame extends FontFrame implements CategoricalFrame 
     */
    @Override
    public boolean isStatic(Object val) {
-      return cmap.get(GTool.toString(val)) != null || cmap.get(formatValue(val)) != null;
+      return findKey(cmap, val) != null;
    }
 
    @Override
