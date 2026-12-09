@@ -3861,6 +3861,18 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          return false;
       }
 
+      AggregateFormula formula = aggregate.getFormula();
+
+      // the secondary column of a two column formula (covariance, correlation, weighted
+      // average) is written into the SQL too, so it must be mergeable like the primary column
+      if(formula != null && formula.isTwoColumns()) {
+         DataRef secondary = aggregate.getSecondaryColumn();
+
+         if(secondary != null && !isAttributeMergeable(secondary)) {
+            return false;
+         }
+      }
+
       UniformSQL sql = getUniformSQL();
 
       if(sql == null) {
@@ -3872,8 +3884,6 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       if(helper == null) {
          return false;
       }
-
-      AggregateFormula formula = aggregate.getFormula();
 
       if(formula == null || formula == AggregateFormula.MODE ||
          formula == AggregateFormula.FIRST ||
