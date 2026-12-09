@@ -2051,6 +2051,7 @@ public class ScheduleService {
       // use the resolved task id from here on, the raw name may have been matched by the legacy
       // fallback in getScheduleTask() and name a different quartz job (another org's task)
       taskName = taskToDelete.getTaskId();
+      final String finalName = taskName;
 
       if(!ScheduleManager.hasTaskPermission(taskToDelete.getOwner(), principal, ResourceAction.DELETE)) {
          throw new SecurityException(String.format(
@@ -2058,37 +2059,72 @@ public class ScheduleService {
       }
 
       String dependant = scheduleManager.findDependant(allTasks, taskName);
-      boolean dependence = dependant != null;
+      final String blocker = dependant;
+      auditTaskDelete(taskName, principal, () -> {
+         if(blocker != null) {
+            throw new MessageException(catalog.getString(
+               "em.schedule.task.removeDependencyOn", SUtil.getTaskNameWithoutOrg(finalName),
+               SUtil.getTaskNameWithoutOrg(blocker)));
+         }
 
-      // log delete task action
-      String actionName = ActionRecord.ACTION_NAME_DELETE;
-      String objectType = ActionRecord.OBJECT_TYPE_TASK;
-      Timestamp actionTimestamp = new Timestamp(System.currentTimeMillis());
-      ActionRecord actionRecord = new ActionRecord(SUtil.getUserName(principal), actionName, taskName,
-                                      objectType, actionTimestamp, ActionRecord.ACTION_STATUS_FAILURE,
-                                      null);
+         scheduleManager.removeScheduleTask(finalName, principal);
+      });
+   }
+
+   /**
+    * Runs the removal of a schedule task and writes the Modification History record (task /
+    * delete) for it, the one record the Schedule page writes. Every path that deletes a task
+    * on behalf of a user goes through here so that the record cannot be forgotten. The record
+    * is a failure when the removal throws; the exception is rethrown. A failing audit never
+    * replaces the outcome of the removal.
+    *
+    * @param taskId    the id of the task, owner included.
+    * @param principal the user that deletes the task.
+    * @param removal   removes the task, or refuses to.
+    */
+   public static void auditTaskDelete(String taskId, Principal principal, TaskRemoval removal)
+      throws Exception
+   {
+      long time = System.currentTimeMillis();
 
       try {
-         if(!dependence) {
-            scheduleManager.removeScheduleTask(taskName, principal);
-            actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
-         }
-         else {
-            actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
-            actionRecord.setActionError(catalog.getString(
-               "em.schedule.task.removeDependencyOn", SUtil.getTaskNameWithoutOrg(taskName),
-               SUtil.getTaskNameWithoutOrg(dependant)));
-            throw new MessageException(actionRecord.getActionError());
-         }
+         removal.run();
       }
       catch(Exception ex) {
-         actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
-         actionRecord.setActionError(ex.getMessage());
+         writeDeleteAudit(taskId, principal, time, false, ex.getMessage());
          throw ex;
       }
-      finally {
+
+      writeDeleteAudit(taskId, principal, time, true, null);
+   }
+
+   /**
+    * Writes the failure record of a task delete that was refused before anything was removed.
+    */
+   public static void auditTaskDeleteRefused(String taskId, Principal principal, String error) {
+      writeDeleteAudit(taskId, principal, System.currentTimeMillis(), false, error);
+   }
+
+   private static void writeDeleteAudit(String taskId, Principal principal, long time,
+                                        boolean success, String error)
+   {
+      try {
+         ActionRecord actionRecord = new ActionRecord(
+            SUtil.getUserName(principal), ActionRecord.ACTION_NAME_DELETE, taskId,
+            ActionRecord.OBJECT_TYPE_TASK, new Timestamp(time),
+            success ? ActionRecord.ACTION_STATUS_SUCCESS : ActionRecord.ACTION_STATUS_FAILURE,
+            error);
          Audit.getInstance().auditAction(actionRecord, principal);
       }
+      catch(Exception ex) {
+         LOG.warn("Failed to audit the delete of schedule task {}", taskId, ex);
+      }
+   }
+
+   /** Removes a schedule task, see {@link #auditTaskDelete}. */
+   @FunctionalInterface
+   public interface TaskRemoval {
+      void run() throws Exception;
    }
 
    /**

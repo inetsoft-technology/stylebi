@@ -35,6 +35,8 @@ import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
 import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
@@ -59,10 +61,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
+import java.lang.reflect.Field;
 import java.security.Principal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -1884,6 +1889,158 @@ class WizScheduleServiceTest {
       // bare names, not the owner-qualified ids, in the wording of the portal's refusal
       assertEquals("Could not remove task A! Task B depends on it.", e.getMessage());
       verify(f.manager, never()).removeScheduleTask(anyString(), any(), anyBoolean());
+   }
+
+   /**
+    * The Modification History records the Schedule page writes for a task delete. Building a real
+    * record needs the server's security engine, so the record is a stand-in that keeps what it was
+    * built and changed with.
+    */
+   private static List<ActionRecord> audited(Runnable body) throws Exception {
+      Field field = Audit.class.getDeclaredField("INSTANCE");
+      field.setAccessible(true);
+      Audit original = (Audit) field.get(null);
+      List<ActionRecord> records = new ArrayList<>();
+      field.set(null, new Audit() {
+         @Override
+         public void auditAction(ActionRecord record, Principal principal) {
+            records.add(record);
+         }
+      });
+
+      try(MockedConstruction<ActionRecord> ignored = mockConstruction(
+         ActionRecord.class, (record, context) -> {
+            List<?> args = context.arguments();
+            String[] status = { (String) args.get(5) };
+            String[] error = { (String) args.get(6) };
+            when(record.getActionName()).thenReturn((String) args.get(1));
+            when(record.getObjectName()).thenReturn((String) args.get(2));
+            when(record.getObjectType()).thenReturn((String) args.get(3));
+            when(record.getActionStatus()).thenAnswer(i -> status[0]);
+            when(record.getActionError()).thenAnswer(i -> error[0]);
+         })) {
+         body.run();
+      }
+      finally {
+         field.set(null, original);
+      }
+
+      return records;
+   }
+
+   @FunctionalInterface
+   private interface Call {
+      void run() throws Exception;
+   }
+
+   private static Runnable unchecked(Call call) {
+      return () -> {
+         try {
+            call.run();
+         }
+         catch(Exception e) {
+            throw new IllegalStateException(e);
+         }
+      };
+   }
+
+   /** Bug #83596: a delete through the service is recorded like the Schedule page's delete. */
+   @Test
+   void deleteWritesATaskDeleteRecordForTheRemovedTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+
+      List<ActionRecord> records = audited(unchecked(() -> f.service.delete("mine", f.wiz)));
+
+      assertEquals(1, records.size());
+      ActionRecord record = records.get(0);
+      assertEquals(ActionRecord.ACTION_NAME_DELETE, record.getActionName());
+      assertEquals(ActionRecord.OBJECT_TYPE_TASK, record.getObjectType());
+      assertEquals("bob~;~org1:mine", record.getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, record.getActionStatus());
+   }
+
+   @Test
+   void deleteTasksWritesOneRecordPerRemovedTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.store(task("one", BOB));
+      f.store(task("two", BOB));
+
+      List<ActionRecord> records = audited(
+         unchecked(() -> f.service.deleteTasks(List.of("one", "two"), f.wiz)));
+
+      assertEquals(List.of("bob~;~org1:one", "bob~;~org1:two"),
+                   records.stream().map(ActionRecord::getObjectName).sorted().toList());
+      assertTrue(records.stream().allMatch(
+         r -> ActionRecord.ACTION_NAME_DELETE.equals(r.getActionName()) &&
+            ActionRecord.ACTION_STATUS_SUCCESS.equals(r.getActionStatus())));
+   }
+
+   /** A removal that fails midway leaves a success record for what went and a failure one. */
+   @Test
+   void aRemovalThatFailsIsRecordedAsAFailureAndStillThrows() throws Exception {
+      Fixture f = new Fixture(BOB);
+      f.store(task("mine", BOB));
+      doThrow(new java.io.IOException("scheduler down")).when(f.manager)
+         .removeScheduleTask("bob~;~org1:mine", f.wiz, true);
+      List<ActionRecord> records = new ArrayList<>();
+      Exception[] thrown = new Exception[1];
+
+      records.addAll(audited(() -> {
+         try {
+            f.service.delete("mine", f.wiz);
+         }
+         catch(Exception e) {
+            thrown[0] = e;
+         }
+      }));
+
+      assertInstanceOf(java.io.IOException.class, thrown[0]);
+      assertEquals(1, records.size());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, records.get(0).getActionStatus());
+      assertEquals("scheduler down", records.get(0).getActionError());
+   }
+
+   @Test
+   void aDeleteBlockedByADependencyIsRecordedAsAFailureForTheBlockedTask() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      ScheduleTask b = chainedAfter("B", BOB, a.getTaskId());
+      listed(f, a, b);
+      Exception[] thrown = new Exception[1];
+
+      List<ActionRecord> records = audited(() -> {
+         try {
+            f.service.delete("A", f.wiz);
+         }
+         catch(Exception e) {
+            thrown[0] = e;
+         }
+      });
+
+      assertInstanceOf(IllegalArgumentException.class, thrown[0]);
+      assertEquals(1, records.size());
+      assertEquals(ActionRecord.ACTION_NAME_DELETE, records.get(0).getActionName());
+      assertEquals("bob~;~org1:A", records.get(0).getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, records.get(0).getActionStatus());
+      assertEquals("Could not remove task A! Task B depends on it.",
+                   records.get(0).getActionError());
+   }
+
+   /** Nothing is removed by a validation, a missing task or a refused user, so nothing is written. */
+   @Test
+   void aValidationAndAnotherUsersTaskWriteNoRecord() throws Exception {
+      Fixture f = new Fixture(BOB);
+      ScheduleTask a = task("A", BOB);
+      ScheduleTask b = chainedAfter("B", BOB, a.getTaskId());
+      listed(f, a, b);
+
+      List<ActionRecord> records = audited(() -> {
+         assertThrows(IllegalArgumentException.class, () -> f.service.validateDelete("A", f.wiz));
+         assertThrows(IllegalArgumentException.class, () -> f.service.delete("missing", f.wiz));
+      });
+
+      assertTrue(records.isEmpty(), records.toString());
    }
 
    @Test
