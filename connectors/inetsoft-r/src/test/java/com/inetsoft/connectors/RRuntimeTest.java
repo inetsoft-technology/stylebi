@@ -104,7 +104,7 @@ class RRuntimeTest {
       WSExecution.setAssetQuerySandbox(box);
 
       try {
-         assertNull(runtime.runQuery(query, new VariableTable()));
+         assertThrows(RuntimeException.class, () -> runtime.runQuery(query, new VariableTable()));
       }
       finally {
          WSExecution.setAssetQuerySandbox(null);

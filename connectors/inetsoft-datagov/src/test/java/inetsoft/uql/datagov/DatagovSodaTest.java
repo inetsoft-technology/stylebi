@@ -521,6 +521,33 @@ class DatagovSodaTest {
                     .contains("not found (HTTP 404)"));
    }
 
+   // Bug #83656: an outage fails the query with one line naming the status, not an empty table.
+   @Test
+   void anOutageFailsTheQueryWithOneLineNamingTheStatus() throws Exception {
+      try(SodaStub stub = stub()) {
+         stub.failWith("/resource", 503,
+                       "<html>\n<body>\n<h1>503 Service Unavailable</h1>\n</body>\n</html>");
+         DatagovQuery query = new DatagovQuery();
+         query.setDataSource(ds(stub.baseUrl()));
+         query.setSuffix("/resource/jb7j-dtam.json");
+         CoreTool.clearUserMessage();
+
+         try {
+            RuntimeException thrown = assertThrows(RuntimeException.class,
+               () -> new DatagovRuntime().runQuery(query, new VariableTable()));
+            String message = thrown.getMessage();
+
+            assertTrue(message.contains("HTTP 503"), message);
+            assertFalse(message.contains("\n") || message.contains("\r"), message);
+            assertFalse(message.contains("<html") || message.contains("<h1"), message);
+            assertNull(thrown.getCause(), "a cause would replace this text at chart time");
+         }
+         finally {
+            CoreTool.clearUserMessage();
+         }
+      }
+   }
+
    @Test
    void theStatusOfARowsPageFailureIsKeptNotFlattenedToFileNotFound() throws Exception {
       try(SodaStub stub = stub()) {
@@ -590,9 +617,13 @@ class DatagovSodaTest {
       CoreTool.clearUserMessage();
 
       try {
-         assertNull(new DatagovRuntime().runQuery(query, new VariableTable()));
+         // a failed query must fail, not come back as an empty table (Bug #83656)
+         RuntimeException thrown = assertThrows(RuntimeException.class,
+            () -> new DatagovRuntime().runQuery(query, new VariableTable()));
          UserMessage msg = CoreTool.getUserMessage();
          assertNotNull(msg, "the failure cause must be recorded");
+         assertEquals(msg.getMessage().replaceAll("\\s*[\\r\\n]+\\s*", " ").trim(),
+                      thrown.getMessage());
          return msg.getMessage();
       }
       finally {

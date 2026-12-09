@@ -248,9 +248,13 @@ class DatagovRuntimeTest {
          query.setSuffix(suffix);
 
          CoreTool.clearUserMessage();
-         assertNull(new DatagovRuntime().runQuery(query, new VariableTable()));
+         // a failed query must fail, not come back as an empty table (Bug #83656)
+         RuntimeException thrown = assertThrows(RuntimeException.class,
+            () -> new DatagovRuntime().runQuery(query, new VariableTable()));
          UserMessage msg = CoreTool.getUserMessage();
          assertNotNull(msg, "the failure cause must be recorded");
+         assertEquals(msg.getMessage().replaceAll("\\s*[\\r\\n]+\\s*", " ").trim(),
+                      thrown.getMessage());
          return msg.getMessage();
       }
       finally {

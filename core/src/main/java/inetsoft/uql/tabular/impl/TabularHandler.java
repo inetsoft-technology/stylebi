@@ -78,44 +78,52 @@ public class TabularHandler extends XHandler {
       TabularExecutor executor = Drivers.getInstance().getTabularExecutor(xds);
       XTableNode tbl = null;
 
-      // support custom execution
-      if(executor != null) {
-         tbl = executor.execute(xds, (TabularQuery) query, runtime, params);
+      // a failing connector reports the message it recorded during this query (see handleError)
+      Runnable endMessageScope = TabularRuntime.beginQueryMessageScope();
+
+      try {
+         // support custom execution
+         if(executor != null) {
+            tbl = executor.execute(xds, (TabularQuery) query, runtime, params);
+         }
+
+         if(tbl == null) {
+            tbl = runtime.runQuery((TabularQuery) query, params);
+         }
       }
+      finally {
+         endMessageScope.run();
 
-      if(tbl == null) {
-         tbl = runtime.runQuery((TabularQuery) query, params);
+         // Carry the response shape across the clone made above. A runner sees only the clone, so
+         // anything it records there is otherwise dropped the moment this method returns -- and
+         // dropped silently, which reads as "this connector reports no shape" rather than as a lost
+         // write.
+         //
+         // Copied unconditionally, including when it is null, so a re-execution that produced no shape
+         // clears a stale one rather than leaving the previous run's answer in place. That only holds
+         // because TabularQuery.clone() clears the field: super.clone() is shallow, so without it the
+         // clone would arrive carrying the ORIGINAL's shape from an earlier run and this line would
+         // copy it straight back -- a no-op dressed as a clear.
+         //
+         // Untyped on purpose: core defines the slot and never interprets it (see
+         // TabularQuery.getResponseShape). Whatever the connector put there is what the caller gets.
+         oquery.setResponseShape(((TabularQuery) query).getResponseShape(),
+                                 ((TabularQuery) query).isResponseShapeTruncated());
+
+         // Same clone boundary, same unconditional copy, same dependence on clone() clearing the field
+         // -- see above. Kept as a second call rather than folded into one: a sample is rows of customer
+         // data and a shape is not, so the two are switched, bounded and consumed separately.
+         oquery.setSampleRows(((TabularQuery) query).getSampleRows(),
+                              ((TabularQuery) query).isSampleRowsTruncated());
+
+         // Same clone boundary and unconditional copy again, for the timeout the runner reports when
+         // it cancels a query -- see TabularQuery.getTimedOutSeconds.
+         oquery.setTimedOutSeconds(((TabularQuery) query).getTimedOutSeconds());
+
+         // And again for whether the runner stopped at the row limit with rows left unread -- see
+         // TabularQuery.isRowLimitReached.
+         oquery.setRowLimitReached(((TabularQuery) query).isRowLimitReached());
       }
-
-      // Carry the response shape across the clone made above. A runner sees only the clone, so
-      // anything it records there is otherwise dropped the moment this method returns -- and
-      // dropped silently, which reads as "this connector reports no shape" rather than as a lost
-      // write.
-      //
-      // Copied unconditionally, including when it is null, so a re-execution that produced no shape
-      // clears a stale one rather than leaving the previous run's answer in place. That only holds
-      // because TabularQuery.clone() clears the field: super.clone() is shallow, so without it the
-      // clone would arrive carrying the ORIGINAL's shape from an earlier run and this line would
-      // copy it straight back -- a no-op dressed as a clear.
-      //
-      // Untyped on purpose: core defines the slot and never interprets it (see
-      // TabularQuery.getResponseShape). Whatever the connector put there is what the caller gets.
-      oquery.setResponseShape(((TabularQuery) query).getResponseShape(),
-                              ((TabularQuery) query).isResponseShapeTruncated());
-
-      // Same clone boundary, same unconditional copy, same dependence on clone() clearing the field
-      // -- see above. Kept as a second call rather than folded into one: a sample is rows of customer
-      // data and a shape is not, so the two are switched, bounded and consumed separately.
-      oquery.setSampleRows(((TabularQuery) query).getSampleRows(),
-                           ((TabularQuery) query).isSampleRowsTruncated());
-
-      // Same clone boundary and unconditional copy again, for the timeout the runner reports when
-      // it cancels a query -- see TabularQuery.getTimedOutSeconds.
-      oquery.setTimedOutSeconds(((TabularQuery) query).getTimedOutSeconds());
-
-      // And again for whether the runner stopped at the row limit with rows left unread -- see
-      // TabularQuery.isRowLimitReached.
-      oquery.setRowLimitReached(((TabularQuery) query).isRowLimitReached());
 
       // Whether the run completed: the runtime returned a table at all (null means it failed and
       // reported through a user message), or it set the flag on the clone itself because it got a
