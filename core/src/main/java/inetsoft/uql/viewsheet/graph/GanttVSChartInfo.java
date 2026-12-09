@@ -29,6 +29,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.Element;
 
+import java.awt.Color;
 import java.io.PrintWriter;
 import java.util.*;
 
@@ -114,6 +115,71 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    }
 
    /**
+    * Set the baseline start field. Does not call updateChartTypes(), the baseline has no chart
+    * type of its own.
+    */
+   @Override
+   public void setBaselineStartField(ChartRef field) {
+      this.baselineStartField = (VSChartRef) field;
+   }
+
+   /**
+    * Get the baseline start field.
+    */
+   @Override
+   public ChartRef getBaselineStartField() {
+      return this.baselineStartField;
+   }
+
+   /**
+    * Set the baseline end field. Does not call updateChartTypes().
+    */
+   @Override
+   public void setBaselineEndField(ChartRef field) {
+      this.baselineEndField = (VSChartRef) field;
+   }
+
+   /**
+    * Get the baseline end field.
+    */
+   @Override
+   public ChartRef getBaselineEndField() {
+      return this.baselineEndField;
+   }
+
+   /**
+    * Get the baseline strip color, null for the default gray.
+    */
+   @Override
+   public Color getBaselineColor() {
+      return baselineColor;
+   }
+
+   /**
+    * Set the baseline strip color, null for the default gray.
+    */
+   @Override
+   public void setBaselineColor(Color color) {
+      this.baselineColor = color;
+   }
+
+   /**
+    * Check if the baseline strip follows the bar color.
+    */
+   @Override
+   public boolean isBaselineFollowsBar() {
+      return baselineFollowsBar;
+   }
+
+   /**
+    * Set whether the baseline strip follows the bar color.
+    */
+   @Override
+   public void setBaselineFollowsBar(boolean follows) {
+      this.baselineFollowsBar = follows;
+   }
+
+   /**
     * Get all the binding refs.
     * @param runtime if viewsheet in run time mode.
     */
@@ -147,6 +213,18 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          list.add(progress);
       }
 
+      ChartRef baselineStart = runtime ? getRTBaselineStartField() : getBaselineStartField();
+
+      if(baselineStart != null) {
+         list.add(baselineStart);
+      }
+
+      ChartRef baselineEnd = runtime ? getRTBaselineEndField() : getBaselineEndField();
+
+      if(baselineEnd != null) {
+         list.add(baselineEnd);
+      }
+
       return list.toArray(new ChartRef[0]);
    }
 
@@ -174,6 +252,14 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          list.add(progressField);
       }
 
+      if(baselineStartField != null) {
+         list.add(baselineStartField);
+      }
+
+      if(baselineEndField != null) {
+         list.add(baselineEndField);
+      }
+
       return list.toArray(new VSDataRef[0]);
    }
 
@@ -188,6 +274,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
       endField = null;
       milestoneField = null;
       progressField = null;
+      baselineStartField = null;
+      baselineEndField = null;
+      baselineColor = null;
+      baselineFollowsBar = false;
    }
 
    /**
@@ -244,6 +334,32 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          writer.println("</progress>");
       }
 
+      if(baselineStartField != null) {
+         writer.println("<baselineStart>");
+         baselineStartField.writeXML(writer);
+         writer.println("</baselineStart>");
+      }
+
+      if(baselineEndField != null) {
+         writer.println("<baselineEnd>");
+         baselineEndField.writeXML(writer);
+         writer.println("</baselineEnd>");
+      }
+
+      if(baselineColor != null || baselineFollowsBar) {
+         writer.print("<baselineStyle");
+
+         if(baselineFollowsBar) {
+            writer.print(" follow=\"true\"");
+         }
+
+         if(baselineColor != null) {
+            writer.print(String.format(" color=\"#%06x\"", baselineColor.getRGB() & 0xFFFFFF));
+         }
+
+         writer.println("/>");
+      }
+
       if(rstartField != null) {
          writer.println("<rstart>");
          rstartField.writeXML(writer);
@@ -266,6 +382,18 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          writer.println("<rprogress>");
          rprogressField.writeXML(writer);
          writer.println("</rprogress>");
+      }
+
+      if(rbaselineStartField != null) {
+         writer.println("<rbaselineStart>");
+         rbaselineStartField.writeXML(writer);
+         writer.println("</rbaselineStart>");
+      }
+
+      if(rbaselineEndField != null) {
+         writer.println("<rbaselineEnd>");
+         rbaselineEndField.writeXML(writer);
+         writer.println("</rbaselineEnd>");
       }
    }
 
@@ -302,6 +430,39 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          setProgressField(
             (ChartRef) AbstractDataRef.createDataRef(Tool.getFirstChildNode(progressNode)));
       }
+
+      Element baselineStartNode = Tool.getChildNodeByTagName(elem, "baselineStart");
+
+      if(baselineStartNode != null) {
+         setBaselineStartField(
+            (ChartRef) AbstractDataRef.createDataRef(Tool.getFirstChildNode(baselineStartNode)));
+      }
+
+      Element baselineEndNode = Tool.getChildNodeByTagName(elem, "baselineEnd");
+
+      if(baselineEndNode != null) {
+         setBaselineEndField(
+            (ChartRef) AbstractDataRef.createDataRef(Tool.getFirstChildNode(baselineEndNode)));
+      }
+
+      Element styleNode = Tool.getChildNodeByTagName(elem, "baselineStyle");
+
+      if(styleNode != null) {
+         String color = styleNode.getAttribute("color");
+         baselineColor = null;
+
+         // a malformed color loads as the default gray
+         if(color != null && !color.isEmpty()) {
+            try {
+               baselineColor = Color.decode(color);
+            }
+            catch(NumberFormatException ex) {
+               LOG.warn("Invalid Gantt baseline color: {}", color);
+            }
+         }
+
+         baselineFollowsBar = "true".equals(styleNode.getAttribute("follow"));
+      }
    }
 
    /**
@@ -331,6 +492,14 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
          if(progressField != null) {
             obj.progressField = (VSChartRef) progressField.clone();
+         }
+
+         if(baselineStartField != null) {
+            obj.baselineStartField = (VSChartRef) baselineStartField.clone();
+         }
+
+         if(baselineEndField != null) {
+            obj.baselineEndField = (VSChartRef) baselineEndField.clone();
          }
 
          return obj;
@@ -383,6 +552,14 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          return false;
       }
 
+      if(!Tool.equalsContent(baselineStartField, chartInfo.baselineStartField) ||
+         !Tool.equalsContent(baselineEndField, chartInfo.baselineEndField) ||
+         !Objects.equals(baselineColor, chartInfo.baselineColor) ||
+         baselineFollowsBar != chartInfo.baselineFollowsBar)
+      {
+         return false;
+      }
+
       return true;
    }
 
@@ -404,6 +581,14 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
       if(progressField != null) {
          progressField.renameDepended(oname, nname, vs);
+      }
+
+      if(baselineStartField != null) {
+         baselineStartField.renameDepended(oname, nname, vs);
+      }
+
+      if(baselineEndField != null) {
+         baselineEndField.renameDepended(oname, nname, vs);
       }
    }
 
@@ -427,6 +612,14 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          list.addAll(progressField.getDynamicValues());
       }
 
+      if(baselineStartField != null) {
+         list.addAll(baselineStartField.getDynamicValues());
+      }
+
+      if(baselineEndField != null) {
+         list.addAll(baselineEndField.getDynamicValues());
+      }
+
       return list;
    }
 
@@ -441,6 +634,8 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
       rendField = null;
       rmilestoneField = null;
       rprogressField = null;
+      rbaselineStartField = null;
+      rbaselineEndField = null;
 
       if(startField != null) {
          List list = startField.update(vs, columns);
@@ -471,6 +666,22 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
          if(list.size() > 0) {
             rprogressField = (VSChartRef) list.get(0);
+         }
+      }
+
+      if(baselineStartField != null) {
+         List list = baselineStartField.update(vs, columns);
+
+         if(list.size() > 0) {
+            rbaselineStartField = (VSChartRef) list.get(0);
+         }
+      }
+
+      if(baselineEndField != null) {
+         List list = baselineEndField.update(vs, columns);
+
+         if(list.size() > 0) {
+            rbaselineEndField = (VSChartRef) list.get(0);
          }
       }
 
@@ -546,6 +757,40 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    }
 
    /**
+    * Set the runtime baseline start field.
+    * @param field the specified runtime baseline start field.
+    */
+   public void setRTBaselineStartField(VSChartRef field) {
+      this.rbaselineStartField = field;
+   }
+
+   /**
+    * Get the runtime baseline start field.
+    * @return the runtime baseline start field.
+    */
+   @Override
+   public synchronized ChartRef getRTBaselineStartField() {
+      return rbaselineStartField;
+   }
+
+   /**
+    * Set the runtime baseline end field.
+    * @param field the specified runtime baseline end field.
+    */
+   public void setRTBaselineEndField(VSChartRef field) {
+      this.rbaselineEndField = field;
+   }
+
+   /**
+    * Get the runtime baseline end field.
+    * @return the runtime baseline end field.
+    */
+   @Override
+   public synchronized ChartRef getRTBaselineEndField() {
+      return rbaselineEndField;
+   }
+
+   /**
     * Get merge info special fields, not including x, y and aesthetic fields.
     */
    @Override
@@ -566,6 +811,14 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
       if(rprogressField != null) {
          list.add(rprogressField);
+      }
+
+      if(rbaselineStartField != null) {
+         list.add(rbaselineStartField);
+      }
+
+      if(rbaselineEndField != null) {
+         list.add(rbaselineEndField);
       }
 
       VSDataRef[] arr = new VSDataRef[list.size()];
@@ -591,8 +844,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    @Override
    public ChartRef getFieldByName(String name, boolean rt) {
       ChartRef[] refs = rt ?
-         new ChartRef[] {rstartField, rendField, rmilestoneField, rprogressField} :
-         new ChartRef[] {startField, endField, milestoneField, progressField};
+         new ChartRef[] {rstartField, rendField, rmilestoneField, rprogressField,
+                         rbaselineStartField, rbaselineEndField} :
+         new ChartRef[] {startField, endField, milestoneField, progressField,
+                         baselineStartField, baselineEndField};
 
       for(int i = 0; i < refs.length; i++) {
          if(refs[i] != null && refs[i].getFullName().equals(name)) {
@@ -606,8 +861,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    @Override
    public ChartRef getFieldByName(String name, boolean rt, boolean ignoreDataGroup) {
       ChartRef[] refs = rt ?
-         new ChartRef[] {rstartField, rendField, rmilestoneField, rprogressField} :
-         new ChartRef[] {startField, endField, milestoneField, progressField};
+         new ChartRef[] {rstartField, rendField, rmilestoneField, rprogressField,
+                         rbaselineStartField, rbaselineEndField} :
+         new ChartRef[] {startField, endField, milestoneField, progressField,
+                         baselineStartField, baselineEndField};
 
       for(int i = 0; i < refs.length; i++) {
          if(isSameField(refs[i], name, ignoreDataGroup)) {
@@ -644,6 +901,22 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
       if(progressField != null && Tool.equals(progressField.getFullName(), oldFiled.getFullName())) {
          progressField = (VSChartRef) newFiled;
+
+         return true;
+      }
+
+      if(baselineStartField != null &&
+         Tool.equals(baselineStartField.getFullName(), oldFiled.getFullName()))
+      {
+         baselineStartField = (VSChartRef) newFiled;
+
+         return true;
+      }
+
+      if(baselineEndField != null &&
+         Tool.equals(baselineEndField.getFullName(), oldFiled.getFullName()))
+      {
+         baselineEndField = (VSChartRef) newFiled;
 
          return true;
       }
@@ -697,6 +970,12 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    private VSChartRef rstartField;
    private VSChartRef rendField;
    private VSChartRef rmilestoneField;
+   private VSChartRef baselineStartField;
+   private VSChartRef baselineEndField;
+   private VSChartRef rbaselineStartField;
+   private VSChartRef rbaselineEndField;
+   private Color baselineColor;
+   private boolean baselineFollowsBar;
    private VSChartRef progressField;
    private VSChartRef rprogressField;
 

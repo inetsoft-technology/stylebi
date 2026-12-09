@@ -674,32 +674,31 @@ public final class ChartDndHandler {
     * @throws MessageException if the dimension is not a date.
     */
    public ChartRef toGanttMeasure(ChartRef dim) {
-      return toGanttMeasure(dim, false);
+      return toGanttMeasure(dim, ChartConstants.DROP_REGION_START);
    }
 
    /**
     * Turn a dimension dropped on a Gantt slot into the measure the slot takes.
     *
     * @param dim      the dropped field.
-    * @param progress true for the Progress slot, which takes a numeric field; false for the
-    *                 other slots, which take a date.
+    * @param dropType the slot's drop region. The Progress slot takes a numeric field, the
+    *                 others a date.
     *
     * @throws MessageException if the dimension is not of the type the slot takes.
     */
-   private ChartRef toGanttMeasure(ChartRef dim, boolean progress) {
+   private ChartRef toGanttMeasure(ChartRef dim, int dropType) {
       if(dim == null || dim.isMeasure()) {
          return dim;
       }
 
-      if(progress) {
+      if(dropType == ChartConstants.DROP_REGION_PROGRESS) {
          if(!XSchema.isNumericType(dim.getDataType())) {
             throw new MessageException(
                Catalog.getCatalog().getString("common.DataEditor.ganttProgressNumeric"));
          }
       }
       else if(!XSchema.isDateType(dim.getDataType())) {
-         throw new MessageException(
-            Catalog.getCatalog().getString("common.DataEditor.ganttDateField"));
+         throw new MessageException(ganttDateError(dropType));
       }
 
       VSChartAggregateRef agg = new VSChartAggregateRef();
@@ -718,15 +717,26 @@ public final class ChartDndHandler {
       return agg;
    }
 
+   // the error for a non-date field on a date slot
+   private static String ganttDateError(int dropType) {
+      boolean baseline = dropType == ChartConstants.DROP_REGION_BASELINE_START ||
+         dropType == ChartConstants.DROP_REGION_BASELINE_END;
+      return Catalog.getCatalog().getString(baseline ? "common.DataEditor.ganttBaselineDate" :
+                                               "common.DataEditor.ganttDateField");
+   }
+
    /**
-    * Drop a field on a Gantt Start, End, Milestone or Progress slot.
+    * Drop a field on a Gantt Start, End, Milestone, Progress, Baseline Start or Baseline End
+    * slot.
     *
-    * The Progress slot is modern-only: a Progress drop on a classic chart is ignored.
+    * The Progress and Baseline slots are modern-only: a drop on them on a classic chart is
+    * ignored. The Baseline slots take a date measure like Start and End, but get no color of
+    * their own, the strip draws from the chart's baseline color.
     *
     * @return the notes for the user about what the drop did beyond placing the field (a
     *         date dimension turned into a measure, or a numeric dimension into the Progress
-    *         measure; a Milestone or Progress field replaced); empty if none. They never
-    *         block the drop.
+    *         measure; a Milestone, Progress or Baseline field replaced); empty if none. They
+    *         never block the drop.
     */
    public List<String> dropToGantt(ChartRef ref, ChartInfo cinfo, ChartTransfer transfer,
                                    BindingDropTarget target, VizContext ctx)
@@ -741,15 +751,17 @@ public final class ChartDndHandler {
 
       int dropType = Integer.parseInt(target.getDropType());
       boolean progress = dropType == ChartConstants.DROP_REGION_PROGRESS;
+      boolean baseline = dropType == ChartConstants.DROP_REGION_BASELINE_START ||
+         dropType == ChartConstants.DROP_REGION_BASELINE_END;
 
-      // the Progress slot is modern-only, classic charts draw nothing for it
-      if(progress && !ctx.modern) {
+      // the Progress and Baseline slots are modern-only, classic charts draw nothing for them
+      if((progress || baseline) && !ctx.modern) {
          return notes;
       }
 
       if(!ref.isMeasure()) {
          String name = ref.getFullName();
-         ref = toGanttMeasure(ref, progress);
+         ref = toGanttMeasure(ref, dropType);
 
          if(ref instanceof VSChartAggregateRef) {
             ((VSChartAggregateRef) ref).setAggregated(cinfo.shouldAggregate(ref));
@@ -769,20 +781,20 @@ public final class ChartDndHandler {
             }
          }
          else if(!XSchema.isDateType(dtype)) {
-            throw new MessageException(
-               Catalog.getCatalog().getString("common.DataEditor.ganttDateField"));
+            throw new MessageException(ganttDateError(dropType));
          }
 
          ((ChartAggregateRef) ref).setFormula(AggregateFormula.NONE);
 
          // classic Gantt drops never re-picked
          if(ctx.modern) {
-            // the milestone stands apart from the bars; the progress goes with them
+            // the milestone stands apart from the bars; the progress goes with them; the
+            // baseline has no color of its own
             if(dropType == ChartConstants.DROP_REGION_MILESTONE) {
                GraphUtil.fixMilestoneColor((ChartAggregateRef) ref, (GanttChartInfo) cinfo,
                                            false, ctx);
             }
-            else {
+            else if(!baseline) {
                GraphUtil.fixStaticColorFrame(ref, cinfo, null, ctx);
             }
          }
@@ -825,6 +837,26 @@ public final class ChartDndHandler {
          }
 
          cinfo2.setProgressField(ref);
+      }
+      else if(dropType == ChartConstants.DROP_REGION_BASELINE_START) {
+         ChartRef old = cinfo2.getBaselineStartField();
+
+         // the slot holds one field, the new one takes its place
+         if(old != null && !old.getFullName().equals(ref.getFullName())) {
+            notes.add(catalog.getString("common.DataEditor.ganttBaselineStartOneField"));
+         }
+
+         cinfo2.setBaselineStartField(ref);
+      }
+      else if(dropType == ChartConstants.DROP_REGION_BASELINE_END) {
+         ChartRef old = cinfo2.getBaselineEndField();
+
+         // the slot holds one field, the new one takes its place
+         if(old != null && !old.getFullName().equals(ref.getFullName())) {
+            notes.add(catalog.getString("common.DataEditor.ganttBaselineEndOneField"));
+         }
+
+         cinfo2.setBaselineEndField(ref);
       }
       else {
          ChartRef old = cinfo2.getMilestoneField();
@@ -1122,6 +1154,12 @@ public final class ChartDndHandler {
       }
       else if(isProgressRegion(transfer.getDragType())) {
          ((GanttChartInfo) cinfo).setProgressField(null);
+      }
+      else if(isBaselineRegion(transfer.getDragType(), true)) {
+         ((GanttChartInfo) cinfo).setBaselineStartField(null);
+      }
+      else if(isBaselineRegion(transfer.getDragType(), false)) {
+         ((GanttChartInfo) cinfo).setBaselineEndField(null);
       }
    }
 
@@ -1572,6 +1610,14 @@ public final class ChartDndHandler {
          removeRefs.add(((GanttChartInfo) cinfo).getProgressField());
          ((GanttChartInfo) cinfo).setProgressField(null);
       }
+      else if(dragType == ChartConstants.DROP_REGION_BASELINE_START) {
+         removeRefs.add(((GanttChartInfo) cinfo).getBaselineStartField());
+         ((GanttChartInfo) cinfo).setBaselineStartField(null);
+      }
+      else if(dragType == ChartConstants.DROP_REGION_BASELINE_END) {
+         removeRefs.add(((GanttChartInfo) cinfo).getBaselineEndField());
+         ((GanttChartInfo) cinfo).setBaselineEndField(null);
+      }
 
       return removeRefs;
    }
@@ -1739,6 +1785,16 @@ public final class ChartDndHandler {
    private boolean isProgressRegion(String type) {
       try {
          return Integer.parseInt(type) == ChartConstants.DROP_REGION_PROGRESS;
+      }
+      catch(NumberFormatException e) {
+         return false;
+      }
+   }
+
+   private boolean isBaselineRegion(String type, boolean start) {
+      try {
+         return Integer.parseInt(type) == (start ? ChartConstants.DROP_REGION_BASELINE_START :
+            ChartConstants.DROP_REGION_BASELINE_END);
       }
       catch(NumberFormatException e) {
          return false;

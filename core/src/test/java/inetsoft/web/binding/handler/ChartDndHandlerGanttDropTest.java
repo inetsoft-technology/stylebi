@@ -55,6 +55,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -297,6 +298,126 @@ class ChartDndHandlerGanttDropTest {
       GraphUtil.fixStaticColorFrame(expected, twin, null, ctx);
       assertEquals(((StaticColorFrameWrapper) expected.getColorFrameWrapper()).getColor(),
                    ((StaticColorFrameWrapper) progress.getColorFrameWrapper()).getColor());
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = { ChartConstants.DROP_REGION_BASELINE_START,
+                         ChartConstants.DROP_REGION_BASELINE_END })
+   void testDateMeasureLandsOnBaselineStartAndEnd(int region) {
+      GanttVSChartInfo info = gantt();
+
+      List<String> notes = dnd.dropToGantt(date("Plan"), info, null, target(region), MODERN);
+
+      ChartRef slot = baseline(info, region);
+      assertEquals("Plan", slot.getFullName());
+      assertEquals(AggregateFormula.NONE, ((ChartAggregateRef) slot).getFormula());
+      assertTrue(notes.isEmpty(), notes.toString());
+      assertNull(info.getStartField());
+      assertNull(info.getEndField());
+      assertNull(info.getMilestoneField());
+      assertNull(info.getProgressField());
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = { ChartConstants.DROP_REGION_BASELINE_START,
+                         ChartConstants.DROP_REGION_BASELINE_END })
+   void testDateDimensionConvertsToBaselineMeasureWithNote(int region) {
+      GanttVSChartInfo info = gantt();
+
+      List<String> notes = dnd.dropToGantt(dimension("Plan", XSchema.DATE), info, null,
+                                           target(region), MODERN);
+
+      ChartRef slot = baseline(info, region);
+      assertInstanceOf(ChartAggregateRef.class, slot);
+      assertEquals(AggregateFormula.NONE, ((ChartAggregateRef) slot).getFormula());
+      assertEquals(XSchema.DATE, ((ChartAggregateRef) slot).getOriginalDataType());
+      assertEquals(1, notes.size());
+      assertTrue(notes.get(0).contains("Plan"), notes.get(0));
+   }
+
+   @ParameterizedTest
+   @ValueSource(ints = { ChartConstants.DROP_REGION_BASELINE_START,
+                         ChartConstants.DROP_REGION_BASELINE_END })
+   void testNonDateRejectedOnBaseline(int region) {
+      for(ChartRef bad : List.of(dimension("Owner", XSchema.STRING), numeric("Done"))) {
+         GanttVSChartInfo info = gantt();
+
+         MessageException ex = assertThrows(
+            MessageException.class,
+            () -> dnd.dropToGantt(bad, info, null, target(region), MODERN));
+
+         assertTrue(ex.getMessage().contains("Baseline takes a date measure."),
+                    ex.getMessage());
+         assertNull(baseline(info, region));
+      }
+   }
+
+   @Test
+   void testSecondBaselineStartReplacesFirstWithNote() {
+      GanttVSChartInfo info = gantt();
+      dnd.dropToGantt(date("Plan1"), info, null,
+                      target(ChartConstants.DROP_REGION_BASELINE_START), MODERN);
+
+      List<String> notes = dnd.dropToGantt(date("Plan2"), info, null,
+                                           target(ChartConstants.DROP_REGION_BASELINE_START),
+                                           MODERN);
+
+      assertEquals("Plan2", info.getBaselineStartField().getFullName());
+      assertEquals(List.of("Baseline Start takes one field."), notes);
+      assertTrue(dnd.dropToGantt(date("Plan2"), info, null,
+                                 target(ChartConstants.DROP_REGION_BASELINE_START),
+                                 MODERN).isEmpty());
+
+      dnd.dropToGantt(date("Plan3"), info, null,
+                      target(ChartConstants.DROP_REGION_BASELINE_END), MODERN);
+      notes = dnd.dropToGantt(date("Plan4"), info, null,
+                              target(ChartConstants.DROP_REGION_BASELINE_END), MODERN);
+      assertEquals(List.of("Baseline End takes one field."), notes);
+   }
+
+   @Test
+   void testBaselineIgnoredOnClassic() {
+      GanttVSChartInfo info = gantt();
+
+      List<String> notes = new ArrayList<>(
+         dnd.dropToGantt(date("Plan"), info, null,
+                         target(ChartConstants.DROP_REGION_BASELINE_START), VizContext.LEGACY));
+      notes.addAll(dnd.dropToGantt(date("Plan"), info, null,
+                                   target(ChartConstants.DROP_REGION_BASELINE_END),
+                                   VizContext.LEGACY));
+
+      assertNull(info.getBaselineStartField());
+      assertNull(info.getBaselineEndField());
+      assertTrue(notes.isEmpty(), notes.toString());
+   }
+
+   @Test
+   void testBaselineGetsNoMilestoneShapeOrColor() {
+      GanttVSChartInfo info = gantt();
+      info.setStartField(date("Begin"));
+      info.setEndField(date("Finish"));
+      ChartVSAssembly chart = chart(info);
+      chart.getVSAssemblyInfo().setVizMark(VizMark.MODERN_LIGHT);
+      VizContext ctx = VizContext.of(chart.getVSAssemblyInfo());
+      assertTrue(ctx.modern);
+
+      dnd.dropToGantt(date("Plan"), info, null,
+                      target(ChartConstants.DROP_REGION_BASELINE_START), ctx);
+
+      ChartAggregateRef base = (ChartAggregateRef) info.getBaselineStartField();
+      ShapeFrame shape = base.getShapeFrame();
+      assertFalse(shape instanceof StaticShapeFrame &&
+                     ((StaticShapeFrame) shape).getShape() == GShape.FILLED_DIAMOND);
+
+      // the strip has its own color, the drop leaves the ref's frame as it came
+      VSChartAggregateRef pristine = date("Plan");
+      assertEquals(((StaticColorFrameWrapper) pristine.getColorFrameWrapper()).getColor(),
+                   ((StaticColorFrameWrapper) base.getColorFrameWrapper()).getColor());
+   }
+
+   private static ChartRef baseline(GanttChartInfo info, int region) {
+      return region == ChartConstants.DROP_REGION_BASELINE_START ?
+         info.getBaselineStartField() : info.getBaselineEndField();
    }
 
    private ChartVSAssembly chart(VSChartInfo info) {

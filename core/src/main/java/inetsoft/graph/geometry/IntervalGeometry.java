@@ -206,6 +206,49 @@ public class IntervalGeometry extends ElementGeometry {
       this.progress = progress;
    }
 
+   /**
+    * Get the earlier baseline date (a Gantt Baseline Start/End), mapped through the bar's own
+    * interval scale. NaN when the bar has no baseline (either value missing).
+    */
+   public double getBaselineFrom() {
+      return baselineFrom;
+   }
+
+   /**
+    * Get the later baseline date, mapped through the bar's own interval scale, NaN for none.
+    */
+   public double getBaselineTo() {
+      return baselineTo;
+   }
+
+   /**
+    * Set the baseline extent, the two mapped dates in either order (stored as from <= to).
+    * NaN in either clears the baseline.
+    */
+   public void setBaseline(double start, double end) {
+      if(Double.isNaN(start) || Double.isNaN(end)) {
+         baselineFrom = baselineTo = Double.NaN;
+      }
+      else {
+         baselineFrom = Math.min(start, end);
+         baselineTo = Math.max(start, end);
+      }
+   }
+
+   /**
+    * Check if the geometry carries only a baseline strip, with no actual bar to draw.
+    */
+   public boolean isStripOnly() {
+      return stripOnly;
+   }
+
+   /**
+    * Set if the geometry carries only a baseline strip, with no actual bar to draw.
+    */
+   public void setStripOnly(boolean stripOnly) {
+      this.stripOnly = stripOnly;
+   }
+
    private double[] tuple;
    private double interval = 0;
    private int ridx; // row index
@@ -216,4 +259,7 @@ public class IntervalGeometry extends ElementGeometry {
    private double totalStackInterval = 0;
    private double cumulativeStackInterval = 0;
    private double progress = Double.NaN;
+   private double baselineFrom = Double.NaN;
+   private double baselineTo = Double.NaN;
+   private boolean stripOnly = false;
 }

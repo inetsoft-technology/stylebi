@@ -183,6 +183,14 @@ public class ChartConstants {
     */
    public static final int DROP_REGION_PROGRESS = 23;
    /**
+    * Drop to baseline start field of gantt.
+    */
+   public static final int DROP_REGION_BASELINE_START = 24;
+   /**
+    * Drop to baseline end field of gantt.
+    */
+   public static final int DROP_REGION_BASELINE_END = 25;
+   /**
     * String type in script.
     */
    public static final String STRING = "string";

@@ -105,6 +105,14 @@ export function getChartBindingContext(bindingModel: ChartBindingModel): string 
       bindingFields.progress = convertDataRef(bindingModel.progressField);
    }
 
+   if(bindingModel.baselineStartField) {
+      bindingFields.baseline_start = convertDataRef(bindingModel.baselineStartField);
+   }
+
+   if(bindingModel.baselineEndField) {
+      bindingFields.baseline_end = convertDataRef(bindingModel.baselineEndField);
+   }
+
    if(bindingModel.nodeColorField) {
       bindingFields.node_color = convertDataRef(bindingModel.nodeColorField?.dataInfo);
    }

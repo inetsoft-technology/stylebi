@@ -145,3 +145,47 @@ describe("VSChartEditorService.isDropPaneAccept gantt progress slot", () => {
       expect(ChartConstants.DROP_REGION_PROGRESS).toBe(23);
    });
 });
+
+describe("VSChartEditorService.isDropPaneAccept gantt baseline slots", () => {
+   const service = new VSChartEditorService(<any> {}, <any> {}, <any> {}, <any> {});
+
+   const dateMeasure = {
+      path: "Orders/_#(js:Measures)/Planned Ship",
+      properties: { refType: `${DataRefType.MEASURE}`, dtype: "date" }
+   };
+   const numericMeasure = {
+      path: "Orders/_#(js:Measures)/Percent Done",
+      properties: { refType: `${DataRefType.MEASURE}`, dtype: "double" }
+   };
+   const textDimension = {
+      path: "Orders/_#(js:Dimensions)/Region", properties: { dtype: "string" }
+   };
+
+   function dnd(entry: any): DndService {
+      return <any> { getTransfer: () => ({ column: [entry] }) };
+   }
+
+   function gantt(): ChartBindingModel {
+      return <any> { chartType: GraphTypes.CHART_GANTT, vizModern: true };
+   }
+
+   it("accepts a date measure on the baseline slots", () => {
+      for(const slot of ["baselineStart", "baselineEnd"]) {
+         expect(service.isDropPaneAccept(dnd(dateMeasure), gantt(), slot)).toBe(true);
+      }
+   });
+
+   it("refuses a string or numeric non-date on the baseline slots", () => {
+      for(const slot of ["baselineStart", "baselineEnd"]) {
+         expect(service.isDropPaneAccept(dnd(numericMeasure), gantt(), slot)).toBe(false);
+         expect(service.isDropPaneAccept(dnd(textDimension), gantt(), slot)).toBe(false);
+      }
+   });
+
+   it("getDNDType returns the two baseline regions", () => {
+      expect(service.getDNDType("baselineStart")).toBe(ChartConstants.DROP_REGION_BASELINE_START);
+      expect(service.getDNDType("baselineEnd")).toBe(ChartConstants.DROP_REGION_BASELINE_END);
+      expect(ChartConstants.DROP_REGION_BASELINE_START).toBe(24);
+      expect(ChartConstants.DROP_REGION_BASELINE_END).toBe(25);
+   });
+});

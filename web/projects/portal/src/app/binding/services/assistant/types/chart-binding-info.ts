@@ -38,6 +38,8 @@ export interface ChartBindingFields {
    end?: BindingField;
    milestone?: BindingField;
    progress?: BindingField;
+   baseline_start?: BindingField;
+   baseline_end?: BindingField;
    node_color?: BindingField;
    node_size?: BindingField;
 }

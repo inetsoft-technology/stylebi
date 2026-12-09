@@ -34,6 +34,8 @@ import inetsoft.web.binding.model.graph.aesthetic.*;
 import inetsoft.web.binding.service.graph.ChartAestheticService;
 import inetsoft.web.binding.service.graph.ChartRefModelFactoryService;
 import inetsoft.web.binding.service.graph.aesthetic.VisualFrameModelFactoryService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.awt.Color;
 import java.util.*;
@@ -236,6 +238,21 @@ public abstract class ChartInfoModelBuilder {
             model.setProgressField(createRefModel(ganttInfo.getProgressField(), cinfo,
                new OriginalDescriptor(OriginalDescriptor.PROGRESS)));
          }
+
+         if(ganttInfo.getBaselineStartField() != null) {
+            model.setBaselineStartField(createRefModel(ganttInfo.getBaselineStartField(), cinfo,
+               new OriginalDescriptor(OriginalDescriptor.BASELINE_START)));
+         }
+
+         if(ganttInfo.getBaselineEndField() != null) {
+            model.setBaselineEndField(createRefModel(ganttInfo.getBaselineEndField(), cinfo,
+               new OriginalDescriptor(OriginalDescriptor.BASELINE_END)));
+         }
+
+         // null color is the default gray
+         model.setBaselineColor(ganttInfo.getBaselineColor() == null ? null :
+                                   "#" + Tool.colorToHTMLString(ganttInfo.getBaselineColor()));
+         model.setBaselineFollowsBar(ganttInfo.isBaselineFollowsBar());
       }
 
       model.setSupportsPathField(cinfo.supportsPathField());
@@ -415,6 +432,12 @@ public abstract class ChartInfoModelBuilder {
          ganttInfo.setEndField(refService.pasteChartRef(ocinfo, model.getEndField()));
          ganttInfo.setMilestoneField(refService.pasteChartRef(ocinfo, model.getMilestoneField()));
          ganttInfo.setProgressField(refService.pasteChartRef(ocinfo, model.getProgressField()));
+         ganttInfo.setBaselineStartField(
+            refService.pasteChartRef(ocinfo, model.getBaselineStartField()));
+         ganttInfo.setBaselineEndField(
+            refService.pasteChartRef(ocinfo, model.getBaselineEndField()));
+         ganttInfo.setBaselineColor(getBaselineColor(model.getBaselineColor()));
+         ganttInfo.setBaselineFollowsBar(model.isBaselineFollowsBar());
       }
 
       ncinfo.setPathField(refService.pasteChartRef(ocinfo, model.getPathField()));
@@ -630,6 +653,22 @@ public abstract class ChartInfoModelBuilder {
       return aggregateRefs;
    }
 
+   // the Gantt baseline strip color of a hex string, null (the default gray) when it is
+   // blank or malformed
+   private static Color getBaselineColor(String hex) {
+      if(hex == null) {
+         return null;
+      }
+
+      try {
+         return Tool.getColorFromHexString(hex);
+      }
+      catch(RuntimeException ex) {
+         LOG.warn("Invalid Gantt baseline color: {}", hex);
+         return null;
+      }
+   }
+
    protected abstract SortOptionModel createSortOptionModel();
 
    protected abstract FormulaOptionModel createFormulaOptionModel(BAggregateRefModel cmodel);
@@ -639,4 +678,5 @@ public abstract class ChartInfoModelBuilder {
    private final DataRefModelFactoryService dataRefService;
    private final VisualFrameModelFactoryService visualService;
    private SortOptionModel sortOptionModel;
+   private static final Logger LOG = LoggerFactory.getLogger(ChartInfoModelBuilder.class);
 }

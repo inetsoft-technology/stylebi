@@ -74,3 +74,23 @@ Not run:
 - The Gallery e2e suite (ProjectManagement must still match base).
 - Brushed charts with Progress.
 - fr/ja/zh translations (English placeholders only).
+
+## Baseline vs actual (item 13), 2026-12-08
+
+Built: optional Baseline Start and Baseline End slots (date measures, modern Gantt only) plus a Baseline color control (Fixed, default gray #999999, or "Same as bar, muted"). Each task draws a thin strip under its bar, in the free space below it; a baseline-only row draws just the strip. Design: `docs/superpowers/specs/2026-12-08-gantt-baseline-design.md`.
+
+Live check (worktree server on 8080, Chromium via Playwright), data `data/gv_base.csv` -> worksheet `gv_base` (Design, Build with a baseline and Progress; Test with a blank baseline; Plan only = baseline-only row; Ship = Start = End milestone with a zero-length baseline). Dashboards zz_baseline_a (Fixed), zz_baseline_b (Color = Task, "Same as bar, muted"), zz_baseline_c (default small size).
+
+| Scenario | Result |
+|---|---|
+| Binding: Baseline Start/End slots and mode select in the editor, date dimension dropped on a slot | slots bind, "Baseline End was converted to a date measure for Gantt." shown |
+| Reference layout, Fixed | strips under Design (Jan 5 to 12) and Build (Jan 12 to 30), none for Test, strip-only row for Plan only, 2 px tick for the zero-length baseline on Ship, Progress fill kept on the bars |
+| "Same as bar, muted" with Color = Task | strips take the bar's muted tint; Plan only and the Ship tick stay Fixed gray, as specified |
+| Hover | tooltip "Baseline: 2026-01-05 to 2026-01-12" appended after Progress on a bar or its strip; strip-only row and the tick show a Task + Baseline tooltip; the other rows dim |
+| PNG export | strips present, both color modes |
+| PDF export | strip fills present in the content stream (muted tints); not looked at in a PDF viewer |
+| Small chart (240 px high, 5 lanes) | strips hidden because they do not fit, bars unchanged; hovering where a strip would be shows no tooltip |
+
+Tuning: constants left as designed (30% of the bar, 3 to 8 px, 2 px gap, gray #999999); the muted tint on a light bar is faint but visible.
+
+Not run live: dark theme, faceted and brushed charts, SVG export, a size frame that fills the lane, selection outline on a strip, a Gantt with no baseline against the previous build (covered by the unit suites). The Gallery e2e suite is left to the user.

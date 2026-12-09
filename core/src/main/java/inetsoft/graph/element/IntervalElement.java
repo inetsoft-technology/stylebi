@@ -222,6 +222,13 @@ public class IntervalElement extends StackableElement {
       List<IntervalGeometry> negStackGeoms = new ArrayList<>();
       // the bars carry their row's progress (a Gantt Progress field)
       boolean progressCol = progressVar != null && data.indexOfHeader(progressVar) >= 0;
+      // the bars carry their row's baseline dates (the Gantt Baseline Start and End fields)
+      boolean baselineCols = baselineStartVar != null && baselineEndVar != null &&
+         data.indexOfHeader(baselineStartVar) >= 0 && data.indexOfHeader(baselineEndVar) >= 0;
+      // the tasks (with their baseline) that draw a bar, when no data selector leaves out the
+      // rows a bar's strip stands for
+      Set<List<Object>> barTasks = baselineCols && getGraphDataSelector() == null ?
+         getBaselineBarTasks(data, max) : null;
 
       if(prevBridgeX != null) {
          Arrays.fill(prevBridgeX, Double.NaN);
@@ -232,8 +239,16 @@ public class IntervalElement extends StackableElement {
             continue;
          }
 
+         // a Gantt row with both baseline dates and no bar to draw keeps one segment for its
+         // strip, plotted from the baseline dates so it sits where a bar of its task would.
+         // not when its task has a bar with the same baseline (the row draws as before, that
+         // bar's strip stands for it); a data selector has already left such rows out
+         boolean stripOnly = baselineCols && isStripOnlyRow(data, i) &&
+            (barTasks == null || !barTasks.contains(baselineTaskKey(data, i)));
+
          for(int v = 0; v < getVarCount(); v++) {
-            double[] tuple = scale(data, i, v, graph);
+            double[] tuple = stripOnly ? scaleStripOnly(data, i, v, graph)
+               : scale(data, i, v, graph);
 
             if(tuple == null) {
                // scale() returns null when the measure value is null. For waterfall charts
@@ -295,7 +310,7 @@ public class IntervalElement extends StackableElement {
             }
 
             if(basename != null) {
-               base = scale.map(data.getData(basename, i));
+               base = scale.map(data.getData(stripOnly ? baselineEndVar : basename, i));
                // if base is specified, it should always be used regardless
                // whether stacking negative values
                top = negtop = base;
@@ -453,6 +468,13 @@ public class IntervalElement extends StackableElement {
 
             if(progressCol) {
                gobj.setProgress(progressFraction(data.getData(progressVar, i)));
+            }
+
+            // mapped through the bar's own scale, so the strip and the bar share the axis
+            if(baselineCols) {
+               gobj.setBaseline(mapBaseline(scale, data.getData(baselineStartVar, i)),
+                                mapBaseline(scale, data.getData(baselineEndVar, i)));
+               gobj.setStripOnly(stripOnly);
             }
 
             if(stack) {
@@ -849,6 +871,166 @@ public class IntervalElement extends StackableElement {
    }
 
    /**
+    * Get the column holding each bar's baseline start, null for none.
+    */
+   public String getBaselineStartVar() {
+      return baselineStartVar;
+   }
+
+   /**
+    * Get the column holding each bar's baseline end, null for none.
+    */
+   public String getBaselineEndVar() {
+      return baselineEndVar;
+   }
+
+   /**
+    * Set the columns holding each bar's baseline dates (the Gantt Baseline Start and End
+    * fields). The columns are not vars of the element: each bar reads its row's two dates
+    * through its own interval scale, see {@link IntervalGeometry#getBaselineFrom()}.
+    * @param start the baseline start column, null for none.
+    * @param end the baseline end column, null for none.
+    */
+   public void setBaselineVars(String start, String end) {
+      this.baselineStartVar = start;
+      this.baselineEndVar = end;
+   }
+
+   /**
+    * Get the baseline strip color, null for the default gray.
+    */
+   public Color getBaselineColor() {
+      return baselineColor;
+   }
+
+   /**
+    * Set the baseline strip color, null for the default gray.
+    */
+   public void setBaselineColor(Color color) {
+      this.baselineColor = color;
+   }
+
+   /**
+    * Check if the baseline strip follows the bar's color.
+    */
+   public boolean isBaselineFollowsBar() {
+      return baselineFollowsBar;
+   }
+
+   /**
+    * Set whether the baseline strip follows the bar's color.
+    */
+   public void setBaselineFollowsBar(boolean follows) {
+      this.baselineFollowsBar = follows;
+   }
+
+   // a baseline date mapped through the scale, NaN for a missing value
+   private static double mapBaseline(Scale scale, Object value) {
+      return value == null ? Double.NaN : scale.map(value);
+   }
+
+   /**
+    * Check if a row draws only its baseline strip: it has both baseline dates and no bar,
+    * either no Start (a var) or End (its base), or a row the data selector keeps only for its
+    * strip (a Start = End milestone row).
+    */
+   private boolean isStripOnlyRow(DataSet data, int row) {
+      if(data.getData(baselineStartVar, row) == null ||
+         data.getData(baselineEndVar, row) == null)
+      {
+         return false;
+      }
+
+      GraphtDataSelector selector = getGraphDataSelector();
+
+      if(selector != null && selector.isStripOnly(data, row)) {
+         return true;
+      }
+
+      for(int v = 0; v < getVarCount(); v++) {
+         String base = getBaseVar(v);
+
+         if(data.getData(getVar(v), row) == null ||
+            base != null && data.getData(base, row) == null)
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * The tasks that draw a bar, each with its baseline: the keys (see baselineTaskKey) of the
+    * rows with every var and base value.
+    */
+   private Set<List<Object>> getBaselineBarTasks(DataSet data, int max) {
+      Set<List<Object>> tasks = new HashSet<>();
+
+      rows:
+      for(int i = getStartRow(data); i < max; i++) {
+         for(int v = 0; v < getVarCount(); v++) {
+            String base = getBaseVar(v);
+
+            if(data.getData(getVar(v), i) == null ||
+               base != null && data.getData(base, i) == null)
+            {
+               continue rows;
+            }
+         }
+
+         tasks.add(baselineTaskKey(data, i));
+      }
+
+      return tasks;
+   }
+
+   // a row's task (its dimension values) and its two baseline dates
+   private List<Object> baselineTaskKey(DataSet data, int row) {
+      List<Object> key = new ArrayList<>();
+
+      for(int d = 0; d < getDimCount(); d++) {
+         String dim = getDim(d);
+         key.add(dim == null ? null : data.getData(dim, row));
+      }
+
+      key.add(data.getData(baselineStartVar, row));
+      key.add(data.getData(baselineEndVar, row));
+      return key;
+   }
+
+   /**
+    * The tuple of a strip-only row, so the segment takes the lane of an ordinary bar of its
+    * task. It mirrors GraphElement.scale() for the dimensions and puts the Baseline Start in
+    * place of the var. Unlike scale(), a missing scale maps to NaN (the row is skipped)
+    * instead of throwing scaleNotfound.
+    */
+   private double[] scaleStripOnly(DataSet data, int row, int vidx, GGraph graph) {
+      double[] tuple = new double[getDimCount() + 1];
+
+      for(int d = 0; d < getDimCount(); d++) {
+         String dim = getDim(d);
+
+         if(dim == null) {
+            tuple[d] = Double.NaN;
+            continue;
+         }
+
+         Scale scale = graph.getScale(dim);
+         tuple[d] = scale == null ? Double.NaN : scale.map(data.getData(dim, row));
+
+         if(Double.isNaN(tuple[d]) && !isIncludeNull(data, row, dim)) {
+            return null;
+         }
+      }
+
+      Scale scale = graph.getScale(getVar(vidx));
+      tuple[tuple.length - 1] = scale == null ? Double.NaN
+         : scale.map(data.getData(baselineStartVar, row));
+      return Double.isNaN(tuple[tuple.length - 1]) ? null : tuple;
+   }
+
+   /**
     * The share of a bar that is done for a progress value: the value read as a fraction 0 to 1,
     * clamped to [0, 1].
     * @param value the progress value.
@@ -958,6 +1140,10 @@ public class IntervalElement extends StackableElement {
             dodgeReversed == elem.dodgeReversed &&
             minStepPx == elem.minStepPx &&
             Objects.equals(progressVar, elem.progressVar) &&
+            Objects.equals(baselineStartVar, elem.baselineStartVar) &&
+            Objects.equals(baselineEndVar, elem.baselineEndVar) &&
+            Objects.equals(baselineColor, elem.baselineColor) &&
+            baselineFollowsBar == elem.baselineFollowsBar &&
             Objects.equals(stageStepBase, elem.stageStepBase) &&
             Objects.equals(stageStepCard, elem.stageStepCard) &&
             Objects.equals(bridgeLineColor, elem.bridgeLineColor) &&
@@ -1140,6 +1326,10 @@ public class IntervalElement extends StackableElement {
    private boolean dodgeReversed = false;
    private double minStepPx = 0;
    private String progressVar; // the column of each bar's progress, null for none
+   private String baselineStartVar; // the column of each bar's baseline start, null for none
+   private String baselineEndVar; // the column of each bar's baseline end, null for none
+   private Color baselineColor; // the baseline strip color, null for the default gray
+   private boolean baselineFollowsBar = false;
    private Color stageStepBase;
    private Color stageStepCard;
    private Boolean visualStacked;

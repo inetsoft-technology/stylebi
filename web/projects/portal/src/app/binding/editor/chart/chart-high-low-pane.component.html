@@ -107,6 +107,35 @@
           [displayLabel]="'_#(Progress Measure)'" [binding]="bindingModel"
         [grayedOutValues]="grayedOutValues"></field-pane>
       </div>
+      <div class="field-row mt-1">
+        <div class="aesthetic-row-label">_#(Baseline Start)</div>
+        <field-pane class="fill-width" [field]="bindingModel.baselineStartField"
+          [fieldType]="'baselineStart'" [isPrimaryField]="true" dropHighlight
+          [displayLabel]="'_#(Date Measure)'" [binding]="bindingModel"
+        [grayedOutValues]="grayedOutValues"></field-pane>
+      </div>
+      <div class="field-row mt-1">
+        <div class="aesthetic-row-label">_#(Baseline End)</div>
+        <field-pane class="fill-width" [field]="bindingModel.baselineEndField"
+          [fieldType]="'baselineEnd'" [isPrimaryField]="true" dropHighlight
+          [displayLabel]="'_#(Date Measure)'" [binding]="bindingModel"
+        [grayedOutValues]="grayedOutValues"></field-pane>
+      </div>
+      <div class="field-row mt-1">
+        <div class="aesthetic-row-label">_#(Baseline)</div>
+        <select class="form-select form-select-sm baseline-mode"
+          (change)="setBaselineFollowsBar($any($event.target).value == 'follows')">
+          <option value="fixed" [selected]="!bindingModel.baselineFollowsBar">_#(Gantt Baseline Fixed)</option>
+          <option value="follows" [selected]="bindingModel.baselineFollowsBar">_#(Gantt Baseline Follows Bar)</option>
+        </select>
+        @if (!bindingModel.baselineFollowsBar) {
+          <cp-color-picker class="ms-1 baseline-color" [color]="bindingModel.baselineColor || defaultBaselineColor"
+            (colorChanged)="setBaselineColor($event)"></cp-color-picker>
+          <button type="button" class="btn btn-sm btn-link baseline-reset"
+            [disabled]="!bindingModel.baselineColor"
+            (click)="setBaselineColor(null)">_#(Reset to Default)</button>
+        }
+      </div>
     }
   </div>
 }

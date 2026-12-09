@@ -3918,9 +3918,10 @@ public abstract class GraphGenerator {
 
    /**
     * The columns that identify one Gantt bar segment: the dimensions (the task) and the
-    * Start and End fields the bar element plots.
-    * @param names the gantt fields [start, end, milestone, progress], ALL-prefixed for the element that
-    *              plots the unbrushed data.
+    * Start and End fields the bar element plots, and the Baseline Start and End fields each
+    * bar carries when both are bound (rows that differ in a baseline are separate bars).
+    * @param names the gantt fields [start, end, milestone, progress, baselineStart,
+    *              baselineEnd], ALL-prefixed for the element that plots the unbrushed data.
     */
    private String[] getGanttSegmentKeys(String[] names) {
       List<String> keys = new ArrayList<>(xdims);
@@ -3932,13 +3933,25 @@ public abstract class GraphGenerator {
          }
       }
 
+      if(isGanttBaselineBound(names)) {
+         keys.add(names[4]);
+         keys.add(names[5]);
+      }
+
       return keys.toArray(new String[0]);
+   }
+
+   // check if both the Baseline Start and End are bound in the gantt fields
+   // [start, end, milestone, progress, baselineStart, baselineEnd]
+   private static boolean isGanttBaselineBound(String[] names) {
+      return names.length > 5 && names[4] != null && names[5] != null;
    }
 
    /**
     * The columns that belong to the milestone, which rows of one bar segment may differ in: the
     * milestone field and the fields of the milestone's own Shape, Size, Text and Color (the
-    * color only when it is not the bars' color).
+    * color only when it is not the bars' color). A lone bound baseline slot (Baseline Start
+    * or End without the other) draws nothing, so rows may differ in it too.
     */
    private Set<String> getGanttMilestoneColumns(GraphElement bar, PointElement point,
                                                 String[] names)
@@ -3947,6 +3960,14 @@ public abstract class GraphGenerator {
 
       if(names.length > 2 && names[2] != null) {
          cols.add(names[2]);
+      }
+
+      if(!isGanttBaselineBound(names)) {
+         for(int i = 4; i < Math.min(6, names.length); i++) {
+            if(names[i] != null) {
+               cols.add(names[i]);
+            }
+         }
       }
 
       if(point != null) {
@@ -3999,7 +4020,8 @@ public abstract class GraphGenerator {
     * legend) of the bars become a fixed color; a milestone with no color field gets one legend
     * entry, its diamond and its name, so the legend shows only the fields the author bound
     * plus what the diamond stands for.
-    * @param names the gantt fields [start, end, milestone, progress].
+    * @param names the gantt fields [start, end, milestone, progress, baselineStart,
+    *              baselineEnd].
     */
    private void scopeGanttColors(GraphElement elem, String[] names) {
       ColorFrame color = elem.getColorFrame();
@@ -4052,7 +4074,8 @@ public abstract class GraphGenerator {
     * Initialize the milestone's bound categorical frames (shape, size, and color unless the bars
     * share its color field) with the rows that have a milestone, so a row without one adds no
     * legend entry. Called once all the element's frames are set.
-    * @param names the gantt fields [start, end, milestone, progress].
+    * @param names the gantt fields [start, end, milestone, progress, baselineStart,
+    *              baselineEnd].
     */
    private void initGanttMilestoneFrames(GraphElement elem, String[] names) {
       if(!isGanttMilestone(elem)) {
@@ -4544,6 +4567,15 @@ public abstract class GraphGenerator {
             if(names.length > 3 && names[3] != null) {
                elem.setProgressVar(names[3]);
             }
+
+            // [.., baselineStart, baselineEnd]: each bar carries its row's two baseline
+            // dates, only when both are bound
+            if(names.length > 5 && names[4] != null && names[5] != null) {
+               GanttChartInfo ginfo = (GanttChartInfo) info;
+               elem.setBaselineVars(names[4], names[5]);
+               elem.setBaselineColor(ginfo.getBaselineColor());
+               elem.setBaselineFollowsBar(ginfo.isBaselineFollowsBar());
+            }
          }
 
          elements.add(elem);
@@ -4561,11 +4593,16 @@ public abstract class GraphGenerator {
                (ChartAggregateRef) ((GanttChartInfo) info).getRTMilestoneField();
             PointElement[] pointRef = new PointElement[1];
 
+            // a row with no bar and both baseline values is kept for its strip. a task and its
+            // baseline are keyed by the element's dimensions, as the element itself keys them
             if(vizContext.modern) {
+               boolean baseline = isGanttBaselineBound(names);
                elem.setGraphDataSelector(new GanttSegmentSelector(
                   () -> getGanttMilestoneColumns(elem, pointRef[0], names),
                   names.length > 0 ? names[0] : null,
-                  names.length > 1 ? names[1] : null, names.length > 2 ? names[2] : null));
+                  names.length > 1 ? names[1] : null, names.length > 2 ? names[2] : null,
+                  baseline ? names[4] : null, baseline ? names[5] : null,
+                  () -> Arrays.asList(elem.getDims())));
             }
             ShapeFrame frame = milestone.getShapeFrame();
 
@@ -5307,8 +5344,9 @@ public abstract class GraphGenerator {
             }
          }
          else if(GraphTypes.isGantt((chartType))) {
-            // [start, end, milestone, progress]. progress is never a var: the bar reads it
-            // per row (setProgressVar), a var would draw a second bar
+            // [start, end, milestone, progress, baselineStart, baselineEnd]. progress and the
+            // baseline are never vars: the bar reads them per row (setProgressVar,
+            // setBaselineVars), a var would draw a second bar
             if(elem instanceof IntervalElement) {
                chartType2 = CHART_BAR;
 
@@ -5769,6 +5807,12 @@ public abstract class GraphGenerator {
          ((IntervalElement) elem).getProgressVar() != null)
       {
          tiprefs.add(((IntervalElement) elem).getProgressVar());
+      }
+
+      // nor are its Baseline Start and End
+      if(elem instanceof IntervalElement bar && bar.getBaselineStartVar() != null) {
+         tiprefs.add(bar.getBaselineStartVar());
+         tiprefs.add(bar.getBaselineEndVar());
       }
 
       String[] paths = {};

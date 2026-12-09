@@ -15,10 +15,12 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, Input } from "@angular/core";
+import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { GraphTypes } from "../../../common/graph-types";
+import { ColorPicker } from "../../../widget/color-picker/color-picker.component";
+import { ChartEditorService } from "../../services/chart/chart-editor.service";
 import { DropHighlightDirective } from "../../widget/drophighlight.directive";
 import { ChartHighLowPane } from "./chart-high-low-pane.component";
 import { FieldPane } from "./field-pane.component";
@@ -37,38 +39,100 @@ class StubFieldPane {
    @Input() grayedOutValues: string[];
 }
 
+@Component({
+   selector: "cp-color-picker",
+   template: "",
+   standalone: true
+})
+class StubColorPicker {
+   @Input() color: string;
+   @Output() colorChanged = new EventEmitter<string>();
+}
+
 describe("ChartHighLowPane gantt slots", () => {
    let fixture: ComponentFixture<ChartHighLowPane>;
+   let editorService: any;
 
-   function render(chartType: number, vizModern: boolean = true): string[] {
+   function render(chartType: number, vizModern: boolean = true, extra: any = {}): string[] {
       fixture = TestBed.createComponent(ChartHighLowPane);
-      fixture.componentInstance.bindingModel = <any> { chartType: chartType, vizModern: vizModern };
+      fixture.componentInstance.bindingModel =
+         <any> { chartType: chartType, vizModern: vizModern, ...extra };
       fixture.detectChanges();
       return fixture.debugElement.queryAll(By.directive(StubFieldPane))
          .map(d => d.componentInstance.fieldType);
    }
 
+   function modeSelect(): HTMLSelectElement {
+      return fixture.nativeElement.querySelector("select.baseline-mode");
+   }
+
    beforeEach(() => {
-      TestBed.configureTestingModule({ imports: [ChartHighLowPane] })
+      editorService = { changeChartAesthetic: vi.fn() };
+      TestBed.configureTestingModule({
+         imports: [ChartHighLowPane],
+         providers: [{ provide: ChartEditorService, useValue: editorService }]
+      })
          .overrideComponent(ChartHighLowPane, {
-            remove: { imports: [FieldPane, DropHighlightDirective] },
-            add: { imports: [StubFieldPane] }
+            remove: { imports: [FieldPane, DropHighlightDirective, ColorPicker] },
+            add: { imports: [StubFieldPane, StubColorPicker] }
          });
    });
 
-   it("renders a Progress row after Milestone for a Gantt", () => {
+   it("renders Baseline Start and Baseline End after Progress for a modern Gantt", () => {
       const types = render(GraphTypes.CHART_GANTT);
-      expect(types).toEqual(["start", "end", "milestone", "progress"]);
+      expect(types).toEqual(
+         ["start", "end", "milestone", "progress", "baselineStart", "baselineEnd"]);
 
-      const pane = fixture.debugElement.queryAll(By.directive(StubFieldPane))[3];
-      expect(pane.componentInstance.displayLabel).toContain("Progress Measure");
+      const panes = fixture.debugElement.queryAll(By.directive(StubFieldPane));
+      expect(panes[3].componentInstance.displayLabel).toContain("Progress Measure");
+      expect(panes[4].componentInstance.displayLabel).toContain("Date Measure");
+      expect(panes[5].componentInstance.displayLabel).toContain("Date Measure");
    });
 
-   it("does not render a Progress row for a classic Gantt", () => {
+   it("does not render them on a classic Gantt or a non-Gantt", () => {
       expect(render(GraphTypes.CHART_GANTT, false)).toEqual(["start", "end", "milestone"]);
+      expect(modeSelect()).toBeNull();
+      expect(render(GraphTypes.CHART_BAR)).not.toContain("baselineStart");
+      expect(modeSelect()).toBeNull();
    });
 
-   it("does not render it for a non-Gantt", () => {
-      expect(render(GraphTypes.CHART_BAR)).not.toContain("progress");
+   it("shows the color control with Fixed and Same as bar, muted", () => {
+      render(GraphTypes.CHART_GANTT, true, { baselineColor: "#336699" });
+
+      const options = Array.from(modeSelect().options).map(o => o.value);
+      expect(options).toEqual(["fixed", "follows"]);
+      expect(modeSelect().value).toBe("fixed");
+
+      const picker = fixture.debugElement.query(By.directive(StubColorPicker));
+      expect(picker.componentInstance.color).toBe("#336699");
+   });
+
+   it("uses the default gray in the picker when no color is set", () => {
+      render(GraphTypes.CHART_GANTT);
+      const picker = fixture.debugElement.query(By.directive(StubColorPicker));
+      expect(picker.componentInstance.color).toBe("#999999");
+   });
+
+   it("changing the mode or color updates the binding model", () => {
+      render(GraphTypes.CHART_GANTT, true, { baselineColor: "#336699" });
+      const model: any = fixture.componentInstance.bindingModel;
+
+      fixture.debugElement.query(By.directive(StubColorPicker))
+         .componentInstance.colorChanged.emit("#ff0000");
+      expect(model.baselineColor).toBe("#ff0000");
+      expect(editorService.changeChartAesthetic).toHaveBeenCalledWith("baselineColor");
+
+      fixture.nativeElement.querySelector("button.baseline-reset").click();
+      expect(model.baselineColor).toBeNull();
+
+      modeSelect().value = "follows";
+      modeSelect().dispatchEvent(new Event("change"));
+      fixture.detectChanges();
+      expect(model.baselineFollowsBar).toBe(true);
+      expect(fixture.debugElement.query(By.directive(StubColorPicker))).toBeNull();
+
+      modeSelect().value = "fixed";
+      modeSelect().dispatchEvent(new Event("change"));
+      expect(model.baselineFollowsBar).toBe(false);
    });
 });

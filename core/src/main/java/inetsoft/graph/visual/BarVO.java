@@ -102,12 +102,14 @@ public class BarVO extends ElementVO {
 
       geomShape = shape;
       progress = geom.getProgress();
+      stripOnly = geom.isStripOnly();
 
       // a Gantt bar's done share runs from its Start end, the end away from the base, over
       // the progress share of the whole interval. it is kept in the bar's own logic space
       // (a rect coord does not move shapes), so the fill ends at the true date even when an
-      // axis bound cuts the bar off, and grows from Start on a reversed axis too
-      if(!Double.isNaN(progress) && !isPolar()) {
+      // axis bound cuts the bar off, and grows from Start on a reversed axis too. a segment
+      // drawn only for its baseline strip has no bar to fill
+      if(!Double.isNaN(progress) && !isPolar() && !stripOnly) {
          Rectangle2D bounds = shape.getBounds2D();
          double start = negative ? bounds.getMinY() : bounds.getMaxY();
          double done = negative ? start + progress * bounds.getHeight()
@@ -120,7 +122,22 @@ public class BarVO extends ElementVO {
          progress = Double.NaN;
       }
 
-      if(label != null) {
+      // a Gantt bar's baseline strip spans its two baseline dates along the bar, in the bar's
+      // own logic space as the done share above: it ends at the true dates even when an axis
+      // bound cuts it, and runs from the right end on a reversed axis. the dates are on the
+      // bar's own scale, measured from the bar's base (the last of its tuple)
+      if(!Double.isNaN(geom.getBaselineFrom()) && !isPolar() && !(this instanceof Bar3DVO)) {
+         double[] tuple = geom.getTuple();
+         double base = tuple[tuple.length - 1];
+         double from = loc.getY() + coord.getIntervalSize(geom.getBaselineFrom() - base);
+         double to = loc.getY() + coord.getIntervalSize(geom.getBaselineTo() - base);
+
+         baselineFrom = Math.min(from, to);
+         baselineTo = Math.max(from, to);
+      }
+
+      // a strip-only row has no bar to label
+      if(label != null && !stripOnly) {
          Object stackLabel = null;
 
          if(label.getClass().isArray()) {
@@ -373,7 +390,12 @@ public class BarVO extends ElementVO {
       }
 
       try {
-         paintBar(g, path, color, shape, fill, line, borderColor);
+         // a segment kept only for its baseline strip draws no bar
+         if(!stripOnly) {
+            paintBar(g, path, color, shape, fill, line, borderColor);
+         }
+
+         paintBaselineStrip(g, path);
       }
       finally {
          if(svg != null) {
@@ -449,6 +471,76 @@ public class BarVO extends ElementVO {
 
       return new Rectangle2D.Double(done.getX(), box.getY() - 1,
                                     done.getWidth(), box.getHeight() + 2);
+   }
+
+   /**
+    * Paint the Gantt baseline strip under the bar, in the strip's color at the bar's alpha,
+    * with the bar's corners.
+    * @param path the painted bar.
+    */
+   private void paintBaselineStrip(Graphics2D g2, Shape path) {
+      Rectangle2D bar = path.getBounds2D();
+      Rectangle2D strip = getStripBounds(bar);
+
+      if(strip == null) {
+         return;
+      }
+
+      IntervalElement elem = (IntervalElement) ((ElementGeometry) getGeometry()).getElement();
+      // a strip-only row has no bar color to follow
+      Color color = GanttBaselineStrip.color(elem.getBaselineColor(), elem.isBaselineFollowsBar(),
+                                             stripOnly ? null : getFillColor());
+      double r = cornerFraction(elem, bar);
+      double side = Math.min(bar.getWidth(), bar.getHeight());
+
+      g2.setColor(applyAlpha(color));
+      g2.fill(GanttBaselineStrip.shape(strip, r > 0 ? Math.min(r * side, side / 2) : 0));
+   }
+
+   /**
+    * The Gantt baseline strip's screen rectangle for a bar with these screen bounds: across the
+    * bar's dates in its free space below it (left of a bar that runs up the screen),
+    * after the gap. Null when the bar has no baseline or the strip does not fit in the lane.
+    * @param bar the bar's screen bounds.
+    */
+   private Rectangle2D getStripBounds(Rectangle2D bar) {
+      if(Double.isNaN(baselineFrom)) {
+         return null;
+      }
+
+      AffineTransform screen = getScreenTransform();
+      // with no rotation the bar runs up the screen, otherwise across it
+      boolean across = !GTool.isHorizontal(screen);
+      double height = GanttBaselineStrip.fit(across ? bar.getHeight() : bar.getWidth(),
+                                             getSizeFactor());
+
+      if(height <= 0) {
+         return null;
+      }
+
+      Rectangle2D logic = shape.getBounds2D();
+      Rectangle2D dates = transformShape(new Rectangle2D.Double(
+         logic.getX(), baselineFrom, logic.getWidth(), baselineTo - baselineFrom), screen)
+         .getBounds2D();
+      double min = GanttBaselineStrip.MIN_LENGTH_PX;
+      double gap = GanttBaselineStrip.GAP_PX;
+
+      if(across) {
+         double length = Math.max(min, dates.getWidth());
+         return new Rectangle2D.Double(dates.getCenterX() - length / 2,
+                                       bar.getMinY() - gap - height, length, height);
+      }
+
+      double length = Math.max(min, dates.getHeight());
+      return new Rectangle2D.Double(bar.getMinX() - gap - height,
+                                    dates.getCenterY() - length / 2, height, length);
+   }
+
+   /**
+    * Get the screen bounds of the Gantt baseline strip, null when none is drawn.
+    */
+   public Rectangle2D getBaselineStripBounds() {
+      return getStripBounds(getPath().getBounds2D());
    }
 
    /**
@@ -1333,6 +1425,19 @@ public class BarVO extends ElementVO {
     */
    @Override
    public Shape[] getShapes() {
+      // a segment kept only for its baseline strip is the strip's own rectangle, or an empty
+      // one at the segment when the strip does not fit
+      if(stripOnly) {
+         Rectangle2D strip = getBaselineStripBounds();
+
+         if(strip == null) {
+            Rectangle2D box = getPath().getBounds2D();
+            strip = new Rectangle2D.Double(box.getCenterX(), box.getCenterY(), 0, 0);
+         }
+
+         return new Shape[] {strip};
+      }
+
       // ensure the cache is populated
       getPath();
       // use pre-rounding bounds so the region rectangle matches the original
@@ -1340,12 +1445,12 @@ public class BarVO extends ElementVO {
       // for non-stacked rounded bars, pre-rounding bounds equals the path's
       // bounding box (rounding only clips corners, doesn't change the bbox).
       CachedShape cached = this.cachedShape.get();
+      Shape bar = cached != null && cached.roundingApplied ? cached.preRoundingBounds : getPath();
+      Rectangle2D strip = getBaselineStripBounds();
 
-      if(cached != null && cached.roundingApplied) {
-         return new Shape[] {cached.preRoundingBounds};
-      }
-
-      return new Shape[] {getPath()};
+      // the bar first (an overlay and the region's anchor use it), then its Gantt baseline
+      // strip, so hovering the strip shows the bar's tooltip
+      return strip == null ? new Shape[] {bar} : new Shape[] {bar, strip};
    }
 
    /**
@@ -1499,8 +1604,9 @@ public class BarVO extends ElementVO {
       }
 
       boolean clamped = base.isWidthClamped();
-      // the clamp needs screen pixels, so overlay a clamped base's unclamped shape
-      Rectangle2D bounds0 = clamped ? base.shape.getBounds2D()
+      // the clamp needs screen pixels, so overlay a clamped base's unclamped shape. a strip-only
+      // base's shapes are its strip, so overlay its segment
+      Rectangle2D bounds0 = clamped || base.stripOnly ? base.shape.getBounds2D()
          : ((ElementVO) vo).getShapes()[0].getBounds2D();
       Rectangle2D bounds = shape.getBounds2D();
       // make the overlay vo thiner than the base vo
@@ -1545,6 +1651,10 @@ public class BarVO extends ElementVO {
             : new Point2D.Double(bounds0.getCenterX(), bounds0.getCenterY());
          clusterSize = base.clusterSize;
       }
+
+      // the base bar's Gantt baseline strip stands for this (brushed) bar: a strip of its own
+      // would follow the thinner bar, so it is thinner and higher and paints over the base's
+      baselineFrom = baselineTo = Double.NaN;
    }
 
    /**
@@ -2270,6 +2380,11 @@ public class BarVO extends ElementVO {
    // the done share's extent along the bar in logic space, from the Start end
    private double progressFrom;
    private double progressTo;
+   // the Gantt baseline's extent along the bar in logic space, NaN for none
+   private double baselineFrom = Double.NaN;
+   private double baselineTo = Double.NaN;
+   // a segment kept only for its baseline strip, with no bar to draw
+   private boolean stripOnly;
    // the centre a clamped bar scales about, pre-screen; null for its own centre
    private Point2D clusterCenter;
    // the bars dodged into this bar's slot, which share its width floor

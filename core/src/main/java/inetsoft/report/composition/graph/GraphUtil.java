@@ -2336,6 +2336,18 @@ public class GraphUtil {
          if(GraphUtil.equalsName(progress, fld)) {
             return progress;
          }
+
+         ChartRef baselineStart = ((GanttChartInfo) info).getRTBaselineStartField();
+
+         if(GraphUtil.equalsName(baselineStart, fld)) {
+            return baselineStart;
+         }
+
+         ChartRef baselineEnd = ((GanttChartInfo) info).getRTBaselineEndField();
+
+         if(GraphUtil.equalsName(baselineEnd, fld)) {
+            return baselineEnd;
+         }
       }
 
       if(includeGroup) {
@@ -3706,7 +3718,9 @@ public class GraphUtil {
       return type == ChartConstants.DROP_REGION_START ||
          type == ChartConstants.DROP_REGION_END ||
          type == ChartConstants.DROP_REGION_MILESTONE ||
-         type == ChartConstants.DROP_REGION_PROGRESS;
+         type == ChartConstants.DROP_REGION_PROGRESS ||
+         type == ChartConstants.DROP_REGION_BASELINE_START ||
+         type == ChartConstants.DROP_REGION_BASELINE_END;
    }
 
    public static int getHighLowRegionType(String name) {

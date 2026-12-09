@@ -109,6 +109,14 @@ export class ChartConstants {
     */
    public static DROP_REGION_PROGRESS = 23;
    /**
+    * Drop to baseline start field of gantt.
+    */
+   public static DROP_REGION_BASELINE_START = 24;
+   /**
+    * Drop to baseline end field of gantt.
+    */
+   public static DROP_REGION_BASELINE_END = 25;
+   /**
     * Drill down op.
     */
    public static DRILL_DOWN_OP = "+";
