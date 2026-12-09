@@ -1277,6 +1277,39 @@ class PropertyAliasesTest {
       assertNull(PropertyAliases.labelFor("label", "submitGeneralPaneModel.labelPropPaneModel.label"));
    }
 
+   /**
+    * Bug #83617: the Selection List/Tree, Calendar and Range Slider options carry their Composer
+    * UI captions, and the calendar's min/max do not leak onto the gauge's min/max.
+    */
+   @Test
+   void selectionCalendarAndRangeSliderOptionsAreCaptioned() {
+      Map<String, List<String>> expected = Map.of(
+         "selectionlist", List.of("showType", "listHeight", "singleSelection", "submitOnChange",
+                                  "suppressBlank", "measure", "formula", "showText", "showBar"),
+         "selectiontree", List.of("showType", "listHeight", "singleSelection", "submitOnChange",
+                                  "suppressBlank", "measure", "formula", "showText", "showBar"),
+         "calendar", List.of("showType", "daySelection", "singleSelection", "submitOnChange",
+                             "min", "max"),
+         "timeslider", List.of("logScale", "upperInclusive", "tick", "currentValue", "showMin",
+                                "showMax", "submitOnChange"));
+
+      for(Map.Entry<String, List<String>> e : expected.entrySet()) {
+         Map<String, String> aliases = PropertyAliases.forType(e.getKey()).aliases();
+
+         for(String name : e.getValue()) {
+            assertNotNull(aliases.get(name), e.getKey() + "." + name + " is not aliased");
+            assertNotNull(PropertyAliases.labelFor(name, aliases.get(name)),
+                          e.getKey() + "." + name + " has no label");
+         }
+      }
+
+      assertEquals("Submit on Change", PropertyAliases.labelFor("submitOnChange"));
+      assertTrue(PropertyAliases.labelFor("showMin").startsWith("Minimum"));
+      assertTrue(PropertyAliases.labelFor("showMax").startsWith("Maximum"));
+      assertNull(PropertyAliases.labelFor("min", PropertyAliases.forType("gauge").aliases().get("min")));
+      assertNull(PropertyAliases.labelFor("max", PropertyAliases.forType("gauge").aliases().get("max")));
+   }
+
    /** An alias with no better caption than its own name must not fabricate one. */
    @Test
    void anOrdinaryAliasHasNoLabel() {

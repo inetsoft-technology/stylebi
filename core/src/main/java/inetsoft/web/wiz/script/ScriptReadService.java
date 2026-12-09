@@ -24,6 +24,7 @@ import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.internal.ClickableInputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.ClickableOutputVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.TextInputVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.web.wiz.pairing.EditorContext;
 import inetsoft.web.wiz.pairing.JoinSession;
@@ -80,7 +81,8 @@ public class ScriptReadService {
 
          if(supportsOnClick(info)) {
             targets.add(describe(ScriptTarget.Kind.ASSEMBLY_ON_CLICK, a.getName(),
-                                 !isBlank(getOnClick(info)), info.isScriptEnabled()));
+                                 !isBlank(getOnClick(info)), info.isScriptEnabled(),
+                                 info instanceof TextInputVSAssemblyInfo));
          }
       }
 
@@ -166,6 +168,17 @@ public class ScriptReadService {
    private static ScriptTargetInfo describe(ScriptTarget.Kind kind, String assembly,
                                             boolean hasScript, boolean enabled)
    {
+      return describe(kind, assembly, hasScript, enabled, false);
+   }
+
+   /**
+    * @param textInput whether the assembly is a TextInput, whose onClick script is the one the
+    *                  Composer's Script tab names "onEnter" (Redmine #83617).
+    */
+   private static ScriptTargetInfo describe(ScriptTarget.Kind kind, String assembly,
+                                            boolean hasScript, boolean enabled,
+                                            boolean textInput)
+   {
       ScriptTarget target;
 
       try {
@@ -181,7 +194,7 @@ public class ScriptReadService {
          null,                            // name: only a calc field is keyed by one
          null,                            // sql: SQL-vs-JavaScript is a calc-field distinction
          null,                            // baseOnDetail: likewise
-         label(kind, assembly), runsWhen(kind),
+         label(kind, assembly, textInput), runsWhen(kind, textInput),
          hasScript, enabled, enableScope(kind, assembly), "viewsheet", target.toString(),
          null);                           // expression: only a calc field carries one
    }
@@ -221,22 +234,22 @@ public class ScriptReadService {
          f.expression());
    }
 
-   private static String label(ScriptTarget.Kind kind, String assembly) {
+   private static String label(ScriptTarget.Kind kind, String assembly, boolean textInput) {
       return switch(kind) {
          case VIEWSHEET_ON_INIT -> "Viewsheet onInit";
          case VIEWSHEET_ON_LOAD -> "Viewsheet onLoad";
          case ASSEMBLY_MAIN -> assembly + " script";
-         case ASSEMBLY_ON_CLICK -> assembly + " onClick";
+         case ASSEMBLY_ON_CLICK -> textInput ? assembly + " onEnter (onClick)" : assembly + " onClick";
          default -> kind.wireName();
       };
    }
 
-   private static String runsWhen(ScriptTarget.Kind kind) {
+   private static String runsWhen(ScriptTarget.Kind kind, boolean textInput) {
       return switch(kind) {
          case VIEWSHEET_ON_INIT -> "once, at viewsheet initialization";
          case VIEWSHEET_ON_LOAD -> "on every refresh";
          case ASSEMBLY_MAIN -> "each time the assembly renders";
-         case ASSEMBLY_ON_CLICK -> "on user click";
+         case ASSEMBLY_ON_CLICK -> textInput ? "on user click (the Script tab's onEnter)" : "on user click";
          default -> "unknown";
       };
    }
