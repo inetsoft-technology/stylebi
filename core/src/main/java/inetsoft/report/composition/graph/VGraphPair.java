@@ -296,15 +296,21 @@ public class VGraphPair {
    }
 
    /**
-    * Fold an author's stored resize percent into the unit ratios.
+    * Fold an author's stored resize percent into the unit ratios. The width keeps its size
+    * relative to the plot, so a resize survives a container of another width (a mobile
+    * layout). The height of a chart other than a relation chart keeps the unit ratio the
+    * author set, which is a multiple of the minimum plot height: that minimum follows the
+    * number of rows, so a filter that leaves fewer rows shrinks the plot with them. A percent
+    * of the plot height would hold the plot at the same height for any number of rows.
     */
    static void applyResizePercent(VSChartInfo info, EGraph egraph, double initialWidthRatio,
                                   double initialHeightRatio)
    {
+      boolean relation = egraph != null && egraph.getElementCount() > 0 &&
+         egraph.getElement(0) instanceof RelationElement;
+
       // a relation chart's percent is of the initial ratio 1 it reports, so its size holds
-      if(egraph != null && egraph.getElementCount() > 0 &&
-         egraph.getElement(0) instanceof RelationElement)
-      {
+      if(relation) {
          initialWidthRatio = 1;
          initialHeightRatio = 1;
 
@@ -323,7 +329,7 @@ public class VGraphPair {
          info.setUnitWidthRatio(initialWidthRatio * info.getUnitWidthRatioPercent());
       }
 
-      if(info.isHeightResized() && info.getUnitHeightRatioPercent() >= 1) {
+      if(relation && info.isHeightResized() && info.getUnitHeightRatioPercent() >= 1) {
          info.setUnitHeightRatio(initialHeightRatio * info.getUnitHeightRatioPercent());
       }
    }
