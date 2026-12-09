@@ -39,6 +39,8 @@
  *   node gen-dark.js <repo>/web/projects/portal/src <repo>/web/projects/portal/src/assets/shell-dark/chart-type
  * and if the map itself must change, change `derive` below with it.
  */
+import { execFileSync } from "node:child_process";
+import { execPath } from "node:process";
 import { existsSync, readdirSync, readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
@@ -57,6 +59,35 @@ const pairs = [...paneScss.matchAll(
    /\.chart-style-img-([\w-]+)\s*\{\s*background-image:\s*url\('\.\.\/\.\.\/\.\.\/assets\/([^']+)\.svg'\)/g)]
    .map(m => ({ cls: m[1], stem: m[2] }));
 const stems = pairs.map(p => p.stem);
+
+// the 40 light (class, stem) pairs, pinned in the light rules' order (chart-style-pane.component.scss)
+const PINNED: [string, string][] = [
+   ["auto", "auto"], ["bar", "bar"], ["3dbar", "3d_bar"], ["line", "line"], ["area", "area"],
+   ["point", "point"], ["pie", "pie"], ["donut", "donut"], ["sunburst", "sunburst"],
+   ["treemap", "treemap"], ["circle-pack", "circle_packing"], ["icicle", "icicle"], ["3dpie", "3d_pie"],
+   ["radar", "radar"], ["filledRadar", "filled_radar"], ["stock", "stock"], ["candle", "candle"],
+   ["boxplot", "boxplot"], ["mekko", "mekko"], ["tree", "tree"], ["network", "network"],
+   ["circle-network", "circle-network"], ["gantt", "gantt"], ["funnel", "funnel"],
+   ["waterfall", "waterfall"], ["pareto", "pareto"], ["map", "map"], ["stackBar", "stack_bar"],
+   ["stack3DBar", "stack_3d_bar"], ["stackLine", "stack_line"], ["stackArea", "stack_area"],
+   ["stackPoint", "stack_point"], ["step", "step"], ["stack-step", "stack-step"], ["jump", "jump"],
+   ["step-area", "step-area"], ["stack-step-area", "stack-step-area"], ["interval", "interval"],
+   ["scatter-contour", "scatter-contour"], ["map-contour", "map-contour"],
+];
+
+// the component scss compiled, without comments. Compiled by the sass command line in a node child
+// process (sass's JS API refuses to compile in jsdom), once, from the describe's beforeAll.
+const compiledPane = (): string => {
+   const web = join(src, "..", "..", "..");
+   return execFileSync(execPath, [
+      join(web, "node_modules", "sass", "sass.js"),
+      `--load-path=${web}`,
+      `--load-path=${join(web, "node_modules")}`,
+      "--no-source-map",
+      "--quiet",
+      join(src, "app", "binding", "widget", "chart-style-pane.component.scss"),
+   ], { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 }).replace(/\/\*[\s\S]*?\*\//g, "");
+};
 
 const FRAME = ["#F0F0F0", "#49454F"];   // $dark-border-default
 const GLYPH = ["#646464", "#ADA8B4"];   // $dark-text-muted
@@ -232,5 +263,56 @@ describe("dark chart-type icons (PR14)", () => {
       expectRatio(ratio(FRAME[1], surface), 1.65, "V1 frame");     // accepted: decorative, mirrors light
       expectRatio(ratio(GLYPH[1], surface), 6.64, "V2 wand");      // 1.4.11 non-text: 3.0
       expectRatio(ratio(NEUTRAL[1], surface), 2.30, "V3 neutrals"); // accepted: decorative, mirrors light
+   });
+
+   describe("in the picker's component styles", () => {
+      // the compiled rules, as (selector, declarations) in source order
+      let compiled: { selector: string, body: string }[];
+      let css: string;
+
+      beforeAll(() => {
+         css = compiledPane();
+         compiled = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m => ({
+            selector: m[1].replace(/\s+/g, " ").trim(),
+            body: m[2].replace(/\s+/g, " ").trim(),
+         }));
+      });
+
+      it("maps every light class to its dark twin, one to one", () => {
+         // keys and values quoted: 3dbar and 3dpie would otherwise parse as numbers with units
+         const map = paneScss.match(/\$chart-type-icons:\s*\(([\s\S]*?)\);/);
+         expect(map, "no $chart-type-icons map in the component scss").not.toBeNull();
+
+         const entries = [...map[1].matchAll(/"([^"]+)":\s*"([^"]+)"/g)].map(m => ({ cls: m[1], stem: m[2] }));
+         const rest = map[1].replace(/"([^"]+)":\s*"([^"]+)"/g, "").replace(/\/\/[^\n]*/g, "");
+         expect(rest.replace(/[\s,]/g, ""), "an unquoted map entry").toBe("");
+
+         expectFortyLightRules();
+         expect(entries.length, "map entries").toBe(40);
+         expect(entries).toEqual(pairs);
+      });
+
+      it("chooses the dark files only under :host-context(.shell-dark)", () => {
+         const dark = compiled.filter(r => r.body.includes("shell-dark/chart-type"));
+         const expected = pairs.map(p => ({
+            selector: `:host-context(.shell-dark) .chart-style-img-${p.cls}`,
+            body: `background-image: url("../../../assets/shell-dark/chart-type/${p.stem}-dark.svg");`,
+         }));
+
+         expectFortyLightRules();
+         expect(dark).toEqual(expected);
+         expect(css.split("shell-dark/chart-type").length - 1, "other rules naming the dark folder").toBe(40);
+      });
+
+      it("leaves the 40 light rules as they were", () => {
+         const light = compiled
+            .filter(r => /^\.chart-style-img-[\w-]+$/.test(r.selector))
+            .map(r => [r.selector, r.body]);
+
+         expect(light).toEqual(PINNED.map(([cls, stem]) => [
+            `.chart-style-img-${cls}`, `background-image: url("../../../assets/${stem}.svg");`,
+         ]));
+         expect(pairs.map(p => [p.cls, p.stem])).toEqual(PINNED);
+      });
    });
 });

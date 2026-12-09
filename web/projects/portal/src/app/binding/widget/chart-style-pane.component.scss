@@ -175,6 +175,62 @@
   background-image: url('../../../assets/map-contour.svg');
 }
 
+// The picker's (class, file stem) pairs, as the light rules above name them. Quoted: 3dbar and 3dpie
+// would otherwise parse as numbers with units.
+$chart-type-icons: (
+  "auto": "auto",
+  "bar": "bar",
+  "3dbar": "3d_bar",
+  "line": "line",
+  "area": "area",
+  "point": "point",
+  "pie": "pie",
+  "donut": "donut",
+  "sunburst": "sunburst",
+  "treemap": "treemap",
+  "circle-pack": "circle_packing",
+  "icicle": "icicle",
+  "3dpie": "3d_pie",
+  "radar": "radar",
+  "filledRadar": "filled_radar",
+  "stock": "stock",
+  "candle": "candle",
+  "boxplot": "boxplot",
+  "mekko": "mekko",
+  "tree": "tree",
+  "network": "network",
+  "circle-network": "circle-network",
+  "gantt": "gantt",
+  "funnel": "funnel",
+  "waterfall": "waterfall",
+  "pareto": "pareto",
+  "map": "map",
+  "stackBar": "stack_bar",
+  "stack3DBar": "stack_3d_bar",
+  "stackLine": "stack_line",
+  "stackArea": "stack_area",
+  "stackPoint": "stack_point",
+  "step": "step",
+  "stack-step": "stack-step",
+  "jump": "jump",
+  "step-area": "step-area",
+  "stack-step-area": "stack-step-area",
+  "interval": "interval",
+  "scatter-contour": "scatter-contour",
+  "map-contour": "map-contour"
+);
+
+// Dark shell: the same pictures with the frame and neutral greys in dark roles and real holes; the
+// series colours are byte-identical (scss/shell-dark-chart-type-icons.spec.ts). Light keeps the files
+// above. The files are <stem>-dark.svg: Angular names component-style resources media/[name].
+:host-context(.shell-dark) {
+  @each $class, $file in $chart-type-icons {
+    .chart-style-img-#{$class} {
+      background-image: url('../../../assets/shell-dark/chart-type/#{$file}-dark.svg');
+    }
+  }
+}
+
 .chart-style-img {
   background-repeat: no-repeat;
   display: inline-block;
