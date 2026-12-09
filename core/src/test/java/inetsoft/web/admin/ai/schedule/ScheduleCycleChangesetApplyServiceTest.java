@@ -22,7 +22,10 @@ import inetsoft.sree.internal.DataCycleManager;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.sree.security.Permission;
 import inetsoft.sree.security.ResourceAction;
+import inetsoft.sree.security.SecurityEngine;
+import inetsoft.sree.security.SecurityProvider;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.ai.AdminBackupService;
 import inetsoft.web.admin.ai.AdminChangesetApplyService;
@@ -35,6 +38,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Answers;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -76,6 +80,8 @@ class ScheduleCycleChangesetApplyServiceTest {
    private MockedStatic<SreeEnv> sreeEnv;
    private MockedStatic<Tool> tool;
    private MockedStatic<Audit> auditStatic;
+   private Audit auditMock;
+   private MockedStatic<SecurityEngine> securityEngineStatic;
    private MockedStatic<OrganizationManager> orgManagerStatic;
 
    @BeforeEach void setUp() throws Exception {
@@ -102,7 +108,7 @@ class ScheduleCycleChangesetApplyServiceTest {
             return s.substring(4);
          });
 
-      Audit auditMock = mock(Audit.class);
+      auditMock = mock(Audit.class);
       auditStatic = mockStatic(Audit.class, withSettings().strictness(Strictness.LENIENT));
       auditStatic.when(Audit::getInstance).thenReturn(auditMock);
 
@@ -110,6 +116,14 @@ class ScheduleCycleChangesetApplyServiceTest {
       when(orgManager.getCurrentOrgID(any(Principal.class))).thenReturn("host-org");
       orgManagerStatic = mockStatic(OrganizationManager.class, withSettings().lenient());
       orgManagerStatic.when(OrganizationManager::getInstance).thenReturn(orgManager);
+
+      // ActionRecord's constructor looks the user up through the static SecurityEngine singleton
+      SecurityProvider noSuchUserProvider = mock(SecurityProvider.class, withSettings().lenient());
+      when(noSuchUserProvider.getUser(any())).thenReturn(null);
+      SecurityEngine staticSecurityEngine = mock(SecurityEngine.class, withSettings().lenient());
+      when(staticSecurityEngine.getSecurityProvider()).thenReturn(noSuchUserProvider);
+      securityEngineStatic = mockStatic(SecurityEngine.class, withSettings().lenient());
+      securityEngineStatic.when(SecurityEngine::getSecurity).thenReturn(staticSecurityEngine);
    }
 
    @AfterEach void tearDown() {
@@ -117,6 +131,7 @@ class ScheduleCycleChangesetApplyServiceTest {
       tool.close();
       auditStatic.close();
       orgManagerStatic.close();
+      securityEngineStatic.close();
    }
 
    // -------------------------------------------------------------------------
@@ -169,6 +184,45 @@ class ScheduleCycleChangesetApplyServiceTest {
       assertNull(result.backupRef());
       verify(backupService, never()).backup(anyString());
       verify(cycleGateway).createCycle(any(), eq(user));
+   }
+
+   @Test void aCreateWritesACycleCreateModificationHistoryRecord() throws Exception {
+      when(cycleGateway.cycleExists("NewCycle", user)).thenReturn(false);
+      DataCycleManager.DataCycleAsset[] state = { null };
+      when(cycleGateway.currentAsset(eq("NewCycle"), eq("host-org"))).thenAnswer(inv -> state[0]);
+      doAnswer(inv -> { state[0] = asset("NewCycle"); return null; })
+         .when(cycleGateway).createCycle(argThat(s -> "NewCycle".equals(s.name())), eq(user));
+
+      apply(createChange("NewCycle"));
+
+      ActionRecord record = capturedActionRecord();
+      assertEquals(ActionRecord.ACTION_NAME_CREATE, record.getActionName());
+      assertEquals(ActionRecord.OBJECT_TYPE_CYCLE, record.getObjectType());
+      assertEquals("NewCycle", record.getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, record.getActionStatus());
+   }
+
+   @Test void aCreateThatThrowsWritesAFailureCycleCreateRecordAndStillThrowsOut()
+      throws Exception
+   {
+      when(cycleGateway.cycleExists("NewCycle", user)).thenReturn(false);
+      doThrow(new IllegalStateException("boom"))
+         .when(cycleGateway).createCycle(argThat(s -> "NewCycle".equals(s.name())), eq(user));
+
+      ApplyResult result = apply(createChange("NewCycle"));
+
+      assertNotEquals(AdminChangesetApplyService.STATUS_APPLIED, result.status());
+      ActionRecord record = capturedActionRecord();
+      assertEquals(ActionRecord.ACTION_NAME_CREATE, record.getActionName());
+      assertEquals("NewCycle", record.getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, record.getActionStatus());
+      assertEquals("boom", record.getActionError());
+   }
+
+   private ActionRecord capturedActionRecord() {
+      ArgumentCaptor<ActionRecord> captor = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(auditMock).auditAction(captor.capture(), eq(user));
+      return captor.getValue();
    }
 
    @Test void appliesAnUpdateAndReportsApplied() throws Exception {
