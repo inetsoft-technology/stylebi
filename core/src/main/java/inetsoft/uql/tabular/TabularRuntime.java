@@ -20,11 +20,19 @@ package inetsoft.uql.tabular;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.internal.table.TableFormat;
 import inetsoft.uql.*;
+import inetsoft.util.CancelledException;
+import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
+import inetsoft.util.UserMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.text.Format;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.function.Supplier;
 
 /**
@@ -111,6 +119,66 @@ public abstract class TabularRuntime {
       }
 
       LOG.error("Query failed", e);
-      return supplier.get();
+      XTableNode node = supplier.get();
+
+      if(node != null) {
+         return node;
+      }
+
+      if(isCancel(e)) {
+         CancelledException cancel = CancelledException.find(e);
+         throw cancel != null ? cancel : new CancelledException();
+      }
+
+      // A null result here means the query failed, and returning it would show the failure as
+      // an empty table. Throw the connector's own message without a cause so it is the text the
+      // query layer reports (it reports the deepest cause), as the REST runtime does (Bug #83656).
+      throw new RuntimeException(failureMessage(e));
+   }
+
+   private static boolean isCancel(Throwable e) {
+      Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      for(Throwable t = e; t != null && seen.add(t); t = t.getCause()) {
+         if(t instanceof InterruptedException || t instanceof CancellationException ||
+            t instanceof CancelledException)
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   private static String failureMessage(Throwable e) {
+      List<UserMessage> messages = CoreTool.peekUserMessages();
+
+      for(int i = messages.size() - 1; i >= 0; i--) {
+         UserMessage message = messages.get(i);
+         String text = message == null ? null : singleLine(message.getMessage());
+
+         if(text != null) {
+            return text;
+         }
+      }
+
+      Throwable root = e;
+      Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      while(root.getCause() != null && seen.add(root)) {
+         root = root.getCause();
+      }
+
+      String text = singleLine(root.getMessage());
+      return "Query failed: " + (text != null ? text : root.getClass().getSimpleName());
+   }
+
+   private static String singleLine(String text) {
+      if(text == null) {
+         return null;
+      }
+
+      text = text.replaceAll("\\s*[\\r\\n]+\\s*", " ").trim();
+      return text.isEmpty() ? null : text;
    }
 }

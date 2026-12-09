@@ -609,8 +609,8 @@ class ElasticCatalogTests {
       ElasticRestQuery query = fill(runtime.describeDataset(dataSource, "dated"));
       query.setMappingIndex("nosuchindex");
 
-      assertNull(runtime.runQuery(query, new VariableTable()),
-                 "a table that silently fell back to inference would contradict its description");
+      assertThrows(RuntimeException.class, () -> runtime.runQuery(query, new VariableTable()),
+                "a table that silently fell back to inference would contradict its description");
    }
 
    @Test
