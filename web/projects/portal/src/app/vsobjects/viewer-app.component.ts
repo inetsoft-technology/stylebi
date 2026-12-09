@@ -1612,9 +1612,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    /**
     * The viewer-side "fit to screen" zoom is only offered when the designer has not already
     * enabled server-side scale to screen, which re-lays out the assemblies for the viewport.
+    * It is not offered in embed mode, where the embed height follows the content bounds.
     */
    isFitZoomVisible(): boolean {
-      return !this.scaleToScreen && !this.preview;
+      return !this.scaleToScreen && !this.preview && !this.embed;
    }
 
    /**

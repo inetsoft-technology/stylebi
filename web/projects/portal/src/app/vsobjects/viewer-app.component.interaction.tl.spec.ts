@@ -66,6 +66,7 @@
 import { waitFor } from "@testing-library/angular";
 
 import { KeepAwakeService } from "../common/services/keep-awake.service";
+import { ZoomOptions } from "./model/layout/zoom-options";
 import {
    VS_CLIENT_MOCK,
    STOMP_CLIENT_MOCK,
@@ -358,6 +359,143 @@ describe("ViewerAppComponent — zoom()", () => {
 
       expect(comp.scale).toBeCloseTo(2.0);
       expect(SCALE_SERVICE_MOCK.setScale).not.toHaveBeenCalled();
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 7b — Fit to Screen and custom zoom
+// ---------------------------------------------------------------------------
+
+describe("ViewerAppComponent — Fit to Screen and custom zoom", () => {
+   function setViewport(comp: any, width: number, height: number, right: number, bottom: number) {
+      comp.viewerRoot = {nativeElement: {clientWidth: width, clientHeight: height}};
+      comp.allAssemblyBounds = {top: 0, left: 0, right, bottom};
+   }
+
+   it("should scale to the tighter of the width and height ratios", async () => {
+      const { comp } = await renderComponent();
+      setViewport(comp, 500, 400, 1000, 400);
+
+      comp.zoomLayout(ZoomOptions.ZOOM_FIT);
+
+      expect(comp.fitToScreen).toBe(true);
+      expect(comp.scale).toBeCloseTo(0.5);
+      expect(SCALE_SERVICE_MOCK.setScale).toHaveBeenCalledWith(expect.closeTo(0.5));
+   });
+
+   it("should clamp the fit scale to the zoom range", async () => {
+      const { comp } = await renderComponent();
+      setViewport(comp, 100, 100, 10000, 10000);
+
+      comp.zoomLayout(ZoomOptions.ZOOM_FIT);
+      expect(comp.scale).toBeCloseTo(0.2);
+
+      setViewport(comp, 5000, 5000, 100, 100);
+      (comp as any).applyFitScale();
+      expect(comp.scale).toBeCloseTo(2.0);
+   });
+
+   it("should leave the scale unchanged when there are no assembly bounds", async () => {
+      const { comp } = await renderComponent();
+      setViewport(comp, 500, 400, 0, 0);
+      comp.scale = 1;
+
+      comp.zoomLayout(ZoomOptions.ZOOM_FIT);
+
+      expect(comp.scale).toBe(1);
+      expect(SCALE_SERVICE_MOCK.setScale).not.toHaveBeenCalled();
+   });
+
+   it("should mark only Fit as selected while fitting and turn it off for a preset", async () => {
+      const { comp } = await renderComponent();
+      setViewport(comp, 500, 400, 1000, 400);
+
+      comp.zoomLayout(ZoomOptions.ZOOM_FIT);
+      expect(comp.isZoomItemSelected(ZoomOptions.ZOOM_FIT)).toBe(true);
+      expect(comp.isZoomItemSelected(ZoomOptions.ZOOM_100)).toBe(false);
+
+      comp.zoomLayout(ZoomOptions.ZOOM_100);
+      expect(comp.fitToScreen).toBe(false);
+      expect(comp.isZoomItemSelected(ZoomOptions.ZOOM_100)).toBe(true);
+   });
+
+   it("should turn Fit off when zooming in or out", async () => {
+      const { comp } = await renderComponent();
+      setViewport(comp, 500, 400, 1000, 400);
+      comp.zoomLayout(ZoomOptions.ZOOM_FIT);
+
+      comp.zoom(false);
+
+      expect(comp.fitToScreen).toBe(false);
+   });
+
+   it("should offer Fit only without server scale to screen, preview or embed", async () => {
+      const { comp } = await renderComponent();
+      comp.scaleToScreen = false;
+      comp.preview = false;
+      comp.embed = false;
+      expect(comp.isFitZoomVisible()).toBe(true);
+
+      comp.scaleToScreen = true;
+      expect(comp.isFitZoomVisible()).toBe(false);
+      comp.scaleToScreen = false;
+
+      comp.preview = true;
+      expect(comp.isFitZoomVisible()).toBe(false);
+      comp.preview = false;
+
+      comp.embed = true;
+      expect(comp.isFitZoomVisible()).toBe(false);
+   });
+
+   it("should apply a custom zoom percentage and clamp it", async () => {
+      const { comp } = await renderComponent();
+      const input = {value: "85"} as HTMLInputElement;
+
+      comp.setCustomZoom(input);
+      expect(comp.scale).toBeCloseTo(0.85);
+      expect(input.value).toBe("85");
+
+      input.value = "500";
+      comp.setCustomZoom(input);
+      expect(comp.scale).toBeCloseTo(2.0);
+      expect(input.value).toBe("200");
+
+      input.value = "5";
+      comp.setCustomZoom(input);
+      expect(comp.scale).toBeCloseTo(0.2);
+      expect(input.value).toBe("20");
+   });
+
+   it("should ignore blank or non-numeric custom zoom input and reset the field", async () => {
+      const { comp } = await renderComponent();
+      comp.scale = 1.4;
+      const input = {value: "abc"} as HTMLInputElement;
+
+      comp.setCustomZoom(input);
+
+      expect(comp.scale).toBe(1.4);
+      expect(input.value).toBe("140");
+   });
+
+   it("should turn Fit off when a custom zoom is applied", async () => {
+      const { comp } = await renderComponent();
+      setViewport(comp, 500, 400, 1000, 400);
+      comp.zoomLayout(ZoomOptions.ZOOM_FIT);
+
+      comp.setCustomZoom({value: "120"} as HTMLInputElement);
+
+      expect(comp.fitToScreen).toBe(false);
+      expect(comp.scale).toBeCloseTo(1.2);
+   });
+
+   it("should keep Zoom Out within the minimum after a custom zoom", async () => {
+      const { comp } = await renderComponent();
+      comp.scale = 0.3;
+
+      comp.zoom(true);
+
+      expect(comp.scale).toBeCloseTo(0.2);
    });
 });
 
