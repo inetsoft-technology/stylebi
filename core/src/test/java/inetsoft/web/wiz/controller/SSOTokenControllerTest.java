@@ -31,6 +31,10 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.security.Principal;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -43,11 +47,13 @@ import static org.mockito.Mockito.*;
 class SSOTokenControllerTest {
 
    private SSOTokenController controller;
+   private SSOTokenService tokenService;
    private MockedStatic<SreeEnv> sreeEnvMock;
 
    @BeforeEach
    void setUp() {
-      controller = new SSOTokenController(mock(SSOTokenService.class));
+      tokenService = mock(SSOTokenService.class);
+      controller = new SSOTokenController(tokenService);
 
       sreeEnvMock = mockStatic(SreeEnv.class);
       sreeEnvMock.when(() -> SreeEnv.getProperty(AIAssistantController.CHAT_APP_SERVER_URL))
@@ -293,5 +299,126 @@ class SSOTokenControllerTest {
       assertNotNull(html);
       assertFalse(html.contains("<script>"), "Raw <script> must never appear unescaped");
       assertTrue(html.contains("&lt;script&gt;"), "Interpolated values must be HTML-escaped");
+   }
+
+   /**
+    * Runs {@code authorize} for a signed-in user and returns the {@code sessionBound} argument the
+    * token was issued with (Bug #83567), or fails when no token was issued.
+    */
+   private boolean issuedSessionBound(String callback) throws Exception {
+      clearInvocations(tokenService);
+      HttpServletRequest request = mockRequest();
+      when(request.getUserPrincipal()).thenReturn(mock(Principal.class));
+      HttpServletResponse response = mock(HttpServletResponse.class);
+      when(response.getWriter()).thenReturn(new PrintWriter(new StringWriter()));
+      when(tokenService.createSSOToken(any(), anyString(), any(), anyBoolean()))
+         .thenReturn("tok");
+
+      controller.authorize(callback, null, request, response);
+
+      ArgumentCaptor<Boolean> bound = ArgumentCaptor.forClass(Boolean.class);
+      verify(tokenService).createSSOToken(any(), anyString(), isNull(), bound.capture());
+      return bound.getValue();
+   }
+
+   @Test
+   void authorize_exactWizPortalCallback_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound("https://wiz.example.com/api/wiz/auth/callback"));
+   }
+
+   @Test
+   void authorize_wizCallbackWithNonce_isSessionUnbound() throws Exception {
+      assertFalse(issuedSessionBound(
+         "https://wiz.example.com/api/wiz/auth/callback?nonce=abc"));
+   }
+
+   @Test
+   void authorize_styleBIOriginCallbackWithNonce_isSessionUnbound() throws Exception {
+      // the plugin's deployment host can be StyleBI itself, which getWizCallbacks does not hold
+      assertFalse(issuedSessionBound(
+         "https://stylebi.example.com/api/wiz/auth/callback?nonce=abc"));
+   }
+
+   @Test
+   void authorize_orgSubdomainWizCallbackWithNonce_isSessionUnbound() throws Exception {
+      try(MockedStatic<SUtil> sutil = mockStatic(SUtil.class)) {
+         HttpServletRequest request = orgRequest(sutil, "organization0", "domain");
+         HttpServletResponse response = mock(HttpServletResponse.class);
+         when(response.getWriter()).thenReturn(new PrintWriter(new StringWriter()));
+         when(tokenService.createSSOToken(any(), anyString(), any(), anyBoolean()))
+            .thenReturn("tok");
+
+         controller.authorize(
+            "https://organization0.wiz.example.com/api/wiz/auth/callback?nonce=abc", null,
+            request, response);
+
+         ArgumentCaptor<Boolean> bound = ArgumentCaptor.forClass(Boolean.class);
+         verify(tokenService).createSSOToken(any(), anyString(), isNull(), bound.capture());
+         assertFalse(bound.getValue());
+      }
+   }
+
+   @Test
+   void authorize_trailingSlashCallbackWithNonce_isSessionUnbound() throws Exception {
+      assertFalse(issuedSessionBound(
+         "https://wiz.example.com/api/wiz/auth/callback/?nonce=abc"));
+   }
+
+   @Test
+   void authorize_upperCaseHostCallbackWithNonce_isSessionUnbound() throws Exception {
+      assertFalse(issuedSessionBound(
+         "HTTPS://WIZ.EXAMPLE.COM/api/wiz/auth/callback?nonce=abc"));
+   }
+
+   @Test
+   void authorize_nonceAmongOtherParameters_isSessionUnbound() throws Exception {
+      assertFalse(issuedSessionBound(
+         "https://wiz.example.com/api/wiz/auth/callback?x=1&nonce=abc"));
+   }
+
+   @Test
+   void authorize_emptyNonce_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound(
+         "https://wiz.example.com/api/wiz/auth/callback?nonce="));
+   }
+
+   @Test
+   void authorize_noNonceParameter_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound(
+         "https://wiz.example.com/api/wiz/auth/callback?state=abc"));
+   }
+
+   @Test
+   void authorize_nonceOnlyInFragment_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound(
+         "https://wiz.example.com/api/wiz/auth/callback?state=abc#nonce=abc"));
+      assertTrue(issuedSessionBound(
+         "https://wiz.example.com/api/wiz/auth/callback?state=abc#x?nonce=abc"));
+   }
+
+   private boolean isPluginLoginCallback(String callback) {
+      return Boolean.TRUE.equals(
+         ReflectionTestUtils.invokeMethod(controller, "isPluginLoginCallback", callback));
+   }
+
+   @Test
+   void isPluginLoginCallback_fragmentOnlyOrUnparsable_false() {
+      assertFalse(isPluginLoginCallback("https://wiz.example.com/api/wiz/auth/callback#nonce=abc"));
+      assertFalse(isPluginLoginCallback("https://wiz.example.com/api/wiz/auth/callback?nonce=a b"));
+      assertFalse(isPluginLoginCallback(null));
+      assertTrue(isPluginLoginCallback("https://wiz.example.com/api/wiz/auth/callback?nonce=a"));
+   }
+
+   @Test
+   void authorize_assistantProxyCallback_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound(
+         "https://stylebi.example.com/api/assistant/proxy/api/wiz/auth/callback-x"));
+      assertTrue(issuedSessionBound(
+         "https://stylebi.example.com/api/assistant/proxy?nonce=abc"));
+   }
+
+   @Test
+   void authorize_chatAppCallbackWithoutNonce_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound("https://chat.example.com/api/wiz/auth/callback"));
    }
 }

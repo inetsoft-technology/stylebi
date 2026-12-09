@@ -276,6 +276,22 @@ class WizServiceAuthenticationFilterTest {
       return jwt;
    }
 
+   /** A token of {@code clientSession} whose {@code sessionBound} claim is {@code value}. */
+   private SignedJWT sessionBoundToken(String clientSession, Object value) throws Exception {
+      JWTClaimsSet claims = new JWTClaimsSet.Builder()
+         .subject(new IdentityID("alice", "default").convertToKey())
+         .audience(List.of("wiz-service"))
+         .expirationTime(new Date((System.currentTimeMillis() / 1000L + 3600L) * 1000L))
+         .claim("organizationId", "default")
+         .claim("roles", List.of())
+         .claim("clientSession", clientSession)
+         .claim("sessionBound", value)
+         .build();
+      SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.RS256), claims);
+      jwt.sign(new RSASSASigner(keyPair.getPrivate()));
+      return jwt;
+   }
+
    /** Runs the filter on a Bearer request; the principal the chain saw is returned, or null. */
    private Principal serve(SignedJWT jwt, MockHttpServletResponse response) throws Exception {
       MockHttpServletRequest request = wizPathRequest();
@@ -366,6 +382,54 @@ class WizServiceAuthenticationFilterTest {
       // another session of the same user is unaffected
       assertNotNull(serve(signedToken("alice", "default", "browser-session-2"),
                           new MockHttpServletResponse()));
+   }
+
+   // Bug #83567: a plugin-login token (sessionBound=false) outlives the browser session
+
+   @Test
+   void anUnboundTokenSurvivesTheLogoutOfItsBrowserSession() throws Exception {
+      WizTokenDenylist.revokeSession("browser-session-1", System.currentTimeMillis() + 60_000L);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      Principal principal = serve(sessionBoundToken("browser-session-1", Boolean.FALSE), response);
+
+      assertNotNull(principal);
+      assertEquals(200, response.getStatus());
+      assertEquals("false",
+         ((SRPrincipal) principal).getProperty(WizServiceAuthenticationFilter.SESSION_BOUND_PROPERTY));
+   }
+
+   @Test
+   void aBoundTokenLeavesNoUnboundMarkOnThePrincipal() throws Exception {
+      SRPrincipal principal = (SRPrincipal) serve(
+         signedToken("alice", "default", "browser-session-2"), new MockHttpServletResponse());
+
+      assertNotNull(principal);
+      assertNull(principal.getProperty(WizServiceAuthenticationFilter.SESSION_BOUND_PROPERTY));
+   }
+
+   @Test
+   void anExplicitlyBoundOrOddSessionBoundClaimIsStillRefusedAfterLogout() throws Exception {
+      WizTokenDenylist.revokeSession("browser-session-1", System.currentTimeMillis() + 60_000L);
+
+      // only a JSON false unbinds; true, a string, a number or null stay bound (fail closed)
+      for(Object value : new Object[] { Boolean.TRUE, "false", "FALSE", 0, null }) {
+         MockHttpServletResponse response = new MockHttpServletResponse();
+
+         assertNull(serve(sessionBoundToken("browser-session-1", value), response),
+                    "sessionBound=" + value);
+         assertEquals(401, response.getStatus(), "sessionBound=" + value);
+      }
+   }
+
+   @Test
+   void anUnboundTokenIsStillRefusedWhenItsOwnHashIsRevoked() throws Exception {
+      SignedJWT jwt = sessionBoundToken("browser-session-1", Boolean.FALSE);
+      WizTokenDenylist.revoke(WizTokenDenylist.hash(jwt), System.currentTimeMillis() + 60_000L);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      assertNull(serve(jwt, response));
+      assertEquals(401, response.getStatus());
    }
 
    @Test

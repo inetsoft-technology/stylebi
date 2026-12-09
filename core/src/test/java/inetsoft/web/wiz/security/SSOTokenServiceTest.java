@@ -433,4 +433,40 @@ class SSOTokenServiceTest {
             "JWKS key id must match the token header kid")
       );
    }
+
+   // Bug #83567: the sessionBound claim
+
+   private SRPrincipal browserPrincipal() {
+      inetsoft.sree.ClientInfo info = new inetsoft.sree.ClientInfo(
+         new IdentityID("alice", "orgA"), "10.0.0.1", "browser-session-1", Locale.US);
+      return new SRPrincipal(info, new IdentityID[0], new String[0], "orgA", 1L);
+   }
+
+   @Test
+   void createSSOToken_sessionBound_hasNoSessionBoundClaim() throws Exception {
+      SRPrincipal p = browserPrincipal();
+
+      for(String token : List.of(
+         service.createSSOToken(p, "https://test.example.com"),
+         service.createSSOToken(p, "https://test.example.com", null),
+         service.createSSOToken(p, "https://test.example.com", null, true)))
+      {
+         JWTClaimsSet claims = SignedJWT.parse(token).getJWTClaimsSet();
+         assertFalse(claims.getClaims().containsKey("sessionBound"));
+         assertEquals("browser-session-1", claims.getStringClaim("clientSession"));
+      }
+   }
+
+   @Test
+   void createSSOToken_sessionUnbound_carriesBooleanFalseAndTheSameClientSession()
+      throws Exception
+   {
+      String token = service.createSSOToken(
+         browserPrincipal(), "https://test.example.com", null, false);
+
+      JWTClaimsSet claims = SignedJWT.parse(token).getJWTClaimsSet();
+      assertEquals(Boolean.FALSE, claims.getClaim("sessionBound"));
+      assertEquals("browser-session-1", claims.getStringClaim("clientSession"));
+      assertEquals("10.0.0.1", claims.getStringClaim("clientAddress"));
+   }
 }
