@@ -6,11 +6,18 @@ import inetsoft.uql.viewsheet.DataVSAssembly;
 import inetsoft.uql.viewsheet.TextVSAssembly;
 import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.web.wiz.binding.BindableFieldsService;
+import inetsoft.web.wiz.binding.model.BindableField;
+import inetsoft.web.wiz.binding.model.BindableTable;
+import java.security.Principal;
+import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.*;
 
 /**
@@ -32,7 +39,7 @@ class WizBrowseDataServiceTest {
       when(vs.getAssembly("Chart1")).thenReturn(chartAssembly);
       when(chartAssembly.getTableName()).thenReturn("JOIN_SO_SOL");
 
-      WizBrowseDataService service = new WizBrowseDataService(vsService);
+      WizBrowseDataService service = new WizBrowseDataService(vsService, mock(BindableFieldsService.class));
 
       assertEquals("JOIN_SO_SOL", service.resolveWorksheetTableName(vs, "Chart1"));
    }
@@ -46,7 +53,7 @@ class WizBrowseDataServiceTest {
       when(vs.getAssembly("Text1")).thenReturn(textAssembly);
       when(textAssembly.getTableName()).thenReturn("JOIN_SO_SOL");
 
-      WizBrowseDataService service = new WizBrowseDataService(vsService);
+      WizBrowseDataService service = new WizBrowseDataService(vsService, mock(BindableFieldsService.class));
 
       assertEquals("JOIN_SO_SOL", service.resolveWorksheetTableName(vs, "Text1"));
    }
@@ -57,7 +64,7 @@ class WizBrowseDataServiceTest {
       Viewsheet vs = mock(Viewsheet.class);
       when(vs.getAssembly("Chart1")).thenReturn(null);
 
-      WizBrowseDataService service = new WizBrowseDataService(vsService);
+      WizBrowseDataService service = new WizBrowseDataService(vsService, mock(BindableFieldsService.class));
 
       assertThrows(IllegalArgumentException.class,
                    () -> service.resolveWorksheetTableName(vs, "Chart1"));
@@ -70,7 +77,7 @@ class WizBrowseDataServiceTest {
       VSAssembly nonBindableAssembly = mock(VSAssembly.class);
       when(vs.getAssembly("Chart1")).thenReturn(nonBindableAssembly);
 
-      WizBrowseDataService service = new WizBrowseDataService(vsService);
+      WizBrowseDataService service = new WizBrowseDataService(vsService, mock(BindableFieldsService.class));
 
       assertThrows(IllegalArgumentException.class,
                    () -> service.resolveWorksheetTableName(vs, "Chart1"));
@@ -84,7 +91,7 @@ class WizBrowseDataServiceTest {
       when(vs.getAssembly("Chart1")).thenReturn(chartAssembly);
       when(chartAssembly.getTableName()).thenReturn(null);
 
-      WizBrowseDataService service = new WizBrowseDataService(vsService);
+      WizBrowseDataService service = new WizBrowseDataService(vsService, mock(BindableFieldsService.class));
 
       assertThrows(IllegalStateException.class,
                    () -> service.resolveWorksheetTableName(vs, "Chart1"));
@@ -93,9 +100,63 @@ class WizBrowseDataServiceTest {
    @Test
    void throwsWhenViewsheetIsNull() {
       ViewsheetService vsService = mock(ViewsheetService.class);
-      WizBrowseDataService service = new WizBrowseDataService(vsService);
+      WizBrowseDataService service = new WizBrowseDataService(vsService, mock(BindableFieldsService.class));
 
       assertThrows(IllegalArgumentException.class,
                    () -> service.resolveWorksheetTableName(null, "Chart1"));
+   }
+
+   private WizBrowseDataService serviceListing(String... columns) throws Exception {
+      BindableFieldsService fieldsService = mock(BindableFieldsService.class);
+      Principal principal = mock(Principal.class);
+      List<BindableField> fields = new java.util.ArrayList<>();
+
+      for(String column : columns) {
+         fields.add(new BindableField(column, null, null));
+      }
+
+      when(fieldsService.list(eq("live"), eq("Chart1"), any()))
+         .thenReturn(List.of(new BindableTable("Orders", true, fields)));
+      return new WizBrowseDataService(mock(ViewsheetService.class), fieldsService);
+   }
+
+   @Test
+   void unknownColumnIsRefusedNamingIt() throws Exception {
+      WizBrowseDataService service = serviceListing("PRODUCT_NAME", "STATE");
+
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolveColumn("live", "Chart1", "NO_SUCH_COL", mock(Principal.class)));
+      assertTrue(e.getMessage().contains("NO_SUCH_COL"), e.getMessage());
+      assertTrue(e.getMessage().contains("Chart1"), e.getMessage());
+      assertFalse(e.getMessage().toLowerCase().contains("geo"), e.getMessage());
+   }
+
+   @Test
+   void wrongCaseColumnResolvesToTheRealSpelling() throws Exception {
+      WizBrowseDataService service = serviceListing("PRODUCT_NAME", "STATE");
+
+      assertEquals("PRODUCT_NAME",
+                   service.resolveColumn("live", "Chart1", "product_name", mock(Principal.class)));
+      assertEquals("STATE",
+                   service.resolveColumn("live", "Chart1", "STATE", mock(Principal.class)));
+   }
+
+   @Test
+   void aggregateHeadersAreNotSourceColumnsAndPassThrough() throws Exception {
+      WizBrowseDataService service = serviceListing("PRODUCT_NAME");
+
+      assertEquals("Sum(Total)",
+                   service.resolveColumn("live", "Chart1", "Sum(Total)", mock(Principal.class)));
+   }
+
+   @Test
+   void columnCheckFailsOpenWhenTheListingIsUnavailable() throws Exception {
+      BindableFieldsService fieldsService = mock(BindableFieldsService.class);
+      when(fieldsService.list(any(), any(), any())).thenThrow(new IllegalStateException("boom"));
+      WizBrowseDataService service =
+         new WizBrowseDataService(mock(ViewsheetService.class), fieldsService);
+
+      assertEquals("ANY",
+                   service.resolveColumn("live", "Chart1", "ANY", mock(Principal.class)));
    }
 }

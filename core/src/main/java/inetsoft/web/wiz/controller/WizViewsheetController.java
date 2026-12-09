@@ -19,6 +19,7 @@
 package inetsoft.web.wiz.controller;
 
 import inetsoft.report.composition.ExpiredSheetException;
+import inetsoft.web.wiz.WizControllerErrorHandler;
 import inetsoft.web.wiz.WizPermissionDeniedException;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.service.UnsatisfiableBindingException;
@@ -289,8 +290,10 @@ public class WizViewsheetController {
       // A runtime that expired and cannot be restored is the caller's stale state, not a server
       // fault; the catch-all below would hide it as a generic, retryable 500.
       catch(ExpiredSheetException e) {
+         LOG.warn("Runtime sheet not found ({}): {}", action, e.getMessage());
          return ResponseEntity.status(HttpStatus.NOT_FOUND)
-            .body(Map.of("error", "Runtime not found: " + nullToEmpty(e.getMessage())));
+            .body(Map.of("error", "Runtime not found: " +
+               WizControllerErrorHandler.expiredSheetMessage(e)));
       }
       catch(Exception e) {
          // the repository's refusal (AssetPermissionException) and the Visual Composer action

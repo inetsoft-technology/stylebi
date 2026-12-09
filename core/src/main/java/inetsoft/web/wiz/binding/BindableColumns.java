@@ -151,6 +151,24 @@ public final class BindableColumns {
    public static void requireGeoColumns(List<BindableTable> tables, String assembly,
                                         Collection<String> columns)
    {
+      requireInSource(tables, assembly, columns, true);
+   }
+
+   /**
+    * The same scope and fail-open rules as {@link #requireGeoColumns}, for a caller that only
+    * reads a column (browse values) and so must not be told to pick a column "for the geo shelf".
+    *
+    * @throws IllegalArgumentException naming the column, the assembly and the available columns
+    */
+   public static void requireSourceColumns(List<BindableTable> tables, String assembly,
+                                           Collection<String> columns)
+   {
+      requireInSource(tables, assembly, columns, false);
+   }
+
+   private static void requireInSource(List<BindableTable> tables, String assembly,
+                                       Collection<String> columns, boolean geo)
+   {
       if(columns == null || columns.isEmpty()) {
          return;
       }
@@ -184,7 +202,9 @@ public final class BindableColumns {
             throw new IllegalArgumentException(
                "Column '" + column + "' was not found in the source of " + assembly +
                (source == null ? "" : " ('" + source + "')") + ". Available: " +
-               String.join(", ", available) + ". Pick a column of that source for the geo shelf.");
+               String.join(", ", available) +
+               (geo ? ". Pick a column of that source for the geo shelf."
+                    : ". Use one of those column names."));
          }
       }
    }
