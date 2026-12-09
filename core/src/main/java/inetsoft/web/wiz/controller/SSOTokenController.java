@@ -103,7 +103,7 @@ public class SSOTokenController {
       // Generate the SSO token with the StyleBI URL as issuer
       // A plugin login is not tied to this browser session (Bug #83567)
       String token = ssoTokenService.createSSOToken(
-         principal, styleBIUrl, null, !isPluginLoginCallback(callback));
+         principal, styleBIUrl, null, !isPluginLoginCallback(callback, request));
 
       // Embed the CSRF token only for proxy-mode callbacks that POST back to StyleBI's own
       // /api/assistant/proxy/** path — the CSRF filter requires it for those POSTs.
@@ -287,47 +287,83 @@ public class SSOTokenController {
 
    /**
     * True when the callback, already accepted by {@link #isCallbackAllowed}, is a plugin login:
-    * the Wiz auth callback path with a non-empty {@code nonce} in its query, which the plugin
-    * later redeems at the pickup endpoint. Such a token is issued session-unbound, so logging out
-    * the browser session that clicked Authorize does not end the plugin's fixed-lifetime login.
-    * Anything else (the exact query-less Wiz portal callback, the AI-assistant callbacks, an
-    * unparsable URL, no or an empty nonce, a nonce only in the fragment) stays bound to the
-    * browser session. It does not depend on {@link #getWizCallbacks}: the plugin's callback may
-    * be on StyleBI's own origin, which that list does not hold.
+    * the Wiz auth callback of the configured Wiz service (or its organization subdomain) or of
+    * StyleBI's own origin, with exactly one non-empty {@code nonce} query parameter that the
+    * plugin later redeems at the pickup endpoint. Such a token is issued session-unbound, so
+    * logging out the browser session that clicked Authorize does not end the plugin's
+    * fixed-lifetime login. Anything else stays bound to the browser session: the exact
+    * query-less Wiz portal callback, the chat app's and the assistant proxy's callbacks, any other
+    * path (also one that only ends with the callback path), an unparsable or percent-encoded
+    * URL, no, an empty or a repeated nonce, and a nonce only in the fragment. The callback is
+    * compared with the accepted bases, not with {@link #getWizCallbacks} alone, because the
+    * plugin's callback may be on StyleBI's own origin, which that list does not hold.
     */
-   private boolean isPluginLoginCallback(String callback) {
+   private boolean isPluginLoginCallback(String callback, HttpServletRequest request) {
       if(callback == null) {
          return false;
       }
 
       try {
          URI uri = new URI(callback);
-         String path = uri.getRawPath();
          String query = uri.getRawQuery();
 
-         if(path == null || query == null) {
+         if(query == null) {
             return false;
          }
 
-         path = path.toLowerCase();
-
-         if(!path.endsWith(SSO_CALLBACK_PATH) && !path.endsWith(SSO_CALLBACK_PATH + "/")) {
-            return false;
-         }
+         int nonces = 0;
+         boolean nonEmpty = false;
 
          for(String param : query.split("&")) {
             int idx = param.indexOf('=');
 
-            if(idx > 0 && "nonce".equals(param.substring(0, idx)) && idx < param.length() - 1) {
-               return true;
+            if(idx > 0 && "nonce".equals(param.substring(0, idx))) {
+               nonces++;
+               nonEmpty = idx < param.length() - 1;
             }
          }
 
-         return false;
+         if(nonces != 1 || !nonEmpty) {
+            return false;
+         }
       }
       catch(URISyntaxException e) {
          return false;
       }
+
+      // the callback without its query and fragment and without one trailing slash
+      int end = callback.length();
+
+      for(char c : new char[] { '?', '#' }) {
+         int idx = callback.indexOf(c);
+
+         if(idx >= 0 && idx < end) {
+            end = idx;
+         }
+      }
+
+      String base = callback.substring(0, end);
+
+      if(base.endsWith("/")) {
+         base = base.substring(0, base.length() - 1);
+      }
+
+      List<String> accepted = new ArrayList<>(getWizCallbacks(request));
+      String styleBIBase = LinkUriArgumentResolver.getLinkUri(request);
+
+      if(!styleBIBase.endsWith("/")) {
+         styleBIBase = styleBIBase + "/";
+      }
+
+      accepted.add(styleBIBase + SSO_CALLBACK_PATH.substring(1));
+
+      for(String acceptedBase : accepted) {
+         if(base.equalsIgnoreCase(acceptedBase)) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    private String getAllowedCallback(String baseUrl) {
