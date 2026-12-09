@@ -17,7 +17,9 @@
 -->
 <fieldset>
   <legend>_#(Face)</legend>
-  <div class="face-pane bordered-box bd-gray">
+  <div class="face-pane bordered-box bd-gray"
+    [class.face-pane--classic]="dashboardPaper === 'classic'"
+    [class.face-pane--dark]="dashboardPaper === 'dark'">
     @for (id of model.faceIds; track id) {
       <div class="gauge-face-container hover-bd-selectable" [class.bd-selected]="id == model.face"
         (click)="selectFace(id)">

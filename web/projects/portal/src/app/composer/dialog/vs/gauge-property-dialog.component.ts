@@ -37,6 +37,7 @@ import { VSAssemblyScriptPane } from "../../../widget/dialog/vsassembly-script-p
 import { GaugeAdvancedPane } from "./gauge-advanced-pane.component";
 import { DataOutputPane } from "./data-output-pane.component";
 import { GaugeGeneralPane } from "./gauge-general-pane.component";
+import { DashboardPaper } from "./dashboard-paper";
 import { NgbNav, NgbNavItem, NgbNavLink, NgbNavLinkBase, NgbNavContent, NgbNavOutlet } from "@ng-bootstrap/ng-bootstrap";
 import { EnterSubmitDirective } from "../../../widget/directive/enter-submit.directive";
 
@@ -67,6 +68,7 @@ export class GaugePropertyDialog extends PropertyDialog implements OnInit {
    @Input() model: GaugePropertyDialogModel;
    @Input() scriptTreeModel: ScriptPaneTreeModel;
    @Input() linkUri: string;
+   @Input() dashboardPaper: DashboardPaper = "light";
    @ViewChild("okButton") okButton: ElementRef;
    form: UntypedFormGroup;
    generalTab: string = "gauge-property-dialog-general-tab";

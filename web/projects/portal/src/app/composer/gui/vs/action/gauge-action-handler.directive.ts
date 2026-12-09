@@ -34,6 +34,7 @@ import { SlideOutOptions } from "../../../../widget/slide-out/slide-out-options"
 import { GaugePropertyDialogModel } from "../../../data/vs/gauge-property-dialog-model";
 import { Viewsheet } from "../../../data/vs/viewsheet";
 import { GaugePropertyDialog } from "../../../dialog/vs/gauge-property-dialog.component";
+import { dashboardPaper } from "../../../dialog/vs/dashboard-paper";
 import { AbstractActionHandler } from "./abstract-action-handler";
 import { ContextProvider } from "../../../../vsobjects/context-provider.service";
 
@@ -121,6 +122,7 @@ export class GaugeActionHandlerDirective extends AbstractActionHandler implement
          dialog.assemblyName = this.model.absoluteName;
          dialog.openToScript = openToScript;
          dialog.linkUri = this.vsInfo.linkUri;
+         dialog.dashboardPaper = dashboardPaper(this.model);
          dialog.scriptTreeModel = loadingScriptTreeModel;
          this.modelService.getModel(scriptUri, params).subscribe(res => dialog.scriptTreeModel = res);
       });

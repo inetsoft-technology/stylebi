@@ -32,3 +32,20 @@
   vertical-align: middle;
   text-align: center;
 }
+
+// Dark shell: each face on the page background of the dashboard it will sit on. The server draws
+// faces with fixed colours and no background, the same for every mark
+// (GetImageController.processGetFaceImage; the dashboard's gauge is identical on light and
+// dark-marked dashboards). Papers = VSObjectChromeDefaults PAGE_BG / PAGE_BG_DARK and the classic
+// #f5f5f5 (ViewsheetVSAssemblyInfo). The image is content and is never altered.
+:host-context(.shell-dark) .gauge-face-container > td {
+  background-color: #F8F7F4;
+}
+
+:host-context(.shell-dark) .face-pane--classic .gauge-face-container > td {
+  background-color: #F5F5F5;
+}
+
+:host-context(.shell-dark) .face-pane--dark .gauge-face-container > td {
+  background-color: #1C1B1F;
+}
