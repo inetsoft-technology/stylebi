@@ -36,6 +36,7 @@ import org.w3c.dom.Element;
 import java.io.*;
 import java.text.MessageFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.ResourceBundle;
 
 @View(vertical = false, value = {
@@ -90,12 +91,21 @@ public class OneDriveQuery extends SelectableTabularQuery  {
     * Set the excel sheet.
     */
    public void setExcelSheet(String excelSheet) {
+      boolean changed = !Objects.equals(this.excelSheet, excelSheet);
       this.excelSheet = excelSheet;
+
+      // the dialog calls this setter on every refresh and on OK; reloading then would replace
+      // the type, alias and selection edits of the user, so reload only when the sheet of an
+      // Excel file really changes (a text file has no sheet)
+      if(!changed || !isExcel()) {
+         return;
+      }
 
       try {
          this.loadColumns();
       }
       catch(Exception e) {
+         LOG.debug("Failed to reload columns for sheet {}", excelSheet, e);
       }
    }
 
