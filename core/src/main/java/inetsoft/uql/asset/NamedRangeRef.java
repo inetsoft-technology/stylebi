@@ -312,6 +312,7 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
          }
 
          boolean includeLastDay = false;
+         Object lastDayEnd = null;
 
          for(int j = 0; j < clist.getConditionSize(); j++) {
             ConditionItem item = clist.getConditionItem(j);
@@ -347,6 +348,10 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
                for(int k = 0; k < condition.getValueCount(); k++) {
                   Object value = condition.getValue(k);
 
+                  if(j == 2 && k == 0) {
+                     lastDayEnd = value;
+                  }
+
                   if(isdate) {
                      value = condition.getValueSQLString(value);
                   }
@@ -379,6 +384,17 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
          // the code to use SQLHelper to produce a condition expression instead
          // of hardcoding the logic for a couple of known condition types
          if(between && list.size() == 2) {
+            // a date comparison period includes its whole end day. The end value carries
+            // 23:59:59.999 but the SQL literal has no fraction, so '<= 23:59:59' would drop the
+            // rows of the end day after the last whole second (#83664). Use the start of the
+            // next day as an exclusive bound instead, which holds for any column precision.
+            if(isdate && includeLastDay && groupNameInfo instanceof DCNamedGroupInfo &&
+               lastDayEnd instanceof Date)
+            {
+               list.set(1, getNextDayLiteral((Date) lastDayEnd));
+               includeLastDay = false;
+            }
+
             sb.append(" >= " + list.get(0) + " AND " + field +
                (includeLastDay ? " <= " : " < ") + list.get(1));
          }
@@ -410,6 +426,23 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
       sb.append(" END)");
 
       return sb.toString();
+   }
+
+   /**
+    * Get the SQL literal of the start of the day after the specified date.
+    */
+   private static String getNextDayLiteral(Date date) {
+      Calendar cal = Calendar.getInstance();
+      cal.setTime(date);
+      cal.set(Calendar.HOUR_OF_DAY, 0);
+      cal.set(Calendar.MINUTE, 0);
+      cal.set(Calendar.SECOND, 0);
+      cal.set(Calendar.MILLISECOND, 0);
+      cal.add(Calendar.DAY_OF_MONTH, 1);
+      long time = cal.getTimeInMillis();
+      Date next = date instanceof java.sql.Date ? new java.sql.Date(time) :
+         new java.sql.Timestamp(time);
+      return AbstractCondition.getValueSQLString(next);
    }
 
    /**
