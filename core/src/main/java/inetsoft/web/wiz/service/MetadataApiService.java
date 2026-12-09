@@ -27,6 +27,10 @@ import inetsoft.web.wiz.request.GetDatabaseTableMetaRequest;
 import inetsoft.uql.*;
 import inetsoft.uql.path.XSelection;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.xmla.XMLADataSource;
+import inetsoft.sree.security.IdentityID;
+import inetsoft.util.Catalog;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
 import inetsoft.uql.jdbc.util.JDBCUtil;
@@ -103,11 +107,137 @@ public class MetadataApiService {
                                    true, true, event, principal);
       TreeNodeModel filteredTree = markPhysicalTableAccess(
          filterWizTree(result.treeNodeModel()), principal, new Boolean[1]);
+      AssetEntry target = event.targetEntry();
+
+      // Bug #83590, the shared asset engine leaves XMLA (cube) data sources out of a data source
+      // folder's children, because a binding tree cannot use them. The annotation picker must still
+      // list them, shown as not annotatable, so the user can see the source exists. Only a
+      // data-source-folder expansion is completed: its response holds that folder's children and
+      // every nested data source folder's children, all loaded. The initial load (no target) holds
+      // the unexpanded "Data Source" root, which must stay childless so the picker fetches it.
+      if(filteredTree != null && target != null && target.isDataSourceFolder()) {
+         filteredTree = addCubeDataSources(filteredTree, target.getPath(), principal);
+      }
 
       return LoadAssetTreeNodesValidator.builder()
          .treeNodeModel(filteredTree)
          .parameters(result.parameters())
          .build();
+   }
+
+   /**
+    * Adds the XMLA (cube) data sources of {@code folderPath} that the user may read to
+    * {@code node}'s children, then does the same for every nested data source folder child. The
+    * shared asset engine omits them from a data source folder's entries; existing children are kept
+    * in their order and a cube is placed among the data sources by name.
+    */
+   private TreeNodeModel addCubeDataSources(TreeNodeModel node, String folderPath,
+                                            Principal principal)
+   {
+      List<TreeNodeModel> children = new ArrayList<>();
+
+      for(TreeNodeModel child : node.children()) {
+         if(child.data() instanceof AssetEntry entry && entry.isDataSourceFolder()) {
+            child = addCubeDataSources(child, entry.getPath(), principal);
+         }
+
+         children.add(child);
+      }
+
+      Set<String> listed = new HashSet<>();
+
+      for(TreeNodeModel child : children) {
+         if(child.data() instanceof AssetEntry entry && entry.isDataSource()) {
+            listed.add(entry.getPath());
+         }
+      }
+
+      String prefix = Tool.isEmptyString(folderPath) || "/".equals(folderPath) ? null : folderPath;
+      String[] sources;
+
+      try {
+         sources = xrepository.getSubDataSourceNames(prefix);
+      }
+      catch(Exception e) {
+         log.warn("Failed to list the data sources of folder '{}': {}", folderPath, e.getMessage());
+         return TreeNodeModel.builder().from(node).children(children).build();
+      }
+
+      IdentityID user = principal == null ? null : IdentityID.getIdentityIDFromKey(principal.getName());
+      Catalog catalog = Catalog.getCatalog();
+
+      for(String source : sources == null ? new String[0] : sources) {
+         if(source == null || listed.contains(source)) {
+            continue;
+         }
+
+         try {
+            XDataSource dataSource = xrepository.getDataSource(source);
+
+            if(!(dataSource instanceof XMLADataSource) ||
+               !dataSourceService.checkPermission(source, ResourceAction.READ, principal))
+            {
+               continue;
+            }
+
+            insertDataSourceNode(children, cubeNode(source, dataSource, user, catalog));
+         }
+         catch(Exception e) {
+            log.warn("Failed to add cube data source '{}' to the annotation tree: {}",
+                     source, e.getMessage());
+         }
+      }
+
+      return TreeNodeModel.builder().from(node).children(children).build();
+   }
+
+   /** A data source node for a cube, built like the asset engine's own data source entries. */
+   private static TreeNodeModel cubeNode(String source, XDataSource dataSource, IdentityID user,
+                                         Catalog catalog)
+   {
+      AssetEntry entry = new AssetEntry(
+         AssetRepository.QUERY_SCOPE, AssetEntry.Type.DATA_SOURCE, source, user);
+      entry.setProperty(AssetEntry.PATH_ARRAY, source.replaceAll("/", "^_^"));
+      entry.setProperty("prefix", source);
+      entry.setProperty("source", source);
+      String description = dataSource.getDescription();
+      entry.setProperty("description", description);
+
+      if(description != null) {
+         entry.setProperty("Tooltip", description);
+      }
+
+      entry.setProperty(AssetEntry.DATA_SOURCE_TYPE, dataSource.getType());
+      entry.setProperty("mainType", "data source");
+      entry.setProperty("subType", dataSource.getType());
+
+      return TreeNodeModel.builder()
+         .label(AssetUtil.getEntryLabel(entry, catalog))
+         .data(entry)
+         .dataLabel(entry.toIdentifier())
+         .dragName(entry.getType().name().toLowerCase())
+         .leaf(true)
+         .tooltip(entry.getProperty("Tooltip"))
+         .build();
+   }
+
+   /**
+    * Inserts a data source node before the first data source child whose path sorts after it
+    * (case-insensitive), or at the end; folders and the existing order are left alone.
+    */
+   private static void insertDataSourceNode(List<TreeNodeModel> children, TreeNodeModel node) {
+      String path = ((AssetEntry) node.data()).getPath();
+
+      for(int i = 0; i < children.size(); i++) {
+         if(children.get(i).data() instanceof AssetEntry entry && entry.isDataSource() &&
+            String.CASE_INSENSITIVE_ORDER.compare(entry.getPath(), path) > 0)
+         {
+            children.add(i, node);
+            return;
+         }
+      }
+
+      children.add(node);
    }
 
    /**
