@@ -159,6 +159,66 @@ public class LegendGroup extends BoundedContainer {
          legend.setBounds(x + xOffset, y, w, height);
          legend.layout();
       }
+
+      if(alignment != 0 && alignRange != null) {
+         alignColumn();
+      }
+   }
+
+   /**
+    * Move the stacked legends of a left or right group against the align range, the plot's
+    * vertical extent: Start (the top of the plot), Center or End (the bottom). The graph's y axis
+    * points up, so the top of the plot is its largest y. The stack stays inside the group.
+    */
+   private void alignColumn() {
+      int count = getVisualCount();
+
+      if(count == 0) {
+         return;
+      }
+
+      double top = Double.MAX_VALUE;
+      double bottom = -Double.MAX_VALUE;
+
+      for(int i = 0; i < count; i++) {
+         Rectangle2D box = ((Legend) getVisual(i)).getBounds();
+         top = Math.min(top, box.getY());
+         bottom = Math.max(bottom, box.getMaxY());
+      }
+
+      double stackh = bottom - top;
+      double y0 = alignRange[0];
+      double y1 = alignRange[1];
+      double wanted;
+
+      switch(alignment) {
+      case GraphConstants.LEFT_ALIGNMENT:
+         wanted = y1 - stackh;
+         break;
+      case GraphConstants.CENTER_ALIGNMENT:
+         wanted = y0 + (y1 - y0 - stackh) / 2;
+         break;
+      case GraphConstants.RIGHT_ALIGNMENT:
+         wanted = y0;
+         break;
+      default:
+         return;
+      }
+
+      Rectangle2D gb = getBounds();
+      wanted = Math.max(gb.getY(), Math.min(wanted, gb.getMaxY() - stackh));
+      double dy = wanted - top;
+
+      if(Math.abs(dy) < 0.001) {
+         return;
+      }
+
+      for(int i = 0; i < count; i++) {
+         Legend legend = (Legend) getVisual(i);
+         Rectangle2D box = legend.getBounds();
+         legend.setBounds(box.getX(), box.getY() + dy, box.getWidth(), box.getHeight());
+         legend.layout();
+      }
    }
 
    /**
@@ -240,19 +300,28 @@ public class LegendGroup extends BoundedContainer {
 
       switch(alignment) {
       case GraphConstants.LEFT_ALIGNMENT:
-         x = x0;
+         // the plot's left edge, or the group's when the row would run past the group from there
+         x = x0 + totalw <= gx1 ? x0 : gx0;
          break;
       case GraphConstants.CENTER_ALIGNMENT:
+         // the plot's center, or the group's when the row would run past the group from there,
+         // so that the gaps on either side stay equal
          x = x0 + (x1 - x0 - totalw) / 2;
+
+         if(x < gx0 || x + totalw > gx1) {
+            x = gx0 + (w - totalw) / 2;
+         }
+
          break;
       case GraphConstants.RIGHT_ALIGNMENT:
-         x = x1 - totalw;
+         // the plot's right edge, or the group's when the row would run past the group from there
+         x = x1 - totalw >= gx0 ? x1 - totalw : gx1 - totalw;
          break;
       default:
          return false;
       }
 
-      // a row wider than the range runs past the plot edge, but stays in the group
+      // a row wider than the plot stays in the group
       x = Math.max(gx0, Math.min(x, gx1 - totalw));
 
       for(int i = 0; i < getVisualCount(); i++) {
@@ -470,7 +539,8 @@ public class LegendGroup extends BoundedContainer {
    }
 
    /**
-    * Set the horizontal range a top or bottom legend row aligns to, the plot's extent.
+    * Set the range the legends align to, the plot's extent: horizontal for a top or bottom row,
+    * vertical for a left or right column.
     */
    public void setAlignRange(double x0, double x1) {
       this.alignRange = new double[] { x0, x1 };
@@ -531,6 +601,7 @@ public class LegendGroup extends BoundedContainer {
    private int layout; // legend layout
    private boolean modernSpacing; // the modern effective-gap rules, see EGraph
    private double maxRatio = 0.5; // legend size cap as a ratio of the graph
-   private int alignment; // top or bottom row alignment, 0 for the default layout
-   private double[] alignRange; // x0 and x1 of the row alignment, null until the plot is fitted
+   private int alignment; // row (top/bottom) or column (left/right) alignment, 0 for the default
+   // x0 and x1 of a row's alignment, y0 and y1 of a column's, null until the plot is fitted
+   private double[] alignRange;
 }

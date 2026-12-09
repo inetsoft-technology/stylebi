@@ -145,11 +145,12 @@ class LegendPaddingRenderTest {
    }
 
    @Test
-   void anAuthorSideLegendCarriesNoAlignment() {
+   void aModernSideLegendCarriesTheSeededAlignment() {
       EGraph graph = graph(VizMark.MODERN_LIGHT, null, null, null, GraphConstants.RIGHT, null,
                            true);
       assertEquals(GraphConstants.RIGHT, graph.getLegendLayout(), "premise: the author's position");
-      assertEquals(0, graph.getLegendAlignment());
+      // a side column aligns top to bottom against the plot, Start being the top
+      assertEquals(GraphConstants.LEFT_ALIGNMENT, graph.getLegendAlignment());
    }
 
    @Test

@@ -192,6 +192,44 @@ public class LegendFormatDialogModelTest {
    }
 
    @Test
+   void anUnsetSideLegendShowsStartAndApplyWritesNothing() {
+      for(int layout : new int[] { inetsoft.graph.GraphConstants.LEFT,
+                                   inetsoft.graph.GraphConstants.RIGHT })
+      {
+         ChartVSAssemblyInfo info = seededBar();
+         info.setVizMark(null);
+         LegendsDescriptor legends = info.getChartDescriptor().getLegendsDescriptor();
+         legends.setLayout(layout);
+         legends.setAlignment(0, CompositeValue.Type.DEFAULT);
+         LegendFormatGeneralPaneModel pane =
+            builtDialog(info, legends).getLegendFormatGeneralPaneModel();
+         // the column stacks from the top of the plot, which is Start
+         assertEquals("Start", pane.getAlignment(), "layout " + layout);
+
+         apply(info, legends, legends.getColorLegendDescriptor(), pane);
+
+         assertFalse(legends.hasAlignmentUserValue(), "layout " + layout);
+      }
+   }
+
+   @Test
+   void centerKeptWhileMovingARowToTheSideIsTheAuthorValue() {
+      ChartVSAssemblyInfo info = seededBar();
+      info.setVizMark(null);
+      LegendsDescriptor legends = info.getChartDescriptor().getLegendsDescriptor();
+      legends.setLayout(inetsoft.graph.GraphConstants.TOP);
+      legends.setAlignment(0, CompositeValue.Type.DEFAULT);
+      LegendFormatGeneralPaneModel pane =
+         builtDialog(info, legends).getLegendFormatGeneralPaneModel();
+      assertEquals("Center", pane.getAlignment(), "premise: a top row shows Center");
+      pane.setPosition("Right");
+
+      apply(info, legends, legends.getColorLegendDescriptor(), pane);
+
+      assertEquals(inetsoft.graph.GraphConstants.CENTER_ALIGNMENT, legends.getAlignment());
+   }
+
+   @Test
    void pickingEndWritesTheAuthorValue() {
       ChartVSAssemblyInfo info = seededBar();
       LegendsDescriptor legends = info.getChartDescriptor().getLegendsDescriptor();

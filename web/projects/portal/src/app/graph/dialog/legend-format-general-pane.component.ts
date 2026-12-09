@@ -152,8 +152,10 @@ export class LegendFormatGeneralPane implements OnInit, OnDestroy {
    }
 
    get alignmentVisible(): boolean {
+      // a legend on an edge aligns against the plot, left to right for a top or bottom row and
+      // top to bottom for a left or right column; an in-place legend has its own position
       return this.model.alignment != null &&
-         (this.model.position === "Top" || this.model.position === "Bottom");
+         ["Top", "Bottom", "Left", "Right"].includes(this.model.position);
    }
 
    initForm(): void {

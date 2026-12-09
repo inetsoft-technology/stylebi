@@ -67,15 +67,19 @@ public class LegendFormatDialogModel implements Serializable {
       return new Insets(0, 4, 1, 4);
    }
 
-   // an unset alignment reads as Center
-   private static String alignmentName(int alignment) {
+   // an unset alignment reads as Center for a top or bottom row, which the layout centers, and as
+   // Start for a left or right column, which the layout stacks from the top
+   private static String alignmentName(int alignment, int layout) {
       switch(alignment) {
       case GraphConstants.LEFT_ALIGNMENT:
          return "Start";
       case GraphConstants.RIGHT_ALIGNMENT:
          return "End";
-      default:
+      case GraphConstants.CENTER_ALIGNMENT:
          return "Center";
+      default:
+         return layout == GraphConstants.LEFT || layout == GraphConstants.RIGHT ?
+            "Start" : "Center";
       }
    }
 
@@ -133,7 +137,8 @@ public class LegendFormatDialogModel implements Serializable {
          generalPaneModel.setPosition(LEGEND_POSITIONS[legendsDesc.getLayout() - 1]);
       }
 
-      generalPaneModel.setAlignment(alignmentName(legendsDesc.getAlignment()));
+      generalPaneModel.setAlignment(
+         alignmentName(legendsDesc.getAlignment(), legendsDesc.getLayout()));
 
       // Create LegendScalePaneModel.
       scalePaneModel = new LegendScalePaneModel();
@@ -215,7 +220,10 @@ public class LegendFormatDialogModel implements Serializable {
       final String alignment = generalPaneModel.getAlignment();
 
       if(alignment != null) {
-         final int shown = alignmentValue(alignmentName(legendsDesc.getAlignment()));
+         // what the dialog shows for the stored value at the position now chosen; a choice that
+         // differs is the author's, e.g. Center kept while moving a row to the side
+         final int shown = alignmentValue(
+            alignmentName(legendsDesc.getAlignment(), legendsDesc.getLayout()));
          final int chosen = alignmentValue(alignment);
 
          if(chosen != shown) {

@@ -42,8 +42,8 @@ import java.awt.geom.Rectangle2D;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * A top or bottom legend row aligns to the plot's horizontal extent, and an unset alignment or a
- * side legend keeps the layout as it was.
+ * A top or bottom legend row aligns to the plot's horizontal extent, a left or right column to its
+ * vertical extent, and an unset alignment keeps the layout as it was.
  */
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = BaseTestConfiguration.class,
@@ -109,18 +109,103 @@ class LegendAlignmentTest {
       }
    }
 
+   // the graph's y axis points up: the top of the plot is its largest y
+
    @Test
-   void aSideLegendIgnoresIt() {
-      assertSameLayout(chart(GraphConstants.RIGHT, null, false),
-                       chart(GraphConstants.RIGHT, GraphConstants.LEFT_ALIGNMENT, false));
+   void aSideLegendStartsAtThePlotsTop() {
+      for(int layout : new int[] { GraphConstants.LEFT, GraphConstants.RIGHT }) {
+         VGraph v = chart(layout, GraphConstants.LEFT_ALIGNMENT, false);
+         assertEquals(v.getPlotBounds().getMaxY(), legend(v, 0).getMaxY(), 0.5, "layout " + layout);
+      }
    }
 
    @Test
-   void aWiderRowStartsAtThePlotEdgeAndRunsPastIt() {
+   void aSideLegendEndsAtThePlotsBottom() {
+      for(int layout : new int[] { GraphConstants.LEFT, GraphConstants.RIGHT }) {
+         VGraph today = chart(layout, null, false);
+         assertTrue(Math.abs(legend(today, 0).getY() - today.getPlotBounds().getY()) > 5,
+                    "premise: today's side legend is not at the plot's bottom");
+
+         VGraph v = chart(layout, GraphConstants.RIGHT_ALIGNMENT, false);
+         assertEquals(v.getPlotBounds().getY(), legend(v, 0).getY(), 0.5, "layout " + layout);
+      }
+   }
+
+   @Test
+   void aSideLegendCentresOnThePlot() {
+      for(int layout : new int[] { GraphConstants.LEFT, GraphConstants.RIGHT }) {
+         VGraph v = chart(layout, GraphConstants.CENTER_ALIGNMENT, false);
+         assertEquals(v.getPlotBounds().getCenterY(), legend(v, 0).getCenterY(), 0.5,
+                      "layout " + layout);
+      }
+   }
+
+   @Test
+   void startIsTodaysSideLayoutToWithinAPixel() {
+      for(int layout : new int[] { GraphConstants.LEFT, GraphConstants.RIGHT }) {
+         for(boolean two : new boolean[] { false, true }) {
+            VGraph today = chart(layout, null, two);
+            VGraph start = chart(layout, GraphConstants.LEFT_ALIGNMENT, two);
+
+            for(int i = 0; i < today.getLegendGroup().getLegendCount(); i++) {
+               assertEquals(legend(today, i).getY(), legend(start, i).getY(), 2, "legend " + i);
+               assertEquals(legend(today, i).getX(), legend(start, i).getX(), 0.5, "legend " + i);
+            }
+         }
+      }
+   }
+
+   @Test
+   void stackedSideLegendsMoveTogether() {
+      VGraph v = chart(GraphConstants.RIGHT, GraphConstants.RIGHT_ALIGNMENT, true);
+      assertEquals(2, v.getLegendGroup().getLegendCount(), "premise: two legends");
+      Rectangle2D first = legend(v, 0);
+      Rectangle2D second = legend(v, 1);
+      Rectangle2D lower = first.getY() < second.getY() ? first : second;
+      Rectangle2D upper = lower == first ? second : first;
+
+      assertEquals(v.getPlotBounds().getY(), lower.getY(), 0.5);
+      assertEquals(lower.getMaxY(), upper.getY(), 0.5, "the stack stays contiguous");
+   }
+
+   @Test
+   void aSideLegendKeepsItsHorizontalPlace() {
+      for(int layout : new int[] { GraphConstants.LEFT, GraphConstants.RIGHT }) {
+         VGraph a = chart(layout, null, false);
+         VGraph b = chart(layout, GraphConstants.RIGHT_ALIGNMENT, false);
+         assertEquals(legend(a, 0).getX(), legend(b, 0).getX(), 0.5);
+         assertEquals(legend(a, 0).getWidth(), legend(b, 0).getWidth(), 0.5);
+         assertEquals(a.getPlotBounds(), b.getPlotBounds());
+      }
+   }
+
+   @Test
+   void aSideStackTallerThanThePlotStaysInTheGroup() {
+      VGraph v = chart(GraphConstants.RIGHT, GraphConstants.RIGHT_ALIGNMENT, true, 400, false, 90);
+      Rectangle2D g = v.getLegendGroup().getBounds();
+
+      for(int i = 0; i < v.getLegendGroup().getLegendCount(); i++) {
+         assertTrue(legend(v, i).getY() >= g.getY() - 0.5);
+         assertTrue(legend(v, i).getMaxY() <= g.getMaxY() + 0.5);
+      }
+   }
+
+   @Test
+   void unsetSideIsToday() {
+      for(int layout : new int[] { GraphConstants.LEFT, GraphConstants.RIGHT }) {
+         for(boolean two : new boolean[] { false, true }) {
+            assertSameLayout(chart(layout, null, two), chart(layout, 0, two));
+         }
+      }
+   }
+
+   @Test
+   void aWiderRowStartsAtThePlotEdgeOrTheGroupsWhenItCannotFromThePlot() {
       VGraph v = wideRow(GraphConstants.LEFT_ALIGNMENT);
       assertContentWidthRow(v);
-      assertEquals(expectedX(v, v.getPlotBounds().getX()), rowMinX(v), 0.5);
-      assertTrue(rowMaxX(v) > v.getPlotBounds().getMaxX() - 0.5);
+      double plotX = v.getPlotBounds().getX();
+      double want = plotX + rowNeed(v) <= groupMaxX(v) ? plotX : v.getLegendGroup().getBounds().getX();
+      assertEquals(want, rowMinX(v), 0.5);
       assertTrue(rowMaxX(v) <= groupMaxX(v) + 0.5);
    }
 
@@ -134,11 +219,22 @@ class LegendAlignmentTest {
    }
 
    @Test
-   void aWiderRowCentresOnThePlotThenStaysInTheGroup() {
+   void aWiderRowCentresOnThePlotOrOnTheGroupWhenItCannotFromThePlot() {
       VGraph v = wideRow(GraphConstants.CENTER_ALIGNMENT);
       assertContentWidthRow(v);
-      double want = v.getPlotBounds().getCenterX() - rowNeed(v) / 2;
-      assertEquals(expectedX(v, want), rowMinX(v), 0.5);
+      Rectangle2D g = v.getLegendGroup().getBounds();
+      double onPlot = v.getPlotBounds().getCenterX() - rowNeed(v) / 2;
+      double want = onPlot >= g.getX() && onPlot + rowNeed(v) <= g.getMaxX() ? onPlot
+         : g.getX() + (g.getWidth() - rowNeed(v)) / 2;
+      assertEquals(want, rowMinX(v), 0.5);
+   }
+
+   @Test
+   void centreLeavesEqualGapsWhenTheRowCannotCentreOnThePlot() {
+      VGraph v = rowPastTheGroupFromThePlot(GraphConstants.CENTER_ALIGNMENT);
+      Rectangle2D g = v.getLegendGroup().getBounds();
+      assertEquals(rowMinX(v) - g.getX(), g.getMaxX() - rowMaxX(v), 0.5, "equal gaps");
+      assertTrue(rowMinX(v) - g.getX() > 1, "a gap on each side");
    }
 
    @Test
@@ -175,13 +271,47 @@ class LegendAlignmentTest {
    }
 
    @Test
-   void aWiderRowEndingPastTheGroupsLeftEdgeStartsAtTheEdge() {
+   void aWiderRowEndingPastTheGroupsLeftEdgeEndsAtTheGroupsRightEdge() {
       VGraph v = leftClampRow();
       assertContentWidthRow(v);
       assertTrue(v.getPlotBounds().getMaxX() - rowNeed(v) < v.getLegendGroup().getBounds().getX() - 1,
                  "premise: ending at the plot's right edge would start left of the group");
+      assertEquals(groupMaxX(v), rowMaxX(v), 0.5);
+      assertTrue(rowMinX(v) >= v.getLegendGroup().getBounds().getX() - 0.5);
+   }
+
+   @Test
+   void startAtTheGroupsLeftEdgeWhenTheRowCannotStartAtThePlot() {
+      VGraph v = rowPastTheGroupFromThePlot(GraphConstants.LEFT_ALIGNMENT);
       assertEquals(v.getLegendGroup().getBounds().getX(), rowMinX(v), 0.5);
       assertTrue(rowMaxX(v) <= groupMaxX(v) + 0.5);
+   }
+
+   @Test
+   void endAtTheGroupsRightEdgeWhenTheRowCannotEndAtThePlot() {
+      VGraph v = rowPastTheGroupFromThePlot(GraphConstants.RIGHT_ALIGNMENT);
+      assertEquals(groupMaxX(v), rowMaxX(v), 0.5);
+      assertTrue(rowMinX(v) >= v.getLegendGroup().getBounds().getX() - 0.5);
+   }
+
+   // many entries on a chart with a right axis: a row wider than the plot that fits the group but
+   // not from the plot's left edge nor to its right edge
+   private static VGraph rowPastTheGroupFromThePlot(int alignment) {
+      for(int w = 300; w <= 900; w += 5) {
+         VGraph c = chart(GraphConstants.TOP, alignment, true, w, true, 240, 10);
+         double need = rowNeed(c);
+         Rectangle2D plot = c.getPlotBounds();
+         Rectangle2D g = c.getLegendGroup().getBounds();
+
+         if(need > plot.getWidth() + 2 && need <= g.getWidth() - 2 &&
+            plot.getX() + need > g.getMaxX() + 2 && plot.getMaxX() - need < g.getX() - 2)
+         {
+            return c;
+         }
+      }
+
+      fail("no width gives a row that fits neither way from the plot");
+      return null;
    }
 
    // a row that fits the group but not between its left edge and the plot's right edge
@@ -304,8 +434,27 @@ class LegendAlignmentTest {
    private static VGraph chart(int layout, Integer alignment, boolean two, int width,
                                boolean secondary)
    {
-      Object[][] rows = { { "State", "Region", "Sales", "Total" }, { "NJ", "East", 200, 5000 },
-                          { "NY", "East", 3000, 7000 }, { "CA", "West", 12000, 9000 } };
+      return chart(layout, alignment, two, width, secondary, 240);
+   }
+
+   private static VGraph chart(int layout, Integer alignment, boolean two, int width,
+                               boolean secondary, int height)
+   {
+      return chart(layout, alignment, two, width, secondary, height, 3);
+   }
+
+   // states is the number of categories, so of legend entries
+   private static VGraph chart(int layout, Integer alignment, boolean two, int width,
+                               boolean secondary, int height, int states)
+   {
+      Object[][] rows = new Object[states + 1][];
+      rows[0] = new Object[] { "State", "Region", "Sales", "Total" };
+
+      for(int i = 1; i <= states; i++) {
+         rows[i] = new Object[] { "State number " + i, i % 2 == 0 ? "East" : "West",
+                                  1000 * i, 9000 - 500 * i };
+      }
+
       EGraph graph = new EGraph();
       IntervalElement elem = new IntervalElement("State", "Sales");
       elem.setColorFrame(new CategoricalColorFrame("State"));
@@ -329,6 +478,6 @@ class LegendAlignmentTest {
          graph.setLegendAlignment(alignment);
       }
 
-      return Plotter.getPlotter(graph).plotAndLayout(new DefaultDataSet(rows), 0, 0, width, 240);
+      return Plotter.getPlotter(graph).plotAndLayout(new DefaultDataSet(rows), 0, 0, width, height);
    }
 }
