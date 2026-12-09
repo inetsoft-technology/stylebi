@@ -199,7 +199,10 @@ class ScheduleChangesetApplyServiceTest {
       return rows.get(0);
    }
 
-   @Test void aCreateWritesOneCreateRowForTheTask() throws Exception {
+   // Bug #83581, the create row is written by the create itself (ScheduleTaskService.createTask),
+   // as EM's New Task writes it, so the apply writes no task row of its own: a create that applied
+   // or failed here would otherwise be audited twice.
+   @Test void aCreateWritesNoTaskRowOfItsOwn() throws Exception {
       CreateScheduleTaskRequest spec = createSpec("t1", "admin");
       String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
       when(scheduleManager.getScheduleTask(taskId))
@@ -209,12 +212,10 @@ class ScheduleChangesetApplyServiceTest {
 
       service.apply(applyRequest("create a task", createChange(spec)), user, null);
 
-      ActionRecord row = onlyTaskRecord(ActionRecord.ACTION_NAME_CREATE);
-      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, row.getActionStatus());
-      assertEquals(taskId, row.getObjectName());
+      assertTrue(taskRecords().isEmpty());
    }
 
-   @Test void aFailedCreateWritesAFailureRowWithTheMessage() throws Exception {
+   @Test void aFailedCreateWritesNoTaskRowOfItsOwn() throws Exception {
       CreateScheduleTaskRequest spec = createSpec("t1", "admin");
       String taskId = ScheduleManager.getTaskId(spec.getOwner().convertToKey(), spec.getName());
       when(scheduleManager.getScheduleTask(taskId)).thenReturn(null);
@@ -226,9 +227,7 @@ class ScheduleChangesetApplyServiceTest {
 
       service.apply(applyRequest("create a task", createChange(spec)), user, null);
 
-      ActionRecord row = onlyTaskRecord(ActionRecord.ACTION_NAME_CREATE);
-      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, row.getActionStatus());
-      assertEquals("save refused", row.getActionError());
+      assertTrue(taskRecords().isEmpty());
    }
 
    @Test void aCreateRefusedBeforeAnyWriteWritesNoRow() throws Exception {
@@ -316,7 +315,7 @@ class ScheduleChangesetApplyServiceTest {
       when(scheduleGateway.hasDeletePermission(taskId, user)).thenReturn(true);
       lenient().when(backupService.backup(anyString())).thenReturn("snap-ref");
       doThrow(new RuntimeException("audit down")).when(auditMock)
-         .auditAction(any(ActionRecord.class), any());
+         .auditAdminChange(any(), any());
 
       ApplyResult result = service.apply(applyRequest("create a task", createChange(spec)), user,
                                          null);

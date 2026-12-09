@@ -1119,7 +1119,9 @@ public class ScheduleService {
          throw ex;
       }
       finally {
-         Audit.getInstance().auditAction(actionRecord, principal);
+         if(addRecord) {
+            Audit.getInstance().auditAction(actionRecord, principal);
+         }
       }
    }
 

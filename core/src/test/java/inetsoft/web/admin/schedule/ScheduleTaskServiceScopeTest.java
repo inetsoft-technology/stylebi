@@ -25,6 +25,8 @@ import inetsoft.sree.security.SecurityException;
 import inetsoft.uql.XPrincipal;
 import inetsoft.uql.util.Identity;
 import inetsoft.util.MessageException;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.admin.schedule.model.*;
 import inetsoft.web.security.auth.ResourceExistsException;
 import org.junit.jupiter.api.*;
@@ -72,6 +74,8 @@ class ScheduleTaskServiceScopeTest {
 
    private MockedStatic<OrganizationManager> orgManagerStatic;
    private MockedStatic<SUtil> sutilStatic;
+   private MockedStatic<Audit> auditStatic;
+   private Audit audit;
    private ScheduleTaskService service;
    private final Map<String, ScheduleTask> stored = new HashMap<>();
 
@@ -88,8 +92,24 @@ class ScheduleTaskServiceScopeTest {
       orgManagerStatic.when(OrganizationManager::getInstance).thenReturn(organizationManager);
       when(organizationManager.getCurrentOrgID(any())).thenReturn(ORG);
 
+      audit = mock(Audit.class);
+      auditStatic = mockStatic(Audit.class);
+      auditStatic.when(Audit::getInstance).thenReturn(audit);
+
       sutilStatic = mockStatic(SUtil.class);
       sutilStatic.when(SUtil::isMultiTenant).thenReturn(true);
+      sutilStatic.when(() -> SUtil.getUserName(any())).thenAnswer(inv -> CALLER.getName());
+      // building a real ActionRecord needs the security engine, this keeps what was asked for
+      sutilStatic.when(() -> SUtil.getActionRecord(
+         any(String.class), any(String.class), any(String.class), any(String.class), any(),
+         any(), any(), anyBoolean())).thenAnswer(inv -> {
+            ActionRecord record = new ActionRecord();
+            record.setActionName(inv.getArgument(1));
+            record.setObjectName(inv.getArgument(2));
+            record.setObjectType(inv.getArgument(3));
+            record.setActionError(inv.getArgument(5));
+            return record;
+         });
       sutilStatic.when(SUtil::loadLocaleProperties).thenReturn(new Properties());
       sutilStatic.when(() -> SUtil.getOwnerForNewTask(any())).thenAnswer(inv -> inv.getArgument(0));
       sutilStatic.when(() -> SUtil.getIdentity(any(), anyInt())).thenAnswer(inv -> {
@@ -126,6 +146,7 @@ class ScheduleTaskServiceScopeTest {
    @AfterEach
    void tearDown() {
       sutilStatic.close();
+      auditStatic.close();
       orgManagerStatic.close();
       OrganizationContextHolder.clear();
    }
@@ -303,7 +324,93 @@ class ScheduleTaskServiceScopeTest {
       }
 
       verify(scheduleManager).setScheduleTask(eq(TASK_ID), any(), isNull(), eq(principal));
+      verify(scheduleService).saveTask(eq(TASK_ID), any(ScheduleTask.class), eq(principal),
+                                       eq(false));
+   }
+
+   /**
+    * Bug #83581, a create is audited as one create. The save that stores the content is a step
+    * of it, so it writes no edit row: EM's New Task writes only the create row, and an edit row
+    * appears when the task is edited afterwards.
+    */
+   @Test
+   void createWritesOneCreateRowAndNoEditRow() throws Exception {
+      doAnswer(inv -> {
+         stored.put(inv.getArgument(0), inv.getArgument(1));
+         return null;
+      }).when(scheduleManager).setScheduleTask(anyString(), any(), any(), any());
+
+      // the dialog model the save returns is not wired
+      ScheduleTaskService spied = spy(service);
+      doReturn(null).when(spied).getDialogModel(anyString(), any(), anyBoolean());
+
+      spied.createTask(model("ignored", options(null)), null, "", principal,
+                       ScheduleTaskScope.OWN, true);
+
+      verify(scheduleService, never()).saveTask(any(), any(), any());
+      verify(scheduleService).saveTask(eq(TASK_ID), any(ScheduleTask.class), eq(principal),
+                                       eq(false));
+      List<ActionRecord> rows = auditedRows();
+      assertEquals(1, rows.size());
+      assertEquals(ActionRecord.ACTION_NAME_CREATE, rows.get(0).getActionName());
+      assertEquals(ActionRecord.OBJECT_TYPE_TASK, rows.get(0).getObjectType());
+      assertEquals(TASK_ID, rows.get(0).getObjectName());
+      assertEquals(ActionRecord.ACTION_STATUS_SUCCESS, rows.get(0).getActionStatus());
+   }
+
+   @Test
+   void createWritesAFailureRowWithTheMessageWhenTheSaveFails() throws Exception {
+      doAnswer(inv -> {
+         stored.put(inv.getArgument(0), inv.getArgument(1));
+         return null;
+      }).when(scheduleManager).setScheduleTask(anyString(), any(), any(), any());
+      when(scheduleService.updateTaskName(any(), any(), any(), any()))
+         .thenThrow(new Exception("the rename failed"));
+
+      assertThrows(Exception.class, () -> service.createTask(
+         model("ignored", options(null)), null, "", principal, ScheduleTaskScope.OWN, true));
+
+      List<ActionRecord> rows = auditedRows();
+      assertEquals(1, rows.size());
+      assertEquals(ActionRecord.ACTION_NAME_CREATE, rows.get(0).getActionName());
+      assertEquals(ActionRecord.ACTION_STATUS_FAILURE, rows.get(0).getActionStatus());
+      assertEquals("the rename failed", rows.get(0).getActionError());
+   }
+
+   @Test
+   void aCreateRefusedBeforeAnyWriteWritesNoRow() throws Exception {
+      store(TASK_ID, CALLER);
+
+      assertThrows(ResourceExistsException.class, () -> service.createTask(
+         model("ignored", options(null)), null, "", principal, ScheduleTaskScope.OWN, true));
+
+      assertTrue(auditedRows().isEmpty());
+   }
+
+   @Test
+   void createWithoutStoringWritesNoRow() throws Exception {
+      service.createTask(model("ignored", options(null)), null, "", principal,
+                         ScheduleTaskScope.OWN, false);
+
+      assertTrue(auditedRows().isEmpty());
+   }
+
+   /** The save of an existing task still writes the edit row. */
+   @Test
+   void editStillWritesTheEditRowThroughTheSave() throws Exception {
+      store(TASK_ID, CALLER);
+
+      saveIgnoringTheDialogModel(model(TASK_ID, options(CALLER.getName())),
+                                 ScheduleTaskScope.OWN);
+
       verify(scheduleService).saveTask(eq(TASK_ID), any(ScheduleTask.class), eq(principal));
+      verify(scheduleService, never()).saveTask(any(), any(), any(), eq(false));
+   }
+
+   private List<ActionRecord> auditedRows() {
+      ArgumentCaptor<ActionRecord> rows = ArgumentCaptor.forClass(ActionRecord.class);
+      verify(audit, atLeast(0)).auditAction(rows.capture(), any());
+      return rows.getAllValues();
    }
 
    @Test
@@ -366,7 +473,8 @@ class ScheduleTaskServiceScopeTest {
       }
 
       verify(scheduleManager).setScheduleTask(eq(OTHER_TASK_ID), any(), isNull(), eq(principal));
-      verify(scheduleService).saveTask(eq(OTHER_TASK_ID), any(ScheduleTask.class), eq(principal));
+      verify(scheduleService).saveTask(eq(OTHER_TASK_ID), any(ScheduleTask.class), eq(principal),
+                                       eq(false));
    }
 
    @Test
