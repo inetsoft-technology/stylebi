@@ -3353,7 +3353,7 @@ public class WorksheetTableService {
       }
       catch(IllegalArgumentException e) {
          throw new IllegalArgumentException(
-            "Condition on \"" + item.getField() + "\": " + e.getMessage(), e);
+            "Condition on \"" + item.getField() + "\": " + e.getMessage());
       }
    }
 

@@ -127,6 +127,9 @@ class WorksheetTableServiceEmptyResultMessageTest {
     * takes pre-built fixtures because the whole point here is to control what a real connector's
     * probe would have left on the query BEFORE {@code loadOutputColumns} runs.
     */
+   /** Extra members of every table in {@link #build}, e.g. {@code , "preAggregateCondition": [...]}. */
+   private String tableExtraJson = "";
+
    private WorksheetTablesResponse build(FakeNamedConnectorQuery... queries) throws Exception {
       SecurityEngine securityEngine = mock(SecurityEngine.class);
       DataSourceService dataSourceService = mock(DataSourceService.class);
@@ -150,8 +153,8 @@ class WorksheetTableServiceEmptyResultMessageTest {
 
          tablesJson.append("""
             { "tableName": "t%d", "tableType": "tabular table",
-              "tabularSource": { "datasourcePath": "myds", "queryParams": { "endpoint": "Repos" } } }
-            """.formatted(i + 1));
+              "tabularSource": { "datasourcePath": "myds", "queryParams": { "endpoint": "Repos" } }%s }
+            """.formatted(i + 1, tableExtraJson));
       }
 
       WorksheetTableRequest request =
@@ -583,5 +586,31 @@ class WorksheetTableServiceEmptyResultMessageTest {
       assertTrue(response.getErrorMessage().contains("Null link provided"),
          "the refusal must name the cause: " + response.getErrorMessage());
       assertEquals(1, response.getErrorMessage().lines().count(), response.getErrorMessage());
+   }
+
+   // ─── #83612: a DATE_IN condition's failure reaches the response naming the FIELD ──────────
+   // createTables reports rootMessage(e), the message of the innermost cause, so a wrapper that kept
+   // the resolver's exception as its cause lost the field name on the real path while the direct
+   // calls to buildConditionList still showed it.
+
+   @Test
+   void unknownDateInLabelFailureNamesTheFieldInTheResponse() throws Exception {
+      FakeNamedConnectorQuery query = new FakeNamedConnectorQuery();
+      XTypeNode orderDate = XSchema.createPrimitiveType(XSchema.TIME_INSTANT);
+      orderDate.setName("ORDER_DATE");
+      query.setOutputColumns(new XTypeNode[] { orderDate });
+      tableExtraJson = """
+         , "preAggregateCondition": [
+           { "field": "ORDER_DATE", "operation": "DATE_IN", "dateGroupLevel": "day",
+             "values": [{ "type": "VALUE", "value": "Sometime ago" }] } ]
+         """;
+
+      WorksheetTableResponse response = only(build(query));
+
+      assertFalse(response.isSuccess(), "an unknown date range must fail the table");
+      assertTrue(response.getErrorMessage().contains("ORDER_DATE"),
+         "the response must name the field: " + response.getErrorMessage());
+      assertTrue(response.getErrorMessage().contains("Sometime ago"),
+         "the response must name the label: " + response.getErrorMessage());
    }
 }

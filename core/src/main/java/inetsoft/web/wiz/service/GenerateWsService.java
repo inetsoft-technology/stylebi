@@ -1004,7 +1004,7 @@ public class GenerateWsService {
       }
       catch(IllegalArgumentException e) {
          throw new IllegalArgumentException(
-            "Filter on \"" + filter.getField() + "\": " + e.getMessage(), e);
+            "Filter on \"" + filter.getField() + "\": " + e.getMessage());
       }
    }
 

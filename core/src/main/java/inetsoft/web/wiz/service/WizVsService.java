@@ -5822,7 +5822,7 @@ public class WizVsService {
       }
       catch(IllegalArgumentException e) {
          throw new IllegalArgumentException(
-            "Condition on \"" + spec.getField() + "\": " + e.getMessage(), e);
+            "Condition on \"" + spec.getField() + "\": " + e.getMessage());
       }
    }
 
