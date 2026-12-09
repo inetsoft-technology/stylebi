@@ -3276,6 +3276,20 @@ public class WorksheetTableService {
       // level deeper so it forms a self-contained "(> OR =)" group. A single-op condition is
       // unchanged (keeps the item's level).
       int opLevel = ops.size() > 1 ? item.getConditionLevel() + 1 : item.getConditionLevel();
+
+      // A DATE_IN operand that names a built-in date range ("This year", "Last 12 months", ...) is
+      // not a date literal: stored as a raw string on a date-typed AssetCondition it fails to parse
+      // and AbstractCondition.getObject() falls back to the current time, so the filter matched
+      // nothing and raised no error. Use the built-in DateCondition itself, as the composer's
+      // ConditionUtil does.
+      DateCondition builtin = builtinDateCondition(item);
+
+      if(builtin != null) {
+         builtin.setNegated(item.isNegated());
+         list.append(new ConditionItem(ref, builtin, opLevel));
+         return;
+      }
+
       boolean firstOp = true;
 
       for(int op : ops) {
@@ -3298,6 +3312,38 @@ public class WorksheetTableService {
 
          list.append(new ConditionItem(ref, ac, opLevel));
       }
+   }
+
+   /**
+    * The built-in {@link DateCondition} a DATE_IN item's first VALUE operand names (matched
+    * case-insensitively), or null when the item is not a DATE_IN on a built-in range label.
+    */
+   private static DateCondition builtinDateCondition(WorksheetTable.ConditionItem item) {
+      if(!"DATE_IN".equals(item.getOperation()) || item.getValues() == null ||
+         item.getValues().isEmpty())
+      {
+         return null;
+      }
+
+      WorksheetTable.WorksheetConditionValue v = item.getValues().get(0);
+
+      if(v == null || !"VALUE".equals(v.getType()) || !(v.getValue() instanceof String label)) {
+         return null;
+      }
+
+      DateCondition[] builtins = DateCondition.getBuiltinDateConditions();
+
+      if(builtins == null) {
+         return null;
+      }
+
+      for(DateCondition dc : builtins) {
+         if(dc.getName() != null && dc.getName().equalsIgnoreCase(label.trim())) {
+            return (DateCondition) dc.clone();
+         }
+      }
+
+      return null;
    }
 
    private List<Integer> mapOperation(String operation, Boolean equal) {
