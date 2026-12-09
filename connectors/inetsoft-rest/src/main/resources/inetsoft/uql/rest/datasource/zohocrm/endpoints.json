@@ -21,7 +21,7 @@
     {
       "name": "Users",
       "paged": true,
-      "suffix": "/crm/v2/users?type={Type?:AllUsers|ActiveUsers|...}"
+      "suffix": "/crm/v2/users?type={Type?:AllUsers|ActiveUsers|DeactiveUsers|ConfirmedUsers|NotConfirmedUsers|DeletedUsers|ActiveConfirmedUsers|AdminUsers|ActiveConfirmedAdmins|CurrentUser}"
     },
     {
       "name": "User",
@@ -101,7 +101,7 @@
     {
       "name": "Deleted Records",
       "paged": true,
-      "suffix": "/crm/v2/{Module API Name}/deleted?module={Module API Name}&type={Type?:All|Recycle|Permanent}"
+      "suffix": "/crm/v2/{Module API Name}/deleted?module={Module API Name}&type={Type?:all|recycle|permanent}"
     },
     {
       "name": "Record Search",
