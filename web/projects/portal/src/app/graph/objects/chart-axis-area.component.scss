@@ -43,6 +43,35 @@
   overflow: hidden;
 }
 
+/* the focus ring is drawn on the canvas; the browser's outline is not wanted, mouse or keyboard */
+.chart-axis-area:focus {
+  outline: none;
+}
+
+/* forced colors do not recolour the canvas, so the ring keeps its colours; the focused area also
+   gets the system outline */
+@media (forced-colors: active) {
+  .chart-axis-area:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* the screen reader's proxy of a label: one clipped pixel, outside the scroll container, no pointer
+   events, and no effect on the layout of the axis */
+.chart-axis-area__proxy {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
 .chart-axis-area__tile {
   position: absolute;
   background-size: contain;

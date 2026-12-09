@@ -298,8 +298,9 @@ public class DimensionLabelArea extends DefaultArea
     * Set whether the axis tile draws the label (it omits a thinned or overlapping one), and the
     * baseline of its text. Only set for a label the client may draw a hover cue under.
     * @param drawn true if the tile draws the label.
-    * @param baseline {startX, startY, endX, endY, lineHeight} of the text in graph coordinates,
-    *                 or null if not known.
+    * @param baseline {startX, startY, endX, endY, lineHeight, descent, lineCount,
+    *                 widestLineWidth, lastLineOffset} of the text in graph coordinates, or null
+    *                 if not known.
     */
    public void setDrawn(boolean drawn, double[] baseline) {
       this.drawn = drawn;
@@ -316,8 +317,10 @@ public class DimensionLabelArea extends DefaultArea
 
    /**
     * Get the baseline of the label text in region coordinates (the coordinates of the regions
-    * of this area): {startX, startY, endX, endY, angle, lineHeight}, the angle in degrees
-    * (y down, clockwise positive).
+    * of this area): {startX, startY, endX, endY, angle, lineHeight, descent, lineCount,
+    * widestLineWidth, lastLineOffset}, the angle in degrees (y down, clockwise positive). The
+    * baseline is the last line's; the last four values (indexes 6 to 9) are appended for the
+    * client's focus ring and are not read by the hover cue.
     * @return the text box, or null if not set or not known.
     */
    public double[] getTextBox() {
@@ -332,7 +335,10 @@ public class DimensionLabelArea extends DefaultArea
       toArea.transform(pts, 0, pts, 0, 2);
       double angle = Math.toDegrees(Math.atan2(pts[3] - pts[1], pts[2] - pts[0]));
 
-      return new double[] { pts[0], pts[1], pts[2], pts[3], angle, baseline[4] };
+      double[] box = new double[baseline.length + 1];
+      System.arraycopy(new double[] { pts[0], pts[1], pts[2], pts[3], angle }, 0, box, 0, 5);
+      System.arraycopy(baseline, 4, box, 5, baseline.length - 4);
+      return box;
    }
 
    /**

@@ -17,6 +17,7 @@
  */
 import { Injectable } from "@angular/core";
 import { Rectangle } from "../../common/data/rectangle";
+import { CanvasOverlays } from "../model/chart-canvas-overlay";
 
 @Injectable()
 export class ChartService {
@@ -27,6 +28,8 @@ export class ChartService {
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, context.canvas.width, context.canvas.height);
       context.restore();
+      // whatever an area keeps on top of the canvas goes back after the clear
+      CanvasOverlays.drawn(context.canvas);
    }
 
    /**

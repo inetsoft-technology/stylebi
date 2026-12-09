@@ -42,7 +42,11 @@ import inetsoft.uql.XDrillInfo;
 import inetsoft.uql.XMetaInfo;
 import inetsoft.uql.DrillPath;
 import inetsoft.uql.util.XSourceInfo;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.VSDataRef;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
@@ -124,7 +128,7 @@ class ModernAxisLabelLinkCueTest {
          assertEquals(Boolean.TRUE, region.drawn(), name + " is drawn");
          double[] box = region.textBox();
          assertNotNull(box, name + " has a text box");
-         assertEquals(6, box.length, "start, end, angle, height");
+         assertEquals(10, box.length, "start, end, angle, height, then descent, lines, widest, offset");
          assertEquals(0, box[4], 1e-6, name + " is flat");
          assertTrue(box[5] > 8 && box[5] < 40, name + " text height " + box[5]);
          assertEquals(box[1], box[3], 1e-6, name + " baseline is level");
@@ -233,7 +237,7 @@ class ModernAxisLabelLinkCueTest {
          assertNotNull(region.hyperlinks(), "premise: the drill is the link of label " + i);
          assertEquals(Boolean.TRUE, region.drawn(), "label " + i + " is drawn");
          assertNotNull(region.textBox(), "label " + i + " has a text box");
-         assertEquals(6, region.textBox().length);
+         assertEquals(10, region.textBox().length);
       }
    }
 
@@ -332,7 +336,139 @@ class ModernAxisLabelLinkCueTest {
       }
    }
 
+   // [12.2] Bug #83491: the text box gets the descent, the line count, the widest line and the
+   // offset of the last line appended as indexes 6 to 9; the readers of 0 to 5 are unaffected
+   @Test
+   void theTextBoxCarriesTheDescentAndTheLinesAppended() {
+      Axes axes = axes(bar(stores(3), true), VizMark.MODERN_LIGHT, 400, 240,
+                       Coordinate.BOTTOM_AXIS);
+
+      for(int i = 0; i < axes.areas.size(); i++) {
+         VDimensionLabel vl = (VDimensionLabel) axes.areas.get(i).getVisualizable();
+         double[] box = axes.regions.get(i).textBox();
+         double descent = GTool.getFontMetrics(vl.getFont()).getDescent();
+
+         assertEquals(descent, box[6], 1e-6, "[12.2] index 6 is the font descent");
+         assertEquals(1, box[7], 1e-6, "[12.2] index 7 is the line count");
+         // a single flat line: the widest line is the baseline, and the line starts at its start
+         assertEquals(box[2] - box[0], box[8], 1e-6, "[12.2] index 8 is the widest line width");
+         assertEquals(0, box[9], 1e-6, "[12.2] index 9 is where the last line starts");
+      }
+   }
+
+   // [12.2, 4.7] a label of two lines: two lines, the widest line at least as wide as the last
+   // one, and the last line inside it
+   @Test
+   void aTwoLineLabelCarriesBothLines() {
+      String[] names = { "Alpha one\nBeta", "Gamma two\nDelta", "Epsilon three\nZeta" };
+      Axes axes = axes(bar(names, true), VizMark.MODERN_LIGHT, 600, 240, Coordinate.BOTTOM_AXIS);
+      int checked = 0;
+
+      for(int i = 0; i < axes.areas.size(); i++) {
+         double[] box = axes.regions.get(i).textBox();
+
+         if(box == null) {
+            continue;
+         }
+
+         checked++;
+         double last = box[2] - box[0];
+         assertEquals(2, box[7], 1e-6, "[12.2] two lines");
+         assertTrue(box[8] >= last - 1e-6, "[12.2] the widest line is at least the last line");
+         assertTrue(box[9] >= 0 && box[9] + last <= box[8] + 1e-6,
+                    "[12.2] the last line lies inside the widest one");
+      }
+
+      assertTrue(checked > 0, "premise: a two-line label has a text box");
+   }
+
+   // [5.7, 12.1] the colour the axis lies on: the object background over the default page
+   @Test
+   void theAxisCarriesTheFlatColourItLiesOn() {
+      assertEquals(Optional.of("#ecebe9"), background(VizMark.MODERN_LIGHT, null),
+                   "[5.1] the light card, rgb(236,235,233)");
+      assertEquals(Optional.of("#313034"), background(VizMark.MODERN_DARK, (vs, chart) ->
+         vs.getFormatInfo().getFormat(VSAssemblyInfo.OBJECTPATH).getUserDefinedFormat()
+            .setBackgroundValue("#1c1b1f")),
+                   "[5.1] the dark card, rgb(49,48,52)");
+   }
+
+   // [5.7] a translucent object background is flattened over the default page
+   @Test
+   void aTranslucentBackgroundIsFlattenedOverThePage() {
+      // 50 percent red over #F8F7F4: 252, 123, 122
+      assertEquals(Optional.of("#fc7b7a"), background(VizMark.MODERN_LIGHT, (vs, chart) -> {
+         VSCompositeFormat format = chart.getVSAssemblyInfo().getFormat();
+         format.getUserDefinedFormat().setBackgroundValue("#ff0000");
+         format.getUserDefinedFormat().setAlphaValue(50);
+      }));
+      assertEquals(Optional.of("#00ff00"), background(VizMark.MODERN_LIGHT, (vs, chart) -> {
+         chart.getVSAssemblyInfo().getFormat().getUserDefinedFormat()
+            .setBackgroundValue("#00ff00");
+         chart.getVSAssemblyInfo().getFormat().getUserDefinedFormat().setAlphaValue(100);
+      }), "an opaque background is sent as it is");
+   }
+
+   // [12.1, 5.6] a dashboard with its own page colour sends none: the client uses the fallback
+   @Test
+   void aDashboardWithItsOwnPageColourSendsNoBackground() {
+      assertEquals(Optional.empty(), background(VizMark.MODERN_LIGHT, (vs, chart) ->
+         vs.getFormatInfo().getFormat(VSAssemblyInfo.OBJECTPATH).getUserDefinedFormat()
+            .setBackgroundValue("#123456")));
+   }
+
+   // [12.1, 5.6] a gradient background is not flat: none is sent
+   @Test
+   void aGradientBackgroundSendsNoBackground() {
+      assertEquals(Optional.empty(), background(VizMark.MODERN_LIGHT, (vs, chart) ->
+         chart.getVSAssemblyInfo().getFormat().getUserDefinedFormat()
+            .setGradientColorValue(new inetsoft.uql.viewsheet.GradientColor())));
+   }
+
+   // [12.1] the classic look is built as before: the payload has no background
+   @Test
+   void aClassicAxisCarriesNoBackground() {
+      assertEquals(Optional.empty(), background(null, null));
+   }
+
    // ---------------------------------------------------------------------------------------
+
+   private interface Setup {
+      void apply(Viewsheet vs, ChartVSAssembly chart);
+   }
+
+   // the backgroundColor of the bottom axis of a chart in a viewsheet of the given mark
+   private Optional<String> background(VizMark mark, Setup setup) {
+      Chart chart = bar(stores(3), true);
+      Axes axes = axes(chart, mark, 400, 240, Coordinate.BOTTOM_AXIS);
+      Viewsheet vs = new Viewsheet();
+
+      if(mark != null) {
+         vs.getVSAssemblyInfo().setVizMark(mark);
+      }
+
+      ChartVSAssembly assembly = new ChartVSAssembly(vs, "Chart1");
+
+      if(mark != null) {
+         assembly.getVSAssemblyInfo().setVizMark(mark);
+      }
+
+      assembly.initDefaultFormat();
+      vs.addAssembly(assembly);
+
+      if(setup != null) {
+         setup.apply(vs, assembly);
+      }
+
+      ChartModel model = Mockito.mock(ChartModel.class);
+      Mockito.when(model.getStringDictionary()).thenReturn(new ArrayList<>());
+      Mockito.when(model.getRegionMetaDictionary()).thenReturn(new ArrayList<>());
+      GraphBuilder builder = new GraphBuilder(assembly, chart.info(), axes.chartArea,
+                                              new ChartDescriptor(), model);
+      Optional<ChartObject> object = ReflectionTestUtils.invokeMethod(
+         builder, "createChartObject", axes.area, "bottom_x_axis", null);
+      return ((Axis) object.orElseThrow()).backgroundColor();
+   }
 
    private String labelColor(VizMark mark) {
       Axes axes = axes(bar(stores(3), true), mark, 400, 240, Coordinate.BOTTOM_AXIS);
@@ -346,7 +482,8 @@ class ModernAxisLabelLinkCueTest {
    }
 
    private record Axes(VGraph vgraph, DefaultAxis axis, AxisArea area, GraphBuilder builder,
-                       List<DimensionLabelArea> areas, List<ChartRegion> regions)
+                       List<DimensionLabelArea> areas, List<ChartRegion> regions,
+                       ChartArea chartArea)
    {
    }
 
@@ -382,7 +519,7 @@ class ModernAxisLabelLinkCueTest {
 
       DefaultAxis[] found = vgraph.getAxesAt(pos);
       assertEquals(1, found.length, "premise: one axis");
-      return new Axes(vgraph, found[0], axisArea, builder, areas, regions);
+      return new Axes(vgraph, found[0], axisArea, builder, areas, regions, chartArea);
    }
 
    // the ink of a label's text in region coordinates, and its extent
