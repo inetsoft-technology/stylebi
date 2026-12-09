@@ -18,6 +18,7 @@
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.TableDataPath;
+import inetsoft.uql.Condition;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.schema.XSchema;
@@ -29,6 +30,8 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 import java.io.PrintWriter;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.IdentityHashMap;
@@ -282,7 +285,7 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
       this.values = values == null ? new Object[0] : values;
 
       for(int i = 0; i < this.values.length; i++) {
-         this.values[i] = Tool.getData(getDataType(), values[i]);
+         this.values[i] = getInputData(getDataType(), values[i]);
 
          if(getDataType().equals("boolean") && this.values[i] == null){
             this.values[i] = "";
@@ -970,7 +973,51 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          }
       }
 
-      return Tool.getData(type, val);
+      // bug #82378: a whole number a double cannot tell from its neighbour stays exact
+      Object big = getBigDoubleData(type, val);
+      return big != null ? big : Tool.getData(type, val);
+   }
+
+   /**
+    * Get the exact value of a whole number whose magnitude is at least 2^53 for a double typed
+    * list, so that the items 2^53 and 2^53 + 1 are not rounded to the same Double.
+    *
+    * @return the exact BigDecimal, or null if the regular conversion applies.
+    */
+   public static Object getBigDoubleData(String type, Object val) {
+      if(!XSchema.DOUBLE.equals(type) || val == null) {
+         return null;
+      }
+
+      BigDecimal dec = null;
+
+      try {
+         if(val instanceof String) {
+            String str = ((String) val).trim();
+            Object parsed = str.isEmpty() ? null : Condition.parseDoubleValue(str);
+            dec = parsed instanceof BigDecimal ? (BigDecimal) parsed : null;
+         }
+         else if(val instanceof BigDecimal) {
+            dec = (BigDecimal) val;
+         }
+         else if(val instanceof BigInteger) {
+            dec = new BigDecimal((BigInteger) val);
+         }
+         else if(val instanceof Long) {
+            dec = BigDecimal.valueOf((Long) val);
+         }
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
+
+      if(dec == null || dec.abs().compareTo(UNSAFE_LIMIT) < 0 ||
+         dec.stripTrailingZeros().scale() > 0)
+      {
+         return null;
+      }
+
+      return dec;
    }
 
    protected boolean isSelectedObjectEqual(Object selectedObject, Object value) {
@@ -989,6 +1036,8 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          Tool.toString(value);
       return Tool.equals(selStr, valStr);
    }
+
+   private static final BigDecimal UNSAFE_LIMIT = new BigDecimal("9007199254740992");
 
    // input data
    private int stype;

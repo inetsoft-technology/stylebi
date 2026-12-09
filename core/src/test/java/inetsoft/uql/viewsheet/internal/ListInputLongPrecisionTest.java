@@ -102,6 +102,32 @@ class ListInputLongPrecisionTest {
       }
    }
 
+   /**
+    * Bug #82378: a combo box on a double typed column (an Oracle NUMBER) keeps the items above
+    * 2^53 exact, so ...992 and ...993 are two items and each selects only itself.
+    */
+   @Test
+   void doubleTypedComboBoxKeepsBigItemsExact() throws Exception {
+      Object[] data = {
+         new BigDecimal("9007199254740992"), new BigDecimal("9007199254740993"),
+         new BigDecimal("1152921504606846976"), 5.5, new BigDecimal("7") };
+      ComboBoxVSAssemblyInfo info = new ComboBoxVSAssemblyInfo();
+      info.setDataType(XSchema.DOUBLE);
+      info.setValues(data.clone());
+
+      assertEquals("{\"values\":[\"9007199254740992\",\"9007199254740993\"," +
+                   "\"1152921504606846976\",5.5,7.0],\"single\":null}",
+                   json(info.getValues()));
+
+      for(String text : new String[] { "9007199254740992", "9007199254740993",
+                                       "1152921504606846976" })
+      {
+         info.setSelectedObject(ListInputVSAssemblyInfo.getInputData(XSchema.DOUBLE, text));
+         info.validate();
+         assertEquals(text, new BigDecimal(info.getSelectedObject().toString()).toPlainString());
+      }
+   }
+
    @Test
    void radioButtonSelectsExactItemFromString() {
       for(Object item : items) {
