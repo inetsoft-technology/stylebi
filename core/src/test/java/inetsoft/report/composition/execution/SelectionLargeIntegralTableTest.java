@@ -226,6 +226,28 @@ class SelectionLargeIntegralTableTest {
       assertEquals(List.of(1, 2, 3), selectIn(true, "9.007199254740992E15", "9007199254740993"));
    }
 
+   /**
+    * Bug #83522: the first value is a BigDecimal a double holds exactly (2^53) and a small Double
+    * comes later, the list still has an item of each exact value and selects only its row.
+    */
+   @Test
+   void inMemoryDoubleAfterDoubleExactFirstValueKeepsEveryItem() throws Exception {
+      Object[][] rows = {
+         { 1, "9007199254740992" }, { 2, "9007199254740992" }, { 3, "9007199254740993" },
+         { 4, "9007199254740994" }, { 5, "9007199254740995" }, { 6, "9223372036854775807" },
+         { 7, 5.0 }, { 8, "-9007199254740992" }, { 9, "-9007199254740993" }
+      };
+
+      Result all = run(true, rows);
+      assertEquals(8, new HashSet<>(all.items).size(), all.items.toString());
+      assertTrue(all.items.contains("9007199254740993"), all.items.toString());
+      assertTrue(all.items.contains("9007199254740995"), all.items.toString());
+      assertTrue(all.items.contains("9223372036854775807"), all.items.toString());
+      assertEquals(List.of(3), selectIn(true, rows, "9007199254740993"));
+      assertEquals(List.of(5), selectIn(true, rows, "9007199254740995"));
+      assertEquals(List.of(6), selectIn(true, rows, "9223372036854775807"));
+   }
+
    /** the tree on the column has a node for each of 2^53 and 2^53+1 */
    @Test
    void treeKeepsBothNeighbourNodes() throws Exception {
@@ -275,15 +297,32 @@ class SelectionLargeIntegralTableTest {
    }
 
    private List<Integer> selectIn(boolean memory, String... values) throws Exception {
+      return selectIn(memory, ROWS, values);
+   }
+
+   private List<Integer> selectIn(boolean memory, Object[][] rows, String... values)
+      throws Exception
+   {
+      return run(memory, rows, values).pids;
+   }
+
+   private static final class Result {
+      List<Integer> pids;
+      List<String> items;
+   }
+
+   private Result run(boolean memory, Object[][] rows, String... values) throws Exception {
       Worksheet ws = new Worksheet();
 
       if(memory) {
          EmbeddedTableAssembly t = new EmbeddedTableAssembly(ws, "T1");
-         Object[][] data = new Object[ROWS.length + 1][];
+         Object[][] data = new Object[rows.length + 1][];
          data[0] = new Object[] { "pid", "big" };
 
-         for(int i = 0; i < ROWS.length; i++) {
-            data[i + 1] = new Object[] { ROWS[i][0], new java.math.BigDecimal((String) ROWS[i][1]) };
+         for(int i = 0; i < rows.length; i++) {
+            Object big = rows[i][1];
+            data[i + 1] = new Object[] {
+               rows[i][0], big instanceof String ? new java.math.BigDecimal((String) big) : big };
          }
 
          t.setEmbeddedData(new inetsoft.uql.util.XEmbeddedTable(
@@ -351,7 +390,16 @@ class SelectionLargeIntegralTableTest {
       }
 
       Collections.sort(pids);
-      return pids;
+      Result result = new Result();
+      result.pids = pids;
+      result.items = new ArrayList<>();
+      SelectionList items = ((SelectionListVSAssembly) vs.getAssembly(LIST)).getSelectionList();
+
+      for(int i = 0; i < items.getSelectionValueCount(); i++) {
+         result.items.add(items.getSelectionValue(i).getValue());
+      }
+
+      return result;
    }
 
    private static SQLBoundTableAssembly sqlTable(Worksheet ws) throws Exception {

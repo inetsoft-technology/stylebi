@@ -196,7 +196,10 @@ class ColumnMetaData implements Cloneable, Serializable {
 
       for(Object key : infomap.keySet()) {
          int value = infomap.getInt(key);
-         Object nkey = Tool.getData(dataType, key);
+         // an exact whole number above 2^53 that a double cannot hold keeps its exact key,
+         // converting it would round it and merge it into its neighbour (83522)
+         Object nkey = SelectionSet.isExactLargeIntegral(key) ? key :
+            Tool.getData(dataType, key);
          ninfomap.put(nkey, value);
          items.remove(value);
          items.add(value, nkey);
