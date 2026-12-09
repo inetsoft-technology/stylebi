@@ -832,6 +832,7 @@ public class AdminScheduleGateway {
       ScheduleActionOutcome precheck = precheckSchedulerAndTask(taskName, user);
 
       if(precheck != null) {
+         scheduleService.auditRunRefused(taskName, user);
          return precheck;
       }
 

@@ -1164,6 +1164,7 @@ class AdminScheduleGatewayTest {
          assertEquals(ScheduleActionOutcome.SCHEDULER_NOT_RUNNING, result.status());
          assertNull(result.error());
          verify(scheduleService, never()).runScheduledTask(anyString(), any());
+         verify(scheduleService, times(1)).auditRunRefused("t1", user);
       }
    }
 
@@ -1179,6 +1180,7 @@ class AdminScheduleGatewayTest {
 
          assertEquals(ScheduleActionOutcome.TASK_DISABLED, result.status());
          verify(scheduleService, never()).runScheduledTask(anyString(), any());
+         verify(scheduleService, times(1)).auditRunRefused("t1", user);
       }
    }
 
@@ -1193,6 +1195,7 @@ class AdminScheduleGatewayTest {
          assertEquals(ScheduleActionOutcome.STARTED, result.status());
          assertNull(result.error());
          verify(scheduleService).runScheduledTask("t1", user);
+         verify(scheduleService, never()).auditRunRefused(anyString(), any());
       }
    }
 
@@ -1219,6 +1222,7 @@ class AdminScheduleGatewayTest {
 
          assertEquals(ScheduleActionOutcome.SCHEDULER_NOT_RUNNING, result.status());
          verify(scheduleService, never()).stopScheduledTask(anyString(), any());
+         verify(scheduleService, never()).auditRunRefused(anyString(), any());
       }
    }
 

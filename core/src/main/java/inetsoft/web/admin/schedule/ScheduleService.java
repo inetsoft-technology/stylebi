@@ -2230,13 +2230,28 @@ public class ScheduleService {
          ActionRecord actionRecord = SUtil.getActionRecord(
             principal, ActionRecord.ACTION_NAME_RUN, task.getTaskId(),
             ActionRecord.OBJECT_TYPE_TASK);
-         actionRecord.setObjectUser(task.getOwner().name);
+         actionRecord.setObjectUser(task.getOwner() == null ? null : task.getOwner().name);
          actionRecord.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
          actionRecord.setActionError(message);
          Audit.getInstance().auditAction(actionRecord, principal);
       }
       catch(Exception ex) {
          LOG.warn("Failed to audit the refused run of schedule task {}", task.getTaskId(), ex);
+      }
+   }
+
+   /**
+    * Writes the failure record of a Run Now that was refused before {@link #runScheduledTask}
+    * was called, as {@link #checkRunNow(String, Principal, boolean)} does. Writes nothing when
+    * the run is not refused, the task does not resolve in the caller's organization or the
+    * caller may not read it.
+    */
+   public void auditRunRefused(String taskName, Principal principal) {
+      try {
+         checkRunNow(taskName, principal, true);
+      }
+      catch(Exception ignore) {
+         // the refusal itself is returned by the caller, only the record is written here
       }
    }
 
