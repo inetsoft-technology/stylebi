@@ -24,6 +24,7 @@ import inetsoft.graph.EGraph;
 import inetsoft.graph.LegendSpec;
 import inetsoft.graph.TextSpec;
 import inetsoft.graph.element.GraphElement;
+import inetsoft.graph.guide.form.GraphForm;
 import inetsoft.graph.scale.*;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Value;
@@ -98,6 +99,8 @@ public final class HostBeanProxy implements ProxyObject {
     */
    static final List<Class<?>> WRAPPED_TYPES = List.of(
       EGraph.class, GraphElement.class, AxisSpec.class, LegendSpec.class, TextSpec.class,
+      // a form a script adds with graph.addForm(), e.g. `form.line = GraphConstants.DASH_LINE`
+      GraphForm.class,
       // a Scale subclass is unwrapped only for a parameter declared as exactly one of
       // these (see the class javadoc), so list the declared types in the graph API
       Scale.class, LinearScale.class, CategoricalScale.class, TimeScale.class);
