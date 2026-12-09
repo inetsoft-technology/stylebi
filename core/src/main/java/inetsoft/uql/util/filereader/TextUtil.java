@@ -742,7 +742,7 @@ public final class TextUtil {
       }
 
       boolean is24hour = m.group(7) == null;
-      String hourDigit = is24hour ? "H" : "K";
+      String hourDigit = is24hour ? "H" : "h";
 
       StringBuilder format = new StringBuilder();
       format.append(m.group(1).length() == 1 ? hourDigit : hourDigit+hourDigit);

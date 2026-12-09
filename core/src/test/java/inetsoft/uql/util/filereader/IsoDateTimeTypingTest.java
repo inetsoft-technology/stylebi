@@ -115,7 +115,7 @@ class IsoDateTimeTypingTest {
       assertInstant("2026-02-05T12:30:00Z", col.values.get(4));
 
       assertInstant("2026-02-05T19:30:00Z",
-                    readOne("2026-02-05 2:30 PM EST", "yyyy-MM-dd K:mm a z"));
+                    readOne("2026-02-05 2:30 PM EST", "yyyy-MM-dd h:mm a z"));
       assertInstant("2026-02-05T14:30:00Z",
                     readOne("2026-02-05T14:30:00 UTC", "yyyy-MM-dd'T'HH:mm:ss z"));
    }
