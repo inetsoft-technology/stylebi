@@ -440,7 +440,12 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          writer.print("<values>");
 
          for(int i = 0; i < values.length; i++) {
-            String str = Tool.getDataString(values[i], getDataType());
+            String str = getMillisString(values[i], getDataType());
+
+            if(str == null) {
+               str = Tool.getDataString(values[i], getDataType());
+            }
+
             writer.print("<value" + Tool.cdataDataAttr(str) + ">");
             writer.print("<![CDATA[" + Tool.cdataData(str) + "]]>");
             writer.print("</value>");
@@ -530,7 +535,7 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
 
             for(int i = 0; i < valuesList.getLength(); i++) {
                // a date saved before #77605 may have a Buddhist or Japanese year
-               values[i] = Tool.getPersistentData(getDataType(),
+               values[i] = getPersistentData(getDataType(),
                   Tool.getCDATAData(valuesList.item(i)), false);
             }
          }
@@ -984,9 +989,6 @@ public abstract class ListInputVSAssemblyInfo extends InputVSAssemblyInfo
          Tool.toString(value);
       return Tool.equals(selStr, valStr);
    }
-
-   private static final java.util.regex.Pattern TIMESTAMP_MILLIS_PATTERN =
-      java.util.regex.Pattern.compile("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}");
 
    // input data
    private int stype;
