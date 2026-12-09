@@ -58,7 +58,17 @@ final class WizTableStyleAudit {
          this.targetEntry = targetEntry;
       }
 
+      /**
+       * Adds a record for a change the run makes that was not known up front, such as a folder
+       * created implicitly. It is written with the outcome of the whole run, like the specs given
+       * to {@link #audited}.
+       */
+      void addSpec(Spec spec) {
+         extraSpecs.add(spec);
+      }
+
       private String targetEntry;
+      private final List<Spec> extraSpecs = new ArrayList<>();
    }
 
    @FunctionalInterface
@@ -72,19 +82,7 @@ final class WizTableStyleAudit {
     * rethrown unchanged).
     */
    static <T> T audited(Principal principal, List<Spec> specs, Change<T> change) throws Exception {
-      List<ActionRecord> records = new ArrayList<>();
-
-      try {
-         for(Spec spec : specs) {
-            records.add(SUtil.getActionRecord(
-               principal, spec.actionName(), spec.objectName(), spec.objectType()));
-         }
-      }
-      catch(Exception e) {
-         LOG.error("Failed to create the table style audit record", e);
-         records.clear();
-      }
-
+      List<ActionRecord> records = createRecords(principal, specs);
       Scope scope = new Scope();
       boolean succeeded = false;
       Exception failure = null;
@@ -100,7 +98,29 @@ final class WizTableStyleAudit {
       }
       finally {
          write(principal, specs, records, scope, succeeded, failure);
+
+         if(!scope.extraSpecs.isEmpty()) {
+            write(principal, scope.extraSpecs, createRecords(principal, scope.extraSpecs), scope,
+                  succeeded, failure);
+         }
       }
+   }
+
+   private static List<ActionRecord> createRecords(Principal principal, List<Spec> specs) {
+      List<ActionRecord> records = new ArrayList<>();
+
+      try {
+         for(Spec spec : specs) {
+            records.add(SUtil.getActionRecord(
+               principal, spec.actionName(), spec.objectName(), spec.objectType()));
+         }
+      }
+      catch(Exception e) {
+         LOG.error("Failed to create the table style audit record", e);
+         records.clear();
+      }
+
+      return records;
    }
 
    private static void write(Principal principal, List<Spec> specs, List<ActionRecord> records,
@@ -130,6 +150,14 @@ final class WizTableStyleAudit {
             LOG.error("Failed to audit a table style change", e);
          }
       }
+   }
+
+   /** The record of a table style folder change, named as the Composer names it. */
+   static Spec folderSpec(Principal principal, String actionName, String internalFolder,
+                          boolean carriesTarget)
+   {
+      return new Spec(actionName, folderName(principal, internalFolder),
+                      ActionRecord.OBJECT_TYPE_FOLDER, carriesTarget);
    }
 
    /** The name the Composer records for a table style folder, e.g. {@code Table Styles/Sales}. */

@@ -908,6 +908,58 @@ class WizTableStyleControllerTest {
    }
 
    @Test
+   void create_withCreateFoldersWritesAFolderCreateRecordPerImplicitFolder() throws Exception {
+      Fixture fixture = auditFixture();
+      registerFolders(fixture);
+
+      List<ActionRecord> records = audited(() -> createIn(fixture, "New/Deep", true));
+
+      assertEquals(List.of("create", "create", "create"),
+                   records.stream().map(ActionRecord::getActionName).toList());
+      assertRecord(records.get(0), "create", "TableStyle/New/Deep/X", "table style",
+                   ActionRecord.ACTION_STATUS_SUCCESS);
+      assertRecord(records.get(1), "create", "Table Styles/New", "folder",
+                   ActionRecord.ACTION_STATUS_SUCCESS);
+      assertRecord(records.get(2), "create", "Table Styles/New/Deep", "folder",
+                   ActionRecord.ACTION_STATUS_SUCCESS);
+   }
+
+   @Test
+   void create_withoutMissingFoldersWritesNoFolderRecord() throws Exception {
+      Fixture fixture = auditFixture();
+      registerFolders(fixture, "Bands");
+
+      List<ActionRecord> records = audited(() -> createIn(fixture, "Bands", true));
+
+      assertEquals(1, records.size());
+      assertEquals("table style", records.get(0).getObjectType());
+   }
+
+   @Test
+   void create_refusedWithoutCreateFoldersWritesNoFolderRecord() throws Exception {
+      Fixture fixture = auditFixture();
+      registerFolders(fixture);
+
+      List<ActionRecord> records = audited(() -> createIn(fixture, "New/Deep", null));
+
+      assertEquals(0, records.stream().filter(r -> "folder".equals(r.getObjectType())).count());
+   }
+
+   @Test
+   void update_aMoveIntoNewFoldersWritesAFolderCreateRecordPerImplicitFolder() throws Exception {
+      Fixture fixture = auditFixture();
+      registerFolders(fixture);
+
+      List<ActionRecord> records = audited(() -> fixture.controller.update("1001",
+         new WizTableStyleController.UpdateTableStyleRequest(null, "New/Deep", null, true),
+         fixture.principal));
+
+      assertEquals(List.of("Table Styles/New", "Table Styles/New/Deep"),
+                   records.stream().filter(r -> "folder".equals(r.getObjectType()))
+                      .map(ActionRecord::getObjectName).toList());
+   }
+
+   @Test
    void create_deniedAndDuplicateWriteAFailureRecordButABlankNameWritesNone() throws Exception {
       Fixture denied = auditFixture();
       when(denied.securityEngine.checkPermission(any(), any(ResourceType.class),

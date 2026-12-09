@@ -293,7 +293,7 @@ public class WizTableStyleController {
                request.format().updateTableStyle(style);
             }
 
-            registerFolders(lib, principal, missingFolders);
+            registerFolders(lib, principal, missingFolders, scope);
             lib.setTableStyle(style.getID(), style);
             lib.save();
 
@@ -402,7 +402,7 @@ public class WizTableStyleController {
                requireFolderWritePermission(principal, fNewInternalFolder);
             }
 
-            registerFolders(lib, principal, missingFolders);
+            registerFolders(lib, principal, missingFolders, scope);
 
             lib.renameTableStyle(oldFullName, fNewFullName, styleId);
 
@@ -526,10 +526,15 @@ public class WizTableStyleController {
       }
    }
 
-   private void registerFolders(LibManager lib, Principal principal, List<String> missing) {
+   private void registerFolders(LibManager lib, Principal principal, List<String> missing,
+                                WizTableStyleAudit.Scope scope)
+   {
       for(String folder : missing) {
          requireFolderWritePermission(principal, internalFolderOf(folder));
          lib.addTableStyleFolder(folder);
+         // the Composer's Add Folder records one folder / create per folder
+         scope.addSpec(WizTableStyleAudit.folderSpec(
+            principal, ActionRecord.ACTION_NAME_CREATE, folder, false));
       }
    }
 
