@@ -9016,7 +9016,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             return !probe.isSourceMergeable0();
          }
          catch(Exception ex) {
-            LOG.debug("Failed to find if the selection of {} is applied in memory",
+            LOG.warn("Failed to find if the selection of {} is applied in memory",
                       table.getName(), ex);
             return false;
          }
