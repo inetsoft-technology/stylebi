@@ -137,7 +137,7 @@ class TextUtilTypeDetectionTest {
       // a space separator with a zone (Z used to give the pattern letter Z, which can't read it)
       "2026-02-05 14:30:00+01:00|timeInstant|yyyy-MM-dd HH:mm:ssXXX",
       "2026-02-05 14:30:00Z|timeInstant|yyyy-MM-dd HH:mm:ssXXX",
-      "2026-02-05 2:30 PM|timeInstant|yyyy-MM-dd K:mm a",
+      "2026-02-05 2:30 PM|timeInstant|yyyy-MM-dd h:mm a",
       // a zone name after the time
       "2026-02-05 14:30 PST|timeInstant|yyyy-MM-dd HH:mm z",
       "2026-02-05 14:30 UTC|timeInstant|yyyy-MM-dd HH:mm z",
@@ -145,7 +145,7 @@ class TextUtilTypeDetectionTest {
       "2026-02-05 14:30 CEST|timeInstant|yyyy-MM-dd HH:mm z",
       "2026-02-05 14:30 GMT+01:00|timeInstant|yyyy-MM-dd HH:mm z",
       "2026-02-05 14:30:00 PST|timeInstant|yyyy-MM-dd HH:mm:ss z",
-      "2026-02-05 2:30 PM EST|timeInstant|yyyy-MM-dd K:mm a z",
+      "2026-02-05 2:30 PM EST|timeInstant|yyyy-MM-dd h:mm a z",
       "2026-02-05T14:30:00 UTC|timeInstant|yyyy-MM-dd'T'HH:mm:ss z",
       "02/05/2026 14:30 PST|timeInstant|MM/dd/yyyy HH:mm z",
       // tails that can't be read keep the date
@@ -213,5 +213,21 @@ class TextUtilTypeDetectionTest {
    @Test
    void emptyValueIsADouble() {
       assertEquals(XSchema.DOUBLE, TextUtil.getType("").getType());
+   }
+
+   /**
+    * 12 PM is noon and 12 AM is midnight: the detected pattern has to read them that way.
+    */
+   @ParameterizedTest
+   @CsvSource(delimiter = '|', value = {
+      "2026-02-05 12:00 PM|2026-02-05 12:00",
+      "2026-02-05 12:30 AM|2026-02-05 00:30",
+      "2026-02-05 01:15 PM|2026-02-05 13:15"
+   })
+   void twelveHourTimeReadsNoonAndMidnight(String value, String expected) throws Exception {
+      String pattern = TextUtil.getType(value).getFormat();
+      java.text.SimpleDateFormat in = new java.text.SimpleDateFormat(pattern, java.util.Locale.US);
+      java.text.SimpleDateFormat out = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm");
+      assertEquals(expected, out.format(in.parse(value)), value);
    }
 }
