@@ -26,6 +26,7 @@ package inetsoft.web.wiz.security;
 
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import inetsoft.sree.ClientInfo;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.FSUser;
 import inetsoft.sree.security.*;
@@ -437,7 +438,7 @@ class SSOTokenServiceTest {
    // Bug #83567: the sessionBound claim
 
    private SRPrincipal browserPrincipal() {
-      inetsoft.sree.ClientInfo info = new inetsoft.sree.ClientInfo(
+      ClientInfo info = new ClientInfo(
          new IdentityID("alice", "orgA"), "10.0.0.1", "browser-session-1", Locale.US);
       return new SRPrincipal(info, new IdentityID[0], new String[0], "orgA", 1L);
    }

@@ -397,16 +397,84 @@ class SSOTokenControllerTest {
    }
 
    private boolean isPluginLoginCallback(String callback) {
-      return Boolean.TRUE.equals(
-         ReflectionTestUtils.invokeMethod(controller, "isPluginLoginCallback", callback));
+      return Boolean.TRUE.equals(ReflectionTestUtils.invokeMethod(
+         controller, "isPluginLoginCallback", callback, mockRequest()));
    }
 
    @Test
    void isPluginLoginCallback_fragmentOnlyOrUnparsable_false() {
-      assertFalse(isPluginLoginCallback("https://wiz.example.com/api/wiz/auth/callback#nonce=abc"));
-      assertFalse(isPluginLoginCallback("https://wiz.example.com/api/wiz/auth/callback?nonce=a b"));
+      String wiz = "https://wiz.example.com/api/wiz/auth/callback";
+      assertFalse(isPluginLoginCallback(wiz + "#nonce=abc"));
+      assertFalse(isPluginLoginCallback(wiz + "?nonce=a b"));
       assertFalse(isPluginLoginCallback(null));
-      assertTrue(isPluginLoginCallback("https://wiz.example.com/api/wiz/auth/callback?nonce=a"));
+      assertTrue(isPluginLoginCallback(wiz + "?nonce=a"));
+   }
+
+   @Test
+   void isPluginLoginCallback_onlyTheAcceptedBasesQualify() {
+      // chat-app callback, own-origin and proxy paths that merely end with the callback path
+      assertFalse(isPluginLoginCallback("https://chat.example.com/api/wiz/auth/callback?nonce=1"));
+      assertFalse(isPluginLoginCallback(
+         "https://stylebi.example.com/x/api/wiz/auth/callback?nonce=1"));
+      assertFalse(isPluginLoginCallback(
+         "https://stylebi.example.com/api/assistant/proxy/api/wiz/auth/callback?nonce=1"));
+      assertFalse(isPluginLoginCallback(
+         "https://wiz.example.com/api/wiz/auth/callback/x/api/wiz/auth/callback?nonce=1"));
+      // percent-encoded path
+      assertFalse(isPluginLoginCallback(
+         "https://wiz.example.com/api/wiz/auth/%63allback?nonce=1"));
+      // the accepted bases
+      assertTrue(isPluginLoginCallback(
+         "https://stylebi.example.com/api/wiz/auth/callback?nonce=1"));
+      assertTrue(isPluginLoginCallback(
+         "https://stylebi.example.com/api/wiz/auth/callback/?nonce=1"));
+   }
+
+   @Test
+   void isPluginLoginCallback_nonceParameterShapes() {
+      String wiz = "https://wiz.example.com/api/wiz/auth/callback";
+      assertFalse(isPluginLoginCallback(wiz + "?NONCE=abc"));
+      assertFalse(isPluginLoginCallback(wiz + "?NONCE="));
+      assertFalse(isPluginLoginCallback(wiz + "?nonce"));
+      // a repeated nonce is ambiguous and stays bound
+      assertFalse(isPluginLoginCallback(wiz + "?nonce=&nonce=x"));
+      assertFalse(isPluginLoginCallback(wiz + "?nonce=x&nonce=y"));
+      assertTrue(isPluginLoginCallback(wiz + "?a=b&nonce=x&c=d"));
+   }
+
+   @Test
+   void authorize_chatAppCallbackWithNonce_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound("https://chat.example.com/api/wiz/auth/callback?nonce=abc"));
+   }
+
+   @Test
+   void authorize_ownOriginSuffixOnlyPathWithNonce_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound(
+         "https://stylebi.example.com/x/api/wiz/auth/callback?nonce=1"));
+   }
+
+   @Test
+   void authorize_assistantProxySuffixPathWithNonce_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound(
+         "https://stylebi.example.com/api/assistant/proxy/api/wiz/auth/callback?nonce=1"));
+   }
+
+   @Test
+   void authorize_upperCaseNonceName_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound("https://wiz.example.com/api/wiz/auth/callback?NONCE="));
+      assertTrue(issuedSessionBound("https://wiz.example.com/api/wiz/auth/callback?NONCE=abc"));
+   }
+
+   @Test
+   void authorize_repeatedNonce_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound(
+         "https://wiz.example.com/api/wiz/auth/callback?nonce=&nonce=x"));
+   }
+
+   @Test
+   void authorize_percentEncodedPath_staysSessionBound() throws Exception {
+      assertTrue(issuedSessionBound(
+         "https://stylebi.example.com/api/wiz/auth/%63allback?nonce=abc"));
    }
 
    @Test
