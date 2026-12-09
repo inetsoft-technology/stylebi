@@ -85,6 +85,26 @@ public class SSOTokenService {
     * @return the serialized JWT token string
     */
    public String createSSOToken(Principal principal, String issuerUrl, Date notAfter) {
+      return createSSOToken(principal, issuerUrl, notAfter, true);
+   }
+
+   /**
+    * Creates an RS256-signed SSO JWT token for the given principal, whose expiration is never
+    * later than {@code notAfter}.
+    *
+    * @param principal    the authenticated user principal
+    * @param issuerUrl    the StyleBI server URL to use as the JWT issuer
+    * @param notAfter     the latest expiration the token may carry, or {@code null}.
+    * @param sessionBound false for a plugin login: the token then carries
+    *                     {@code sessionBound=false} and is not revoked when the browser HTTP
+    *                     session whose id it carries as {@code clientSession} ends. True (the
+    *                     default of the other overloads) adds no claim, so the token is revoked
+    *                     with that session, as the Wiz portal's cookie token must be.
+    * @return the serialized JWT token string
+    */
+   public String createSSOToken(Principal principal, String issuerUrl, Date notAfter,
+                                boolean sessionBound)
+   {
       SRPrincipal srPrincipal = convertPrincipal(principal);
 
       try {
@@ -125,6 +145,10 @@ public class SSOTokenService {
             .claim("clientAddress", clientAddress)
             .claim("clientSession", clientSession)
             .claim("clientLoginUser", loginUserID != null ? loginUserID.convertToKey() : null);
+
+         if(!sessionBound) {
+            claimsBuilder.claim(SESSION_BOUND_CLAIM, Boolean.FALSE);
+         }
 
          // Add email if available
          String email = getUserEmail(srPrincipal);
@@ -274,5 +298,9 @@ public class SSOTokenService {
 
    private static final List<String> SSO_AUDIENCE = Arrays.asList("chat-app", "wiz-service");
    public static final long SSO_TOKEN_EXPIRATION_HOURS = 8L;
+   /**
+    * Boolean claim, present (as false) only on a token that outlives its browser session.
+    */
+   public static final String SESSION_BOUND_CLAIM = "sessionBound";
    private static final Logger LOG = LoggerFactory.getLogger(SSOTokenService.class);
 }
