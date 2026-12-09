@@ -4806,7 +4806,20 @@ public class SQLHelper implements KeywordProvider {
     */
    protected final String buildExpressionString(XExpression exp, boolean fld) {
       String str = buildExpressionString0(exp, fld);
-      return exp.isCastToDouble() ? "CAST(" + str + " AS DOUBLE)" : str;
+      return exp.isCastToDouble() ? castToDoubleSql(str) : str;
+   }
+
+   /**
+    * Write an expression as a double (see {@link XExpression#isCastToDouble()}). It is only
+    * set for DB2. DB2 11.x converts a DECIMAL to DOUBLE directly and the result is not always
+    * the nearest double (DECIMAL(31,23) 0.33333333333333333333333 gives 0.33333333333333337,
+    * while Java and the other databases give 0.3333333333333333), so the bound double never
+    * equals it. A DECFLOAT(34) intermediate holds any decimal of up to 31 digits exactly, and
+    * the conversion from it to DOUBLE is correctly rounded. DB2 12.1 gives the same value
+    * either way.
+    */
+   private static String castToDoubleSql(String str) {
+      return "CAST(CAST(" + str + " AS DECFLOAT(34)) AS DOUBLE)";
    }
 
    private String buildExpressionString0(XExpression exp, boolean fld) {

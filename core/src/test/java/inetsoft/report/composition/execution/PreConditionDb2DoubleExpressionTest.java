@@ -65,8 +65,8 @@ import static org.mockito.Mockito.when;
  * Bug #83008: DB2 types the markers of "expr between ? and ?" from expr, so a Double bound
  * never equals a worksheet expression whose database value is a high-scale decimal
  * (DECIMAL(12,4) / 3 is DECIMAL(31,23) on DB2). The condition on such an expression compares it
- * as DOUBLE(expr), keeping the bound exact. The database is Derby behind a DB2 typed data
- * source (the driver class decides the type), a database where the exact comparison also
+ * as CAST(CAST(expr AS DECFLOAT(34)) AS DOUBLE), keeping the bound exact. The database is
+ * Derby behind a DB2 typed data source (the driver class decides the type), a database where the exact comparison also
  * finds no row. The SQL sent and the rows found are recorded; DB2 itself is not involved.
  */
 @ExtendWith(SpringExtension.class)
@@ -197,6 +197,10 @@ class PreConditionDb2DoubleExpressionTest {
       assertEquals(1, rows);
       assertTrue(whereOf().contains("CAST("), whereOf());
       assertTrue(whereOf().contains("AS DOUBLE)"), whereOf());
+      // DB2 11.x converts DECIMAL(31,23) to DOUBLE inexactly; the exact DECFLOAT(34) hop is
+      // what makes 1/3 equal the bound double
+      assertTrue(whereOf().matches("(?s).*CAST\\(CAST\\(.+ AS DECFLOAT\\(34\\)\\) AS DOUBLE\\) BETWEEN.*"),
+                 whereOf());
       assertEquals(2, count(whereOf(), '?'), whereOf());
    }
 
@@ -271,7 +275,7 @@ class PreConditionDb2DoubleExpressionTest {
       double third = 1.0 / 3;
       int rows = run(true, DB2_DRIVER, "THIRD", XCondition.BETWEEN, third, third);
       assertEquals(1, rows, whereOf());
-      assertTrue(whereOf().matches("(?s).*CAST\\(\\w+\\.THIRD AS DOUBLE\\) BETWEEN\\s+\\?\\s+and\\s+\\?.*"),
+      assertTrue(whereOf().matches("(?s).*CAST\\(CAST\\(\\w+\\.THIRD AS DECFLOAT\\(34\\)\\) AS DOUBLE\\) BETWEEN\\s+\\?\\s+and\\s+\\?.*"),
                  whereOf());
    }
 
@@ -459,6 +463,12 @@ class PreConditionDb2DoubleExpressionTest {
                         a[0] instanceof String sql)
                      {
                         SQLS.add(sql);
+
+                        // Derby has no DECFLOAT; its DOUBLE cast is exact, so the hop is a no-op
+                        if(sql.contains("DECFLOAT(34)")) {
+                           a = a.clone();
+                           a[0] = sql.replace("DECFLOAT(34)", "DOUBLE");
+                        }
                      }
 
                      return invoke(conn, m, a);
