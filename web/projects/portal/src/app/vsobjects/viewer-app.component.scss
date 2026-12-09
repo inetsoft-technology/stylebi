@@ -132,6 +132,10 @@ main {
 .view-zoom {
   margin: 0;
   padding: 0;
+
+  .custom-zoom-input {
+    width: 4.5rem;
+  }
 }
 
 .bookmark-dropdown {

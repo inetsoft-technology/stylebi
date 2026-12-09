@@ -465,6 +465,8 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    backgroundImageRepeat: string;
    scale: number = 1;
    scaleToScreen: boolean = false;
+   // viewer-chosen zoom that scales the content to fit the viewer area (client side only)
+   fitToScreen: boolean = false;
    fitToWidth: boolean = false;
    balancePadding: boolean = false;
    //is open the formatPane
@@ -509,6 +511,11 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    private drillFrom: string;
    private wallboard = false;
    public zoomOptions = ZoomOptions;
+   // range shared by the zoom presets, the custom zoom field and fit to screen
+   static readonly MIN_ZOOM = 0.2;
+   static readonly MAX_ZOOM = 2.0;
+   readonly minZoomPercent = ViewerAppComponent.MIN_ZOOM * 100;
+   readonly maxZoomPercent = ViewerAppComponent.MAX_ZOOM * 100;
    public cancelled = false;
    private clickOnVS: boolean = false;
    private currOrgID: string = null;
@@ -1046,6 +1053,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
          this.onViewerRootResize();
       }
 
+      if(this.fitToScreen) {
+         this.applyFitScale();
+      }
+
       if(this.viewerRoot) {
          this.zone.run(() => {
             this.viewerResizeService.fireResized(
@@ -1533,12 +1544,43 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
    }
 
    zoom(out: boolean) {
-      if((this.scale <= 0.2 && out) || (this.scale >= 2.0 && !out)) {
+      if((this.scale <= ViewerAppComponent.MIN_ZOOM && out) ||
+         (this.scale >= ViewerAppComponent.MAX_ZOOM && !out))
+      {
          return;
       }
 
-      this.scale = out ? this.scale - 0.2 : this.scale + 0.2;
+      this.fitToScreen = false;
+      // a custom zoom may not be a multiple of the step, so keep the result in range
+      this.scale = this.clampZoom(out ? this.scale - 0.2 : this.scale + 0.2);
       this.scaleService.setScale(this.scale);
+   }
+
+   private clampZoom(zoom: number): number {
+      return Math.min(ViewerAppComponent.MAX_ZOOM, Math.max(ViewerAppComponent.MIN_ZOOM, zoom));
+   }
+
+   /** The current zoom as a whole percentage for the custom zoom field. */
+   get zoomPercent(): number {
+      return Math.round(this.scale * 100);
+   }
+
+   /**
+    * Apply a zoom typed by the user as a percentage; blank or non-numeric input is ignored and
+    * the field is reset to the current zoom.
+    */
+   setCustomZoom(input: HTMLInputElement): void {
+      const percent = parseFloat(input.value);
+
+      if(!isFinite(percent) || percent <= 0) {
+         input.value = String(this.zoomPercent);
+         return;
+      }
+
+      this.fitToScreen = false;
+      this.scale = this.clampZoom(Number((percent / 100).toFixed(2)));
+      this.scaleService.setScale(this.scale);
+      input.value = String(this.zoomPercent);
    }
 
    zoomLayout(zoom: ZoomOptions): void {
@@ -1548,22 +1590,70 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       else if(zoom == ZoomOptions.ZOOM_IN) {
          this.zoom(false);
       }
+      else if(zoom == ZoomOptions.ZOOM_FIT) {
+         this.fitToScreen = true;
+         this.applyFitScale();
+      }
       else {
+         this.fitToScreen = false;
          this.scale = zoom;
          this.scaleService.setScale(this.scale);
       }
    }
 
    isZoomItemSelected(zoom: ZoomOptions): boolean {
-      return this.scale == zoom;
+      if(zoom == ZoomOptions.ZOOM_FIT) {
+         return this.fitToScreen;
+      }
+
+      return !this.fitToScreen && this.scale == zoom;
+   }
+
+   /**
+    * The viewer-side "fit to screen" zoom is only offered when the designer has not already
+    * enabled server-side scale to screen, which re-lays out the assemblies for the viewport.
+    * It is not offered in embed mode, where the embed height follows the content bounds.
+    */
+   isFitZoomVisible(): boolean {
+      return !this.scaleToScreen && !this.preview && !this.embed;
+   }
+
+   /**
+    * Scale the content so that all visible assemblies fit in the viewer area, within the
+    * same range as the manual zoom.
+    */
+   private applyFitScale(): void {
+      const root = this.viewerRoot?.nativeElement;
+      const bounds = this.allAssemblyBounds;
+
+      if(!this.fitToScreen || !root || !bounds || !(bounds.right > 0) || !(bounds.bottom > 0)) {
+         return;
+      }
+
+      // include the bottom/right edge of the content, but ignore the top/left margin so the
+      // content is not shrunk further than needed
+      const fit = Math.min(root.clientWidth / bounds.right, root.clientHeight / bounds.bottom);
+
+      if(!isFinite(fit) || fit <= 0) {
+         return;
+      }
+
+      const scale = this.clampZoom(Number(fit.toFixed(2)));
+
+      if(scale !== this.scale) {
+         this.scale = scale;
+         this.scaleService.setScale(this.scale);
+      }
    }
 
    zoomOutEnabled(): boolean {
-      return Number(this.scale.toFixed(2)) > 0.2 && Number(this.scale.toFixed(2)) <= 2.0;
+      return Number(this.scale.toFixed(2)) > ViewerAppComponent.MIN_ZOOM &&
+         Number(this.scale.toFixed(2)) <= ViewerAppComponent.MAX_ZOOM;
    }
 
    zoomInEnabled(): boolean {
-      return Number(this.scale.toFixed(2)) >= 0.2 && Number(this.scale.toFixed(2)) < 2.0;
+      return Number(this.scale.toFixed(2)) >= ViewerAppComponent.MIN_ZOOM &&
+         Number(this.scale.toFixed(2)) < ViewerAppComponent.MAX_ZOOM;
    }
 
    isMobile(): boolean {
@@ -2982,7 +3072,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                id: () => "viewer zoom-in",
                label: () => "_#(js:Zoom In)",
                icon: () => "zoom-in-icon",
-               enabled: () => Number(this.scale.toFixed(2)) >= 0.2 && Number(this.scale.toFixed(2)) < 2.0,
+               enabled: () => this.zoomInEnabled(),
                visible: () => true,
                action: () => this.zoom(false)
             },
@@ -2990,7 +3080,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                id: () => "viewer zoom-out",
                label: () => "_#(js:Zoom Out)",
                icon: () => "zoom-out-icon",
-               enabled: () => Number(this.scale.toFixed(2)) > 0.2 && Number(this.scale.toFixed(2)) <= 2.0,
+               enabled: () => this.zoomOutEnabled(),
                visible: () => true,
                action: () => this.zoom(true)
             },
@@ -3529,6 +3619,10 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             bounds.right = Math.max(bounds.right, left + width);
             return bounds;
          }, {top: NaN, left: NaN, bottom: 0, right: 0});
+      }
+
+      if(this.fitToScreen) {
+         this.applyFitScale();
       }
 
       if(this.scaleToScreen) {
@@ -4124,6 +4218,12 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             visible: toolbarVisible && this.isZoomVisible(),
             disabled: this.zoomOutEnabled(),
             action: () => this.zoomLayout(ZoomOptions.ZOOM_OUT)
+         },
+         {
+            name: "_#(js:Fit to Screen)",
+            visible: toolbarVisible && this.isZoomVisible() && this.isFitZoomVisible(),
+            disabled: false,
+            action: () => this.zoomLayout(ZoomOptions.ZOOM_FIT)
          },
          {
             name: "_#(js:Zoom 40%)",
