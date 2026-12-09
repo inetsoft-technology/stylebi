@@ -44,7 +44,7 @@ class WizPermissionsTest {
 
    private static final List<String> EXPECTED_END_USER = List.of(
       "plugin.use",
-      "portal.tab.chat", "portal.tab.visualizations", "portal.tab.datasources",
+      "portal.tab.chat", "portal.tab.visualizations",
       "portal.tab.annotation", "portal.tab.annotationBrowser", "portal.tab.documents",
       "portal.tab.boards",
       "chart.save", "chart.saveToBoard", "chart.export",
@@ -61,15 +61,21 @@ class WizPermissionsTest {
    @Test
    void endUserPermissionsArePinned() {
       assertEquals(EXPECTED_END_USER, WizPermissions.END_USER);
-      assertEquals(16, WizPermissions.END_USER.size());
+      assertEquals(15, WizPermissions.END_USER.size());
    }
 
    @Test
    void allIsAdminThenEndUserWithoutDuplicates() {
-      assertEquals(31, WizPermissions.ALL.size());
+      assertEquals(30, WizPermissions.ALL.size());
       assertEquals(WizPermissions.ALL.size(), new HashSet<>(WizPermissions.ALL).size());
       assertEquals(WizPermissions.ADMIN, WizPermissions.ALL.subList(0, 15));
-      assertEquals(WizPermissions.END_USER, WizPermissions.ALL.subList(15, 31));
+      assertEquals(WizPermissions.END_USER, WizPermissions.ALL.subList(15, 30));
+   }
+
+   @Test
+   void retiredDataSourcesTabPermissionIsNotListed() {
+      assertFalse(WizPermissions.ALL.contains("portal.tab.datasources"));
+      assertFalse(WizPermissions.isEndUser("portal.tab.datasources"));
    }
 
    @Test
