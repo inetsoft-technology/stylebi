@@ -317,6 +317,9 @@ class AbstractVSExporterExpandChartTest {
       }
       else {
          cinfo.setHeightResized(true);
+         // a resize in the editor stores the ratio and its percent (VSChartPlotResizeService).
+         // the height takes the ratio, a multiple of the minimum plot height
+         cinfo.setUnitHeightRatio(HEIGHT_RATIO);
          cinfo.setUnitHeightRatioPercent(PERCENT);
       }
 
@@ -461,6 +464,8 @@ class AbstractVSExporterExpandChartTest {
    private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
    private static final String CHART = "Chart1";
    private static final double PERCENT = 2.0;
+   // enlarges the plot of the chart past its 500px assembly
+   private static final double HEIGHT_RATIO = 10;
    // large enough for the expanded graph to exceed the 10000px expand cap
    private static final double CAPPED_RATIO = 200;
    // the chart area is larger than EXPORT_SIZE^2 so the export slices it
