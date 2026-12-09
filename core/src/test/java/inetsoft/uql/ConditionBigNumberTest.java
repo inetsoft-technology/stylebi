@@ -51,8 +51,8 @@ class ConditionBigNumberTest {
    }
 
    @Test
-   void valueExactInDoubleStaysDouble() {
-      assertEquals(9007199254740996.0, Condition.parseDoubleValue("9007199254740996"));
+   void valueExactInDoubleStaysExact() {
+      assertEquals(new BigDecimal("9007199254740996"), Condition.parseDoubleValue("9007199254740996"));
       assertEquals(1.5, Condition.parseDoubleValue("1.5"));
       assertTrue(equalTo("9007199254740996").evaluate(new BigDecimal("9007199254740996")));
    }
@@ -66,7 +66,7 @@ class ConditionBigNumberTest {
                    Condition.parseDoubleValue("9007199254740993"));
       assertEquals(new BigDecimal("-9007199254740993"),
                    Condition.parseDoubleValue("-9007199254740993"));
-      assertEquals(9007199254740992.0, Condition.parseDoubleValue("9007199254740992"));
+      assertEquals(new BigDecimal("9007199254740992"), Condition.parseDoubleValue("9007199254740992"));
       assertEquals(9007199254740991.0, Condition.parseDoubleValue("9007199254740991"));
       assertFalse(equalTo("9007199254740993").evaluate(new BigDecimal("9007199254740992")));
       assertTrue(equalTo("9007199254740993").evaluate(new BigDecimal("9007199254740993")));
@@ -97,13 +97,18 @@ class ConditionBigNumberTest {
    }
 
    /**
-    * Bug #82378: the exact text of a power of two is the double itself, and matches the exact
-    * decimal data of that value (the condition dialog sends big whole numbers as text).
+    * Bug #82378: the text of a power of two is kept exact, not as the Double, whose rendering
+    * (1152921504606847000) is written to SQL and matches no row; it matches the decimal data
+    * and the double data of that value (the condition dialog sends big whole numbers as text).
     */
    @Test
    void exactPowerOfTwoTextMatchesTheDecimalData() {
-      assertEquals(0x1p63, Condition.parseDoubleValue("9223372036854775808"));
-      assertEquals(0x1p60, Condition.parseDoubleValue("1152921504606846976"));
+      assertEquals(new BigDecimal("9223372036854775808"),
+                   Condition.parseDoubleValue("9223372036854775808"));
+      assertEquals(new BigDecimal("1152921504606846976"),
+                   Condition.parseDoubleValue("1152921504606846976"));
+      assertTrue(equalTo("9223372036854775808").evaluate(Double.valueOf(0x1p63)));
+      assertFalse(equalTo("9223372036854775808").evaluate(new BigDecimal("9223372036854775809")));
       assertTrue(equalTo("9223372036854775808").evaluate(new BigDecimal("9223372036854775808")));
       assertTrue(equalTo("1152921504606846976").evaluate(new BigDecimal("1152921504606846976")));
       assertTrue(equalTo("1152921504606846976").evaluate(Double.valueOf(0x1p60)));

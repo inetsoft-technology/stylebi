@@ -2587,7 +2587,9 @@ public class Condition extends AbstractCondition {
          try {
             BigDecimal bd = new BigDecimal(str.trim());
 
-            if(bd.stripTrailingZeros().scale() <= 0 && bd.compareTo(new BigDecimal(dval)) != 0) {
+            // a value a double holds exactly (e.g. 2^60) is kept exact too: as a Double it is
+            // written to SQL by its shortest rendering (1152921504606847000) and matches no row
+            if(bd.stripTrailingZeros().scale() <= 0) {
                return bd;
             }
          }
