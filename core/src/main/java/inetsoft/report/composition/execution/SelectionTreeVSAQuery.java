@@ -172,7 +172,7 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
          int level = -1; // the new level this row starts on
 
          for(int refIdx = 0; refIdx < row.length; refIdx++) {
-            boolean eq = larr != null && Tool.equals(larr[refIdx], row[refIdx]);
+            boolean eq = larr != null && SelectionSet.equalsKey(larr[refIdx], row[refIdx]);
 
             if(!eq) {
                level = refIdx;

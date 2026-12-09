@@ -110,4 +110,20 @@ class SelectionSetLargeIntegralTest {
                    Tool.getData(XSchema.DOUBLE, (Object) "12345678901234567"));
       assertEquals(1.2345678901234568E16d, Tool.getDoubleData("12345678901234567"));
    }
+
+   /** Tool.equals reads the Double 2^53 as equal to the BigDecimal 2^53+1, the tree must not. */
+   @Test
+   void equalsKeyKeepsNeighboursApart() {
+      Object low = SelectionSet.normalize(new BigDecimal("9007199254740992"));
+      Object high = SelectionSet.normalize(new BigDecimal("9007199254740993"));
+
+      assertFalse(SelectionSet.equalsKey(low, high));
+      assertFalse(SelectionSet.equalsKey(high, low));
+      assertTrue(SelectionSet.equalsKey(high, SelectionSet.normalize(9007199254740993L)));
+      assertTrue(SelectionSet.equalsKey(low, SelectionSet.normalize(9007199254740992L)));
+      // ordinary values compare as Tool.equals does
+      assertTrue(SelectionSet.equalsKey(1, 1.0d));
+      assertTrue(SelectionSet.equalsKey(null, null));
+      assertFalse(SelectionSet.equalsKey(1, null));
+   }
 }
