@@ -66,7 +66,7 @@ class WizEntitlementControllerTest {
             Principal p = inv.getArgument(0);
             String name = inv.getArgument(2);
             return grants.contains(name) ||
-               WizPermissions.isEndUser(name);
+               WizPermissions.isDefaultAllow(name);
          });
       controller = new WizEntitlementController(engine);
 
@@ -95,7 +95,7 @@ class WizEntitlementControllerTest {
 
       assertFalse(permissions.contains("entitlement.write"),
                   "a wiz principal must not receive admin permissions it was not granted");
-      assertEquals(WizPermissions.END_USER, permissions);
+      assertEquals(WizPermissions.DEFAULT_ALLOW, permissions);
    }
 
    @Test

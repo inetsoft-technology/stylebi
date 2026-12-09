@@ -396,10 +396,17 @@ class DefaultCheckPermissionStrategyTest {
 
    @ParameterizedTest
    @ValueSource(booleans = { false, true })
-   void wizPermissionNormalUserHoldsOnlyEndUserPermissions(boolean multiTenant) {
-      for(String name : inetsoft.web.wiz.WizPermissions.END_USER) {
+   void wizPermissionNormalUserHoldsOnlyTheBasicPermissions(boolean multiTenant) {
+      for(String name : inetsoft.web.wiz.WizPermissions.DEFAULT_ALLOW) {
          assertTrue(wizCheck(strategy, normalUser, name, multiTenant),
-                    "end-user permission must default-allow: " + name);
+                    "basic permission must default-allow: " + name);
+      }
+
+      for(String name : inetsoft.web.wiz.WizPermissions.END_USER) {
+         if(!inetsoft.web.wiz.WizPermissions.isDefaultAllow(name)) {
+            assertFalse(wizCheck(strategy, normalUser, name, multiTenant),
+                        "data-operation permission must default-deny: " + name);
+         }
       }
 
       for(String name : inetsoft.web.wiz.WizPermissions.ADMIN) {
@@ -414,13 +421,20 @@ class DefaultCheckPermissionStrategyTest {
 
    @ParameterizedTest
    @ValueSource(booleans = { false, true })
-   void wizPermissionNoRoleNoGroupUserHoldsOnlyEndUserPermissions(boolean multiTenant) {
+   void wizPermissionNoRoleNoGroupUserHoldsOnlyTheBasicPermissions(boolean multiTenant) {
       SRPrincipal sso = new SRPrincipal(new IdentityID("ssoNoRoles", "org0"), new IdentityID[0],
                                         new String[0], "org0", Tool.getSecureRandom().nextLong());
 
-      for(String name : inetsoft.web.wiz.WizPermissions.END_USER) {
+      for(String name : inetsoft.web.wiz.WizPermissions.DEFAULT_ALLOW) {
          assertTrue(wizCheck(strategy, sso, name, multiTenant),
-                    "end-user permission must default-allow without roles/groups: " + name);
+                    "basic permission must default-allow without roles/groups: " + name);
+      }
+
+      for(String name : inetsoft.web.wiz.WizPermissions.END_USER) {
+         if(!inetsoft.web.wiz.WizPermissions.isDefaultAllow(name)) {
+            assertFalse(wizCheck(strategy, sso, name, multiTenant),
+                        "data-operation permission must stay denied without roles/groups: " + name);
+         }
       }
 
       for(String name : inetsoft.web.wiz.WizPermissions.ADMIN) {
@@ -468,7 +482,7 @@ class DefaultCheckPermissionStrategyTest {
          }
       }
 
-      // Plan scenario S2. Single tenant: only the default-allow end-user permissions. Multi tenant:
+      // Plan scenario S2. Single tenant: only the default-allow (basic) permissions. Multi tenant:
       // the three global config.* permissions are excluded for organization administrators
       // (orgAdminActionExclusions); every other WIZ_PERMISSION resource is allowed.
       List<String> expected = new ArrayList<>();
@@ -476,7 +490,7 @@ class DefaultCheckPermissionStrategyTest {
       for(String name : inetsoft.web.wiz.WizPermissions.ALL) {
          boolean globalConfig = name.startsWith("config.");
 
-         if(inetsoft.web.wiz.WizPermissions.isEndUser(name) ||
+         if(inetsoft.web.wiz.WizPermissions.isDefaultAllow(name) ||
             multiTenant && !globalConfig)
          {
             expected.add(name);

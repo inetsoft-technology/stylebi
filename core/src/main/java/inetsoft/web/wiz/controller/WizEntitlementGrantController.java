@@ -22,6 +22,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import inetsoft.sree.internal.SUtil;
 import inetsoft.sree.security.*;
 import inetsoft.uql.XPrincipal;
+import inetsoft.uql.asset.AssetRepository;
 import inetsoft.uql.util.Identity;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
@@ -32,6 +33,8 @@ import inetsoft.web.admin.security.user.SecurityTreeNode;
 import inetsoft.web.admin.security.user.SecurityTreeRootModel;
 import inetsoft.web.admin.security.user.SecurityTreeServer;
 import inetsoft.web.wiz.WizPermissions;
+import inetsoft.web.wiz.WizRequirementChecker;
+import inetsoft.web.wiz.WizRequirements;
 import inetsoft.web.wiz.WizUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -101,10 +104,17 @@ public class WizEntitlementGrantController {
     * the judge.
     */
    @GetMapping("/api/wiz/v1/entitlements/principals")
-   public PrincipalList getPrincipals(Principal principal)
+   public PrincipalList getPrincipals(Principal principal,
+                                      @RequestParam(value = "permission", required = false)
+                                      String permission)
       throws inetsoft.sree.security.SecurityException
    {
       Principal real = requirePermission(principal, "entitlement.write");
+
+      if(permission != null && !WizPermissions.ALL.contains(permission)) {
+         throw badRequest("permission: must be one of " + WizPermissions.ALL);
+      }
+
       String orgId = OrganizationManager.getInstance().getCurrentOrgID(principal);
       SecurityTreeRootModel tree;
 
@@ -119,7 +129,163 @@ public class WizEntitlementGrantController {
                                            "the principal list could not be built");
       }
 
-      return flatten(tree, orgId, securityEngine.getSecurityProvider());
+      PrincipalList list = flatten(tree, orgId, securityEngine.getSecurityProvider());
+      return permission == null ? list : withMissing(list, permission, orgId);
+   }
+
+   /**
+    * Adds to every user, group and role the ids of the StyleBI permissions its {@code permission}
+    * needs that the identity does not hold ({@code missing}, empty when it holds them all), so the
+    * Authorization page can mark the identities that would be refused. Computed with the list, one
+    * check per identity and requirement.
+    */
+   private PrincipalList withMissing(PrincipalList list, String permission, String orgId) {
+      List<WizRequirements.Requirement> requirements = WizRequirements.checkableFor(permission);
+      SecurityProvider provider = securityEngine.getSecurityProvider();
+      long start = System.currentTimeMillis();
+
+      PrincipalList result = new PrincipalList(
+         withMissing(list.users(), Identity.USER, requirements, orgId, provider),
+         withMissing(list.groups(), Identity.GROUP, requirements, orgId, provider),
+         withMissing(list.roles(), Identity.ROLE, requirements, orgId, provider));
+      LOG.debug("Checked {} requirement(s) of {} for {} identities in {} ms", requirements.size(),
+                permission,
+                list.users().size() + list.groups().size() + list.roles().size(),
+                System.currentTimeMillis() - start);
+      return result;
+   }
+
+   private static List<PrincipalRef> withMissing(List<PrincipalRef> refs, int type,
+                                                 List<WizRequirements.Requirement> requirements,
+                                                 String orgId, SecurityProvider provider)
+   {
+      return refs.stream().map(ref -> {
+         // the built-in Organization Administrator role holds everything: it is not checked
+         if(Boolean.FALSE.equals(ref.grantable())) {
+            return ref.withMissing(List.of());
+         }
+
+         return ref.withMissing(WizRequirementChecker.missing(
+            provider, type, new IdentityID(ref.name(), orgId), requirements));
+      }).toList();
+   }
+
+   /**
+    * The StyleBI permissions each Wiz permission depends on, for the Authorization page: the
+    * requirement ids (the page words them), whether each can be checked and granted from here, and
+    * which permission needs which.
+    */
+   @GetMapping("/api/wiz/v1/entitlements/requirements")
+   public RequirementCatalog getRequirements(Principal principal)
+      throws inetsoft.sree.security.SecurityException
+   {
+      requirePermission(principal, "entitlement.read");
+      List<RequirementInfo> requirements = new ArrayList<>();
+
+      for(WizRequirements.Requirement requirement : WizRequirements.ALL) {
+         requirements.add(new RequirementInfo(requirement.id(), true));
+      }
+
+      for(String id : WizRequirements.DATA_ONLY) {
+         requirements.add(new RequirementInfo(id, false));
+      }
+
+      return new RequirementCatalog(requirements, WizRequirements.mapping());
+   }
+
+   /**
+    * Grants one identity the StyleBI permissions its Wiz permission needs and it lacks. Only
+    * additions are made. The caller must be an administrator who may edit StyleBI's action
+    * permissions: holding {@code entitlement.write} is not enough to change StyleBI's security.
+    * What cannot be granted from here (a folder that inherits from a parent that grants the action
+    * to others, or something only a site administrator may change) is reported, not failed.
+    */
+   @PostMapping("/api/wiz/v1/entitlements/requirements/grant")
+   public RequirementGrantResult grantRequirements(
+      @RequestBody(required = false) RequirementGrantRequest request, Principal principal)
+      throws inetsoft.sree.security.SecurityException
+   {
+      Principal real = requirePermission(principal, "entitlement.write");
+
+      if(request == null) {
+         throw badRequest("body: required");
+      }
+
+      String permission = request.permission();
+
+      if(permission == null || !WizPermissions.ALL.contains(permission)) {
+         throw badRequest("permission: must be one of " + WizPermissions.ALL);
+      }
+
+      int type = identityType(request.principalType());
+      requireVisible(real, permission);
+      OrganizationManager orgManager = OrganizationManager.getInstance();
+      boolean siteAdmin = orgManager.isSiteAdmin(real);
+
+      if(!siteAdmin && !orgManager.isOrgAdmin(real) ||
+         !securityEngine.checkPermission(real, ResourceType.EM_COMPONENT,
+                                         "settings/security/actions", ResourceAction.ACCESS))
+      {
+         throw new ResponseStatusException(
+            HttpStatus.FORBIDDEN,
+            "granting StyleBI permissions requires an administrator who can edit the action " +
+            "permissions");
+      }
+
+      String orgId = orgManager.getCurrentOrgID(principal);
+      IdentityID id = resolveIdentity(request.principal(), type, orgId, true);
+      List<WizRequirements.Requirement> requirements = WizRequirements.checkableFor(permission);
+      WizRequirementChecker.Outcome outcome;
+      List<String> stillMissing;
+      SecurityProvider provider;
+
+      synchronized(WRITE_LOCK) {
+         provider = securityEngine.getSecurityProvider();
+         Set<String> lacking = new HashSet<>(
+            WizRequirementChecker.missing(provider, type, id, requirements));
+         List<WizRequirements.Requirement> toGrant =
+            requirements.stream().filter(r -> lacking.contains(r.id())).toList();
+         ensureFolders(toGrant, real);
+         outcome = WizRequirementChecker.grant(provider, type, id, orgId, toGrant, siteAdmin,
+                                               SUtil.isMultiTenant());
+         // the stored permissions changed: ask again instead of assuming
+         stillMissing = WizRequirementChecker.missing(provider, type, id, requirements);
+      }
+
+      // outside the lock: the audit backend may do database I/O
+      for(String granted : outcome.granted()) {
+         auditRequirement(principal, WizRequirements.find(granted),
+                          "grant " + request.principalType() + " " + id.getName(), orgId, provider);
+      }
+
+      Map<String, String> notGrantable = new LinkedHashMap<>();
+      outcome.notGrantable().forEach((key, reason) -> notGrantable.put(key, reason.name()));
+      return new RequirementGrantResult(outcome.granted(), notGrantable, stillMissing);
+   }
+
+   /**
+    * Creates the folders the requirements are about when they are not there yet, as the
+    * administrator who grants: the first save would otherwise have to create them, which needs
+    * WRITE on the repository root. A failure is logged and does not stop the grant.
+    */
+   void ensureFolders(List<WizRequirements.Requirement> requirements, Principal caller) {
+      for(WizRequirements.Requirement requirement : requirements) {
+         if(!requirement.folder()) {
+            continue;
+         }
+
+         try {
+            WizRequirementChecker.ensureFolder(assetRepository(), requirement, caller);
+         }
+         catch(Exception e) {
+            LOG.warn("Could not create the folder of requirement {}", requirement.id(), e);
+         }
+      }
+   }
+
+   /** The repository the folders live in; a seam for tests. */
+   AssetRepository assetRepository() {
+      return inetsoft.uql.asset.internal.AssetUtil.getAssetRepository(false);
    }
 
    /**
@@ -531,7 +697,7 @@ public class WizEntitlementGrantController {
 
       if(perm == null) {
          return new GrantEntry(permission, List.of(), List.of(), List.of(), false,
-                               WizPermissions.isEndUser(permission));
+                               WizPermissions.isDefaultAllow(permission));
       }
 
       return new GrantEntry(permission,
@@ -539,7 +705,7 @@ public class WizEntitlementGrantController {
                             names(perm.getOrgScopedGroupGrants(ResourceAction.ACCESS, orgId)),
                             names(perm.getOrgScopedRoleGrants(ResourceAction.ACCESS, orgId)),
                             perm.hasOrgEditedGrantAll(orgId) && WizPermissions.isEndUser(permission),
-                            WizPermissions.isEndUser(permission));
+                            WizPermissions.isDefaultAllow(permission));
    }
 
    private static List<String> names(Set<IdentityID> ids) {
@@ -598,6 +764,28 @@ public class WizEntitlementGrantController {
       catch(Exception e) {
          // an audit failure must not replace the outcome of the write
          LOG.error("Failed to audit Wiz permission grant change", e);
+      }
+   }
+
+   private static void auditRequirement(Principal principal,
+                                        WizRequirements.Requirement requirement,
+                                        String description, String orgId,
+                                        SecurityProvider provider)
+   {
+      try {
+         ActionRecord record = SUtil.getActionRecord(
+            principal, ActionRecord.ACTION_NAME_EDIT,
+            requirement.type() + ":" + requirement.resource() + " " + requirement.action() +
+               " [" + description + "] (Wiz requirement " + requirement.id() + ")",
+            ActionRecord.OBJECT_TYPE_OBJECTPERMISSION);
+         String orgName = provider.getOrgNameFromID(orgId);
+         record.setResourceOrganization(orgId);
+         record.setResourceOrganizationName(orgName == null ? orgId : orgName);
+         Audit.getInstance().auditAction(record, principal);
+      }
+      catch(Exception e) {
+         // an audit failure must not replace the outcome of the write
+         LOG.error("Failed to audit the grant of Wiz requirement {}", requirement.id(), e);
       }
    }
 
@@ -665,11 +853,49 @@ public class WizEntitlementGrantController {
     */
    @JsonInclude(JsonInclude.Include.NON_NULL)
    public record PrincipalRef(String name, String parent, List<String> inherits,
-                              Boolean grantable)
+                              Boolean grantable, List<String> missing)
    {
-      public PrincipalRef(String name, String parent) {
-         this(name, parent, null, null);
+      public PrincipalRef(String name, String parent, List<String> inherits, Boolean grantable) {
+         this(name, parent, inherits, grantable, null);
       }
+
+      public PrincipalRef(String name, String parent) {
+         this(name, parent, null, null, null);
+      }
+
+      PrincipalRef withMissing(List<String> missing) {
+         return new PrincipalRef(name, parent, inherits, grantable, missing);
+      }
+   }
+
+   /**
+    * @param id        the requirement id the Authorization page words.
+    * @param checkable whether it can be checked for an identity and granted from here; false for a
+    *                  permission that follows the data the user asks about.
+    */
+   public record RequirementInfo(String id, boolean checkable) {
+   }
+
+   /** What each Wiz permission needs in StyleBI: the known requirements, and who needs which. */
+   public record RequirementCatalog(List<RequirementInfo> requirements,
+                                    Map<String, List<String>> byPermission)
+   {
+   }
+
+   public record RequirementGrantRequest(String permission, String principalType,
+                                         String principal)
+   {
+   }
+
+   /**
+    * @param granted      the requirement ids granted by this call.
+    * @param notGrantable the requirement ids that could not be granted from here, each with why:
+    *                     {@code INHERITED_FOLDER} or {@code SITE_ADMIN_ONLY}.
+    * @param missing      what the identity still lacks, checked again after the grant.
+    */
+   public record RequirementGrantResult(List<String> granted, Map<String, String> notGrantable,
+                                        List<String> missing)
+   {
    }
 
    private static final int MAX_PRINCIPAL_LENGTH = 256;

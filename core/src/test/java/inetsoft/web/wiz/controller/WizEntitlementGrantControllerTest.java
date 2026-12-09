@@ -34,10 +34,14 @@ import inetsoft.web.admin.security.user.SecurityTreeServer;
 import inetsoft.web.admin.security.user.UserTreeService;
 import inetsoft.web.admin.server.ServerService;
 import inetsoft.web.wiz.WizPermissions;
+import inetsoft.web.wiz.WizRequirements;
 import inetsoft.web.wiz.controller.WizEntitlementGrantController.GrantEntry;
 import inetsoft.web.wiz.controller.WizEntitlementGrantController.GrantRequest;
 import inetsoft.web.wiz.controller.WizEntitlementGrantController.PrincipalList;
 import inetsoft.web.wiz.controller.WizEntitlementGrantController.PrincipalRef;
+import inetsoft.web.wiz.controller.WizEntitlementGrantController.RequirementCatalog;
+import inetsoft.web.wiz.controller.WizEntitlementGrantController.RequirementGrantRequest;
+import inetsoft.web.wiz.controller.WizEntitlementGrantController.RequirementGrantResult;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.AdditionalAnswers;
@@ -143,6 +147,10 @@ class WizEntitlementGrantControllerTest {
       for(String permission : WizPermissions.ALL) {
          provider.removePermission(ResourceType.WIZ_PERMISSION, permission, ORG_A);
          provider.removePermission(ResourceType.WIZ_PERMISSION, permission, ORG_B);
+      }
+
+      for(WizRequirements.Requirement requirement : WizRequirements.ALL) {
+         provider.removePermission(requirement.type(), requirement.resource(), ORG_A);
       }
 
       if(builder != null) {
@@ -1075,7 +1083,7 @@ class WizEntitlementGrantControllerTest {
 
    private PrincipalList principals(Principal caller) {
       try {
-         return controller.getPrincipals(caller);
+         return controller.getPrincipals(caller, null);
       }
       catch(inetsoft.sree.security.SecurityException e) {
          throw new RuntimeException(e);
@@ -1445,5 +1453,203 @@ class WizEntitlementGrantControllerTest {
       catch(inetsoft.sree.security.SecurityException e) {
          throw new RuntimeException(e);
       }
+   }
+
+   // ---- StyleBI requirements of a Wiz permission ---------------------------------------------
+
+   private PrincipalList principalsFor(String permission, Principal caller) {
+      try {
+         return controller.getPrincipals(caller, permission);
+      }
+      catch(inetsoft.sree.security.SecurityException e) {
+         throw new RuntimeException(e);
+      }
+   }
+
+   private void aTreeOf(SecurityTreeNode users, SecurityTreeNode groups, SecurityTreeNode roles) {
+      when(treeServer.getSecurityTree(any(), any(), anyBoolean(), anyBoolean(), anyBoolean(),
+                                      anyBoolean()))
+         .thenReturn(tree(false, users, groups, roles, null));
+   }
+
+   private static List<String> missingOf(List<PrincipalRef> refs, String name) {
+      return refs.stream().filter(r -> r.name().equals(name)).findFirst().orElseThrow().missing();
+   }
+
+   @Test
+   void principalsCarryWhatEachIdentityLacksForThePermission() {
+      aTreeOf(folder("Users", ORG_A, Identity.USER,
+                     node("plain", ORG_A, Identity.USER), node("member", ORG_A, Identity.USER)),
+              folder("Groups", ORG_A, Identity.GROUP, node("g1", ORG_A, Identity.GROUP)),
+              folder("Roles", ORG_A, Identity.ROLE, node("r1", ORG_A, Identity.ROLE)));
+      // the Dashboard action goes to role r1 (member holds r1)
+      Permission dashboard = new Permission();
+      dashboard.setRoleGrantsForOrg(ResourceAction.ACCESS, Set.of("r1"), ORG_A);
+      dashboard.updateGrantAllByOrg(ORG_A, true);
+      SecurityEngine.getSecurity().getSecurityProvider()
+         .setPermission(ResourceType.VIEWSHEET, "*", dashboard, ORG_A);
+
+      PrincipalList list = principalsFor("portal.tab.chat", wiz("writer", ORG_A));
+
+      assertEquals(List.of("composer.dashboard", "composer.worksheet", "physical.table"),
+                   missingOf(list.users(), "plain"));
+      // member holds the Dashboard action through r1, and lacks the other two
+      assertEquals(List.of("composer.worksheet", "physical.table"), missingOf(list.users(), "member"));
+      assertEquals(List.of("composer.worksheet", "physical.table"), missingOf(list.roles(), "r1"));
+      assertEquals(List.of("composer.dashboard", "composer.worksheet", "physical.table"),
+                   missingOf(list.groups(), "g1"));
+   }
+
+   @Test
+   void principalsWithoutAPermissionCarryNoStatus() {
+      aTreeOf(folder("Users", ORG_A, Identity.USER, node("plain", ORG_A, Identity.USER)), null, null);
+
+      PrincipalList list = principalsFor(null, wiz("writer", ORG_A));
+
+      assertNull(missingOf(list.users(), "plain"));
+   }
+
+   @Test
+   void aPermissionThatNeedsNothingInStyleBIMarksNobody() {
+      aTreeOf(folder("Users", ORG_A, Identity.USER, node("plain", ORG_A, Identity.USER)), null, null);
+
+      PrincipalList list = principalsFor("board.delete", wiz("writer", ORG_A));
+
+      assertEquals(List.of(), missingOf(list.users(), "plain"));
+   }
+
+   @Test
+   void principalsForAnUnknownPermissionAreABadRequest() {
+      assertEquals(400, status(() -> principalsFor("no.such.permission", wiz("writer", ORG_A))));
+      verifyNoInteractions(treeServer);
+   }
+
+   @Test
+   void theRequirementCatalogNeedsEntitlementRead() {
+      assertEquals(403, status(() -> {
+         try {
+            controller.getRequirements(wiz("plain", ORG_A));
+         }
+         catch(inetsoft.sree.security.SecurityException e) {
+            throw new RuntimeException(e);
+         }
+      }));
+   }
+
+   @Test
+   void theRequirementCatalogListsEveryRequirementAndWhoNeedsIt() throws Exception {
+      RequirementCatalog catalog = controller.getRequirements(wiz("reader", ORG_A));
+
+      assertTrue(catalog.requirements().stream()
+                    .anyMatch(r -> r.id().equals("composer.dashboard") && r.checkable()));
+      assertTrue(catalog.requirements().stream()
+                    .anyMatch(r -> r.id().equals("datasource.read") && !r.checkable()));
+      assertEquals(WizRequirements.mapping(), catalog.byPermission());
+   }
+
+   private RequirementGrantResult grantRequirements(String permission, String type, String name,
+                                                    Principal caller)
+   {
+      try {
+         return controller.grantRequirements(
+            new RequirementGrantRequest(permission, type, name), caller);
+      }
+      catch(inetsoft.sree.security.SecurityException e) {
+         throw new RuntimeException(e);
+      }
+   }
+
+   @Test
+   void grantingRequirementsNeedsAnAdministratorNotJustEntitlementWrite() {
+      // writer holds entitlement.write but cannot edit the action permissions of StyleBI
+      assertEquals(403, status(() ->
+         grantRequirements("portal.tab.chat", "user", "plain", wiz("writer", ORG_A))));
+   }
+
+   @Test
+   void anAdministratorGrantsTheMissingPermissionsToAnIdentity() {
+      RequirementGrantResult result =
+         grantRequirements("portal.tab.chat", "user", "plain", wiz("siteadmin", ORG_A));
+
+      assertEquals(List.of("composer.dashboard", "composer.worksheet", "physical.table"),
+                   result.granted());
+      assertTrue(result.notGrantable().isEmpty());
+      assertEquals(List.of(), result.missing());
+
+      // asking again has nothing left to grant
+      RequirementGrantResult again =
+         grantRequirements("portal.tab.chat", "user", "plain", wiz("siteadmin", ORG_A));
+      assertEquals(List.of(), again.granted());
+   }
+
+   @Test
+   void grantingTheSaveRequirementsCreatesTheFoldersThatAreNotThereYet() throws Exception {
+      inetsoft.uql.asset.AssetRepository repository =
+         org.mockito.Mockito.mock(inetsoft.uql.asset.AssetRepository.class);
+      controller = org.mockito.Mockito.spy(controller);
+      org.mockito.Mockito.doReturn(repository).when(controller).assetRepository();
+      SRPrincipal admin = wiz("siteadmin", ORG_A);
+
+      RequirementGrantResult result = grantRequirements("chart.save", "user", "plain", admin);
+
+      assertEquals(List.of("composer.dashboard", "composer.worksheet", "folder.viz.read",
+                           "folder.viz.write", "folder.ws.write"),
+                   result.granted());
+      org.mockito.ArgumentCaptor<inetsoft.uql.asset.AssetEntry> folders =
+         org.mockito.ArgumentCaptor.forClass(inetsoft.uql.asset.AssetEntry.class);
+      // the visualization folder once for its READ and WRITE, the worksheet folder once
+      org.mockito.Mockito.verify(repository, org.mockito.Mockito.times(3))
+         .addFolder(folders.capture(), org.mockito.ArgumentMatchers.eq(admin));
+      assertEquals(
+         Set.of(WizRequirements.FOLDER_VIZ_WRITE.resource(), WizRequirements.FOLDER_WS_WRITE.resource()),
+         folders.getAllValues().stream().map(inetsoft.uql.asset.AssetEntry::getPath)
+            .collect(java.util.stream.Collectors.toSet()));
+   }
+
+   @Test
+   void aFolderThatCannotBeCreatedDoesNotStopTheGrant() throws Exception {
+      inetsoft.uql.asset.AssetRepository repository =
+         org.mockito.Mockito.mock(inetsoft.uql.asset.AssetRepository.class);
+      org.mockito.Mockito.doThrow(new RuntimeException("denied")).when(repository)
+         .addFolder(org.mockito.ArgumentMatchers.any(inetsoft.uql.asset.AssetEntry.class),
+                    org.mockito.ArgumentMatchers.any(Principal.class));
+      controller = org.mockito.Mockito.spy(controller);
+      org.mockito.Mockito.doReturn(repository).when(controller).assetRepository();
+
+      RequirementGrantResult result =
+         grantRequirements("chart.save", "user", "plain", wiz("siteadmin", ORG_A));
+
+      assertEquals(List.of("composer.dashboard", "composer.worksheet", "folder.viz.read",
+                           "folder.viz.write", "folder.ws.write"),
+                   result.granted());
+   }
+
+   @Test
+   void grantingRequirementsToARoleReachesItsMembers() {
+      grantRequirements("portal.tab.chat", "role", "r1", wiz("siteadmin", ORG_A));
+
+      aTreeOf(folder("Users", ORG_A, Identity.USER, node("member", ORG_A, Identity.USER)), null,
+              folder("Roles", ORG_A, Identity.ROLE, node("r1", ORG_A, Identity.ROLE)));
+      PrincipalList list = principalsFor("portal.tab.chat", wiz("writer", ORG_A));
+
+      assertEquals(List.of(), missingOf(list.roles(), "r1"));
+      assertEquals(List.of(), missingOf(list.users(), "member"));
+   }
+
+   @Test
+   void grantingRequirementsValidatesItsRequest() {
+      SRPrincipal admin = wiz("siteadmin", ORG_A);
+
+      assertEquals(400, status(() -> grantRequirements("no.such", "user", "plain", admin)));
+      assertEquals(400, status(() -> grantRequirements("portal.tab.chat", "team", "plain", admin)));
+      assertEquals(400, status(() -> grantRequirements("portal.tab.chat", "user", "nobody", admin)));
+      assertEquals(400, status(() -> {
+         try {
+            controller.grantRequirements(null, admin);
+         }
+         catch(inetsoft.sree.security.SecurityException e) {
+            throw new RuntimeException(e);
+         }
+      }));
    }
 }
