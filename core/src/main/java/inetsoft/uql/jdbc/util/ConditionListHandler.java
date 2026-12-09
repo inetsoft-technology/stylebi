@@ -987,7 +987,9 @@ public class ConditionListHandler {
     * and then the double of a value of the chart (0.3333333333333333) never equals it, so
     * brushing a bar or showing its details selected no row. For such an expression and a Double
     * value the expression is cast to DOUBLE, so that the comparison is made in double space,
-    * as in memory, and the bound is kept exact. A column with a sql type, a BigDecimal (the
+    * as in memory, and the bound is kept exact. The cast goes through DECFLOAT(34) because
+    * DB2 11.x converts a DECIMAL straight to DOUBLE inexactly (the result can be one ulp off
+    * the nearest double); the exact DECFLOAT intermediate makes it correctly rounded. A column with a sql type, a BigDecimal (the
     * exact decimal of a decimal cell), a Float and other databases are not changed.
     *
     * @return the expression to compare, the field itself if it is not cast.

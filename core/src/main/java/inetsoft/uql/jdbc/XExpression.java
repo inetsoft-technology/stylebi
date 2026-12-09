@@ -281,7 +281,8 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    }
 
    /**
-    * Check if this expression is written as CAST(expression AS DOUBLE) in a condition. It is
+    * Check if this expression is written as CAST(CAST(expression AS DECFLOAT(34)) AS DOUBLE)
+    * in a condition (the DECFLOAT hop makes the DB2 conversion correctly rounded). It is
     * set by ConditionListHandler on a copy of the condition field (Bug #83008), and is applied
     * by SQLHelper after the field was quoted and its table was replaced by the alias.
     */
