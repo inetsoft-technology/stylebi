@@ -106,7 +106,10 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       String authHeader = httpRequest.getHeader(AUTHORIZATION_HEADER);
 
       if(authHeader == null || !authHeader.startsWith(BEARER_PREFIX)) {
-         // No token provided, let other filters handle authentication
+         // No token provided, let other filters handle authentication. A wiz principal still
+         // stored in the session is about to be served without a verified token, so it is
+         // re-verified first (bug #83509).
+         invalidateStaleWizSession(httpRequest);
          chain.doFilter(request, response);
          return;
       }
@@ -139,6 +142,8 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          // is only safe if its own principal is still a genuinely active user, so that check
          // runs here before falling through (InvalidateSessionFilter also checks every
          // non-wiz session principal; a wiz_auth cookie or /api/wiz path no longer exempts it).
+         invalidateStaleWizSession(httpRequest);
+
          if(hasValidActiveSession(httpRequest)) {
             chain.doFilter(request, response);
             return;
@@ -175,6 +180,9 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          session = httpRequest.getSession(true);
          session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, principal);
          session.setAttribute(TOKEN_HASH_ATTR, httpRequest.getAttribute(VERIFIED_TOKEN_HASH_ATTR));
+         Object expiration = httpRequest.getAttribute(VERIFIED_TOKEN_EXPIRATION_ATTR);
+         session.setAttribute(TOKEN_EXPIRATION_ATTR,
+                              expiration instanceof Date ? ((Date) expiration).getTime() : null);
       }
 
       // Set up the authenticated request and run the rest of the chain. Exceptions from downstream
@@ -207,6 +215,106 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       if(hash instanceof String && WizTokenDenylist.isRevoked((String) hash)) {
          session.invalidate();
       }
+   }
+
+   /**
+    * Invalidates the session when the wiz principal it stores can no longer be trusted.
+    * <p>
+    * A wiz principal is stored in the session when its token is verified, and is served again
+    * on later requests without any token. Those requests get none of the checks the Bearer path
+    * makes, so the principal is re-verified here against the same rules: the token that created
+    * the session has not expired, the user still exists and is active in an active organization,
+    * and, for a session-bound token, the browser session it was issued to has not logged out. A
+    * session without a recorded expiry (written before it was kept) is stale, failing closed.
+    * A session holding a non-wiz (browser) principal is left alone.
+    * <p>
+    * Not run for a request whose own Bearer verifies: that request is served with its own
+    * freshly verified principal, which also replaces the stored one.
+    */
+   private void invalidateStaleWizSession(HttpServletRequest request) {
+      HttpSession session = request.getSession(false);
+
+      if(session == null) {
+         return;
+      }
+
+      Object stored = session.getAttribute(RepletRepository.PRINCIPAL_COOKIE);
+
+      if(!(stored instanceof SRPrincipal principal) || !SRPrincipal.isWizPrincipal(principal)) {
+         return;
+      }
+
+      boolean stale;
+
+      try {
+         stale = isStoredWizPrincipalStale(session, principal);
+      }
+      catch(RuntimeException e) {
+         // fail closed, as the Bearer path's 401 does when its verification cannot complete
+         LOG.warn("Could not re-verify the stored wiz principal of {}; treating it as stale",
+                  principal.getName(), e);
+         stale = true;
+      }
+
+      if(stale) {
+         LOG.debug("Invalidating the session of wiz user {}: its principal is no longer valid",
+                   principal.getName());
+         session.invalidate();
+      }
+   }
+
+   private boolean isStoredWizPrincipalStale(HttpSession session, SRPrincipal principal) {
+      Object expiration = session.getAttribute(TOKEN_EXPIRATION_ATTR);
+
+      if(!(expiration instanceof Long) || (Long) expiration < System.currentTimeMillis()) {
+         return true;
+      }
+
+      if(!"false".equals(principal.getProperty(SESSION_BOUND_PROPERTY)) &&
+         WizTokenDenylist.isSessionRevoked(principal.getUser().getSession()))
+      {
+         return true;
+      }
+
+      SecurityProvider provider = currentProvider();
+
+      if(provider != null) {
+         try {
+            requireActiveUser(provider, principal.getUser().getUserIdentity());
+         }
+         catch(WizAuthenticationException e) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * The user the provider currently has for {@code userID}, which must exist and be active in
+    * an active organization. Shared by the Bearer path and the re-check of a stored principal so
+    * the two cannot drift.
+    */
+   private User requireActiveUser(SecurityProvider provider, IdentityID userID)
+      throws WizAuthenticationException
+   {
+      User user = provider.getUser(userID);
+
+      if(user == null) {
+         throw new WizAuthenticationException("User no longer exists", Reason.REVOKED);
+      }
+
+      if(!user.isActive()) {
+         throw new WizAuthenticationException("User is not active", Reason.REVOKED);
+      }
+
+      Organization org = provider.getOrganization(user.getOrganizationID());
+
+      if(org == null || !org.isActive()) {
+         throw new WizAuthenticationException("Organization is not active", Reason.REVOKED);
+      }
+
+      return user;
    }
 
    /**
@@ -372,22 +480,7 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
       String alias = null;
 
       if(provider != null) {
-        User user = provider.getUser(userID);
-
-        if(user == null) {
-           throw new WizAuthenticationException("User no longer exists", Reason.REVOKED);
-        }
-
-        if(!user.isActive()) {
-           throw new WizAuthenticationException("User is not active", Reason.REVOKED);
-        }
-
-        Organization org = provider.getOrganization(user.getOrganizationID());
-
-        if(org == null || !org.isActive()) {
-           throw new WizAuthenticationException("Organization is not active", Reason.REVOKED);
-        }
-
+        User user = requireActiveUser(provider, userID);
         IdentityID[] currentRoles = provider.getRoles(userID);
         String[] currentGroups = user.getGroups();
         alias = user.getAlias();
@@ -609,6 +702,10 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
 
    private static final String TOKEN_HASH_ATTR =
       WizServiceAuthenticationFilter.class.getName() + ".tokenHash";
+
+   /** Session attribute: expiration (epoch millis) of the token that created the session. */
+   private static final String TOKEN_EXPIRATION_ATTR =
+      WizServiceAuthenticationFilter.class.getName() + ".tokenExpiration";
 
    private volatile KeyPair ssoKeyPair;
 

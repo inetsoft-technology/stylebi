@@ -396,6 +396,8 @@ class InvalidateSessionFilterTest {
       verify(chain).doFilter(request, response);
    }
 
+   // The exemption is because a wiz principal is not in the logged-in registry; the stored wiz
+   // principal is re-verified by WizServiceAuthenticationFilter (see its Bug #83509 tests).
    @Test
    void doFilter_wizTaggedPrincipal_withCookie_notInvalidated() throws Exception {
       MockHttpServletRequest request = request("GET", "/api/wiz/x");

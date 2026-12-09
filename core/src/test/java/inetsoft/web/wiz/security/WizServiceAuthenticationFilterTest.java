@@ -67,8 +67,8 @@ import static org.mockito.Mockito.*;
  * -- turning any JWT staleness into a permanent, silent "Generating..." hang in the Composer's
  * AI-agent pairing flow, since the client had nothing to recover from. These tests exercise the
  * fallthrough this fix adds, and -- the load-bearing case -- that it does NOT reopen the
- * stale/deactivated-session gap InvalidateSessionFilter's own isWizRequest() skip depends on this
- * filter to guard.
+ * stale/deactivated-session gap. InvalidateSessionFilter exempts a wiz-tagged session principal
+ * because this filter re-verifies it before serving it without a Bearer (bug #83509).
  */
 @ExtendWith(MockitoExtension.class)
 @Tag("core")
@@ -976,6 +976,203 @@ class WizServiceAuthenticationFilterTest {
 
       assertSame(verified, seen.get());
       assertSame(verified, context.get());
+   }
+
+   // ── Bug #83509: a stored wiz principal is re-verified before it is served without a Bearer ──
+
+   /** Sets the expiration the session recorded for its token to a past instant. */
+   private static void expireStoredToken(MockHttpSession session) {
+      for(String name : java.util.Collections.list(session.getAttributeNames())) {
+         if(name.endsWith("tokenExpiration")) {
+            session.setAttribute(name, System.currentTimeMillis() - 1000L);
+         }
+      }
+   }
+
+   /** Mints a wiz session through a verified Bearer request and returns that session. */
+   private MockHttpSession mintSession(SignedJWT jwt) throws Exception {
+      MockHttpServletRequest request = wizPathRequest();
+      request.addHeader("Authorization", "Bearer " + jwt.serialize());
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      XSessionService sessionService = mock(XSessionService.class);
+      lenient().when(sessionService.createSessionID(anyString(), any())).thenReturn("test-session-id");
+
+      try(MockedStatic<XSessionService> xss = mockStatic(XSessionService.class)) {
+         xss.when(XSessionService::getService).thenReturn(sessionService);
+         filter.doFilter(request, response, chain);
+      }
+
+      assertEquals(200, response.getStatus());
+      MockHttpSession session = (MockHttpSession) request.getSession(false);
+      assertNotNull(session);
+      assertFalse(session.isInvalid());
+      return session;
+   }
+
+   /** Runs a request on {@code session} with the given Authorization header (or none). */
+   private boolean serveOnSession(MockHttpSession session, String authorization,
+                                  MockHttpServletResponse response) throws Exception
+   {
+      MockHttpServletRequest request = wizPathRequest();
+      request.setSession(session);
+
+      if(authorization != null) {
+         request.addHeader("Authorization", authorization);
+      }
+
+      AtomicReference<Boolean> ran = new AtomicReference<>(false);
+      XSessionService sessionService = mock(XSessionService.class);
+      lenient().when(sessionService.createSessionID(anyString(), any())).thenReturn("test-session-id");
+
+      try(MockedStatic<XSessionService> xss = mockStatic(XSessionService.class)) {
+         xss.when(XSessionService::getService).thenReturn(sessionService);
+         filter.doFilter(request, response, (req, res) -> ran.set(true));
+      }
+
+      return ran.get();
+   }
+
+   @Test
+   void storedWizSession_userDeactivated_isInvalidatedOnBearerlessRequest() throws Exception {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      when(mockProvider.getUser(any(IdentityID.class))).thenAnswer(inv -> {
+         User user = mock(User.class, withSettings().lenient());
+         when(user.isActive()).thenReturn(false);
+         return user;
+      });
+
+      serveOnSession(session, null, new MockHttpServletResponse());
+
+      assertTrue(session.isInvalid(), "a deactivated user's wiz session must not keep serving");
+   }
+
+   @Test
+   void storedWizSession_userDeleted_isInvalidatedOnBearerlessRequest() throws Exception {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      when(mockProvider.getUser(any(IdentityID.class))).thenReturn(null);
+
+      serveOnSession(session, null, new MockHttpServletResponse());
+
+      assertTrue(session.isInvalid());
+   }
+
+   @Test
+   void storedWizSession_organizationDeactivated_isInvalidatedOnBearerlessRequest()
+      throws Exception
+   {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      when(mockProvider.getOrganization(anyString())).thenAnswer(inv -> {
+         Organization org = mock(Organization.class, withSettings().lenient());
+         when(org.isActive()).thenReturn(false);
+         return org;
+      });
+
+      serveOnSession(session, null, new MockHttpServletResponse());
+
+      assertTrue(session.isInvalid());
+   }
+
+   @Test
+   void storedWizSession_tokenExpired_isInvalidatedOnBearerlessRequest() throws Exception {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      expireStoredToken(session);
+
+      serveOnSession(session, null, new MockHttpServletResponse());
+
+      assertTrue(session.isInvalid(), "the JWT that created the session has expired");
+   }
+
+   @Test
+   void storedWizSession_noRecordedExpiry_failsClosed() throws Exception {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      for(String name : java.util.Collections.list(session.getAttributeNames())) {
+         if(name.endsWith("tokenExpiration")) {
+            session.removeAttribute(name);
+         }
+      }
+
+      serveOnSession(session, null, new MockHttpServletResponse());
+
+      assertTrue(session.isInvalid());
+   }
+
+   @Test
+   void storedWizSession_boundBrowserSessionLoggedOut_isInvalidated() throws Exception {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      WizTokenDenylist.revokeSession("browser-1", System.currentTimeMillis() + 60_000L);
+
+      serveOnSession(session, null, new MockHttpServletResponse());
+
+      assertTrue(session.isInvalid());
+   }
+
+   @Test
+   void storedWizSession_unboundTokenSurvivesBrowserLogout() throws Exception {
+      MockHttpSession session = mintSession(sessionBoundToken("browser-1", Boolean.FALSE));
+      WizTokenDenylist.revokeSession("browser-1", System.currentTimeMillis() + 60_000L);
+
+      assertTrue(serveOnSession(session, null, new MockHttpServletResponse()));
+      assertFalse(session.isInvalid());
+   }
+
+   @Test
+   void storedWizSession_stillValid_isServedOnBearerlessRequest() throws Exception {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+
+      assertTrue(serveOnSession(session, null, new MockHttpServletResponse()),
+                 "the chain must run for a session whose principal is still valid");
+      assertFalse(session.isInvalid());
+   }
+
+   @Test
+   void storedWizSession_invalidBearerFallback_staleSessionIs401() throws Exception {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      when(mockProvider.getUser(any(IdentityID.class))).thenAnswer(inv -> {
+         User user = mock(User.class, withSettings().lenient());
+         when(user.isActive()).thenReturn(false);
+         return user;
+      });
+      // the registry still lists the user, so only the provider re-check can catch it
+      when(mockEngine.isActiveUser(any())).thenReturn(true);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      boolean ran = serveOnSession(session, "Bearer not-a-real-jwt", response);
+
+      assertFalse(ran, "a stale session must not be served through the invalid-Bearer fallback");
+      assertEquals(401, response.getStatus());
+      assertTrue(session.isInvalid());
+   }
+
+   @Test
+   void storedWizSession_validBearer_keepsSessionEvenWhenStoredPrincipalWouldBeStale()
+      throws Exception
+   {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      expireStoredToken(session);
+      MockHttpServletResponse response = new MockHttpServletResponse();
+
+      assertTrue(serveOnSession(session,
+         "Bearer " + signedToken("alice", "default", "browser-1").serialize(), response));
+      assertFalse(session.isInvalid(), "a refreshed token must not drop the session");
+   }
+
+   @Test
+   void storedWizSession_providerThrows_failsClosed() throws Exception {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      when(mockProvider.getUser(any(IdentityID.class))).thenThrow(new IllegalStateException("down"));
+
+      assertFalse(serveOnSession(session, "Bearer not-a-real-jwt", new MockHttpServletResponse()));
+      assertTrue(session.isInvalid());
+   }
+
+   @Test
+   void browserSessionPrincipal_cookieOnlyRequest_isNotTouchedByTheWizRecheck() throws Exception {
+      MockHttpSession session = new MockHttpSession();
+      session.setAttribute(RepletRepository.PRINCIPAL_COOKIE, activePrincipal());
+      when(mockProvider.getUser(any(IdentityID.class))).thenReturn(null);
+
+      assertTrue(serveOnSession(session, null, new MockHttpServletResponse()));
+      assertFalse(session.isInvalid());
    }
 
    // ── helpers ────────────────────────────────────────────────────────────────
