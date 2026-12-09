@@ -4122,6 +4122,21 @@ public abstract class GraphGenerator {
    }
 
    /**
+    * Check if the Text of a Gantt bar is a field that has one value for each bar (e.g. the task
+    * number), so every bar can be labeled with it. A field that changes from milestone to
+    * milestone labels the milestones only.
+    */
+   private boolean isGanttBarText(GraphElement elem, String[] names) {
+      if(names == null) {
+         return false;
+      }
+
+      TextFrame frame = getTextFrame(elem);
+      String field = frame == null ? null : frame.getField();
+      return field != null && isGanttBarLevel(field, names);
+   }
+
+   /**
     * Check if the column has one value for each Gantt bar, i.e. for each task, Start and End.
     */
    private boolean isGanttBarLevel(String field, String[] names) {
@@ -5645,8 +5660,9 @@ public abstract class GraphGenerator {
          // tree overlay draws highlight in-place so should apply the text to _all_. (52347)
          (!all || elem instanceof RelationElement) &&
          elem.getTextFrame() == null &&
-         // Text is scoped to the milestone of a Gantt, so it doesn't label the bars
-         !isGanttMilestoneBar(elem, chartType))
+         // Text is scoped to the milestone of a Gantt, so it doesn't label the bars, unless its
+         // field has one value for each bar (the task), as the color field of a bar does
+         (!isGanttMilestoneBar(elem, chartType) || isGanttBarText(elem, names)))
       {
          if(!"true".equals(elem.getHint("_pareto_")) &&
             !"true".equals(elem.getHint("_sparkline_point_")) &&
