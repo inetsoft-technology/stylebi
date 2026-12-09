@@ -789,6 +789,21 @@ public class VSExportService {
                                      CSVConfig csvConfig, File excelFile,
                                      BiConsumer<String, TableLens> tableObserver,
                                      boolean excelToCSV,
+                                     boolean exportAllTabbedTables)
+      throws Exception
+   {
+      writeViewsheetExport(rvs, out, principal, format, previewPrintLayout, print, match,
+         expandSelections, current, bookmarks, onlyDataComponents, csvConfig, excelFile,
+         tableObserver, excelToCSV, exportAllTabbedTables, true);
+   }
+
+   private void writeViewsheetExport(RuntimeViewsheet rvs, OutputStream out, Principal principal,
+                                     int format, boolean previewPrintLayout, boolean print,
+                                     boolean match, boolean expandSelections, boolean current,
+                                     String[] bookmarks, boolean onlyDataComponents,
+                                     CSVConfig csvConfig, File excelFile,
+                                     BiConsumer<String, TableLens> tableObserver,
+                                     boolean excelToCSV,
                                      boolean exportAllTabbedTables, boolean audit)
       throws Exception
    {
@@ -829,6 +844,16 @@ public class VSExportService {
       SnapshotVSExporter sexporter = new SnapshotVSExporter(rvs);
       sexporter.setLogExport(true);
       sexporter.write(out);
+   }
+
+   private void writeViewsheetExport(RuntimeViewsheet rvs, VSExporter exporter, Principal principal,
+                                     boolean match, boolean expandSelections,
+                                     boolean current, String[] bookmarks,
+                                     boolean onlyDataComponents, boolean previewPrintLayout)
+      throws Exception
+   {
+      writeViewsheetExport(rvs, exporter, principal, match, expandSelections, current, bookmarks,
+         onlyDataComponents, previewPrintLayout, true);
    }
 
    private void writeViewsheetExport(RuntimeViewsheet rvs, VSExporter exporter, Principal principal,
