@@ -57,7 +57,10 @@ public class InvalidateSessionFilter extends AbstractSecurityFilter {
          // Only a principal built by WizServiceAuthenticationFilter from a verified token is
          // exempt. This filter runs before that one, so a request-level hint (the wiz_auth
          // cookie or an /api/wiz path) proves nothing about the session principal and must not
-         // switch the active-user check off for an ordinary browser session.
+         // switch the active-user check off for an ordinary browser session. The registry check
+         // below does not fit a wiz principal (it is never registered by a login); a wiz-tagged
+         // session principal is instead re-verified by WizServiceAuthenticationFilter before it
+         // is served without a Bearer (bug #83509).
          if(principal != null && !SRPrincipal.isWizPrincipal(principal)) {
             if(isSecurityEnabled()) {
                SecurityEngine securityEngine = getSecurityEngine();
