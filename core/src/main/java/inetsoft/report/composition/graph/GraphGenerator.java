@@ -4629,6 +4629,10 @@ public abstract class GraphGenerator {
             PointElement point = new PointElement();
             point.setShapeFrame(frame);
             point.setHint(PointElement.HINT_GANTT_MILESTONE, "true");
+            // the marker size the author binds does not change the rows or the bars, whose size
+            // is bound on its own
+            point.setHint(PointElement.HINT_GANTT_MILESTONE_LAYOUT_SIZE,
+                          vizContext.modern ? ModernMarkSizes.staticSize(chartType, false, 9) : 9);
             pointRef[0] = point;
 
             // the diamond is drawn on top of the bar; a white outline keeps the bar's edge

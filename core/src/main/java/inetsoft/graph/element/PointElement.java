@@ -46,6 +46,14 @@ public class PointElement extends StackableElement {
    public static final String HINT_GANTT_MILESTONE = "gantt_milestone";
 
    /**
+    * Hint set with {@link #HINT_GANTT_MILESTONE}: the size (a {@link Number}) of the milestone
+    * marker the row layout makes room for. The size of the marker the author binds sets only
+    * the marker; the rows (and so the bars, which are a share of the row) keep the room of this
+    * size, and a larger marker overlaps the rows next to it, as it does in a classic Gantt.
+    */
+   public static final String HINT_GANTT_MILESTONE_LAYOUT_SIZE = "gantt_milestone_layout_size";
+
+   /**
     * Hint set with {@link #HINT_GANTT_MILESTONE} on the milestones of a modern Gantt; the value
     * is {@code "true"} when set. The milestone labels are then placed above the diamond, a
     * label that would overlap another goes on a second level above it, and a label that still

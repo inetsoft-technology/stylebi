@@ -139,6 +139,12 @@ public class PointVO extends ElementVO {
          radius = 0;
       }
 
+      // the row layout of a Gantt milestone is made for the marker's default size, so the size
+      // the author binds does not change the rows
+      Object layoutSize = elem.getHint(PointElement.HINT_GANTT_MILESTONE_LAYOUT_SIZE);
+      layoutRadius = layoutSize instanceof Number number
+         ? (shp == GShape.NIL ? 0 : (short) (number.doubleValue() + shp.getMinSize() / 2)) : -1;
+
       // For box-plot outliers, tag each point with its data group so the entrance animation
       // fades it in together with the box/whisker it belongs to. (75643)
       if("true".equals(elem.getHint(PointElement.HINT_BOXPLOT_OUTLIER))) {
@@ -774,7 +780,7 @@ public class PointVO extends ElementVO {
    @Override
    protected double getMinWidth0() {
       double textw = vtext == null ? 0 : vtext.getPreferredWidth();
-      return Math.max(textw, radius * 2 + 2);
+      return Math.max(textw, (layoutRadius >= 0 ? layoutRadius : radius) * 2 + 2);
    }
 
    /**
@@ -905,6 +911,8 @@ public class PointVO extends ElementVO {
    private VOText vtext;
    private VGraph lvgraph;
    private short radius;
+   // the radius the row layout makes room for, or -1 for the radius
+   private short layoutRadius = -1;
    // list of vos dodged with this point
    private List<PointVO> dodged;
    // the milestone labels of the graph are placed in this layout pass (see postLayoutText)
