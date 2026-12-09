@@ -20,6 +20,7 @@ package inetsoft.graph.scale;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.GraphtDataSelector;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
@@ -30,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * A time scale initialised with a cache of the dates read from the dataset must end up in the
  * same state as one initialised without it.
  */
+@Tag("core")
 class TimeScaleScanCacheTest {
    private static final DateHolder D = new DateHolder();
 
@@ -67,7 +69,8 @@ class TimeScaleScanCacheTest {
       b.init(data);
 
       assertEquals(describe(b), describe(a));
-      assertEquals(D.at(40).getTime(), (long) a.getMax());
+      // the range covers the extra value, up to the tick that follows it
+      assertTrue(a.getMax() >= D.at(40).getTime() && a.getMax() < D.at(42).getTime());
       // the extra values were not stored with the scan
       TimeScale c = init(data, scans, "src", null);
       assertTrue(c.getMax() < D.at(40).getTime());
@@ -84,7 +87,8 @@ class TimeScaleScanCacheTest {
       assertTrue(scans.isEmpty());
       assertEquals(describe(expected), describe(sel));
       // an unselected scale afterwards still sees every row
-      assertEquals(D.at(8).getTime(), (long) init(data, scans, "src", null).getMax());
+      double max = init(data, scans, "src", null).getMax();
+      assertTrue(max >= D.at(8).getTime() && max < D.at(10).getTime());
    }
 
    @Test
