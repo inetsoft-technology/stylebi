@@ -777,6 +777,86 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   }
 }
 
+// PR13: binding and format colours (dark shell only)
+// Top-level, not inside :where(.shell-dark), so .shell-dark counts in each selector. The component styles
+// load after global.css, so each rule outranks the rule it replaces, or ties it and follows it:
+// - the hint, 0,3,0, over the component's .field-mc-hint, 0,2,0;
+// - the drag ghost, 0,2,0, over .show-drag-field and .txt-primary, 0,1,0 each;
+// - the Text chip and placed static item, 0,3,1, and the row's CDK preview copy, 0,4,0, over the
+//   component's 0,3,0;
+// - the align toggle sets a custom property on the button, which its glyph inherits: no rule competes;
+// - the toolbar toggle ties the base hover rule (_themeable.scss), 0,3,0, and wins by import order;
+// - the image invert replaces no rule: nothing else filters those images.
+.shell-dark {
+  // A binding shelf's empty-state hint is dimmed to .5 in the component (data-editor.component.scss), which
+  // on a dark shelf falls below 4.5:1. The muted text role at full opacity meets 1.4.3 on the shelf and the
+  // left container. The orange primary hint (.txt-primary) keeps its colour.
+  .field-mc-hint:not(.txt-primary) {
+    opacity: 1;
+    color: $dark-text-muted;
+  }
+
+  // The drag ghost (GuiTool.createDragImage, a child of <body>) is the page element users see while
+  // dragging; the browser gets a blank image. Light's grey at .6 sinks into a dark shell, so it is the
+  // raised surface at .85, which keeps a hint of the target under an object-sized ghost, with accent text
+  // that meets 1.4.3 over any background (4.61 over white). App-wide in the dark shell: one drag look.
+  // The 1px edge replaces light's 2px one; no shadow, as today. Outranks .txt-primary on the label.
+  .show-drag-field {
+    background: rgba($dark-surface-raised, .85);
+    border: 1px solid $dark-border-strong;
+    color: var(--inet-primary-text-color);
+  }
+
+  // The text layout designer's Text chip and placed static item: the shared warning-soft token is a brown
+  // fill in the dark shell, so they take the neutral hover surface with an amber edge (8.34 on the palette,
+  // meets 1.4.11). The chip keeps its 1px dashed style; the placed item gets an inset ring, so its size
+  // doesn't change and the selection outline still draws outside it. The token itself is untouched.
+  // A row dragged to reorder is previewed by a CDK copy in <body>, outside the designer, so the placed
+  // item's rule names that copy too; scoped to the static item, so other CDK previews are untouched.
+  text-layout-designer .palette-chip.text-chip {
+    background: $dark-surface-hover;
+    border-color: $dark-warning-text;
+  }
+
+  text-layout-designer .layout-item.static-item,
+  .cdk-drag-preview .layout-item.static-item {
+    background: $dark-surface-hover;
+    box-shadow: inset 0 0 0 1px $dark-warning-text;
+  }
+
+  // The designer's active Row Alignment toggle: its glyph is an ineticon, which colours itself with
+  // var(--inet-icon-color) (assets/ineticons/style.scss), so a color on the button never reaches it. The
+  // icon token is set on the button and inherited by the glyph, as the dialog close button's hover does
+  // (_bootstrap-override.scss): the on-primary text role, 5.51 on the orange fill (meets 1.4.11). Light
+  // keeps today's glyph.
+  text-layout-designer .style-toggle.active {
+    --inet-icon-color: var(--inet-dark-on-primary-text-color);
+  }
+
+  // The product's own greyscale line art: the four texture strips (shown only in the classic strip mode;
+  // modern swatches are SVG in currentColor) and the empty-image placeholder. invert(.88) turns the white
+  // box #1F1F1F and the strokes #B1B1B1 (7.75). An uploaded image never matches: the placeholder is named
+  // by its src. Known limit: scale-9 preview with no image paints emptyimage.gif through
+  // border-image-source (image-scale-pane.component.ts), which a selector can't reach.
+  linear-texture-pane img.ltp-strip,
+  image-scale-pane img[src$="assets/emptyimage.gif"],
+  image-preview-pane img[src$="assets/emptyimage.gif"] {
+    filter: invert(.88);
+  }
+
+  // The chart editor toolbar's pressed or open toggle: the shared primary-soft token is a brown fill in the
+  // dark shell, so it takes the neutral selected fill, as selected rows and the alignment toggles do. The base
+  // rule's orange inset stays as the 'on' cue; no color, the icons colour themselves (--inet-icon-color,
+  // 3.92 on the fill, meets 1.4.11). It ties the base hover rule (0,3,0) and wins by order, so a pressed
+  // toggle keeps its fill on hover. The token and the light rules in _themeable.scss are untouched.
+  .chart-toolbar-btn {
+    &[aria-pressed="true"],
+    &[aria-expanded="true"] {
+      background-color: var(--inet-shell-selected-bg-color);
+    }
+  }
+}
+
 // Every rich text editor edits authored content: an annotation, or an email message that is mailed
 // and read on white. Its text defaults to black and the author picks colors against white, so the
 // editing area keeps CKEditor's light defaults. An annotation background set by the author is

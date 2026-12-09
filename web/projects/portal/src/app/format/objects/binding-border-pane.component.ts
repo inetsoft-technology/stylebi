@@ -125,6 +125,15 @@ export class BindingBorderPane implements AfterViewInit, OnChanges {
       this.drawBackground();
    }
 
+   /**
+    * The stroke of a border with no colour of its own: the dark shell's stroke token (V11), else
+    * black. A colour the user set is drawn as set.
+    */
+   fallbackStroke(): string {
+      return getComputedStyle(document.documentElement)
+         .getPropertyValue("--inet-dark-stroke-color").trim() || "black";
+   }
+
    drawTopBorder(): void {
       let ctx = this.context;
 
@@ -133,7 +142,7 @@ export class BindingBorderPane implements AfterViewInit, OnChanges {
       {
          this.getCanvasSettings(this.formatModel.borderTopStyle, ctx);
          let btc = this.formatModel.borderTopColor;
-         ctx.strokeStyle = btc ? btc : "black";
+         ctx.strokeStyle = btc ? btc : this.fallbackStroke();
          ctx.beginPath();
          ctx.moveTo(15, 20);
          ctx.lineTo(135, 20);
@@ -155,7 +164,7 @@ export class BindingBorderPane implements AfterViewInit, OnChanges {
       {
          this.getCanvasSettings(this.formatModel.borderLeftStyle, ctx);
          let blc = this.formatModel.borderLeftColor;
-         ctx.strokeStyle = blc ? blc : "black";
+         ctx.strokeStyle = blc ? blc : this.fallbackStroke();
          ctx.beginPath();
          ctx.moveTo(15, 20);
          ctx.lineTo(15, 95);
@@ -177,7 +186,7 @@ export class BindingBorderPane implements AfterViewInit, OnChanges {
       {
          this.getCanvasSettings(this.formatModel.borderBottomStyle, ctx);
          let bbc = this.formatModel.borderBottomColor;
-         ctx.strokeStyle = bbc ? bbc : "black";
+         ctx.strokeStyle = bbc ? bbc : this.fallbackStroke();
          ctx.beginPath();
          ctx.moveTo(15, 95);
          ctx.lineTo(135, 95);
@@ -199,7 +208,7 @@ export class BindingBorderPane implements AfterViewInit, OnChanges {
       {
          this.getCanvasSettings(this.formatModel.borderRightStyle, ctx);
          let brc = this.formatModel.borderRightColor;
-         ctx.strokeStyle = brc ? brc : "black";
+         ctx.strokeStyle = brc ? brc : this.fallbackStroke();
          ctx.beginPath();
          ctx.moveTo(135, 20);
          ctx.lineTo(135, 95);

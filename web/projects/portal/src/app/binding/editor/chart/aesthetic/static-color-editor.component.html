@@ -25,11 +25,11 @@
   [fixedDropdown]="dropdownMenu" [title]="getTooltip(index)"
   (openChange)="open = $event; nestedOpenChange()"
   [autoClose]="false" [disabled]="isDisabled" type="button"
-  [ngStyle]="{'background': isDisabled ? '#c0c0c0' : color}"
+  [ngStyle]="{'background': swatchColor}"
   [style.height]="leftGroupButton || rightGroupButton ? '25px' : null">
   @if (!noArrow) {
     <i class="tint-icon" aria-hidden="true"
-    [ngStyle]="{'color': isDisabled ? '#c0c0c0' : color}"></i>
+    [ngStyle]="{'color': swatchColor}"></i>
   }
 </button>
 <ng-template #dropdownMenu>

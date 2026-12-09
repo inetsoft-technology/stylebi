@@ -34,6 +34,9 @@ import { AestheticIconCell } from "./aesthetic-icon-cell";
     standalone: true
 })
 export class SizeCell extends AestheticIconCell implements AfterViewInit, DoCheck, OnChanges {
+   // the canvas frame: #cccccc in light, the strong border role in the dark shell
+   static readonly FRAME_BORDER: string = "1px solid var(--inet-dark-border-strong-color, #cccccc)";
+
    @ViewChild("canvasElem") canvasElem: ElementRef;
    differ: KeyValueDiffer<any, any>;
    private mixedChanged: boolean = false;
@@ -75,7 +78,7 @@ export class SizeCell extends AestheticIconCell implements AfterViewInit, DoChec
       const token = ++this.paintToken;
       canvas.width = this.cellWidth;
       canvas.height = this.cellHeight;
-      canvas.style.border = "1px solid #cccccc";
+      canvas.style.border = SizeCell.FRAME_BORDER;
 
       let cxt = canvas.getContext("2d");
       cxt.clearRect(0, 0, canvas.width, canvas.height);

@@ -52,6 +52,14 @@ export class StaticColorEditor {
    @Output() dialogOpened: EventEmitter<boolean> = new EventEmitter<boolean>();
    @ViewChild(FixedDropdownDirective) dropdown: FixedDropdownDirective;
 
+   /**
+    * The swatch fill and tint: the colour, or when disabled the dark shell's disabled fill (V10).
+    * In light the token is undefined, so the fallback keeps the #c0c0c0 used before.
+    */
+   get swatchColor(): string {
+      return this.isDisabled ? "var(--inet-dark-disabled-primary-bg, #c0c0c0)" : this.color;
+   }
+
    changeColor(ncolor: string) {
       this.colorChanged.emit(ncolor);
 
