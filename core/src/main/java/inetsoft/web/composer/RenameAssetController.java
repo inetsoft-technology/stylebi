@@ -189,11 +189,10 @@ public class RenameAssetController {
             nentry = entry;
          }
 
-         String desc = nentry.getDescription();
-         desc = desc.substring(0, desc.indexOf("/") + 1);
-         desc += viewsheetService.localizeAssetEntry(nentry.getPath(),
-                                              principal, true, nentry,
-                                              nentry.getScope() == AssetRepository.USER_SCOPE);
+         String desc = renamedDescription(
+            nentry, viewsheetService.localizeAssetEntry(
+               nentry.getPath(), principal, true, nentry,
+               nentry.getScope() == AssetRepository.USER_SCOPE));
          nentry.setProperty("_description_", desc);
          nentry.setProperty("localStr",
                             desc.substring(desc.lastIndexOf("/") + 1));
@@ -377,4 +376,22 @@ public class RenameAssetController {
    private final ViewsheetService viewsheetService;
    private final RepletRepository repletRepository;
    private final LibManagerProvider libManagerProvider;
+
+   /**
+    * Build the description of a renamed entry, root folder included.
+    *
+    * @param nentry    the renamed entry.
+    * @param localized the localized path of the renamed entry.
+    */
+   static String renamedDescription(AssetEntry nentry, String localized) {
+      // Bug #83322, the path of a script, table style or table style folder already starts with
+      // its library root folder (Scripts, Table Styles) and these entries have no scope prefix in
+      // their description, so the prefix taken from the description repeated that root folder.
+      if(nentry.isScript() || nentry.isTableStyle() || nentry.isTableStyleFolder()) {
+         return localized;
+      }
+
+      String desc = nentry.getDescription();
+      return desc.substring(0, desc.indexOf("/") + 1) + localized;
+   }
 }
