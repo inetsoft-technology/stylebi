@@ -239,25 +239,14 @@ public class ScheduleChangesetApplyService {
       AssetEntry folder = scheduleGateway.resolveCreateFolder(path, user);
       mutationEntered.set(true);
 
-      try {
-         scheduleGateway.addScheduleTask(meta, spec.isEnabled(), spec.isDeleteIfNotScheduledToRun(),
-            spec.getStartDate(), spec.getEndDate(), spec.getDescription(), spec.getLocale(),
-            spec.getExecuteAsID(), spec.getConditions(), spec.getActions(),
-            spec.getOwner().getOrgID(), link, folder, timeZone, emailZipPasswords, user);
-      }
-      catch(Exception e) {
-         // EM records a failed create the same way, from inside its own create
-         ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_CREATE, taskId, false, messageOf(e));
-         throw e;
-      }
+      // The create writes its own Task / create row, as EM's New Task does.
+      scheduleGateway.addScheduleTask(meta, spec.isEnabled(), spec.isDeleteIfNotScheduledToRun(),
+         spec.getStartDate(), spec.getEndDate(), spec.getDescription(), spec.getLocale(),
+         spec.getExecuteAsID(), spec.getConditions(), spec.getActions(),
+         spec.getOwner().getOrgID(), link, folder, timeZone, emailZipPasswords, user);
 
       String after = ScheduleXmlProjection.project(scheduleManager.getScheduleTask(taskId));
       boolean verified = after != null;
-      // The row EM writes for a new task. The gateway stores the task through the Schedule tab's
-      // save, which writes only the edit row, so the create row is written here. A create then
-      // leaves create + edit, the pair EM leaves for New Task followed by Save.
-      ScheduleTaskAudit.write(user, ActionRecord.ACTION_NAME_CREATE, taskId, verified,
-                              "task not found after create");
       String status = verified ? AdminChangeRecord.STATUS_VERIFIED : AdminChangeRecord.STATUS_FAILED;
       results.add(new ApplyOutcome(taskId, null, after, status,
                                    verified ? null : "task not found after create"));

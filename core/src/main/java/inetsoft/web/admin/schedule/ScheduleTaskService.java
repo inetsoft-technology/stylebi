@@ -669,6 +669,21 @@ public class ScheduleTaskService {
                                            ScheduleTaskScope scope)
       throws Exception
    {
+      return saveTask(model, linkURI, principal, em, scope, true);
+   }
+
+   /**
+    * Saves a task, renaming it if necessary, limited to the tasks the scope lets the caller
+    * change.
+    *
+    * @param addRecord false when the save is a step of a create, which audits itself as one
+    *                  create and not as an edit of the task nobody has edited yet.
+    */
+   private ScheduleTaskDialogModel saveTask(ScheduleTaskEditorModel model, String linkURI,
+                                            Principal principal, boolean em,
+                                            ScheduleTaskScope scope, boolean addRecord)
+      throws Exception
+   {
       String orgId = model.orgId();
       checkOrganizationAccess(orgId, principal);
       String originalOrg = OrganizationContextHolder.getCurrentOrgId();
@@ -753,7 +768,14 @@ public class ScheduleTaskService {
       }
 
       // Save task
-      scheduleService.saveTask(saveTaskId != null ? saveTaskId : taskName, task, principal);
+      String savedId = saveTaskId != null ? saveTaskId : taskName;
+
+      if(addRecord) {
+         scheduleService.saveTask(savedId, task, principal);
+      }
+      else {
+         scheduleService.saveTask(savedId, task, principal, false);
+      }
 
       // Balance tasks after saving
       if(!ranges.isEmpty()) {
@@ -1087,24 +1109,53 @@ public class ScheduleTaskService {
          return candidate;
       }
 
-      scheduleManager.setScheduleTask(taskId, task, parent, principal);
-
+      // The one audit row of a create, as EM's New Task writes it. The store below saves the
+      // content through the same save an edit uses, which must not audit the create as an edit.
       try {
-         saveTask(edit, linkURI, principal, em, scope);
+         scheduleManager.setScheduleTask(taskId, task, parent, principal);
+
+         try {
+            saveTask(edit, linkURI, principal, em, scope, false);
+         }
+         catch(Exception e) {
+            try {
+               scheduleManager.removeScheduleTask(taskId, principal, false);
+            }
+            catch(Exception removeError) {
+               LOG.warn("Failed to remove the new task {} after its save failed", taskId,
+                        removeError);
+            }
+
+            throw e;
+         }
       }
       catch(Exception e) {
-         try {
-            scheduleManager.removeScheduleTask(taskId, principal, false);
-         }
-         catch(Exception removeError) {
-            LOG.warn("Failed to remove the new task {} after its save failed", taskId,
-                     removeError);
-         }
-
+         auditCreate(taskId, principal, false, e.getMessage());
          throw e;
       }
 
+      auditCreate(taskId, principal, true, null);
       return scheduleManager.getScheduleTask(taskId);
+   }
+
+   /**
+    * Writes the Task / create row Modification History lists for a created task, a failure row
+    * carrying the message when the create failed. A failing audit never replaces the outcome of
+    * the create.
+    */
+   private void auditCreate(String taskId, Principal principal, boolean success, String error) {
+      try {
+         ActionRecord record = SUtil.getActionRecord(
+            SUtil.getUserName(principal), ActionRecord.ACTION_NAME_CREATE, taskId,
+            ActionRecord.OBJECT_TYPE_TASK, new Timestamp(System.currentTimeMillis()), error,
+            principal, false);
+         record.setActionStatus(success ? ActionRecord.ACTION_STATUS_SUCCESS :
+                                   ActionRecord.ACTION_STATUS_FAILURE);
+         Audit.getInstance().auditAction(record, principal);
+      }
+      catch(Exception e) {
+         LOG.warn("Failed to write the create audit record of the task {}", taskId, e);
+      }
    }
 
    /**
