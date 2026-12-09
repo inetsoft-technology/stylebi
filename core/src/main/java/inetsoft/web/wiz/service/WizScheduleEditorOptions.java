@@ -23,12 +23,14 @@ import inetsoft.sree.schedule.ScheduleTask;
 import inetsoft.sree.schedule.TimeCondition;
 import inetsoft.sree.schedule.ViewsheetAction;
 import inetsoft.sree.security.IdentityID;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.Identity;
 import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.util.Tool;
 import inetsoft.web.admin.schedule.ScheduleSecretIdChecker;
 import inetsoft.web.admin.schedule.ScheduleTaskService.ActionFeatures;
 import inetsoft.web.admin.schedule.model.*;
+import inetsoft.web.composer.model.vs.DynamicValueModel;
 import inetsoft.web.viewsheet.model.VSBookmarkInfoModel;
 import inetsoft.web.viewsheet.model.dialog.schedule.TimeConditionModel;
 
@@ -350,6 +352,73 @@ final class WizScheduleEditorOptions {
    }
 
    /** Whether any action of the stored task holds the path. */
+   /**
+    * Refuses an integer or double value parameter whose value is missing or is not a number,
+    * naming the parameter, before the save builds the task (Bug #83648). The build converts the
+    * value with a swallowed parse failure and keeps the raw text; a null is then stored as the
+    * text {@code __NULL__}, which the numeric read cannot parse, so the whole action is dropped
+    * when the stored task is read back while the save answers success. The Add Parameter dialog
+    * refuses such a value in the browser only. An array parameter is checked per item the way the
+    * build splits it; a variable or an expression is not a value to convert and is left alone.
+    */
+   static void requireNumericParameters(List<ScheduleActionModel> asked) {
+      for(int i = 0; i < asked.size(); i++) {
+         if(!(asked.get(i) instanceof GeneralActionModel action)) {
+            continue;
+         }
+
+         List<AddParameterDialogModel> parameters = action.parameters();
+
+         for(int j = 0; j < parameters.size(); j++) {
+            AddParameterDialogModel parameter = parameters.get(j);
+            String type = parameter.type();
+
+            if(!XSchema.INTEGER.equals(type) && !XSchema.DOUBLE.equals(type) ||
+               parameter.value() == null ||
+               !DynamicValueModel.VALUE.equals(parameter.value().getType()))
+            {
+               continue;
+            }
+
+            String field = "actions[" + i + "].parameters[" + j + "].value";
+            Object value = parameter.value().getValue();
+
+            if(value == null) {
+               throw new IllegalArgumentException(
+                  "'" + field + "' of parameter \"" + parameter.name() + "\" is required: " +
+                  "a parameter of type " + type + " needs a number, and the task would lose " +
+                  "its action when it is read back.");
+            }
+
+            String text = value.toString();
+
+            if(parameter.array()) {
+               // the same split the build uses for an array parameter
+               text = text.replace("\\,", "\n").replaceAll("[\\[\\]]", "");
+
+               for(String item : text.split(",\\s*")) {
+                  requireNumber(parameter, type, item, field);
+               }
+            }
+            else {
+               requireNumber(parameter, type, text, field);
+            }
+         }
+      }
+   }
+
+   private static void requireNumber(AddParameterDialogModel parameter, String type, String text,
+                                     String field)
+   {
+      try {
+         WizScheduleActions.requireTyped(type, text, field);
+      }
+      catch(IllegalArgumentException e) {
+         throw new IllegalArgumentException(
+            "Parameter \"" + parameter.name() + "\": " + e.getMessage(), e);
+      }
+   }
+
    private static boolean storedPath(StoredActions stored, String path) throws Exception {
       for(ScheduleActionModel have : stored.actions()) {
          if(have instanceof GeneralActionModel g &&

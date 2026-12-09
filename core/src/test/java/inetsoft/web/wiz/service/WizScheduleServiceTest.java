@@ -33,6 +33,7 @@ import inetsoft.sree.security.SecurityEngine;
 import inetsoft.sree.security.User;
 import inetsoft.uql.asset.AssetEntry;
 import inetsoft.uql.asset.AssetRepository;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.VSBookmark;
 import inetsoft.uql.viewsheet.VSBookmarkInfo;
 import inetsoft.util.audit.ActionRecord;
@@ -42,6 +43,7 @@ import inetsoft.web.admin.schedule.ScheduleService;
 import inetsoft.web.admin.schedule.ScheduleTaskFolderService;
 import inetsoft.web.admin.schedule.ScheduleTaskScope;
 import inetsoft.web.admin.schedule.ScheduleTaskService;
+import inetsoft.web.admin.schedule.model.AddParameterDialogModel;
 import inetsoft.web.admin.schedule.model.GeneralActionModel;
 import inetsoft.web.admin.schedule.model.ScheduleActionModel;
 import inetsoft.web.admin.schedule.model.ServerPathInfoModel;
@@ -51,6 +53,7 @@ import inetsoft.web.admin.schedule.model.ScheduleTaskEditorModel;
 import inetsoft.web.admin.schedule.model.ScheduleTaskList;
 import inetsoft.web.admin.schedule.model.ScheduleTaskModel;
 import inetsoft.web.admin.schedule.model.TaskOptionsPaneModel;
+import inetsoft.web.composer.model.vs.DynamicValueModel;
 import inetsoft.web.wiz.service.WizScheduleService.TaskRequest;
 import inetsoft.web.wiz.service.WizScheduleService.TaskView;
 import inetsoft.uql.util.XSessionService;
@@ -850,6 +853,96 @@ class WizScheduleServiceTest {
          f.service.saveEditorModel(null, null, saveToDiskModel(f, true), false, f.wiz, "u/"));
       assertThrows(SecurityException.class, () ->
          f.service.saveEditorModel("mine", null, saveToDiskModel(f, true), false, f.wiz, "u/"));
+   }
+
+   /**
+    * Bug #83648: an editor model with one parameter of the given type and value text (null for a
+    * missing value) on its ViewsheetAction.
+    */
+   private ScheduleTaskEditorModel parameterModel(Fixture f, String type, Object value,
+                                                  boolean array) {
+      GeneralActionModel built = GeneralActionModel.builder().label("a")
+         .actionType("ViewsheetAction")
+         .addParameters(AddParameterDialogModel.builder().name("qty").type(type).array(array)
+                           .value(new DynamicValueModel(value, DynamicValueModel.VALUE, type))
+                           .build())
+         .build();
+      ViewsheetAction sheet = new ViewsheetAction();
+      sheet.setViewsheet(new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET,
+                                        "Sales/Overview", null, ORG).toIdentifier());
+      f.itemOf.put(built, sheet);
+      return ScheduleTaskEditorModel.builder()
+         .taskName("mine")
+         .oldTaskName("")
+         .options(TaskOptionsPaneModel.builder().enabled(true).deleteIfNotScheduledToRun(false)
+                     .securityEnabled(true).build())
+         .addConditions(f.conditionModelOf(TimeCondition.at(8, 0, 0)))
+         .addActions(built)
+         .build();
+   }
+
+   @Test
+   void anEditorSaveWithANumberParameterThatCannotBeReadBackIsRefusedNamingIt() throws Exception {
+      Object[][] cases = {
+         {XSchema.INTEGER, null}, {XSchema.DOUBLE, null}, {XSchema.INTEGER, "abc"},
+         {XSchema.INTEGER, ""}, {XSchema.DOUBLE, "x1"}
+      };
+
+      for(Object[] c : cases) {
+         Fixture f = new Fixture(BOB);
+         f.store(task("mine", BOB));
+         ScheduleTaskEditorModel model = parameterModel(f, (String) c[0], c[1], false);
+
+         // create (stored and dry run) and update (stored and dry run)
+         for(boolean store : new boolean[] {true, false}) {
+            IllegalArgumentException create = assertThrows(IllegalArgumentException.class, () ->
+               f.service.saveEditorModel(null, null, model, store, f.wiz, "u/"), c[0] + "/" + c[1]);
+            assertTrue(create.getMessage().contains("actions[0].parameters[0].value"),
+                       create.getMessage());
+            assertTrue(create.getMessage().contains("\"qty\""), create.getMessage());
+
+            assertThrows(IllegalArgumentException.class, () ->
+               f.service.saveEditorModel("mine", null, model, store, f.wiz, "u/"));
+         }
+
+         verify(f.tasks, never()).createTask(any(), any(), any(), any(), any(), anyBoolean());
+         verify(f.tasks, never()).validateTask(any(), any(), any(), anyBoolean(), any());
+         verify(f.tasks, never()).saveTask(any(), any(), any(), anyBoolean(), any());
+         verify(f.manager, never()).setScheduleTask(anyString(), any(), any(), any());
+      }
+   }
+
+   @Test
+   void anEditorSaveWithAnArrayParameterHoldingAnUnreadableItemIsRefused() throws Exception {
+      Fixture f = new Fixture(BOB);
+
+      assertThrows(IllegalArgumentException.class, () -> f.service.saveEditorModel(
+         null, null, parameterModel(f, XSchema.INTEGER, "1,two,3", true), true, f.wiz, "u/"));
+      assertThrows(IllegalArgumentException.class, () -> f.service.saveEditorModel(
+         null, null, parameterModel(f, XSchema.DOUBLE, null, true), true, f.wiz, "u/"));
+      verify(f.tasks, never()).createTask(any(), any(), any(), any(), any(), anyBoolean());
+   }
+
+   @Test
+   void anEditorSaveWithReadableParametersIsNotRefused() throws Exception {
+      Object[][] cases = {
+         {XSchema.INTEGER, "42", false}, {XSchema.DOUBLE, "4.5", false},
+         {XSchema.INTEGER, "1, 2,3", true}, {XSchema.STRING, null, false},
+         {XSchema.BOOLEAN, null, false}
+      };
+
+      for(Object[] c : cases) {
+         Fixture f = new Fixture(BOB);
+         ScheduleTaskEditorModel model = parameterModel(f, (String) c[0], c[1], (Boolean) c[2]);
+         when(f.tasks.getActionFeatures(any())).thenReturn(
+            new ScheduleTaskService.ActionFeatures(true, true, true, true));
+         when(f.tasks.getEditorModel(any(ScheduleTask.class), any())).thenReturn(model);
+
+         f.service.saveEditorModel(null, null, model, true, f.wiz, "u/");
+
+         verify(f.tasks).createTask(eq(model), any(), eq("u/"), any(),
+                                    eq(ScheduleTaskScope.OWN), eq(true));
+      }
    }
 
    @Test
