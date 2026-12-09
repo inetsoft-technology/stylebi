@@ -1,0 +1,116 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.viewsheet.controller;
+
+import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.analytic.composition.event.CheckMissingMVEvent;
+import inetsoft.report.composition.ChangedAssemblyList;
+import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.uql.asset.AssetEntry;
+import inetsoft.uql.asset.ConfirmException;
+import inetsoft.uql.util.XSessionService;
+import inetsoft.web.viewsheet.event.VSRefreshEvent;
+import inetsoft.web.viewsheet.service.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/**
+ * Bug #83602 -- /vs/refresh runs {@code VSRefreshService.refreshViewsheet} on an async proxy
+ * thread whose Future is never awaited. When the MV is expired or missing and is created on
+ * demand, {@code MVManager} throws {@code ConfirmException(PROGRESS, CheckMissingMVEvent)}; it was
+ * dropped silently, so the client got neither the "Preparing data cache" dialog nor the data.
+ * The service must hand that exception to {@code CoreLifecycleService.waitForMV}, and only
+ * rethrow when it is not an MV wait.
+ */
+@Tag("core")
+class VSRefreshServiceMissingMVTest {
+   private CoreLifecycleService lifecycle;
+   private RuntimeViewsheet rvs;
+   private ViewsheetSandbox box;
+   private CommandDispatcher dispatcher;
+   private VSRefreshService service;
+
+   @BeforeEach
+   void setUp() throws Exception {
+      lifecycle = mock(CoreLifecycleService.class);
+      ViewsheetService viewsheetService = mock(ViewsheetService.class);
+      rvs = mock(RuntimeViewsheet.class);
+      box = mock(ViewsheetSandbox.class);
+      dispatcher = mock(CommandDispatcher.class);
+      AssetEntry entry = mock(AssetEntry.class);
+
+      when(viewsheetService.getViewsheet(eq("vs1"), any())).thenReturn(rvs);
+      when(rvs.getID()).thenReturn("vs1");
+      when(rvs.getEntry()).thenReturn(entry);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      when(lifecycle.createList(anyBoolean(), any(CommandDispatcher.class), any(), any()))
+         .thenReturn(mock(ChangedAssemblyList.class));
+
+      service = new VSRefreshService(lifecycle, viewsheetService, null,
+                                     mock(VSBookmarkService.class), mock(ParameterService.class),
+                                     mock(XSessionService.class));
+   }
+
+   private ConfirmException missingMv() {
+      ConfirmException e = new ConfirmException("Preparing data cache", ConfirmException.PROGRESS);
+      e.setEvent(new CheckMissingMVEvent(mock(AssetEntry.class)));
+      return e;
+   }
+
+   private void failRefreshWith(RuntimeException e) throws Exception {
+      doThrow(e).when(lifecycle).refreshViewsheet(
+         any(), any(), any(), anyInt(), anyInt(), anyBoolean(), any(), any(), anyBoolean(),
+         anyBoolean(), anyBoolean(), any());
+   }
+
+   @Test
+   void missingMvIsHandedToWaitForMvAndNotDropped() throws Exception {
+      ConfirmException e = missingMv();
+      failRefreshWith(e);
+      when(lifecycle.waitForMV(any(), any(), any())).thenReturn(true);
+
+      assertDoesNotThrow(() -> service.refreshViewsheet(
+         "vs1", mock(VSRefreshEvent.class), null, dispatcher, "link"));
+
+      verify(lifecycle).waitForMV(same(e), isNull(), same(dispatcher));
+      // the write lock is released so the client's re-refresh after the wait is not blocked
+      verify(box).lockWrite();
+      verify(box).unlockWrite();
+   }
+
+   @Test
+   void otherConfirmExceptionIsStillRethrown() throws Exception {
+      ConfirmException e = new ConfirmException("confirm me", ConfirmException.CONFIRM);
+      failRefreshWith(e);
+      when(lifecycle.waitForMV(any(), any(), any())).thenReturn(false);
+
+      ConfirmException thrown = assertThrows(ConfirmException.class, () ->
+         service.refreshViewsheet("vs1", mock(VSRefreshEvent.class), null, dispatcher, "link"));
+
+      assertSame(e, thrown);
+      verify(box).unlockWrite();
+   }
+}

@@ -177,9 +177,24 @@ public class VSRefreshService {
       }
 
       try {
-         refreshViewsheet(rvs, bookmarkName, bookmarkUser, initing, checkShareFilter,
-                          tableMetaData, confirmed, userRefresh, resizing, width, height,
-                          variables, principal, commandDispatcher, linkUri);
+         try {
+            refreshViewsheet(rvs, bookmarkName, bookmarkUser, initing, checkShareFilter,
+                             tableMetaData, confirmed, userRefresh, resizing, width, height,
+                             variables, principal, commandDispatcher, linkUri);
+         }
+         catch(ConfirmException e) {
+            // Bug #83602: the MV is expired/missing and is being created on demand. This method
+            // runs on an async proxy thread whose future is never awaited, so the exception
+            // would be dropped silently and the client would get neither the "Preparing data
+            // cache" dialog nor the data. Ask the client to wait for the MV and re-refresh,
+            // as the open path does. This is a normal wait, not a failed execution. A null
+            // runtime viewsheet is passed because a refresh does not modify the sheet, so no
+            // undo checkpoint should be added.
+            if(!coreLifecycleService.waitForMV(e, null, commandDispatcher)) {
+               throw e;
+            }
+         }
+
          execTimestamp = new Date(System.currentTimeMillis());
          executionRecord.setExecTimestamp(execTimestamp);
          executionRecord.setExecStatus(ExecutionRecord.EXEC_STATUS_SUCCESS);
