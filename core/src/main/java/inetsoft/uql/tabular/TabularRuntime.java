@@ -20,7 +20,6 @@ package inetsoft.uql.tabular;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.internal.table.TableFormat;
 import inetsoft.uql.*;
-import inetsoft.uql.asset.ConfirmException;
 import inetsoft.util.CancelledException;
 import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
@@ -110,6 +109,31 @@ public abstract class TabularRuntime {
 
    private static final Logger LOG = LoggerFactory.getLogger(TabularRuntime.class);
 
+   // the pending messages (by identity) that were already there when the current query started
+   private static final ThreadLocal<Set<UserMessage>> PENDING_BEFORE_QUERY = new ThreadLocal<>();
+
+   /**
+    * Marks the start of a connector query on this thread. A failure of the query is then reported
+    * with the newest message recorded after this call, so a message an earlier query left pending
+    * is not reported as this query's cause. The returned action ends the mark and restores the
+    * enclosing one; call it in a finally block.
+    */
+   public static Runnable beginQueryMessageScope() {
+      Set<UserMessage> previous = PENDING_BEFORE_QUERY.get();
+      Set<UserMessage> pending = Collections.newSetFromMap(new IdentityHashMap<>());
+      pending.addAll(CoreTool.peekUserMessages());
+      PENDING_BEFORE_QUERY.set(pending);
+
+      return () -> {
+         if(previous == null) {
+            PENDING_BEFORE_QUERY.remove();
+         }
+         else {
+            PENDING_BEFORE_QUERY.set(previous);
+         }
+      };
+   }
+
    protected XTableNode handleError(VariableTable vars, Throwable e,
                                     Supplier<XTableNode> supplier)
    {
@@ -168,14 +192,7 @@ public abstract class TabularRuntime {
    }
 
    private static String failureMessage(Throwable e) {
-      List<UserMessage> messages = CoreTool.peekUserMessages();
-      String text = latestMessage(messages, true);
-
-      // an error-level message is the connector's failure report; any other pending message may
-      // be a warning left by an earlier query on this thread
-      if(text == null) {
-         text = latestMessage(messages, false);
-      }
+      String text = latestMessage(CoreTool.peekUserMessages(), PENDING_BEFORE_QUERY.get());
 
       if(text != null) {
          return text;
@@ -192,11 +209,12 @@ public abstract class TabularRuntime {
       return "Query failed: " + (rootText != null ? rootText : root.getClass().getSimpleName());
    }
 
-   private static String latestMessage(List<UserMessage> messages, boolean errorOnly) {
+   // the newest pending message the query recorded; outside a query scope every pending message counts
+   private static String latestMessage(List<UserMessage> messages, Set<UserMessage> before) {
       for(int i = messages.size() - 1; i >= 0; i--) {
          UserMessage message = messages.get(i);
 
-         if(message == null || (errorOnly && message.getLevel() != ConfirmException.ERROR)) {
+         if(message == null || (before != null && before.contains(message))) {
             continue;
          }
 

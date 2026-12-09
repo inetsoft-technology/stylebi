@@ -78,6 +78,9 @@ public class TabularHandler extends XHandler {
       TabularExecutor executor = Drivers.getInstance().getTabularExecutor(xds);
       XTableNode tbl = null;
 
+      // a failing connector reports the message it recorded during this query (see handleError)
+      Runnable endMessageScope = TabularRuntime.beginQueryMessageScope();
+
       try {
          // support custom execution
          if(executor != null) {
@@ -89,6 +92,8 @@ public class TabularHandler extends XHandler {
          }
       }
       finally {
+         endMessageScope.run();
+
          // Carry the response shape across the clone made above. A runner sees only the clone, so
          // anything it records there is otherwise dropped the moment this method returns -- and
          // dropped silently, which reads as "this connector reports no shape" rather than as a lost

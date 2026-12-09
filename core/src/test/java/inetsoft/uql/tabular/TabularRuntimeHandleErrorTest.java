@@ -145,16 +145,86 @@ class TabularRuntimeHandleErrorTest {
    }
 
    @Test
-   void errorLevelMessageWinsOverAnEarlierQuerysLaterWarning() {
-      // the second failure repeats the first message, which CoreTool does not append again, so the
-      // warning from the query in between is the newest pending message
-      CoreTool.addUserMessage(new UserMessage("data.gov request failed", ConfirmException.ERROR));
+   void freshWarningWinsOverAnEarlierQuerysMessage() {
+      CoreTool.addUserMessage(new UserMessage("stale failure", ConfirmException.INFO));
+      Runnable endScope = TabularRuntime.beginQueryMessageScope();
+
+      try {
+         CoreTool.addUserMessage(new UserMessage("fresh warning", ConfirmException.WARNING));
+
+         RuntimeException ex = assertThrows(RuntimeException.class,
+            () -> runtime.handleError(null, error, () -> null));
+         assertEquals("fresh warning", ex.getMessage());
+      }
+      finally {
+         endScope.run();
+      }
+   }
+
+   @Test
+   void repeatedEarlierMessageIsNotReportedAsThisQuerysFailure() {
+      // the earlier query left the failure and a warning pending; this query fails with the same
+      // failure again, which CoreTool deduplicates, so nothing new was recorded
+      CoreTool.addUserMessage(new UserMessage("data.gov request failed", ConfirmException.INFO));
       CoreTool.addUserMessage(new UserMessage("row limit reached", ConfirmException.WARNING));
-      CoreTool.addUserMessage(new UserMessage("data.gov request failed", ConfirmException.ERROR));
+      Runnable endScope = TabularRuntime.beginQueryMessageScope();
+
+      try {
+         CoreTool.addUserMessage(new UserMessage("data.gov request failed", ConfirmException.INFO));
+
+         RuntimeException ex = assertThrows(RuntimeException.class,
+            () -> runtime.handleError(null, error, () -> null));
+         assertEquals("Query failed: connector failure", ex.getMessage());
+      }
+      finally {
+         endScope.run();
+      }
+   }
+
+   @Test
+   void freshInfoWinsOverAnEarlierQuerysErrorLevelMessage() {
+      CoreTool.addUserMessage(new UserMessage("stale error", ConfirmException.ERROR));
+      Runnable endScope = TabularRuntime.beginQueryMessageScope();
+
+      try {
+         CoreTool.addUserMessage(new UserMessage("fresh info", ConfirmException.INFO));
+
+         RuntimeException ex = assertThrows(RuntimeException.class,
+            () -> runtime.handleError(null, error, () -> null));
+         assertEquals("fresh info", ex.getMessage());
+      }
+      finally {
+         endScope.run();
+      }
+   }
+
+   @Test
+   void endingANestedScopeRestoresTheOuterScope() {
+      CoreTool.addUserMessage(new UserMessage("data.gov request failed", ConfirmException.INFO));
+      Runnable outer = TabularRuntime.beginQueryMessageScope();
+
+      try {
+         TabularRuntime.beginQueryMessageScope().run();
+         CoreTool.addUserMessage(new UserMessage("data.gov request failed", ConfirmException.INFO));
+
+         // still the outer query's scope, so the repeat is not new
+         RuntimeException ex = assertThrows(RuntimeException.class,
+            () -> runtime.handleError(null, error, () -> null));
+         assertEquals("Query failed: connector failure", ex.getMessage());
+      }
+      finally {
+         outer.run();
+      }
+   }
+
+   @Test
+   void newestPendingMessageIsUsedOutsideAQueryScope() {
+      CoreTool.addUserMessage(new UserMessage("first error", ConfirmException.ERROR));
+      CoreTool.addUserMessage(new UserMessage("second warning", ConfirmException.WARNING));
 
       RuntimeException ex = assertThrows(RuntimeException.class,
          () -> runtime.handleError(null, error, () -> null));
-      assertEquals("data.gov request failed", ex.getMessage());
+      assertEquals("second warning", ex.getMessage());
    }
 
    @Test
