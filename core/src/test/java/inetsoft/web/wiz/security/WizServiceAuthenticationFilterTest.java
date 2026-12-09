@@ -980,18 +980,13 @@ class WizServiceAuthenticationFilterTest {
 
    // ── Bug #83509: a stored wiz principal is re-verified before it is served without a Bearer ──
 
-   private SignedJWT tokenExpiringIn(long seconds, String clientSession) throws Exception {
-      JWTClaimsSet claims = new JWTClaimsSet.Builder()
-         .subject(new IdentityID("alice", "default").convertToKey())
-         .audience(List.of("wiz-service"))
-         .expirationTime(new Date(System.currentTimeMillis() + seconds * 1000L))
-         .claim("organizationId", "default")
-         .claim("roles", List.of())
-         .claim("clientSession", clientSession)
-         .build();
-      SignedJWT jwt = new SignedJWT(new JWSHeader(JWSAlgorithm.RS256), claims);
-      jwt.sign(new RSASSASigner(keyPair.getPrivate()));
-      return jwt;
+   /** Sets the expiration the session recorded for its token to a past instant. */
+   private static void expireStoredToken(MockHttpSession session) {
+      for(String name : java.util.Collections.list(session.getAttributeNames())) {
+         if(name.endsWith("tokenExpiration")) {
+            session.setAttribute(name, System.currentTimeMillis() - 1000L);
+         }
+      }
    }
 
    /** Mints a wiz session through a verified Bearer request and returns that session. */
@@ -1079,8 +1074,8 @@ class WizServiceAuthenticationFilterTest {
 
    @Test
    void storedWizSession_tokenExpired_isInvalidatedOnBearerlessRequest() throws Exception {
-      MockHttpSession session = mintSession(tokenExpiringIn(1, "browser-1"));
-      Thread.sleep(2200L);
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      expireStoredToken(session);
 
       serveOnSession(session, null, new MockHttpServletResponse());
 
@@ -1152,13 +1147,22 @@ class WizServiceAuthenticationFilterTest {
    void storedWizSession_validBearer_keepsSessionEvenWhenStoredPrincipalWouldBeStale()
       throws Exception
    {
-      MockHttpSession session = mintSession(tokenExpiringIn(1, "browser-1"));
-      Thread.sleep(2200L);
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      expireStoredToken(session);
       MockHttpServletResponse response = new MockHttpServletResponse();
 
       assertTrue(serveOnSession(session,
          "Bearer " + signedToken("alice", "default", "browser-1").serialize(), response));
       assertFalse(session.isInvalid(), "a refreshed token must not drop the session");
+   }
+
+   @Test
+   void storedWizSession_providerThrows_failsClosed() throws Exception {
+      MockHttpSession session = mintSession(signedToken("alice", "default", "browser-1"));
+      when(mockProvider.getUser(any(IdentityID.class))).thenThrow(new IllegalStateException("down"));
+
+      assertFalse(serveOnSession(session, "Bearer not-a-real-jwt", new MockHttpServletResponse()));
+      assertTrue(session.isInvalid());
    }
 
    @Test

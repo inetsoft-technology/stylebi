@@ -244,7 +244,19 @@ public class WizServiceAuthenticationFilter extends AbstractSecurityFilter {
          return;
       }
 
-      if(isStoredWizPrincipalStale(session, principal)) {
+      boolean stale;
+
+      try {
+         stale = isStoredWizPrincipalStale(session, principal);
+      }
+      catch(RuntimeException e) {
+         // fail closed, as the Bearer path's 401 does when its verification cannot complete
+         LOG.warn("Could not re-verify the stored wiz principal of {}; treating it as stale",
+                  principal.getName(), e);
+         stale = true;
+      }
+
+      if(stale) {
          LOG.debug("Invalidating the session of wiz user {}: its principal is no longer valid",
                    principal.getName());
          session.invalidate();
