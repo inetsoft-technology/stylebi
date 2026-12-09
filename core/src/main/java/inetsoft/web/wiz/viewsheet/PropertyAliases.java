@@ -392,7 +392,7 @@ public final class PropertyAliases {
       "embedUrl", "Embed content from URL",
       // DataOutputPaneModel.num: the N of Nth*/the P of PthPercentile, captioned "N/P" in
       // data-output-pane (bug #80464). Not lexically related to "num".
-      "nthOperand", "N or P (the Nth/Pth operand; the dialog captions it N or P to match the aggregate)",
+      "nthOperand", "N/P",
       // dataInputPaneModel.table: the write-back "Target" tree of data-input-pane, as opposed to
       // the list's own "table" query (bug #80464).
       "writeBackTable", "Target",
