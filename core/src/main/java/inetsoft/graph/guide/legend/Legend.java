@@ -480,16 +480,29 @@ public abstract class Legend extends BoundedContainer {
       double maxLabelY = minLabelY;
 
       band.setBounds(bandX, bandY, bandW, bandH);
+      Rectangle2D inner = valueBounds(bounds);
 
       if(minLabel != null) {
          minLabel.setBounds(minLabelX + nudge, minLabelY, minLabelW, labelH);
-         moveInBounds(minLabel, bounds);
+         moveInBounds(minLabel, inner);
       }
 
       if(maxLabel != null) {
          maxLabel.setBounds(maxLabelX - nudge, maxLabelY, maxLabelW, labelH);
-         moveInBounds(maxLabel, bounds);
+         moveInBounds(maxLabel, inner);
       }
+
+      keepValuesApart(inner);
+   }
+
+   /**
+    * Where the values stay: classic inside the border and 1px off each edge, modern on the edges.
+    */
+   private Rectangle2D valueBounds(Rectangle2D bounds) {
+      double inset = isModernSpacing() ? 0 : Math.max(1, getBorderWidth());
+
+      return new Rectangle2D.Double(bounds.getX() + inset, bounds.getY(),
+                                    Math.max(0, bounds.getWidth() - inset * 2), bounds.getHeight());
    }
 
    /**
@@ -506,11 +519,41 @@ public abstract class Legend extends BoundedContainer {
                       box0.getY(), box0.getWidth(), box0.getHeight());
       }
       else if(box.getMaxX() > bounds.getMaxX()) {
-         box0.setRect(box0.getX() - (bounds.getMaxX() - box.getMaxX()),
+         box0.setRect(box0.getX() - (box.getMaxX() - bounds.getMaxX()),
                       box0.getY(), box0.getWidth(), box0.getHeight());
       }
 
       label.setBounds(box0);
+   }
+
+   /**
+    * Keep the high value off the low value; if both don't fit, pack them from the left edge.
+    */
+   private void keepValuesApart(Rectangle2D bounds) {
+      if(minLabel == null || maxLabel == null) {
+         return;
+      }
+
+      Rectangle2D low = minLabel.getTransformedBounds().getBounds2D();
+      Rectangle2D high = maxLabel.getTransformedBounds().getBounds2D();
+
+      if(high.getX() >= low.getMaxX()) {
+         return;
+      }
+
+      double over = low.getMaxX() + high.getWidth() - bounds.getMaxX();
+
+      if(over > 0) {
+         shiftX(minLabel, -Math.min(over, Math.max(0, low.getX() - bounds.getX())));
+         low = minLabel.getTransformedBounds().getBounds2D();
+      }
+
+      shiftX(maxLabel, low.getMaxX() - high.getX());
+   }
+
+   private static void shiftX(VLabel label, double dx) {
+      Rectangle2D box = label.getBounds();
+      label.setBounds(box.getX() + dx, box.getY(), box.getWidth(), box.getHeight());
    }
 
    /**
