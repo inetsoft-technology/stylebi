@@ -129,6 +129,8 @@ class IdentityServiceDeleteWizWorkingCopyTest {
 
       verify(repository, times(2)).removeSheet(any(), any(), anyBoolean());
       verify(authz).removePermission(ResourceType.ASSET, WS, ORG);
+      // the copy that could not be removed keeps its blank permission and stays locked
+      verify(authz, never()).removePermission(eq(ResourceType.REPORT), eq(VS), any());
    }
 
    @Test

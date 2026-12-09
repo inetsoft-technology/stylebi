@@ -5025,7 +5025,10 @@ public class IdentityService {
          });
       }
       catch(Exception e) {
+         // the blank permission is kept, so the copy that is left stays locked instead of
+         // inheriting access from its session folder
          LOG.warn("Failed to remove the working copy {} of the deleted user", resource.path(), e);
+         return;
       }
 
       try {
