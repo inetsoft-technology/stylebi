@@ -3831,9 +3831,10 @@ public class WizAutoBindingService {
     * Converts the wire model into the VSFormat the wizard's format machinery consumes, applying the
     * same normalizations VSWizardFormatService.updateFormat does so both entry points behave alike:
     * duration pad-zeros folded into the type, CommaFormat rewritten to DecimalFormat + "#,##0", and a
-    * non-Custom dateSpec used as the pattern. It then goes one step further than that method and
-    * supplies a default pattern for a numeric type given without one — see DEFAULT_FORMAT_SPECS for
-    * why this API diverges there.
+    * non-Custom dateSpec used as the pattern. It then goes further than that method in two places:
+    * a DateFormat with a formatSpec but no dateSpec is read as Custom (the Format pane always sends a
+    * dateSpec, an API caller often names only the pattern), and a numeric type given without a
+    * pattern gets a default one — see DEFAULT_FORMAT_SPECS for why this API diverges there.
     *
     * <p>A null/blank type clears the field's user-defined format. An unrecognized one throws rather
     * than being dropped — silently ignoring it would render the chart unchanged with no indication
@@ -3863,8 +3864,19 @@ public class WizAutoBindingService {
          formatValue = XConstants.DECIMAL_FORMAT;
          formatSpec = "#,##0";
       }
-      else if(XConstants.DATE_FORMAT.equals(formatValue) && !"Custom".equals(dateSpec)) {
-         formatSpec = dateSpec;
+      else if(XConstants.DATE_FORMAT.equals(formatValue)) {
+         String namedSpec = dateSpec == null ? "" : dateSpec.trim();
+
+         // A named dateSpec (FULL, LONG, ...) is itself the pattern. "Custom" keeps formatSpec, and so
+         // does no dateSpec at all: that is what a caller sends when it only knows the SimpleDateFormat
+         // pattern, and letting the missing dateSpec replace it would drop the pattern the caller
+         // asked for and render the default instead (bug #76130).
+         if(!namedSpec.isEmpty() && !"Custom".equalsIgnoreCase(namedSpec)) {
+            formatSpec = namedSpec;
+         }
+         else if(formatSpec != null && formatSpec.isBlank()) {
+            formatSpec = null;
+         }
       }
       else if(formatSpec == null || formatSpec.isEmpty()) {
          formatSpec = DEFAULT_FORMAT_SPECS.get(formatValue);
