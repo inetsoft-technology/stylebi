@@ -1171,14 +1171,18 @@ public class WizScheduleService {
     * The task "Run Now" would start, refusing what "Run Now" refuses (a task the caller cannot
     * see, no read right on the task's owner, a scheduler that is not started, a disabled task),
     * with the portal's own text; nothing is started, so a caller can show the user what the run
-    * would do (the task's actions) before asking for the go-ahead.
+    * would do (the task's actions) before asking for the go-ahead. A refusal because the
+    * scheduler is not started or the task is disabled is audited as the Schedule page audits it:
+    * the caller cannot reach {@link #run} after this refusal, so this is the only record of the
+    * attempt. A dry run that succeeds, or a refusal for a task that does not resolve or that the
+    * caller may not read, writes none.
     *
     * @param owner the owner's user name; null for the caller's own task.
     */
    public TaskView validateRun(String name, String owner, Principal user) throws Exception {
       Principal real = WizDashboardAccess.realUser(user);
       ScheduleTask task = requireRunTarget(name, owner, user, real);
-      portal(() -> scheduleService.checkRunNow(Tool.byteEncode(task.getTaskId()), real));
+      portal(() -> scheduleService.checkRunNow(Tool.byteEncode(task.getTaskId()), real, true));
       return views.view(task, user, false);
    }
 
