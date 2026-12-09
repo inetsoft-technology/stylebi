@@ -31,6 +31,8 @@ import inetsoft.util.Catalog;
 import inetsoft.web.viewsheet.controller.table.BaseTableShowDetailsService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
@@ -141,10 +143,12 @@ class BlankCellDetailConditionTest {
 
    /**
     * Inner row header, top 2 in each g: A shows abc and def only, so its Others stands for the
-    * blank rows of A; the not-in part must not leak the rows of B (Bug #83219).
+    * blank rows of A; the not-in part must not leak the rows of B (Bug #83219). Level 1 is the base
+    * level of the flyover caller, which must keep the same rows.
     */
-   @Test
-   void othersOfAnInnerRowHeaderWithoutTheBlankShown() throws Exception {
+   @ParameterizedTest
+   @ValueSource(ints = { 0, 1 })
+   void othersOfAnInnerRowHeaderWithoutTheBlankShown(int level) throws Exception {
       List<Object[]> rows = List.of(
          new Object[] { 1, "A", "abc", 30 },
          new Object[] { 2, "A", "def", 20 },
@@ -173,7 +177,8 @@ class BlankCellDetailConditionTest {
          ConditionList conds = new ConditionList();
          TableConditionUtil.createCrosstabConditions(
             crosstab, conds, crosstab.getVSCrosstabInfo().getRuntimeRowHeaders(), row, lens,
-            false, null, 0, lens.getDescriptor().getCellDataPath(row, 1), false);
+            false, null, 0, lens.getDescriptor().getCellDataPath(row, 1), false,
+            level);
          conds.trim();
          assertEquals(expected.get(i), ids(conds, rows),
                       "Others at row " + row + ": " + conds + "; crosstab " + grid(lens));

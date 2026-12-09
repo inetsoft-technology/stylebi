@@ -349,7 +349,7 @@ public class TableConditionUtil {
                if(others) {
                   ignore = true;
                   createOthersCondition(conds, row, col, lens, column,
-                                        !rowGroup, layout, bind, root);
+                                        !rowGroup, layout, bind, root, 0);
                }
             }
 
@@ -470,7 +470,7 @@ public class TableConditionUtil {
          if(column0 instanceof VSDimensionRef && ((VSDimensionRef) column0).isGroupOthers() &&
             others.equals(val))
          {
-            createOthersCondition(conds, row, col, lens, column, iscol, null, null, null);
+            createOthersCondition(conds, row, col, lens, column, iscol, null, null, null, level);
             continue;
          }
 
@@ -890,7 +890,8 @@ public class TableConditionUtil {
                                              int col, TableLens lens,
                                              DataRef column, boolean iscol,
                                              TableLayout layout,
-                                             TableCellBinding bind, XNode root)
+                                             TableCellBinding bind, XNode root,
+                                             int level)
    {
       Condition cond = new Condition(column.getDataType());
       String others = Catalog.getCatalog().getString("Others");
@@ -934,8 +935,8 @@ public class TableConditionUtil {
       // the blank value ('' and null, see above) is in or out of Others as a whole (82547)
       if(hasNull && values.size() == 1) {
          cond.setOperation(Condition.NULL);
-         VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond), 0);
-         conds.append(new JunctionOperator(JunctionOperator.AND, 0));
+         VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond), level);
+         conds.append(new JunctionOperator(JunctionOperator.AND, level));
          return;
       }
 
@@ -949,18 +950,18 @@ public class TableConditionUtil {
 
          if(hasNull) {
             // not blank and not one of the shown values: a plain AND chain
-            VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond0), 0);
-            conds.append(new JunctionOperator(JunctionOperator.AND, 0));
+            VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond0), level);
+            conds.append(new JunctionOperator(JunctionOperator.AND, level));
          }
          else {
             // blank or not one of the shown values, kept as one group so the AND with the
             // conditions of the outer groups applies to both parts (Bug #83219)
-            VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond0), 1);
-            conds.append(new JunctionOperator(JunctionOperator.OR, 1));
+            VSUtil.appendCondition(conds, VSUtil.createBlankCondition(column, cond0), level + 1);
+            conds.append(new JunctionOperator(JunctionOperator.OR, level + 1));
          }
 
-         conds.append(new ConditionItem(column, cond, hasNull ? 0 : 1));
-         conds.append(new JunctionOperator(JunctionOperator.AND, 0));
+         conds.append(new ConditionItem(column, cond, hasNull ? level : level + 1));
+         conds.append(new JunctionOperator(JunctionOperator.AND, level));
       }
    }
 
