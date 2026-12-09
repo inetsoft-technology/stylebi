@@ -711,7 +711,9 @@ describe("shell dark binding colours: custom theme and dark values (O3, V1-V13)"
       pin("V9 chip text on its fill", chipText, chipFill, 7.21, TEXT);
       pin("V9 chip fill on the palette (accepted: the amber edge identifies it)", chipFill, subtle, 1.14);
 
-      // V10 disabled swatch (exempt: a disabled control): the token over the surface, at full opacity. The
+      // V10 Custom swatch caps (accepted: mirrors light's dim caps (1.82); the still-vivid ramp beside them
+      // identifies the control). The caps are clickable: a click selects the Custom ramp, so they are not a
+      // disabled control. The token over the surface, at full opacity. The
       // template's [disabled]="isDisabled" binds FixedDropdownDirective's own @Input() disabled
       // (widget/fixed-dropdown/fixed-dropdown.directive.ts:42), not the button's property, so the button is
       // never :disabled and takes no $btn-disabled-opacity; the directive refuses to open (:163).
@@ -721,7 +723,7 @@ describe("shell dark binding colours: custom theme and dark values (O3, V1-V13)"
       const swatch = over(disabled, disabledAlpha, surface);
       channels(swatch).forEach((c, i) => expect(Math.abs(c - [60.16, 58.56, 63.16][i]), `V10 channel ${i}`)
          .toBeLessThanOrEqual(1e-9));
-      pin("V10 disabled swatch (exempt)", swatch, surface, 1.38);
+      pin("V10 Custom swatch caps (accepted)", swatch, surface, 1.38);
 
       // V11 border preview fallback stroke
       const stroke = resolve(tokenIn(read(app, "format", "objects", "binding-border-pane.component.ts"),
