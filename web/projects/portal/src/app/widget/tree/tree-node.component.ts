@@ -373,6 +373,11 @@ export class TreeNodeComponent implements OnInit, OnDestroy, OnChanges {
       }
    }
 
+   get badgeCount(): number {
+      return GuiTool.isVizShell() && this.tree?.badgeFunction && this.node ?
+         this.tree.badgeFunction(this.node) : 0;
+   }
+
    get nodeLabel(): string {
       if(!this.node) {
          return "";

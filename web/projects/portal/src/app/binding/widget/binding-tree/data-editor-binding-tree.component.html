@@ -17,7 +17,7 @@
   -->
 <!-- fill height to allow dropping in entire area -->
 <binding-tree draggable="true" [multiSelect]="true" [searchEnable]="true"
-              [grayedOutFields]="grayedOutFields" [fillHeight]="true"
+              [grayedOutFields]="grayedOutFields" [usedFields]="usedFields" [fillHeight]="true"
               (onNodeDrop)="sendRemoveColumnEvent($event)"
               [selectedNodes]="selectedNodes" [rid]="runtimeId"
               [contextmenu]="true" [hasMenuFunction]="hasMenuFunction()"

@@ -78,6 +78,10 @@
           role="link" [attr.aria-selected]="isSelected()">
           {{nodeLabel}}
         </label>
+        @if (badgeCount > 0) {
+          <span class="tree-node-used" [attr.title]="'_#(Fields in use)'"
+                [attr.aria-label]="badgeCount + ' _#(Fields in use)'">{{badgeCount}}</span>
+        }
         @if (favoritesUser) {
           <span class="tree-node-icon"
             [ngClass]="favoriteIcon"
