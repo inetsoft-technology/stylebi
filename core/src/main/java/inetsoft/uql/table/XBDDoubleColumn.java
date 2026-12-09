@@ -182,9 +182,12 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
 
    /**
     * Check if a value can be stored as a double without losing digits. Only an integral value
-    * above 2^53 is checked, other values keep the existing (possibly rounded) conversion.
+    * of 2^53 or more (in absolute value) is checked, other values keep the existing (possibly
+    * rounded) conversion.
     * <p>
-    * An integral value above 2^53 is never stored as a double, even when a double holds it
+    * 2^53 itself is not stored as a double either: it is also the rounding of 2^53+1, so a
+    * double 2^53 would compare equal to a Long 2^53+1 in an in-memory condition (bug #83522).
+    * An integral value of 2^53 or more is never stored as a double, even when a double holds it
     * exactly (2^60): a double is shown by its shortest digits (1152921504606847000), and a
     * block of the same column that holds a neighbour as an exact object would return a different
     * class for it, so one value could be two group keys.
@@ -195,7 +198,7 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
          return true;
       }
 
-      return bd.abs().compareTo(MAX_EXACT) <= 0;
+      return bd.abs().compareTo(MAX_EXACT) < 0;
    }
 
    /**
