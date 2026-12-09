@@ -57,6 +57,7 @@ import java.io.*;
 import java.text.Format;
 import java.text.NumberFormat;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.IntStream;
 
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
@@ -1730,6 +1731,7 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
       }
 
       data.links = links == null ? null : links.copy();
+      // the copies of a data set share the table, and so the dates read from it
       return data;
    }
 
@@ -1742,6 +1744,13 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
       addCoordScale(scalesMap, coord);
       router = new HashMap<>();
       dataset = dataset == null ? this : dataset;
+      // every tile of a faceted chart initialises the scales with all the rows of a copy of
+      // this data set, so the dates are read once for all the copies. the values of calc
+      // columns change as they are prepared for each tile, so the dates are read every time
+      // if there are any.
+      boolean scanned = dataset == this && !hasCalcs();
+      Map<Object, Object> scans = scanned ? getScaleScans() : null;
+      Object source = scanned ? new ScanSource(data, refs) : null;
 
       /* @by larryl, we create a DataSetRouter later if router is not set.
          If we set the router here, two graphs (with >1 measures) with same
@@ -1774,7 +1783,7 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
             s.setScaleOption(opt & ~Scale.NO_LEADING_NULL_VAR & ~Scale.NO_TRAILING_NULL_VAR &
                ~Scale.NO_NULL);
 
-            s.init(dataset);
+            scale.init(dataset, scans, source);
 
             router.put(f, new ScaleRouter(s, getComparator(f)));
             s.setScaleOption(opt);
@@ -1782,6 +1791,49 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
             scale.setGraphDataSelector(selector);
          }
       }
+   }
+
+   /**
+    * The values of this data set and its copies: the same table read with the same columns.
+    * The values read from a copy with calc columns or rows can differ, they are not shared.
+    */
+   private static final class ScanSource {
+      ScanSource(TableLens table, VSDataRef[] refs) {
+         this.table = table;
+         this.refs = refs;
+      }
+
+      @Override
+      public boolean equals(Object obj) {
+         return obj instanceof ScanSource other && other.table == table && other.refs == refs;
+      }
+
+      @Override
+      public int hashCode() {
+         return 31 * System.identityHashCode(table) + System.identityHashCode(refs);
+      }
+
+      private final TableLens table;
+      private final VSDataRef[] refs;
+   }
+
+   /**
+    * Get the cache of the dates that the time scales read from this data set and its copies.
+    */
+   private Map<Object, Object> getScaleScans() {
+      Map<Object, Object> scans = scaleScans;
+
+      if(scans == null) {
+         synchronized(this) {
+            scans = scaleScans;
+
+            if(scans == null) {
+               scaleScans = scans = new ConcurrentHashMap<>();
+            }
+         }
+      }
+
+      return scans;
    }
 
    /**
@@ -2155,6 +2207,8 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
    // calc column header name -> original aggregate name
    private transient Map<String, String> calcHeaders;
    private transient Map<String, Router> router = new HashMap<>();
+   // the dates read by the time scales initialised with this data set
+   private transient volatile Map<Object, Object> scaleScans = new ConcurrentHashMap<>();
    // sub table columns -> range [startrow, endrow) for multiple tbls
    private transient Map<SubColumns,int[]> subranges = new HashMap<>();
    private Locale loc;
