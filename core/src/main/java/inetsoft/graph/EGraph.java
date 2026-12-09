@@ -250,16 +250,18 @@ public class EGraph implements Cloneable, Serializable {
    }
 
    /**
-    * Get the alignment of a top or bottom legend row against the plot, 0 for the default layout.
+    * Get the alignment of the legends against the plot, 0 for the default layout. A top or bottom
+    * row aligns horizontally (left, center, right), a left or right column vertically (top,
+    * center, bottom).
     */
    public int getLegendAlignment() {
       return legendAlignment;
    }
 
    /**
-    * Set the alignment of a top or bottom legend row against the plot.
-    * @param alignment GraphConstants.LEFT_ALIGNMENT, CENTER_ALIGNMENT or RIGHT_ALIGNMENT, or 0
-    *                  for the default layout.
+    * Set the alignment of the legends against the plot.
+    * @param alignment GraphConstants.LEFT_ALIGNMENT (start), CENTER_ALIGNMENT or RIGHT_ALIGNMENT
+    *                  (end), or 0 for the default layout.
     */
    public void setLegendAlignment(int alignment) {
       this.legendAlignment = alignment;

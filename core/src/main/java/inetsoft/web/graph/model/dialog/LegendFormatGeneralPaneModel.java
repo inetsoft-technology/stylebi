@@ -63,7 +63,7 @@ public class LegendFormatGeneralPaneModel implements Serializable {
       this.position = position;
    }
 
-   /** The legend's alignment along a top or bottom edge: Start, Center or End. */
+   /** The legend's alignment along the plot's edge: Start, Center or End. */
    public String getAlignment() {
       return alignment;
    }

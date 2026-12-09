@@ -426,8 +426,9 @@ public class LegendsDescriptor implements AssetObject, ContentObject {
    }
 
    /**
-    * Get the alignment of a top or bottom legend row against the plot: 0 for the default layout,
-    * or GraphConstants.LEFT_ALIGNMENT, CENTER_ALIGNMENT or RIGHT_ALIGNMENT.
+    * Get the alignment of the legends against the plot: 0 for the default layout, or
+    * GraphConstants.LEFT_ALIGNMENT, CENTER_ALIGNMENT or RIGHT_ALIGNMENT (start, center, end: left
+    * to right for a top or bottom row, top to bottom for a left or right column).
     */
    public int getAlignment() {
       return alignment.get();

@@ -1365,8 +1365,9 @@ public abstract class GraphGenerator {
             }
          }
 
-         // only a top or bottom row aligns
-         graph.setLegendAlignment(row ? legends.getAlignment() : 0);
+         // a top or bottom row, or a left or right column, aligns
+         boolean column = layout == GraphConstants.LEFT || layout == GraphConstants.RIGHT;
+         graph.setLegendAlignment(row || column ? legends.getAlignment() : 0);
          graph.setLegendInMarkOrder(vizContext.modern);
          // a modern top or bottom row sets its entries at their own width, the density's gap apart
          graph.setLegendItemGap(vizContext.modern ?

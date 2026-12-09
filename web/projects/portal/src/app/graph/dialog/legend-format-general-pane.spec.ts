@@ -173,9 +173,20 @@ describe("LegendFormatGeneralPane Unit Tests", () => {
       expect(fixture.nativeElement.querySelector('[data-test="legend-alignment"]')).toBeTruthy();
    });
 
-   it("hides it for a right legend", async () => {
+   it("shows it for a left or right legend, where it aligns top to bottom", async () => {
+      for(const position of ["Left", "Right"]) {
+         const model = createModel();
+         model.position = position;
+         const fixture = await render(model);
+
+         expect(fixture.nativeElement.querySelector('[data-test="legend-alignment"]'))
+            .toBeTruthy();
+      }
+   });
+
+   it("hides it for an in-place legend", async () => {
       const model = createModel();
-      model.position = "Right";
+      model.position = "In Place";
       const fixture = await render(model);
 
       expect(fixture.nativeElement.querySelector('[data-test="legend-alignment"]')).toBeNull();

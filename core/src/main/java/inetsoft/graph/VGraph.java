@@ -881,12 +881,17 @@ public class VGraph extends BoundedContainer {
       // fit coord
       fitCoord(coordx, coordy, coordw, coordh);
 
-      // align the legend row to the plot, known only after the fit; the group's bounds stay fixed
-      if(vlegends != null && legendAlignment != 0 &&
-         (legendLayout == GraphConstants.TOP || legendLayout == GraphConstants.BOTTOM))
-      {
-         vlegends.setAlignRange(plotx, plotx + plotw);
-         vlegends.layout();
+      // align the legend row or column to the plot, known only after the fit; the group's
+      // bounds stay fixed
+      if(vlegends != null && legendAlignment != 0) {
+         if(legendLayout == GraphConstants.TOP || legendLayout == GraphConstants.BOTTOM) {
+            vlegends.setAlignRange(plotx, plotx + plotw);
+            vlegends.layout();
+         }
+         else if(legendLayout == GraphConstants.LEFT || legendLayout == GraphConstants.RIGHT) {
+            vlegends.setAlignRange(ploty, ploty + ploth);
+            vlegends.layout();
+         }
       }
 
       // x title
