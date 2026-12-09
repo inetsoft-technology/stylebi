@@ -116,6 +116,14 @@ class ColumnMetaData implements Cloneable, Serializable {
             // the Doubles, converting it to the type of the first value would merge 2^53+1
             // into 2^53 (83027)
          }
+         else if(fval != null && !val.getClass().equals(fval.getClass()) && largeNumber &&
+            fval instanceof Number && val instanceof Number)
+         {
+            // the column holds a whole number of 2^53 or more, which is a BigDecimal that a
+            // double holds exactly (2^53) as well as one it does not (2^53+1). Enlarging the
+            // stored values to Double for the next small Double would merge the two (83027).
+            // The items are keyed by the normalized value, so the types can stay mixed.
+         }
          else if(fval != null && !val.getClass().equals(fval.getClass())) {
             String ntype = Tool.getDataType(val);
 
@@ -144,6 +152,10 @@ class ColumnMetaData implements Cloneable, Serializable {
                val = Tool.getData(dataType, val);
             }
          }
+      }
+
+      if(isLargeWhole(val)) {
+         largeNumber = true;
       }
 
       Integer idx = infomap.get(val);
@@ -204,6 +216,33 @@ class ColumnMetaData implements Cloneable, Serializable {
 
       infomap = ninfomap;
       strmap = null;
+   }
+
+   /**
+    * Check if the value is a Long, BigInteger or BigDecimal whole number of 2^53 or more.
+    */
+   private static boolean isLargeWhole(Object val) {
+      java.math.BigDecimal big;
+
+      if(val instanceof Long) {
+         big = java.math.BigDecimal.valueOf((Long) val);
+      }
+      else if(val instanceof java.math.BigInteger) {
+         big = new java.math.BigDecimal((java.math.BigInteger) val);
+      }
+      else if(val instanceof java.math.BigDecimal) {
+         big = (java.math.BigDecimal) val;
+      }
+      else {
+         return false;
+      }
+
+      if(big.precision() - big.scale() < 16) {
+         return false;
+      }
+
+      return big.stripTrailingZeros().scale() <= 0 &&
+         big.abs().compareTo(java.math.BigDecimal.valueOf(1L << 53)) >= 0;
    }
 
    /**
@@ -310,6 +349,7 @@ class ColumnMetaData implements Cloneable, Serializable {
    private SelectionMap infomap = new SelectionMap(); // item value -> Integer (index)
    private String type = Tool.STRING;
    private int index = 0; // column index in the original table
+   private boolean largeNumber = false; // true if a whole number of 2^53 or more was added
    private transient Object fval = null; // current value on the list
    private transient String dataType = null; // current value type
    private transient Object pval = null; // previous value

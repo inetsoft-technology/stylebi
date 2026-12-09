@@ -84,4 +84,32 @@ class ColumnMetaDataTest {
          assertEquals(2, metaData.getValues().size());
       }
    }
+
+   /**
+    * Bug #83027: the column of an Oracle NUMBER(19) holds 2^53 as a BigDecimal a double holds
+    * exactly, the first small Double after it must not turn the stored values into Doubles.
+    */
+   @Test
+   void testSmallDoubleAfterLargeBigDecimalsKeepsNeighboursApart() {
+      final BigDecimal low = new BigDecimal("9007199254740992");
+      final BigDecimal high = new BigDecimal("9007199254740993");
+      final BigDecimal top = new BigDecimal("9223372036854775807");
+
+      final ColumnMetaData metaData = new ColumnMetaData();
+      metaData.addValue(low);
+      metaData.addValue(low);
+      metaData.addValue(high);
+      metaData.addValue(5.0);
+      metaData.addValue(top);
+      metaData.addValue(new BigDecimal("1"));
+
+      assertEquals(5, metaData.getValues().size(), metaData.getValues().toString());
+      assertTrue(metaData.getValues().contains(high));
+      assertTrue(metaData.getValues().contains(top));
+      assertTrue(metaData.getValueIndex(high) >= 0);
+      assertNotEquals(metaData.getValueIndex(low), metaData.getValueIndex(high));
+      assertTrue(metaData.getValueIndex(5.0) >= 0);
+      assertTrue(metaData.getValueIndex(1.0) >= 0);
+      assertTrue(metaData.getValueIndex(top) >= 0);
+   }
 }

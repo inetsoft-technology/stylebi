@@ -83,7 +83,8 @@ class SelectionLargeIntegralTableTest {
    // pid, big
    private static final Object[][] ROWS = {
       { 1, "9007199254740992" }, { 2, "9007199254740992" }, { 3, "9007199254740993" },
-      { 4, "9007199254740994" }, { 5, "9007199254740991" }
+      { 4, "9007199254740994" }, { 5, "9007199254740991" }, { 6, "5" },
+      { 7, "9223372036854775807" }
    };
 
    @Configuration
@@ -266,8 +267,127 @@ class SelectionLargeIntegralTableTest {
          values.add(nodes.getSelectionValue(i).getValue());
       }
 
-      assertEquals(4, values.size(), values.toString());
+      assertEquals(6, values.size(), values.toString());
       assertTrue(values.contains("9007199254740993"), values.toString());
+   }
+
+   /** the list on the in-memory column has an item for each of 2^53 and 2^53+1 */
+   @Test
+   void inMemoryListKeepsBothNeighbourItems() throws Exception {
+      List<String> items = listItems(true);
+      assertEquals(6, items.size(), items.toString());
+      assertTrue(items.contains("9007199254740993"), items.toString());
+      assertTrue(items.contains("9007199254740992"), items.toString());
+   }
+
+   /** the same list over a table a mirror reads (the SQL table with its data in memory) */
+   @Test
+   void sqlListKeepsBothNeighbourItems() throws Exception {
+      List<String> items = listItems(false);
+      assertEquals(6, items.size(), items.toString());
+      assertTrue(items.contains("9007199254740993"), items.toString());
+   }
+
+   private List<String> listItems(boolean memory) throws Exception {
+      Worksheet ws = new Worksheet();
+
+      if(memory) {
+         EmbeddedTableAssembly t = new EmbeddedTableAssembly(ws, "T1");
+         Object[][] data = new Object[ROWS.length + 1][];
+         data[0] = new Object[] { "pid", "big" };
+
+         for(int i = 0; i < ROWS.length; i++) {
+            data[i + 1] = new Object[] { ROWS[i][0], new java.math.BigDecimal((String) ROWS[i][1]) };
+         }
+
+         t.setEmbeddedData(new inetsoft.uql.util.XEmbeddedTable(
+            new String[] { XSchema.INTEGER, XSchema.DOUBLE }, data));
+         ws.addAssembly(t);
+      }
+      else {
+         sqlTable(ws);
+      }
+
+      Viewsheet vs = new Viewsheet();
+      Field wsField = Viewsheet.class.getDeclaredField("ws");
+      wsField.setAccessible(true);
+      wsField.set(vs, ws);
+      SelectionListVSAssembly list = new SelectionListVSAssembly(vs, LIST);
+      ColumnRef ref = new ColumnRef(new AttributeRef(null, "big"));
+      ref.setDataType(XSchema.DOUBLE);
+      list.setDataRef(ref);
+      list.setTableName("T1");
+      vs.addAssembly(list);
+      AssetEntry entry = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "test/Bug83027",
+         null, OrganizationManager.getInstance().getCurrentOrgID());
+      ViewsheetSandbox vbox = new ViewsheetSandbox(vs, AbstractSheet.SHEET_RUNTIME_MODE, null,
+                                                   false, entry);
+      vbox.reset(null, vs.getAssemblies(), new inetsoft.report.composition.ChangedAssemblyList(),
+                 true, false, null);
+      SelectionListVSAssembly rlist = (SelectionListVSAssembly) vs.getAssembly(LIST);
+      SelectionList items = rlist.getSelectionList();
+      List<String> values = new ArrayList<>();
+
+      for(int i = 0; i < items.getSelectionValueCount(); i++) {
+         values.add(items.getSelectionValue(i).getValue());
+      }
+
+      return values;
+   }
+
+   /** a two-level tree BIG > PID puts the row of 2^53+1 under its own node */
+   @Test
+   void twoLevelTreeKeepsRowUnderItsOwnNode() throws Exception {
+      Worksheet ws = new Worksheet();
+      EmbeddedTableAssembly t = new EmbeddedTableAssembly(ws, "T1");
+      Object[][] data = new Object[ROWS.length + 1][];
+      data[0] = new Object[] { "pid", "big" };
+
+      for(int i = 0; i < ROWS.length; i++) {
+         data[i + 1] = new Object[] { ROWS[i][0], new java.math.BigDecimal((String) ROWS[i][1]) };
+      }
+
+      t.setEmbeddedData(new inetsoft.uql.util.XEmbeddedTable(
+         new String[] { XSchema.INTEGER, XSchema.DOUBLE }, data));
+      ws.addAssembly(t);
+      Viewsheet vs = new Viewsheet();
+      Field wsField = Viewsheet.class.getDeclaredField("ws");
+      wsField.setAccessible(true);
+      wsField.set(vs, ws);
+      SelectionTreeVSAssembly tree = new SelectionTreeVSAssembly(vs, "Tree1");
+      ColumnRef ref = new ColumnRef(new AttributeRef(null, "big"));
+      ref.setDataType(XSchema.DOUBLE);
+      ColumnRef ref2 = new ColumnRef(new AttributeRef(null, "pid"));
+      ref2.setDataType(XSchema.INTEGER);
+      tree.setDataRefs(new DataRef[] { ref, ref2 });
+      tree.setTableName("T1");
+      vs.addAssembly(tree);
+      AssetEntry entry = new AssetEntry(
+         AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.VIEWSHEET, "test/Bug83027",
+         null, OrganizationManager.getInstance().getCurrentOrgID());
+      ViewsheetSandbox vbox = new ViewsheetSandbox(vs, AbstractSheet.SHEET_RUNTIME_MODE, null,
+                                                   false, entry);
+      vbox.reset(null, vs.getAssemblies(), new inetsoft.report.composition.ChangedAssemblyList(),
+                 true, false, null);
+      SelectionTreeVSAssembly rtree = (SelectionTreeVSAssembly) vs.getAssembly("Tree1");
+      SelectionList nodes = rtree.getCompositeSelectionValue().getSelectionList();
+      Map<String, List<String>> children = new LinkedHashMap<>();
+
+      for(int i = 0; i < nodes.getSelectionValueCount(); i++) {
+         CompositeSelectionValue node = (CompositeSelectionValue) nodes.getSelectionValue(i);
+         List<String> kids = new ArrayList<>();
+         SelectionList sub = node.getSelectionList();
+
+         for(int j = 0; j < sub.getSelectionValueCount(); j++) {
+            kids.add(sub.getSelectionValue(j).getValue());
+         }
+
+         children.put(node.getValue(), kids);
+      }
+
+      assertEquals(6, children.size(), children.toString());
+      assertEquals(List.of("3"), children.get("9007199254740993"), children.toString());
    }
 
    private List<Integer> select(String... values) throws Exception {
