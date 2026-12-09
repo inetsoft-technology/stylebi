@@ -31,6 +31,7 @@ import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.net.ssl.SSLException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStreamWriter;
@@ -256,25 +257,35 @@ public class ElasticRestRuntime extends TabularRuntime implements TabularCatalog
     * Describes a failure to reach Elasticsearch at all (no HTTP answer) in one line that names the
     * data source and the cause. {@code HttpURLConnection} reports these with bare JDK texts
     * ("Connection refused", or just the host name for an unknown host) that tell the user nothing.
-    * The URL, host and port are left out on purpose: Bug #34464 keeps connection details from end
-    * users.
+    * The cause is classified, never copied from the exception message, which can carry the host,
+    * IP address or port (an SSL certificate mismatch names them): Bug #34464 keeps connection
+    * details from end users. The original exception stays chained for the server log.
     */
    static String describeTransportFailure(ElasticRestDataSource ds, IOException ex) {
       String cause;
 
-      if(ex instanceof ConnectException) {
-         cause = "the server refused the connection";
-      }
-      else if(ex instanceof UnknownHostException) {
+      String detail = ex.getMessage() == null ? "" : ex.getMessage().toLowerCase();
+
+      if(ex instanceof UnknownHostException) {
          cause = "its host could not be resolved (unknown host)";
       }
-      else if(ex instanceof SocketTimeoutException) {
+      else if(ex instanceof SocketTimeoutException || detail.contains("timed out")) {
          cause = "the connection timed out";
       }
+      else if(ex instanceof NoRouteToHostException || detail.contains("unreachable")) {
+         cause = "the network is unreachable";
+      }
+      else if(detail.contains("refused")) {
+         cause = "the server refused the connection";
+      }
+      else if(ex instanceof ConnectException) {
+         cause = "the connection could not be established";
+      }
+      else if(ex instanceof SSLException) {
+         cause = "a TLS/SSL error (" + ex.getClass().getSimpleName() + ")";
+      }
       else {
-         String detail = ex.getMessage();
-         cause = ex.getClass().getSimpleName() +
-            (detail == null || detail.isBlank() ? "" : ": " + detail.replaceAll("\\s+", " "));
+         cause = "a network error (" + ex.getClass().getSimpleName() + ")";
       }
 
       return "Cannot reach the Elasticsearch data source '" + ds.getFullName() + "': " + cause;
@@ -356,7 +367,8 @@ public class ElasticRestRuntime extends TabularRuntime implements TabularCatalog
          return IOUtils.toString(input, StandardCharsets.UTF_8);
       }
       catch(IOException ex) {
-         throw new Exception(describeTransportFailure(ds, ex), ex);
+         throw new Exception("Could not read the response of the Elasticsearch data source '" +
+                             ds.getFullName() + "' (" + ex.getClass().getSimpleName() + ")", ex);
       }
    }
 

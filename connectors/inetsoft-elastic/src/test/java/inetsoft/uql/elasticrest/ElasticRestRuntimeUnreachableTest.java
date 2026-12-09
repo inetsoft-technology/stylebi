@@ -24,6 +24,7 @@ import inetsoft.util.swap.XSwapper;
 import org.junit.jupiter.api.*;
 import org.springframework.context.ApplicationContext;
 
+import javax.net.ssl.SSLPeerUnverifiedException;
 import java.io.IOException;
 import java.net.*;
 
@@ -119,18 +120,51 @@ class ElasticRestRuntimeUnreachableTest {
    void transportFailuresAreClassified() {
       ElasticRestDataSource ds = source(DOWN, "http://127.0.0.1:9200");
 
-      assertTrue(ElasticRestRuntime.describeTransportFailure(ds, new ConnectException("x"))
+      assertTrue(ElasticRestRuntime.describeTransportFailure(ds, new ConnectException("Connection refused"))
                     .contains("refused"));
       assertTrue(ElasticRestRuntime.describeTransportFailure(ds, new UnknownHostException("h"))
                     .contains("unknown host"));
       assertTrue(ElasticRestRuntime.describeTransportFailure(ds, new SocketTimeoutException("t"))
                     .contains("timed out"));
 
-      String other = ElasticRestRuntime.describeTransportFailure(ds, new IOException("boom\nsecond line"));
+      String other = ElasticRestRuntime.describeTransportFailure(ds, new IOException("boom"));
       assertTrue(other.contains(DOWN), other);
       assertTrue(other.contains("IOException"), other);
-      assertTrue(other.contains("boom second line"), other);
-      assertFalse(other.contains("\n"), other);
+      assertFalse(other.contains("boom"), other);
+   }
+
+   @Test
+   void connectFailuresAreClassifiedByMessage() {
+      ElasticRestDataSource ds = source(DOWN, "http://127.0.0.1:9200");
+
+      assertTrue(ElasticRestRuntime.describeTransportFailure(
+         ds, new ConnectException("Connection refused: connect")).contains("refused"));
+      assertTrue(ElasticRestRuntime.describeTransportFailure(
+         ds, new ConnectException("Connection timed out")).contains("timed out"));
+      assertTrue(ElasticRestRuntime.describeTransportFailure(
+         ds, new ConnectException("Network is unreachable")).contains("unreachable"));
+      assertTrue(ElasticRestRuntime.describeTransportFailure(
+         ds, new NoRouteToHostException("No route to host")).contains("unreachable"));
+
+      String generic = ElasticRestRuntime.describeTransportFailure(
+         ds, new ConnectException("something else"));
+      assertTrue(generic.contains("could not be established"), generic);
+      assertFalse(generic.contains("refused"), generic);
+   }
+
+   @Test
+   void fallbackTextKeepsHostDetailsOut() {
+      ElasticRestDataSource ds = source(DOWN, "http://127.0.0.1:9200");
+      String message = ElasticRestRuntime.describeTransportFailure(
+         ds, new SSLPeerUnverifiedException(
+            "Certificate for <es.internal.example> doesn't match; No subject alternative names " +
+            "matching IP address 10.1.2.3 found"));
+
+      assertTrue(message.contains(DOWN), message);
+      assertTrue(message.contains("TLS/SSL"), message);
+      assertTrue(message.contains("SSLPeerUnverifiedException"), message);
+      assertFalse(message.contains("es.internal.example"), message);
+      assertFalse(message.contains("10.1.2.3"), message);
    }
 
    private static void assertNamedWithCause(Exception ex, String dataSource, String cause) {
