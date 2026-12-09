@@ -19,11 +19,16 @@ package inetsoft.report.composition.graph;
 
 import inetsoft.graph.EGraph;
 import inetsoft.graph.Plotter;
+import inetsoft.graph.VGraph;
 import inetsoft.graph.aesthetic.*;
 import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.GraphElement;
 import inetsoft.graph.element.IntervalElement;
 import inetsoft.graph.element.PointElement;
+import inetsoft.graph.internal.GTool;
+import inetsoft.graph.visual.BarVO;
+import inetsoft.graph.visual.PointVO;
+import inetsoft.graph.visual.VisualObject;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
@@ -57,6 +62,48 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class GanttMilestoneAestheticScopeTest {
+   @Test
+   void testMilestoneSizeDoesNotChangeTheBars() {
+      for(VizMark mark : new VizMark[] { null, VizMark.MODERN_LIGHT }) {
+         double[] minHeights = new double[3];
+         double[] barHeights = new double[3];
+         double[] diamonds = new double[3];
+         double[] sizes = { 9, 14, 25 };
+
+         for(int i = 0; i < sizes.length; i++) {
+            Gantt g = gantt(true, mark);
+            StaticSizeFrameWrapper bars = new StaticSizeFrameWrapper();
+            bars.setSize(20);
+            g.start.setSizeFrameWrapper(bars);
+            StaticSizeFrameWrapper milestones = new StaticSizeFrameWrapper();
+            milestones.setSize(sizes[i]);
+            g.due.setSizeFrameWrapper(milestones);
+            GraphGenerator gen = g.generator();
+            EGraph graph = gen.createEGraph();
+            VGraph vgraph = Plotter.getPlotter(graph)
+               .plotAndLayout(gen.getData(), 0, 0, SIZE.width, SIZE.height);
+            minHeights[i] = vgraph.getMinPlotHeight();
+
+            for(VisualObject vo : GTool.getVOs(vgraph)) {
+               if(vo instanceof BarVO bar) {
+                  barHeights[i] = bar.getShapes()[0].getBounds2D().getHeight();
+               }
+               else if(vo instanceof PointVO point) {
+                  diamonds[i] = point.getShapes()[0].getBounds2D().getHeight();
+               }
+            }
+         }
+
+         assertTrue(diamonds[1] > diamonds[0] && diamonds[2] > diamonds[1],
+                    "the milestone size sizes the diamond, mark " + mark + ": " +
+                    Arrays.toString(diamonds));
+         assertEquals(minHeights[0], minHeights[1], 0, "min plot height, mark " + mark);
+         assertEquals(minHeights[0], minHeights[2], 0, "min plot height, mark " + mark);
+         assertEquals(barHeights[0], barHeights[1], 0, "bar thickness, mark " + mark);
+         assertEquals(barHeights[0], barHeights[2], 0, "bar thickness, mark " + mark);
+      }
+   }
+
    @Test
    void testBarsHaveNoShapeOrTextFrame() {
       Gantt g = gantt(true);
