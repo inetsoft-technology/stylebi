@@ -44,10 +44,11 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.*;
 
 /**
- * The Wiz toolbar button also requires the {@code portal.tab.chat} WIZ_PERMISSION. Once an
- * administrator has saved a grant on it (an edited record), only the grantee keeps the button; the
- * default-allow that applies while it is unconfigured is covered by
- * {@link PortalControllerWizEntryTest}. The fixture is built once, because
+ * The Wiz button has three states. Hidden without the {@code portal.tab.chat} WIZ_PERMISSION; shown
+ * disabled, with no URL, without Visual Composer > Viewsheet and Worksheet; enabled with all of
+ * them. Once an administrator has saved a grant on {@code portal.tab.chat} (an edited record),
+ * only its grantees see the button; the default-allow that applies while it is unconfigured is
+ * covered by {@link PortalControllerWizEntryTest}. The fixture is built once, because
  * {@code SecurityTestDataBuilder.setup()} swaps the providers and a second call in one test leaves
  * the engine on stale ones. The org id is lower case on purpose: the strategy reads permissions with
  * the lower-cased current org id, so a mixed-case id never finds its own saved grants.
@@ -61,6 +62,10 @@ class PortalControllerWizEntryPermissionTest {
    private static final String ORG = "orgwizentryperm";
    private static final String GRANTEE = "bobWizEntryPerm";
    private static final String OTHER = "aliceWizEntryPerm";
+   /** Holds portal.tab.chat and Visual Composer > Viewsheet and Worksheet. */
+   private static final String COMPOSER = "carolWizEntryPerm";
+   /** Holds portal.tab.chat and Visual Composer > Viewsheet, but not Worksheet. */
+   private static final String VIEWSHEET_ONLY = "daveWizEntryPerm";
 
    private SecurityTestDataBuilder builder;
    private PortalController controller;
@@ -84,10 +89,23 @@ class PortalControllerWizEntryPermissionTest {
       builder = SecurityTestDataBuilder.create()
          .addOrg(ORG, ORG)
          .addUser(GRANTEE, ORG, "password")
+         .addUser(COMPOSER, ORG, "password")
+         .addUser(VIEWSHEET_ONLY, ORG, "password")
          .addUser(OTHER, ORG, "password")
          .grantPermission(ResourceType.WIZ_PERMISSION, "portal.tab.chat", ResourceAction.ACCESS,
                           GRANTEE, Identity.USER, ORG)
+         .grantPermission(ResourceType.WIZ_PERMISSION, "portal.tab.chat", ResourceAction.ACCESS,
+                          COMPOSER, Identity.USER, ORG)
+         .grantPermission(ResourceType.WIZ_PERMISSION, "portal.tab.chat", ResourceAction.ACCESS,
+                          VIEWSHEET_ONLY, Identity.USER, ORG)
          .markPermissionEdited(ResourceType.WIZ_PERMISSION, "portal.tab.chat", ORG)
+         // Visual Composer > Viewsheet and Worksheet
+         .grantPermission(ResourceType.VIEWSHEET, "*", ResourceAction.ACCESS,
+                          COMPOSER, Identity.USER, ORG)
+         .grantPermission(ResourceType.WORKSHEET, "*", ResourceAction.ACCESS,
+                          COMPOSER, Identity.USER, ORG)
+         .grantPermission(ResourceType.VIEWSHEET, "*", ResourceAction.ACCESS,
+                          VIEWSHEET_ONLY, Identity.USER, ORG)
          .setup();
 
       AISettingsService aiSettings = mock(AISettingsService.class);
@@ -124,37 +142,54 @@ class PortalControllerWizEntryPermissionTest {
       }
    }
 
-   private String wizUrlFor(String user) throws Exception {
+   private PortalModel modelFor(String user) throws Exception {
       SRPrincipal principal = builder.principalOf(user, ORG);
       ThreadContext.setContextPrincipal(principal);
-      return controller.getUserPortal(principal, "/", null).wizUrl();
+      return controller.getUserPortal(principal, "/", null);
    }
 
-   @Test
-   void theWizUrlIsNotSentToAUserWhoCannotSeeTheButton() throws Exception {
-      assertNull(wizUrlFor(OTHER));
-      assertEquals("https://wiz.example.com/", wizUrlFor(GRANTEE));
-   }
-
-   @Test
-   void theWizUrlIsNotSentWhenTheButtonIsSwitchedOff() throws Exception {
-      SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE, "false");
-      assertNull(wizUrlFor(GRANTEE));
-   }
-
-   private boolean wizVisibleFor(String user) throws Exception {
-      SRPrincipal principal = builder.principalOf(user, ORG);
-      ThreadContext.setContextPrincipal(principal);
-      return controller.getUserPortal(principal, "/", null).wizVisible();
-   }
-
+   // Hidden: no portal.tab.chat
    @Test
    void wizEntryIsHiddenForAUserWithoutTheChatPermission() throws Exception {
-      assertFalse(wizVisibleFor(OTHER));
+      PortalModel model = modelFor(OTHER);
+      assertFalse(model.wizVisible());
+      assertFalse(model.wizEnabled());
+      assertNull(model.wizUrl());
+   }
+
+   // Disabled: portal.tab.chat, but neither Visual Composer permission
+   @Test
+   void wizEntryIsDisabledForAUserWithoutTheVisualComposerPermissions() throws Exception {
+      PortalModel model = modelFor(GRANTEE);
+      assertTrue(model.wizVisible());
+      assertFalse(model.wizEnabled());
+      assertNull(model.wizUrl());
+   }
+
+   // Disabled: Viewsheet alone is not enough, a chat turn also builds a worksheet
+   @Test
+   void wizEntryIsDisabledForAUserWithViewsheetButNotWorksheet() throws Exception {
+      PortalModel model = modelFor(VIEWSHEET_ONLY);
+      assertTrue(model.wizVisible());
+      assertFalse(model.wizEnabled());
+      assertNull(model.wizUrl());
+   }
+
+   // Enabled: portal.tab.chat and both Visual Composer permissions
+   @Test
+   void wizEntryIsEnabledForAUserWithTheChatAndVisualComposerPermissions() throws Exception {
+      PortalModel model = modelFor(COMPOSER);
+      assertTrue(model.wizVisible());
+      assertTrue(model.wizEnabled());
+      assertEquals("https://wiz.example.com/", model.wizUrl());
    }
 
    @Test
-   void wizEntryIsVisibleForAUserWithTheChatPermission() throws Exception {
-      assertTrue(wizVisibleFor(GRANTEE));
+   void wizEntryIsHiddenWhenTheButtonIsSwitchedOff() throws Exception {
+      SreeEnv.setProperty(WizPortalEntry.WIZ_PORTAL_VISIBLE, "false");
+      PortalModel model = modelFor(COMPOSER);
+      assertFalse(model.wizVisible());
+      assertFalse(model.wizEnabled());
+      assertNull(model.wizUrl());
    }
 }

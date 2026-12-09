@@ -55,7 +55,9 @@ import static org.mockito.Mockito.*;
 @SreeHome
 @Tag("core")
 class PortalControllerWizEntryTest {
-   private static final String ORG = "orgWizEntry";
+   // lower case: the strategy reads permissions with the lower-cased current org id, so a
+   // mixed-case id never finds the Visual Composer grants below
+   private static final String ORG = "orgwizentry";
    private static final String USER = "aliceWizEntry";
 
    private SecurityTestDataBuilder builder;
@@ -79,8 +81,15 @@ class PortalControllerWizEntryTest {
       builder = SecurityTestDataBuilder.create()
          .addOrg(ORG, ORG)
          .addUser(USER, ORG, "password")
+         // Visual Composer > Viewsheet and Worksheet: without them the button is shown disabled
+         // and gets no URL (see PortalControllerWizEntryPermissionTest)
+         .grantPermission(ResourceType.VIEWSHEET, "*", ResourceAction.ACCESS,
+                          USER, Identity.USER, ORG)
+         .grantPermission(ResourceType.WORKSHEET, "*", ResourceAction.ACCESS,
+                          USER, Identity.USER, ORG)
          .setup();
       principal = builder.principalOf(USER, ORG);
+      ThreadContext.setContextPrincipal(principal);
 
       AISettingsService aiSettings = mock(AISettingsService.class);
       LicenseManager licenseManager = mock(LicenseManager.class);
@@ -124,6 +133,7 @@ class PortalControllerWizEntryTest {
       PortalModel model = controller.getUserPortal(principal, "/", null);
 
       assertTrue(model.wizVisible());
+      assertTrue(model.wizEnabled());
       assertEquals("https://wiz.example.com/", model.wizUrl());
    }
 
