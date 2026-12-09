@@ -3,7 +3,7 @@
     {
       "name": "Notifications",
       "paged": false,
-      "suffix": "/@apiVersion@/analytics/notifications?source={Notification Type:lightningDashboardSubscribe|lightningReportSubscribe|waveNotification }&ownerId={Owner ID?}&recordId={Record ID?:reportId|lensId}",
+      "suffix": "/@apiVersion@/analytics/notifications?source={Notification Type:lightningDashboardSubscribe|lightningReportSubscribe|waveNotification }&ownerId={Owner ID?}&recordId={Record ID?}",
       "responseSchema": [
         {
           "active": "boolean",
@@ -123,7 +123,7 @@
     {
       "name": "Notification Limits",
       "paged": false,
-      "suffix": "/@apiVersion@/analytics/notifications/limits?source={Source:lightningDashboardSubscribe|lightningReportSubscribe|waveNotification}&recordId={Record ID?:reportId|lensId}",
+      "suffix": "/@apiVersion@/analytics/notifications/limits?source={Source:lightningDashboardSubscribe|lightningReportSubscribe|waveNotification}&recordId={Record ID?}",
       "responseSchema": {
         "userLimit": {
           "max": "double",
@@ -591,7 +591,7 @@
     {
       "name": "Report Type",
       "paged": false,
-      "suffix": "/@apiVersion@/analytics/reportTypes/type",
+      "suffix": "/@apiVersion@/analytics/report-types/{Report Type}",
       "description": "One report type, with its categories and available fields."
     }
   ]
