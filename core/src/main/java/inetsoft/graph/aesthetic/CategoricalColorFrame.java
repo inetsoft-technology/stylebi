@@ -188,12 +188,8 @@ public class CategoricalColorFrame extends ColorFrame implements CategoricalFram
       Color color = null;
 
       if(cmap.size() > 0) {
-         Object formatted = formatValue(val);
-         color = cmap.get(GTool.toString(val));
-
-         if(color == null && formatted != val) {
-            color = cmap.get(formatted);
-         }
+         Object key = findKey(cmap, val);
+         color = key == null ? null : cmap.get(key);
       }
 
       if(color != null) {
@@ -279,7 +275,7 @@ public class CategoricalColorFrame extends ColorFrame implements CategoricalFram
    @Override
    @TernMethod
    public boolean isStatic(Object val) {
-      return cmap.get(GTool.toString(val)) != null || cmap.get(formatValue(val)) != null;
+      return findKey(cmap, val) != null;
    }
 
    @Override
@@ -513,8 +509,10 @@ public class CategoricalColorFrame extends ColorFrame implements CategoricalFram
 
                // clear color set by sync so css color would apply
                if(i < vals.length) {
-                  if(cmap.remove(GTool.toString(vals[i])) == null) {
-                     cmap.remove(formatValue(vals[i]));
+                  Object key = findKey(cmap, vals[i]);
+
+                  if(key != null) {
+                     cmap.remove(key);
                   }
                }
             }

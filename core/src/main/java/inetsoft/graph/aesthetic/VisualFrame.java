@@ -22,6 +22,7 @@ import inetsoft.graph.LegendSpec;
 import inetsoft.graph.TextSpec;
 import inetsoft.graph.data.DataSet;
 import inetsoft.graph.element.GraphtDataSelector;
+import inetsoft.graph.internal.GTool;
 import inetsoft.graph.scale.*;
 import inetsoft.graph.visual.ElementVO;
 import inetsoft.uql.asset.NamedRangeRef;
@@ -597,21 +598,45 @@ public abstract class VisualFrame implements Cloneable, Serializable {
          (field != null ? "(" + field + ")" : "");
    }
 
-   // Try to format value using the text format
-   Object formatValue(Object val) {
-      Object formatted = val;
-      Format fmt = keyFormat != null ? keyFormat : getLegendSpec().getTextSpec().getFormat();
+   /**
+    * Find the key under which a user assignment (e.g. a pinned colour) for the value is stored.
+    * The keys are tried in this order: the value's own text, its text in the dimension's default
+    * format, its text in the format the legend shows (a user field format) and its text in the
+    * legend spec's current format. The first one present in the map wins, so an assignment made
+    * against the raw or default text is never overridden by one made against a display label.
+    * @return the key present in the map, or null if the value has no assignment.
+    */
+   Object findKey(Map<?, ?> map, Object val) {
+      Object key = GTool.toString(val);
 
-      if(val != null && fmt != null) {
+      if(map.get(key) != null) {
+         return key;
+      }
+
+      if(val == null) {
+         return null;
+      }
+
+      Format[] fmts = { keyFormat, labelFormat, getLegendSpec().getTextSpec().getFormat() };
+
+      for(Format fmt : fmts) {
+         if(fmt == null) {
+            continue;
+         }
+
          try {
-            formatted = fmt.format(val);
+            key = fmt.format(val);
+
+            if(map.get(key) != null) {
+               return key;
+            }
          }
          catch(Exception ex) {
             // ignore
          }
       }
 
-      return formatted;
+      return null;
    }
 
    /**
@@ -622,6 +647,17 @@ public abstract class VisualFrame implements Cloneable, Serializable {
     */
    public void setKeyFormat(Format keyFormat) {
       this.keyFormat = keyFormat;
+   }
+
+   /**
+    * Set the format the legend shows the values in, when the user gave the legend text a format
+    * of its own. User assignments may also be keyed by the text in this format (what the legend
+    * displays). It is set before the colours are synced, when the legend spec does not yet hold
+    * the user format.
+    * @hidden
+    */
+   public void setLabelFormat(Format labelFormat) {
+      this.labelFormat = labelFormat;
    }
 
    void createScale(DataSet data) {
@@ -652,6 +688,7 @@ public abstract class VisualFrame implements Cloneable, Serializable {
    private LegendSpec legendSpec = new LegendSpec();
    private transient LegendSpec legendSpec0 = null; // cached
    private transient Format keyFormat;
+   private transient Format labelFormat;
    private int scaleOption = Scale.TICKS;
    private VisualFrame legendFrame;
    private Comparator comparator;

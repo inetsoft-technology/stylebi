@@ -7277,7 +7277,27 @@ public abstract class GraphGenerator {
    }
 
    protected VSFrameVisitor.FrameInitializer getFrameInitializer() {
-      return null;
+      return this::initLegendLabelFormat;
+   }
+
+   /**
+    * Tell a categorical colour frame the format its legend will show the values in, before its
+    * colours are synced. A colour assignment typed as the legend label (e.g. "FY2025") can only
+    * be recognised as a pin then; the legend text spec gets the user format later, in
+    * processColorLegend.
+    */
+   protected void initLegendLabelFormat(VisualFrame frame) {
+      LegendsDescriptor legends = desc == null ? null : desc.getLegendsDescriptor();
+
+      if(!(frame instanceof CategoricalColorFrame) || legends == null || frame.getField() == null) {
+         return;
+      }
+
+      LegendDescriptor colorDesc = GraphUtil.getLegendDescriptor(
+         info, legends, frame.getField(), Collections.emptyList(), ChartArea.COLOR_LEGEND);
+      TextSpec spec = colorDesc == null ? null :
+         GraphUtil.getTextSpec(colorDesc.getContentTextFormat(), getDefaultFormat(frame), null);
+      frame.setLabelFormat(spec == null ? null : spec.getFormat());
    }
 
    // mark the class so it could be removed to avoid accumulation of calc rows
