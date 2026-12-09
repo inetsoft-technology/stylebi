@@ -1644,7 +1644,7 @@ public class GraphBuilder {
          return null;
       }
 
-      if(format.isDefaultCardTint()) {
+      if(format.isDefaultCardTintAlpha()) {
          return VSObjectChromeDefaults.cardComposite(ctx);
       }
 

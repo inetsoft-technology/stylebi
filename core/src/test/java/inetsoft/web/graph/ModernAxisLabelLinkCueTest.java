@@ -409,6 +409,15 @@ class ModernAxisLabelLinkCueTest {
       }), "an opaque background is sent as it is");
    }
 
+   // [5.7] review finding 2: the default card colour with an alpha the author set is the real
+   // fill, not the 15 percent composite
+   @Test
+   void aUserAlphaOnTheDefaultCardTintIsFlattened() {
+      assertEquals(Optional.of("#aaaaaa"), background(VizMark.MODERN_LIGHT, (vs, chart) ->
+         chart.getVSAssemblyInfo().getFormat().getUserDefinedFormat().setAlphaValue(100)),
+                   "review finding 2: an opaque #AAAAAA card is sent as it is");
+   }
+
    // [12.1, 5.6] a dashboard with its own page colour sends none: the client uses the fallback
    @Test
    void aDashboardWithItsOwnPageColourSendsNoBackground() {

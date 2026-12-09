@@ -121,8 +121,8 @@ describe("ChartFocusRing colours (5.1, 5.3, 5.4)", () => {
    });
 
    it("[5.1] the label colour is the ring colour when it has 3:1 against the background", () => {
-      expect(R.colors("#6A685F", LIGHT_CARD)).toEqual({ ring: "#6A685F", inner: null });
-      expect(R.colors("#CAC4D0", DARK_CARD)).toEqual({ ring: "#CAC4D0", inner: null });
+      expect(R.colors("#6A685F", LIGHT_CARD)).toEqual({ ring: "#6A685F", inner: null, pair: null });
+      expect(R.colors("#CAC4D0", DARK_CARD)).toEqual({ ring: "#CAC4D0", inner: null, pair: null });
    });
 
    it("[5.3, 5.4] below 3:1 the fallback gets the black or white line that contrasts more", () => {
@@ -150,6 +150,55 @@ describe("ChartFocusRing colours (5.1, 5.3, 5.4)", () => {
       expect(R.colors("#6A685F", undefined).inner).not.toBeNull();
       expect(R.colors("#6A685F", "not a colour").inner).not.toBeNull();
       expect(R.colors("#6A685F", null).inner).not.toBeNull();
+   });
+});
+
+describe("ChartFocusRing unknown background: black and white pair (5.6, review finding 3)", () => {
+   const input = (over: any = {}) => ({
+      region: R.textRegion([10, 18, 40, 18, 0, 14, 3, 1, 30, 0]),
+      frees: { top: 8.2, right: 60, bottom: 1, left: 10, canvasTop: false, canvasRight: true,
+               canvasBottom: true, canvasLeft: true },
+      dpr: 1, scale: 1, offsetX: 0, offsetY: 0, canvasWidth: 100, canvasHeight: 22,
+      labelColor: "#6a685f", backgroundColor: "#ecebe9", bottomXAxis: true, ...over
+   });
+
+   it("[5.6] review finding 3: the pair is only for an unknown background", () => {
+      // known flat backgrounds keep the single line
+      expect(R.colors("#6A685F", "#787878").pair).toBeNull();
+      expect(R.colors("#6A685F", "#313034").pair).toBeNull();
+      expect(R.colors("#6A685F", "#ecebe9").pair).toBeNull();
+      // unknown: black and white, the one that contrasts more with the ring on the outside
+      expect(R.colors("#6A685F", undefined).pair).toEqual(["#ffffff", "#000000"]);
+      expect(R.colors("#6A685F", "not a colour").pair).toEqual(["#ffffff", "#000000"]);
+      expect(R.colors("#CAC4D0", null).pair).toEqual(["#000000", "#ffffff"]);
+   });
+
+   it("[5.6] review finding 3: the band is 1 px clearance, 1 px black, 1 px white, 2 px ring", () => {
+      const roomy = R.layout(input({
+         labelColor: "#6a685f", backgroundColor: undefined, bottomXAxis: false, canvasHeight: 60,
+         frees: { top: 8.2, right: 60, bottom: 20, left: 10, canvasTop: false, canvasRight: false,
+                  canvasBottom: false, canvasLeft: false } }));
+      expect(roomy.bands.map(b => b.color).sort()).toEqual(["#000000", "#6a685f", "#ffffff"]);
+      const at = (c: string) => roomy.bands.find(b => b.color === c);
+      const ox = roomy.originX;
+      expect([ox + at("#000000").inner.l, ox + at("#000000").outer.l]).toEqual([9, 8]);
+      expect([ox + at("#ffffff").inner.l, ox + at("#ffffff").outer.l]).toEqual([8, 7]);
+      expect([ox + at("#6a685f").inner.l, ox + at("#6a685f").outer.l]).toEqual([7, 5]);
+   });
+
+   it("[5.5] review finding 3: where a pair does not fit, one line, the one that contrasts more with the label colour", () => {
+      const tight = R.layout(input({
+         labelColor: "#6a685f", backgroundColor: undefined, bottomXAxis: false, canvasHeight: 60,
+         frees: { top: 8.2, right: 4, bottom: 20, left: 10, canvasTop: false, canvasRight: false,
+                  canvasBottom: false, canvasLeft: false } }));
+      const white = tight.bands.find(b => b.color === "#ffffff");
+      expect(Math.abs(white.outer.r - white.inner.r)).toBe(2);
+      const black = tight.bands.find(b => b.color === "#000000");
+      expect(black.outer.r).toBe(black.inner.r);
+      // the bottom exception line is 1 device px, in the same colour
+      const edge = R.layout(input({ backgroundColor: undefined }));
+      const line = edge.bands.find(b => b.color === "#ffffff");
+      expect(Math.abs(line.outer.b - line.inner.b)).toBe(1);
    });
 });
 

@@ -157,21 +157,28 @@ export namespace ChartFocusRing {
       ring: string;
       /** the contrasting inner line of the fallback band; null when the plain ring is used */
       inner: string | null;
+      /**
+       * A black and a white line side by side (the outer one first), where the background is not
+       * known and a single line could vanish into it; else null.
+       */
+      pair: string[] | null;
    }
 
    /**
     * The colours of the ring. It is drawn in the label colour when that has at least 3:1 against
     * the flat background behind the axis. Otherwise (low contrast, no background colour, a colour
     * that cannot be read) it gets a black or white inner line, whichever contrasts more with the
-    * background; with no background to test, the one nearer the label colour, which is the side
-    * of the lightness scale the background was chosen to be far from.
+    * background. With no background to test (its own page colour, an image, a gradient, an old
+    * model) there is no way to tell which one contrasts, so both are drawn side by side (pair):
+    * the one that contrasts more with the ring outermost, against the ring, the other inside it.
+    * A band too narrow for the pair gets the one that contrasts more with the ring, alone.
     */
    export function colors(labelColor: string, backgroundColor: string): Colors {
       const ring = parseColor(labelColor);
       const bg = parseColor(backgroundColor);
 
       if(ring && bg && contrast(ring, bg) >= MIN_CONTRAST) {
-         return { ring: labelColor, inner: null };
+         return { ring: labelColor, inner: null, pair: null };
       }
 
       const black = [0, 0, 0];
@@ -182,10 +189,12 @@ export namespace ChartFocusRing {
          inner = contrast(black, bg) >= contrast(white, bg) ? "#000000" : "#ffffff";
       }
       else {
-         inner = ring && luminance(ring) < 0.179 ? "#000000" : "#ffffff";
+         const blackFirst = !ring || contrast(black, ring) >= contrast(white, ring);
+         inner = blackFirst ? "#000000" : "#ffffff";
+         return { ring: labelColor, inner, pair: [inner, blackFirst ? "#ffffff" : "#000000"] };
       }
 
-      return { ring: labelColor, inner };
+      return { ring: labelColor, inner, pair: null };
    }
 
    // ------------------------------------------------------------------------------------------
@@ -449,7 +458,15 @@ export namespace ChartFocusRing {
          strokes.push({ color: palette.ring, from: side.clearance, width: side.stroke });
       }
       else if(Math.floor(g * dpr + 1e-9) / dpr >= BAND_ROOM) {
-         strokes.push({ color: lineColor, from: 1, width: 2 });
+         if(palette.pair) {
+            // the 2 px line as two 1 px lines, the one that contrasts with the ring on the outside
+            strokes.push({ color: palette.pair[1], from: 1, width: 1 });
+            strokes.push({ color: palette.pair[0], from: 2, width: 1 });
+         }
+         else {
+            strokes.push({ color: lineColor, from: 1, width: 2 });
+         }
+
          strokes.push({ color: palette.ring, from: 3, width: 2 });
       }
       else {

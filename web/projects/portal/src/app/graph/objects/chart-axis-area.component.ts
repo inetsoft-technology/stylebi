@@ -65,6 +65,9 @@ export interface AxisLabelProxy {
 }
 
 
+// numbers the axis areas of the page, for the ids of their label proxies
+let nextAxisId = 0;
+
 @Component({
     selector: "chart-axis-area",
     templateUrl: "chart-axis-area.component.html",
@@ -153,6 +156,9 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    // the browser took the focus away because the chart was hidden while it reloaded (a refresh):
    // the focus goes back to the host when it shows again
    private restoreTimer: any = null;
+   // the proxy ids are unique across the charts of a page (aria-activedescendant looks them up in
+   // the whole document) and stay the same for the life of the area
+   private readonly idPrefix = "axis-" + (nextAxisId++);
    // the link menu opened from a label is open
    private menuOpen = false;
    private grid: ChartFocusRing.Grid = null;
@@ -1106,7 +1112,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    /** The name of the stop: the field of the axis and "links", for example "Category links". */
    get keyboardName(): string {
       const fields = (this.chartObject?.axisFields || []).filter(f => !!f);
-      return fields.join(", ") + " _#(js:links)";
+      return fields.length ? fields.join(", ") + " _#(js:links)" : "_#(js:links)";
    }
 
    /** The proxy the screen reader is told has focus. */
@@ -1116,7 +1122,8 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    }
 
    private proxyId(key: string): string {
-      return (this.chartObject?.areaName || "axis") + "-label-" + key.replace(/\//g, "-");
+      return this.idPrefix + "-" + (this.chartObject?.areaName || "axis") + "-label-" +
+         key.replace(/\//g, "-");
    }
 
    /** The key of the label the ring is on, or null when no ring shows. */
@@ -1161,7 +1168,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
                name: this.labelName(l.region),
                role: links > 1 ? "button" : "link",
                hasMenu: links > 1,
-               description: links > 1 ? links + " _#(js:links, opens a menu)" : "_#(js:link)",
+               description: links > 1 ? Tool.formatCatalogString("_#(js:axis.label.linksMenu)", [links]) : "_#(js:link)",
                position: l.index + 1,
                size: grid.all.length
             } as AxisLabelProxy;
@@ -1191,6 +1198,9 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    /** Focus left the area; the ring stays while the link menu it opened is open. */
    onHostBlur(): void {
       this.hostFocused = false;
+      // a press that ended elsewhere never reached onUp: it must not make the next Tab entry
+      // look like a mouse focus
+      this.pointerFocus = false;
 
       // an area that gets hidden loses its focus: the chart hides itself while it reloads after
       // a refresh or a model update, and nothing but this brings the focus back
@@ -1577,6 +1587,11 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       let node: HTMLElement = this.axisArea?.nativeElement;
 
       while(node) {
+         // never past this chart: an ancestor with other charts in it has their buttons too
+         if(node.querySelectorAll?.("vs-chart").length > 1) {
+            return;
+         }
+
          const more = node.querySelector?.(".mini-toolbar-kebab") as HTMLElement;
 
          if(more) {

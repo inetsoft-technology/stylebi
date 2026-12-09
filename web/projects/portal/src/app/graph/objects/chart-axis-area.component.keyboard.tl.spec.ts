@@ -292,7 +292,7 @@ describe("ChartAxisArea keyboard stop markup (1.5, 9, 10)", () => {
       expect(proxies.length).toBe(3);
       expect(proxies[0].getAttribute("role")).toBe("button");
       expect(proxies[0].getAttribute("aria-haspopup")).toBe("menu");
-      expect(proxies[0].getAttribute("aria-description")).toContain("2");
+      expect(proxies[0].getAttribute("aria-description")).toBe("_#(js:axis.label.linksMenu)");
       expect(proxies[1].getAttribute("role")).toBe("link");
       expect(proxies[1].hasAttribute("aria-haspopup")).toBe(false);
       expect(proxies.map(p => p.getAttribute("aria-posinset"))).toEqual(["1", "2", "3"]);
@@ -656,5 +656,94 @@ describe("ChartAxisArea ring and the other states (6, 7)", () => {
       (s.comp as any).scrollLeft = 98;
       s.comp.onKeydown(key("ArrowLeft"));
       expect(scrolls).toEqual([]);
+   });
+});
+
+describe("ChartAxisArea review round 2 (findings 1, 5, 6, 9)", () => {
+   async function renderAxis(axisFields: string[] = ["Category"], extra: any = {}) {
+      noHover();
+      const result = await render(ChartAxisArea, {
+         providers: [
+            { provide: ChartService, useValue: { clearCanvas: vi.fn(), drawRectangle: vi.fn() } },
+            { provide: DebounceService, useValue: { debounce: vi.fn() } },
+            { provide: ContextProvider, useValue: { vsWizard: false, vsWizardPreview: false } },
+            { provide: ScaleService,
+              useValue: { getScale: () => new Subject<number>(), getCurrentScale: () => 1 } }
+         ],
+         componentInputs: {
+            model: makeModel({ vizModern: true, regionMetaDictionary: [{}, {}] } as any),
+            supportHyperlink: true,
+            chartObject: makeAxis({ labelColor: COLOR, backgroundColor: BACKGROUND,
+                                    regions: LABELS(), axisFields,
+                                    layoutBounds: { x: 0, y: 0, width: 300, height: 23 } as any,
+                                    ...extra })
+         }
+      });
+      return { container: result.container as HTMLElement, comp: result.fixture.componentInstance };
+   }
+
+   it("[1.2] review finding 1: two charts with the same labels do not share proxy ids", () => {
+      const a = setup();
+      const b = setup();
+      tabIn(a);
+      tabIn(b);
+      const idA = (a.comp as any).activeDescendant as string;
+      const idB = (b.comp as any).activeDescendant as string;
+      expect(idA).toBeTruthy();
+      expect(idA).not.toBe(idB);
+      // a page with both: each id resolves, in the document, to the proxy inside its own host
+      const hosts = [a, b].map(s => {
+         const host = document.createElement("div");
+         (s.comp as any).proxies.forEach((p: any) => {
+            const el = document.createElement("div");
+            el.id = p.id;
+            host.append(el);
+         });
+         document.body.append(host);
+         return host;
+      });
+      expect(hosts[0].contains(document.getElementById(idA))).toBe(true);
+      expect(hosts[1].contains(document.getElementById(idB))).toBe(true);
+      // the ids stay the same across a model update
+      a.comp.model = makeModel({ vizModern: true, regionMetaDictionary: [{}, {}] } as any);
+      expect((a.comp as any).activeDescendant).toBe(idA);
+   });
+
+   it("[9.1] review finding 9: the name has no leading space without a field name", async () => {
+      const c = await renderAxis([]);
+      const host = c.container.querySelector(".chart-axis-area") as HTMLElement;
+      expect(host.getAttribute("aria-label")).toBe("_#(js:links)");
+   });
+
+   it("[9.2] review finding 9: the link count is a placeholder of one message, not glued text", async () => {
+      const c = await renderAxis();
+      const proxy = c.container.querySelector(".chart-axis-area__proxy") as HTMLElement;
+      expect(proxy.getAttribute("aria-description")).toBe("_#(js:axis.label.linksMenu)");
+   });
+
+   it("[7.2] review finding 5: with no More button in its own chart, focus does not go to another chart's", () => {
+      const s = setup();
+      const root = document.createElement("div");
+      const own = document.createElement("vs-chart");
+      const other = document.createElement("vs-chart");
+      const host = document.createElement("div");
+      const more = document.createElement("button");
+      more.className = "mini-toolbar-kebab";
+      own.append(host);
+      root.append(own, other, more);
+      document.body.append(root);
+      (s.comp as any).axisArea = { nativeElement: host };
+      const focus = vi.spyOn(more, "focus");
+      tabIn(s);
+      s.comp.chartObject = makeAxis({ labelColor: COLOR, regions: [] });
+      expect(focus).not.toHaveBeenCalled();
+   });
+
+   it("[2.1] review finding 6: a press that never ended on the area does not hide the ring of the next Tab entry", () => {
+      const s = setup();
+      (s.comp as any).onDown({ type: "pointerdown", clientX: 1, clientY: 1 } as any);
+      (s.comp as any).onHostBlur();
+      tabIn(s);
+      expect(focusedIndex(s)).toBe(0);
    });
 });
