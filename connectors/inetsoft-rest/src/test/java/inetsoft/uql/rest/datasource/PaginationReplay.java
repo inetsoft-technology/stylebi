@@ -182,7 +182,9 @@ public final class PaginationReplay {
          Map<String, Object> first = new LinkedHashMap<>();
          Map<String, Object> last = new LinkedHashMap<>();
          if(!offsetFromLastRecord) {
-            first.put(read, "NEXT-1");
+            // with incrementOffset the value read is the CURRENT page (a number); the next
+            // request carries it + 1 (Bug #83621)
+            first.put(read, spec.isIncrementOffset() ? (Object) 1 : "NEXT-1");
          }
 
          if(!covers) {
@@ -200,7 +202,8 @@ public final class PaginationReplay {
          pages = new String[] { page(spec, recordsKey, rootArray, 3, 1, first),
                                 page(spec, recordsKey, rootArray, 3, 1000, last) };
          offsetName = spec.getPageOffsetParamToWrite().getValue();
-         offsetValues = new String[] { offsetFromLastRecord ? "3" : "NEXT-1" };
+         offsetValues = new String[] {
+            offsetFromLastRecord ? "3" : spec.isIncrementOffset() ? "2" : "NEXT-1" };
          break;
       }
       case PAGE: {
