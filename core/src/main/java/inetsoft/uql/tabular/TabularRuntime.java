@@ -20,6 +20,7 @@ package inetsoft.uql.tabular;
 import inetsoft.report.XSessionManager;
 import inetsoft.report.internal.table.TableFormat;
 import inetsoft.uql.*;
+import inetsoft.uql.asset.ConfirmException;
 import inetsoft.util.CancelledException;
 import inetsoft.util.CoreTool;
 import inetsoft.util.Tool;
@@ -126,6 +127,10 @@ public abstract class TabularRuntime {
       }
 
       if(isCancel(e)) {
+         if(isInterruption(e)) {
+            Thread.currentThread().interrupt();
+         }
+
          CancelledException cancel = CancelledException.find(e);
          throw cancel != null ? cancel : new CancelledException();
       }
@@ -150,16 +155,30 @@ public abstract class TabularRuntime {
       return false;
    }
 
+   private static boolean isInterruption(Throwable e) {
+      Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      for(Throwable t = e; t != null && seen.add(t); t = t.getCause()) {
+         if(t instanceof InterruptedException) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
    private static String failureMessage(Throwable e) {
       List<UserMessage> messages = CoreTool.peekUserMessages();
+      String text = latestMessage(messages, true);
 
-      for(int i = messages.size() - 1; i >= 0; i--) {
-         UserMessage message = messages.get(i);
-         String text = message == null ? null : singleLine(message.getMessage());
+      // an error-level message is the connector's failure report; any other pending message may
+      // be a warning left by an earlier query on this thread
+      if(text == null) {
+         text = latestMessage(messages, false);
+      }
 
-         if(text != null) {
-            return text;
-         }
+      if(text != null) {
+         return text;
       }
 
       Throwable root = e;
@@ -169,9 +188,31 @@ public abstract class TabularRuntime {
          root = root.getCause();
       }
 
-      String text = singleLine(root.getMessage());
-      return "Query failed: " + (text != null ? text : root.getClass().getSimpleName());
+      String rootText = singleLine(root.getMessage());
+      return "Query failed: " + (rootText != null ? rootText : root.getClass().getSimpleName());
    }
+
+   private static String latestMessage(List<UserMessage> messages, boolean errorOnly) {
+      for(int i = messages.size() - 1; i >= 0; i--) {
+         UserMessage message = messages.get(i);
+
+         if(message == null || (errorOnly && message.getLevel() != ConfirmException.ERROR)) {
+            continue;
+         }
+
+         String text = singleLine(message.getMessage());
+
+         if(text != null) {
+            return text;
+         }
+      }
+
+      return null;
+   }
+
+   // a connector may put its whole request or response into the message (a SQL statement, an
+   // HTML error page), which would otherwise reach the chat reply in full
+   private static final int MAX_MESSAGE_LENGTH = 500;
 
    private static String singleLine(String text) {
       if(text == null) {
@@ -179,6 +220,11 @@ public abstract class TabularRuntime {
       }
 
       text = text.replaceAll("\\s*[\\r\\n]+\\s*", " ").trim();
-      return text.isEmpty() ? null : text;
+
+      if(text.isEmpty()) {
+         return null;
+      }
+
+      return text.length() > MAX_MESSAGE_LENGTH ? text.substring(0, MAX_MESSAGE_LENGTH) + "..." : text;
    }
 }

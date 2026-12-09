@@ -144,6 +144,53 @@ class TabularRuntimeHandleErrorTest {
          () -> runtime.handleError(new VariableTable(), error, () -> { throw own; })));
    }
 
+   @Test
+   void errorLevelMessageWinsOverAnEarlierQuerysLaterWarning() {
+      // the second failure repeats the first message, which CoreTool does not append again, so the
+      // warning from the query in between is the newest pending message
+      CoreTool.addUserMessage(new UserMessage("data.gov request failed", ConfirmException.ERROR));
+      CoreTool.addUserMessage(new UserMessage("row limit reached", ConfirmException.WARNING));
+      CoreTool.addUserMessage(new UserMessage("data.gov request failed", ConfirmException.ERROR));
+
+      RuntimeException ex = assertThrows(RuntimeException.class,
+         () -> runtime.handleError(null, error, () -> null));
+      assertEquals("data.gov request failed", ex.getMessage());
+   }
+
+   @Test
+   void warningIsUsedWhenNoErrorMessageIsPending() {
+      CoreTool.addUserMessage(new UserMessage("row limit reached", ConfirmException.WARNING));
+
+      RuntimeException ex = assertThrows(RuntimeException.class,
+         () -> runtime.handleError(null, error, () -> null));
+      assertEquals("row limit reached", ex.getMessage());
+   }
+
+   @Test
+   void longConnectorMessageIsBounded() {
+      String statement = "SELECT " + "c, ".repeat(1666) + "c FROM t";
+      CoreTool.addUserMessage(new UserMessage("Failed to execute query: " + statement,
+                                              ConfirmException.ERROR));
+
+      RuntimeException ex = assertThrows(RuntimeException.class,
+         () -> runtime.handleError(null, error, () -> null));
+      assertTrue(ex.getMessage().length() <= 503, "bounded, was " + ex.getMessage().length());
+      assertTrue(ex.getMessage().endsWith("..."));
+      assertTrue(ex.getMessage().startsWith("Failed to execute query: SELECT c, c,"));
+   }
+
+   @Test
+   void interruptedCancelRestoresTheInterruptFlag() {
+      try {
+         assertThrows(CancelledException.class,
+            () -> runtime.handleError(null, new InterruptedException(), () -> null));
+         assertTrue(Thread.currentThread().isInterrupted(), "the interrupt must be kept");
+      }
+      finally {
+         Thread.interrupted();
+      }
+   }
+
    @BeforeEach
    @AfterEach
    void clearMessages() {
