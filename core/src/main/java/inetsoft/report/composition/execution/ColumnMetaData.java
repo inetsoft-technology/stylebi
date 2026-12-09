@@ -17,6 +17,7 @@
  */
 package inetsoft.report.composition.execution;
 
+import inetsoft.report.filter.ImmutableDefaultComparer;
 import inetsoft.report.internal.Util;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.internal.SelectionMap;
@@ -165,6 +166,7 @@ class ColumnMetaData implements Cloneable, Serializable {
          infomap.put(val, idx);
          items.add(val);
          strmap = null;
+         foldedOrder = null;
       }
 
       if(fval == null && val != null) {
@@ -216,6 +218,7 @@ class ColumnMetaData implements Cloneable, Serializable {
 
       infomap = ninfomap;
       strmap = null;
+      foldedOrder = null;
    }
 
    /**
@@ -292,6 +295,66 @@ class ColumnMetaData implements Cloneable, Serializable {
    }
 
    /**
+    * Get the indexes of all the string items that a string condition with the case insensitive
+    * rule (<tt>string.compare.casesensitive=false</tt>) treats as equal to the value, e.g. 'abc'
+    * and 'ABC'. The items are compared with the comparer the condition uses
+    * ({@link ImmutableDefaultComparer}), so the result follows the configured collator and
+    * locale. The items are ordered by that comparer once, on first use, and searched for the
+    * range of equal items (83527).
+    * @param val the selected value.
+    * @return the indexes of the items equal to the value, or null if the value is not a
+    * non-empty string or the column is not a plain string column (the exact index applies).
+    */
+   public int[] getCaseInsensitiveIndexes(Object val) {
+      if(!(val instanceof String) || ((String) val).isEmpty() || mixedType ||
+         !(fval instanceof String))
+      {
+         return null;
+      }
+
+      @SuppressWarnings("unchecked")
+      Comparator<Object> comp = ImmutableDefaultComparer.getInstance(false);
+      int[] order = foldedOrder;
+
+      if(order == null) {
+         List<Integer> list = new ArrayList<>();
+
+         for(int i = 0; i < items.size(); i++) {
+            if(items.get(i) instanceof String) {
+               list.add(i);
+            }
+         }
+
+         list.sort((a, b) -> comp.compare(items.get(a), items.get(b)));
+         order = list.stream().mapToInt(Integer::intValue).toArray();
+         foldedOrder = order;
+      }
+
+      // the first position that is not less than the value
+      int lo = 0;
+      int hi = order.length;
+
+      while(lo < hi) {
+         int mid = (lo + hi) >>> 1;
+
+         if(comp.compare(items.get(order[mid]), val) < 0) {
+            lo = mid + 1;
+         }
+         else {
+            hi = mid;
+         }
+      }
+
+      int end = lo;
+
+      while(end < order.length && comp.compare(items.get(order[end]), val) == 0) {
+         end++;
+      }
+
+      return Arrays.copyOfRange(order, lo, end);
+   }
+
+   /**
     * Get the map from the string of each value (as the selection list shows it) to its index.
     */
    private Map<String, Integer> getStringIndexMap() {
@@ -321,6 +384,7 @@ class ColumnMetaData implements Cloneable, Serializable {
       items.clear();
       infomap.clear();
       strmap = null;
+      foldedOrder = null;
    }
 
    /**
@@ -334,6 +398,7 @@ class ColumnMetaData implements Cloneable, Serializable {
          obj.items = (ArrayList<Object>) items.clone();
          obj.infomap = (SelectionMap) infomap.clone();
          obj.strmap = null;
+         obj.foldedOrder = null;
 
          return obj;
       }
@@ -357,6 +422,9 @@ class ColumnMetaData implements Cloneable, Serializable {
    private transient boolean mixedType = false;
    // value string -> index, built on use for a mixed type column, reset when the items change
    private transient volatile Map<String, Integer> strmap = null;
+   // indexes of the string items ordered by the case insensitive comparer, built on use and
+   // reset when the items change (83527)
+   private transient volatile int[] foldedOrder = null;
 
    private static final Logger LOG = LoggerFactory.getLogger(ColumnMetaData.class);
 }

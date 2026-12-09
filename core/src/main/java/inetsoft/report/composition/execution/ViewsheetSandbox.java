@@ -8975,7 +8975,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                metadata = new RealtimeCubeMetaData(tname);
             }
             else {
-               metadata = new RealtimeTableMetaData(tname);
+               RealtimeTableMetaData rmeta = new RealtimeTableMetaData(tname);
+               rmeta.setCaseInsensitiveSelection(
+                  smv == null && rmv == null && !hasWSMV && isSelectionFilteredInMemory(table));
+               metadata = rmeta;
             }
 
             metadata.process(data, columns, aggrs);
@@ -8983,6 +8986,39 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
          catch(ConfirmException ex) {
             throw ex;
+         }
+      }
+
+      /**
+       * Check if the selections on a table are certainly applied by the in memory condition
+       * filter, which treats strings that differ only by case as equal. A table whose source
+       * can be merged into one SQL may have the selection applied by the database, whose
+       * collation decides which values are equal, so it is not treated as in memory (83527).
+       * @param table the selection table, not changed.
+       * @return <tt>true</tt> if the source of the table cannot be merged into SQL.
+       */
+      private boolean isSelectionFilteredInMemory(TableAssembly table) {
+         try {
+            TableAssembly ptable = (TableAssembly) table.clone();
+            Worksheet pws = ptable.getWorksheet();
+
+            // the sub tables of a composed table are found in the worksheet, so isolate the copy
+            if(pws != null) {
+               new WorksheetWrapper(pws, true).addAssembly(ptable);
+            }
+
+            VariableTable pvars = wbox.getVariableTable();
+            AssetQuerySandbox pbox = new AssetQuerySandbox(ptable.getWorksheet(),
+                                                           (XPrincipal) user, pvars);
+            int pmode = isRuntime() ? AssetQuerySandbox.RUNTIME_MODE : AssetQuerySandbox.LIVE_MODE;
+            AssetQuery probe =
+               AssetQuery.createAssetQuery(ptable, pmode, pbox, false, 0L, false, false);
+            return !probe.isSourceMergeable0();
+         }
+         catch(Exception ex) {
+            LOG.warn("Failed to find if the selection of {} is applied in memory",
+                      table.getName(), ex);
+            return false;
          }
       }
 

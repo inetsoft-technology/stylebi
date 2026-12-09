@@ -223,6 +223,30 @@ public class RealtimeTableMetaData extends TableMetaData {
          Map<ColumnMetaData[], Set<Object>> pathselection = new HashMap<>();
          // ColumnMetaData -> List of RangeCondition
          Map<ColumnMetaData[], List<Object>> ranges = new HashMap<>();
+         // a selected string also selects the items that differ from it only by case, as the
+         // condition that filters the table treats them as equal (83527). The tree path check in
+         // find() compares the exact strings, so the columns of a tree path stay exact.
+         boolean foldCase = caseInsensitiveSelection && !cube && !Tool.isCaseSensitive();
+         Set<ColumnMetaData> exactCols = new HashSet<>();
+
+         if(foldCase) {
+            for(String key : selections.keySet()) {
+               if(key.startsWith(SelectionVSAssembly.SELECTION_PATH) &&
+                  selections.get(key).size() > 0)
+               {
+                  String[] cols = VSUtil.parseSelectionKey(
+                     key.substring(SelectionVSAssembly.SELECTION_PATH.length()));
+
+                  for(String pcol : cols) {
+                     ColumnMetaData pmeta = colmap.get(pcol);
+
+                     if(pmeta != null) {
+                        exactCols.add(pmeta);
+                     }
+                  }
+               }
+            }
+         }
 
          // create a bitmap array, with one bitmap per column selection. The
          // selected value positions are marked as 1.
@@ -322,6 +346,16 @@ public class RealtimeTableMetaData extends TableMetaData {
                   if(vidx >= 0) {
                      bitmaps[idx].set(vidx);
                   }
+
+                  if(foldCase && !exactCols.contains(cmeta)) {
+                     int[] equivalents = cmeta.getCaseInsensitiveIndexes(val);
+
+                     if(equivalents != null) {
+                        for(int eidx : equivalents) {
+                           bitmaps[idx].set(eidx);
+                        }
+                     }
+                  }
                }
             }
          }
@@ -396,6 +430,24 @@ public class RealtimeTableMetaData extends TableMetaData {
       finally {
          lock.readLock().unlock();
       }
+   }
+
+   /**
+    * Set whether the selections on the table are applied by the in memory condition filter,
+    * which compares strings by the case rule of <tt>string.compare.casesensitive</tt>. If so, a
+    * selected string selects every item that the filter treats as equal, so the association
+    * agrees with the rows the table shows. If the database applies the selection, its collation
+    * decides which rows are equal and this metadata keeps the exact match (83527).
+    */
+   public void setCaseInsensitiveSelection(boolean caseInsensitiveSelection) {
+      this.caseInsensitiveSelection = caseInsensitiveSelection;
+   }
+
+   /**
+    * Check if the selections are matched by the case rule of the in memory filter.
+    */
+   public boolean isCaseInsensitiveSelection() {
+      return caseInsensitiveSelection;
    }
 
    /**
@@ -1604,6 +1656,7 @@ public class RealtimeTableMetaData extends TableMetaData {
    }
 
    private transient ReadWriteLock lock = new ReentrantReadWriteLock();
+   private boolean caseInsensitiveSelection = false;
    private Hashtable<String, ColumnMetaData> colmap = new Hashtable<>();
    private XSwappableObjectList<RowTuple> tuples = new XSwappableObjectList<>(RowTuple.class);
    private XTable table; // original processed table, to get descriptor
