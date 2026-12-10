@@ -1338,18 +1338,17 @@ class WizDataModelBridgeTest {
    }
 
    @Test
-   void deleteOfAnExtendedLogicalModelWithParentReachesExtendedUnsupported() throws Exception {
+   void deleteOfAnExtendedLogicalModelWithParentRemovesOnlyThatModel() throws Exception {
       addExtended("base", "kid");
 
       DeleteResult result = only(ok(withParentAwareOps().delete(new DeleteRequest(ds, List.of(
          new DeleteItem(KIND_LOGICAL_MODEL, "kid", "base", false, null))), bob),
                                     DeleteResponse.class).results());
 
-      assertFalse(result.ok());
-      assertEquals(WizDataModelWire.EXTENDED_UNSUPPORTED, result.reason());
-      assertNotNull(registry().getLogicalModel("base"), "nothing was deleted");
-      assertNotNull(registry().getLogicalModel("base").getLogicalModel("kid"),
-                    "the extended model is still under its base");
+      assertTrue(result.ok(), result.message());
+      assertNotNull(registry().getLogicalModel("base"), "the base stays");
+      assertNull(registry().getLogicalModel("base").getLogicalModel("kid"),
+                 "the extended model is gone");
    }
 
    @Test
@@ -1516,10 +1515,10 @@ class WizDataModelBridgeTest {
          return new OpResult(true, null, null, List.of(ref));
       }
 
-      private final LogicalModelService service;
+      protected final LogicalModelService service;
    }
 
-   /** The real logical ops look an extended model up through its parent and refuse its delete. */
+   /** The real logical ops look an extended model up through its parent and delete it on its own. */
    private static class ParentAwareOps extends FakeLogicalOps {
       ParentAwareOps(LogicalModelService service) {
          super(service);
@@ -1536,9 +1535,10 @@ class WizDataModelBridgeTest {
       @Override
       public OpResult delete(Ctx ctx, ModelRef ref, boolean force) throws Exception {
          if(ref.parent() != null && !ref.parent().isEmpty()) {
-            return new OpResult(false, WizDataModelWire.EXTENDED_UNSUPPORTED,
-                                "extended models are not supported by this tool in this version",
-                                List.of());
+            String folder = ctx.dataModel().getLogicalModel(ref.parent()).getFolder();
+            service.removeModel(ctx.database(), folder, ref.name(), ref.parent(),
+                                ctx.principal());
+            return new OpResult(true, null, null, List.of(ref));
          }
 
          return super.delete(ctx, ref, force);
