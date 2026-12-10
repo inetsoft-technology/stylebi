@@ -67,6 +67,10 @@ export class ChartImageDirective implements OnDestroy {
    /**
     * Whether the addresses differ only in the generation time, the "/{genTime}/true" part, i.e.
     * the same picture asked for again after the server regenerated the chart.
+    *
+    * This depends on the shape of the address built by the chart object area (the generation
+    * time followed by a boolean path segment). If that format changes, this returns false and
+    * the 50 ms debounce applies again; nothing breaks, but the fast path stops working.
     */
    private static sameImageNewerGeneration(previous: string | SafeValue,
                                            value: string | SafeValue): boolean
