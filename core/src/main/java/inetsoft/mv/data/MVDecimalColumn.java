@@ -53,7 +53,7 @@ public abstract class MVDecimalColumn extends AbstractMeasureColumn {
     * Get the column value as a dimention.
     */
    @Override
-   public final long getDimValue(int idx) {
+   public long getDimValue(int idx) {
       double val = getValue(idx);
       return Double.doubleToLongBits(val);
    }

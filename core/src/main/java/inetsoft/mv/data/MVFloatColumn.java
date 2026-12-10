@@ -86,6 +86,33 @@ public class MVFloatColumn extends MVDecimalColumn {
    }
 
    /**
+    * The column stores floats and the fragments are read back widened to double, so a
+    * condition value (a decimal such as 0.1) must be narrowed to the stored float before it
+    * is compared with them, for '=', IN, strict range and NOT conditions (Bug #83426).
+    * The null marker is kept as is.
+    */
+   @Override
+   protected double getComparisonValue(double val) {
+      return val == Tool.NULL_DOUBLE ? val : (double) (float) val;
+   }
+
+   /**
+    * The group (list item) value of a row: the shortest decimal of the stored float, so a
+    * list item shows 0.1 instead of the widened 0.10000000149011612 (Bug #83426). The
+    * compare path (getFragment/getValue) stays widened and narrows the condition value.
+    */
+   @Override
+   public long getDimValue(int idx) {
+      double val = getValue(idx);
+
+      if(val != Tool.NULL_DOUBLE && !Double.isNaN(val) && !Double.isInfinite(val)) {
+         val = Double.parseDouble(Float.toString((float) val));
+      }
+
+      return Double.doubleToLongBits(val);
+   }
+
+   /**
     * The column stores floats, so compare with the float the value is stored as, as the
     * '=' condition does (getRows0).
     */
