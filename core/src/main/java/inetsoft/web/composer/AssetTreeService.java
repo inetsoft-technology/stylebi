@@ -354,6 +354,8 @@ public class AssetTreeService {
                children = getChildren(expandedEntry, principal, assetSelector);
             }
 
+            children = removeHiddenSessionCopies(children, event.shared());
+
             if(children != null && children.length > 0 && (event.publish() || event.shared())) {
                children = filterByVisualizationScope(children, event.publish(), event.shared());
             }
@@ -494,8 +496,10 @@ public class AssetTreeService {
                      grandchildren = getReportRepositoryChildren(childEntry, principal);
                   }
                   else {
-                     grandchildren = assetRepository.getEntries(
-                        childEntry, principal, ResourceAction.READ, assetSelector);
+                     grandchildren = removeHiddenSessionCopies(
+                        assetRepository.getEntries(
+                           childEntry, principal, ResourceAction.READ, assetSelector),
+                        event.shared());
                   }
 
                   for(AssetEntry grandchild : grandchildren) {
@@ -647,6 +651,20 @@ public class AssetTreeService {
    {
       return assetRepository.getEntries(
          expandedEntry, principal, ResourceAction.READ, assetSelector);
+   }
+
+   /**
+    * Drops the Wiz session working copies unless the server property shows them. The shared
+    * component tree keeps the chat viewsheet folder, its save root.
+    */
+   private AssetEntry[] removeHiddenSessionCopies(AssetEntry[] entries, boolean shared) {
+      if(entries == null || WizUtil.isSessionCopiesVisible()) {
+         return entries;
+      }
+
+      return Arrays.stream(entries)
+         .filter(e -> !WizUtil.isHiddenSessionCopy(e, shared))
+         .toArray(AssetEntry[]::new);
    }
 
    /**

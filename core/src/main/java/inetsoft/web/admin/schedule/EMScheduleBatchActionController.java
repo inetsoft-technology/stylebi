@@ -26,6 +26,7 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.util.XUtil;
+import inetsoft.uql.viewsheet.internal.WizUtil;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.admin.content.repository.ContentRepositoryTreeService;
@@ -358,6 +359,7 @@ public class EMScheduleBatchActionController {
       else {
          return entries.getOrDefault(parentEntry, Collections.emptyList())
             .stream()
+            .filter(entry -> !WizUtil.isHiddenSessionCopy(entry))
             .filter(entry -> checkPermission(entry, principal) && (entry.getType().isFolder() || entry.getType().isWorksheet()))
             .sorted()
             .map(entry -> {

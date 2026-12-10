@@ -26,6 +26,7 @@ import inetsoft.uql.asset.internal.AssetFolder;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.asset.sync.RenameInfo;
 import inetsoft.uql.asset.sync.RenameTransformHandler;
+import inetsoft.uql.viewsheet.internal.WizUtil;
 import inetsoft.util.*;
 import inetsoft.util.audit.ActionRecord;
 import inetsoft.util.audit.Audit;
@@ -324,6 +325,7 @@ public class DataSetService {
    {
       return Arrays.stream(entries)
          .filter(e -> e.getType() == filterType)
+         .filter(entry -> !WizUtil.isHiddenSessionCopy(entry))
          .filter(entry -> !RecycleUtils.isInRecycleBin(entry.getPath()) &&
             !SUtil.isMyReport(entry.getPath()));
    }
@@ -369,6 +371,7 @@ public class DataSetService {
       }
 
       return Arrays.stream(children)
+         .filter(child -> !WizUtil.isHiddenSessionCopy(child))
          .anyMatch(child -> !Arrays.asList(movingFolders).contains(child.getPath()));
    }
 

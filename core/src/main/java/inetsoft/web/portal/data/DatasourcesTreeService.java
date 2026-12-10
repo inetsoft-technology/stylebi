@@ -29,6 +29,7 @@ import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.tabular.TabularDataSource;
+import inetsoft.uql.viewsheet.internal.WizUtil;
 import inetsoft.uql.xmla.XMLADataSource;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
@@ -101,6 +102,7 @@ public class DatasourcesTreeService {
    {
       return entries.getOrDefault(parentEntry, Collections.emptyList())
          .stream()
+         .filter(entry -> !WizUtil.isHiddenSessionCopy(entry))
          .filter(entry -> checkPermission(entry, principal) && entry.getType().isFolder())
          .sorted()
          .map(entry ->  {
