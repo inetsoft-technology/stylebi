@@ -192,7 +192,7 @@ public class VGraph extends BoundedContainer {
 
    /**
     * Check whether the y and y2 titles of a graph are laid out as a horizontal row above the plot
-    * for the coordinate. Only rectangular coordinates qualify, none of them 2.5D.
+    * for the coordinate. Only rectangular and marimekko coordinates qualify, none of them 2.5D.
     * @hidden
     */
    public static boolean isLaneCoord(Coordinate coord) {

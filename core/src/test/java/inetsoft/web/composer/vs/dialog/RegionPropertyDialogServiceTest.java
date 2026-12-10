@@ -155,11 +155,18 @@ class RegionPropertyDialogServiceTest {
       assertFalse(open(ChartFormatConstants.X2_TITLE).getTitleFormatPaneModel().isRotationHidden());
    }
 
+   // Bug #83738: the marimekko is drawn as a lane chart too
+   @Test
+   void aYTitleOfAMarimekkoHidesTheRotation() throws Exception {
+      setChartType(GraphTypes.CHART_MEKKO);
+
+      assertTrue(open(ChartFormatConstants.Y_TITLE).getTitleFormatPaneModel().isRotationHidden());
+   }
+
    @Test
    void aYTitleOfAChartNotDrawnAsALaneKeepsTheRotation() throws Exception {
       for(int type : new int[] { GraphTypes.CHART_3D_BAR, GraphTypes.CHART_PIE,
-                                 GraphTypes.CHART_RADAR, GraphTypes.CHART_MAP,
-                                 GraphTypes.CHART_MEKKO })
+                                 GraphTypes.CHART_RADAR, GraphTypes.CHART_MAP })
       {
          setChartType(type);
          assertFalse(open(ChartFormatConstants.Y_TITLE).getTitleFormatPaneModel().isRotationHidden(),
