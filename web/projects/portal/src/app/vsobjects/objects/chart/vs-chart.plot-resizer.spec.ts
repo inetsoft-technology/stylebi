@@ -24,7 +24,7 @@ import { FormsModule } from "@angular/forms";
 import { NgbModule } from "@ng-bootstrap/ng-bootstrap";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { of as observableOf } from "rxjs";
+import { of as observableOf, Subject } from "rxjs";
 import { DownloadService } from "../../../../../../shared/download/download.service";
 import { AppInfoService } from "../../../../../../shared/util/app-info.service";
 import { DndService } from "../../../common/dnd/dnd.service";
@@ -136,7 +136,9 @@ describe("VSChart plot resize sliders (criteria 8, 10, 13, 17, D8, D11, D13)", (
       const chartService = {
          getXTitle: vi.fn(), getX2Title: vi.fn(), getYTitle: vi.fn(), getY2Title: vi.fn(),
          getXBottomAxis: vi.fn(), getXTopAxis: vi.fn(), getYLeftAxis: vi.fn(),
-         getYRightAxis: vi.fn()
+         getYRightAxis: vi.fn(),
+         // the chart subscribes to a dashboard Refresh when it is created (Bug #83789)
+         refreshRequested: new Subject<void>()
       };
 
       stubChartArea();
