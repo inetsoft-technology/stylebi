@@ -5186,7 +5186,7 @@ public class WizVsService {
       return createVSChartDimensionRef(field instanceof DimensionFieldInfo dim ? dim : null, field);
    }
 
-   private VSChartAggregateRef createVSChartAggregateRef(MeasureFieldInfo field) {
+   VSChartAggregateRef createVSChartAggregateRef(MeasureFieldInfo field) {
       VSChartAggregateRef ref = new VSChartAggregateRef();
       ref.setColumnValue(field.getField());
 
@@ -5196,6 +5196,12 @@ public class WizVsService {
 
       if(field.getSecondaryField() != null) {
          ref.setSecondaryColumnValue(field.getSecondaryField());
+      }
+
+      // Nth/Pth parameter (NthLargest/NthSmallest/NthMostFrequent/PthPercentile). Without it the
+      // explicit chart binding silently fell back to the formula's default N (1).
+      if(field.getNOrP() != null) {
+         ref.setN(field.getNOrP());
       }
 
       if(field.getCalculateInfo() != null) {
