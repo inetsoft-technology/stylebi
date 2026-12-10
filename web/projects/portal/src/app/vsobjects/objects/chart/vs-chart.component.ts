@@ -102,6 +102,7 @@ import {
    verticalPlotResizerFits,
    verticalPlotResizerShown
 } from "./plot-resizer-length";
+import { plotResizerValueText } from "./plot-resizer-percent";
 import { VSChartActionHandler } from "./services/vs-chart-action-handler";
 import { VSChartService } from "./services/vs-chart.service";
 import { GraphTypes } from "../../../common/graph-types";
@@ -232,11 +233,15 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    // gives up holding a Refresh's reveal for the chart areas, see chartAreaLoaded()
    private refreshHoldTimer: ReturnType<typeof setTimeout> = null;
    private static readonly REFRESH_HOLD_MS = 8000;
+   // live value of each plot-resize slider while it is dragged; cleared when the model changes
+   private sliderTickRatio: { horizontal?: number, vertical?: number } = {};
 
    @Input()
    set model(m: VSChartModel) {
       this.holdMaxBox(m);
       this._model = m;
+      // a new model carries the committed sizes, so the live slider values are stale
+      this.sliderTickRatio = {};
 
       if(this.chartService.refreshGeneration !== this.refreshGenerationSeen) {
          this.refreshGenerationSeen = this.chartService.refreshGeneration;
@@ -1657,6 +1662,9 @@ export class VSChart extends AbstractVSObject<VSChartModel>
     * applied with the selected zoom level
     */
    sizeSliderTick(sizeRatio: number, vertical: boolean) {
+      // kept for aria-valuetext: the model ratio changes only after the debounced server reply
+      this.sliderTickRatio[vertical ? "vertical" : "horizontal"] = Number(sizeRatio);
+
       if(this.model.showResizePreview) {
          const currentScale = vertical ? this.model.heightRatio : this.model.widthRatio;
          const scale = sizeRatio / currentScale;
@@ -1758,6 +1766,18 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
    get verticalResizerLength(): number | null {
       return plotResizerLength(this.model.plot?.layoutBounds?.height);
+   }
+
+   /** aria-valuetext of the horizontal slider: percent of the original plot width. */
+   get horizontalResizerValueText(): string | null {
+      return plotResizerValueText(this.sliderTickRatio.horizontal ?? this.model.widthRatio,
+                                  this.model.initialWidthRatio);
+   }
+
+   /** aria-valuetext of the vertical slider: percent of the original plot height. */
+   get verticalResizerValueText(): string | null {
+      return plotResizerValueText(this.sliderTickRatio.vertical ?? this.model.heightRatio,
+                                  this.model.initialHeightRatio);
    }
 
    get showDCIcon(): boolean {
