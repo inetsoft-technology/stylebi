@@ -2220,7 +2220,13 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          dref = findColumn(dref);
       }
 
-      return aggregate.getExpression(ahelper, dref == null ? null : dref.getDataType());
+      // the source type, a column relabelled Double can still be BIGINT in the database
+      // (Bug #83756)
+      int sqlType = dref instanceof ColumnRef ? ((ColumnRef) dref).getSqlType() :
+         java.sql.Types.NULL;
+
+      return aggregate.getExpression(ahelper, dref == null ? null : dref.getDataType(),
+                                     sqlType);
    }
 
    /**

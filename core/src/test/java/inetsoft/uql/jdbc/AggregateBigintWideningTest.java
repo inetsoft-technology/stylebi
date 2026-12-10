@@ -90,7 +90,8 @@ class AggregateBigintWideningTest {
             for(String type : new String[] { XSchema.STRING, XSchema.DOUBLE, XSchema.LONG, XSchema.FLOAT,
                                              XSchema.DATE, null })
             {
-               // Bug #83552: only the AVG of a BIGINT column is widened
+               // Bug #83552: only the AVG of a BIGINT column; a Double or Float label alone
+               // does not widen (Bug #82569), the source sql type is needed (Bug #83756)
                boolean expected = f == AggregateFormula.AVG && XSchema.LONG.equals(type);
                assertEquals(expected, AggregateRef.needsBigintCast(db, f, type),
                             db + " " + f + " " + type);
@@ -129,9 +130,43 @@ class AggregateBigintWideningTest {
       assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper("sql server"), XSchema.LONG));
       assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper("db2"), XSchema.LONG));
       assertEquals("AVG(t.v)", avg.getExpression(helper("postgresql"), XSchema.LONG));
+      // the label alone does not widen a Double column (Bug #82569)
+      assertEquals("AVG(t.v)", avg.getExpression(helper("sql server"), XSchema.DOUBLE));
       assertEquals("COUNT(t.v)", cnt.getExpression(helper("sql server"), XSchema.INTEGER));
       // the one argument form is what every other caller still gets
       assertEquals("SUM(t.v)", sum.getExpression(helper("sql server")));
+   }
+
+   /**
+    * Bug #83756, a BIGINT column whose worksheet type was changed to Double or Float is still
+    * BIGINT in the database and is widened by its source sql type. A DECIMAL (or unknown
+    * source type) column labelled Double stays unchanged (Bug #82569).
+    */
+   @Test
+   void relabelledIntegralColumnIsWidenedBySourceType() {
+      AggregateRef avg = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.AVG);
+      AggregateRef sum = new AggregateRef(new ColumnRef(new AttributeRef("t", "v")), AggregateFormula.SUM);
+      int[] integral = { Types.BIGINT, Types.INTEGER, Types.SMALLINT, Types.TINYINT };
+      int[] other = { Types.DECIMAL, Types.NUMERIC, Types.DOUBLE, Types.FLOAT, Types.REAL,
+                      Types.VARCHAR, Types.NULL };
+
+      for(String db : new String[] { "sql server", "db2", "derby" }) {
+         for(String type : new String[] { XSchema.DOUBLE, XSchema.FLOAT }) {
+            for(int sqlType : integral) {
+               assertEquals("AVG((t.v) + CAST(0 AS FLOAT))",
+                            avg.getExpression(helper(db), type, sqlType), db + " " + type + " " + sqlType);
+               assertEquals("SUM(t.v)", sum.getExpression(helper(db), type, sqlType));
+            }
+
+            for(int sqlType : other) {
+               assertEquals("AVG(t.v)", avg.getExpression(helper(db), type, sqlType),
+                            db + " " + type + " " + sqlType);
+            }
+         }
+      }
+
+      assertEquals("AVG(t.v)", avg.getExpression(helper("postgresql"), XSchema.DOUBLE, Types.BIGINT));
+      assertEquals("AVG(t.v)", avg.getExpression(helper("oracle"), XSchema.DOUBLE, Types.BIGINT));
    }
 
    /**
