@@ -2413,6 +2413,7 @@ public class VsToReportConverter {
          String path = imgInfo.getImage();
          boolean isSVG = path.toLowerCase().endsWith(".svg");
          ImageElementDef imageElem = new ImageElementDef(report);
+         boolean fadedRaster = false;
 
          if(isSVG && (path.startsWith(ImageVSAssemblyInfo.UPLOADED_IMAGE) ||
                       path.startsWith(ImageVSAssemblyInfo.SKIN_IMAGE) ||
@@ -2563,12 +2564,61 @@ public class VsToReportConverter {
             Graphics2D g = (Graphics2D) image.getGraphics();
             obj.paint(g);
             g.dispose();
+            float rasterAlpha = getRasterImageAlpha(imgInfo.getImageAlpha());
+
+            if(rasterAlpha < 1.0f) {
+               applyAlpha(image, rasterAlpha);
+               // the background is already painted into the (now translucent) image,
+               // an opaque element background would show through the faded image
+               fadedRaster = true;
+            }
+
             imageElem.setImage(image);
          }
 
-         imageElem.setBackground(obj.getBackground());
+         imageElem.setBackground(fadedRaster ? null : obj.getBackground());
          processHyperlink(assembly, imageElem);
          addElement(assembly, imageElem, sectionName);
+      }
+   }
+
+   /**
+    * Parse the image alpha (0..100) into a 0..1 factor. Null, "100" and unparsable
+    * values leave the image untouched (1.0).
+    */
+   private static float getRasterImageAlpha(String alphaStr) {
+      if(alphaStr == null || alphaStr.equals("100")) {
+         return 1.0f;
+      }
+
+      try {
+         double alpha = Double.parseDouble(alphaStr.trim());
+
+         if(Double.isNaN(alpha)) {
+            return 1.0f;
+         }
+
+         return (float) (Math.max(0, Math.min(100, alpha)) / 100.0);
+      }
+      catch(NumberFormatException e) {
+         return 1.0f;
+      }
+   }
+
+   /**
+    * Scale the alpha channel of an ARGB image by the factor so the PDF printer
+    * emits a real soft mask.
+    */
+   private static void applyAlpha(BufferedImage image, float factor) {
+      int w = image.getWidth();
+      int h = image.getHeight();
+
+      for(int y = 0; y < h; y++) {
+         for(int x = 0; x < w; x++) {
+            int argb = image.getRGB(x, y);
+            int a = Math.round(((argb >>> 24) & 0xff) * factor);
+            image.setRGB(x, y, (a << 24) | (argb & 0xffffff));
+         }
       }
    }
 
