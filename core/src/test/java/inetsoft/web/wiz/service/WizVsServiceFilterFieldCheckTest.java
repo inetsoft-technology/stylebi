@@ -151,4 +151,40 @@ class WizVsServiceFilterFieldCheckTest {
       assertSame(nodes, WizVsService.checkBaseConditionFields(
          nodes, cols("PRODUCT_NAME"), new ArrayList<>()));
    }
+
+   @Test
+   void aggregateLeafWithUnknownFieldIsRefusedNamingIt() {
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> WizVsService.checkAggregateConditionFields(
+            List.of(leaf("NO_SUCH", "Sum")), cols("NUMBER_INSTOCK"), new ArrayList<>()));
+
+      assertTrue(e.getMessage().contains("NO_SUCH"));
+      assertTrue(e.getMessage().contains("NUMBER_INSTOCK"));
+   }
+
+   @Test
+   void aggregateLeafWithCaseMismatchIsRewrittenAndReported() {
+      List<ApplyWarning> warnings = new ArrayList<>();
+      List<ConditionNode> out = WizVsService.checkAggregateConditionFields(
+         List.of(leaf("number_instock", "Sum")), cols("NUMBER_INSTOCK"), warnings);
+
+      assertEquals("NUMBER_INSTOCK", fieldOf(out.get(0)));
+      assertEquals(1, warnings.size());
+   }
+
+   @Test
+   void aggregateCheckKeepsExactLeafAndIgnoresBaseLeaves() {
+      List<ConditionNode> nodes = List.of(leaf("NUMBER_INSTOCK", "Sum"), leaf("PRODUCT_NAMEX", null));
+
+      assertSame(nodes, WizVsService.checkAggregateConditionFields(
+         nodes, cols("NUMBER_INSTOCK"), new ArrayList<>()));
+   }
+
+   @Test
+   void baseCheckStillRefusesBaseLeafNextToValidAggregateLeaf() {
+      List<ConditionNode> nodes = List.of(leaf("NUMBER_INSTOCK", "Sum"), leaf("PRODUCT_NAMEX", null));
+
+      assertThrows(IllegalArgumentException.class, () -> WizVsService.checkBaseConditionFields(
+         nodes, cols("NUMBER_INSTOCK"), new ArrayList<>()));
+   }
 }
