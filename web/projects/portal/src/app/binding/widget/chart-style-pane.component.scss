@@ -284,3 +284,140 @@ $chart-type-icons: (
   display: flex;
   align-items: center;
 }
+
+// With the organization's modern switch on: the styles are listed under headings as cards, the
+// options and Apply sit in a footer, and the tile area is what scrolls when the pane is capped to
+// the viewport (.dropdown-pane--fit on the pane), so the footer stays in view.
+:host-context(.viz-shell) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.chart-style-pane--modern {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 492px;
+  padding: var(--inet-space-5, 12px);
+
+  .chart-style-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .chart-style-group + .chart-style-group {
+    margin-top: var(--inet-space-5, 12px);
+  }
+
+  .chart-style-group__title {
+    margin: 0 var(--inet-space-1, 2px) var(--inet-space-3, 6px);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--inet-text-muted-color);
+  }
+
+  .chart-style-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--inet-space-3, 6px);
+  }
+
+  .chart-style-item--tile {
+    position: relative;
+    width: auto;
+    padding: 8px 2px 6px;
+    border: 1px solid var(--inet-default-border-color);
+    border-radius: 8px;
+    background: var(--inet-shell-surface-default);
+    text-align: center;
+
+    &:hover {
+      background: var(--inet-shell-surface-hover);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--inet-focus-ring);
+    }
+
+    .chart-style-img {
+      display: block;
+      width: 100%;
+      height: 34px;
+      margin: 0 auto 4px;
+      background-position: center;
+      background-size: contain;
+    }
+
+    .chart-style-label {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      min-height: 28px;
+      padding: 0 2px;
+      font-size: 11.5px;
+      line-height: 1.2;
+      color: var(--inet-text-color);
+    }
+  }
+
+  // the selected style: accent border and tint plus a check mark, so the state does not rest on
+  // colour alone
+  .chart-style-item--selected {
+    border-color: var(--inet-primary-color);
+    background: var(--inet-primary-soft-color);
+    box-shadow: 0 0 0 1px var(--inet-primary-color) inset;
+
+    &:hover {
+      background: var(--inet-primary-soft-color);
+    }
+
+    .chart-style-label {
+      font-weight: 600;
+    }
+
+    &::after {
+      content: "";
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background-color: var(--inet-primary-color);
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'><path d='M3.6 7.3l2.2 2.2 4.6-4.8' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+      background-position: center;
+      background-size: 14px;
+      background-repeat: no-repeat;
+    }
+  }
+
+  .chart-style-footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--inet-space-5, 12px);
+    margin-top: var(--inet-space-5, 12px);
+    padding-top: var(--inet-space-5, 12px);
+    border-top: 1px solid var(--inet-default-border-color);
+
+    .bottom-bar {
+      gap: var(--inet-space-6, 16px);
+      margin: 0;
+    }
+
+    .form-check {
+      margin: 0;
+    }
+  }
+}

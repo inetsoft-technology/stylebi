@@ -16,6 +16,7 @@
   ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   -->
 <button type="button" [fixedDropdown]="dropdownMenu" [autoClose]="false"
+   [fitViewport]="vizShell"
    [class.d-flex]="!toolbar" [class.btn]="!toolbar" [class.btn-primary]="!toolbar"
    [class.btn-sm]="!toolbar" [class.chart-toolbar-btn]="toolbar"
    aria-haspopup="dialog" [attr.aria-expanded]="menuOpen ? 'true' : 'false'"
@@ -27,7 +28,7 @@
    }
 </button>
 <ng-template #dropdownMenu>
-  <div class="dropdown-pane" blockMouse>
+  <div class="dropdown-pane" [class.dropdown-pane--fit]="vizShell" blockMouse>
     <chart-style-pane [chartType]="chartType" [multiStyles]="multiStyles"
                       [customChartTypes]="customChartTypes" [refName]="refName"
                       [stackMeasures]="isStackMeasures"

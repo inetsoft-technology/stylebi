@@ -15,25 +15,73 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div [class.popup-editor__container]="popup">
-  @if (popup) {
-    <div class="popup-editor__button-group">
-      <button class="popup-editor__button btn"
-        title="_#(Apply)" (click)="applyClick()">
-        <i class="submit-icon icon-size-small" aria-hidden="true"></i>
-      </button>
+<ng-template #options>
+  @if (!refName) {
+    <div class="form-check">
+      <input type="checkbox" class="form-check-input" [(ngModel)]="multiStyles" id="multi"
+        [disabled]="multiDisabled()" (change)="multiChanged($event.target.checked)"/>
+      @if (!refName) {
+        <label class="form-check-label" for="multi">
+          _#(Multiple Styles)
+        </label>
+      }
     </div>
   }
-  <div class="thumbnail-pane">
-    @for (stylesRow of stylesRows; track $index) {
-      <div class="thumbnail-row">
-        @for (item of stylesRow; track $index) {
-          <div class="chart-style-item m-1">
-            <span class="{{getCssIcon(item)}}" [title]="item.label"
-              (click)="updateChartType(item.data)"
-              (dblclick)="applyClick()"
-            [style.border]="getImageBorder(item.data)"></span>
-            <div class="chart-style-label">{{item.label}}</div>
+  @if (stackEnabled()) {
+    <div class="form-check" [class.ms-5]="!refName && !vizShell">
+      <input type="checkbox" class="form-check-input" id="stack"
+        (change)="stackChanged($event.target.checked)"
+        [checked]="stackChecked()"/>
+      <label class="form-check-label" for="stack">
+        _#(Stack)
+      </label>
+    </div>
+  }
+  @if (stackMeasuresVisible && !refName) {
+    <div class="form-check" [class.ms-5]="true">
+      <input type="checkbox" class="form-check-input" id="stackMeasure"
+        [(ngModel)]="stackMeasures" [disabled]="!stackMeasuresEnabled"
+        (change)="stackMeasuresChanged($event.target.checked)">
+      <label class="form-check-label" for="stackMeasure" title="_#(viewer.viewsheet.chart.stackMeasures)">
+        _#(Stack Measures)
+      </label>
+    </div>
+  }
+</ng-template>
+@if (vizShell) {
+  <div [class.popup-editor__container]="popup" class="chart-style-pane--modern">
+    <div class="chart-style-body">
+      <div class="thumbnail-pane">
+        @for (group of stylesGroups; track group.id) {
+          <div class="chart-style-group">
+            @if (stylesGroups.length > 1) {
+              <div class="chart-style-group__title">
+                @switch (group.id) {
+                  @case ("common") { _#(Common) }
+                  @case ("trend") { _#(Trend and Step) }
+                  @case ("whole") { _#(Part of Whole) }
+                  @case ("statistical") { _#(Statistical and Financial) }
+                  @case ("relationship") { _#(Relationship and Flow) }
+                  @case ("geographic") { _#(Geographic) }
+                  @default { _#(Other) }
+                }
+              </div>
+            }
+            <div class="chart-style-grid">
+              @for (item of group.items; track item.data) {
+                <div class="chart-style-item chart-style-item--tile"
+                  role="button" tabindex="0"
+                  [class.chart-style-item--selected]="item.data == chartType"
+                  [attr.aria-pressed]="item.data == chartType"
+                  (click)="updateChartType(item.data)"
+                  (dblclick)="applyClick()"
+                  (keydown.enter)="updateChartType(item.data)"
+                  (keydown.space)="$event.preventDefault(); updateChartType(item.data)">
+                  <span class="{{getCssIcon(item)}}" [title]="item.label"></span>
+                  <div class="chart-style-label">{{item.label}}</div>
+                </div>
+              }
+            </div>
           </div>
         }
         @if (multiStyles && !refName) {
@@ -42,39 +90,49 @@
           </div>
         }
       </div>
-    }
+    </div>
+    <div class="chart-style-footer">
+      <div class="bottom-bar">
+        <ng-container *ngTemplateOutlet="options"></ng-container>
+      </div>
+      @if (popup) {
+        <button type="button" class="btn btn-primary" title="_#(Apply)"
+          (click)="applyClick()">_#(Apply)</button>
+      }
+    </div>
   </div>
-  <div class="bottom-bar m-1">
-    @if (!refName) {
-      <div class="form-check">
-        <input type="checkbox" class="form-check-input" [(ngModel)]="multiStyles" id="multi"
-          [disabled]="multiDisabled()" (change)="multiChanged($event.target.checked)"/>
-        @if (!refName) {
-          <label class="form-check-label" for="multi">
-            _#(Multiple Styles)
-          </label>
-        }
+} @else {
+  <div [class.popup-editor__container]="popup">
+    @if (popup) {
+      <div class="popup-editor__button-group">
+        <button class="popup-editor__button btn"
+          title="_#(Apply)" (click)="applyClick()">
+          <i class="submit-icon icon-size-small" aria-hidden="true"></i>
+        </button>
       </div>
     }
-    @if (stackEnabled()) {
-      <div class="form-check" [class.ms-5]="!refName">
-        <input type="checkbox" class="form-check-input" id="stack"
-          (change)="stackChanged($event.target.checked)"
-          [checked]="stackChecked()"/>
-        <label class="form-check-label" for="stack">
-          _#(Stack)
-        </label>
-      </div>
-    }
-    @if (stackMeasuresVisible && !refName) {
-      <div class="form-check" [class.ms-5]="true">
-        <input type="checkbox" class="form-check-input" id="stackMeasure"
-          [(ngModel)]="stackMeasures" [disabled]="!stackMeasuresEnabled"
-          (change)="stackMeasuresChanged($event.target.checked)">
-        <label class="form-check-label" for="stackMeasure" title="_#(viewer.viewsheet.chart.stackMeasures)">
-          _#(Stack Measures)
-        </label>
-      </div>
-    }
+    <div class="thumbnail-pane">
+      @for (stylesRow of stylesRows; track $index) {
+        <div class="thumbnail-row">
+          @for (item of stylesRow; track $index) {
+            <div class="chart-style-item m-1">
+              <span class="{{getCssIcon(item)}}" [title]="item.label"
+                (click)="updateChartType(item.data)"
+                (dblclick)="applyClick()"
+              [style.border]="getImageBorder(item.data)"></span>
+              <div class="chart-style-label">{{item.label}}</div>
+            </div>
+          }
+          @if (multiStyles && !refName) {
+            <div class="multi-style-pane chart-style-pane__overlay">
+              <span>_#(viewer.multiStyles)</span>
+            </div>
+          }
+        </div>
+      }
+    </div>
+    <div class="bottom-bar m-1">
+      <ng-container *ngTemplateOutlet="options"></ng-container>
+    </div>
   </div>
-</div>
+}
