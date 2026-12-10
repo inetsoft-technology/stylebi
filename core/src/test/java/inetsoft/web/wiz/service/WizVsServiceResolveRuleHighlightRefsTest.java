@@ -167,11 +167,14 @@ class WizVsServiceResolveRuleHighlightRefsTest {
       // Nothing to retarget to: keep the previous behaviour rather than dropping the rule.
       VSChartDimensionRef other = new VSChartDimensionRef();
       other.setGroupColumnValue("City");
+      List<ApplyWarning> warnings = new ArrayList<>();
       List<HighlightRef> refs = service.resolveRuleHighlightRefs(
-         ruleOn(dim.getFullName()), List.of(dim, other), chartInfo, false, null);
+         ruleOn(dim.getFullName()), List.of(dim, other), chartInfo, false, warnings);
 
       assertEquals(1, refs.size());
       assertSame(dim, refs.get(0));
+      assertEquals(1, warnings.size(), "it must not stay silent: the rule only colors axis labels there");
+      assertTrue(warnings.get(0).getReason().contains("axis"));
    }
 
    @Test
@@ -367,14 +370,23 @@ class WizVsServiceResolveRuleHighlightRefsTest {
    }
 
    @Test
-   void aMeasureBoundOnlyToAnAestheticIsRetargetedToToo() {
-      // Documented behaviour (review note, Bug #83782): the retarget set is every measure ref the chart
-      // highlights (getBindingRefs), including one that drives only a color/size shelf. Harmless: such a
-      // ref's group is keyed by its own name and simply matches nothing on the marks, as in Bug #75889.
-      VSChartAggregateRef sizeOnly = measure("Profit");
-      List<HighlightRef> refs = service.resolveRuleHighlightRefs(
-         ruleOn(dim.getName()), List.of(dim, agg, sizeOnly), chartInfo, false, null);
+   void anAxisRuleOnADatePeriodAxisFailsLoud() {
+      // requireAxisField parity: a multi-date (comparison period) dimension is never drawn highlighted.
+      VSChartDimensionRef period = new VSChartDimensionRef();
+      period.setGroupColumnValue("Date");
+      period.setDates(new String[] { "a", "b" });
+      chartInfo.addXField(period);
 
-      assertTrue(refs.contains(agg) && refs.contains(sizeOnly));
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () ->
+         service.resolveAxisRuleRefs(axisRuleOn("Date"), List.of(dim, period, agg), chartInfo, false));
+      assertTrue(e.getMessage().contains("period") && e.getMessage().contains("axis"), e.getMessage());
+   }
+
+   @Test
+   void theGanttRefusalDoesNotClaimTheChartDrawsNoAxis() {
+      chartInfo.setChartType(GraphTypes.CHART_GANTT);
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolveAxisRuleRefs(axisRuleOn(dim.getName()), allRefs, chartInfo, false));
+      assertTrue(!e.getMessage().contains("draws no x/y axis"), e.getMessage());
    }
 }

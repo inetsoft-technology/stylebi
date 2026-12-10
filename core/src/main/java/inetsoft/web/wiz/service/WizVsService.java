@@ -1644,7 +1644,16 @@ public class WizVsService {
                   }
                }
 
-               if(!measures.isEmpty()) {
+               if(measures.isEmpty()) {
+                  // getBindingRefs() holds only the x/y/group fields, so a measure bound only to an aesthetic
+                  // shelf is not here: there is nothing to move the rule to. Keep it on the dimension (the
+                  // previous behaviour) but say what that does.
+                  addWarning(warnings, "highlight:" + target,
+                     "'" + target + "' is a dimension and this chart has no measure on its x/y axes to move " +
+                     "the rule to, so it stays on the dimension and only colors its axis labels, not the " +
+                     "marks. To style the axis labels on purpose use applyArea \"axis\".");
+               }
+               else {
                   addWarning(warnings, "highlight:" + target,
                      "'" + target + "' is a dimension: a highlight on a dimension only colors the axis " +
                      "labels, not the marks, so the rule was applied to the measure " +
@@ -1715,8 +1724,9 @@ public class WizVsService {
          GraphTypes.isGantt(chartInfo.getChartType()))
       {
          throw new IllegalArgumentException(
-            "highlight '" + rule.getName() + "': applyArea \"axis\" is not available on this chart type, " +
-            "which draws no x/y axis labels. Use applyArea \"dataPoint\" or \"dataLabel\".");
+            "highlight '" + rule.getName() + "': applyArea \"axis\" is not supported on this chart type " +
+            "(word cloud, treemap, relation, gantt and scatter matrix highlight their own fields). Use " +
+            "applyArea \"dataPoint\" or \"dataLabel\".");
       }
 
       for(HighlightRef hlRef : allRefs) {
@@ -1726,6 +1736,13 @@ public class WizVsService {
             ChartRef chartRef = (ChartRef) hlRef;
 
             if(axisFields.containsKey(chartRef.getFullName())) {
+               if(inetsoft.web.wiz.viewsheet.AssemblyHighlightService.isPeriodAxis(chartInfo, chartRef)) {
+                  throw new IllegalArgumentException(
+                     "highlight '" + rule.getName() + "': applyArea \"axis\" field '" + field + "' is a date " +
+                     "comparison period axis, which is never highlighted (the rule would be stored and not " +
+                     "drawn). Use applyArea \"dataPoint\" with the measure as `field` instead.");
+               }
+
                return List.of(hlRef);
             }
 
