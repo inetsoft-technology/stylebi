@@ -360,6 +360,10 @@ export class VSChart extends AbstractVSObject<VSChartModel>
             case "chart resize-plot":
                if(horizontalPlotResizerFits(this.model) || verticalPlotResizerFits(this.model)) {
                   this.model.showPlotResizers = true;
+                  // The menu that sends this is outside the chart, and the chart is OnPush: with
+                  // the pointer still over the menu nothing inside the chart marks it dirty, so
+                  // the sliders would not be drawn until the pointer entered the chart.
+                  this.detectChanges();
                }
                break;
             case "chart show-data":

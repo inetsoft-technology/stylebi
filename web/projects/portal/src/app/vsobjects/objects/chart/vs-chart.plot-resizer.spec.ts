@@ -331,6 +331,20 @@ describe("VSChart plot resize sliders (criteria 8, 10, 13, 17, D8, D11, D13)", (
       expect(wrapper.style.pointerEvents).toBe("");
    });
 
+   it("Resize Plot draws the sliders at once, without the pointer entering the chart", () => {
+      const {fixture, model, el} = render(true, {showPlotResizers: false});
+      const events = new Subject<any>();
+      fixture.componentInstance.actions = <any> {onAssemblyActionEvent: events};
+      expect(el.querySelector("#horizontal-resize-slider")).toBeNull();
+
+      // the menu is outside the chart: no event inside it runs, so no fixture.detectChanges()
+      events.next({id: "chart resize-plot"});
+
+      expect(model.showPlotResizers).toBe(true);
+      expect(el.querySelector("#horizontal-resize-slider")).not.toBeNull();
+      expect(el.querySelector("#vertical-resize-slider")).not.toBeNull();
+   });
+
    it("[12b] renders no slider when the plot edge is under the length floor", () => {
       const {h, v} = render(true, <any> {
          plot: {bounds: {x: 0, y: 0, width: 133, height: 133},
@@ -355,6 +369,13 @@ describe("vs-chart.component.scss gate and rules (criteria 5-9, 14, 15, 17, 18, 
       expect(modern).toContain("var(--rs-top");
       expect(modern).toContain("var(--rs-width");
       expect(modern).toContain("var(--rs-height");
+   });
+
+   it("the vertical pill stacks above the chart tiles it overlaps, in the modern block only", () => {
+      // without it the tiles take the press: the slider cannot be dragged and the release
+      // clears the resizers (the horizontal container has z-index in the base rules)
+      expect(modern).toMatch(/\.chart-plot-resizer-vertical-container\s*\{\s*z-index:\s*1;/);
+      expect(base).not.toMatch(/\.chart-plot-resizer-vertical-container\s*\{[^}]*z-index/);
    });
 
    it("[D12, 8f] the symbol is hidden by a base rule and shown only in the modern block", () => {
