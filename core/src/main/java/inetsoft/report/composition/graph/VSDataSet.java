@@ -1095,6 +1095,8 @@ public class VSDataSet extends AbstractDataSet implements AttributeDataSet {
                if(!all.contains(val)) {
                   String text = Tool.getDataString(val);
                   VSFieldValue pair = new VSFieldValue(col, text);
+                  // bug #83745, '' is a value distinct from NULL, as in getFieldValue()
+                  pair.setNullValueIsObjectNull(val == null);
                   pair.setStringData(val instanceof String);
                   // bug #83008, the text of a float cell is the exact float, not the double
                   pair.setFloatData(val instanceof Float);
