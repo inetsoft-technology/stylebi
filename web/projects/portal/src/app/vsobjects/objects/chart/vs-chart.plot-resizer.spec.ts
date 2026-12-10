@@ -419,14 +419,14 @@ describe("vs-chart.component.scss gate and rules (criteria 5-9, 14, 15, 17, 18, 
       expect(modern).toMatch(/focus-visible::-moz-range-thumb \{\s*box-shadow: 0 0 0 2px var\(--inet-shell-surface-default\),\s*0 0 0 4px var\(--inet-text-color\)/);
    });
 
-   it("[14] forced colours use system colours and the existing outline pattern", () => {
+   it("[14, 14f] forced colours use system colours and a focus outline outside the Highlight thumb", () => {
       expect(forced).toContain(":host-context(.viz-modern)");
       expect(forced).toMatch(/border-color: CanvasText;\s*background: Canvas/);
       expect(forced).toMatch(/slider-runnable-track \{\s*background: CanvasText/);
       expect(forced).toMatch(/slider-thumb,[^{]*\{\s*background: Highlight;[^}]*outline: 1px solid ButtonText/);
       expect(forced).toMatch(/\.max-width-icon \{\s*color: CanvasText/);
-      expect(forced).toMatch(/focus-visible::-webkit-slider-thumb \{[^}]*outline: 2px solid Highlight;\s*outline-offset: -2px/);
-      expect(forced).toMatch(/focus-visible::-moz-range-thumb \{[^}]*outline: 2px solid Highlight;\s*outline-offset: -2px/);
+      expect(forced).toMatch(/focus-visible::-webkit-slider-thumb \{[^}]*outline: 2px solid Highlight;\s*outline-offset: 2px/);
+      expect(forced).toMatch(/focus-visible::-moz-range-thumb \{[^}]*outline: 2px solid Highlight;\s*outline-offset: 2px/);
    });
 
    it("[15a] a coarse pointer keeps the 44px input box", () => {

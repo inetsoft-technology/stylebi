@@ -258,8 +258,9 @@ input[type=range]:focus-visible::-moz-range-thumb {
 }
 
 // Forced colors drop box-shadows and author colours: system colours carry the pill, track, thumb
-// and symbol, and the focused thumb gets the system outline (the pattern of
-// chart-axis-area.component.scss, with its -2px offset). Last, so it wins over the dark block.
+// and symbol, and the focused thumb gets a system-colour outline. The offset is positive (2px, as
+// in the issue): the thumb is Highlight-filled, so an outline inside it would vanish into the
+// fill. Last, so it wins over the dark block.
 @media (forced-colors: active) {
   :host-context(.viz-modern) {
     .chart-plot-resizer-horizontal-container,
@@ -300,13 +301,13 @@ input[type=range]:focus-visible::-moz-range-thumb {
     input[type=range]:focus-visible::-webkit-slider-thumb {
       box-shadow: none;
       outline: 2px solid Highlight;
-      outline-offset: -2px;
+      outline-offset: 2px;
     }
 
     input[type=range]:focus-visible::-moz-range-thumb {
       box-shadow: none;
       outline: 2px solid Highlight;
-      outline-offset: -2px;
+      outline-offset: 2px;
     }
   }
 }
