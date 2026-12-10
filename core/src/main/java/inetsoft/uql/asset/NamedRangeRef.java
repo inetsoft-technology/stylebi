@@ -530,8 +530,8 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
             int op = condition.getOperation();
 
             if(op == XCondition.NULL) {
-               sb.append(" (null == (!" + field + "? null : " +
-                            tfield + "))");
+               // a real null test: "!field" would also be true for "", 0 and false
+               sb.append(" (null == (" + field + " == null ? null : " + tfield + "))");
             }
             else {
                for(int k = 0; k < condition.getValueCount(); k++) {
@@ -541,6 +541,10 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
                      CoreTool.formatDateTime((Date) value) :  "" + value;
 
                   boolean isNull = val == null || "".equals(val);
+                  // an empty string member only matches "" (a NULL member is a separate
+                  // condition, see SNamedGroupInfo.getGroupCondition), same as the SQL form
+                  boolean isEmptyStr = "".equals(val) &&
+                     "string".equalsIgnoreCase(ref.getDataType());
                   boolean isNullStr = "null".equalsIgnoreCase(val);
                   val = encodeScript(val);
 
@@ -578,7 +582,10 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
                      continue;
                   }
 
-                  if(isNull) {
+                  if(isEmptyStr && op == XCondition.EQUAL_TO) {
+                     sb.append("\"\"");
+                  }
+                  else if(isNull) {
                      sb.append("null");
                   }
                   else {
@@ -611,15 +618,8 @@ public class NamedRangeRef extends ExpressionRef implements AssetObject,
                      replaceAll = ".replace(/\\\\/g, \"\\\\\\\\\").replace(/\\n/g, \"\\\\n\")";
                   }
 
-                  boolean isEqualsNull = XCondition.EQUAL_TO == op && isNull;
-
-                  if(isEqualsNull) {
-                     sb.append("(!" + field0 + "? null :" + tfield0 + replaceAll + "))");
-                  }
-                  else {
-                     sb.append("(" + field0 + " == null ? " + field0 + " : " +
-                        tfield0 + replaceAll + "))");
-                  }
+                  sb.append("(" + field0 + " == null ? " + field0 + " : " +
+                     tfield0 + replaceAll + "))");
 
                }
             }

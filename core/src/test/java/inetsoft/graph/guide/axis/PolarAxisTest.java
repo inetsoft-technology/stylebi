@@ -268,6 +268,52 @@ class PolarAxisTest {
       }
    }
 
+   // #83657: an empty or null label has 0 text lines but its tick still needs a selectable region
+   @Test
+   @DisplayName("layout gives empty and null labels a region of their own, outside the circle")
+   void layoutBlankLabelsGetARegion() {
+      PolarAxis axis = laidOut(cat("A", "", null, "B"), true, true);
+      VLabel[] labels = axis.getLabels();
+      Point2D center = new Point2D.Double(200, 200);
+      double[] ticks = PolarUtil.getTickLocations(axis.getScale(), axis.getScale().getTicks());
+      double fontH = inetsoft.graph.internal.GTool.getFontMetrics(labels[1].getFont()).getHeight();
+
+      assertEquals(4, labels.length);
+
+      for(int i = 0; i < labels.length; i++) {
+         Rectangle2D bounds = labels[i].getBounds();
+         Point2D c = new Point2D.Double(bounds.getCenterX(), bounds.getCenterY());
+
+         assertTrue(bounds.getWidth() > 0 && bounds.getHeight() > 0,
+                    "label " + i + " bounds " + bounds);
+
+         if(i == 1 || i == 2) {
+            assertTrue(bounds.getWidth() >= fontH - 1 && bounds.getHeight() >= fontH - 1,
+                       "blank label " + i + " size " + bounds);
+         }
+
+         // the region is on the radius of its tick, outside the circle and inside the graph
+         double dx = c.getX() - center.getX();
+         double dy = c.getY() - center.getY();
+         double dist = c.distance(center);
+         double dot = (dx * Math.cos(ticks[i]) + dy * Math.sin(ticks[i])) / dist;
+
+         assertTrue(dist > 100, "label " + i + " center " + c);
+         assertTrue(dot > 0.5, "label " + i + " direction " + dot);
+         assertTrue(new Rectangle2D.Double(0, 0, 400, 400).contains(bounds), "label " + i + " " + bounds);
+      }
+   }
+
+   @Test
+   @DisplayName("the min and max tick visibility still hides blank labels")
+   void layoutBlankLabelHiddenByTick() {
+      PolarAxis axis = laidOut(cat("", "A", "B", ""), false, false);
+      VLabel[] labels = axis.getLabels();
+
+      assertTrue(labels[0].getZIndex() < 0, "first label");
+      assertTrue(labels[3].getZIndex() < 0, "last label");
+   }
+
    @Test
    @DisplayName("the oval is painted when the line is visible and not when it is hidden")
    void ovalPainted() {

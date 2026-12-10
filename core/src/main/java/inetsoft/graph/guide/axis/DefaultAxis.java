@@ -1379,11 +1379,6 @@ public class DefaultAxis extends Axis {
    /**
     * If axis in middle, flip the position of labels overlapping vos.
     */
-   private static boolean isBlankLabel(VLabel label) {
-      Object lbl = label.getLabel();
-      return lbl == null || "".equals(lbl);
-   }
-
    private void moveOverlappedLabels() {
       for(int i = 0; i < vlabels.length; i++) {
          if(!isBlankLabel(vlabels[i]) && isOverlapVO(vlabels[i])) {
