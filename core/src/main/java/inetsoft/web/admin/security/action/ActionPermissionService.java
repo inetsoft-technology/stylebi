@@ -443,7 +443,7 @@ public class ActionPermissionService {
                                         .label(permission)
                                         .resource(permission)
                                         .folder(false)
-                                        .grant(WizPermissions.isEndUser(permission))
+                                        .grant(WizPermissions.isDefaultAllow(permission))
                                         .type(ResourceType.WIZ_PERMISSION)
                                         .actions(EnumSet.of(ResourceAction.ACCESS))
                                         .build());

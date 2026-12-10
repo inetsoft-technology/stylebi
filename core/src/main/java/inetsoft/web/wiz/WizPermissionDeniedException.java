@@ -49,7 +49,7 @@ public class WizPermissionDeniedException extends SecurityException {
    public enum Code {
       /** The asset is a conversation's working copy and belongs to a different user. */
       NOT_YOURS,
-      /** The user lacks the Visual Composer action (Data Viewsheet, Data Worksheet). */
+      /** The user lacks the Visual Composer action (Dashboard, Data Worksheet). */
       ACTION_DENIED,
       /** The user cannot write into a folder, for example to save a chart there. */
       FOLDER_WRITE_DENIED,
@@ -107,11 +107,12 @@ public class WizPermissionDeniedException extends SecurityException {
       return new WizPermissionDeniedException(
          Code.ACTION_DENIED,
          "You do not have the Visual Composer permission this action needs. Ask a StyleBI " +
-            "administrator to grant your role the Data Viewsheet and Data Worksheet actions in " +
-            "Enterprise Manager (Settings > Security). Retrying will not help.",
-         Actor.STYLEBI_ADMIN, "Enterprise Manager > Settings > Security",
+            "administrator to grant your role the Dashboard and Data Worksheet actions in " +
+            "Enterprise Manager (Settings > Security > Actions > Visual Composer). Retrying " +
+            "will not help.",
+         Actor.STYLEBI_ADMIN, "Enterprise Manager > Settings > Security > Actions",
          List.of(Map.of("kind", "stylebi_permission", "name", "Visual Composer",
-                        "label", "Data Viewsheet / Data Worksheet")),
+                        "label", "Dashboard / Data Worksheet")),
          null);
    }
 

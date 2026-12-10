@@ -198,6 +198,26 @@ class ActionPermissionControllerRealTreeTest {
    }
 
    @Test
+   void wizPermissionLeaves_defaultGrantFollowsTheRuntimeDefault() {
+      SRPrincipal sysAdmin = new SRPrincipal(new IdentityID("wizTreeSysAdmin", ORG_ID),
+         new IdentityID[]{ new IdentityID("Administrator", null) }, new String[0], ORG_ID, 1L);
+      ThreadContext.setContextPrincipal(sysAdmin);
+      List<ActionTreeNode> nodes = allNodes(controller.getActionTree(sysAdmin)).stream()
+         .filter(n -> n.type() == ResourceType.WIZ_PERMISSION)
+         .toList();
+
+      // the tree labels a permission "Grant access to all users" only when the server really allows
+      // everyone until an administrator narrows it: the four basic functions, not the data operations
+      for(ActionTreeNode node : nodes) {
+         assertEquals(inetsoft.web.wiz.WizPermissions.isDefaultAllow(node.resource()), node.grant(),
+                      node.resource());
+      }
+
+      assertEquals(inetsoft.web.wiz.WizPermissions.DEFAULT_ALLOW.size(),
+                   nodes.stream().filter(ActionTreeNode::grant).count());
+   }
+
+   @Test
    void wizPermissionLeaves_singleTenantShowsAllOfThem() {
       sutil.when(SUtil::isMultiTenant).thenReturn(false);
       ThreadContext.setContextPrincipal(orgAdmin);

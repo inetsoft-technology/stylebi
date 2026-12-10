@@ -79,6 +79,37 @@ class WizPermissionsTest {
    }
 
    @Test
+   void defaultAllowIsTheBasicFunctionsOnly() {
+      assertEquals(List.of("plugin.use", "portal.tab.chat", "portal.tab.visualizations",
+                           "portal.tab.boards"), WizPermissions.DEFAULT_ALLOW);
+      // every default-allow permission is an end-user one, so an organization administrator may grant it
+      WizPermissions.DEFAULT_ALLOW.forEach(p -> assertTrue(WizPermissions.isEndUser(p), p));
+   }
+
+   @Test
+   void isDefaultAllowIsTrueOnlyForTheBasicFunctions() {
+      WizPermissions.DEFAULT_ALLOW.forEach(p -> assertTrue(WizPermissions.isDefaultAllow(p), p));
+      // the data operations are end-user permissions that are denied until granted
+      for(String p : List.of("chart.save", "chart.saveToBoard", "chart.export", "visualization.rename",
+                             "visualization.delete", "board.delete", "portal.tab.documents",
+                             "document.create", "document.delete", "portal.tab.annotation",
+                             "portal.tab.annotationBrowser"))
+      {
+         assertTrue(WizPermissions.isEndUser(p), p);
+         assertFalse(WizPermissions.isDefaultAllow(p), p);
+      }
+
+      WizPermissions.ADMIN.forEach(p -> assertFalse(WizPermissions.isDefaultAllow(p), p));
+      assertFalse(WizPermissions.isDefaultAllow("unknown.permission"));
+      assertFalse(WizPermissions.isDefaultAllow(null));
+   }
+
+   @Test
+   void theRetiredDataSourcesTabIsNotAllowedByDefaultEither() {
+      assertFalse(WizPermissions.isDefaultAllow("portal.tab.datasources"));
+   }
+
+   @Test
    void dataSourceMutationKeysAreNotWizPermissions() {
       // Data-source create/edit/delete/move are authorized by the real user's data-source rights,
       // not by a Wiz entitlement key; the keys were removed and must not come back.
