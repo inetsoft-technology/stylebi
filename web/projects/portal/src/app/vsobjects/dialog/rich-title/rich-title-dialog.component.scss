@@ -79,14 +79,24 @@
   margin-top: 0.5rem;
 }
 
+.rich-title-row-header,
+.rich-title-run-entry {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .rich-title-row-header {
   font-weight: 600;
-  cursor: pointer;
   padding: 0.125rem 0.25rem;
 }
 
 .rich-title-run-entry {
-  cursor: pointer;
   padding: 0.125rem 0.25rem 0.125rem 1rem;
 }
 

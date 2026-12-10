@@ -1,0 +1,76 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2024  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="rich-title-cell-pane">
+  <div class="rich-title-section-label">{{header}}</div>
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="rich-title-box"
+      [checked]="!!cell.box" (change)="setBox($any($event.target).checked)">
+    <label class="form-check-label" for="rich-title-box">_#(js:Box)</label>
+  </div>
+  @if (cell.box) {
+    <div class="shell-form-row--field">
+      <label class="form-label">_#(js:Background)</label>
+      <rich-title-color-field [color]="cell.box.background" nullLabel="_#(js:None)"
+        label="_#(js:Background)" (colorChange)="setBackground($event)"></rich-title-color-field>
+    </div>
+    <div class="shell-form-row--field">
+      <label class="form-label">_#(js:Text colour)</label>
+      <rich-title-color-field [color]="cell.box.foreground" nullLabel="_#(js:Inherit)"
+        label="_#(js:Text colour)" (colorChange)="setForeground($event)"></rich-title-color-field>
+    </div>
+    <div class="shell-form-row--field">
+      <label class="form-label" for="rich-title-radius">_#(js:Radius)</label>
+      <number-stepper id="rich-title-radius" [min]="0" [ngModel]="cell.box.radius"
+        (valueChange)="setRadius($event)"></number-stepper>
+    </div>
+    <div class="shell-form-row--field">
+      <label class="form-label">_#(js:Padding)</label>
+      <div class="d-flex gap-2">
+        <number-stepper [min]="0" ariaLabel="_#(js:Top)" [ngModel]="cell.box.padding.top"
+          (valueChange)="setPadding('top', $event)"></number-stepper>
+        <number-stepper [min]="0" ariaLabel="_#(js:Right)" [ngModel]="cell.box.padding.right"
+          (valueChange)="setPadding('right', $event)"></number-stepper>
+        <number-stepper [min]="0" ariaLabel="_#(js:Bottom)" [ngModel]="cell.box.padding.bottom"
+          (valueChange)="setPadding('bottom', $event)"></number-stepper>
+        <number-stepper [min]="0" ariaLabel="_#(js:Left)" [ngModel]="cell.box.padding.left"
+          (valueChange)="setPadding('left', $event)"></number-stepper>
+      </div>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" id="rich-title-fill"
+        [checked]="cell.box.fill" (change)="setFill($any($event.target).checked)">
+      <label class="form-check-label" for="rich-title-fill">_#(js:Fill the cell)</label>
+    </div>
+  }
+  <div class="shell-form-row--field">
+    <label class="form-label" for="rich-title-row-span">_#(js:Row span)</label>
+    <number-stepper id="rich-title-row-span" [min]="1" [max]="rowSpanMax"
+      [ngModel]="cell.rowSpan" (valueChange)="setRowSpan($event)"></number-stepper>
+  </div>
+  <div class="shell-form-row--field">
+    <label class="form-label" for="rich-title-col-span">_#(js:Column span)</label>
+    <number-stepper id="rich-title-col-span" [min]="1" [max]="colSpanMax"
+      [ngModel]="cell.colSpan" (valueChange)="setColSpan($event)"></number-stepper>
+  </div>
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="rich-title-hide-narrow"
+      [checked]="cell.hideWhenNarrow"
+      (change)="setHideWhenNarrow($any($event.target).checked)">
+    <label class="form-check-label" for="rich-title-hide-narrow">_#(js:Hide when narrow)</label>
+  </div>
+</div>

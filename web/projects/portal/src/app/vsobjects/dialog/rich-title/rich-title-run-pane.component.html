@@ -1,0 +1,94 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2024  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="rich-title-run-pane">
+  <div class="rich-title-section-label">_#(js:Run)</div>
+  <div class="shell-form-row--field">
+    <div class="form-floating">
+      <dynamic-combo-box id="rich-title-value" [editable]="true" [variables]="variableValues"
+        [vsId]="vsId" [isCondition]="true"
+        [columnTreeRoot]="scriptTreeModel?.columnTree"
+        [functionTreeRoot]="scriptTreeModel?.functionTree"
+        [operatorTreeRoot]="scriptTreeModel?.operatorTree"
+        [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+        [value]="run.value" (valueChange)="setValue($event)">
+      </dynamic-combo-box>
+      <label>_#(js:Value)</label>
+    </div>
+  </div>
+  <div class="shell-form-row--field">
+    <div class="form-floating">
+      <input type="text" class="form-control" id="rich-title-null-text"
+        [value]="run.nullText == null ? '' : run.nullText"
+        (input)="setNullText($any($event.target).value)">
+      <label for="rich-title-null-text">_#(js:When empty)</label>
+    </div>
+  </div>
+  <div class="shell-form-row--field">
+    <div class="form-floating">
+      <select class="form-control" id="rich-title-format-mode"
+        (change)="setFormatMode($any($event.target).value)">
+        <option value="none" [selected]="!run.format">_#(js:None)</option>
+        <option value="format" [selected]="!!run.format">_#(js:Format)</option>
+      </select>
+      <label for="rich-title-format-mode">_#(js:Format)</label>
+    </div>
+    @if (run.format) {
+      <formatting-pane [formatModel]="run.format" [vsId]="vsId"
+        [variableValues]="variableValues" (onApply)="changed.emit()"
+        (click)="changed.emit()" (change)="changed.emit()">
+      </formatting-pane>
+    }
+  </div>
+  <div class="shell-form-row--field">
+    <div class="form-floating">
+      <select class="form-control" id="rich-title-font-mode"
+        (change)="setFontMode($any($event.target).value)">
+        <option value="inherit" [selected]="!run.font">_#(js:Title font)</option>
+        <option value="custom" [selected]="!!run.font">_#(js:Custom font)</option>
+      </select>
+      <label for="rich-title-font-mode">_#(js:Font)</label>
+    </div>
+    @if (run.font) {
+      @for (owner of [run]; track owner) {
+        <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"></font-pane>
+      }
+    }
+  </div>
+  <div class="shell-form-row--field">
+    <label class="form-label">_#(js:Colour)</label>
+    <rich-title-color-field [color]="run.foreground" nullLabel="_#(js:Inherit)"
+      label="_#(js:Colour)" (colorChange)="setColor($event)"></rich-title-color-field>
+  </div>
+  <div class="shell-form-row--field">
+    <div class="form-floating">
+      <select class="form-control" id="rich-title-column"
+        (change)="setColumn($any($event.target).value)">
+        @for (option of columns; track option.index) {
+          <option [value]="option.index" [disabled]="option.disabled"
+            [selected]="option.index === cell.col">{{option.label}}</option>
+        }
+      </select>
+      <label for="rich-title-column">_#(js:Column)</label>
+    </div>
+  </div>
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="rich-title-break"
+      [checked]="run.breakBefore" (change)="setBreakBefore($any($event.target).checked)">
+    <label class="form-check-label" for="rich-title-break">_#(js:Start a new line)</label>
+  </div>
+</div>

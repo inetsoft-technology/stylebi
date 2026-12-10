@@ -1,0 +1,28 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2024  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="d-flex align-items-center gap-2">
+  <select class="form-control rich-title-color-mode" [attr.aria-label]="label"
+    [value]="color == null ? 'none' : 'color'"
+    (change)="choose($any($event.target).value)">
+    <option value="none" [selected]="color == null">{{nullLabel}}</option>
+    <option value="color" [selected]="color != null">_#(js:Colour)</option>
+  </select>
+  @if (color != null) {
+    <color-editor [color]="color" (colorChange)="pick($event)"></color-editor>
+  }
+</div>

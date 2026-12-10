@@ -1,0 +1,129 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { Component, EventEmitter, Input, Output, ViewChild } from "@angular/core";
+import { FontInfo, FormatInfoModel } from "../../../common/data/format-info-model";
+import { FormattingPane } from "../../../format/objects/formatting-pane.component";
+import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo-box.component";
+import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
+import { FontPane } from "../../../widget/font-pane/font-pane.component";
+import { RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft } from "./rich-title-draft";
+import { coveringCell, moveRunToColumn } from "./rich-title-draft-ops";
+import { RichTitleColorField } from "./rich-title-color-field.component";
+
+const FORMAT_TYPE = "inetsoft.web.adhoc.model.FormatInfoModel";
+
+export interface RunColumnOption {
+   index: number;
+   label: string;
+   disabled: boolean;
+}
+
+@Component({
+   selector: "rich-title-run-pane",
+   templateUrl: "rich-title-run-pane.component.html",
+   imports: [DynamicComboBox, FontPane, FormattingPane, RichTitleColorField]
+})
+export class RichTitleRunPane {
+   @Input() draft: RichTitleDraft;
+   @Input() cell: RichTitleCellDraft;
+   @Input() run: RichTitleRunDraft;
+   @Input() vsId: string;
+   @Input() variableValues: string[] = [];
+   @Input() scriptTreeModel: ScriptPaneTreeModel = null;
+   @Output() changed = new EventEmitter<void>();
+   @ViewChild(DynamicComboBox) valueBox: DynamicComboBox;
+
+   focusValue(): void {
+      this.valueBox?.textInput?.nativeElement.focus();
+   }
+
+   get columns(): RunColumnOption[] {
+      return this.draft.columns.map((_, index) => {
+         const cover = coveringCell(this.draft, this.cell.row, index);
+
+         return {
+            index,
+            label: cover ?
+               `${index + 1} (_#(js:Covered by the cell in row) ${cover.row + 1}, ` +
+                  `_#(js:column) ${cover.col + 1})` :
+               String(index + 1),
+            disabled: !!cover
+         };
+      });
+   }
+
+   setValue(value: string): void {
+      this.run.value = value == null ? "" : value;
+      this.changed.emit();
+   }
+
+   setNullText(text: string): void {
+      this.run.nullText = text === "" ? null : text;
+      this.changed.emit();
+   }
+
+   setFormatMode(mode: string): void {
+      if(mode === "format" && !this.run.format) {
+         this.run.format = <FormatInfoModel> {
+            type: FORMAT_TYPE, color: null, backgroundColor: null, font: null, align: null,
+            format: null
+         };
+      }
+      else if(mode !== "format") {
+         this.run.format = null;
+      }
+
+      this.changed.emit();
+   }
+
+   setFontMode(mode: string): void {
+      if(mode === "custom" && !this.run.font) {
+         const font = new FontInfo();
+         font.fontFamily = "Default";
+         font.fontSize = "11";
+         font.fontStyle = "normal";
+         font.fontWeight = "normal";
+         font.fontUnderline = "normal";
+         font.fontStrikethrough = "normal";
+         this.run.font = font;
+      }
+      else if(mode !== "custom") {
+         this.run.font = null;
+      }
+
+      this.changed.emit();
+   }
+
+   setColor(color: string | null): void {
+      this.run.foreground = color;
+      this.changed.emit();
+   }
+
+   setColumn(col: string): void {
+      if(moveRunToColumn(this.draft, this.cell, this.run, +col)) {
+         this.cell = this.draft.cells.find(c => c.runs.includes(this.run));
+      }
+
+      this.changed.emit();
+   }
+
+   setBreakBefore(on: boolean): void {
+      this.run.breakBefore = on;
+      this.changed.emit();
+   }
+}

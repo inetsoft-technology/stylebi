@@ -16,7 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import {
-   Component, EventEmitter, HostListener, Input, OnDestroy, OnInit, Output
+   afterNextRender, Component, EventEmitter, HostListener, Injector, Input, OnDestroy, OnInit,
+   Output, ViewChild
 } from "@angular/core";
 import { HttpClient, HttpHeaders } from "@angular/common/http";
 import { FormsModule } from "@angular/forms";
@@ -36,6 +37,9 @@ import {
    addColumn, addRow, addText, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
    deleteRun, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry
 } from "./rich-title-draft-ops";
+import { RichTitleCellPane } from "./rich-title-cell-pane.component";
+import { RichTitleRowPane } from "./rich-title-row-pane.component";
+import { RichTitleRunPane } from "./rich-title-run-pane.component";
 
 const PREVIEW_URI = "../api/composer/vs/rich-title/preview/";
 const PREVIEW_DELAY = 400;
@@ -54,7 +58,10 @@ export type RichTitleSelection =
    selector: "rich-title-dialog",
    templateUrl: "rich-title-dialog.component.html",
    styleUrls: ["rich-title-dialog.component.scss"],
-   imports: [FormsModule, ModalHeaderComponent, VSRichTitle]
+   imports: [
+      FormsModule, ModalHeaderComponent, VSRichTitle, RichTitleRunPane, RichTitleCellPane,
+      RichTitleRowPane
+   ]
 })
 export class RichTitleDialog implements OnInit, OnDestroy {
    @Input() draft: RichTitleDraft;
@@ -74,7 +81,11 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    private queue = new Subject<void>();
    private subscription: Subscription;
 
-   constructor(private http: HttpClient, private modalService: NgbModal) {
+   @ViewChild(RichTitleRunPane) runPane: RichTitleRunPane;
+
+   constructor(private http: HttpClient, private modalService: NgbModal,
+               private injector: Injector)
+   {
    }
 
    ngOnInit(): void {
@@ -146,6 +157,24 @@ export class RichTitleDialog implements OnInit, OnDestroy {
 
    get capRunsMessage(): string {
       return capMessage("runs");
+   }
+
+   get selectedRun(): { cell: RichTitleCellDraft, run: RichTitleRunDraft } | null {
+      return this.selected && "run" in this.selected ? this.selected : null;
+   }
+
+   get selectedRowIndex(): number {
+      return this.selected && "row" in this.selected ? this.selected.row : -1;
+   }
+
+   paneChanged(): void {
+      const sel = this.selected;
+
+      if(sel && "run" in sel) {
+         sel.cell = this.draft.cells.find(c => c.runs.includes(sel.run)) || sel.cell;
+      }
+
+      this.edited();
    }
 
    get isRunSelectedAny(): boolean {
@@ -241,6 +270,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
       if(run) {
          const cell = this.draft.cells.find(c => c.runs.includes(run));
          this.selectRun(cell, run);
+         afterNextRender(() => this.runPane?.focusValue(), { injector: this.injector });
          this.edited();
       }
    }

@@ -95,15 +95,15 @@
       </div>
       <div class="rich-title-entries">
         @for (entry of entries; track entry.row) {
-          <div class="rich-title-row-header"
+          <button type="button" class="rich-title-row-header"
             [class.selected]="isRowSelected(entry.row)"
             (click)="selectRow(entry.row)">
             _#(js:Row) {{entry.row + 1}}@if (entry.runs.length === 0) { (_#(js:empty))}
-          </div>
+          </button>
           @for (item of entry.runs; track item.run.id) {
-            <div class="rich-title-run-entry"
+            <button type="button" class="rich-title-run-entry"
               [class.selected]="isRunSelected(item.run)"
-              (click)="selectRun(item.cell, item.run)">{{item.label}}</div>
+              (click)="selectRun(item.cell, item.run)">{{item.label}}</button>
           }
         }
       </div>
@@ -124,7 +124,21 @@
           (click)="deleteSelectedRun()">_#(js:Delete)</button>
       </div>
     </div>
-    <div class="rich-title-detail"></div>
+    <div class="rich-title-detail">
+      @if (selectedRun; as sel) {
+        <rich-title-run-pane [draft]="draft" [cell]="sel.cell" [run]="sel.run"
+          [vsId]="runtimeId" [variableValues]="variableValues"
+          [scriptTreeModel]="scriptTreeModel" (changed)="paneChanged()">
+        </rich-title-run-pane>
+        <rich-title-cell-pane [draft]="draft" [cell]="sel.cell" (changed)="paneChanged()">
+        </rich-title-cell-pane>
+      }
+      @if (selectedRowIndex >= 0) {
+        <rich-title-row-pane [draft]="draft" [row]="selectedRowIndex"
+          (changed)="paneChanged()" (deleteRow)="deleteRowAt($event)">
+        </rich-title-row-pane>
+      }
+    </div>
   </div>
 </div>
 <div class="modal-footer rich-title-footer">

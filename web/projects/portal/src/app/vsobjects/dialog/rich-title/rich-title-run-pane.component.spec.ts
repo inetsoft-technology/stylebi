@@ -1,0 +1,215 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { HttpClientTestingModule } from "@angular/common/http/testing";
+import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { FontInfo } from "../../../common/data/format-info-model";
+import { FormattingPane } from "../../../format/objects/formatting-pane.component";
+import {
+   RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft
+} from "./rich-title-draft";
+import { FontPane } from "../../../widget/font-pane/font-pane.component";
+import { RichTitleColorField } from "./rich-title-color-field.component";
+import { RichTitleRunPane } from "./rich-title-run-pane.component";
+
+function run(id: string, value: string): RichTitleRunDraft {
+   return {
+      type: "text", id, value, nullText: null, format: null, font: null, foreground: null,
+      breakBefore: false
+   };
+}
+
+function cell(row: number, col: number, runs: RichTitleRunDraft[],
+              colSpan: number = 1): RichTitleCellDraft
+{
+   return { row, col, rowSpan: 1, colSpan, hideWhenNarrow: false, box: null, runs };
+}
+
+function fixture(): RichTitleDraft {
+   return {
+      columns: [
+         { width: "FILL", align: "START" }, { width: "AUTO", align: "END" },
+         { width: "AUTO", align: "END" }
+      ],
+      rows: [{ height: 0, vAlign: "BASELINE" }],
+      cells: [cell(0, 0, [run("r1", "Sales")], 2), cell(0, 2, [run("r2", "2026")])],
+      runIdMark: 2
+   };
+}
+
+describe("RichTitleRunPane", () => {
+   let comp: ComponentFixture<RichTitleRunPane>;
+   let pane: RichTitleRunPane;
+   let draft: RichTitleDraft;
+   let changed: number;
+
+   function create(mutate: (d: RichTitleDraft) => void = () => {}): void {
+      draft = fixture();
+      mutate(draft);
+      comp = TestBed.createComponent(RichTitleRunPane);
+      pane = comp.componentInstance;
+      pane.draft = draft;
+      pane.cell = draft.cells[0];
+      pane.run = draft.cells[0].runs[0];
+      pane.vsId = "vs1";
+      pane.variableValues = [];
+      pane.scriptTreeModel = null;
+      changed = 0;
+      pane.changed.subscribe(() => changed++);
+      comp.detectChanges();
+   }
+
+   function select(id: string): HTMLSelectElement {
+      return comp.nativeElement.querySelector("#" + id);
+   }
+
+   function choose(id: string, value: string): void {
+      const el = select(id);
+      el.value = value;
+      el.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+   }
+
+   beforeEach(() => {
+      TestBed.configureTestingModule({
+         imports: [RichTitleRunPane, HttpClientTestingModule],
+         providers: [{ provide: NgbModal, useValue: { open: vi.fn() } }]
+      });
+   });
+
+   it("writes null for an empty when-empty field", () => {
+      create(d => d.cells[0].runs[0].nullText = "n/a");
+      const input: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-null-text");
+      expect(input.value).toBe("n/a");
+      input.value = "";
+      input.dispatchEvent(new Event("input"));
+      expect(pane.run.nullText).toBeNull();
+      input.value = "none yet";
+      input.dispatchEvent(new Event("input"));
+      expect(pane.run.nullText).toBe("none yet");
+      expect(changed).toBe(2);
+   });
+
+   it("title font means no font", () => {
+      create(d => d.cells[0].runs[0].font = {
+         fontFamily: "Default", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",
+         fontStrikethrough: "normal", fontWeight: "bold"
+      } as FontInfo);
+      expect(comp.nativeElement.querySelector("font-pane")).not.toBeNull();
+      const options = Array.from(select("rich-title-font-mode").options)
+         .map(o => o.textContent.trim());
+      expect(options).toEqual(["_#(js:Title font)", "_#(js:Custom font)"]);
+      choose("rich-title-font-mode", "inherit");
+      expect(pane.run.font).toBeNull();
+      expect(comp.nativeElement.querySelector("font-pane")).toBeNull();
+      expect(changed).toBe(1);
+      choose("rich-title-font-mode", "custom");
+      expect(pane.run.font).not.toBeNull();
+      expect(comp.nativeElement.querySelector("font-pane")).not.toBeNull();
+   });
+
+   it("shows the next run's font at once after a font edit", () => {
+      const font = (size: string) => ({
+         fontFamily: "Default", fontSize: size, fontStyle: "normal", fontUnderline: "normal",
+         fontStrikethrough: "normal", fontWeight: "normal"
+      } as FontInfo);
+      create(d => {
+         d.cells[0].runs[0].font = font("14");
+         d.cells[1].runs[0].font = font("20");
+      });
+      const first = comp.debugElement.query(By.directive(FontPane));
+      first.componentInstance.toggleWeight();
+      expect(pane.run.font.fontWeight).toBe("bold");
+      pane.run = draft.cells[1].runs[0];
+      pane.cell = draft.cells[1];
+      comp.detectChanges();
+      const second = comp.debugElement.query(By.directive(FontPane)).componentInstance;
+      expect(second._font.fontSize).toBe("20");
+      expect(second._font.fontWeight).toBe("normal");
+      expect(draft.cells[0].runs[0].font.fontSize).toBe("14");
+   });
+
+   it("gives a new format the type the server expects", () => {
+      create();
+      expect(comp.debugElement.query(By.directive(FormattingPane))).toBeNull();
+      choose("rich-title-format-mode", "format");
+      expect(pane.run.format.type).toBe("inetsoft.web.adhoc.model.FormatInfoModel");
+      expect(comp.debugElement.query(By.directive(FormattingPane))).not.toBeNull();
+      choose("rich-title-format-mode", "none");
+      expect(pane.run.format).toBeNull();
+   });
+
+   it("keeps the type of a format received from the server", () => {
+      create(d => d.cells[0].runs[0].format = {
+         type: "inetsoft.web.adhoc.model.FormatInfoModel.Other", color: null,
+         backgroundColor: null, font: null, align: null, format: "DecimalFormat"
+      });
+      expect(pane.run.format.type).toBe("inetsoft.web.adhoc.model.FormatInfoModel.Other");
+      expect(select("rich-title-format-mode").value).toBe("format");
+   });
+
+   it("disables a covered column with its reason", () => {
+      create();
+      const options = Array.from(select("rich-title-column").options);
+      expect(options.map(o => o.textContent.trim())).toEqual([
+         "1", "2 (_#(js:Covered by the cell in row) 1, _#(js:column) 1)", "3"
+      ]);
+      expect(options.map(o => o.disabled)).toEqual([false, true, false]);
+      expect(select("rich-title-column").value).toBe("0");
+   });
+
+   it("moving to another column moves the run and emits changed", () => {
+      create();
+      choose("rich-title-column", "2");
+      const target = draft.cells.find(c => c.col === 2);
+      expect(target.runs.map(r => r.id)).toEqual(["r2", "r1"]);
+      expect(draft.cells.find(c => c.col === 0)).toBeUndefined();
+      expect(changed).toBe(1);
+   });
+
+   it("start a new line toggles breakBefore", () => {
+      create();
+      const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-break");
+      expect(box.checked).toBe(false);
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+      expect(pane.run.breakBefore).toBe(true);
+      box.checked = false;
+      box.dispatchEvent(new Event("change"));
+      expect(pane.run.breakBefore).toBe(false);
+      expect(changed).toBe(2);
+   });
+
+   it("sets the run colour through the colour field", () => {
+      create();
+      const field = comp.debugElement.query(By.directive(RichTitleColorField));
+      expect(field.componentInstance.nullLabel).toBe("_#(js:Inherit)");
+      field.componentInstance.colorChange.emit("#aa0000");
+      expect(pane.run.foreground).toBe("#aa0000");
+      field.componentInstance.colorChange.emit(null);
+      expect(pane.run.foreground).toBeNull();
+      expect(changed).toBe(2);
+   });
+
+   it("never shows the run id", () => {
+      create();
+      expect(comp.nativeElement.textContent).not.toContain("r1");
+      expect(comp.nativeElement.querySelector("[value='r1']")).toBeNull();
+   });
+});

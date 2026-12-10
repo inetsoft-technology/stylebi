@@ -384,6 +384,135 @@ describe("RichTitleDialog", () => {
       expect(button("_#(js:Delete column)").disabled).toBe(true);
    });
 
+   it("lists chips, row headers and run entries as focusable buttons", () => {
+      create();
+      settle();
+      document.body.appendChild(comp.nativeElement);
+      const items = Array.from<HTMLElement>(comp.nativeElement.querySelectorAll(
+         ".rich-title-chip, .rich-title-row-header, .rich-title-run-entry"));
+      expect(items.length).toBe(2 + 2 + 6);
+
+      for(const item of items) {
+         expect(item.tagName).toBe("BUTTON");
+         item.focus();
+         expect(document.activeElement).toBe(item);
+      }
+
+      comp.nativeElement.remove();
+   });
+
+   it("selecting a row header shows the row pane", () => {
+      create();
+      settle();
+      expect(comp.nativeElement.querySelector("rich-title-row-pane")).toBeNull();
+      expect(comp.nativeElement.querySelector("rich-title-run-pane")).toBeNull();
+      const headers = comp.nativeElement.querySelectorAll(".rich-title-row-header");
+      headers[1].click();
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector("rich-title-row-pane")).not.toBeNull();
+      expect(comp.nativeElement.querySelector("rich-title-run-pane")).toBeNull();
+      expect(comp.nativeElement.querySelector("rich-title-cell-pane")).toBeNull();
+   });
+
+   it("selecting a run shows the run and cell panes and an edit queues a preview", () => {
+      create();
+      settle();
+      comp.nativeElement.querySelectorAll(".rich-title-run-entry")[0].click();
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector("rich-title-row-pane")).toBeNull();
+      expect(comp.nativeElement.querySelector("rich-title-run-pane")).not.toBeNull();
+      expect(comp.nativeElement.querySelector("rich-title-cell-pane")).not.toBeNull();
+      expect(pending().length).toBe(0);
+      const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-break");
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+      vi.advanceTimersByTime(400);
+      expect(pending().length).toBe(1);
+      expect(dialog.draft.cells[0].runs[0].breakBefore).toBe(true);
+      settle();
+   });
+
+   it("keeps the run selected in its new cell after a column change", () => {
+      create();
+      settle();
+      dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+      comp.detectChanges();
+      const col: HTMLSelectElement = comp.nativeElement.querySelector("#rich-title-column");
+      col.value = "1";
+      col.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+      const sel: any = dialog.selected;
+      expect(sel.cell.col).toBe(1);
+      expect(sel.cell.runs).toContain(sel.run);
+      expect(comp.nativeElement.querySelector("#rich-title-column").value).toBe("1");
+      settle();
+   });
+
+   it("the row pane deletes its row through the confirmed path", async () => {
+      const confirm = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      create();
+      settle();
+      dialog.selectRow(1);
+      comp.detectChanges();
+      button("_#(js:Delete row)").click();
+      expect(confirm).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dialog.draft.rows.length).toBe(1);
+      settle();
+   });
+
+   it("the row pane cannot delete the last row", () => {
+      const draft = fixture();
+      draft.rows.length = 1;
+      draft.cells = draft.cells.filter(c => c.row === 0);
+      create(true, draft);
+      settle();
+      dialog.selectRow(0);
+      comp.detectChanges();
+      expect(button("_#(js:Delete row)").disabled).toBe(true);
+   });
+
+   it("the row pane edits height and vertical alignment", () => {
+      create();
+      settle();
+      dialog.selectRow(0);
+      comp.detectChanges();
+      const auto: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-row-auto");
+      expect(auto.checked).toBe(true);
+      auto.checked = false;
+      auto.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+      expect(dialog.draft.rows[0].height).toBeGreaterThanOrEqual(1);
+      const align: HTMLSelectElement = comp.nativeElement.querySelector("#rich-title-row-valign");
+      expect(Array.from(align.options).map(o => o.value))
+         .toEqual(["BASELINE", "START", "CENTER", "END"]);
+      expect(Array.from(align.options).map(o => o.textContent.trim())).toEqual([
+         "_#(js:Baseline)", "_#(js:Top)", "_#(js:Center)", "_#(js:Bottom)"
+      ]);
+      align.value = "CENTER";
+      align.dispatchEvent(new Event("change"));
+      expect(dialog.draft.rows[0].vAlign).toBe("CENTER");
+      auto.checked = true;
+      auto.dispatchEvent(new Event("change"));
+      expect(dialog.draft.rows[0].height).toBe(0);
+      settle();
+   });
+
+   it("+ Text focuses the new run's value field", () => {
+      create();
+      settle();
+      document.body.appendChild(comp.nativeElement);
+      dialog.selected = { row: 0 };
+      comp.detectChanges();
+      button("_#(js:+ Text)").click();
+      comp.detectChanges();
+      const field = comp.nativeElement.querySelector("rich-title-run-pane dynamic-combo-box input");
+      expect(field).not.toBeNull();
+      expect(document.activeElement).toBe(field);
+      comp.nativeElement.remove();
+      settle();
+   });
+
    it("asks before deleting a column that holds runs", async () => {
       const confirm = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
       create();
