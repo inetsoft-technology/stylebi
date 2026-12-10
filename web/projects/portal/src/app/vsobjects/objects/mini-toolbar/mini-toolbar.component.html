@@ -21,6 +21,7 @@
   [class.mini-toolbar--pinned]="pinned && kebabResident"
   [class.mini-toolbar--corner]="cornerKebab"
   [class.mini-toolbar--has-leading]="shownLeadingItems.length > 0"
+  [class.mini-toolbar--rich-lane]="richTitleLane && !mobileDevice"
   [style.top.px]="topY"
   [style.left.px]="leftPx"
   [style.z-index]="zIndex"

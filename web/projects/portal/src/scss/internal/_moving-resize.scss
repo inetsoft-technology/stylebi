@@ -28,6 +28,11 @@ $handle-mid: calc(50% - 4px);
   visibility: visible;
 }
 
+.vs-object-parent-container:not(.popup-showing):has(:focus-visible) + mini-toolbar > .mini-toolbar--rich-lane,
+mini-toolbar:has(:focus-visible) > .mini-toolbar--rich-lane {
+  visibility: visible;
+}
+
 // The anchored strip keeps visibility: visible at rest so its kebab stays a tab stop (see
 // mini-toolbar.component.scss); where the device can hover, its pill is opacity: 0 there. What the
 // assembly-hover reveals is that pill, so opacity comes back here along with visibility and

@@ -383,6 +383,7 @@
           (leadingItemClick)="onLeadingItemClick(vsObject, $event)"
           (stateClear)="onStateClear($event)"
           (stateClearAll)="onStateClearAll($event)"
+          [richTitleLane]="hasRichTitleLane(vsObject)"
           [zIndex]="getMiniToolbarZIndex(vsObject)"
           [maxMode]="vsObject.maxMode"
           [style.display]="isAssemblyVisible(vsObject) ? 'block' : 'none'"

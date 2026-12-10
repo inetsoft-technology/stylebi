@@ -394,6 +394,36 @@ describe("VSObjectContainer corner kebab", () => {
       expect(comp.getToolbarTop(obj, 0)).toBe(40 + 120 + 12 + 4);
    });
 
+   describe("rich title lane", () => {
+      const richChart = (overrides: any = {}): any => cornerObject({
+         titleVisible: true, richTitle: { rows: [] }, ...overrides,
+      });
+
+      it("marks the lane of an anchored chart with a rich title", () => {
+         const obj = richChart();
+         const comp = viewerComponent(obj);
+
+         expect(comp.isToolbarAnchored(obj)).toBe(true);
+         expect(comp.hasRichTitleLane(obj)).toBe(true);
+      });
+
+      it("leaves a plain-title chart beside it unchanged", () => {
+         const obj = richChart({ richTitle: undefined });
+         const comp = viewerComponent(obj);
+
+         expect(comp.isToolbarAnchored(obj)).toBe(true);
+         expect(comp.hasRichTitleLane(obj)).toBe(false);
+      });
+
+      it("does not mark a strip that is not anchored", () => {
+         const obj = richChart({ vizModern: false });
+         const comp = viewerComponent(obj);
+
+         expect(comp.isToolbarAnchored(obj)).toBe(false);
+         expect(comp.hasRichTitleLane(obj)).toBe(false);
+      });
+   });
+
    it("leaves an untitled max-mode selection list on the floating strip", () => {
       const obj = cornerObject({
          absoluteName: "SelectionList1", objectType: "VSSelectionList", maxMode: true,

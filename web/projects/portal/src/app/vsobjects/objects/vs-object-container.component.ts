@@ -535,6 +535,11 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
       return this.isKebabResident(object) && !VSObjectContainer.isMaxModeSelection(object);
    }
 
+   // A rich title fills its lane, so the strip keeps the kebab as an ordinary hover action.
+   public hasRichTitleLane(object: VSObjectModel): boolean {
+      return this.isToolbarAnchored(object) && (object as VSChartModel).richTitle != null;
+   }
+
    /**
     * Whether the anchored strip draws this assembly's drill filter and Date Comparison tips, in
     * place of the bare icons the chart or crosstab otherwise draws at its top right. True only

@@ -48,6 +48,16 @@ import { StripGlyphTone } from "./strip-glyph-tone";
 class TestApp {
 }
 
+@Component({
+   standalone: true,
+   imports: [MiniToolbar],
+   template: `
+      <mini-toolbar [anchorInTitleLane]="true" [richTitleLane]="true" [width]="200"></mini-toolbar>
+   `
+})
+class RichLaneHostComponent {
+}
+
 describe("MiniToolbar Tests", () => {
    let fixture: ComponentFixture<TestApp>;
    let miniToolbarDebugEl: DebugElement;
@@ -366,6 +376,48 @@ describe("MiniToolbar kebab split (Step 8)", () => {
       comp.navigate(NavigationKeys.RIGHT); // group 1, action 0 - the kebab
 
       expect(comp.isKebabFocused()).toBe(true);
+   });
+
+   it("a rich title lane keeps the kebab in the strip", () => {
+      const comp = makeToolbar();
+      comp.anchorInTitleLane = true;
+      comp.richTitleLane = true;
+      setShowingActions(comp, [
+         new AssemblyActionGroup([makeAction("chart show-data")]),
+         new AssemblyActionGroup([makeAction("chart open-max-mode"), makeAction("more actions")])
+      ]);
+
+      expect(comp.kebabResident).toBe(false);
+      expect(comp.kebabAction).toBeNull();
+      const last = comp.actionButtonGroups[comp.actionButtonGroups.length - 1];
+      expect(last.actions[last.actions.length - 1].id()).toBe("more actions");
+   });
+
+   describe("rich lane host class", () => {
+      function richLaneHost(mobileDevice: boolean): HTMLElement {
+         TestBed.configureTestingModule({
+            imports: [RichLaneHostComponent],
+            providers: [
+               { provide: ContextProvider, useValue: { composer: false, vsWizard: false, binding: false } },
+               { provide: MiniToolbarService, useValue: {} },
+               { provide: PopComponentService, useValue: { isPopComponentShow: () => false } }
+            ]
+         });
+         const fixture = TestBed.createComponent(RichLaneHostComponent);
+         const toolbar = fixture.debugElement.query(By.directive(MiniToolbar))
+            .componentInstance as MiniToolbar;
+         toolbar.mobileDevice = mobileDevice;
+         fixture.detectChanges();
+         return fixture.nativeElement.querySelector(".mini-toolbar");
+      }
+
+      it("marks the strip on a device that can hover", () => {
+         expect(richLaneHost(false).classList.contains("mini-toolbar--rich-lane")).toBe(true);
+      });
+
+      it("a rich title lane on a mobile device changes nothing", () => {
+         expect(richLaneHost(true).classList.contains("mini-toolbar--rich-lane")).toBe(false);
+      });
    });
 });
 

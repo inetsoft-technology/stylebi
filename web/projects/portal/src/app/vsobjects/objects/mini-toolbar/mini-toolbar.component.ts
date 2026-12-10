@@ -86,6 +86,8 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    @Output() stateClear = new EventEmitter<ActiveStateModel>();
    @Output() stateClearAll = new EventEmitter<ActiveStateModel[]>();
    statesOpen: boolean = false;
+   // Set by the host when the title lane holds a rich title, so the kebab stays in the hover strip.
+   @Input() richTitleLane: boolean = false;
    @Input() visible: boolean = true;
    @Input() forceHide: boolean = false;
    @Input() set forceShow(value: boolean) {
@@ -290,7 +292,8 @@ export class MiniToolbar implements OnChanges, DoCheck, OnDestroy {
    }
 
    get kebabResident(): boolean {
-      return (this.anchorInTitleLane || this.cornerKebab) && !this.mobileDevice;
+      return (this.anchorInTitleLane || this.cornerKebab) && !this.mobileDevice &&
+         !this.richTitleLane;
    }
 
    private get kebabSplit(): { groups: AssemblyActionGroup[], kebab: AssemblyAction } {
