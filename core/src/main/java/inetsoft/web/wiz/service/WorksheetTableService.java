@@ -61,6 +61,7 @@ import inetsoft.web.portal.controller.database.QueryManagerService;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.model.osi.*;
 import inetsoft.web.wiz.request.GetDatabaseTableMetaRequest;
+import inetsoft.web.wiz.worksheet.DateInConditionResolver;
 import inetsoft.web.wiz.worksheet.WorksheetEditService;
 import inetsoft.web.wiz.worksheet.WorksheetMutationSupport;
 import org.springframework.stereotype.Service;
@@ -3277,19 +3278,6 @@ public class WorksheetTableService {
       // unchanged (keeps the item's level).
       int opLevel = ops.size() > 1 ? item.getConditionLevel() + 1 : item.getConditionLevel();
 
-      // A DATE_IN operand that names a built-in date range ("This year", "Last 12 months", ...) is
-      // not a date literal: stored as a raw string on a date-typed AssetCondition it fails to parse
-      // and AbstractCondition.getObject() falls back to the current time, so the filter matched
-      // nothing and raised no error. Use the built-in DateCondition itself, as the composer's
-      // ConditionUtil does.
-      DateCondition builtin = builtinDateCondition(item);
-
-      if(builtin != null) {
-         builtin.setNegated(item.isNegated());
-         list.append(new ConditionItem(ref, builtin, opLevel));
-         return;
-      }
-
       boolean firstOp = true;
 
       for(int op : ops) {
@@ -3299,6 +3287,13 @@ public class WorksheetTableService {
          }
 
          firstOp = false;
+
+         if(op == XCondition.DATE_IN && isNamedRangeOperand(item)) {
+            list.append(new ConditionItem(
+               ref, resolveDateInRange(item, worksheet), opLevel));
+            continue;
+         }
+
          AssetCondition ac = new AssetCondition();
          ac.setOperation(op);
          ac.setType(dataType);
@@ -3315,35 +3310,52 @@ public class WorksheetTableService {
    }
 
    /**
-    * The built-in {@link DateCondition} a DATE_IN item's first VALUE operand names (matched
-    * case-insensitively), or null when the item is not a DATE_IN on a built-in range label.
+    * True when a DATE_IN condition names a date range (a VALUE label such as "Last year"), as
+    * opposed to an expression, session variable or other operand that has its own handling.
     */
-   private static DateCondition builtinDateCondition(WorksheetTable.ConditionItem item) {
-      if(!"DATE_IN".equals(item.getOperation()) || item.getValues() == null ||
-         item.getValues().isEmpty())
-      {
-         return null;
+   private static boolean isNamedRangeOperand(WorksheetTable.ConditionItem item) {
+      List<WorksheetTable.WorksheetConditionValue> values = item.getValues();
+
+      if(values == null || values.size() != 1) {
+         return true;
       }
 
-      WorksheetTable.WorksheetConditionValue v = item.getValues().get(0);
+      String type = values.get(0) == null ? null : values.get(0).getType();
+      return type == null || "VALUE".equals(type);
+   }
 
-      if(v == null || !"VALUE".equals(v.getType()) || !(v.getValue() instanceof String label)) {
-         return null;
+   /**
+    * Resolves a DATE_IN label to the date condition that carries its relative meaning. A label
+    * stored as a plain string is converted to a timestamp on every XML read, so "Last year" and
+    * "This year" would both read back as the moment the worksheet was loaded.
+    *
+    * @throws IllegalArgumentException naming the field when the condition does not carry exactly
+    *                                  one label, or the label is not a known date range.
+    */
+   private static XCondition resolveDateInRange(WorksheetTable.ConditionItem item,
+                                                Worksheet worksheet)
+   {
+      List<WorksheetTable.WorksheetConditionValue> values = item.getValues();
+
+      if(values == null || values.size() != 1) {
+         throw new IllegalArgumentException(
+            "Condition on \"" + item.getField() + "\": DATE_IN takes exactly one date range name " +
+            "(e.g. \"Last year\"), got " + (values == null ? 0 : values.size()) +
+            ". Use BETWEEN for an explicit from/to pair.");
       }
 
-      DateCondition[] builtins = DateCondition.getBuiltinDateConditions();
+      Object label = values.get(0) == null ? null : values.get(0).getValue();
 
-      if(builtins == null) {
-         return null;
+      try {
+         XCondition resolved = DateInConditionResolver.resolve(
+            worksheet, label == null ? null : label.toString().trim());
+         resolved.setNegated(item.isNegated());
+         return resolved;
       }
-
-      for(DateCondition dc : builtins) {
-         if(dc.getName() != null && dc.getName().equalsIgnoreCase(label.trim())) {
-            return (DateCondition) dc.clone();
-         }
+      catch(IllegalArgumentException e) {
+         throw new IllegalArgumentException(
+            "Condition on \"" + item.getField() + "\": " + e.getMessage());
       }
-
-      return null;
    }
 
    private List<Integer> mapOperation(String operation, Boolean equal) {
