@@ -21,8 +21,9 @@ import { TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { TestUtils } from "../../../common/test/test-utils";
 import {
-   ComposerToken, ContextProvider, EmbedToken,
-   ViewerContextProviderFactory
+   BindingContextProviderFactory, ComposerContextProviderFactory, ComposerToken,
+   ContextProvider, EmbedToken, ViewerContextProviderFactory, VSWizardContextProviderFactory,
+   VSWizardPreviewContextProviderFactory
 } from "../../context-provider.service";
 import { InteractService } from "../../../widget/interact/interact.service";
 import { VSTitle } from "./vs-title.component";
@@ -30,7 +31,8 @@ import { VSTitle } from "./vs-title.component";
 @Component({
    selector: "test-app",
    template: "<vs-title [titleFormat]='titleFormat' [titleVisible]='titleVisible' " +
-      "[cornerRadius]='cornerRadius' [richTitle]='richTitle'></vs-title>",
+      "[cornerRadius]='cornerRadius' [richTitle]='richTitle' (editRichTitle)='edits = edits + 1'>" +
+      "</vs-title>",
    standalone: true,
    imports: [VSTitle]
 })
@@ -39,6 +41,7 @@ class TestApp {
    public titleVisible: boolean = true;
    public cornerRadius: string = null;
    public richTitle: any = null;
+   public edits: number = 0;
 }
 
 describe("VSTitle", () => {
@@ -150,5 +153,43 @@ describe("VSTitle", () => {
       fixture.detectChanges();
 
       expect(fixture.nativeElement.querySelector("input")).toBeNull();
+   });
+
+   const dblclickRich = (ctx: ContextProvider) => {
+      TestBed.overrideProvider(ContextProvider, { useValue: ctx });
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.detectChanges();
+      const content = fixture.nativeElement.querySelector(".title-content") as HTMLElement;
+      content.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      fixture.detectChanges();
+      return fixture;
+   };
+
+   it("double-click on a rich title asks for the dialog in the composer", () => {
+      const fixture = dblclickRich(ComposerContextProviderFactory());
+
+      expect(fixture.componentInstance.edits).toBe(1);
+      expect(fixture.nativeElement.querySelector("input")).toBeNull();
+   });
+
+   it("double-click on a rich title does nothing in the viewer and the binding editor", () => {
+      for(const ctx of [ViewerContextProviderFactory(false), BindingContextProviderFactory(true),
+                        ViewerContextProviderFactory(true), VSWizardContextProviderFactory(),
+                        VSWizardPreviewContextProviderFactory()])
+      {
+         TestBed.resetTestingModule();
+         TestBed.configureTestingModule({
+            imports: [TestApp, VSTitle],
+            providers: [
+               { provide: InteractService, useValue: { addInteractable: vi.fn(), removeInteractable: vi.fn(), notify: vi.fn() } }
+            ],
+            schemas: [NO_ERRORS_SCHEMA]
+         });
+         const fixture = dblclickRich(ctx);
+
+         expect(fixture.componentInstance.edits).toBe(0);
+         expect(fixture.nativeElement.querySelector("input")).toBeNull();
+      }
    });
 });

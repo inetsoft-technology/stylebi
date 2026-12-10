@@ -89,6 +89,7 @@ import {
    VSChartPlotResizeEvent,
    VSChartRefreshEvent
 } from "../../event/vs-chart-event";
+import { openRichTitleDialog, sendRichTitle } from "../../dialog/rich-title/rich-title-launcher";
 import { VSChartModel } from "../../model/vs-chart-model";
 import { ShowHyperlinkService } from "../../show-hyperlink.service";
 import { ViewerResizeService } from "../../util/viewer-resize.service";
@@ -1961,6 +1962,19 @@ export class VSChart extends AbstractVSObject<VSChartModel>
 
       this.model.title = title;
       this.viewsheetClient.sendEvent(url, event);
+   }
+
+   openRichTitle(): void {
+      if(!this.model.vizModern) {
+         return;
+      }
+
+      const name = this.getAssemblyName();
+      openRichTitleDialog(
+         { modelService: this.modelService, dialogService: this.modalService },
+         { runtimeId: this.viewsheetClient.runtimeId, objectId: name,
+           variableValues: this.variableValues ? this.variableValues(name) : [] },
+         result => sendRichTitle(this.viewsheetClient, name, result));
    }
 
    titleResizeMove(event: any): void {

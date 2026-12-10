@@ -78,6 +78,7 @@
         [titleWidth]="model.objectFormat.width - (model.padding?.left || 0) - (model.padding?.right || 0)"
         (selectTitle)="selectTitle($event)"
         (changeTitle)="changeTitle($event)"
+        (editRichTitle)="openRichTitle()"
         (titleResizeMove)="titleResizeMove($event)"
         (titleResizeEnd)="titleResizeEnd()"
         [zIndex]="viewer ? zIndex + 1 : 0"

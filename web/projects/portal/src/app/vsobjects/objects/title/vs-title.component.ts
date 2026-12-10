@@ -53,6 +53,7 @@ export class VSTitle implements OnChanges {
    @Input() cornerRadius: string;
    @Output() selectTitle = new EventEmitter<MouseEvent>();
    @Output() changeTitle = new EventEmitter<string>();
+   @Output() editRichTitle = new EventEmitter<void>();
    @Output() titleResizeMove = new EventEmitter<number>();
    @Output() titleResizeEnd = new EventEmitter<any>();
    editingTitle: boolean = false;
@@ -70,6 +71,12 @@ export class VSTitle implements OnChanges {
 
    startEditing() {
       if(this.richTitle) {
+         if(!this.viewer && !this.preview && !this.binding && !this.vsWizard &&
+            !this.vsWizardPreview)
+         {
+            this.editRichTitle.emit();
+         }
+
          return;
       }
 
