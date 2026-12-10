@@ -81,10 +81,10 @@ class ChartVSAssemblyInfoLayoutPaddingTest {
       assertEquals(new Insets(4, 5, 6, 7), info.getLayoutPadding());
    }
 
-   // a marimekko keeps the rotated strip (its coordinate is not rectangular), so no row owns the
-   // top space and the extra space stays
+   // Bug #83738: a marimekko is drawn with the y title row like a rectangular chart, so the row
+   // owns the top space and no extra space is added
    @Test
-   void aMarkedMarimekkoWithAHiddenTitleKeepsTheExtraTopSpace() {
+   void aMarkedMarimekkoWithAYTitleRowAddsNoExtraTopSpace() {
       ChartVSAssemblyInfo info = newChart(VizMark.MODERN_LIGHT, false);
       inetsoft.uql.viewsheet.graph.VSChartInfo cinfo =
          new inetsoft.uql.viewsheet.graph.DefaultVSChartInfo();
@@ -93,7 +93,7 @@ class ChartVSAssemblyInfoLayoutPaddingTest {
       info.setVSChartInfo(cinfo);
       info.getChartDescriptor().getTitlesDescriptor().getYTitleDescriptor().setVisible(true);
 
-      assertEquals(new Insets(10, 5, 6, 7), info.getLayoutPadding());
+      assertEquals(new Insets(4, 5, 6, 7), info.getLayoutPadding());
    }
 
    @Test

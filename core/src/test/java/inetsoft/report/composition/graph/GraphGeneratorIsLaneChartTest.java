@@ -58,7 +58,8 @@ class GraphGeneratorIsLaneChartTest {
    @Test
    void rectangularTypesAreLaneCharts() {
       for(int type : new int[] { GraphTypes.CHART_BAR, GraphTypes.CHART_LINE,
-                                 GraphTypes.CHART_POINT, GraphTypes.CHART_AREA, GraphTypes.CHART_MEKKO })
+                                 GraphTypes.CHART_POINT, GraphTypes.CHART_AREA,
+                                 GraphTypes.CHART_MEKKO })
       {
          assertTrue(GraphGenerator.isLaneChart(info(type)), "type " + type);
       }
