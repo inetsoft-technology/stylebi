@@ -98,6 +98,13 @@ public abstract class Axis extends ChartObject {
    public abstract Optional<String> labelColor();
 
    /**
+    * The flat colour the axis lies on, as #rrggbb: the chart object's background flattened over
+    * the dashboard page. Only a modern chart on the default page colour with a flat background
+    * has it; the client tests the label colour's contrast against it for the focus ring.
+    */
+   public abstract Optional<String> backgroundColor();
+
+   /**
     * Whether the sort filed is calc agg.
     * @return
     */

@@ -39,4 +39,10 @@ export interface Axis extends ChartObject {
    sortFieldIsCalc?: boolean;
    /** The colour (#rrggbb) the axis labels are drawn in; the hover cue of a linked label uses it. */
    labelColor?: string;
+   /**
+    * The flat colour (#rrggbb) the axis lies on, a modern chart's object background flattened over
+    * the default dashboard page. Absent for an unknown or non-flat background and for a dashboard
+    * with its own page colour: the focus ring of a linked label then uses its fallback band.
+    */
+   backgroundColor?: string;
 }

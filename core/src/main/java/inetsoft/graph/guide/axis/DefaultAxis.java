@@ -1868,9 +1868,11 @@ public class DefaultAxis extends Axis {
     * Get the baseline of the text a label draws: the line the client draws a hover underline
     * along. For a label of several lines it is the last (lowest) line.
     * Call after prepareLabels().
-    * @return {startX, startY, endX, endY, lineHeight} in graph coordinates (y up), or null if
-    * the label is drawn in a way the baseline is not known for (a composite label, or lines
-    * spaced out across the label).
+    * @return {startX, startY, endX, endY, lineHeight, descent, lineCount, widestLineWidth,
+    * lastLineOffset} in graph coordinates (y up), or null if the label is drawn in a way the
+    * baseline is not known for (a composite label, or lines spaced out across the label). The
+    * last four describe the text region the client frames: the font descent, the number of lines,
+    * the width of the widest line, and how far the last line starts inside the widest one.
     */
    public double[] getLabelBaseline(VDimensionLabel vl) {
       if(vl.getLabel() instanceof CompositeLabel || !Double.isNaN(vl.getTextSpec().getLineSpacing()))
@@ -1890,10 +1892,12 @@ public class DefaultAxis extends Axis {
       // the text draws at its fractional advance, as in LabelBox
       double w = Math.max(fm.stringWidth(last), font.getStringBounds(last, DRAWN_TEXT).getWidth());
       double tx = 0;
+      double widest = w;
 
       // the lines are aligned within the widest one, as VLabel.paint() does
       if(dlabels.length > 1) {
          double mw = GTool.stringWidth(dlabels, font);
+         widest = Math.max(mw, w);
 
          if(vl.getAlignmentX() == GraphConstants.RIGHT_ALIGNMENT) {
             tx = mw - fm.stringWidth(last);
@@ -1910,7 +1914,7 @@ public class DefaultAxis extends Axis {
       // the last line's baseline is the descent above the text position
       double y = fm.getDescent();
       double[] local = { tx, y, tx + w, y };
-      double[] box = new double[5];
+      double[] box = new double[9];
 
       for(int i = 0; i < 2; i++) {
          box[i * 2] = pos.getX() + local[i * 2] * cos - local[i * 2 + 1] * sin;
@@ -1918,6 +1922,10 @@ public class DefaultAxis extends Axis {
       }
 
       box[4] = fm.getHeight();
+      box[5] = fm.getDescent();
+      box[6] = dlabels.length;
+      box[7] = widest;
+      box[8] = tx;
       return box;
    }
 

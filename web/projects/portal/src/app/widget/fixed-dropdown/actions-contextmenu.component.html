@@ -18,6 +18,7 @@
 @if (visibleActions.length > 0) {
   <div
     class="dropdown-pane contextmenu-container"
+    [attr.role]="keyboardNav ? 'menu' : null"
     [class.contextmenu-grouped]="groupDividers">
     @for (group of visibleActions; track group; let _first = $first; let i = $index) {
       @if (!_first) {
@@ -27,6 +28,8 @@
         @if (itemVisible(action)) {
           <a class="dropdown-item"
             [attr.data-menu-id]="action.id()"
+            [attr.role]="keyboardNav ? 'menuitem' : null"
+            [attr.tabindex]="keyboardNav ? -1 : null"
             [class.disable-link]="!action.enabled()"
             [class.selected]="isFocused(i, j)"
             [ngClass]="action.classes && action.classes()"
@@ -43,6 +46,8 @@
         @if (action.visible() && action.link) {
           <a class="dropdown-item"
             [attr.data-menu-id]="action.id()"
+            [attr.role]="keyboardNav ? 'menuitem' : null"
+            [attr.tabindex]="keyboardNav ? -1 : null"
             [class.disable-link]="!action.enabled()"
             [class.selected]="isFocused(i, j)"
             [ngClass]="action.classes && action.classes()"

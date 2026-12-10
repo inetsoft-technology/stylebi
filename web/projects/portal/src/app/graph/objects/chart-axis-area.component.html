@@ -26,6 +26,14 @@
     [style.min-width.px]="minWidth"
     [class.prevent-drag]="resizeCursor"
     [class.no-actions]="chartObject.layoutBounds.width < 3 || chartObject.layoutBounds.height < 3"
+    [attr.tabindex]="keyboardStop ? 0 : null"
+    [attr.role]="keyboardStop ? 'toolbar' : null"
+    [attr.aria-orientation]="keyboardStop ? keyboardOrientation : null"
+    [attr.aria-label]="keyboardStop ? keyboardName : null"
+    [attr.aria-activedescendant]="keyboardStop ? activeDescendant : null"
+    (focus)="onHostFocus()"
+    (blur)="onHostBlur()"
+    (keydown)="onKeydown($event)"
     outOfZone
     (onMousemove)="onMove($event)"
     (onMouseenter)="showDrill()"
@@ -67,6 +75,20 @@
         title="">
       </canvas>
     </div>
+    @if (keyboardStop) {
+      <!-- the labels in view, for aria-activedescendant: hidden, no pointer events, no layout -->
+      @for (p of proxies; track p.key) {
+        <div class="chart-axis-area__proxy"
+          [id]="p.id"
+          [attr.role]="p.role"
+          [attr.aria-label]="p.name"
+          [attr.aria-haspopup]="p.hasMenu ? 'menu' : null"
+          [attr.aria-description]="p.description"
+          [attr.aria-posinset]="p.position"
+          [attr.aria-setsize]="p.size">
+        </div>
+      }
+    }
     @if (this.showSortIcon && isActionVisibleInViewer('Sort Axis')) {
       @if (vizModern) {
         <div

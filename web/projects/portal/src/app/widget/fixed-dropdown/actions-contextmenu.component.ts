@@ -22,6 +22,7 @@ import {
    ElementRef,
    EventEmitter,
    forwardRef,
+   inject,
    Inject,
    Input,
    NgZone,
@@ -58,7 +59,16 @@ export class ActionsContextmenuComponent implements OnDestroy {
    @Input() actionVisible: (action: AssemblyAction) => boolean;
    // Draws the dividers between groups; off by default so other menus render unchanged.
    @Input() groupDividers: boolean = false;
+   // Opt-in (default false): the menu is operated from the keyboard (an axis label opens it that
+   // way). Focus goes to the first item and Up/Down/Home/End/Enter/Space/Escape/Tab work in it. Every
+   // other opener leaves it off and its markup and key handling are unchanged.
+   @Input() keyboardNav: boolean = false;
    @Output() onClose = new EventEmitter<void>();
+   // keyboardNav: where focus goes back to when Escape or Tab closes the menu
+   returnFocus: HTMLElement = null;
+   private readonly elementRef: ElementRef<HTMLElement> = inject(ElementRef);
+   private keydownListener: (e: KeyboardEvent) => void = null;
+   private keyboardIndex = -1;
    visibleActions: AssemblyActionGroup[] = [];
    instance: ActionsContextmenuComponent;
    dropdownRef: DropdownRef;
@@ -90,6 +100,8 @@ export class ActionsContextmenuComponent implements OnDestroy {
    }
 
    ngOnDestroy(): void {
+      this.stopKeyboard();
+
       if(this.childSubscription) {
          this.childSubscription.unsubscribe();
          this.childSubscription = null;
@@ -152,6 +164,144 @@ export class ActionsContextmenuComponent implements OnDestroy {
 
    closeSelf() {
       this.onClose.emit();
+   }
+
+   /**
+    * The items in the order they are rendered, for the keyboard: an item the menu shows, and a
+    * link item the menu shows after it.
+    */
+   private keyboardEntries(): { group: number, action: number, def: AssemblyAction,
+                                link: boolean }[]
+   {
+      const entries = [];
+
+      this.visibleActions.forEach((group, i) => group.actions.forEach((def, j) => {
+         if(this.itemVisible(def)) {
+            entries.push({ group: i, action: j, def, link: false });
+         }
+
+         if(def.visible() && def.link) {
+            entries.push({ group: i, action: j, def, link: true });
+         }
+      }));
+
+      return entries;
+   }
+
+   private keyboardAnchors(): HTMLElement[] {
+      return Array.from(this.elementRef.nativeElement.querySelectorAll("a.dropdown-item"));
+   }
+
+   /**
+    * keyboardNav: focus the first enabled item with the menu's focused-item style and listen for
+    * the menu keys. Called once the menu is on the page.
+    */
+   focusFirst(): void {
+      if(!this.keyboardNav) {
+         return;
+      }
+
+      if(!this.keydownListener) {
+         this.keydownListener = (e) => this.onKeyboard(e);
+         this.elementRef.nativeElement.addEventListener("keydown", this.keydownListener);
+      }
+
+      const first = this.keyboardEntries().findIndex(e => e.def.enabled());
+
+      if(first >= 0) {
+         this.focusEntry(first);
+      }
+   }
+
+   private stopKeyboard(): void {
+      if(this.keydownListener) {
+         this.elementRef.nativeElement.removeEventListener("keydown", this.keydownListener);
+         this.keydownListener = null;
+      }
+   }
+
+   private focusEntry(index: number): void {
+      const entries = this.keyboardEntries();
+      const entry = entries[index];
+
+      if(!entry) {
+         return;
+      }
+
+      this.keyboardIndex = index;
+      this.focusedGroup = entry.group;
+      this.focusedAction = entry.action;
+      this.changeDetectorRef.detectChanges();
+      this.keyboardAnchors()[index]?.focus({ preventScroll: true });
+   }
+
+   private step(direction: number): void {
+      const entries = this.keyboardEntries();
+
+      for(let i = this.keyboardIndex + direction; i >= 0 && i < entries.length; i += direction) {
+         if(entries[i].def.enabled()) {
+            this.focusEntry(i);
+            return;
+         }
+      }
+   }
+
+   private onKeyboard(event: KeyboardEvent): void {
+      if(event.altKey || event.ctrlKey || event.metaKey) {
+         return;
+      }
+
+      const entries = this.keyboardEntries();
+      const enabled = entries.map((e, i) => e.def.enabled() ? i : -1).filter(i => i >= 0);
+      let handled = true;
+
+      switch(event.key) {
+      case "ArrowDown":
+         this.step(1);
+         break;
+      case "ArrowUp":
+         this.step(-1);
+         break;
+      case "Home":
+         this.focusEntry(enabled[0]);
+         break;
+      case "End":
+         this.focusEntry(enabled[enabled.length - 1]);
+         break;
+      case "Enter":
+      case " ":
+         if(entries[this.keyboardIndex]?.def.enabled()) {
+            const entry = entries[this.keyboardIndex];
+
+            if(entry.link) {
+               this.keyboardAnchors()[this.keyboardIndex]?.click();
+            }
+            else {
+               this.onClick(entry.def);
+            }
+
+            this.returnFocus?.focus?.();
+         }
+
+         break;
+      case "Escape":
+         this.closeSelf();
+         this.returnFocus?.focus?.();
+         break;
+      case "Tab":
+         // closes and moves on: the next Tab stop after the trigger, as a Tab from it would
+         this.closeSelf();
+         this.returnFocus?.focus?.();
+         handled = false;
+         break;
+      default:
+         handled = false;
+      }
+
+      if(handled) {
+         event.preventDefault();
+         event.stopPropagation();
+      }
    }
 
    getElementAbsoluteTop(elem: ElementRef) {

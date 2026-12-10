@@ -21,6 +21,7 @@ import { GraphTypes } from "../../common/graph-types";
 import { ChartConstants } from "../../common/util/chart-constants";
 import { Axis } from "./axis";
 import { ChartAreaName } from "./chart-area-name";
+import { CanvasOverlays } from "./chart-canvas-overlay";
 import { ChartModel } from "./chart-model";
 import { ChartObject } from "./chart-object";
 import { ChartRegion } from "./chart-region";
@@ -867,6 +868,14 @@ export namespace ChartTool {
                                vizModern: boolean = false): void
    {
       if(context && regions) {
+         // the area keeps something on top of its canvas (the focus ring of an axis label): a
+         // selected region that has it is not outlined as well
+         const overlay = CanvasOverlays.get(context.canvas);
+
+         if(overlay) {
+            regions = regions.filter(region => !overlay.suppresses(region));
+         }
+
          let deviceRatio = window.devicePixelRatio;
          let nativeElement = context.canvas;
          let rect = nativeElement.getBoundingClientRect();
@@ -1190,6 +1199,9 @@ export namespace ChartTool {
 
             context.stroke();
          }
+
+         // a direct draw wipes the canvas: the overlay goes back on top afterwards
+         CanvasOverlays.drawn(context.canvas);
       }
       else {
          throw new TypeError("drawShape parameters cannot be null");

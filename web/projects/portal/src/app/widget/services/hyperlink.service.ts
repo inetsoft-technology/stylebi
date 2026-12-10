@@ -19,6 +19,7 @@ import { AssetEntry, createAssetEntry } from "../../../../../shared/data/asset-e
 import { AppInfoService } from "../../../../../shared/util/app-info.service";
 import { CommonKVModel } from "../../common/data/common-kv-model";
 import { DropdownOptions } from "../fixed-dropdown/dropdown-options";
+import { DropdownRef } from "../fixed-dropdown/fixed-dropdown-ref";
 import { AssemblyActionGroup } from "../../common/action/assembly-action-group";
 import { FixedDropdownService } from "../fixed-dropdown/fixed-dropdown.service";
 import { ActionsContextmenuComponent } from "../fixed-dropdown/actions-contextmenu.component";
@@ -40,6 +41,17 @@ import { ViewDataService } from "../../viewer/services/view-data.service";
 import { ViewConstants } from "../../viewer/view-constants";
 
 const SHOW_DRILL = "../api/get-drill-model";
+
+/**
+ * Set on the event that opens a link menu from the keyboard (an axis label, Bug #83491). The menu
+ * is then operated with the keys and focus goes back to returnFocus when it closes with Escape or
+ * Tab. A mouse event has none and the menu is as it always was.
+ */
+export interface KeyboardMenu {
+   returnFocus: HTMLElement;
+   /** called once when the menu is gone, however it closed */
+   closed?: () => void;
+}
 
 @Injectable()
 export abstract class HyperlinkService implements OnDestroy {
@@ -88,7 +100,8 @@ export abstract class HyperlinkService implements OnDestroy {
    public createActionsContextmenu(dropdownService: FixedDropdownService,
                                    actions: AssemblyActionGroup[], event: any,
                                    xPos: number, yPos: number,
-                                   isForceTab: boolean = false): void
+                                   isForceTab: boolean = false,
+                                   keyboard: KeyboardMenu = null): void
    {
       if(this.singleClick && actions.length == 1 && actions[0].actions.length == 1) {
          actions[0].actions[0].action(event);
@@ -106,7 +119,33 @@ export abstract class HyperlinkService implements OnDestroy {
          contextmenu.sourceEvent = event;
          contextmenu.forceTab = isForceTab;
          contextmenu.actions = actions;
+
+         if(keyboard) {
+            this.operateFromKeyboard(dropdownRef, contextmenu, keyboard);
+         }
       });
+   }
+
+   private operateFromKeyboard(dropdownRef: DropdownRef, contextmenu: ActionsContextmenuComponent,
+                               keyboard: KeyboardMenu): void
+   {
+      let closed = false;
+      const finish = () => {
+         if(!closed) {
+            closed = true;
+            keyboard.closed?.();
+         }
+      };
+
+      contextmenu.keyboardNav = true;
+      contextmenu.returnFocus = keyboard.returnFocus;
+      contextmenu.onClose.subscribe(() => {
+         dropdownRef.close();
+         finish();
+      });
+      dropdownRef.dropdownInstance.onClose.subscribe(() => finish());
+      // after the dropdown has been placed
+      dropdownRef.dropdownInstance.onOpen.subscribe(() => contextmenu.focusFirst());
    }
 
    public createHyperlinkActions(hyperlinks: HyperlinkModel[], linkUri?: string,
@@ -310,7 +349,8 @@ export abstract class HyperlinkService implements OnDestroy {
 
       let xPos = event.clientX;
       let yPos = event.clientY;
-      this.createActionsContextmenu(dropdownService, [actions], event, xPos, yPos, isForceTab);
+      this.createActionsContextmenu(dropdownService, [actions], event, xPos, yPos, isForceTab,
+                                    (<any> event).keyboardMenu || null);
       event.preventDefault();
    }
 

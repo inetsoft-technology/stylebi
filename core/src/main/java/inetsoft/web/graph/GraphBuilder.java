@@ -674,6 +674,11 @@ public class GraphBuilder {
          // (the classic look ships no cue fields)
          if(chartArea != null && chartArea.isModern()) {
             axisBuilder.labelColor(getAxisLabelColor(axisArea));
+            Color background = getAxisBackground();
+
+            if(background != null) {
+               axisBuilder.backgroundColor("#" + Tool.colorToHTMLString(background));
+            }
          }
 
          chartObject = axisBuilder.build();
@@ -1605,6 +1610,50 @@ public class GraphBuilder {
       }
 
       return "#" + Tool.colorToHTMLString(color);
+   }
+
+   /**
+    * Get the flat colour a modern chart's axis lies on: the object's background flattened over
+    * the dashboard page. Null when it is not known to be flat or the page is not the default
+    * one: the page has its own colour, or the background is a gradient. The helpers flatten over
+    * the default page colours only.
+    */
+   private Color getAxisBackground() {
+      if(assembly == null || assembly.getViewsheet() == null) {
+         return null;
+      }
+
+      VSAssemblyInfo info = assembly.getVSAssemblyInfo();
+      VSCompositeFormat format = info.getFormat();
+      VizContext ctx = VizContext.of(info);
+      VSCompositeFormat page = assembly.getViewsheet().getFormatInfo()
+         .getFormat(VSAssemblyInfo.OBJECTPATH);
+      Color pageColor = VSObjectChromeDefaults.pageBackground(ctx);
+      Color pageActual = page == null ? null : page.getBackground();
+
+      // a page with its own colour (or none known) is not the backdrop the helpers flatten over
+      if(pageActual == null || !sameRgb(pageActual, pageColor)) {
+         return null;
+      }
+
+      if(format == null) {
+         return pageColor;
+      }
+
+      if(format.getGradientColor() != null) {
+         return null;
+      }
+
+      if(format.isDefaultCardTintAlpha()) {
+         return VSObjectChromeDefaults.cardComposite(ctx);
+      }
+
+      Color bg = format.getBackground();
+      return bg == null ? pageColor : VSObjectChromeDefaults.flattenOver(bg, pageColor);
+   }
+
+   private static boolean sameRgb(Color a, Color b) {
+      return (a.getRGB() & 0xFFFFFF) == (b.getRGB() & 0xFFFFFF);
    }
 
    /**

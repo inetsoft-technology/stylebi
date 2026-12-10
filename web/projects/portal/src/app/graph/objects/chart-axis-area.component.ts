@@ -47,7 +47,26 @@ import { FlyoverInfo } from "../model/flyover-info";
 import { ChartTile } from "../model/chart-tile";
 import { ChartImageDirective } from "./chart-image.directive";
 import { OutOfZoneDirective } from "../../widget/directive/out-of-zone.directive";
+import { Tool } from "../../../../../shared/util/tool";
+import { ChartFocusRing } from "../model/chart-focus-ring";
+import { CanvasOverlay, CanvasOverlays } from "../model/chart-canvas-overlay";
+import { KeyboardMenu } from "../../widget/services/hyperlink.service";
 
+/** What the screen reader gets for a label the keyboard reaches (a hidden proxy element). */
+export interface AxisLabelProxy {
+   id: string;
+   key: string;
+   name: string;
+   role: "button" | "link";
+   hasMenu: boolean;
+   description: string;
+   position: number;
+   size: number;
+}
+
+
+// numbers the axis areas of the page, for the ids of their label proxies
+let nextAxisId = 0;
 
 @Component({
     selector: "chart-axis-area",
@@ -123,9 +142,40 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    resizeIdx: number = 0;
    altDown = false;
    private readonly debounceKey: string = "chart_dataTipEvent";
+   // keyboard access to the linked labels (Bug #83491)
+   // the label that has keyboard focus, or had it last: metaIdx + rowIdx + valIdx
+   private focusKey: string = null;
+   // where along the axis the focused label is, to find its neighbour when it is gone
+   private focusPos = 0;
+   // the host has DOM focus
+   private hostFocused = false;
+   // the ring shows: set by a keyboard action, cleared by a mouse press and when focus leaves
+   private ringOn = false;
+   // the pointer went down on the area and the focus it gives is not the keyboard's
+   private pointerFocus = false;
+   // the browser took the focus away because the chart was hidden while it reloaded (a refresh):
+   // the focus goes back to the host when it shows again
+   private restoreTimer: any = null;
+   // the proxy ids are unique across the charts of a page (aria-activedescendant looks them up in
+   // the whole document) and stay the same for the life of the area
+   private readonly idPrefix = "axis-" + (nextAxisId++);
+   // the link menu opened from a label is open
+   private menuOpen = false;
+   private grid: ChartFocusRing.Grid = null;
+   private gridRegions: ChartRegion[] = null;
+   private gridModel: ChartModel = null;
+   private obstacles = new Map<ChartRegion, number[][][]>();
+   // the labels in view, for the screen reader
+   proxies: AxisLabelProxy[] = [];
+   private readonly overlay: CanvasOverlay = {
+      paint: () => this.drawRing(),
+      suppresses: (region) => this.ringKey() != null &&
+         ChartFocusRing.labelKey(region) === this.ringKey()
+   };
 
    @Input() set model(model: ChartModel) {
       this._model = model;
+      this.grid = null;
       this.updateCanvas();
       this.updateRegionTree();
    }
@@ -173,7 +223,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
 
          // the cue marks belong to the canvas, so they are back at once rather than after the
          // debounce below
-         if(this.linkCueEnabled) {
+         if(this.linkCueEnabled || this.ringKey() != null) {
             this.redrawCanvas();
          }
 
@@ -228,20 +278,21 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       const color = this.chartObject?.labelColor;
 
       // without the colour the server rendered the labels in (an old model) there is no cue
-      if(!context || !color || !this.linkCueEnabled) {
-         return;
+      if(context && color && this.linkCueEnabled) {
+         if(this.isTouchOnly()) {
+            this.hoverRegion = null;
+            this.dotStats = ChartTool.drawLinkDots(context, this.chartObject.regions, color,
+                                                   this.canvasX, this.canvasY, this.viewsheetScale,
+                                                   (region) => !this.isAxisLine(region));
+         }
+         else if(this.hoverRegion) {
+            ChartTool.drawLinkUnderline(context, this.hoverRegion, color, this.canvasX,
+                                        this.canvasY, this.viewsheetScale);
+         }
       }
 
-      if(this.isTouchOnly()) {
-         this.hoverRegion = null;
-         this.dotStats = ChartTool.drawLinkDots(context, this.chartObject.regions, color,
-                                                this.canvasX, this.canvasY, this.viewsheetScale,
-                                                (region) => !this.isAxisLine(region));
-      }
-      else if(this.hoverRegion) {
-         ChartTool.drawLinkUnderline(context, this.hoverRegion, color, this.canvasX, this.canvasY,
-                                     this.viewsheetScale);
-      }
+      // the ring is last: on top of the selection outline and the hover underline
+      this.drawRing();
    }
 
    /**
@@ -254,7 +305,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    }
 
    protected scaleChanged(): void {
-      if(this.linkCueEnabled) {
+      if(this.linkCueEnabled || this.ringKey() != null) {
          this.drawSelectedRegions();
       }
    }
@@ -319,6 +370,7 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    }
 
    protected cleanup(): void {
+      this.cancelRestore();
       this.clearDocMouseListener();
    }
 
@@ -587,6 +639,16 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    }
 
    onDown(event: MouseEvent): void {
+      // a press on the area gives it focus, but not the keyboard's: no ring
+      if(event.type === "pointerdown" || event.type === "mousedown") {
+         this.pointerFocus = true;
+
+         if(this.ringOn) {
+            this.ringOn = false;
+            this.refreshRing();
+         }
+      }
+
       // A press on the sort icon is not an axis gesture: disarm so the matching pointerup
       // doesn't select the label under the icon or start a resize.
       if(this.isSortIconEvent(event)) {
@@ -616,6 +678,8 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    }
 
    onUp(event: MouseEvent): void {
+      this.pointerFocus = false;
+
       if(this.isMouseDown && event.clientX == this.eventXdown && event.clientY == this.eventYdown &&
          !this.isSortIconEvent(event) &&
          (event.type === "pointerup" || event.type === "contextmenu"
@@ -826,6 +890,8 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
    public updateChartObject(): void {
       // the labels under the pointer belong to the old chart object
       this.hoverRegion = null;
+      this.grid = null;
+      this.syncFocus();
 
       if(this.chartObject.axisType == "x") {
          this.chartObject.axisOps = this.chartObject.axisOps.reverse();
@@ -995,5 +1061,545 @@ export class ChartAxisArea extends ChartObjectAreaBase<Axis> implements OnChange
       return this.chartObject.axisType == "y" ?
          Math.max(0, height - ChartAxisArea.DRILL_PILL_LENGTH - 2) :
          Math.min(this.getLabelCenter(height), height - 9);
+   }
+
+   // ------------------------------------------------------------------------------------------
+   // keyboard access to the linked labels (Bug #83491)
+
+   /**
+    * Whether the labels of this axis can be reached from the keyboard: the chart's own modern mark,
+    * the viewer (not the Composer, its preview or the wizard), not a data-tip popup, and the label
+    * colour the server rendered. The hyperlink indicator does not enter: with it off the stop and
+    * the ring stay, only the hover underline and the touch dots go.
+    */
+   private get keyboardEnabled(): boolean {
+      return this.vizModern && !!this.supportHyperlink && !this.previewMode && !this.isDataTip &&
+         !this.vsWizard && !this.vsWizardPreview && !!this.chartObject?.labelColor;
+   }
+
+   /** The labels the keyboard reaches, arranged; empty when keyboard access is off. */
+   private getGrid(): ChartFocusRing.Grid {
+      if(!this.keyboardEnabled || !this.chartObject?.regions) {
+         return { lines: [], all: [] };
+      }
+
+      if(!this.grid || this.gridRegions !== this.chartObject.regions ||
+         this.gridModel !== this.model)
+      {
+         const regions = this.chartObject.regions;
+         this.gridRegions = regions;
+         this.gridModel = this.model;
+         this.grid = ChartFocusRing.arrange(
+            regions.filter(r => ChartFocusRing.isReachable(r, (x) => this.isAxisLine(x))),
+            this.chartObject.areaName,
+            (r) => this.model.regionMetaDictionary ? ChartTool.getDim(this.model, r) : "");
+         this.obstacles = new Map<ChartRegion, number[][][]>();
+         this.updateProxies();
+      }
+
+      return this.grid;
+   }
+
+   /** Whether the axis is one Tab stop: it has at least one label the keyboard reaches. */
+   get keyboardStop(): boolean {
+      return this.getGrid().all.length > 0;
+   }
+
+   get keyboardOrientation(): string {
+      return this.chartObject?.axisType == "y" ? "vertical" : "horizontal";
+   }
+
+   /** The name of the stop: the field of the axis and "links", for example "Category links". */
+   get keyboardName(): string {
+      const fields = (this.chartObject?.axisFields || []).filter(f => !!f);
+      return fields.length ? fields.join(", ") + " _#(js:links)" : "_#(js:links)";
+   }
+
+   /** The proxy the screen reader is told has focus. */
+   get activeDescendant(): string {
+      const label = this.ringLabel();
+      return label ? this.proxyId(label.key) : null;
+   }
+
+   private proxyId(key: string): string {
+      return this.idPrefix + "-" + (this.chartObject?.areaName || "axis") + "-label-" +
+         key.replace(/\//g, "-");
+   }
+
+   /** The key of the label the ring is on, or null when no ring shows. */
+   private ringKey(): string {
+      return this.ringOn && this.focusKey != null && (this.hostFocused || this.menuOpen) &&
+         this.keyboardEnabled ? this.focusKey : null;
+   }
+
+   private ringLabel(): ChartFocusRing.Label {
+      const key = this.ringKey();
+      return key == null ? null : this.getGrid().all.find(l => l.key === key) || null;
+   }
+
+   /** The text of the label for the screen reader: the tooltip text when there is one. */
+   private labelName(region: ChartRegion): string {
+      const tip = region.tipIdx >= 0 ? this.model?.stringDictionary?.[region.tipIdx] : null;
+      const text = tip ? Tool.unescapeHTML(tip).replace(/<[^>]*>/g, "").trim() : "";
+      return text || ChartTool.getVal(this.model, region) || "";
+   }
+
+   /** The labels in view get a hidden proxy for aria-activedescendant. */
+   private updateProxies(): void {
+      const grid = this.grid;
+
+      if(!grid || !this.chartObject?.layoutBounds) {
+         this.proxies = [];
+         return;
+      }
+
+      const horizontal = this.chartObject.axisType != "y";
+      const from = horizontal ? this.canvasX : this.canvasY;
+      const to = from + (horizontal ? this.chartObject.layoutBounds.width :
+                         this.chartObject.layoutBounds.height);
+
+      this.proxies = grid.all
+         .filter(l => l.key === this.focusKey || l.pos >= from && l.pos <= to)
+         .map(l => {
+            const links = l.region.hyperlinks.length;
+            return {
+               id: this.proxyId(l.key),
+               key: l.key,
+               name: this.labelName(l.region),
+               role: links > 1 ? "button" : "link",
+               hasMenu: links > 1,
+               description: links > 1 ? Tool.formatCatalogString("_#(js:axis.label.linksMenu)", [links]) : "_#(js:link)",
+               position: l.index + 1,
+               size: grid.all.length
+            } as AxisLabelProxy;
+         });
+   }
+
+   /** Focus came to the area (Tab, Shift+Tab, a click or a script). */
+   onHostFocus(): void {
+      this.hostFocused = true;
+      const byPointer = this.pointerFocus;
+      this.pointerFocus = false;
+
+      if(byPointer) {
+         return;
+      }
+
+      const grid = this.getGrid();
+
+      // the label last focused if it is still reachable, else the first
+      const label = grid.all.find(l => l.key === this.focusKey) || grid.all[0];
+
+      if(label) {
+         this.focusLabel(label);
+      }
+   }
+
+   /** Focus left the area; the ring stays while the link menu it opened is open. */
+   onHostBlur(): void {
+      this.hostFocused = false;
+      // a press that ended elsewhere never reached onUp: it must not make the next Tab entry
+      // look like a mouse focus
+      this.pointerFocus = false;
+
+      // an area that gets hidden loses its focus: the chart hides itself while it reloads after
+      // a refresh or a model update, and nothing but this brings the focus back
+      if(this.ringOn && this.isHidden()) {
+         this.scheduleRestore(200);
+      }
+
+      this.refreshRing();
+   }
+
+   private isHidden(): boolean {
+      const host: HTMLElement = this.axisArea?.nativeElement;
+      return !!host && host.isConnected && getComputedStyle(host).visibility === "hidden";
+   }
+
+   private cancelRestore(): void {
+      if(this.restoreTimer != null) {
+         clearTimeout(this.restoreTimer);
+         this.restoreTimer = null;
+      }
+   }
+
+   /** Wait for the area to show again, then give it the focus, if the user has not moved it. */
+   private scheduleRestore(tries: number): void {
+      this.cancelRestore();
+
+      this.restoreTimer = setTimeout(() => {
+         this.restoreTimer = null;
+         const host: HTMLElement = this.axisArea?.nativeElement;
+         const active = document.activeElement;
+
+         // the focus moved on, the host is gone or it is no stop any more (the More button took
+         // the focus then, see syncFocus)
+         if(!host?.isConnected || active && active !== document.body ||
+            this.focusKey == null || !this.keyboardStop)
+         {
+            return;
+         }
+
+         if(this.isHidden()) {
+            if(tries > 0) {
+               this.scheduleRestore(tries - 1);
+            }
+         }
+         else {
+            host.focus({ preventScroll: true });
+         }
+      }, 50);
+   }
+
+   private focusLabel(label: ChartFocusRing.Label): void {
+      this.focusKey = label.key;
+      this.focusPos = label.pos;
+      this.ringOn = true;
+      this.updateProxies();
+      this.ensureVisible(label);
+      this.refreshRing();
+      this.changeRef.detectChanges();
+   }
+
+   /**
+    * Put the ring on or take it off: the canvas keeps the ring on top of the selection and
+    * redraws now, not after the scroll debounce.
+    */
+   private refreshRing(): void {
+      const canvas = this.getContext()?.canvas;
+      CanvasOverlays.set(canvas, this.ringKey() != null ? this.overlay : null);
+      this.redrawCanvas();
+   }
+
+   /** The keys of the stop. Moves are by visual order; Enter and Space do what a click does. */
+   onKeydown(event: KeyboardEvent): void {
+      if(!this.keyboardStop || event.altKey || event.ctrlKey || event.metaKey ||
+         event.shiftKey)
+      {
+         return;
+      }
+
+      const horizontal = this.chartObject.axisType != "y";
+      let move: ChartFocusRing.Move = null;
+      let activate = false;
+
+      switch(event.key) {
+      case "ArrowRight":
+         move = horizontal ? "next" : "across-forward";
+         break;
+      case "ArrowLeft":
+         move = horizontal ? "previous" : "across-back";
+         break;
+      case "ArrowDown":
+         move = horizontal ? "across-forward" : "next";
+         break;
+      case "ArrowUp":
+         move = horizontal ? "across-back" : "previous";
+         break;
+      case "Home":
+         move = "first";
+         break;
+      case "End":
+         move = "last";
+         break;
+      case "Enter":
+      case " ":
+      case "Spacebar":
+         activate = true;
+         break;
+      default:
+         return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      const grid = this.getGrid();
+      let current = grid.all.find(l => l.key === this.focusKey) || grid.all[0];
+
+      // the first key after a click only shows where the focus is
+      if(!this.ringOn) {
+         this.focusLabel(current);
+         return;
+      }
+
+      if(activate) {
+         this.activate(current);
+         return;
+      }
+
+      // Up and Down on an x axis, Left and Right on a y axis, change the row or column; the
+      // nearest to the plot is first, so "towards the plot" is towards the start
+      const area = this.chartObject.areaName;
+      const target = ChartFocusRing.move(grid, current, move,
+                                         area === "top_x_axis" || area === "left_y_axis");
+
+      if(target) {
+         this.focusLabel(target);
+      }
+   }
+
+   /**
+    * Do what a click does: the label becomes the chart's selected region, then the link action
+    * runs (a single link is followed, two or more open the menu at the ring).
+    */
+   private activate(label: ChartFocusRing.Label): void {
+      const context = this.getContext();
+      const regions = [label.region];
+
+      this.selectRegion.emit({
+         chartObject: this.chartObject,
+         context,
+         canvasX: this.canvasX,
+         canvasY: this.canvasY,
+         regions: regions,
+         isCtrl: false,
+         isShift: false
+      });
+
+      if(this.flyover) {
+         this.sendFlyover.emit({
+            chartObject: this.chartObject,
+            areaName: this.getAreaName(),
+            regions,
+            context,
+            canvasX: this.canvasX,
+            canvasY: this.canvasY
+         } as any);
+      }
+
+      this.showHyperlink.emit(this.anchoredEvent(label));
+   }
+
+   /**
+    * The event the link action gets: a click at the lower left of the ring, 2 px below its
+    * lower edge, marked as opened from the keyboard.
+    */
+   private anchoredEvent(label: ChartFocusRing.Label): MouseEvent {
+      const canvas: HTMLCanvasElement = this.objectCanvas?.nativeElement;
+      const rect = canvas?.getBoundingClientRect?.();
+      const layout = this.ringLayout(label);
+      const dpr = window.devicePixelRatio || 1;
+      let x = rect?.left || 0;
+      let y = rect?.top || 0;
+
+      if(layout && rect) {
+         x += Math.min(...layout.corners.map(c => c[0])) / dpr;
+         y += Math.max(...layout.corners.map(c => c[1])) / dpr + 2;
+      }
+
+      const event = new MouseEvent("click", { clientX: x, clientY: y, button: 0,
+                                             cancelable: true });
+      const host: HTMLElement = this.axisArea?.nativeElement;
+      const keyboard: KeyboardMenu = {
+         returnFocus: host,
+         closed: () => {
+            const wasOpen = this.menuOpen;
+            this.menuOpen = false;
+
+            if(wasOpen) {
+               this.refreshRing();
+            }
+         }
+      };
+      // one link is followed at once: only two or more open a menu
+      this.menuOpen = label.region.hyperlinks.length > 1;
+      (<any> event).keyboardMenu = keyboard;
+      return event;
+   }
+
+   /** The ring of a label in device px on this canvas. */
+   private ringLayout(label: ChartFocusRing.Label): ChartFocusRing.Layout {
+      const context = this.getContext();
+
+      if(!context || !label.region.textBox) {
+         return null;
+      }
+
+      const dpr = window.devicePixelRatio || 1;
+      const scale = this.viewsheetScale || 1;
+      const k = dpr * scale;
+      const region = ChartFocusRing.textRegion(label.region.textBox);
+      const canvas = { x0: this.canvasX, y0: this.canvasY,
+                       x1: this.canvasX + context.canvas.width / k,
+                       y1: this.canvasY + context.canvas.height / k };
+      const frees = ChartFocusRing.freeDistances(region, this.getObstacles(label.region), canvas);
+
+      return ChartFocusRing.layout({
+         region, frees, dpr, scale, offsetX: this.canvasX, offsetY: this.canvasY,
+         canvasWidth: context.canvas.width, canvasHeight: context.canvas.height,
+         labelColor: this.chartObject.labelColor, backgroundColor: this.chartObject.backgroundColor,
+         bottomXAxis: this.chartObject.areaName === "bottom_x_axis"
+      });
+   }
+
+   /** The polygons the ring must keep away from: the other labels and, on a y axis, its line. */
+   private getObstacles(own: ChartRegion): number[][][] {
+      const result: number[][][] = [];
+      const yAxis = this.chartObject.axisType == "y";
+
+      for(const region of this.chartObject.regions) {
+         if(!region || region === own || !region.pts) {
+            continue;
+         }
+
+         if(this.isAxisLine(region) && !yAxis) {
+            continue;
+         }
+
+         let polys = this.obstacles.get(region);
+
+         if(!polys) {
+            if(ChartTool.hasLinkTextBox(region)) {
+               const text = ChartFocusRing.textRegion(region.textBox);
+               const rad = text.angle * Math.PI / 180;
+               const corner = (a: number, c: number) => [
+                  text.x + a * Math.cos(rad) - c * Math.sin(rad),
+                  text.y + a * Math.sin(rad) + c * Math.cos(rad)];
+               polys = [[corner(text.a0, text.c0), corner(text.a1, text.c0),
+                         corner(text.a1, text.c1), corner(text.a0, text.c1)]];
+            }
+            else {
+               polys = ChartFocusRing.regionPolygons(region);
+            }
+
+            this.obstacles.set(region, polys);
+         }
+
+         result.push(...polys);
+      }
+
+      return result;
+   }
+
+   /** Draw only the ring, on top of whatever is on the canvas. */
+   private drawRing(): void {
+      const context = this.getContext();
+      const label = this.ringLabel();
+
+      if(!context) {
+         return;
+      }
+
+      CanvasOverlays.painted(context.canvas);
+
+      if(!label) {
+         return;
+      }
+
+      const layout = this.ringLayout(label);
+
+      if(layout) {
+         ChartFocusRing.draw(context, layout);
+      }
+   }
+
+   /**
+    * Scroll the axis by the least amount that shows the whole ring and 8 px beyond it.
+    */
+   private ensureVisible(label: ChartFocusRing.Label): void {
+      if(!this.chartObject?.layoutBounds) {
+         return;
+      }
+
+      const horizontal = this.chartObject.axisType != "y";
+      const scale = this.viewsheetScale || 1;
+      const text = ChartFocusRing.textRegion(label.region.textBox);
+      const rad = text.angle * Math.PI / 180;
+      const xs: number[] = [];
+      const ys: number[] = [];
+
+      for(const [a, c] of [[text.a0, text.c0], [text.a1, text.c0], [text.a1, text.c1],
+                           [text.a0, text.c1]])
+      {
+         xs.push(text.x + a * Math.cos(rad) - c * Math.sin(rad));
+         ys.push(text.y + a * Math.sin(rad) + c * Math.cos(rad));
+      }
+
+      // what the ring reaches past the text: the wanted centre and its half stroke, or the band
+      const reach = (ChartFocusRing.BAND_ROOM +
+                     ChartFocusRing.SCROLL_MARGIN) / scale;
+      const low = Math.min(...(horizontal ? xs : ys)) - reach;
+      const high = Math.max(...(horizontal ? xs : ys)) + reach;
+      const size = horizontal ? this.chartObject.layoutBounds.width :
+         this.chartObject.layoutBounds.height;
+      const current = horizontal ? this.canvasX : this.canvasY;
+      let target = current;
+
+      if(low < current) {
+         target = low;
+      }
+      else if(high > current + size) {
+         target = high - size;
+      }
+
+      const max = horizontal ?
+         Math.max(0, (this.chartObject.bounds?.width || 0) - size) :
+         Math.max(0, (this.chartObject.bounds?.height || 0) - size);
+      target = Math.max(0, max > 0 ? Math.min(target, max) : target);
+
+      if(target === current) {
+         return;
+      }
+
+      this.scrollAxis.emit({ target: { scrollLeft: horizontal ? target : this.scrollLeft,
+                                       scrollTop: horizontal ? this.scrollTop : target } });
+   }
+
+   /**
+    * After a refresh or a new model: keep the ring on the same label (metaIdx + rowIdx +
+    * valIdx), else on the nearest label that is left, else give up the stop.
+    */
+   private syncFocus(): void {
+      if(this.focusKey == null) {
+         return;
+      }
+
+      const grid = this.getGrid();
+
+      if(grid.all.length == 0) {
+         const hadFocus = this.hostFocused || this.restoreTimer != null;
+         this.cancelRestore();
+         this.focusKey = null;
+         this.ringOn = false;
+         CanvasOverlays.set(this.getContext()?.canvas, null);
+
+         if(hadFocus) {
+            this.focusMoreButton();
+         }
+
+         return;
+      }
+
+      let label = grid.all.find(l => l.key === this.focusKey);
+
+      if(!label) {
+         label = grid.all.reduce((best, l) =>
+            Math.abs(l.pos - this.focusPos) < Math.abs(best.pos - this.focusPos) ? l : best);
+         this.focusKey = label.key;
+      }
+
+      this.focusPos = label.pos;
+      this.updateProxies();
+   }
+
+   /** Focus goes to the "More..." button of the chart, when the area it was in is no stop now. */
+   private focusMoreButton(): void {
+      let node: HTMLElement = this.axisArea?.nativeElement;
+
+      while(node) {
+         // never past this chart: an ancestor with other charts in it has their buttons too
+         if(node.querySelectorAll?.("vs-chart").length > 1) {
+            return;
+         }
+
+         const more = node.querySelector?.(".mini-toolbar-kebab") as HTMLElement;
+
+         if(more) {
+            more.focus();
+            return;
+         }
+
+         node = node.parentElement;
+      }
    }
 }
