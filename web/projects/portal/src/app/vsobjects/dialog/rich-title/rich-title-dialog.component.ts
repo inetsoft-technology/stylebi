@@ -1,0 +1,360 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import {
+   Component, EventEmitter, HostListener, Input, OnDestroy, OnInit, Output
+} from "@angular/core";
+import { HttpClient, HttpHeaders } from "@angular/common/http";
+import { FormsModule } from "@angular/forms";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { Observable, Subject, Subscription, of } from "rxjs";
+import { catchError, debounceTime, map, switchMap } from "rxjs/operators";
+import { Tool } from "../../../../../../shared/util/tool";
+import { ComponentTool } from "../../../common/util/component-tool";
+import { ModalHeaderComponent } from "../../../widget/modal-header/modal-header.component";
+import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
+import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
+import {
+   RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft, RichTitlePreviewModel,
+   RichTitlePreviewOverrides, RichTitleRunDraft
+} from "./rich-title-draft";
+import {
+   addColumn, addRow, addText, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
+   deleteRun, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry
+} from "./rich-title-draft-ops";
+
+const PREVIEW_URI = "../api/composer/vs/rich-title/preview/";
+const PREVIEW_DELAY = 400;
+
+export interface RichTitleDialogResult {
+   draft: RichTitleDraft | null;
+   toPlain: boolean;
+   plainValue: string | null;
+   flatText: string | null;
+}
+
+export type RichTitleSelection =
+   { cell: RichTitleCellDraft, run: RichTitleRunDraft } | { row: number } | null;
+
+@Component({
+   selector: "rich-title-dialog",
+   templateUrl: "rich-title-dialog.component.html",
+   styleUrls: ["rich-title-dialog.component.scss"],
+   imports: [FormsModule, ModalHeaderComponent, VSRichTitle]
+})
+export class RichTitleDialog implements OnInit, OnDestroy {
+   @Input() draft: RichTitleDraft;
+   @Input() rich: boolean = false;
+   @Input() runtimeId: string;
+   @Input() objectId: string;
+   @Input() overrides: RichTitlePreviewOverrides | null = null;
+   @Input() variableValues: string[] = [];
+   @Input() scriptTreeModel: ScriptPaneTreeModel;
+   @Output() onCommit = new EventEmitter<RichTitleDialogResult>();
+   @Output() onCancel = new EventEmitter<void>();
+
+   selected: RichTitleSelection = null;
+   selectedColumn: number = -1;
+   preview: RichTitlePreviewModel = null;
+   previewError: string = null;
+   private queue = new Subject<void>();
+   private subscription: Subscription;
+
+   constructor(private http: HttpClient, private modalService: NgbModal) {
+   }
+
+   ngOnInit(): void {
+      this.draft = JSON.parse(JSON.stringify(this.draft));
+      this.subscription = this.queue.pipe(
+         debounceTime(PREVIEW_DELAY),
+         switchMap(() => this.requestPreview())
+      ).subscribe(result => {
+         if(result.error != null) {
+            this.previewError = result.error;
+         }
+         else if(result.model) {
+            this.preview = result.model;
+            this.previewError = null;
+         }
+      });
+      this.edited();
+   }
+
+   ngOnDestroy(): void {
+      this.subscription?.unsubscribe();
+   }
+
+   private requestPreview(): Observable<{ model: RichTitlePreviewModel, error: string }> {
+      const request = { draft: JSON.parse(JSON.stringify(this.draft)), ...this.overrides };
+
+      const headers = new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" });
+
+      return this.http.post<RichTitlePreviewModel>(this.previewUri(), request, { headers })
+         .pipe(
+            map(model => ({ model, error: null as string })),
+            catchError(err => of({
+               model: null as RichTitlePreviewModel, error: RichTitleDialog.errorText(err)
+            }))
+         );
+   }
+
+   private static errorText(err: any): string {
+      const body = err?.error;
+      const message = typeof body === "string" ? body : body?.message;
+      return message || err?.statusText || String(err?.status || err);
+   }
+
+   private previewUri(): string {
+      return PREVIEW_URI + Tool.encodeURIPath(this.objectId) + "/" +
+         Tool.byteEncode(this.runtimeId);
+   }
+
+   edited(): void {
+      this.queue.next();
+   }
+
+   get entries(): RowEntry[] {
+      return rowEntries(this.draft);
+   }
+
+   get tooTallNote(): string {
+      return "_#(js:The title is taller than its set height)" + " (" + this.preview.setHeight +
+         " px). " + "_#(js:Rows below it are cut off.)";
+   }
+
+   get rowsCapMessage(): string {
+      return this.draft.rows.length >= RICH_TITLE_CAPS.rows ? capMessage("rows") : null;
+   }
+
+   get columnsCapMessage(): string {
+      return this.draft.columns.length >= RICH_TITLE_CAPS.columns ? capMessage("columns") : null;
+   }
+
+   get capRunsMessage(): string {
+      return capMessage("runs");
+   }
+
+   get isRunSelectedAny(): boolean {
+      return !!this.selected && "run" in this.selected;
+   }
+
+   get textCapMessage(): string {
+      return this.textTargetFull() ? capMessage("runs") : null;
+   }
+
+   chipLabel(col: RichTitleColumnDraft, index: number): string {
+      return (index + 1) + " · " + (col.width === "FILL" ? "_#(js:Fill)" : "_#(js:Auto)") +
+         " · " + (col.align === "START" ? "_#(js:Start)" :
+            col.align === "CENTER" ? "_#(js:Center)" : "_#(js:End)");
+   }
+
+   isRunSelected(run: RichTitleRunDraft): boolean {
+      return !!this.selected && "run" in this.selected && this.selected.run === run;
+   }
+
+   isRowSelected(row: number): boolean {
+      return !!this.selected && "row" in this.selected && this.selected.row === row;
+   }
+
+   selectRun(cell: RichTitleCellDraft, run: RichTitleRunDraft): void {
+      this.selectedColumn = -1;
+      this.selected = { cell, run };
+   }
+
+   selectRow(row: number): void {
+      this.selectedColumn = -1;
+      this.selected = { row };
+   }
+
+   selectColumn(col: number): void {
+      this.selectedColumn = this.selectedColumn === col ? -1 : col;
+   }
+
+   setColumnWidth(col: number, width: "AUTO" | "FILL"): void {
+      this.draft.columns[col].width = width;
+      this.edited();
+   }
+
+   setColumnAlign(col: number, align: "START" | "CENTER" | "END"): void {
+      this.draft.columns[col].align = align;
+      this.edited();
+   }
+
+   addColumn(): void {
+      if(addColumn(this.draft)) {
+         this.edited();
+      }
+   }
+
+   addRow(): void {
+      if(addRow(this.draft)) {
+         this.edited();
+      }
+   }
+
+   private textTargetFull(): boolean {
+      const sel = this.selected;
+
+      if(!sel) {
+         return false;
+      }
+
+      if("run" in sel) {
+         return sel.cell.runs.length >= RICH_TITLE_CAPS.runsPerCell;
+      }
+
+      for(let c = 0; c < this.draft.columns.length; c++) {
+         if(!coveringCell(this.draft, sel.row, c)) {
+            const target = this.draft.cells.find(cell => cell.row === sel.row && cell.col === c);
+            return !!target && target.runs.length >= RICH_TITLE_CAPS.runsPerCell;
+         }
+      }
+
+      return true;
+   }
+
+   get canAddText(): boolean {
+      return !!this.selected && !this.textTargetFull();
+   }
+
+   addText(): void {
+      if(!this.canAddText) {
+         return;
+      }
+
+      const run = addText(this.draft, this.selected);
+
+      if(run) {
+         const cell = this.draft.cells.find(c => c.runs.includes(run));
+         this.selectRun(cell, run);
+         this.edited();
+      }
+   }
+
+   canMove(dir: -1 | 1): boolean {
+      const sel = this.selected;
+      return !!sel && "run" in sel && canMoveRun(this.draft, sel.cell, sel.run, dir);
+   }
+
+   moveBlockedByCap(dir: -1 | 1): boolean {
+      const sel = this.selected;
+
+      if(!sel || !("run" in sel) || this.canMove(dir)) {
+         return false;
+      }
+
+      const index = sel.cell.runs.indexOf(sel.run);
+
+      if(index + dir >= 0 && index + dir < sel.cell.runs.length) {
+         return false;
+      }
+
+      const ordered = [...this.draft.cells].sort((a, b) => a.row - b.row || a.col - b.col);
+      return !!ordered[ordered.indexOf(sel.cell) + dir];
+   }
+
+   moveRun(dir: -1 | 1): void {
+      const sel = this.selected;
+
+      if(sel && "run" in sel && moveRun(this.draft, sel.cell, sel.run, dir)) {
+         sel.cell = this.draft.cells.find(c => c.runs.includes(sel.run));
+         this.edited();
+      }
+   }
+
+   deleteSelectedRun(): void {
+      const sel = this.selected;
+
+      if(sel && "run" in sel) {
+         deleteRun(this.draft, sel.cell, sel.run);
+         this.selected = null;
+         this.edited();
+      }
+   }
+
+   canDeleteColumn(): boolean {
+      return this.draft.columns.length > 1;
+   }
+
+   async deleteColumnAt(col: number): Promise<void> {
+      if(!this.canDeleteColumn()) {
+         return;
+      }
+
+      const holds = this.draft.cells.some(c => c.col === col && c.runs.length > 0);
+
+      if(holds && !await this.confirm("_#(js:Delete Column)",
+         "_#(js:The runs in this column will be deleted.)"))
+      {
+         return;
+      }
+
+      deleteColumn(this.draft, col);
+      this.selectedColumn = -1;
+      this.dropStaleSelection();
+      this.edited();
+   }
+
+   async deleteRowAt(row: number): Promise<void> {
+      const holds = this.draft.cells.some(c => c.row === row && c.runs.length > 0);
+
+      if(holds && !await this.confirm("_#(js:Delete Row)",
+         "_#(js:The runs in this row will be deleted.)"))
+      {
+         return;
+      }
+
+      deleteRow(this.draft, row);
+      this.selected = null;
+      this.edited();
+   }
+
+   private async confirm(title: string, message: string): Promise<boolean> {
+      return await ComponentTool.showConfirmDialog(this.modalService, title, message) === "ok";
+   }
+
+   private dropStaleSelection(): void {
+      const sel = this.selected;
+
+      if(sel && "run" in sel && !this.draft.cells.includes(sel.cell)) {
+         this.selected = null;
+      }
+   }
+
+   ok(): void {
+      this.onCommit.emit({
+         draft: this.draft, toPlain: false, plainValue: null,
+         flatText: this.preview?.flatText ?? null
+      });
+   }
+
+   @HostListener("keydown.escape")
+   cancel(): void {
+      this.onCancel.emit();
+   }
+
+   async convertToPlain(): Promise<void> {
+      if(await this.confirm("_#(js:Convert to Plain Title)",
+         "_#(js:The rich title's layout, fonts and colours will be lost.)"))
+      {
+         this.onCommit.emit({
+            draft: null, toPlain: true, plainValue: this.preview?.plainValue ?? null,
+            flatText: null
+         });
+      }
+   }
+}

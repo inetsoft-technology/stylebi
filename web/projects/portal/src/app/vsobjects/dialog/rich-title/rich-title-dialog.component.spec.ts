@@ -1,0 +1,400 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { HttpClientTestingModule, HttpTestingController, TestRequest } from "@angular/common/http/testing";
+import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { Tool } from "../../../../../../shared/util/tool";
+import { ComponentTool } from "../../../common/util/component-tool";
+import { RichTitleModel } from "../../model/rich-title-model";
+import {
+   RichTitleCellDraft, RichTitleDraft, RichTitlePreviewModel, RichTitleRunDraft
+} from "./rich-title-draft";
+import { RichTitleDialog, RichTitleDialogResult } from "./rich-title-dialog.component";
+
+function run(id: string, value: string): RichTitleRunDraft {
+   return {
+      type: "text", id, value, nullText: null, format: null, font: null, foreground: null,
+      breakBefore: false
+   };
+}
+
+function cell(row: number, col: number, runs: RichTitleRunDraft[]): RichTitleCellDraft {
+   return { row, col, rowSpan: 1, colSpan: 1, hideWhenNarrow: false, box: null, runs };
+}
+
+function fixture(): RichTitleDraft {
+   return {
+      columns: [{ width: "FILL", align: "START" }, { width: "AUTO", align: "END" }],
+      rows: [{ height: 0, vAlign: "BASELINE" }, { height: 0, vAlign: "BASELINE" }],
+      cells: [
+         cell(0, 0, [run("r1", "Sales")]),
+         cell(0, 1, [run("r2", "2026")]),
+         cell(1, 0, [run("r3", "a"), run("r4", "b"), run("r5", "x".repeat(40))]),
+         cell(1, 1, [run("r6", "end")])
+      ],
+      runIdMark: 6
+   };
+}
+
+function titleModel(width: number): RichTitleModel {
+   return {
+      width, columnWidths: [], rowHeights: [], columnGap: 0, rowGap: 0, contentHeight: 0,
+      laneHeight: 20, offsetY: 0, cells: []
+   };
+}
+
+function previewModel(width: number, extra: Partial<RichTitlePreviewModel> = {})
+   : RichTitlePreviewModel
+{
+   return {
+      title: titleModel(width), laneWidth: 300, laneHeight: 40, background: "#ffffff",
+      tooTall: false, setHeight: 60, sample: false, plainValue: "Sales", flatText: "Sales 2026",
+      ...extra
+   };
+}
+
+describe("RichTitleDialog", () => {
+   const PREVIEW = "../api/composer/vs/rich-title/preview/";
+   const URL = PREVIEW + "Chart1/" + Tool.byteEncode("rt/1.a");
+   let comp: ComponentFixture<RichTitleDialog>;
+   let dialog: RichTitleDialog;
+   let http: HttpTestingController;
+   let modal: { open: ReturnType<typeof vi.fn> };
+   let input: RichTitleDraft;
+
+   function pending(): TestRequest[] {
+      return http.match(r => r.url.startsWith(PREVIEW)).filter(r => !r.cancelled);
+   }
+
+   function settle(model: RichTitlePreviewModel = previewModel(1)): void {
+      vi.advanceTimersByTime(400);
+      pending().forEach(r => r.flush(model));
+      comp.detectChanges();
+   }
+
+   function drawn(): RichTitleModel {
+      return comp.debugElement.query(By.css("vs-rich-title")).componentInstance.model;
+   }
+
+   function text(): string {
+      return comp.nativeElement.textContent;
+   }
+
+   function button(label: string): HTMLButtonElement {
+      return Array.from<HTMLButtonElement>(comp.nativeElement.querySelectorAll("button"))
+         .find(b => b.textContent.trim() === label);
+   }
+
+   function create(rich: boolean = true, draft: RichTitleDraft = fixture()): void {
+      input = draft;
+      comp = TestBed.createComponent(RichTitleDialog);
+      dialog = comp.componentInstance;
+      dialog.draft = input;
+      dialog.rich = rich;
+      dialog.runtimeId = "rt/1.a";
+      dialog.objectId = "Chart1";
+      dialog.overrides = { width: 300 };
+      dialog.variableValues = [];
+      dialog.scriptTreeModel = null;
+      comp.detectChanges();
+   }
+
+   beforeEach(() => {
+      vi.useFakeTimers();
+      modal = { open: vi.fn() };
+      TestBed.configureTestingModule({
+         imports: [RichTitleDialog, HttpClientTestingModule],
+         providers: [{ provide: NgbModal, useValue: modal }]
+      });
+      http = TestBed.inject(HttpTestingController);
+   });
+
+   afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+   });
+
+   it("posts the draft 400 ms after the last edit", () => {
+      create();
+      settle();
+      dialog.edited();
+      vi.advanceTimersByTime(200);
+      dialog.edited();
+      vi.advanceTimersByTime(399);
+      expect(pending().length).toBe(0);
+      vi.advanceTimersByTime(1);
+      const reqs = pending();
+      expect(reqs.length).toBe(1);
+      expect(reqs[0].request.url).toBe(URL);
+      expect(reqs[0].request.method).toBe("POST");
+      expect(reqs[0].request.body.draft.cells.length).toBe(4);
+      expect(reqs[0].request.body.width).toBe(300);
+      reqs[0].flush(previewModel(1));
+   });
+
+   it("queues a preview on init", () => {
+      create();
+      vi.advanceTimersByTime(400);
+      const reqs = pending();
+      expect(reqs.length).toBe(1);
+      reqs[0].flush(previewModel(1));
+   });
+
+   it("draws only the newest preview", () => {
+      create();
+      settle();
+      dialog.edited();
+      vi.advanceTimersByTime(400);
+      const a = pending()[0];
+      dialog.edited();
+      vi.advanceTimersByTime(400);
+      const live = pending();
+      expect(live.length).toBe(1);
+      expect(a.cancelled).toBe(true);
+      live[0].flush(previewModel(2));
+      comp.detectChanges();
+      expect(drawn().width).toBe(2);
+   });
+
+   it("keeps the last preview when a request fails", () => {
+      create();
+      settle(previewModel(7));
+      expect(drawn().width).toBe(7);
+      expect(comp.nativeElement.querySelector(".rich-title-preview-error")).toBeNull();
+      dialog.edited();
+      vi.advanceTimersByTime(400);
+      pending()[0].flush("boom", { status: 500, statusText: "Server Error" });
+      comp.detectChanges();
+      expect(drawn().width).toBe(7);
+      const error = comp.nativeElement.querySelector(".rich-title-preview-error");
+      expect(error).not.toBeNull();
+      expect(error.textContent.trim().length).toBeGreaterThan(0);
+      expect(modal.open).not.toHaveBeenCalled();
+   });
+
+   it("asks before deleting a row that holds runs", async () => {
+      const confirm = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      create();
+      settle();
+      await dialog.deleteRowAt(0);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(dialog.draft.rows.length).toBe(1);
+      expect(dialog.draft.cells.every(c => c.row === 0)).toBe(true);
+      settle();
+   });
+
+   it("keeps a row that holds runs when the confirmation is declined", async () => {
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("cancel");
+      create();
+      settle();
+      await dialog.deleteRowAt(0);
+      expect(dialog.draft.rows.length).toBe(2);
+   });
+
+   it("deletes an empty row without asking", async () => {
+      const confirm = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      const draft = fixture();
+      draft.rows.push({ height: 0, vAlign: "BASELINE" });
+      create(true, draft);
+      settle();
+      await dialog.deleteRowAt(2);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(dialog.draft.rows.length).toBe(2);
+      settle();
+   });
+
+   it("shows the preview header and the lane size", () => {
+      create();
+      settle();
+      expect(text()).toContain("_#(js:Preview · current data)");
+      expect(text()).toContain("_#(js:Width) 300 px · _#(js:height) 40 px");
+   });
+
+   it("shows the sample note only when the server says so", () => {
+      const note = "_#(js:This chart's data is a sample in the composer; totals here, and in " +
+         "expressions reading other tables, can differ in the viewer.)";
+      create();
+      settle();
+      expect(text()).not.toContain(note);
+      dialog.edited();
+      settle(previewModel(1, { sample: true }));
+      expect(text()).toContain(note);
+   });
+
+   it("shows the too-tall note only when the server says so", () => {
+      const note = "_#(js:The title is taller than its set height) (60 px). " +
+         "_#(js:Rows below it are cut off.)";
+      create();
+      settle();
+      expect(text()).not.toContain(note);
+      dialog.edited();
+      settle(previewModel(1, { tooTall: true }));
+      expect(text()).toContain(note);
+   });
+
+   it("does not mutate the input draft", () => {
+      create();
+      settle();
+      const before = JSON.stringify(input);
+      dialog.selected = {
+         cell: dialog.draft.cells[0], run: dialog.draft.cells[0].runs[0]
+      };
+      comp.detectChanges();
+      button("_#(js:+ Text)").click();
+      comp.detectChanges();
+      expect(JSON.stringify(input)).toBe(before);
+      expect(dialog.draft.cells[0].runs.length).toBe(2);
+      expect(dialog.draft).not.toBe(input);
+      settle();
+   });
+
+   it("selects the run that + Text adds", () => {
+      create();
+      settle();
+      dialog.selected = { row: 0 };
+      comp.detectChanges();
+      button("_#(js:+ Text)").click();
+      comp.detectChanges();
+      const sel: any = dialog.selected;
+      expect(sel.run.id).toBe("r7");
+      expect(sel.cell.runs).toContain(sel.run);
+      settle();
+   });
+
+   it("ok emits the edited draft", () => {
+      create();
+      settle(previewModel(1, { flatText: "flat" }));
+      dialog.draft.rows.push({ height: 0, vAlign: "BASELINE" });
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:OK)").click();
+      expect(result.draft).toBe(dialog.draft);
+      expect(result.draft.rows.length).toBe(3);
+      expect(result.toPlain).toBe(false);
+      expect(result.plainValue).toBeNull();
+      expect(result.flatText).toBe("flat");
+   });
+
+   it("cancel emits without asking", () => {
+      create();
+      settle();
+      let cancelled = 0;
+      dialog.onCancel.subscribe(() => cancelled++);
+      button("_#(js:Cancel)").click();
+      comp.nativeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(cancelled).toBe(2);
+      expect(modal.open).not.toHaveBeenCalled();
+   });
+
+   it("convert to plain asks first and emits the plain value", async () => {
+      const confirm = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      create();
+      settle(previewModel(1, { plainValue: "Sales plain" }));
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:Convert to plain title...)").click();
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(confirm.mock.calls[0][1]).toBe("_#(js:Convert to Plain Title)");
+      expect(confirm.mock.calls[0][2])
+         .toBe("_#(js:The rich title's layout, fonts and colours will be lost.)");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(result.toPlain).toBe(true);
+      expect(result.draft).toBeNull();
+      expect(result.plainValue).toBe("Sales plain");
+      expect(result.flatText).toBeNull();
+   });
+
+   it("does not convert when the confirmation is declined", async () => {
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("cancel");
+      create();
+      settle();
+      let result: RichTitleDialogResult = null;
+      dialog.onCommit.subscribe(r => result = r);
+      button("_#(js:Convert to plain title...)").click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(result).toBeNull();
+   });
+
+   it("hides convert to plain on a plain title", () => {
+      create(false);
+      settle();
+      expect(button("_#(js:Convert to plain title...)")).toBeUndefined();
+   });
+
+   it("disables + Row at the cap with its reason", () => {
+      const draft = fixture();
+
+      while(draft.rows.length < 6) {
+         draft.rows.push({ height: 0, vAlign: "BASELINE" });
+      }
+
+      create(true, draft);
+      settle();
+      const add = button("_#(js:+ Row)");
+      expect(add.disabled).toBe(true);
+      expect(add.title).toBe("_#(js:A title can have at most 6 rows.)");
+   });
+
+   it("lists chips, row headers and run entries", () => {
+      const draft = fixture();
+      draft.rows.push({ height: 0, vAlign: "BASELINE" });
+      create(true, draft);
+      settle();
+      const chips = Array.from<HTMLElement>(comp.nativeElement.querySelectorAll(".rich-title-chip"))
+         .map(c => c.textContent.trim());
+      expect(chips).toEqual([
+         "1 · _#(js:Fill) · _#(js:Start)", "2 · _#(js:Auto) · _#(js:End)"
+      ]);
+      expect(text()).toContain("_#(js:Row) 1");
+      expect(text()).toContain("_#(js:Row) 3 (_#(js:empty))");
+      expect(comp.nativeElement.querySelectorAll(".rich-title-run-entry").length).toBe(6);
+   });
+
+   it("edits a column through its chip and blocks deleting the last column", () => {
+      create();
+      settle();
+      dialog.selectColumn(1);
+      comp.detectChanges();
+      dialog.setColumnWidth(1, "FILL");
+      dialog.setColumnAlign(1, "CENTER");
+      expect(dialog.draft.columns[1]).toEqual({ width: "FILL", align: "CENTER" });
+      settle();
+      const del = button("_#(js:Delete column)");
+      expect(del.disabled).toBe(false);
+
+      dialog.draft.columns.length = 1;
+      dialog.selectedColumn = 0;
+      comp.detectChanges();
+      expect(button("_#(js:Delete column)").disabled).toBe(true);
+   });
+
+   it("asks before deleting a column that holds runs", async () => {
+      const confirm = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("ok");
+      create();
+      settle();
+      dialog.selectColumn(1);
+      comp.detectChanges();
+      button("_#(js:Delete column)").click();
+      expect(confirm).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dialog.draft.columns.length).toBe(1);
+      expect(dialog.draft.cells.every(c => c.col === 0)).toBe(true);
+      settle();
+   });
+});

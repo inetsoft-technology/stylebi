@@ -1,0 +1,96 @@
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.rich-title-dialog-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 0.75rem;
+}
+
+.rich-title-preview-section {
+  flex: 0 0 auto;
+}
+
+.rich-title-preview-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 0.25rem;
+}
+
+.rich-title-preview-scroll {
+  overflow-x: auto;
+  min-height: 1rem;
+}
+
+.rich-title-preview-box {
+  position: relative;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.rich-title-preview-error,
+.rich-title-preview-note {
+  margin-top: 0.25rem;
+}
+
+.rich-title-panes {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 1rem;
+  border-top: 1px solid var(--bs-border-color, #dee2e6);
+  padding-top: 0.75rem;
+}
+
+.rich-title-structure,
+.rich-title-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: auto;
+}
+
+.rich-title-section-label {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.rich-title-rows-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+
+.rich-title-chips,
+.rich-title-run-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.25rem;
+}
+
+.rich-title-column-editor {
+  margin-top: 0.5rem;
+}
+
+.rich-title-row-header {
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.125rem 0.25rem;
+}
+
+.rich-title-run-entry {
+  cursor: pointer;
+  padding: 0.125rem 0.25rem 0.125rem 1rem;
+}
+
+.rich-title-row-header.selected,
+.rich-title-run-entry.selected {
+  background: var(--bs-primary-bg-subtle, #cfe2ff);
+}

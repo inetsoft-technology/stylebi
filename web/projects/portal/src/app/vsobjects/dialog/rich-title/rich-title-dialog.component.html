@@ -1,0 +1,137 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2024  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<modal-header [title]="'_#(js:Rich Title)'" (onCancel)="cancel()"></modal-header>
+<div class="modal-body rich-title-dialog-body">
+  <div class="rich-title-preview-section">
+    <div class="rich-title-preview-header">
+      <span>_#(js:Preview · current data)</span>
+      @if (preview) {
+        <span>_#(js:Width) {{preview.laneWidth}} px · _#(js:height) {{preview.laneHeight}} px</span>
+      }
+    </div>
+    <div class="rich-title-preview-scroll">
+      @if (preview) {
+        <div class="rich-title-preview-box"
+          [style.width.px]="preview.laneWidth"
+          [style.height.px]="preview.laneHeight"
+          [style.background]="preview.background">
+          <vs-rich-title [model]="preview.title"></vs-rich-title>
+        </div>
+      }
+    </div>
+    @if (previewError) {
+      <div class="rich-title-preview-error text-danger">{{previewError}}</div>
+    }
+    @if (preview?.sample) {
+      <div class="rich-title-preview-note">_#(js:This chart's data is a sample in the composer; totals here, and in expressions reading other tables, can differ in the viewer.)</div>
+    }
+    @if (preview?.tooTall) {
+      <div class="rich-title-preview-note">{{tooTallNote}}</div>
+    }
+  </div>
+  <div class="rich-title-panes">
+    <div class="rich-title-structure">
+      <div class="rich-title-section-label">_#(js:Columns)</div>
+      <div class="rich-title-chips">
+        @for (col of draft.columns; track $index) {
+          <button type="button" class="btn btn-default btn-sm rich-title-chip"
+            [class.active]="selectedColumn === $index"
+            (click)="selectColumn($index)">{{chipLabel(col, $index)}}</button>
+        }
+        <button type="button" class="btn btn-default btn-sm"
+          [disabled]="!!columnsCapMessage" [attr.title]="columnsCapMessage"
+          (click)="addColumn()">_#(js:+ Column)</button>
+      </div>
+      @if (selectedColumn >= 0 && draft.columns[selectedColumn]) {
+        <div class="rich-title-column-editor">
+          <div class="shell-form-row--field">
+            <div class="form-floating">
+              <select class="form-control" id="rich-title-column-width"
+                [ngModel]="draft.columns[selectedColumn].width"
+                (ngModelChange)="setColumnWidth(selectedColumn, $event)">
+                <option value="AUTO">_#(js:Auto)</option>
+                <option value="FILL">_#(js:Fill)</option>
+              </select>
+              <label for="rich-title-column-width">_#(js:Width)</label>
+            </div>
+          </div>
+          <div class="shell-form-row--field">
+            <div class="form-floating">
+              <select class="form-control" id="rich-title-column-align"
+                [ngModel]="draft.columns[selectedColumn].align"
+                (ngModelChange)="setColumnAlign(selectedColumn, $event)">
+                <option value="START">_#(js:Start)</option>
+                <option value="CENTER">_#(js:Center)</option>
+                <option value="END">_#(js:End)</option>
+              </select>
+              <label for="rich-title-column-align">_#(js:Alignment)</label>
+            </div>
+          </div>
+          <button type="button" class="btn btn-default btn-sm"
+            [disabled]="!canDeleteColumn()"
+            (click)="deleteColumnAt(selectedColumn)">_#(js:Delete column)</button>
+        </div>
+      }
+      <div class="rich-title-section-label rich-title-rows-label">
+        <span>_#(js:Rows and runs)</span>
+        <button type="button" class="btn btn-default btn-sm"
+          [disabled]="!!rowsCapMessage" [attr.title]="rowsCapMessage"
+          (click)="addRow()">_#(js:+ Row)</button>
+      </div>
+      <div class="rich-title-entries">
+        @for (entry of entries; track entry.row) {
+          <div class="rich-title-row-header"
+            [class.selected]="isRowSelected(entry.row)"
+            (click)="selectRow(entry.row)">
+            _#(js:Row) {{entry.row + 1}}@if (entry.runs.length === 0) { (_#(js:empty))}
+          </div>
+          @for (item of entry.runs; track item.run.id) {
+            <div class="rich-title-run-entry"
+              [class.selected]="isRunSelected(item.run)"
+              (click)="selectRun(item.cell, item.run)">{{item.label}}</div>
+          }
+        }
+      </div>
+      <div class="rich-title-run-buttons">
+        <button type="button" class="btn btn-default btn-sm"
+          [disabled]="!canAddText" [attr.title]="textCapMessage"
+          (click)="addText()">_#(js:+ Text)</button>
+        <button type="button" class="btn btn-default btn-sm"
+          [disabled]="!canMove(-1)"
+          [attr.title]="moveBlockedByCap(-1) ? capRunsMessage : null"
+          (click)="moveRun(-1)">_#(js:Move up)</button>
+        <button type="button" class="btn btn-default btn-sm"
+          [disabled]="!canMove(1)"
+          [attr.title]="moveBlockedByCap(1) ? capRunsMessage : null"
+          (click)="moveRun(1)">_#(js:Move down)</button>
+        <button type="button" class="btn btn-default btn-sm"
+          [disabled]="!isRunSelectedAny"
+          (click)="deleteSelectedRun()">_#(js:Delete)</button>
+      </div>
+    </div>
+    <div class="rich-title-detail"></div>
+  </div>
+</div>
+<div class="modal-footer rich-title-footer">
+  @if (rich) {
+    <button type="button" class="btn btn-default me-auto"
+      (click)="convertToPlain()">_#(js:Convert to plain title...)</button>
+  }
+  <button type="button" class="btn btn-default" (click)="cancel()">_#(js:Cancel)</button>
+  <button type="button" class="btn btn-primary" (click)="ok()">_#(js:OK)</button>
+</div>
