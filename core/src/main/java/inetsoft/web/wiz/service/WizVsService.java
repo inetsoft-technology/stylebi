@@ -5521,13 +5521,33 @@ public class WizVsService {
     * columns. A name {@code columns.getAttribute(name, false)} finds (including the entity-qualified
     * form) is kept. Otherwise a unique case-insensitive match is rewritten to the real column name
     * and reported as a warning; anything else is refused naming the field and listing the columns.
-    * Skipped when no column list is available. Aggregate leaves are not checked.
+    * Skipped when no column list is available. Aggregate leaves are not checked here; see
+    * {@link #checkAggregateConditionFields}.
     *
     * @return {@code nodes} itself when nothing was rewritten, else a rewritten copy
     */
    static List<VisualizationConditionModel.ConditionNode> checkBaseConditionFields(
       List<VisualizationConditionModel.ConditionNode> nodes, ColumnSelection columns,
       List<ApplyWarning> warnings)
+   {
+      return checkConditionFields(nodes, columns, warnings, false);
+   }
+
+   /**
+    * The same check as {@link #checkBaseConditionFields} for the aggregate (HAVING) leaves of a
+    * request, whose field is the column the aggregate is computed over. Base leaves in the list are
+    * left alone. Used on the pre-aggregation path, which never reaches the base check.
+    */
+   static List<VisualizationConditionModel.ConditionNode> checkAggregateConditionFields(
+      List<VisualizationConditionModel.ConditionNode> nodes, ColumnSelection columns,
+      List<ApplyWarning> warnings)
+   {
+      return checkConditionFields(nodes, columns, warnings, true);
+   }
+
+   private static List<VisualizationConditionModel.ConditionNode> checkConditionFields(
+      List<VisualizationConditionModel.ConditionNode> nodes, ColumnSelection columns,
+      List<ApplyWarning> warnings, boolean aggregate)
    {
       if(nodes == null || columns == null || columns.isEmpty()) {
          return nodes;
@@ -5543,7 +5563,7 @@ public class WizVsService {
             VisualizationConditionModel.ConditionSpec spec = leaf.getCondition();
 
             if(spec != null && !Tool.isEmptyString(spec.getField()) &&
-               Tool.isEmptyString(spec.getAggregateFormula()))
+               Tool.isEmptyString(spec.getAggregateFormula()) != aggregate)
             {
                String real = resolveBaseConditionField(spec.getField(), columns);
 
@@ -5558,7 +5578,7 @@ public class WizVsService {
          }
          else if(node instanceof VisualizationConditionModel.ConditionGroup group) {
             List<VisualizationConditionModel.ConditionNode> items =
-               checkBaseConditionFields(group.getItems(), columns, warnings);
+               checkConditionFields(group.getItems(), columns, warnings, aggregate);
 
             if(items != group.getItems()) {
                out = new VisualizationConditionModel.ConditionGroup(group.getJunction(), items);
@@ -6017,6 +6037,24 @@ public class WizVsService {
       List<ApplyWarning> warnings)
    {
       ColumnSelection cols = table.getColumnSelection(false);
+
+      // The base-field check in applyConditionModel is not reached on this path, so an unknown or
+      // case-mismatched field would become an inert condition and the call would report the filter as
+      // applied. Check both halves before anything on the table is changed.
+      List<VisualizationConditionModel.ConditionNode> checkedBase = checkBaseConditionFields(
+         conditionModel.getBaseConditions(), cols, warnings);
+      List<VisualizationConditionModel.ConditionNode> checkedAggregate =
+         checkAggregateConditionFields(conditionModel.getAggregateConditions(), cols, warnings);
+
+      if(checkedBase != conditionModel.getBaseConditions() ||
+         checkedAggregate != conditionModel.getAggregateConditions())
+      {
+         VisualizationConditionModel checked = new VisualizationConditionModel();
+         checked.setBaseConditions(checkedBase);
+         checked.setAggregateConditions(checkedAggregate);
+         conditionModel = checked;
+      }
+
       AggregateInfo aggInfo = new AggregateInfo();
       Set<String> dimColumnMapping = new HashSet<>();
       Set<String> pushedMeasureFullNames = new HashSet<>();
