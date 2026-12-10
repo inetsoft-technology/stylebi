@@ -3915,6 +3915,14 @@
     "snapshotScope": "storage"
   },
   {
+    "name": "wiz.session.copies.visible",
+    "aliases": [],
+    "type": "boolean",
+    "description": "wiz.session.copies.visible shows the Wiz session working copies (the Wiz chat viewsheet and worksheet folders, and the Wiz Sessions folders under the visualization and worksheet component folders) in the Enterprise Manager, Composer and Portal repository trees. It is off by default, which hides them; open, save and export by path are not affected, and the value is read on every request.",
+    "risk": "high",
+    "snapshotScope": "storage"
+  },
+  {
     "name": "ws.export.page.max.cell",
     "aliases": [],
     "type": "int",

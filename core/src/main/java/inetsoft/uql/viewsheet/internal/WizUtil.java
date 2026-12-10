@@ -18,10 +18,13 @@
 package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.*;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.web.wiz.service.GenerateWsService;
+import inetsoft.web.wiz.service.WizVisualizationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -542,6 +545,79 @@ public final class WizUtil {
 
       String path = entry.getPath();
       return SESSION_VISUALIZATION_FOLDER.equals(path) || SESSION_WORKSHEET_FOLDER.equals(path);
+   }
+
+   /**
+    * Server property that shows the Wiz session working copies in the repository trees. Absent or
+    * false hides them.
+    */
+   public static final String SESSION_COPIES_VISIBLE_PROPERTY = "wiz.session.copies.visible";
+
+   /**
+    * Name of the folder, directly under the visualization components and worksheet components
+    * roots, that holds the session scoped saved visualizations. Must equal
+    * {@code SESSION_SCOPED_FOLDER} in wiz-services {@code savedVizScopeService.ts}.
+    */
+   public static final String SESSION_SAVED_SUBFOLDER = "Wiz Sessions";
+
+   /**
+    * Whether the Wiz session working copies are shown in the repository trees. Read on every call
+    * so a change of the property takes effect without a restart.
+    */
+   public static boolean isSessionCopiesVisible() {
+      return SreeEnv.getBooleanProperty(SESSION_COPIES_VISIBLE_PROPERTY);
+   }
+
+   /**
+    * Whether a global scope path lies in one of the Wiz session areas: the two session root
+    * folders, and the {@link #SESSION_SAVED_SUBFOLDER} folder directly under the visualization
+    * components and worksheet components roots, each with everything inside. The components roots
+    * themselves and every other folder under them are not session areas. The match is on whole
+    * path segments.
+    *
+    * @param path               the asset path.
+    * @param keepChatViewsheets true to leave {@link #SESSION_VISUALIZATION_FOLDER} out (the
+    *                           Composer shared component tree uses it as its save root).
+    */
+   public static boolean isSessionAreaPath(String path, boolean keepChatViewsheets) {
+      if(path == null) {
+         return false;
+      }
+
+      return (!keepChatViewsheets && isUnder(path, SESSION_VISUALIZATION_FOLDER)) ||
+         isUnder(path, SESSION_WORKSHEET_FOLDER) ||
+         isUnder(path, WizVisualizationService.VISUALIZATION_COMPONENTS_FOLDER_PATH + "/" +
+            SESSION_SAVED_SUBFOLDER) ||
+         isUnder(path, GenerateWsService.WORKSHEET_COMPONENTS_FOLDER_PATH + "/" +
+            SESSION_SAVED_SUBFOLDER);
+   }
+
+   private static boolean isUnder(String path, String folder) {
+      return path.equals(folder) || path.startsWith(folder + "/");
+   }
+
+   /**
+    * Whether a tree builder should leave {@code entry} out: the property is off and the entry is a
+    * global scope entry in a Wiz session area.
+    */
+   public static boolean isHiddenSessionCopy(AssetEntry entry) {
+      return isHiddenSessionCopy(entry, false);
+   }
+
+   /**
+    * Whether a repository tree (the Portal Dashboards tree) should leave out the global scope
+    * repository path: the property is off and the path is in a Wiz session area.
+    */
+   public static boolean isHiddenSessionCopyPath(String path) {
+      return isSessionAreaPath(path, false) && !isSessionCopiesVisible();
+   }
+
+   /**
+    * @param keepChatViewsheets see {@link #isSessionAreaPath(String, boolean)}.
+    */
+   public static boolean isHiddenSessionCopy(AssetEntry entry, boolean keepChatViewsheets) {
+      return entry != null && entry.getScope() == AssetRepository.GLOBAL_SCOPE &&
+         isSessionAreaPath(entry.getPath(), keepChatViewsheets) && !isSessionCopiesVisible();
    }
 
    /**
