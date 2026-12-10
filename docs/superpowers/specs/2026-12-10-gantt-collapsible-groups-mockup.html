@@ -1,0 +1,80 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Gantt drill up mockup (concept A)</title>
+<style>
+ body{font:13px "Segoe UI",system-ui,sans-serif;background:#f6f7f9;color:#1b2330;margin:0;padding:24px 28px}
+ h1{font-size:18px;margin:0 0 4px} p.sub{margin:0 0 18px;color:#5d6879;max-width:900px}
+ .panel{background:#fff;border:1px solid #d9dee6;border-radius:6px;margin-bottom:22px;padding:12px 16px 8px}
+ .panel h2{font-size:14px;margin:0 0 2px} .panel .cap{color:#5d6879;margin:0 0 10px;font-size:12px}
+ .hdr{display:grid;grid-template-columns:260px 1fr;font-size:11px;color:#5d6879;margin-bottom:2px}
+ .hdr .cols{display:grid;grid-template-columns:90px 110px 60px}
+ .hdr b{color:#1b2330;font-weight:600} .up{color:#1f5fbf;cursor:pointer}
+ .rows{position:relative}
+ .row{display:grid;grid-template-columns:260px 1fr;height:30px;border-bottom:1px solid #eceff4}
+ .row .lab{display:grid;grid-template-columns:90px 110px 60px;align-items:center;font-size:12px}
+ .row .lab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:6px}
+ .row .lab .g{font-weight:600}
+ .row .plot{position:relative}
+ .bar{position:absolute;top:8px;height:14px;border-radius:3px;background:#ff5a36}
+ .bar.done{background:#1fcaa0}
+ .sum{position:absolute;top:10px;height:10px;background:#3d4a5e;border-radius:2px}
+ .sum:before,.sum:after{content:"";position:absolute;top:-3px;width:3px;height:16px;background:#3d4a5e}
+ .sum:before{left:0}.sum:after{right:0}
+ .lbl{position:absolute;top:9px;font-size:10px;color:#5d6879;white-space:nowrap}
+ .today{position:absolute;top:0;bottom:0;border-left:1.5px dashed #1f5fbf}
+ .axis{display:grid;grid-template-columns:260px 1fr;height:20px;font-size:10px;color:#5d6879}
+ .axis .t{position:relative}.axis .t span{position:absolute;top:4px;transform:translateX(-50%)}
+ .notes{display:flex;gap:28px;margin-top:6px;font-size:12px;color:#44506a}
+ .leg{display:inline-block;width:12px;height:8px;vertical-align:middle;margin-right:5px}
+</style></head><body>
+<h1>Gantt drill up: concept A mockup</h1>
+<p class="sub">Hand-drawn from the Progress Overview layout (Site &gt; Area &gt; TC). Not rendered by StyleBI. Drilling up on a level removes the rows below it and draws that level as one summary bar from the earliest Start to the latest End of everything beneath it.</p>
+<div id="app"></div>
+<script>
+// months from Feb 2023; positions in months
+const M0 = 0, M1 = 70, TODAY = 46;           // axis Feb 2023 .. Dec 2028, today ~ Dec 2026
+const data = [
+ {site:'Site 01', areas:[
+   {area:'T1: Area 001', tcs:[['TC1',9,19,0],['TC2',22,29,0],['TC3',31,38,1]]},
+   {area:'T1: Area 012', tcs:[['TC1',14,23,0],['TC2',26,34,0]]},
+   {area:'T2: Area 047', tcs:[['TC1',40,52,0],['TC2',44,50,1]]}]},
+ {site:'Site 02', areas:[
+   {area:'T1: Area 024', tcs:[['TC1',4,12,0],['TC2',16,22,0]]},
+   {area:'T2: Area 064', tcs:[['TC1',30,41,0],['TC2',36,47,0],['TC3',48,58,1]]}]}
+];
+const pct = m => ((m - M0) / (M1 - M0) * 100).toFixed(2) + '%';
+const mk = (cls, s, e, extra='') => `<div class="${cls}" style="left:${pct(s)};width:calc(${pct(e)} - ${pct(s)});${extra}"></div>`;
+const ticks = ['Feb 2023','Feb 2024','Feb 2025','Feb 2026','Feb 2027','Feb 2028'];
+const axis = () => `<div class="axis"><div></div><div class="t">${ticks.map((t,i)=>`<span style="left:${pct(i*12)}">${t}</span>`).join('')}</div></div>`;
+const row = (g1,g2,g3,plot) => `<div class="row"><div class="lab"><span class="g">${g1}</span><span class="g">${g2}</span><span>${g3}</span></div><div class="plot"><div class="today" style="left:${pct(TODAY)}"></div>${plot}</div></div>`;
+const head = (a,b,c) => `<div class="hdr"><div class="cols"><b>${a}</b><b>${b}</b><b>${c}</b></div><div></div></div>`;
+const span = ts => [Math.min(...ts.map(t=>t[1])), Math.max(...ts.map(t=>t[2]))];
+
+function panel(title, cap, headHtml, rowsHtml, notes){
+  return `<div class="panel"><h2>${title}</h2><p class="cap">${cap}</p>${headHtml}<div class="rows">${rowsHtml}</div>${axis()}<div class="notes">${notes}</div></div>`;
+}
+// 1: detail
+let r1='';
+data.forEach(s=>s.areas.forEach((a,ai)=>a.tcs.forEach((t,ti)=>{
+  r1 += row(ai===0&&ti===0?s.site:'', ti===0?a.area:'', t[0], mk('bar'+(t[3]?' done':''),t[1],t[2]));
+})));
+// 2: drill up on Area -> summary per Area
+let r2='';
+data.forEach(s=>s.areas.forEach((a,ai)=>{
+  const [st,en]=span(a.tcs);
+  r2 += row(ai===0?s.site:'', a.area, '', mk('sum',st,en) + `<div class="lbl" style="left:calc(${pct(en)} + 8px)">${a.tcs.length} TC</div>`);
+}));
+// 3: drill up on Site -> summary per Site
+let r3='';
+data.forEach(s=>{
+  const all=s.areas.flatMap(a=>a.tcs); const [st,en]=span(all);
+  r3 += row(s.site,'','', mk('sum',st,en) + `<div class="lbl" style="left:calc(${pct(en)} + 8px)">${s.areas.length} Areas, ${all.length} TC</div>`);
+});
+const up = '<span class="up"> &#9650;</span>';
+document.getElementById('app').innerHTML =
+ panel('1. Detail (today)', 'Every TC is a bar. This is the chart as it is built now.',
+       head('Site'+up,'Area'+up,'TC'+up), r1, '<span><i class="leg" style="background:#ff5a36"></i>TC bar</span>') +
+ panel('2. Drill up on Area', 'The TC rows go away. Each Area shows one summary bar, earliest TC start to latest TC end. Drill down on an Area brings back its TCs.',
+       head('Site'+up,'Area'+up,''), r2, '<span><i class="leg" style="background:#3d4a5e"></i>Summary bar (end caps mark it as a rollup)</span><span>Label at the right end counts what is inside</span>') +
+ panel('3. Drill up on Site', 'The Area rows go away too. Each Site shows one summary bar over all its Areas.',
+       head('Site'+up,'',''), r3, '<span><i class="leg" style="background:#3d4a5e"></i>Summary bar</span>');
+</script></body></html>
