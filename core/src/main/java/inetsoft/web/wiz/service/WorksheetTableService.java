@@ -207,7 +207,14 @@ public class WorksheetTableService {
       WsServiceHelper.layoutGraph(layoutGraphService, worksheet);
 
       if(worksheetEntry != null) {
-         viewsheetService.getAssetRepository().setSheet(worksheetEntry, worksheet, user, true);
+         if(results.stream().anyMatch(WorksheetTableResponse::isSuccess)) {
+            WsServiceHelper.saveWorksheet(
+               viewsheetService.getAssetRepository(), worksheetEntry, worksheet, user);
+         }
+         else {
+            // nothing was added: the rewrite is a no-op, so it leaves no modification record
+            viewsheetService.getAssetRepository().setSheet(worksheetEntry, worksheet, user, true);
+         }
       }
       else if(worksheet.getAssemblies().length > 0) {
          worksheetEntry = WsServiceHelper.persistWorksheet(viewsheetService, worksheet, user);
@@ -1085,7 +1092,8 @@ public class WorksheetTableService {
       // Persist only when something changed.
       if(!deleted.isEmpty()) {
          WsServiceHelper.layoutGraph(layoutGraphService, worksheet);
-         viewsheetService.getAssetRepository().setSheet(worksheetEntry, worksheet, user, true);
+         WsServiceHelper.saveWorksheet(
+            viewsheetService.getAssetRepository(), worksheetEntry, worksheet, user);
       }
 
       response.setWsId(request.getWorksheetId());

@@ -24,12 +24,18 @@ import inetsoft.sree.security.IdentityID;
 import inetsoft.uql.ColumnSelection;
 import inetsoft.uql.asset.*;
 import inetsoft.uql.erm.*;
+import inetsoft.report.composition.event.AssetEventUtil;
 import inetsoft.util.Tool;
+import inetsoft.util.audit.ActionRecord;
+import inetsoft.util.audit.Audit;
 import inetsoft.web.composer.ws.LayoutGraphService;
 import inetsoft.web.composer.ws.event.WSLayoutGraphEvent;
 import inetsoft.web.wiz.model.WorksheetColumnInfo;
 import inetsoft.web.wiz.model.osi.*;
 import inetsoft.web.wiz.worksheet.WorksheetEditService;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.security.Principal;
 import java.util.*;
@@ -41,6 +47,7 @@ import static inetsoft.web.wiz.service.GenerateWsService.WORKSHEET_ROOT_FOLDER_P
  * and {@link WorksheetTableService}.
  */
 final class WsServiceHelper {
+   private static final Logger LOG = LoggerFactory.getLogger(WsServiceHelper.class);
 
    private WsServiceHelper() {}
 
@@ -222,15 +229,62 @@ final class WsServiceHelper {
       // permission goes in first, so the worksheet never exists without it
       inetsoft.uql.viewsheet.internal.WizUtil.grantCreatorOnly(entry, user);
 
+      ActionRecord record = newWorksheetRecord(user, ActionRecord.ACTION_NAME_CREATE, entry);
+
       try {
          viewsheetService.setWorksheet(worksheet, entry, user, true, true);
+         record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
       }
       catch(Exception | Error e) {
+         record.setActionError(String.valueOf(e.getMessage()));
          inetsoft.uql.viewsheet.internal.WizUtil.revokeCreatorOnly(entry);
          throw e;
       }
+      finally {
+         auditWorksheetWrite(record, user);
+      }
 
       return entry;
+   }
+
+   /**
+    * Saves an existing worksheet and records the write in the modification history.
+    */
+   static void saveWorksheet(AssetRepository repo, AssetEntry entry, Worksheet worksheet,
+                             Principal user)
+      throws Exception
+   {
+      ActionRecord record = newWorksheetRecord(user, ActionRecord.ACTION_NAME_EDIT, entry);
+
+      try {
+         repo.setSheet(entry, worksheet, user, true);
+         record.setActionStatus(ActionRecord.ACTION_STATUS_SUCCESS);
+      }
+      catch(Exception | Error e) {
+         record.setActionError(String.valueOf(e.getMessage()));
+         throw e;
+      }
+      finally {
+         auditWorksheetWrite(record, user);
+      }
+   }
+
+   private static ActionRecord newWorksheetRecord(Principal user, String action,
+                                                  AssetEntry entry)
+   {
+      ActionRecord record = inetsoft.sree.internal.SUtil.getActionRecord(
+         user, action, entry.getDescription(), AssetEventUtil.getObjectType(entry));
+      record.setActionStatus(ActionRecord.ACTION_STATUS_FAILURE);
+      return record;
+   }
+
+   private static void auditWorksheetWrite(ActionRecord record, Principal user) {
+      try {
+         Audit.getInstance().auditAction(record, user);
+      }
+      catch(Throwable e) {
+         LOG.warn("Failed to audit worksheet write: {}", record.getObjectName(), e);
+      }
    }
 
    static void layoutGraph(LayoutGraphService layoutGraphService, Worksheet worksheet)
