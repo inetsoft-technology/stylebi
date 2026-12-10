@@ -18,6 +18,7 @@
 package inetsoft.web.wiz.service;
 
 import inetsoft.uql.ColumnSelection;
+import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.AggregateFormula;
 import inetsoft.uql.asset.AggregateInfo;
 import inetsoft.uql.asset.AggregateRef;
@@ -25,10 +26,15 @@ import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.asset.GroupRef;
 import inetsoft.uql.asset.MirrorTableAssembly;
 import inetsoft.uql.asset.PhysicalBoundTableAssembly;
+import inetsoft.uql.asset.SQLBoundTableAssembly;
+import inetsoft.uql.asset.internal.SQLBoundTableAssemblyInfo;
 import inetsoft.uql.asset.SourceInfo;
 import inetsoft.uql.asset.TableAssembly;
+import inetsoft.uql.asset.TabularTableAssembly;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.jdbc.JDBCQuery;
+import inetsoft.uql.jdbc.UniformSQL;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.Viewsheet;
@@ -892,5 +898,143 @@ class WsMergeServiceTest {
    @Test
    void mergeRefusesWhenBaseNameIsHeldIgnoringCase() {
       assertMergeRefusedWhenBaseNameTaken("pt_BASE");
+   }
+
+   // ─── Bug #83795: a table defined by its own embedded query is not identified by SourceInfo ──
+
+   private static ColumnSelection stringColumns(String... columns) {
+      ColumnSelection cs = new ColumnSelection();
+
+      for(String name : columns) {
+         AttributeRef ref = new AttributeRef(null, name);
+         ref.setDataType(XSchema.STRING);
+         ColumnRef col = new ColumnRef(ref);
+         col.setDataType(XSchema.STRING);
+         cs.addAttribute(col);
+      }
+
+      return cs;
+   }
+
+   /**
+    * A SQL query table shaped as WorksheetTableService builds one: the SQL lives in the JDBCQuery,
+    * and the SourceInfo names only the data source (PHYSICAL_TABLE, ds, ds).
+    */
+   private static SQLBoundTableAssembly sqlTable(Worksheet ws, String assemblyName, String sql,
+                                                 String... columns)
+   {
+      // No JDBCDataSource: constructing one needs the credential service bean, and the merge never
+      // reads it. The data source is identified only by the SourceInfo below, as in production.
+      UniformSQL usql = new UniformSQL();
+      usql.setParseSQL(false);
+      usql.setSQLString(sql, false);
+
+      JDBCQuery query = new JDBCQuery();
+      query.setUserQuery(true);
+      query.setSQLDefinition(usql);
+
+      SQLBoundTableAssembly table = new SQLBoundTableAssembly(ws, assemblyName);
+      SQLBoundTableAssemblyInfo info = (SQLBoundTableAssemblyInfo) table.getTableInfo();
+      info.setQuery(query);
+      info.setSourceInfo(new SourceInfo(SourceInfo.PHYSICAL_TABLE, "olist", "olist"));
+      table.setColumnSelection(stringColumns(columns), false);
+      table.setColumnSelection(stringColumns(columns), true);
+      return table;
+   }
+
+   /** A tabular table shaped as WorksheetTableService builds one: SourceInfo (DATASOURCE, ds, ds). */
+   private static TabularTableAssembly tabularTable(Worksheet ws, String assemblyName,
+                                                    String... columns)
+   {
+      TabularTableAssembly table = new TabularTableAssembly(ws, assemblyName);
+      table.setSourceInfo(new SourceInfo(SourceInfo.DATASOURCE, "rest", "rest"));
+      table.setColumnSelection(stringColumns(columns), false);
+      table.setColumnSelection(stringColumns(columns), true);
+      return table;
+   }
+
+   /**
+    * Bug #83795. Two charts on one board read two DIFFERENT SQL query tables of the same JDBC data
+    * source. Their SourceInfo is identical (only the data source), so the merge used to fold the
+    * second chart's table into the first: the first became "{name}_base", the second chart was mapped
+    * onto a mirror of the first chart's SQL, and its query failed with "Column not found" -- an empty
+    * plot in the board PDF. Each chart must keep its own SQL table.
+    */
+   @Test
+   void doesNotMergeTwoSqlQueryTablesOnTheSameDataSource() {
+      Worksheet dashWS = new Worksheet();
+      SQLBoundTableAssembly first = sqlTable(dashWS, "MARGIN_LEAKAGE_BY_CATEGORY",
+         "SELECT category, margin_leakage FROM margin_view", "category", "margin_leakage");
+      dashWS.addAssembly(first);
+
+      Worksheet vizWS = new Worksheet();
+      vizWS.addAssembly(sqlTable(vizWS, "LATE_DELIVERY_BY_STATE",
+         "SELECT seller_state, late_delivery_rate FROM delivery_view",
+         "seller_state", "late_delivery_rate"));
+
+      Map<String, String> renames =
+         service.mergeWorksheet(vizWS, dashWS, "suffix1", new HashMap<>());
+
+      assertNull(dashWS.getAssembly("MARGIN_LEAKAGE_BY_CATEGORY_base"),
+         "the first chart's SQL table must not be promoted to a shared _base");
+      assertSame(first, dashWS.getAssembly("MARGIN_LEAKAGE_BY_CATEGORY"),
+         "the first chart's SQL table must stay as it was");
+      assertNull(first.getColumnSelection(true).getAttribute("seller_state"),
+         "the second chart's columns must not be unioned into the first chart's SQL table");
+
+      String secondName = renames.getOrDefault("LATE_DELIVERY_BY_STATE", "LATE_DELIVERY_BY_STATE");
+      assertNotNull(secondName);
+      Assembly second = dashWS.getAssembly(secondName);
+      assertTrue(second instanceof SQLBoundTableAssembly,
+         "the second chart must be bound to its own SQL table, got " + second);
+      SQLBoundTableAssembly secondSql = (SQLBoundTableAssembly) second;
+      assertNotNull(secondSql.getColumnSelection(true).getAttribute("seller_state"));
+      assertEquals("SELECT seller_state, late_delivery_rate FROM delivery_view",
+         ((SQLBoundTableAssemblyInfo) secondSql.getTableInfo()).getQuery().getSQLAsString(),
+         "the second chart's table must carry its own SQL");
+   }
+
+   /** Same cause for tabular tables: the endpoint lives in the query, not in the SourceInfo. */
+   @Test
+   void doesNotMergeTwoTabularTablesOnTheSameDataSource() {
+      Worksheet dashWS = new Worksheet();
+      TabularTableAssembly first = tabularTable(dashWS, "ORDERS", "order_id", "amount");
+      dashWS.addAssembly(first);
+
+      Worksheet vizWS = new Worksheet();
+      vizWS.addAssembly(tabularTable(vizWS, "CUSTOMERS", "customer_id", "region"));
+
+      Map<String, String> renames =
+         service.mergeWorksheet(vizWS, dashWS, "suffix1", new HashMap<>());
+
+      assertNull(dashWS.getAssembly("ORDERS_base"));
+      assertSame(first, dashWS.getAssembly("ORDERS"));
+      assertNull(first.getColumnSelection(true).getAttribute("region"));
+      Assembly second = dashWS.getAssembly(renames.getOrDefault("CUSTOMERS", "CUSTOMERS"));
+      assertTrue(second instanceof TabularTableAssembly,
+         "the second chart must be bound to its own tabular table, got " + second);
+   }
+
+   /**
+    * A query-defined table must not be merged into a different kind of table either, even when
+    * their SourceInfo happens to coincide.
+    */
+   @Test
+   void doesNotMergeASqlQueryTableIntoAPhysicalTableWithTheSameSourceInfo() {
+      Worksheet dashWS = new Worksheet();
+      PhysicalBoundTableAssembly physical = new PhysicalBoundTableAssembly(dashWS, "OLIST");
+      physical.setSourceInfo(new SourceInfo(SourceInfo.PHYSICAL_TABLE, "olist", "olist"));
+      physical.setColumnSelection(stringColumns("category"), false);
+      dashWS.addAssembly(physical);
+
+      Worksheet vizWS = new Worksheet();
+      vizWS.addAssembly(sqlTable(vizWS, "OLIST", "SELECT seller_state FROM sellers", "seller_state"));
+
+      Map<String, String> renames =
+         service.mergeWorksheet(vizWS, dashWS, "suffix1", new HashMap<>());
+
+      assertNull(dashWS.getAssembly("OLIST_base"));
+      assertSame(physical, dashWS.getAssembly("OLIST"));
+      assertTrue(dashWS.getAssembly(renames.get("OLIST")) instanceof SQLBoundTableAssembly);
    }
 }
