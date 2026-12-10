@@ -44,6 +44,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
@@ -310,5 +311,70 @@ class WizVsServiceResolveRuleHighlightRefsTest {
 
       assertSame(single, service.resolveRuleHighlightRefs(
          ruleOn("NoSuchColumn"), single, chartInfo, false, null));
+   }
+
+   // ---- applyArea "axis" (Bug #83782): the explicit route to the axis labels ----
+
+   private static ApplyHighlightModel.Highlight axisRuleOn(String field) {
+      ApplyHighlightModel.Highlight rule = ruleOn(field);
+      rule.setApplyArea("axis");
+      return rule;
+   }
+
+   @Test
+   void anAxisRuleAttachesToTheNamedAxisDimensionOnly() {
+      List<HighlightRef> refs = service.resolveAxisRuleRefs(axisRuleOn(dim.getName()), allRefs, chartInfo, false);
+
+      assertEquals(1, refs.size());
+      assertSame(dim, refs.get(0));
+   }
+
+   @Test
+   void anAxisRuleNamingANumericMeasureFailsLoud() {
+      // A real measure carries a numeric ColumnRef (without one getDataType() falls back to STRING).
+      inetsoft.uql.erm.AttributeRef attr = new inetsoft.uql.erm.AttributeRef(null, "Sales");
+      inetsoft.uql.erm.DataRef col = new inetsoft.uql.asset.ColumnRef(attr);
+      ((inetsoft.uql.asset.ColumnRef) col).setDataType(inetsoft.uql.schema.XSchema.DOUBLE);
+      agg.setDataRef(col);
+      IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+         () -> service.resolveAxisRuleRefs(axisRuleOn(agg.getFullName()), allRefs, chartInfo, false));
+      assertTrue(e.getMessage().contains("axis") && e.getMessage().contains("measure") &&
+                 e.getMessage().contains(dim.getFullName()), e.getMessage());
+   }
+
+   @Test
+   void anAxisRuleWithNoFieldOrAnUnboundFieldFailsLoud() {
+      assertThrows(IllegalArgumentException.class,
+         () -> service.resolveAxisRuleRefs(axisRuleOn(null), allRefs, chartInfo, false));
+      assertThrows(IllegalArgumentException.class,
+         () -> service.resolveAxisRuleRefs(axisRuleOn("NoSuchColumn"), allRefs, chartInfo, false));
+   }
+
+   @Test
+   void anAxisRuleOnADimensionThatIsNotOnAnAxisFailsLoud() {
+      // A dimension bound only to a color shelf is highlightable but draws no axis labels.
+      VSChartDimensionRef colorDim = new VSChartDimensionRef();
+      colorDim.setGroupColumnValue("Region");
+
+      assertThrows(IllegalArgumentException.class, () -> service.resolveAxisRuleRefs(
+         axisRuleOn("Region"), List.of(dim, agg, colorDim), chartInfo, false));
+   }
+
+   @Test
+   void anAxisRuleOnAWordCloudFailsLoud() {
+      assertThrows(IllegalArgumentException.class,
+         () -> service.resolveAxisRuleRefs(axisRuleOn(dim.getName()), allRefs, chartInfo, true));
+   }
+
+   @Test
+   void aMeasureBoundOnlyToAnAestheticIsRetargetedToToo() {
+      // Documented behaviour (review note, Bug #83782): the retarget set is every measure ref the chart
+      // highlights (getBindingRefs), including one that drives only a color/size shelf. Harmless: such a
+      // ref's group is keyed by its own name and simply matches nothing on the marks, as in Bug #75889.
+      VSChartAggregateRef sizeOnly = measure("Profit");
+      List<HighlightRef> refs = service.resolveRuleHighlightRefs(
+         ruleOn(dim.getName()), List.of(dim, agg, sizeOnly), chartInfo, false, null);
+
+      assertTrue(refs.contains(agg) && refs.contains(sizeOnly));
    }
 }
