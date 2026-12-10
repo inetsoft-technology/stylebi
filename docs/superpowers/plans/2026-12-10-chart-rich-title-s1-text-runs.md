@@ -221,8 +221,9 @@ columns: repeat
            remainder to the last FILL column
          colX: x = 0; for each c: colX[c] = x; if visible(c): x += colW[c] + COLUMN_GAP
          cell x = colX[first], width = colX[last] + colW[last] − colX[first]
-ellipsis: a cell whose contentW > width shortens the last run of its last line to the longest prefix p with
-         width(p + "…") ≤ room (room = width − box l − r − the line's other runs), or "" if "…" alone does not fit
+ellipsis: every line wider than its cell's room (width − box l − r) shortens its own last run to the longest
+         prefix p with width(p + "…") ≤ room − the line's other runs, or "" if "…" alone does not fit; lines that
+         fit are untouched (ruling R12)
 rows:    BASELINE row: base = max over its rowSpan-1 cells of (box t + first line ascent);
            a cell's shift = base − (box t + first line ascent)
          START/CENTER/END: shift = 0 / (cellH − contentH) / 2 / cellH − contentH, cellH = the row height

@@ -1,0 +1,319 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal.richtitle;
+
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Insets;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Tag("core")
+class RichTitleLayoutTest {
+   private static final Font F10 = new Font("Dialog", Font.PLAIN, 10);
+   private static final Font F20 = new Font("Dialog", Font.PLAIN, 20);
+   private static final TextMeasurer M = new FakeTextMeasurer();
+
+   private final RichTitle title = new RichTitle();
+   private final Map<String, RunContent> content = new HashMap<>();
+   private int nextId = 1;
+
+   private void col(TitleColumn.Width w, TitleColumn.Align a) {
+      title.getColumns().add(new TitleColumn(w, a));
+   }
+
+   private void row(int h, TitleRow.VAlign v) {
+      title.getRows().add(new TitleRow(h, v));
+   }
+
+   private TitleCell cell(int r, int c) {
+      TitleCell cell = new TitleCell(r, c);
+      title.getCells().add(cell);
+      return cell;
+   }
+
+   private TitleRun run(TitleCell cell, String text, Font font, boolean breakBefore) {
+      String id = "r" + nextId++;
+      TextRun run = new TextRun(id, text);
+      run.setBreakBefore(breakBefore);
+      cell.getRuns().add(run);
+      content.put(id, new RunContent(text, font, Color.BLACK));
+      return run;
+   }
+
+   private TitleCell text(int r, int c, String text, Font font) {
+      TitleCell cell = cell(r, c);
+      run(cell, text, font, false);
+      return cell;
+   }
+
+   private ResolvedRichTitle layout(int width) {
+      return RichTitleLayout.layout(title, content, width, M);
+   }
+
+   private static ResolvedCell at(ResolvedRichTitle rt, int r, int c) {
+      return rt.getCells().stream().filter(x -> x.getRow() == r && x.getCol() == c)
+         .findFirst().orElse(null);
+   }
+
+   private void kpiGrid() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "Revenue", F10);
+      text(0, 1, "Q3 2026", F10);
+      text(1, 0, "$4.82M", F20);
+      text(1, 1, "Target $4.50M", F10);
+   }
+
+   @Test
+   void autoColumnTakesItsWidestCellAndFillTakesTheRest() {
+      kpiGrid();
+      ResolvedRichTitle rt = layout(400);
+      assertArrayEquals(new int[] { 319, 65 }, rt.getColumnWidths());
+      assertArrayEquals(new int[] { 14, 24 }, rt.getRowHeights());
+      assertEquals(42, rt.getContentHeight());
+      ResolvedCell c = at(rt, 1, 1);
+      assertEquals(335, c.getX());
+      assertEquals(18, c.getY());
+      assertEquals(65, c.getWidth());
+      assertEquals(24, c.getHeight());
+   }
+
+   @Test
+   void endAlignmentPlacesTheLineAtTheRight() {
+      kpiGrid();
+      assertEquals(30, at(layout(400), 0, 1).getLines().get(0).getX());
+   }
+
+   @Test
+   void centerAlignmentCentresTheLine() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.CENTER);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "Revenue", F10);
+      assertEquals(32, at(layout(100), 0, 0).getLines().get(0).getX());
+   }
+
+   @Test
+   void baselineAlignsRunsAcrossCellsInARow() {
+      kpiGrid();
+      ResolvedRichTitle rt = layout(400);
+      assertEquals(0, at(rt, 1, 0).getLines().get(0).getTop());
+      assertEquals(10, at(rt, 1, 1).getLines().get(0).getTop());
+   }
+
+   @Test
+   void textRunsAbutInALine() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      TitleCell cell = cell(0, 0);
+      run(cell, "Target ", F10, false);
+      run(cell, "$4.50M", F10, false);
+      ResolvedLine line = at(layout(400), 0, 0).getLines().get(0);
+      assertEquals(0, line.getRuns().get(0).getX());
+      assertEquals(35, line.getRuns().get(1).getX());
+      assertEquals(65, line.getWidth());
+   }
+
+   @Test
+   void aBreakStartsANewLineInTheCell() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.CENTER);
+      row(0, TitleRow.VAlign.BASELINE);
+      TitleCell cell = cell(0, 0);
+      run(cell, "98.2%", F20, false);
+      run(cell, "SLA", F10, true);
+      ResolvedRichTitle rt = layout(400);
+      assertEquals(50, rt.getColumnWidths()[0]);
+      List<ResolvedLine> lines = at(rt, 0, 0).getLines();
+      assertEquals(2, lines.size());
+      assertEquals(0, lines.get(0).getTop());
+      assertEquals(24, lines.get(0).getHeight());
+      assertEquals(24, lines.get(1).getTop());
+      assertEquals(14, lines.get(1).getHeight());
+      assertEquals(17, lines.get(1).getX());
+   }
+
+   @Test
+   void aSpanningCellCoversItsColumnsAndTheGap() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "A", F10);
+      text(1, 0, "Total", F10).setColSpan(2);
+      ResolvedCell c = at(layout(300), 1, 0);
+      assertEquals(0, c.getX());
+      assertEquals(300, c.getWidth());
+   }
+
+   @Test
+   void aRowSpanGrowsItsLastRow() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "X", new Font("Dialog", Font.PLAIN, 30)).setRowSpan(2);
+      text(0, 1, "a", F10);
+      text(1, 1, "a", F10);
+      assertArrayEquals(new int[] { 14, 16 }, layout(400).getRowHeights());
+   }
+
+   @Test
+   void hideWhenNarrowDropsTheLastMarkedCellFirst() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "Title", F10);
+      text(0, 1, "Updated 9:40", F10).setHideWhenNarrow(true);
+      text(0, 2, "Total 41,902", F10).setHideWhenNarrow(true);
+      assertEquals(3, layout(177).getCells().size());
+      ResolvedRichTitle rt = layout(176);
+      assertEquals(2, rt.getCells().size());
+      assertNotNull(at(rt, 0, 0));
+      assertNotNull(at(rt, 0, 1));
+      rt = layout(100);
+      assertEquals(1, rt.getCells().size());
+      assertNotNull(at(rt, 0, 0));
+   }
+
+   @Test
+   void theFillColumnEllipsizesItsLastTextRun() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      TitleCell cell = cell(0, 0);
+      run(cell, "Revenue ", F10, false);
+      run(cell, "(all regions)", F10, false);
+      text(0, 1, "Q3 2026", F10);
+      ResolvedRichTitle rt = layout(120);
+      assertEquals(69, rt.getColumnWidths()[0]);
+      assertEquals(35, rt.getColumnWidths()[1]);
+      List<ResolvedRun> runs = at(rt, 0, 0).getLines().get(0).getRuns();
+      assertEquals("(all\u2026", runs.get(1).getText());
+   }
+
+   @Test
+   void onlyTheOverflowingLineOfAMultiLineCellEllipsizes() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      TitleCell cell = cell(0, 0);
+      run(cell, "Revenue by region", F10, false);
+      run(cell, "SLA", F10, true);
+      List<ResolvedLine> lines = at(layout(50), 0, 0).getLines();
+      assertEquals("Revenue b\u2026", lines.get(0).getRuns().get(0).getText());
+      assertEquals("SLA", lines.get(1).getRuns().get(0).getText());
+      assertEquals(15, lines.get(1).getWidth());
+   }
+
+   @Test
+   void autoColumnsNeverShrinkWhenTheLaneIsTooNarrow() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "Revenue", F10);
+      text(0, 1, "Q3 2026", F10);
+      ResolvedRichTitle rt = layout(30);
+      assertArrayEquals(new int[] { 0, 35 }, rt.getColumnWidths());
+      assertEquals(16, at(rt, 0, 1).getX());
+      assertEquals("", at(rt, 0, 0).getLines().get(0).getRuns().get(0).getText());
+
+      for(ResolvedCell c : rt.getCells()) {
+         assertTrue(c.getX() >= 0 && c.getWidth() >= 0 && c.getY() >= 0);
+      }
+   }
+
+   @Test
+   void aFixedRowKeepsItsHeight() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      int[] expected = { 0, 0, 13, 26 };
+      TitleRow.VAlign[] aligns = TitleRow.VAlign.values();
+
+      for(int i = 0; i < aligns.length; i++) {
+         RichTitle rt = new RichTitle();
+         rt.getColumns().add(new TitleColumn(TitleColumn.Width.AUTO, TitleColumn.Align.START));
+         rt.getRows().add(new TitleRow(40, aligns[i]));
+         TitleCell cell = new TitleCell(0, 0);
+         cell.getRuns().add(new TextRun("r1", "a"));
+         rt.getCells().add(cell);
+         Map<String, RunContent> map = Map.of("r1", new RunContent("a", F10, Color.BLACK));
+         ResolvedRichTitle result = RichTitleLayout.layout(rt, map, 400, M);
+         assertArrayEquals(new int[] { 40 }, result.getRowHeights());
+         assertEquals(expected[i], result.getCells().get(0).getLines().get(0).getTop(),
+                      aligns[i].name());
+      }
+   }
+
+   @Test
+   void aCellBoxAddsItsPaddingAndCarriesItsBackground() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      TitleCell cell = text(0, 0, "98.2%", F20);
+      CellBox box = new CellBox();
+      box.setPadding(new Insets(3, 8, 3, 8));
+      box.setBackground(RunColor.parse("#0f766e"));
+      box.setRadius(18);
+      cell.setBox(box);
+      ResolvedRichTitle rt = layout(400);
+      assertEquals(66, rt.getColumnWidths()[0]);
+      assertEquals(30, rt.getRowHeights()[0]);
+      ResolvedCell c = at(rt, 0, 0);
+      assertEquals(8, c.getLines().get(0).getX());
+      assertEquals(3, c.getLines().get(0).getTop());
+      assertEquals("#0f766e", c.getBackground());
+      assertEquals(18, c.getRadius());
+   }
+
+   @Test
+   void cellsOutsideTheGridAreSkippedAndSpansClamped() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(5, 0, "gone", F10);
+      text(1, 1, "kept", F10).setColSpan(3);
+      ResolvedRichTitle rt = layout(400);
+      assertEquals(1, rt.getCells().size());
+      assertEquals(1, at(rt, 1, 1).getColSpan());
+   }
+
+   @Test
+   void anEmptyTitleHasNoContent() {
+      ResolvedRichTitle rt = layout(400);
+      assertTrue(rt.getCells().isEmpty());
+      assertEquals(0, rt.getColumnWidths().length);
+      assertEquals(0, rt.getRowHeights().length);
+      assertEquals(0, rt.getContentHeight());
+   }
+
+   @Test
+   void aRunWithoutContentIsSkipped() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      TitleCell cell = cell(0, 0);
+      run(cell, "a", F10, false);
+      cell.getRuns().add(new TextRun("missing", "zzz"));
+      List<ResolvedRun> runs = at(layout(400), 0, 0).getLines().get(0).getRuns();
+      assertEquals(1, runs.size());
+   }
+}
