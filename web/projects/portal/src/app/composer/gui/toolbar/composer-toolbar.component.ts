@@ -366,12 +366,12 @@ export class ComposerToolbarComponent implements OnInit, AfterViewInit, OnDestro
 
    get connectedTooltipText(): string {
       return this.composerAgentOwner
-         ? `_#(js:AI agent connected to this Composer) (${this.composerAgentOwner})`
-         : "_#(js:AI agent connected to this Composer)";
+         ? `_#(js:AI connected) (${this.composerAgentOwner})`
+         : "_#(js:AI connected)";
    }
 
    get connectAriaLabel(): string {
-      return this.composerAgentConnected ? this.connectedTooltipText : "_#(js:Connect Agent)";
+      return this.composerAgentConnected ? this.connectedTooltipText : "_#(js:Connect AI)";
    }
 
    /** The sheet the user is looking at, sent with a Composer pairing mint (Bug #82242). */

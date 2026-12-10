@@ -89,9 +89,36 @@
       cursor: not-allowed;
     }
 
-    &.agent-connected {
-      color: #2e9e50;
-      background-color: rgba(46, 158, 80, 0.15);
+    min-width: 84px;
+    flex-direction: column;
+
+    .wiz-connect-icon-wrap {
+      position: relative;
+      display: inline-block;
+      line-height: 0;
+    }
+
+    // Status dot with a 2px cut-out ring in the toolbar background color
+    .wiz-connect-dot {
+      position: absolute;
+      top: -1px;
+      right: -5px;
+      box-sizing: border-box;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 2px solid var(--inet-composer-navbar-muted-color, #9ca3af);
+      background-color: transparent;
+      box-shadow: 0 0 0 2px var(--inet-composer-navbar-bg-color);
+
+      &.connected {
+        border-color: #22c55e;
+        background-color: #22c55e;
+      }
+    }
+
+    .wiz-connect-label.connected {
+      font-weight: bold;
     }
   }
 }

@@ -470,7 +470,11 @@ describe("ComposerToolbarComponent — AI connect icon (bug #82242)", () => {
    it("shows the Composer-level connected state, independent of open sheets", async () => {
       const { fixture, comp } = await renderWithPairing(
          true, { sheet: null, composerAgentConnected: true, composerAgentOwner: "alice" });
-      expect(toggle(fixture).classList.contains("agent-connected")).toBe(true);
+      expect(toggle(fixture).classList.contains("agent-connected")).toBe(false);
+      expect(toggle(fixture).querySelector(".wiz-connect-dot.connected")).not.toBeNull();
+      const label = toggle(fixture).querySelector(".wiz-connect-label") as HTMLElement;
+      expect(label.textContent.trim()).toBe("_#(AI Connected)");
+      expect(label.classList.contains("connected")).toBe(true);
       expect(comp.connectedTooltipText).toContain("alice");
       expect(toggle(fixture).getAttribute("aria-label")).toBe(comp.connectedTooltipText);
    });
@@ -478,6 +482,12 @@ describe("ComposerToolbarComponent — AI connect icon (bug #82242)", () => {
    it("has no connected class when no agent is connected to the Composer", async () => {
       const { fixture } = await renderWithPairing(true, { sheet: null, composerAgentConnected: false });
       expect(toggle(fixture).classList.contains("agent-connected")).toBe(false);
-      expect(toggle(fixture).getAttribute("aria-label")).toBe("_#(js:Connect Agent)");
+      expect(toggle(fixture).querySelector(".wiz-connect-dot")).not.toBeNull();
+      expect(toggle(fixture).querySelector(".wiz-connect-dot.connected")).toBeNull();
+      const label = toggle(fixture).querySelector(".wiz-connect-label") as HTMLElement;
+      expect(label.textContent.trim()).toBe("_#(Connect AI)");
+      expect(label.classList.contains("connected")).toBe(false);
+      expect(toggle(fixture).querySelector("i.share-link-icon")).not.toBeNull();
+      expect(toggle(fixture).getAttribute("aria-label")).toBe("_#(js:Connect AI)");
    });
 });
