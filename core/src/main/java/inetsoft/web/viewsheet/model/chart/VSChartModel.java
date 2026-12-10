@@ -19,6 +19,8 @@ package inetsoft.web.viewsheet.model.chart;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import inetsoft.report.Hyperlink;
 import inetsoft.report.TableDataPath;
 import inetsoft.report.composition.RuntimeViewsheet;
@@ -30,6 +32,7 @@ import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.report.internal.Util;
 import inetsoft.util.MessageException;
 import inetsoft.web.adhoc.model.FormatInfoModel;
@@ -64,6 +67,7 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
 
       this.titleVisible = info.isTitleVisible();
       this.title = info.getTitle();
+      this.richTitle = info.isTitleVisible() ? info.resolveRichTitle() : null;
 
       this.showValues = info.getChartDescriptor().getPlotDescriptor().isValuesVisible();
       this.empty = info.getTableName() == null;
@@ -463,6 +467,16 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
       this.title = title;
    }
 
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+   public ResolvedRichTitle getRichTitle() {
+      return richTitle;
+   }
+
+   public void setRichTitle(ResolvedRichTitle richTitle) {
+      this.richTitle = richTitle;
+   }
+
    public void setInvalid(boolean invalid) {
       this.invalid = invalid;
    }
@@ -719,6 +733,7 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
    private boolean titleVisible;
    private boolean invalid;
    private String title;
+   private ResolvedRichTitle richTitle;
    private boolean empty;
    private boolean changedByScript;
    private boolean editedByWizard = true; //Not edited by binding
