@@ -240,6 +240,48 @@ class HttpHandlerTest {
    }
 
    @Test
+   void aRejectedAccessTokenWithARefreshTokenIsExpiredAndTheRequestRetriedOnce() throws Exception {
+      respond(401, "expired");
+      RestJsonQuery query = query("/things");
+      AbstractRestDataSource<?> ds = (AbstractRestDataSource<?>) query.getDataSource();
+      ds.setRefreshToken("RT");
+      ds.setTokenExpiration(4102444800000L);
+
+      try(HttpHandler http = new HttpHandler()) {
+         assertThrows(RestResponseException.class,
+                      () -> http.executeRequest(RestRequest.fromQuery(query)));
+      }
+
+      assertEquals(2, received.size());
+      assertEquals(1L, ds.getTokenExpiration());
+   }
+
+   @Test
+   void aRejectedRequestWithoutARefreshTokenIsNotRetried() throws Exception {
+      respond(401, "no");
+
+      try(HttpHandler http = new HttpHandler()) {
+         assertThrows(RestResponseException.class,
+                      () -> http.executeRequest(RestRequest.fromQuery(query("/things"))));
+      }
+
+      assertEquals(1, received.size());
+   }
+
+   @Test
+   void aTokenIsTreatedAsExpiredAMarginBeforeItsExpiration() throws Exception {
+      RestJsonDataSource ds = new RestJsonDataSource();
+      ds.setRefreshToken("RT");
+      java.lang.reflect.Method m = AbstractRestDataSource.class.getDeclaredMethod("isTokenValid");
+      m.setAccessible(true);
+
+      ds.setTokenExpiration(System.currentTimeMillis() + 10_000L);
+      assertFalse((Boolean) m.invoke(ds));
+      ds.setTokenExpiration(System.currentTimeMillis() + 10 * 60_000L);
+      assertTrue((Boolean) m.invoke(ds));
+   }
+
+   @Test
    void aWholeQueryRunsThroughTheRealHandlerAndRuntime() throws Exception {
       respond(200, "{\"data\":[{\"id\":1},{\"id\":2}]}");
       RestJsonQuery query = query("/items");
