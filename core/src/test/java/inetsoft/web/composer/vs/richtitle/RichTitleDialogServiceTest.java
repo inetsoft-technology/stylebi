@@ -1,0 +1,281 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.composer.vs.richtitle;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.AssetDataCache;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.internal.Util;
+import inetsoft.report.lens.xnode.XNodeTableLens;
+import inetsoft.test.*;
+import inetsoft.uql.XTable;
+import inetsoft.uql.asset.EmbeddedTableAssembly;
+import inetsoft.uql.asset.MirrorTableAssembly;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizMark;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.util.HashMap;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * The rich title dialog's open and preview requests, run against a composer sheet.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(
+   classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class },
+   initializers = ConfigurationContextInitializer.class
+)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@SreeHome(importResources = "/inetsoft/graph/GraphRenderTest.zip")
+@Tag("core")
+@Tag("integration")
+class RichTitleDialogServiceTest {
+   @BeforeEach
+   void setUp() {
+      // the sample tests change the rows a query returns
+      AssetDataCache.getCache().clear();
+      service = new RichTitleDialogService(viewsheetService);
+      info().setVizMark(VizMark.MODERN_LIGHT);
+   }
+
+   @AfterEach
+   void tearDown() {
+      AssetDataCache.getCache().clear();
+   }
+
+   @Test
+   void aChartCutAtTheSampleSizeIsSampled() throws Exception {
+      RuntimeViewsheet rvs = composer.getRuntimeViewsheet();
+      ViewsheetSandbox box = box();
+      assertEquals(Viewsheet.SHEET_DESIGN_MODE, box.getMode(), "premise: a composer sheet");
+      assertTrue(tableRows(box) > SAMPLE, "premise: the table has more rows than the sample");
+
+      // as the dashboard options dialog applies a new sample size
+      rvs.getViewsheet().getViewsheetInfo().setDesignMaxRows(SAMPLE);
+      rvs.resetRuntime();
+      AssetDataCache.getCache().clear();
+      box.resetDataMap(CHART);
+      assertNotNull(box.getData(CHART), "premise: the chart has data");
+      assertEquals(SAMPLE, box.getWorksheet().getWorksheetInfo().getDesignMaxRows(),
+                   "premise: the queries read the sample size");
+
+      assertTrue(RichTitleSample.isCut(box, CHART));
+   }
+
+   @Test
+   void aChartUnderTheSampleSizeIsNot() throws Exception {
+      ViewsheetSandbox box = box();
+      int max = box.getWorksheet().getWorksheetInfo().getDesignMaxRows();
+      assertTrue(max <= 0 || max > tableRows(box), "premise: the sample holds every row");
+      assertNotNull(box.getData(CHART), "premise: the chart has data");
+
+      assertFalse(RichTitleSample.isCut(box, CHART));
+   }
+
+   @Test
+   void aRowLimitHintReachedAtTheSampleSizeIsSampled() {
+      assertTrue(RichTitleSample.isCut(hinted(100, 100), 100));
+      assertFalse(RichTitleSample.isCut(hinted(100, 40), 100), "the limit was not reached");
+      assertFalse(RichTitleSample.isCut(hinted(100, 100), 500), "an author's limit, not the sample");
+   }
+
+   @Test
+   void aPlainChartOpensItsConvertedTitle() throws Exception {
+      RichTitleDialogModel model = service.getModel(id(), CHART, null);
+
+      assertFalse(model.isRich());
+      List<RichTitleDraft.Cell> cells = model.getDraft().getCells();
+      assertEquals(1, cells.size());
+      assertEquals(1, cells.get(0).getRuns().size());
+      assertEquals("title", cells.get(0).getRuns().get(0).getId());
+      assertEquals(info().getTitleValue(), cells.get(0).getRuns().get(0).getValue());
+   }
+
+   @Test
+   void aRichChartOpensItsStoredTitle() throws Exception {
+      RichTitle a = RichTitleFixtures.pattern("A");
+      info().setRichTitle(a.clone());
+
+      RichTitleDialogModel model = service.getModel(id(), CHART, null);
+
+      assertTrue(model.isRich());
+      assertEquals(a, RichTitleDrafts.toRichTitle(model.getDraft()));
+   }
+
+   @Test
+   void thePreviewMatchesWhatTheChartDraws() throws Exception {
+      RichTitle a = RichTitleFixtures.pattern("A");
+      ChartVSAssemblyInfo info = info();
+      assertNull(info.getRichTitle(), "premise: a plain chart");
+
+      RichTitlePreviewModel model = service.preview(
+         id(), CHART, request(RichTitleDrafts.fromRichTitle(a)), null);
+
+      assertNull(info.getRichTitle(), "the stored title is untouched");
+      info.setRichTitle(a);
+      box().executeDynamicValues(CHART, a.getDynamicValues());
+      ObjectMapper mapper = new ObjectMapper();
+      assertEquals(mapper.valueToTree(info.resolveRichTitle()), mapper.valueToTree(model.getTitle()));
+      assertEquals("$4.82M", model.getTitle().getCells().get(2).getLines().get(0).getRuns().get(0)
+                      .getText(), "premise: the expression ran");
+   }
+
+   @Test
+   void theWidthOverrideIsUsed() throws Exception {
+      RichTitlePreviewRequest request = request(RichTitleDrafts.fromPlain("Sales"));
+      request.setWidth(300);
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request, null);
+
+      assertEquals(info().getRichTitleLaneWidth(300), model.getLaneWidth());
+      assertNotEquals(info().getRichTitleLaneWidth(info().getPixelSize().width),
+                      model.getLaneWidth(), "premise: the stored width differs");
+   }
+
+   @Test
+   void aSetHeightBelowTheContentIsTooTall() throws Exception {
+      RichTitlePreviewRequest request = request(RichTitleDrafts.fromPlain("Sales"));
+      request.setUserTitleHeight(true);
+      request.setTitleHeight(10);
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request, null);
+
+      assertTrue(model.isTooTall());
+      assertEquals(10, model.getSetHeight());
+
+      request.setUserTitleHeight(false);
+      model = service.preview(id(), CHART, request, null);
+
+      assertFalse(model.isTooTall());
+      assertEquals(0, model.getSetHeight());
+   }
+
+   @Test
+   void aFailingExpressionShowsItsNullText() throws Exception {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("=thisDoesNotExist()");
+      draft.getCells().get(0).getRuns().get(0).setNullText("n/a");
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request(draft), null);
+
+      assertEquals("n/a", model.getTitle().getCells().get(0).getLines().get(0).getRuns().get(0)
+                      .getText());
+   }
+
+   @Test
+   void aMissingChartHasNoPreview() throws Exception {
+      assertNull(service.preview(id(), "NoSuchChart", request(RichTitleDrafts.fromPlain("x")),
+                                 null));
+      assertNull(service.getModel(id(), "NoSuchChart", null));
+   }
+
+   @Test
+   void anUnmarkedChartHasNoModel() throws Exception {
+      info().setVizMark(null);
+
+      assertNull(service.getModel(id(), CHART, null));
+      assertNull(service.preview(id(), CHART, request(RichTitleDrafts.fromPlain("x")), null));
+   }
+
+   @Test
+   void thePlainValueFollowsD7() throws Exception {
+      RichTitlePreviewModel model = service.preview(
+         id(), CHART, request(RichTitleDrafts.fromPlain("=revenue")), null);
+
+      assertEquals("=revenue", model.getPlainValue());
+   }
+
+   private static RichTitlePreviewRequest request(RichTitleDraft draft) {
+      RichTitlePreviewRequest request = new RichTitlePreviewRequest();
+      request.setDraft(draft);
+      return request;
+   }
+
+   // a query result that reached a row limit hint
+   private static XTable hinted(int hint, int rows) {
+      XNodeTableLens table = mock(XNodeTableLens.class);
+      HashMap<Object, Object> map = new HashMap<>();
+      map.put(Util.HINT_MAX_ROW_KEY, hint);
+      when(table.getMaxRowHintMap()).thenReturn(map);
+      when(table.getHeaderRowCount()).thenReturn(1);
+      when(table.getRowCount()).thenReturn(rows + 1);
+      return table;
+   }
+
+   private static int tableRows(ViewsheetSandbox box) {
+      Object table = box.getWorksheet().getAssembly(TABLE);
+
+      while(table instanceof MirrorTableAssembly) {
+         table = ((MirrorTableAssembly) table).getTableAssembly();
+      }
+
+      XTable data = ((EmbeddedTableAssembly) table).getEmbeddedData();
+      data.moreRows(XTable.EOT);
+      return data.getRowCount() - data.getHeaderRowCount();
+   }
+
+   private String id() {
+      return composer.getRuntimeId();
+   }
+
+   private ViewsheetSandbox box() {
+      return composer.getRuntimeViewsheet().getViewsheetSandbox().orElseThrow();
+   }
+
+   private ChartVSAssemblyInfo info() {
+      ChartVSAssembly chart =
+         (ChartVSAssembly) composer.getRuntimeViewsheet().getViewsheet().getAssembly(CHART);
+      return (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+   }
+
+   @RegisterExtension
+   RuntimeViewsheetExtension composer = new RuntimeViewsheetExtension(createOpenViewsheetEvent());
+
+   private static OpenViewsheetEvent createOpenViewsheetEvent() {
+      OpenViewsheetEvent event = new OpenViewsheetEvent();
+      event.setEntryId(ASSET_ID);
+      // the dialog is a composer dialog, and only the composer samples its data
+      event.setViewer(false);
+      return event;
+   }
+
+   @Autowired
+   private ViewsheetService viewsheetService;
+   private RichTitleDialogService service;
+
+   private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
+   private static final String CHART = "Chart1";
+   private static final String TABLE = "RegionalProductSales";
+   private static final int SAMPLE = 100;
+}

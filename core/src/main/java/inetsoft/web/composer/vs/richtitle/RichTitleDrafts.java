@@ -23,6 +23,7 @@ import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.web.adhoc.model.FontInfo;
 import inetsoft.web.adhoc.model.FormatInfoModel;
 
+import java.awt.Font;
 import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.List;
@@ -120,25 +121,35 @@ public final class RichTitleDrafts {
    public static RichTitle toRichTitle(RichTitleDraft draft) {
       RichTitle title = new RichTitle();
 
+      if(draft == null) {
+         return title;
+      }
+
       if(draft.getColumns() != null) {
          for(RichTitleDraft.Column c : draft.getColumns()) {
-            title.getColumns().add(new TitleColumn(
-               parseEnum(TitleColumn.Width.class, c.getWidth(), TitleColumn.Width.AUTO),
-               parseEnum(TitleColumn.Align.class, c.getAlign(), TitleColumn.Align.START)));
+            if(c != null) {
+               title.getColumns().add(new TitleColumn(
+                  parseEnum(TitleColumn.Width.class, c.getWidth(), TitleColumn.Width.AUTO),
+                  parseEnum(TitleColumn.Align.class, c.getAlign(), TitleColumn.Align.START)));
+            }
          }
       }
 
       if(draft.getRows() != null) {
          for(RichTitleDraft.Row r : draft.getRows()) {
-            title.getRows().add(new TitleRow(
-               r.getHeight(),
-               parseEnum(TitleRow.VAlign.class, r.getVAlign(), TitleRow.VAlign.BASELINE)));
+            if(r != null) {
+               title.getRows().add(new TitleRow(
+                  r.getHeight(),
+                  parseEnum(TitleRow.VAlign.class, r.getVAlign(), TitleRow.VAlign.BASELINE)));
+            }
          }
       }
 
       if(draft.getCells() != null) {
          for(RichTitleDraft.Cell c : draft.getCells()) {
-            title.getCells().add(toCell(c));
+            if(c != null) {
+               title.getCells().add(toCell(c));
+            }
          }
       }
 
@@ -186,9 +197,7 @@ public final class RichTitleDrafts {
       run.setBreakBefore(r.isBreakBefore());
       run.setForeground(RunColor.parse(r.getForeground()));
 
-      if(r.getFont() != null) {
-         run.setFont(r.getFont().toFont());
-      }
+      run.setFont(toFont(r.getFont()));
 
       FormatInfoModel m = r.getFormat();
 
@@ -222,6 +231,22 @@ public final class RichTitleDrafts {
       cell.getRuns().add(run);
       draft.getCells().add(cell);
       return draft;
+   }
+
+   /**
+    * @return the font, or null when there is none or it is malformed.
+    */
+   private static Font toFont(FontInfo info) {
+      if(info == null) {
+         return null;
+      }
+
+      try {
+         return info.toFont();
+      }
+      catch(RuntimeException ex) {
+         return null;
+      }
    }
 
    private static <E extends Enum<E>> E parseEnum(Class<E> type, String text, E def) {

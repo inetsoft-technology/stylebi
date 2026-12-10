@@ -24,6 +24,7 @@ import inetsoft.test.SreeHome;
 import inetsoft.uql.XConstants;
 import inetsoft.uql.XFormatInfo;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.web.adhoc.model.FontInfo;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -142,6 +143,31 @@ class RichTitleDraftsTest {
       assertEquals(1, title.getRuns().size());
       assertEquals("r2", title.getRuns().get(0).getId());
       assertEquals(1, title.getCells().get(0).getRowSpan());
+   }
+
+   @Test
+   void nullElementsAndABadFontAreIgnored() {
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("x");
+      draft.getColumns().add(null);
+      draft.getRows().add(null);
+      draft.getCells().add(null);
+      FontInfo font = new FontInfo();
+      font.setFontFamily("Roboto");
+      font.setFontSize("big");
+      RichTitleDraft.Run bad = run("r5", "y");
+      bad.setFont(font);
+      List<RichTitleDraft.Run> runs = draft.getCells().get(0).getRuns();
+      runs.add(null);
+      runs.add(bad);
+
+      RichTitle title = RichTitleDrafts.toRichTitle(draft);
+
+      assertEquals(1, title.getColumns().size());
+      assertEquals(1, title.getRows().size());
+      assertEquals(1, title.getCells().size());
+      assertEquals(2, title.getRuns().size());
+      assertEquals("r5", title.getRuns().get(1).getId());
+      assertNull(((TextRun) title.getRuns().get(1)).getFont());
    }
 
    @Test
