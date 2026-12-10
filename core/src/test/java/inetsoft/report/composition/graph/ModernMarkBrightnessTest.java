@@ -28,8 +28,10 @@ import inetsoft.graph.data.DefaultDataSet;
 import inetsoft.graph.element.*;
 import inetsoft.graph.guide.legend.LegendGroup;
 import inetsoft.graph.guide.legend.LegendItem;
+import inetsoft.graph.visual.PointVO;
 import inetsoft.report.filter.HighlightGroup;
 import inetsoft.report.filter.TextHighlight;
+import inetsoft.report.StyleConstants;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.BaseTestConfiguration;
@@ -44,15 +46,23 @@ import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XSourceInfo;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.BrightnessColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearSizeFrameWrapper;
+import inetsoft.uql.viewsheet.graph.aesthetic.CategoricalShapeFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper;
+import inetsoft.uql.viewsheet.graph.aesthetic.StaticShapeFrameWrapper;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.VizModernizeUtil;
+import inetsoft.util.graphics.SVGSupport;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -60,11 +70,15 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * Line and point marks of a classic chart draw their colour at 0.75 brightness. A modern chart
@@ -84,8 +98,18 @@ class ModernMarkBrightnessTest {
    private static final Color DARK_2 = new Color(0xFF8367);
    private static final String MILESTONE = "Max(Due)";
 
+   private SVGSupport savedSvgSupport;
+
+   // painting a graph asks for the SVG support; the shape test paints
+   @BeforeEach
+   void stubSvgSupport() {
+      savedSvgSupport = SVGSupport._CACHE[0];
+      SVGSupport._CACHE[0] = mock(SVGSupport.class);
+   }
+
    @AfterEach
    void reset() {
+      SVGSupport._CACHE[0] = savedSvgSupport;
       SreeEnv.setProperty("viewsheet.modernVisualization", null);
       SreeEnv.setProperty("viewsheet.darkMode", null);
       SreeEnv.setProperty("viewsheet.density", null);
@@ -166,6 +190,197 @@ class ModernMarkBrightnessTest {
    void classicLinesAndPointsAreStillDarkened() {
       assertEquals(darkened(LEGACY_1), drawn(GraphTypes.CHART_LINE, null, LEGACY_1));
       assertEquals(darkened(LEGACY_1), drawn(GraphTypes.CHART_POINT, null, LEGACY_1));
+   }
+
+   // ---- the tests Bug #83033 left open (Bug #83163) ----
+
+   // #83033: Revert puts a modern point chart back to what the null-mark build draws (frame
+   // value, brightness 0.75, alpha 0.8); Modernize moves it to slot 1 (0x0490FF) with no alpha
+   @Test
+   void revertAndModernizeMoveAPointChartBetweenTheClassicAndTheModernDot() {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly assembly = new ChartVSAssembly(vs, "Chart1");
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      Chart chart = chart(GraphTypes.CHART_POINT, MODERN_1);
+      info.setVSChartInfo(chart.info);
+      info.setChartDescriptor(new ChartDescriptor());
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      vs.addAssembly(assembly);
+
+      Built modern = build(chart, info);
+      PointElement before = modern.first(PointElement.class);
+      assertEquals(MODERN_1, modern.color(before, 0), "premise: modern before Revert");
+      assertNull(before.getHint(GraphElement.HINT_ALPHA), "premise: opaque before Revert");
+
+      assertTrue(VizModernizeUtil.revert(vs) > 0, "premise: Revert touched the chart");
+      assertNull(info.getVizMark(), "premise: the mark is cleared");
+
+      // the null-mark build, built in this test
+      Built plain = build(chart(GraphTypes.CHART_POINT, LEGACY_1), null, null, null);
+      PointElement expected = plain.first(PointElement.class);
+      assertEquals(0.75, brightness(expected, 0), 1e-9, "premise: the null-mark build is classic");
+      Built reverted = build(chart, info);
+      PointElement after = reverted.first(PointElement.class);
+      assertEquals(plain.color(expected, 0), reverted.color(after, 0), "frame value");
+      assertEquals(brightness(expected, 0), brightness(after, 0), 1e-9, "brightness");
+      assertEquals(0.75, brightness(after, 0), 1e-9);
+      assertEquals(alphaOf(expected), alphaOf(after), 1e-9, "alpha");
+      assertEquals(0.8, alphaOf(after), 1e-9);
+
+      assertTrue(VizModernizeUtil.modernize(vs) > 0, "premise: Modernize touched the chart");
+      Built again = build(chart, info);
+      PointElement last = again.first(PointElement.class);
+      assertEquals(MODERN_1, again.color(last, 0));
+      assertNull(last.getHint(GraphElement.HINT_ALPHA));
+   }
+
+   // #83033: a bubble with stacked measures keeps its alpha 0.8, and is not darkened
+   @Test
+   void aStackedMeasureBubbleKeepsItsAlpha() {
+      ChartDescriptor desc = new ChartDescriptor();
+      desc.getPlotDescriptor().setStackMeasures(true);
+      Chart chart = chart(GraphTypes.CHART_POINT_STACK, MODERN_1, MODERN_2).sized();
+      // measures share one plot, as only a combined chart stacks them
+      chart.info.setSeparatedGraph(false);
+      Built b = build(chart, VizMark.MODERN_LIGHT, desc, null);
+      List<PointElement> elems = b.all(PointElement.class);
+      assertFalse(elems.isEmpty(), "premise: point elements");
+
+      for(PointElement elem : elems) {
+         assertTrue(elem.getVarCount() > 1, "premise: stacked measures");
+         assertEquals(0.8, alphaOf(elem), 1e-9);
+         assertEquals(1.0, brightness(elem, 0), 1e-9);
+      }
+   }
+
+   // #83033: a filled shape follows the rule, opaque with no Color field and 0.8 with one
+   @Test
+   void aPointWithAFilledShapeFieldIsOpaqueWithoutAColorFieldAndKeepsAlphaWithOne() {
+      PointElement plain = build(chart(GraphTypes.CHART_POINT, MODERN_1).shapedByRegion(true),
+                                 VizMark.MODERN_LIGHT, null, null).first(PointElement.class);
+      assertNotNull(plain.getShapeFrame().getField(), "premise: a shape field");
+      assertNull(plain.getHint(GraphElement.HINT_ALPHA));
+
+      PointElement colored =
+         build(chart(GraphTypes.CHART_POINT, MODERN_1).shapedByRegion(true).colorByRegion(),
+               VizMark.MODERN_LIGHT, null, null).first(PointElement.class);
+      assertEquals(0.8, alphaOf(colored), 1e-9);
+
+      PointElement classic = build(chart(GraphTypes.CHART_POINT, LEGACY_1).shapedByRegion(true),
+                                   null, null, null).first(PointElement.class);
+      assertEquals(0.8, alphaOf(classic), 1e-9);
+   }
+
+   // #83033: a hollow shape draws without alpha before and after, in the frame colour of its build
+   @Test
+   void aHollowShapeDrawsWithoutAlphaInTheModernAndTheNullMarkBuild() {
+      for(VizMark mark : new VizMark[] { null, VizMark.MODERN_LIGHT }) {
+         Color expected = mark == null ? darkened(LEGACY_1) : MODERN_1;
+         Built b = build(chart(GraphTypes.CHART_POINT, mark == null ? LEGACY_1 : MODERN_1)
+                            .shapedByRegion(false), mark, null, null);
+         BufferedImage image = paint(b);
+         boolean found = false;
+
+         for(PointVO vo : points(b)) {
+            Rectangle2D box = vo.getShapes()[0].getBounds2D();
+
+            for(int y = (int) box.getMinY() - 1; y <= box.getMaxY() + 1; y++) {
+               for(int x = (int) box.getMinX() - 1; x <= box.getMaxX() + 1; x++) {
+                  // the shapes are in the graph's y-up space, the image is y-down
+                  int py = image.getHeight() - 1 - y;
+
+                  if(x >= 0 && py >= 0 && x < image.getWidth() && py < image.getHeight() &&
+                     image.getRGB(x, py) == (0xFF000000 | expected.getRGB()))
+                  {
+                     found = true;
+                  }
+               }
+            }
+         }
+
+         assertTrue(found, mark + ": a hollow outline pixel is the opaque " + expected);
+      }
+   }
+
+   // #83033: a chart's look follows its own mark, not the parent dashboard's
+   @Test
+   void anUnmarkedEmbeddedChartInAMarkedParentEqualsTheNullMarkBuild() {
+      Chart chart = chart(GraphTypes.CHART_POINT, LEGACY_1);
+      ChartVSAssemblyInfo info = embeddedChart(chart, VizMark.MODERN_LIGHT, null);
+      assertNull(info.getVizMark(), "premise: the embedded chart is unmarked");
+
+      Built embedded = build(chart, info);
+      Built plain = build(chart(GraphTypes.CHART_POINT, LEGACY_1), null, null, null);
+      PointElement elem = embedded.first(PointElement.class);
+      PointElement expected = plain.first(PointElement.class);
+      assertEquals(plain.color(expected, 0), embedded.color(elem, 0));
+      assertEquals(darkened(LEGACY_1), embedded.color(elem, 0));
+      assertEquals(brightness(expected, 0), brightness(elem, 0), 1e-9);
+      assertEquals(alphaOf(expected), alphaOf(elem), 1e-9);
+   }
+
+   @Test
+   void aMarkedEmbeddedChartInAnUnmarkedParentTakesTheNewLook() {
+      Chart chart = chart(GraphTypes.CHART_POINT, MODERN_1);
+      ChartVSAssemblyInfo info = embeddedChart(chart, null, VizMark.MODERN_LIGHT);
+      assertEquals(VizMark.MODERN_LIGHT, info.getVizMark(), "premise: the chart is marked");
+
+      Built embedded = build(chart, info);
+      PointElement elem = embedded.first(PointElement.class);
+      assertEquals(MODERN_1, embedded.color(elem, 0));
+      assertEquals(1.0, brightness(elem, 0), 1e-9);
+      assertNull(elem.getHint(GraphElement.HINT_ALPHA));
+   }
+
+   // a chart in an embedded viewsheet in a parent viewsheet, each with its own mark
+   private static ChartVSAssemblyInfo embeddedChart(Chart chart, VizMark parentMark,
+                                                    VizMark chartMark)
+   {
+      Viewsheet parent = new Viewsheet();
+      parent.getVSAssemblyInfo().setVizMark(parentMark);
+      Viewsheet embedded = new Viewsheet();
+      embedded.getVSAssemblyInfo().setName("EmbeddedVS");
+      embedded.getVSAssemblyInfo().setVizMark(chartMark);
+      ChartVSAssembly assembly = new ChartVSAssembly(embedded, "Chart1");
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setVSChartInfo(chart.info);
+      info.setChartDescriptor(new ChartDescriptor());
+      info.setVizMark(chartMark);
+      embedded.addAssembly(assembly);
+      parent.addAssembly(embedded);
+      return info;
+   }
+
+   private static BufferedImage paint(Built b) {
+      int w = 400;
+      int h = 300;
+      b.vgraph = Plotter.getPlotter(b.graph).plotAndLayout(b.data, 0, 0, w, h);
+      BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = image.createGraphics();
+
+      try {
+         b.vgraph.paintGraph(g, false);
+      }
+      finally {
+         g.dispose();
+      }
+
+      return image;
+   }
+
+   // the dots of the graph painted by paint(Built)
+   private static List<PointVO> points(Built b) {
+      List<PointVO> vos = new ArrayList<>();
+
+      for(int i = 0; i < b.vgraph.getVisualCount(); i++) {
+         if(b.vgraph.getVisual(i) instanceof PointVO vo) {
+            vos.add(vo);
+         }
+      }
+
+      assertFalse(vos.isEmpty(), "premise: drawn dots");
+      return vos;
    }
 
    private static Color darkened(Color color) {
@@ -737,6 +952,7 @@ class ModernMarkBrightnessTest {
    private static final class Built {
       final EGraph graph;
       final DataSet data;
+      VGraph vgraph;
 
       Built(EGraph graph, DataSet data) {
          this.graph = graph;
@@ -789,6 +1005,26 @@ class ModernMarkBrightnessTest {
          color.setRTDataRef(region);
          color.setVisualFrameWrapper(new CategoricalColorFrameWrapper());
          info.setColorField(color);
+         info.updateChartType(false);
+         return this;
+      }
+
+      // Region on Shape: hollow shapes by default, or the filled ones
+      Chart shapedByRegion(boolean filled) {
+         VSAestheticRef shape = new VSAestheticRef();
+         VSChartDimensionRef region = dim("Region");
+         shape.setDataRef(region);
+         shape.setRTDataRef(region);
+         CategoricalShapeFrameWrapper wrapper = new CategoricalShapeFrameWrapper();
+
+         if(filled) {
+            wrapper.setShape(0, StyleConstants.FILLED_CIRCLE + "");
+            wrapper.setShape(1, StyleConstants.FILLED_TRIANGLE + "");
+            wrapper.setShape(2, StyleConstants.FILLED_SQUARE + "");
+         }
+
+         shape.setVisualFrameWrapper(wrapper);
+         info.setShapeField(shape);
          info.updateChartType(false);
          return this;
       }
@@ -873,6 +1109,14 @@ class ModernMarkBrightnessTest {
 
    private static Built build(Chart chart, VizMark mark, ChartDescriptor desc, Object[][] brushed) {
       return build(chart, mark, desc, brushed, false);
+   }
+
+   // the chart as an assembly the test built, which carries its own mark
+   private static Built build(Chart chart, ChartVSAssemblyInfo assemblyInfo) {
+      GraphGenerator gen = GraphGenerator.getGenerator(
+         assemblyInfo, null, new DefaultDataSet(chart.rows), new VariableTable(), null,
+         XSourceInfo.NONE, null);
+      return new Built(gen.createEGraph(), gen.getData());
    }
 
    private static Built build(Chart chart, VizMark mark, ChartDescriptor desc, Object[][] brushed,

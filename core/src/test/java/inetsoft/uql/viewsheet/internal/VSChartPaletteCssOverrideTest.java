@@ -17,15 +17,33 @@
  */
 package inetsoft.uql.viewsheet.internal;
 
+import inetsoft.graph.EGraph;
+import inetsoft.graph.Plotter;
+import inetsoft.graph.VGraph;
 import inetsoft.graph.aesthetic.CategoricalColorFrame;
+import inetsoft.graph.aesthetic.ColorFrame;
+import inetsoft.graph.data.DataSet;
+import inetsoft.graph.data.DefaultDataSet;
+import inetsoft.graph.element.GraphElement;
+import inetsoft.graph.element.PointElement;
+import inetsoft.graph.visual.PointVO;
+import inetsoft.report.composition.graph.GraphGenerator;
+import inetsoft.report.composition.graph.GraphUtil;
+import inetsoft.report.internal.binding.BaseField;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.security.OrganizationManager;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.VariableTable;
+import inetsoft.uql.util.XSourceInfo;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.graph.aesthetic.ColorPalettes;
 import inetsoft.util.DataSpace;
 import inetsoft.util.css.CSSDictionary;
+import inetsoft.util.graphics.SVGSupport;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.annotation.DirtiesContext;
@@ -33,12 +51,16 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 /**
  * A live format.css override is the only way to prove modernPalette()/darkPalette() actually
@@ -52,8 +74,18 @@ import static org.junit.jupiter.api.Assertions.*;
 @SreeHome
 @Tag("core")
 class VSChartPaletteCssOverrideTest {
+   private SVGSupport savedSvgSupport;
+
+   // painting a graph asks for the SVG support; no test here needs a real one
+   @BeforeEach
+   void stubSvgSupport() {
+      savedSvgSupport = SVGSupport._CACHE[0];
+      SVGSupport._CACHE[0] = mock(SVGSupport.class);
+   }
+
    @AfterEach
    void cleanup() throws Exception {
+      SVGSupport._CACHE[0] = savedSvgSupport;
       SreeEnv.setProperty("viewsheet.modernVisualization", null);
       DataSpace space = DataSpace.getDataSpace();
 
@@ -121,6 +153,89 @@ class VSChartPaletteCssOverrideTest {
 
       assertEquals(40, picker.length);
       assertEquals(CategoricalColorFrame.COLOR_PALETTE.get(0), picker[0]);
+   }
+
+   // Bug #83163 / #83033 criterion: a palette override reaches the drawn dot. A modern light plain
+   // point whose slot 1 is #4C8CFA through the organization's format.css has the frame value
+   // 0x4C8CFA, no alpha hint, and the dot's centre pixel is rgb(76,140,250), not 0.75 of it.
+   @Test
+   void aModernPlainPointDrawsAnOverriddenSlotOneAsTheDotColour() throws Exception {
+      SreeEnv.setProperty("viewsheet.modernVisualization", "true");
+      writeFormatCss("ChartPalette[name='Modern'][index='1'] { color: #4C8CFA; }");
+      forceReload();
+      VSChartPaletteDefaults.clearMemo();
+      CSSDictionary.resetDictionaryCache();
+
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart1");
+      chart.getVSAssemblyInfo().initDefaultFormat();
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      VSChartDimensionRef state = new VSChartDimensionRef(new BaseField("State"));
+      state.setGroupColumnValue("State");
+      VSChartAggregateRef total = new VSChartAggregateRef();
+      total.setDataRef(new BaseField("Total"));
+      total.setFormulaValue("Sum");
+      VSChartInfo cinfo = new DefaultVSChartInfo();
+      cinfo.setChartType(GraphTypes.CHART_POINT);
+      cinfo.setRTChartType(GraphTypes.CHART_POINT);
+      cinfo.addXField(state);
+      cinfo.addYField(total);
+      cinfo.updateChartType(false);
+      info.setVSChartInfo(cinfo);
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.seedChromeDefaults(VizContext.of(info));
+
+      Object[][] rows = {
+         { "State", GraphUtil.getName(total) },
+         { "CA", 200.0 },
+         { "NY", 50.0 },
+         { "TX", 1200.0 },
+      };
+      GraphGenerator gen = GraphGenerator.getGenerator(
+         info, null, new DefaultDataSet(rows), new VariableTable(), null, XSourceInfo.NONE, null);
+      EGraph graph = gen.createEGraph();
+      DataSet data = gen.getData();
+      PointElement elem = null;
+
+      for(int i = 0; i < graph.getElementCount(); i++) {
+         if(graph.getElement(i) instanceof PointElement point) {
+            elem = point;
+         }
+      }
+
+      assertNotNull(elem, "premise: a point element");
+      Color slot = new Color(0x4C8CFA);
+      assertEquals(slot, ((ColorFrame) elem.getColorFrame()).getColor(data, elem.getVar(0), 0));
+      assertNull(elem.getHint(GraphElement.HINT_ALPHA));
+
+      int w = 400;
+      int h = 300;
+      VGraph vgraph = Plotter.getPlotter(graph).plotAndLayout(data, 0, 0, w, h);
+      BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = image.createGraphics();
+
+      try {
+         vgraph.paintGraph(g, false);
+      }
+      finally {
+         g.dispose();
+      }
+
+      PointVO dot = null;
+
+      for(int i = 0; i < vgraph.getVisualCount(); i++) {
+         if(vgraph.getVisual(i) instanceof PointVO vo) {
+            dot = vo;
+            break;
+         }
+      }
+
+      assertNotNull(dot, "premise: a drawn dot");
+      Rectangle2D box = dot.getShapes()[0].getBounds2D();
+      // the visual's shape is in the graph's y-up space; the image is y-down
+      Color pixel = new Color(image.getRGB((int) Math.round(box.getCenterX()),
+                                           h - 1 - (int) Math.round(box.getCenterY())), true);
+      assertEquals(new Color(76, 140, 250, 255), pixel);
    }
 
    private void writeFormatCss(String content) throws IOException {

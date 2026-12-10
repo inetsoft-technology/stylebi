@@ -19,7 +19,12 @@ package inetsoft.report.composition.graph;
 
 import inetsoft.graph.Plotter;
 import inetsoft.graph.VGraph;
+import inetsoft.graph.aesthetic.ColorFrame;
+import inetsoft.graph.data.DataSet;
 import inetsoft.graph.data.DefaultDataSet;
+import inetsoft.graph.element.GraphElement;
+import inetsoft.graph.element.PointElement;
+import inetsoft.graph.EGraph;
 import inetsoft.graph.guide.legend.*;
 import inetsoft.report.internal.binding.BaseField;
 import inetsoft.sree.SreeEnv;
@@ -162,7 +167,139 @@ class ModernPointLegendTest {
                      .isLegendOpaque());
    }
 
-   private enum Aesthetic { SIZE, COLOR }
+   // ---- the swatch cases Bug #83033 left open (Bug #83163); stylebi#9231 pinned the solid swatch
+   // of a Series-coloured point chart, its band and its size legend ----
+
+   // a point chart with a Shape field and no Color field is a plain point: the dots are opaque and
+   // so are the shape legend's symbols, in the dots' colour
+   @Test
+   void aPlainPointsLegendSwatchIsOpaqueAndEqualsTheDot() {
+      Built b = built(GraphTypes.CHART_POINT, VizMark.MODERN_LIGHT, Aesthetic.SHAPE);
+      PointElement elem = b.firstPoint();
+      assertNull(elem.getHint(GraphElement.HINT_ALPHA), "premise: an opaque dot");
+      Color dot = ((ColorFrame) elem.getColorFrame()).getColor(b.data, elem.getVar(0), 0);
+      List<Color> swatches = swatches(b);
+
+      assertFalse(swatches.isEmpty(), "premise: shape swatches");
+
+      for(Color swatch : swatches) {
+         assertEquals(255, swatch.getAlpha(), "alpha " + swatches);
+         assertEquals(dot.getRGB() & 0xFFFFFF, swatch.getRGB() & 0xFFFFFF, "colour " + swatches);
+      }
+   }
+
+   // a field-coloured point's dots stay at 0.8; its swatch has the dot's colour, and (stylebi#9231)
+   // is solid
+   @Test
+   void aFieldColouredPointsLegendSwatchEqualsItsDotsInColour() {
+      Built b = built(GraphTypes.CHART_POINT, VizMark.MODERN_LIGHT, null);
+      PointElement elem = b.firstPoint();
+      assertEquals(0.8, ((Number) elem.getHint(GraphElement.HINT_ALPHA)).doubleValue(), 1e-9);
+      ColorFrame frame = (ColorFrame) elem.getColorFrame();
+      List<Color> swatches = swatches(b);
+
+      assertEquals(2, swatches.size(), "premise: a swatch per series");
+
+      for(Color swatch : swatches) {
+         assertEquals(255, swatch.getAlpha(), "alpha " + swatches);
+      }
+
+      List<Integer> dots = new ArrayList<>();
+
+      for(int row = 0; row < b.data.getRowCount(); row++) {
+         dots.add(frame.getColor(b.data, elem.getVar(0), row).getRGB() & 0xFFFFFF);
+      }
+
+      for(Color swatch : swatches) {
+         assertTrue(dots.contains(swatch.getRGB() & 0xFFFFFF), "swatch " + swatch + " dots " + dots);
+      }
+   }
+
+   // a bar and a point of one Series colour key one swatch per series; Legend.findElement takes the
+   // last element that shares the frame, and that swatch is solid in the marked chart. Recorded
+   // for Bug #83163: classic draws it solid too (the element it follows is the bar, whose alpha is
+   // 1), so a marked bar plus point chart keeps the swatch it had
+   @Test
+   void aSwatchSharedByABarAndAPointIsSolid() {
+      GraphGenerator gen = sharedBarPoint(VizMark.MODERN_LIGHT);
+      EGraph graph = gen.createEGraph();
+      assertTrue(graph.isLegendOpaque(), "premise: a point element sets the opaque legend");
+      List<Color> swatches = swatches(new Built(graph, gen.getData()));
+
+      assertEquals(2, swatches.size(), "premise: one swatch per series");
+      swatches.forEach(swatch -> assertEquals(255, swatch.getAlpha(), swatches.toString()));
+
+      GraphGenerator classic = sharedBarPoint(null);
+      List<Color> old = swatches(new Built(classic.createEGraph(), classic.getData()));
+      assertEquals(2, old.size(), "premise: one classic swatch per series");
+      old.forEach(swatch -> assertEquals(255, swatch.getAlpha(), old.toString()));
+   }
+
+   private enum Aesthetic { SIZE, COLOR, SHAPE }
+
+   private record Built(EGraph graph, DataSet data) {
+      PointElement firstPoint() {
+         for(int i = 0; i < graph.getElementCount(); i++) {
+            if(graph.getElement(i) instanceof PointElement point) {
+               return point;
+            }
+         }
+
+         return fail("premise: a point element");
+      }
+   }
+
+   private static Built built(int chartType, VizMark mark, Aesthetic extra) {
+      GraphGenerator gen = generator(chartType, mark, new ChartDescriptor(), extra);
+      return new Built(gen.createEGraph(), gen.getData());
+   }
+
+   // the colour every legend item paints: a colour item takes its frame's colour for its value at
+   // the item's alpha, a shape item its symbol colour
+   private static List<Color> swatches(Built b) {
+      LegendGroup group = Plotter.getPlotter(b.graph).plotAndLayout(b.data, 0, 0, 600, 400)
+         .getLegendGroup();
+      assertNotNull(group, "premise: a legend");
+      List<Color> colors = new ArrayList<>();
+
+      for(int i = 0; i < group.getLegendCount(); i++) {
+         Legend legend = group.getLegend(i);
+
+         for(int j = 0; j < legend.getVisualCount(); j++) {
+            if(legend.getVisual(j) instanceof ColorLegendItem item) {
+               Color color = ((ColorFrame) item.getVisualFrame()).getColor(item.getValue());
+               colors.add(new Color(color.getRed(), color.getGreen(), color.getBlue(),
+                                    item.getSymbolColor().getAlpha()));
+            }
+            else if(legend.getVisual(j) instanceof LegendItem item) {
+               colors.add(item.getSymbolColor());
+            }
+         }
+      }
+
+      return colors;
+   }
+
+   // Sum(Score) as bars and Sum(Yr) as points, both coloured by Series
+   private static GraphGenerator sharedBarPoint(VizMark mark) {
+      VSChartAggregateRef score = agg("Score");
+      VSChartAggregateRef yr = agg("Yr");
+      score.setChartType(GraphTypes.CHART_BAR);
+      score.setRTChartType(GraphTypes.CHART_BAR);
+      yr.setChartType(GraphTypes.CHART_POINT);
+      yr.setRTChartType(GraphTypes.CHART_POINT);
+      score.setColorField(aesthetic(dim("Series"), new CategoricalColorFrameWrapper()));
+      yr.setColorField(aesthetic(dim("Series"), new CategoricalColorFrameWrapper()));
+      VSChartDimensionRef region = dim("Region");
+      VSChartInfo cinfo = new DefaultVSChartInfo();
+      cinfo.setMultiStyles(true);
+      cinfo.addXField(region);
+      cinfo.addYField(score);
+      cinfo.addYField(yr);
+      cinfo.setRTXFields(new ChartRef[] { region });
+      cinfo.setRTYFields(new ChartRef[] { score, yr });
+      return generator(cinfo, mark, new ChartDescriptor(), score, yr);
+   }
 
    private static ChartDescriptor authored(double alpha) {
       ChartDescriptor desc = new ChartDescriptor();
@@ -256,7 +393,14 @@ class ModernPointLegendTest {
       }
       else {
          VSChartDimensionRef series = dim("Series");
-         cinfo.setColorField(aesthetic(series, new CategoricalColorFrameWrapper()));
+
+         // a Shape field with no Color field is a plain point
+         if(extra == Aesthetic.SHAPE) {
+            cinfo.setShapeField(aesthetic(series, new CategoricalShapeFrameWrapper()));
+         }
+         else {
+            cinfo.setColorField(aesthetic(series, new CategoricalColorFrameWrapper()));
+         }
 
          if(extra == Aesthetic.SIZE) {
             cinfo.setSizeField(aesthetic(yr, new LinearSizeFrameWrapper()));
