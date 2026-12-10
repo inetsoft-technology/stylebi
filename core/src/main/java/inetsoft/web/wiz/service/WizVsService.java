@@ -1575,6 +1575,11 @@ public class WizVsService {
     * the full name (e.g. {@code "Avg(Sales)"}); a full name only ever equals {@code getFullName()}, never
     * another ref's plain name, so it resolves the same way whatever the ref order.
     *
+    * A rule that names a DIMENSION (a VSChartDimensionRef) on a plain X/Y chart is moved to the chart's
+    * measure ref(s), with a warning (Bug #83782): a group on a dimension colors only the axis labels, which
+    * a mark / data-label rule never means. The rule's condition is untouched, so "color the bars whose
+    * rating is PG or R" still tests the dimension. A chart with no measure keeps the dimension.
+    *
     * Falls back to ALL refs — the previous behaviour, so nothing that renders today regresses — when
     * the rule names no field, when the name matches no ref, or for the chart types whose highlightable
     * ref is not a plain X/Y binding: word cloud (text aesthetic), treemap (group fields), relation
@@ -1621,6 +1626,31 @@ public class WizVsService {
             (target.equalsIgnoreCase(dataRef.getFullName()) ||
              target.equalsIgnoreCase(dataRef.getName())))
          {
+            if(hlRef instanceof VSChartDimensionRef) {
+               // Bug #83782: a group on a dimension colors only its AXIS labels; the marks are keyed by
+               // the measure's full name and never match it. A mark / data-label rule that names a
+               // dimension means "color the marks whose <dimension> condition holds" - the condition is
+               // evaluated per row, so it stays on the dimension while the group moves to the measure(s).
+               List<HighlightRef> measures = new ArrayList<>();
+
+               for(HighlightRef candidate : allRefs) {
+                  if(candidate instanceof VSChartAggregateRef) {
+                     measures.add(candidate);
+                  }
+               }
+
+               if(!measures.isEmpty()) {
+                  addWarning(warnings, "highlight:" + target,
+                     "'" + target + "' is a dimension: a highlight on a dimension only colors the axis " +
+                     "labels, not the marks, so the rule was applied to the measure " +
+                     measures.stream().map(m -> ((VSDataRef) m).getFullName())
+                        .collect(java.util.stream.Collectors.joining(", ")) +
+                     " instead (its condition still tests '" + target + "'). To style a mark, name the " +
+                     "measure in `field`.");
+                  return measures;
+               }
+            }
+
             return List.of(hlRef);
          }
       }

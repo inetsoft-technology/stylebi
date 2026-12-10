@@ -133,14 +133,54 @@ class WizVsServiceResolveRuleHighlightRefsTest {
    }
 
    @Test
-   void aRuleNamingTheDimensionNarrowsToTheDimensionNotTheMeasure() {
-      // The other half of the bug: naming the dimension must colour the axis only, leaving the measure —
-      // and so the plot marks — untouched.
+   void aRuleNamingTheDimensionIsRetargetedToTheMeasureSoTheMarksAreColoured() {
+      // Bug #83782: a group on the dimension only colours the AXIS labels (HLColorFrame for a mark is keyed
+      // by the measure's full name, so the bars never match). The caller who names the dimension with a
+      // mark/label rule means "colour the bars whose <dimension> condition holds", so the rule moves to the
+      // measure; the condition stays on the dimension and is evaluated per row.
+      List<ApplyWarning> warnings = new ArrayList<>();
       List<HighlightRef> refs = service.resolveRuleHighlightRefs(
-         ruleOn(dim.getFullName()), allRefs, chartInfo, false, null);
+         ruleOn(dim.getFullName()), allRefs, chartInfo, false, warnings);
+
+      assertEquals(1, refs.size());
+      assertSame(agg, refs.get(0));
+      assertEquals(1, warnings.size());
+      assertEquals("highlight:" + dim.getFullName(), warnings.get(0).getOption());
+      assertTrue(warnings.get(0).getReason().contains(agg.getFullName()),
+                 "the warning must name the measure the rule was moved to");
+      assertTrue(warnings.get(0).getReason().contains("axis"),
+                 "the warning must say a dimension would only have coloured the axis labels");
+   }
+
+   @Test
+   void aDimensionRuleIsRetargetedToEveryMeasureOfAMultiMeasureChart() {
+      VSChartAggregateRef second = measure("Profit");
+      List<HighlightRef> refs = service.resolveRuleHighlightRefs(
+         ruleOn(dim.getName()), List.of(dim, agg, second), chartInfo, false, null);
+
+      assertEquals(List.of(agg, second), refs);
+   }
+
+   @Test
+   void aDimensionRuleOnAChartWithNoMeasureStaysOnTheDimension() {
+      // Nothing to retarget to: keep the previous behaviour rather than dropping the rule.
+      VSChartDimensionRef other = new VSChartDimensionRef();
+      other.setGroupColumnValue("City");
+      List<HighlightRef> refs = service.resolveRuleHighlightRefs(
+         ruleOn(dim.getFullName()), List.of(dim, other), chartInfo, false, null);
 
       assertEquals(1, refs.size());
       assertSame(dim, refs.get(0));
+   }
+
+   @Test
+   void aDimensionRuleOnTheSpecialChartTypesIsNotRetargeted() {
+      // The dimension IS the highlightable ref there (word cloud text, treemap group, ...).
+      List<ApplyWarning> warnings = new ArrayList<>();
+
+      assertSame(allRefs, service.resolveRuleHighlightRefs(
+         ruleOn(dim.getFullName()), allRefs, chartInfo, true, warnings));
+      assertTrue(warnings.isEmpty());
    }
 
    @Test
