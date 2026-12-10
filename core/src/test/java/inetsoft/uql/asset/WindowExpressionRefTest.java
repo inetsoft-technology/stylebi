@@ -530,6 +530,62 @@ class WindowExpressionRefTest {
          ref.getExpression());
    }
 
+   // ---- Bug #83731: the single-key offset RANGE frame must place NULLs last on PostgreSQL ----
+
+   @Test
+   void rangeOffsetFrame_postgresqlAppendsNullsLast() {
+      // PostgreSQL defaults to NULLS FIRST for DESC, which put NULL-key rows at the opposite end
+      // from the CASE-key columns of the same table. NULLS LAST keeps one ORDER BY expression.
+      WindowExpressionRef desc = new WindowExpressionRef(
+         "SUM", new AttributeRef("amount"), 0, List.of(),
+         List.of(sort("d", XConstants.SORT_DESC)));
+      desc.setFrame("RANGE", "UNBOUNDED_PRECEDING", 0, "FOLLOWING", 1, "day");
+      desc.setDBType("postgresql");
+      assertEquals(
+         "SUM(field['amount']) OVER (ORDER BY field['d'] DESC NULLS LAST "
+         + "RANGE BETWEEN UNBOUNDED PRECEDING AND __WIZ_WINFRAME_INTERVAL(1,day) FOLLOWING)",
+         desc.getExpression());
+
+      WindowExpressionRef asc = new WindowExpressionRef(
+         "SUM", new AttributeRef("amount"), 0, List.of(),
+         List.of(sort("d", XConstants.SORT_ASC)));
+      asc.setFrame("RANGE", "PRECEDING", 2, "CURRENT_ROW", 0, null);
+      asc.setDBType("postgresql");
+      assertEquals(
+         "SUM(field['amount']) OVER (ORDER BY field['d'] ASC NULLS LAST "
+         + "RANGE BETWEEN 2 PRECEDING AND CURRENT ROW)",
+         asc.getExpression());
+   }
+
+   @Test
+   void rangeOffsetFrame_otherDialectsKeepBareKey() {
+      for(String type : new String[] { null, "default", "mysql", "sqlserver", "oracle", "db2" }) {
+         WindowExpressionRef ref = new WindowExpressionRef(
+            "SUM", new AttributeRef("amount"), 0, List.of(),
+            List.of(sort("d", XConstants.SORT_DESC)));
+         ref.setFrame("RANGE", "UNBOUNDED_PRECEDING", 0, "FOLLOWING", 1, null);
+         ref.setDBType(type);
+         assertEquals(
+            "SUM(field['amount']) OVER (ORDER BY field['d'] DESC "
+            + "RANGE BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING)",
+            ref.getExpression(), "dbType=" + type);
+      }
+   }
+
+   @Test
+   void nonOffsetFrames_postgresqlKeepCaseKeyWithoutNullsLast() {
+      WindowExpressionRef ref = new WindowExpressionRef(
+         "SUM", new AttributeRef("amount"), 0, List.of(),
+         List.of(sort("d", XConstants.SORT_DESC)));
+      ref.setFrame("RANGE", "UNBOUNDED_PRECEDING", 0, "CURRENT_ROW", 0, null);
+      ref.setDBType("postgresql");
+      assertEquals(
+         "SUM(field['amount']) OVER (ORDER BY "
+         + "CASE WHEN field['d'] IS NULL THEN 1 ELSE 0 END, field['d'] DESC "
+         + "RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
+         ref.getExpression());
+   }
+
    @Test
    void offsetFreeRangeAndGroupsFrames_keepNullsLastKey() {
       // Only a value-offset RANGE frame is limited to one sort key; every other frame keeps the

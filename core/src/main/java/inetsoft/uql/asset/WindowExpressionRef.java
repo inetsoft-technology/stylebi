@@ -451,7 +451,7 @@ public final class WindowExpressionRef extends ExpressionRef implements SQLExpre
     * This uses a portable {@code CASE WHEN} key rather than the {@code NULLS LAST} keyword because
     * that keyword is not available on every dialect {@code windowCapability.ts} advertises as
     * window-function-capable: SQL Server has no {@code NULLS LAST}/{@code NULLS FIRST} syntax at
-    * all, and MySQL did not add it until 8.0.14 (StyleBI's supported floor is MySQL 8.0.0). A
+    * all, and MySQL 8.0 has no such keyword at all. A
     * {@code CASE WHEN} key plus a multi-key {@code ORDER BY} is ANSI-standard SQL and behaves
     * identically across Postgres, Oracle, SQL Server, and MySQL 8.0+.
     * <p>
@@ -459,9 +459,12 @@ public final class WindowExpressionRef extends ExpressionRef implements SQLExpre
     * offset: SQL requires such a window to have exactly one ORDER BY key, because the offset is
     * computed on that key's value (Postgres: "RANGE with offset PRECEDING/FOLLOWING requires
     * exactly one ORDER BY column"; Oracle and MySQL enforce the same rule). The synthetic key is
-    * omitted there and NULL placement follows the database's default. The value offset itself
-    * already keeps NULL keys out of every non-NULL row's offset-bounded side; only the
-    * {@code UNBOUNDED} side of a mixed frame can reach them.
+    * omitted there and NULL placement follows the database's default, except on PostgreSQL where
+    * the key is followed by {@code NULLS LAST} (still one ORDER BY expression) so NULL rows sit
+    * at the same end as in the other window columns of the table. PostgreSQL's default would put
+    * them first for DESC. MySQL has no {@code NULLS LAST} keyword, so it keeps the bare key. The
+    * value offset itself already keeps NULL keys out of every non-NULL row's offset-bounded side;
+    * only the {@code UNBOUNDED} side of a mixed frame can reach them.
     */
    private String getOrderFragment() {
       if(orderBy == null || orderBy.isEmpty()) {
@@ -470,6 +473,7 @@ public final class WindowExpressionRef extends ExpressionRef implements SQLExpre
 
       // one ORDER BY key only for a value-offset RANGE frame (wiz validation allows one column)
       boolean nullsLastKey = !isRangeValueOffsetFrame();
+      boolean nullsLastKeyword = !nullsLastKey && "postgresql".equals(getDBType());
       StringBuilder sb = new StringBuilder("ORDER BY ");
 
       for(int i = 0; i < orderBy.size(); i++) {
@@ -486,6 +490,10 @@ public final class WindowExpressionRef extends ExpressionRef implements SQLExpre
 
          sb.append(token);
          sb.append(sort.getOrder() == XConstants.SORT_ASC ? " ASC" : " DESC");
+
+         if(nullsLastKeyword) {
+            sb.append(" NULLS LAST");
+         }
       }
 
       return sb.toString();
