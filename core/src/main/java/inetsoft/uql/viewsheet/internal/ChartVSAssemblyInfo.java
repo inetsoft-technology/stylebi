@@ -48,8 +48,11 @@ import inetsoft.uql.viewsheet.graph.aesthetic.ColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.VisualFrameWrapper;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleResolver;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
+import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
 import inetsoft.util.*;
 import inetsoft.util.css.*;
 import org.slf4j.Logger;
@@ -3555,6 +3558,34 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * Resolve the rich title at the chart's own lane width.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle() {
+      Insets tp = getTitlePadding();
+      Insets cp = getPadding();
+      int width = getPixelSize().width - (cp == null ? 0 : cp.left + cp.right) -
+         (tp == null ? 0 : tp.left + tp.right);
+      return resolveRichTitle(width);
+   }
+
+   /**
+    * Resolve the rich title at a given lane width.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(int laneWidth) {
+      if(!isRichTitleActive()) {
+         return null;
+      }
+
+      int author = isUserTitleHeight() ? getTitleHeightValue() : 0;
+      return RichTitleResolver.resolve(
+         getRichTitle(), getFormatInfo().getFormat(TITLEPATH, false), getTitlePadding(),
+         laneWidth, VSDensityDefaults.titleHeight(VizContext.of(this)), author,
+         TextMeasurer.common());
+   }
+
+   /**
     * Set the run time title.
     * @param value the specified title.
     */
@@ -3615,6 +3646,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the title height of assembly.
     */
    public int getTitleHeight() {
+      if(isRichTitleActive() && !isUserTitleHeight()) {
+         return resolveRichTitle().getLaneHeight();
+      }
+
       return VSDensityDefaults.titleHeight(this, titleInfo.getTitleHeight());
    }
 

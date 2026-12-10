@@ -1,0 +1,178 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal;
+
+import inetsoft.sree.SreeEnv;
+import inetsoft.test.BaseTestConfiguration;
+import inetsoft.test.ConfigurationContextInitializer;
+import inetsoft.test.LibManagerTestConfiguration;
+import inetsoft.test.SreeHome;
+import inetsoft.uql.CompositeValue;
+import inetsoft.uql.viewsheet.VSCompositeFormat;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Insets;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class, LibManagerTestConfiguration.class }, initializers = ConfigurationContextInitializer.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@SreeHome
+@Tag("core")
+class ChartRichTitleResolveTest {
+   private static final Font TITLE_FONT = new Font("Dialog", Font.ITALIC, 14);
+   private static final Font RUN_FONT = new Font("Dialog", Font.BOLD, 22);
+   private static final TextMeasurer M = TextMeasurer.common();
+
+   @AfterEach
+   void reset() {
+      SreeEnv.setProperty("viewsheet.density", null);
+   }
+
+   private ChartVSAssemblyInfo marked() {
+      ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.initDefaultFormat();
+      return info;
+   }
+
+   private VSCompositeFormat titleFormat(ChartVSAssemblyInfo info) {
+      return info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false);
+   }
+
+   private RichTitle oneRun(Font font, Color fg) {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      TextRun run = new TextRun("r1", "Revenue");
+      run.setFont(font);
+      run.setForeground(RunColor.fixed(fg));
+      cell.getRuns().add(run);
+      title.getCells().add(cell);
+      return title;
+   }
+
+   private ResolvedRun first(ResolvedRichTitle rt) {
+      return rt.getCells().get(0).getLines().get(0).getRuns().get(0);
+   }
+
+   @Test
+   void runsInheritTheTitleFontAndColour() {
+      ChartVSAssemblyInfo info = marked();
+      info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getDefaultFormat()
+         .setFont(TITLE_FONT);
+      info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getDefaultFormat()
+         .setForeground(Color.MAGENTA);
+      info.setRichTitle(oneRun(null, null));
+      ResolvedRichTitle rt = info.resolveRichTitle(400);
+      ResolvedRun run = first(rt);
+      assertEquals(titleFormat(info).getFont(), run.getAwtFont());
+      assertEquals(titleFormat(info).getForeground(), run.getAwtColor());
+      assertEquals(Color.MAGENTA, run.getAwtColor());
+   }
+
+   @Test
+   void aRunsOwnFontAndColourWin() {
+      ChartVSAssemblyInfo info = marked();
+      info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getDefaultFormat()
+         .setForeground(Color.MAGENTA);
+      info.setRichTitle(oneRun(RUN_FONT, Color.RED));
+      ResolvedRun run = first(info.resolveRichTitle(400));
+      assertEquals(RUN_FONT, run.getAwtFont());
+      assertEquals(Color.RED, run.getAwtColor());
+   }
+
+   @Test
+   void aBoxForegroundColoursItsRuns() throws Exception {
+      ChartVSAssemblyInfo info = marked();
+      info.setRichTitle(RichTitleFixtures.pattern("C"));
+      ResolvedRichTitle rt = info.resolveRichTitle(600);
+      ResolvedCell badge = rt.getCells().stream()
+         .filter(c -> c.getRow() == 0 && c.getCol() == 0).findFirst().orElseThrow();
+      assertEquals(Color.WHITE, badge.getLines().get(0).getRuns().get(0).getAwtColor());
+   }
+
+   @Test
+   void theLaneIsTheContentPlusTitlePaddingAtLeastTheDensityHeight() throws Exception {
+      SreeEnv.setProperty("viewsheet.density", "compact");
+      ChartVSAssemblyInfo info = marked();
+      Insets pad = info.getTitlePadding();
+      int vpad = (pad == null ? 0 : pad.top + pad.bottom);
+
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      ResolvedRichTitle rt = info.resolveRichTitle(600);
+      assertEquals(rt.getContentHeight() + vpad, rt.getLaneHeight());
+      assertTrue(rt.getLaneHeight() > 26);
+
+      info.setRichTitle(oneRun(new Font("Dialog", Font.PLAIN, 10), null));
+      rt = info.resolveRichTitle(600);
+      assertEquals(26, rt.getLaneHeight());
+      assertEquals((26 - vpad - rt.getContentHeight()) / 2, rt.getOffsetY());
+   }
+
+   @Test
+   void anAuthorHeightWinsAndClips() throws Exception {
+      ChartVSAssemblyInfo info = marked();
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      info.setUserTitleHeight(true);
+      info.setTitleHeightValue(18);
+      ResolvedRichTitle rt = info.resolveRichTitle(600);
+      assertEquals(18, rt.getLaneHeight());
+      assertEquals(0, rt.getOffsetY());
+      assertEquals(18, info.getTitleHeight());
+   }
+
+   @Test
+   void getTitleHeightIsTheRichLaneHeight() throws Exception {
+      SreeEnv.setProperty("viewsheet.density", "compact");
+      ChartVSAssemblyInfo info = marked();
+      info.setPixelSize(new Dimension(600, 300));
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      assertEquals(info.resolveRichTitle().getLaneHeight(), info.getTitleHeight());
+   }
+
+   @Test
+   void anUnmarkedChartDoesNotResolve() throws Exception {
+      ChartVSAssemblyInfo plain = new ChartVSAssemblyInfo();
+      plain.initDefaultFormat();
+      int before = plain.getTitleHeight();
+      plain.setRichTitle(RichTitleFixtures.pattern("A"));
+      assertNull(plain.resolveRichTitle());
+      assertEquals(before, plain.getTitleHeight());
+   }
+
+   @Test
+   void laneWidthIsTheChartLessBothPaddings() throws Exception {
+      ChartVSAssemblyInfo info = marked();
+      info.setPixelSize(new Dimension(400, 300));
+      info.setPadding(new Insets(0, 10, 0, 10));
+      info.setTitlePadding(new Insets(4, 8, 4, 8), CompositeValue.Type.CSS);
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      assertEquals(364, info.resolveRichTitle().getWidth());
+   }
+}
