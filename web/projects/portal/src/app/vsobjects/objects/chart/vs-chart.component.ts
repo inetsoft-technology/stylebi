@@ -217,11 +217,32 @@ export class VSChart extends AbstractVSObject<VSChartModel>
    private showHintsTimer: ReturnType<typeof setTimeout> | null = null;
    // DOM clone of chart-area shown while tiles reload, so the old chart stays visible. (Bug #74260)
    private chartSnapshot: HTMLElement | null = null;
+   // Last VSChartService.refreshGeneration this chart has seen. A user Refresh requeries the
+   // data, so the chart that results from it starts over (blank, then new) instead of keeping
+   // the old picture on screen, which would hide that the data is new.
+   private refreshGenerationSeen: number;
+   // True from the model of a user Refresh until that chart is fully loaded: no snapshot is taken.
+   // The server sends a chart in steps (model, then chart areas), and loading can end and start
+   // again between them, so it is only cleared once the chart areas of the Refresh were applied
+   // and loading has ended after that.
+   private discardSnapshot: boolean = false;
+   private refreshAreasApplied: boolean = false;
+   // the plot of a Refresh arrived while the chart was visible, so its entrance animation was seen
+   private plotSeenOnArrival: boolean = false;
+   // gives up holding a Refresh's reveal for the chart areas, see chartAreaLoaded()
+   private refreshHoldTimer: ReturnType<typeof setTimeout> = null;
+   private static readonly REFRESH_HOLD_MS = 8000;
 
    @Input()
    set model(m: VSChartModel) {
       this.holdMaxBox(m);
       this._model = m;
+
+      if(this.chartService.refreshGeneration !== this.refreshGenerationSeen) {
+         this.refreshGenerationSeen = this.chartService.refreshGeneration;
+         this.discardSnapshot = true;
+         this.startRefreshHold();
+      }
 
       // The server never sends this transient scroll state, so a freshly-received model
       // always starts with it undefined. Restore it from this component's own scroll
@@ -245,6 +266,7 @@ export class VSChart extends AbstractVSObject<VSChartModel>
             Object.assign(this._model, this.freshChartAreas);
             this.applyMaxBoxTileSize(this._model);
             this.freshChartAreas = null;
+            this.refreshAreasApplied = this.discardSnapshot;
             // Keep chart hidden until tiles finish loading (onLoad fires). (Bug #74260)
             this.chartLoading = true;
             this.chartLoadingIcon = true;
@@ -464,9 +486,50 @@ export class VSChart extends AbstractVSObject<VSChartModel>
                private adhocFilterService: AdhocFilterService)
    {
       super(viewsheetClient, zone, contextProvider, dataTipService);
+      this.refreshGenerationSeen = this.chartService.refreshGeneration;
       this.resetShowEmptyAreaStatus();
       this.isBinding = contextProvider.binding;
-      this.subscriptions = this.scaleService.getScale().subscribe((scale) => this.scale = scale);
+      this.subscriptions = new Subscription();
+      this.subscriptions.add(this.scaleService.getScale().subscribe((scale) => this.scale = scale));
+      // a Refresh requeries the data, so the old tiles are emptied together with those of the
+      // other charts before the new ones arrive
+      this.subscriptions.add(this.chartService.refreshRequested
+         .subscribe(() => {
+            this.plotSeenOnArrival = false;
+            this.chartArea?.clearTiles();
+         }));
+   }
+
+   private startRefreshHold(): void {
+      clearTimeout(this.refreshHoldTimer);
+      this.refreshHoldTimer = setTimeout(() => {
+         this.refreshHoldTimer = null;
+
+         if(this.chartLoading) {
+            this.clearChartLoading();
+         }
+      }, VSChart.REFRESH_HOLD_MS);
+   }
+
+   /**
+    * The tiles of the chart area model are loaded. After a user Refresh the first tiles come from
+    * the previous layout while the server is still working out the new chart areas, which for a
+    * slow chart arrive seconds later and rebuild the chart. Revealing it then would show it twice,
+    * each time with its entrance animation, so the reveal waits for the chart areas, or for
+    * REFRESH_HOLD_MS if they never come.
+    */
+   chartAreaLoaded(): void {
+      if(this.discardSnapshot && !this.refreshAreasApplied && this.refreshHoldTimer != null) {
+         return;
+      }
+
+      this.clearChartLoading();
+   }
+
+   plotArrived(): void {
+      if(!this.chartLoadingIcon) {
+         this.plotSeenOnArrival = true;
+      }
    }
 
    private resetShowEmptyAreaStatus(): void {
@@ -1146,6 +1209,8 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          this.showHintsTimer = null;
       }
 
+      clearTimeout(this.refreshHoldTimer);
+      this.refreshHoldTimer = null;
       this.subscriptions.unsubscribe();
 
       if(this.actionSubscription) {
@@ -1278,6 +1343,17 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       }
 
       this.chartAreasRetryCount = 0;
+      // the Refresh that made the chart start over is over once its chart areas were applied
+      const refreshed = this.refreshAreasApplied;
+      const wasHidden = this.chartLoadingIcon && !this.plotSeenOnArrival;
+
+      if(refreshed) {
+         this.discardSnapshot = false;
+         this.refreshAreasApplied = false;
+         this.plotSeenOnArrival = false;
+         clearTimeout(this.refreshHoldTimer);
+         this.refreshHoldTimer = null;
+      }
 
       if(this.chartLoadingTimeout) {
          clearTimeout(this.chartLoadingTimeout);
@@ -1291,10 +1367,21 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          this.loadingStateChanged(this.chartLoading);
          this.clearChartSnapshot();
          this.detectChanges();
+
+         // The new picture was injected while the chart was hidden behind its loading icon, so its
+         // entrance animations ran unseen. Play them again now that it is shown. A chart that
+         // loaded fast was never hidden and has already been seen animating.
+         if(refreshed && wasHidden) {
+            this.chartArea?.restartAnimations();
+         }
       }
    }
 
    private captureChartSnapshot(): void {
+      if(this.discardSnapshot) {
+         return;
+      }
+
       const container: HTMLElement = this.chartContainer?.nativeElement;
       if(!container) return;
 
@@ -1339,6 +1426,14 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       clone.style.visibility = "visible";
       // Canvases are blank after cloneNode; remove them (they're only selection overlays)
       Array.from(clone.querySelectorAll("canvas")).forEach((c: Element) => c.remove());
+
+      // Inline SVG tiles carry their own <style> (hover dimming, transitions, keyframes, all
+      // with document-wide selectors). The snapshot is a static picture, so it needs none of
+      // that, and the original chart's stylesheet already styles the clone's matching classes.
+      // Cloning them adds one stylesheet per chart to the document, and every stylesheet added
+      // or removed makes the browser re-match styles across the whole (now doubled) page; with
+      // a few dozen charts a dashboard Refresh spent over a minute in style recalculation.
+      Array.from(clone.querySelectorAll("style")).forEach((s: Element) => s.remove());
 
       // Tile <img> elements use blob: object URLs owned by ChartImageDirective, which
       // revokes them when a tile reloads or the directive is destroyed (Bug #75515). The
@@ -1456,6 +1551,8 @@ export class VSChart extends AbstractVSObject<VSChartModel>
       // The 3-second fallback timeout prevents loading from getting stuck when onLoad
       // doesn't fire reliably (e.g. rapid max-mode transitions). (Bug #74278)
       if(command.completed) {
+         this.refreshAreasApplied = this.discardSnapshot;
+
          // Only capture a DOM snapshot when entering a fresh loading cycle. If loading was
          // already started by showChartLoading() (i.e. RefreshVSObjectCommand arrived first
          // and the model setter called showChartLoading()), a snapshot of the old chart was

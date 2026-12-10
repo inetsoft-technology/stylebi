@@ -302,6 +302,8 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
    @Output() onScroll = new EventEmitter<Point>();
    @Output() onError = new EventEmitter<any>();
    @Output() onLoad = new EventEmitter<any>();
+   /** Fired each time a plot tile's picture arrived, before the axes are necessarily loaded. */
+   @Output() onPlotArrived = new EventEmitter<void>();
    @Output() onLoading = new EventEmitter<any>();
    @Output() onZoomIn = new EventEmitter<number>();
    @Output() onZoomOut = new EventEmitter<number>();
@@ -684,6 +686,18 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       if(!nowSelectedPlot && !!this.chartPlotArea && this.model.hasFlyovers) {
          this.chartPlotArea.clearSelection();
       }
+   }
+
+   /**
+    * Empties the plot's tiles ahead of their replacement, see ChartPlotArea.clearTiles().
+    */
+   clearTiles(): void {
+      this.chartPlotArea?.clearTiles();
+   }
+
+   /** Plays the entrance animations of the plot again, see ChartInlineSvgDirective. */
+   restartAnimations(): void {
+      this.chartPlotArea?.restartAnimations();
    }
 
    /**
@@ -1654,6 +1668,7 @@ export class ChartArea implements OnInit, OnChanges, OnDestroy {
       this.plotImageError = this.plotImageError || !success;
       this.imageError = this.axisImageError || this.plotImageError;
       this._plotLoaded = true;
+      this.onPlotArrived.emit();
       this.fireLoaded();
    }
 

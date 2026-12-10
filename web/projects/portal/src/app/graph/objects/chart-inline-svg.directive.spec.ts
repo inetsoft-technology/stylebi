@@ -17,7 +17,7 @@
  */
 import { ElementRef } from "@angular/core";
 import { HttpHeaders, HttpResponse } from "@angular/common/http";
-import { of } from "rxjs";
+import { of, Subject } from "rxjs";
 import { ChartInlineSvgDirective } from "./chart-inline-svg.directive";
 
 function makeDirective(html: string): { dir: ChartInlineSvgDirective, host: HTMLElement } {
@@ -1511,5 +1511,63 @@ describe("ChartInlineSvgDirective cross-tile dim", () => {
          expect((dir as any).gridSnapArmed).toBe(false);
          expect((dir as any).gridResizeObserver).toBeNull();
       });
+   });
+});
+
+describe("ChartInlineSvgDirective restartAnimations", () => {
+   it("takes the host out of rendering for a flush and puts its display back", () => {
+      const { dir, host } = makeDirective(`<svg><g class="inetsoft-bar"></g></svg>`);
+      host.style.display = "block";
+      const seen: string[] = [];
+      Object.defineProperty(host, "offsetHeight", {
+         get: () => { seen.push(host.style.display); return 0; }
+      });
+
+      dir.restartAnimations();
+
+      expect(seen).toEqual(["none"]);
+      expect(host.style.display).toBe("block");
+   });
+
+   it("does nothing for an empty host", () => {
+      const { dir, host } = makeDirective(`<svg></svg>`);
+      host.innerHTML = "";
+      dir.restartAnimations();
+      expect(host.style.display).toBe("");
+   });
+});
+
+describe("ChartInlineSvgDirective clear", () => {
+   it("empties the host so the tile can be replaced", () => {
+      const { dir, host } = makeDirective(`<svg><defs><style>.a{}</style></defs><g class="inetsoft-bar"></g></svg>`);
+      dir.clear();
+      expect(host.innerHTML).toBe("");
+   });
+
+   it("does not inject a response still in flight for the url it was cleared from", () => {
+      const response$ = new Subject<HttpResponse<ArrayBuffer>>();
+      const host = document.createElement("div");
+      const dir = new ChartInlineSvgDirective(new ElementRef(host), { get: () => response$ } as any);
+      dir.chartInlineSvg = "tile-1";
+      dir.clear();
+
+      response$.next(new HttpResponse({
+         body: new TextEncoder().encode("<svg><g></g></svg>").buffer as ArrayBuffer,
+         headers: new HttpHeaders({ "Content-Type": "image/svg+xml" })
+      }));
+
+      expect(host.innerHTML).toBe("");
+   });
+
+   it("loads the same url again after it was cleared", () => {
+      const requests: string[] = [];
+      const host = document.createElement("div");
+      const dir = new ChartInlineSvgDirective(new ElementRef(host),
+         { get: (url: string) => { requests.push(url); return new Subject(); } } as any);
+      dir.chartInlineSvg = "tile-1";
+      dir.clear();
+      dir.chartInlineSvg = "tile-1";
+
+      expect(requests).toEqual(["tile-1", "tile-1"]);
    });
 });

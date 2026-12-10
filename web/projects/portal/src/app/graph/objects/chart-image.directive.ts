@@ -29,8 +29,11 @@ export class ChartImageDirective implements OnDestroy {
 
    set chartImage(value: string | SafeValue) {
       if(value !== this._chartImage) {
+         const previous = this._chartImage;
          this._chartImage = value;
          this.resetRetry();
+         // a pending debounce means the address is still changing quickly, e.g. while resizing
+         const settled = this._loadTimer === null;
 
          if(this._loadTimer !== null) {
             clearTimeout(this._loadTimer);
@@ -43,7 +46,13 @@ export class ChartImageDirective implements OnDestroy {
             this.retryTimer = null;
          }
 
-         if(!!value) {
+         if(!!value && settled && ChartImageDirective.sameImageNewerGeneration(previous, value)) {
+            // The chart was regenerated at the same size, nothing is resizing, so there is no
+            // burst to debounce. A timer would also let the main thread finish rendering every
+            // other chart first, queueing this request behind all of theirs.
+            this.loadImage();
+         }
+         else if(!!value) {
             this._loadTimer = setTimeout(() => {
                this._loadTimer = null;
                this.loadImage();
@@ -53,6 +62,22 @@ export class ChartImageDirective implements OnDestroy {
             this.renderer.removeAttribute(this.element.nativeElement, "src");
          }
       }
+   }
+
+   /**
+    * Whether the addresses differ only in the generation time, the "/{genTime}/true" part, i.e.
+    * the same picture asked for again after the server regenerated the chart.
+    */
+   private static sameImageNewerGeneration(previous: string | SafeValue,
+                                           value: string | SafeValue): boolean
+   {
+      if(typeof previous !== "string" || typeof value !== "string" || previous === value) {
+         return false;
+      }
+
+      const generation = /\/\d+\/(true|false)(?=\?|$)/;
+      return generation.test(previous) &&
+         previous.replace(generation, "/*/$1") === value.replace(generation, "/*/$1");
    }
 
    @Output() onLoading = new EventEmitter<void>();

@@ -596,6 +596,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                private currentUserService: CurrentUserService,
                private heartbeatWorkerService: HeartbeatWorkerService,
                private keepAwakeService: KeepAwakeService,
+               private chartService: VSChartService,
                chartPaletteService: ChartPaletteService)
    {
       super(viewsheetClient, zone, true);
@@ -1512,6 +1513,16 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
       this.expired = false;
       this.transformFinished = false;
       this.editBookmarkFinished = false;
+   }
+
+   /**
+    * Refresh requested by the user from the toolbar. It requeries the data, so the charts start
+    * over instead of keeping the old picture while they reload, which makes it clear the data
+    * is new. Other refreshes (shared filters, resizing) keep the old charts visible.
+    */
+   refreshViewsheetByUser(): void {
+      this.chartService.requestRefresh();
+      this.refreshViewsheet();
    }
 
    refreshViewsheet(confirmed: boolean = false, resizing: boolean = false): void {
@@ -3078,7 +3089,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
                icon: () => "refresh-icon",
                enabled: () => true,
                visible: () => true,
-               action: () => this.refreshViewsheet()
+               action: () => this.refreshViewsheetByUser()
             },
             {
                id: () => "viewer zoom-in",
@@ -4145,7 +4156,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             name: "_#(js:Refresh Viewsheet)",
             visible: toolbarVisible && this.isRefreshViewsheetVisible(),
             disabled: false,
-            action: () => this.refreshViewsheet()
+            action: () => this.refreshViewsheetByUser()
          },
          {
             name: "_#(js:Email)",
@@ -4401,7 +4412,7 @@ export class ViewerAppComponent extends CommandProcessor implements OnInit, Afte
             icon: () => "refresh-icon",
             visible: () => this.isRefreshViewsheetVisible(),
             enabled: () => true,
-            action: () => this.refreshViewsheet(),
+            action: () => this.refreshViewsheetByUser(),
          },
          {
             id: () => "mobile email",

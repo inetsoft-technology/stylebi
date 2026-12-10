@@ -443,7 +443,7 @@ export async function renderComponent(opts: RenderOptions = {}): Promise<RenderR
                setPopLocation: vi.fn()
             }
          },
-         { provide: VSChartService, useValue: {} },
+         { provide: VSChartService, useValue: { requestRefresh: vi.fn() } },
          { provide: AssemblyActionFactory, useValue: ASSEMBLY_ACTION_FACTORY_MOCK },
          { provide: SelectionContainerChildrenService, useValue: {} },
          { provide: CheckFormDataService, useValue: CHECK_FORM_DATA_SERVICE_MOCK },
