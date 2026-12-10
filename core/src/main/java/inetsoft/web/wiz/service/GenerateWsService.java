@@ -155,7 +155,8 @@ public class GenerateWsService {
          // the response, so downstream VS bindings remain consistent with the last request.
          dashWS.setPrimaryAssembly(finalTableName);
          WsServiceHelper.layoutGraph(layoutGraphService, dashWS);
-         viewsheetService.getAssetRepository().setSheet(existingEntry, dashWS, user, true);
+         WsServiceHelper.saveWorksheet(
+            viewsheetService.getAssetRepository(), existingEntry, dashWS, user);
          generateWsResponse.setWsId(existingEntry.toIdentifier());
          generateWsResponse.setPrimaryTable(finalTableName);
          generateWsResponse.setPrimaryTableFields(extractPrimaryTableFields(dashWS, table, model));
