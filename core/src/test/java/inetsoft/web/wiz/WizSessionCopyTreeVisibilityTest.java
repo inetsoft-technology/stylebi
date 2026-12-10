@@ -20,6 +20,7 @@ package inetsoft.web.wiz;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.mv.MVManager;
 import inetsoft.report.LibManagerProvider;
+import inetsoft.sree.*;
 import inetsoft.sree.RepletRegistryManager;
 import inetsoft.sree.SreeEnv;
 import inetsoft.sree.schedule.ScheduleManager;
@@ -35,6 +36,10 @@ import inetsoft.uql.asset.sync.RenameTransformHandler;
 import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.viewsheet.internal.WizUtil;
 import inetsoft.util.IndexedStorage;
+import inetsoft.util.Tool;
+import inetsoft.sree.portal.PortalThemesManager;
+import inetsoft.web.portal.model.RepositoryEntryModelFactoryService;
+import inetsoft.web.portal.controller.*;
 import inetsoft.web.RecycleBin;
 import inetsoft.web.admin.content.repository.*;
 import inetsoft.web.admin.schedule.*;
@@ -348,6 +353,71 @@ class WizSessionCopyTreeVisibilityTest {
 
       setVisible(true);
       assertTrue(browserFolders(children).contains(CHAT_WS));
+   }
+
+   // ------------------------------------------------------------------ Portal Dashboards tree
+
+   private boolean portalRepositoryVisible(RepositoryEntry entry) {
+      RepositoryTreeController controller = new RepositoryTreeController(
+         mock(AnalyticRepository.class), mock(RepositoryEntryModelFactoryService.class),
+         mock(RepositoryTreeService.class), mock(ScheduleManager.class), mock(RecycleBin.class),
+         mock(RepletRegistryManager.class));
+      return Boolean.TRUE.equals(ReflectionTestUtils.invokeMethod(
+         controller, "isVisible", entry, true, false, false, false, true, principal));
+   }
+
+   private boolean portalSearchHidden(RepositoryEntry entry) {
+      RepositoryTreeSearchController controller = new RepositoryTreeSearchController(
+         mock(AnalyticRepository.class), mock(RepositoryTreeService.class),
+         mock(RepositoryEntryModelFactoryService.class), mock(PortalThemesManager.class),
+         mock(RepletRegistryManager.class));
+      return Boolean.TRUE.equals(ReflectionTestUtils.invokeMethod(
+         controller, "isHiddenEntry", entry, false, principal));
+   }
+
+   private static RepositoryEntry[] repositoryEntries() {
+      return new RepositoryEntry[] {
+         new RepletFolderEntry(CHAT_VS, null),
+         new ViewsheetEntry(CHAT_VS + "/chat-1", null),
+         new RepletFolderEntry(VIZ_COMPONENTS + "/Wiz Sessions", null),
+         new ViewsheetEntry(VIZ_COMPONENTS + "/Wiz Sessions/s1", null)
+      };
+   }
+
+   private static RepositoryEntry[] keptRepositoryEntries() {
+      return new RepositoryEntry[] {
+         new RepletFolderEntry("Examples", null),
+         new RepletFolderEntry(VIZ_COMPONENTS, null),
+         new RepletFolderEntry(VIZ_COMPONENTS + "/UserFolder", null),
+         new RepletFolderEntry(VIZ_COMPONENTS + "/Wiz Sessionsx", null),
+         new RepletFolderEntry(VIZ_COMPONENTS + "/UserFolder/Wiz Sessions", null),
+         new ViewsheetEntry(VIZ_COMPONENTS + "/UserFolder/saved-1", null),
+         // a user's own My Dashboards entry is never a session copy
+         new RepletFolderEntry(Tool.MY_DASHBOARD + "/" + CHAT_VS, null)
+      };
+   }
+
+   @Test
+   void portalDashboardsTreeAndSearchHideTheViewsheetSessionFamilies() {
+      for(RepositoryEntry entry : repositoryEntries()) {
+         assertFalse(portalRepositoryVisible(entry), entry.getPath());
+         assertTrue(portalSearchHidden(entry), entry.getPath());
+      }
+
+      for(RepositoryEntry entry : keptRepositoryEntries()) {
+         assertTrue(portalRepositoryVisible(entry), entry.getPath());
+         assertFalse(portalSearchHidden(entry), entry.getPath());
+      }
+   }
+
+   @Test
+   void portalDashboardsTreeAndSearchShowThemWhenThePropertyIsOn() {
+      setVisible(true);
+
+      for(RepositoryEntry entry : repositoryEntries()) {
+         assertTrue(portalRepositoryVisible(entry), entry.getPath());
+         assertFalse(portalSearchHidden(entry), entry.getPath());
+      }
    }
 
    // ------------------------------------------------------------------ EM schedule pickers

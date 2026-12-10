@@ -31,6 +31,7 @@ import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.ViewsheetInfo;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.uql.viewsheet.internal.WizUtil;
 import inetsoft.util.Catalog;
 import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
@@ -353,6 +354,7 @@ public class RepositoryTreeController {
                              Principal principal)
    {
       if(entry.isMyReport() && isGlobal ||
+         !entry.isMyReport() && WizUtil.isHiddenSessionCopyPath(entry.getPath()) ||
          RecycleUtils.isInRecycleBin(entry.getPath()) ||
          !isReport && entry.getPath().startsWith("Built-in Admin Reports") ||
          isFavoritesTree && !repositoryTreeService.isFavoritesEntry(entry, principal))

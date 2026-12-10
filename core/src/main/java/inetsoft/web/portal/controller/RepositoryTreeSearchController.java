@@ -25,6 +25,7 @@ import inetsoft.sree.portal.PortalThemesManager;
 import inetsoft.sree.security.*;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.uql.XPrincipal;
+import inetsoft.uql.viewsheet.internal.WizUtil;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.composer.model.TreeNodeModel;
@@ -246,7 +247,8 @@ public class RepositoryTreeSearchController {
 
    private boolean isHiddenEntry(RepositoryEntry entry, boolean favoritesMode, Principal principal)
    {
-      return (entry instanceof RepletEntry && !((RepletEntry) entry).isVisible()) ||
+      return (!entry.isMyReport() && WizUtil.isHiddenSessionCopyPath(entry.getPath())) ||
+         (entry instanceof RepletEntry && !((RepletEntry) entry).isVisible()) ||
          (entry instanceof ViewsheetEntry && !((ViewsheetEntry) entry).isOnReport()) ||
          favoritesMode && !repositoryTreeService.isFavoritesEntry(entry, principal);
    }

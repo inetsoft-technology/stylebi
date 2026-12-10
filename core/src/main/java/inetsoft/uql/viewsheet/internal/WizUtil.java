@@ -605,6 +605,14 @@ public final class WizUtil {
    }
 
    /**
+    * Whether a repository tree (the Portal Dashboards tree) should leave out the global scope
+    * repository path: the property is off and the path is in a Wiz session area.
+    */
+   public static boolean isHiddenSessionCopyPath(String path) {
+      return isSessionAreaPath(path, false) && !isSessionCopiesVisible();
+   }
+
+   /**
     * @param keepChatViewsheets see {@link #isSessionAreaPath(String, boolean)}.
     */
    public static boolean isHiddenSessionCopy(AssetEntry entry, boolean keepChatViewsheets) {
