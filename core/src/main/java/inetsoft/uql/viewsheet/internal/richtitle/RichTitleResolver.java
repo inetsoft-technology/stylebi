@@ -78,6 +78,14 @@ public final class RichTitleResolver {
    private static RunContent content(TextRun run, VSCompositeFormat titleFormat, Color boxColor) {
       Font font = run.getFont();
 
+      if(font != null && titleFormat != null) {
+         float scale = titleFormat.getRScaleFont();
+
+         if(scale != 1) {
+            font = font.deriveFont(font.getSize2D() * scale);
+         }
+      }
+
       if(font == null && titleFormat != null) {
          font = titleFormat.getFont();
       }

@@ -337,4 +337,90 @@ class RichTitleLayoutTest {
       List<ResolvedRun> runs = at(layout(400), 0, 0).getLines().get(0).getRuns();
       assertEquals(1, runs.size());
    }
+
+   @Test
+   void aSpanOverAutoColumnsGrowsTheLastOne() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "x".repeat(20), F10).setColSpan(2);
+      text(1, 0, "AB", F10);
+      text(1, 1, "CD", F10);
+      ResolvedRichTitle rt = layout(400);
+      assertArrayEquals(new int[] { 10, 74, 284 }, rt.getColumnWidths());
+      ResolvedCell c = at(rt, 0, 0);
+      assertEquals(0, c.getX());
+      assertEquals(100, c.getWidth());
+      assertEquals("x".repeat(20), c.getLines().get(0).getRuns().get(0).getText());
+   }
+
+   @Test
+   void aSpanAloneMakesItsLastAutoColumnVisible() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "Revenue", F10).setColSpan(2);
+      ResolvedRichTitle rt = layout(400);
+      assertArrayEquals(new int[] { 0, 35, 349 }, rt.getColumnWidths());
+      ResolvedCell c = at(rt, 0, 0);
+      assertEquals(0, c.getX());
+      assertEquals(35, c.getWidth());
+      assertEquals("Revenue", c.getLines().get(0).getRuns().get(0).getText());
+   }
+
+   @Test
+   void aSpanEndingOnAnEmptyColumnHasNoTrailingGap() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "Revenue", F10).setColSpan(2);
+      ResolvedCell c = at(layout(400), 0, 0);
+      assertEquals(0, c.getX());
+      assertEquals(400, c.getWidth());
+   }
+
+   @Test
+   void hideWhenNarrowCountsSpanningCells() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "AAAA", F10);
+      text(0, 1, "BBBB", F10);
+      TitleCell span = text(1, 1, "C".repeat(16), F10);
+      span.setColSpan(2);
+      span.setHideWhenNarrow(true);
+      ResolvedRichTitle rt = layout(60);
+      assertNull(at(rt, 1, 1));
+      assertArrayEquals(new int[] { 20, 20, 0 }, rt.getColumnWidths());
+   }
+
+   @Test
+   void theEllipsisNeverFollowsASpace() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "West Region", F10);
+      ResolvedCell c = at(layout(32), 0, 0);
+      assertEquals("West\u2026", c.getLines().get(0).getRuns().get(0).getText());
+   }
+
+   @Test
+   void aSpanGrowsItsHiddenEndColumnWhenTheShortfallIsBelowTheGap() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "x".repeat(22), F10).setColSpan(2);
+      text(1, 0, "y".repeat(20), F10);
+      ResolvedRichTitle rt = layout(400);
+      assertArrayEquals(new int[] { 100, 1, 267 }, rt.getColumnWidths());
+      ResolvedCell c = at(rt, 0, 0);
+      assertEquals(117, c.getWidth());
+      assertEquals("x".repeat(22), c.getLines().get(0).getRuns().get(0).getText());
+   }
 }

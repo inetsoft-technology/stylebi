@@ -74,6 +74,48 @@ public final class RichTitleLayout {
             }
          }
 
+         List<Item> spans = new ArrayList<>();
+
+         for(Item item : items) {
+            if(item.colSpan > 1 && item.contentW > 0) {
+               spans.add(item);
+            }
+         }
+
+         spans.sort((a, b) -> Integer.compare(a.colSpan, b.colSpan));
+
+         for(Item item : spans) {
+            int end = item.col + item.colSpan - 1;
+            boolean fill = false;
+            int have = 0;
+            int shown = 0;
+
+            for(int c = item.col; c <= end; c++) {
+               fill |= rt.getColumns().get(c).getWidth() == TitleColumn.Width.FILL;
+
+               if(auto[c] > 0) {
+                  have += auto[c];
+                  shown++;
+               }
+            }
+
+            if(fill) {
+               continue;
+            }
+
+            have += COLUMN_GAP * Math.max(0, shown - 1);
+
+            if(item.contentW > have) {
+               if(auto[end] == 0) {
+                  int gap = shown > 0 ? COLUMN_GAP : 0;
+                  auto[end] = Math.max(1, item.contentW - have - gap);
+               }
+               else {
+                  auto[end] += item.contentW - have;
+               }
+            }
+         }
+
          int count = 0;
          int need = 0;
 
@@ -149,9 +191,23 @@ public final class RichTitleLayout {
       }
 
       for(Item item : items) {
-         int last = item.col + item.colSpan - 1;
-         item.x = colX[item.col];
-         item.width = colX[last] + colW[last] - colX[item.col];
+         int first = -1;
+         int last = -1;
+
+         for(int c = item.col; c < item.col + item.colSpan; c++) {
+            if(visible[c]) {
+               first = first < 0 ? c : first;
+               last = c;
+            }
+         }
+
+         if(first < 0) {
+            first = item.col;
+            last = item.col + item.colSpan - 1;
+         }
+
+         item.x = colX[first];
+         item.width = colX[last] + colW[last] - colX[first];
          ellipsize(item, m);
       }
 
@@ -251,7 +307,7 @@ public final class RichTitleLayout {
          // the longest prefix that fits with the ellipsis; width grows with the prefix
          while(lo <= hi) {
             int n = (lo + hi) >>> 1;
-            String candidate = seg.text.substring(0, n) + ELLIPSIS;
+            String candidate = seg.text.substring(0, n).stripTrailing() + ELLIPSIS;
 
             if(Math.ceil(m.width(candidate, seg.font)) <= room) {
                text = candidate;
