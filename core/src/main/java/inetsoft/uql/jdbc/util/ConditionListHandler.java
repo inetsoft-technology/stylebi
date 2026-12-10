@@ -1183,6 +1183,11 @@ public class ConditionListHandler {
       switch(field.getSqlType()) {
       case Types.DECIMAL:
       case Types.NUMERIC:
+         // bug #83027: a Double of 2^53 or more (a selection item or tree node written as
+         // exponent text) is compared by the database as a double with a decimal column, so
+         // it also selects the neighbours that round to it; bind its exact decimal instead
+         condValue = toExactBigValues(condValue);
+         break;
       case Types.DOUBLE:
       case Types.FLOAT:
          break;
@@ -1191,6 +1196,43 @@ public class ConditionListHandler {
       }
 
       return toDecimalValues(condValue);
+   }
+
+   /**
+    * Convert a Double of 2^53 or more to the BigDecimal of its exact value. Any other value
+    * is left alone. The elements of an array are converted into a new array.
+    */
+   static Object toExactBigValues(Object condValue) {
+      if(condValue instanceof Object[] arr) {
+         Object[] converted = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            Object val = toExactBigValue(arr[i]);
+
+            if(val != arr[i]) {
+               if(converted == null) {
+                  converted = Arrays.copyOf(arr, arr.length, Object[].class);
+               }
+
+               converted[i] = val;
+            }
+         }
+
+         return converted == null ? condValue : converted;
+      }
+
+      return toExactBigValue(condValue);
+   }
+
+   private static Object toExactBigValue(Object value) {
+      if(value instanceof Double d && !d.isInfinite() && !d.isNaN() &&
+         Math.abs(d) >= 9007199254740992.0)
+      {
+         // a double of this size is a whole number, its decimal has scale 0
+         return new BigDecimal(d);
+      }
+
+      return value;
    }
 
    /**
