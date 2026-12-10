@@ -424,10 +424,17 @@ _#(fl.action.newGroupDes)</div>
   <!-- Bug #82242: one link icon, one meaning. It pairs the whole Composer tab, with or
        without open sheets; the sheet in focus, if any, is only handed to the agent as well. -->
   <div ngbDropdown #wizConnectDropdown="ngbDropdown" placement="bottom-end" container="body">
-    <button type="button" class="btn-toolbar btn composer-btn wiz-connect-toggle"
-            [class.agent-connected]="composerAgentConnected" [ngbTooltip]="WizConnect"
+    <button type="button" class="btn composer-btn toolbar-btn pb-1 ps-1 pe-1 wiz-connect-toggle"
+            [ngbTooltip]="WizConnect"
             [attr.aria-label]="connectAriaLabel" triggers="hover" container="body" ngbDropdownToggle>
-      <i class="share-link-icon icon-size-medium"></i>
+      <div class="wiz-connect-icon-wrap">
+        <i class="share-link-icon icon-size-medium"></i>
+        <span class="wiz-connect-dot" [class.connected]="composerAgentConnected"
+              aria-hidden="true"></span>
+      </div>
+      <span class="wiz-connect-label" [class.connected]="composerAgentConnected">
+        @if (composerAgentConnected) { _#(AI Connected) } @else { _#(Connect AI) }
+      </span>
     </button>
     <div ngbDropdownMenu class="wiz-connect-dropdown p-2">
       <wiz-connect-to-claude
@@ -445,7 +452,7 @@ _#(fl.action.newGroupDes)</div>
   <div class="composer-tooltip"><b>_#(Assistant)</b></div>
 </ng-template>
 <ng-template #WizConnect>
-  <div class="composer-tooltip"><b>@if (composerAgentConnected) { {{connectedTooltipText}} } @else { _#(Connect Agent) }</b></div>
+  <div class="composer-tooltip"><b>@if (composerAgentConnected) { {{connectedTooltipText}} } @else { _#(Connect AI) }</b></div>
 </ng-template>
 
 <ng-template #importCsvDialog let-close="close" let-dismiss="dismiss">
