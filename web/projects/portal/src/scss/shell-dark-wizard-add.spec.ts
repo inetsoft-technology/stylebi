@@ -21,6 +21,8 @@
  * PR15, ruled K2). Light draws the tile as a 50% ghost of the primary orange; over the dark grid that
  * composites to brown (text 2.34:1). In the dark shell the tile is opaque: at rest its text and frame
  * are neutral (the orange plus is the accent), and hover turns them primary. Light keeps the ghost.
+ * The tile's ::before layer (z -1 inside the tile's own stacking context) painted over its 1px frame at
+ * 50%; in the dark shell it fills the padding box instead, so it tints the grid inside and leaves the frame.
  */
 import { encapsulateStyle } from "@angular/compiler";
 import { execFileSync } from "node:child_process";
@@ -63,9 +65,13 @@ const rulesOf = (css: string): Rule[] => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/
 
 const DARK = ":host-context(.shell-dark)";
 
-// the three dark rules K2 plans, in source order
+// the dark rules K2 plans plus R1's ::before inset, in source order
 const DARK_RULES: Rule[] = [
    { selector: `${DARK} .wizard-add`, body: "opacity: 1;" },
+   {
+      selector: `${DARK} .wizard-add::before`,
+      body: "top: 0; right: 0; bottom: 0; left: 0; width: auto; height: auto;",
+   },
    {
       selector: `${DARK} .wizard-add--accent`,
       body: "color: var(--inet-text-muted-color); border-color: var(--inet-shell-border-strong);",
@@ -81,15 +87,22 @@ const DARK_RULES: Rule[] = [
 const ENCAPSULATED: [string[], string][] = [
    [[".shell-dark[_nghost-c1] .wizard-add[_ngcontent-c1]",
      ".shell-dark [_nghost-c1] .wizard-add[_ngcontent-c1]"], DARK_RULES[0].body],
+   [[".shell-dark[_nghost-c1] .wizard-add[_ngcontent-c1]::before",
+     ".shell-dark [_nghost-c1] .wizard-add[_ngcontent-c1]::before"], DARK_RULES[1].body],
    [[".shell-dark[_nghost-c1] .wizard-add--accent[_ngcontent-c1]",
-     ".shell-dark [_nghost-c1] .wizard-add--accent[_ngcontent-c1]"], DARK_RULES[1].body],
+     ".shell-dark [_nghost-c1] .wizard-add--accent[_ngcontent-c1]"], DARK_RULES[2].body],
    [[".shell-dark[_nghost-c1] .wizard-add--accent[_ngcontent-c1]:hover",
-     ".shell-dark [_nghost-c1] .wizard-add--accent[_ngcontent-c1]:hover"], DARK_RULES[2].body],
+     ".shell-dark [_nghost-c1] .wizard-add--accent[_ngcontent-c1]:hover"], DARK_RULES[3].body],
 ];
 
-// classes, attributes and pseudo-classes: the middle number of a selector's specificity (no ids here)
+// the dark ::before rule's six declarations, the inset that keeps the layer off the 1px frame
+const INSET = "top: 0; right: 0; bottom: 0; left: 0; width: auto; height: auto;";
+
+
+// classes, attributes and pseudo-classes: the middle number of a selector's specificity (no ids here;
+// pseudo-elements are not counted)
 const specificity = (selector: string): number =>
-   (selector.match(/\.[\w-]+|\[[^\]]+\]|:(?!:)[\w-]+/g) || []).length;
+   (selector.replace(/::[\w-]+/g, "").match(/\.[\w-]+|\[[^\]]+\]|:[\w-]+/g) || []).length;
 
 describe("wizard Click to Add tile in the dark shell (PR15)", () => {
    let css: string;
@@ -103,6 +116,10 @@ describe("wizard Click to Add tile in the dark shell (PR15)", () => {
    it("drops the ghost opacity and uses neutral rest, orange hover, in the dark shell", () => {
       expect(compiled.filter(r => r.selector.includes("shell-dark")), "the rules naming shell-dark")
          .toEqual(DARK_RULES);
+      // three K2 rules plus exactly one for R1
+      expect(compiled.filter(r => r.selector.includes("shell-dark")).length, "rules naming shell-dark").toBe(4);
+      expect(compiled.find(r => r.selector === `${DARK} .wizard-add::before`)?.body,
+         "the dark ::before rule").toBe(INSET);
 
       // they come after the light rules they override
       const lastLight = Math.max(...compiled.map((r, i) => r.selector.includes("shell-dark") ? -1 : i));
@@ -116,6 +133,8 @@ describe("wizard Click to Add tile in the dark shell (PR15)", () => {
 
       const light = specificity(".wizard-add[_ngcontent-c1]");
       expect(light).toBe(2);
+      // the light ::before rule scopes to the same (0,2,0) plus the pseudo-element
+      expect(specificity(".wizard-add[_ngcontent-c1]::before")).toBe(light);
 
       for(const [selectors] of ENCAPSULATED) {
          for(const s of selectors) {
@@ -175,12 +194,13 @@ describe("wizard Click to Add tile in the dark shell (PR15)", () => {
       const primary = literal(vars, "shell-primary");
       expect([canvas, muted, border, primary]).toEqual(["#1C1B1F", "#ADA8B4", "#5E5A66", "#D97A1A"]);
 
-      // V8 rest text, V9 hover text and frame, V10 rest frame, on the grid
+      // V8 rest text, V9 hover text and frame, V10 rest frame, on the grid. With the ::before layer kept
+      // off the frame (R1), the frames render as computed: hover #D97A1A 5.51:1 meets WCAG 1.4.11.
       const planned: [string, string, number][] = [
          ["rest text", muted, 7.37],
          ["hover", primary, 5.51],
-         // V10 accepted: the rest frame only outlines the tile; its text and orange plus carry it (Q4);
-         // 2.55 token, renders 1.79 on a half pixel
+         // V10 rest frame #5E5A66 renders as computed, 2.55:1 against the grid #1C1B1F (WCAG 1.4.11 3:1).
+         // accepted: a hint; the plus disc is the cue (Q4)
          ["rest frame", border, 2.55],
       ];
 
