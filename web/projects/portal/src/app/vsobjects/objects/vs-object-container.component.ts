@@ -893,7 +893,10 @@ export class VSObjectContainer implements AfterViewInit, OnChanges, OnDestroy {
             : obj?.objectFormat?.left;
       }
       else if(obj.objectType === "VSChart") {
-         return (<any> obj).maxMode ? 0 : (this.viewer || obj.inEmbeddedViewsheet && !this.context.binding
+         // an enlarged chart in the Portal viewer sits at the offset of its box (written to its
+         // object format by the chart component), otherwise at the origin
+         return (<any> obj).maxMode ? ((<any> obj).maxBox ? (top ? obj.objectFormat.top : obj.objectFormat.left) : 0)
+            : (this.viewer || obj.inEmbeddedViewsheet && !this.context.binding
             ? top ? obj?.objectFormat?.top : obj?.objectFormat?.left : 0);
       }
       else if(obj.objectType === "VSViewsheet") {

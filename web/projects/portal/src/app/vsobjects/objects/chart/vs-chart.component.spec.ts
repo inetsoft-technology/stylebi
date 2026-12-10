@@ -27,12 +27,15 @@ import { DownloadService } from "../../../../../../shared/download/download.serv
 import { AppInfoService } from "../../../../../../shared/util/app-info.service";
 import { AssemblyAction } from "../../../common/action/assembly-action";
 import { Point } from "../../../common/data/point";
+import { Dimension } from "../../../common/data/dimension";
 import { Rectangle } from "../../../common/data/rectangle";
 import { DndService } from "../../../common/dnd/dnd.service";
 import { FullScreenService } from "../../../common/services/full-screen.service";
 import { TestUtils } from "../../../common/test/test-utils";
+import { GuiTool } from "../../../common/util/gui-tool";
 import { ViewsheetClientService } from "../../../common/viewsheet-client";
 import { ChartService } from "../../../graph/services/chart.service";
+import { InteractService } from "../../../widget/interact/interact.service";
 import { ViewDataService } from "../../../viewer/services/view-data.service";
 import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropdown.service";
 import { ModelService } from "../../../widget/services/model.service";
@@ -149,6 +152,7 @@ describe("VSChart Tests", () => {
             { provide: ViewDataService, useValue: viewDataService },
             AppInfoService,
             VSTabService,
+            { provide: InteractService, useValue: new Proxy({}, {get: () => vi.fn()}) },
             { provide: FullScreenService, useValue: fullscreenService }
          ]
       });
@@ -365,6 +369,319 @@ describe("VSChart Tests", () => {
             // Jasmine bug, can't use DebugElement directly in expect
             expect(iconElement == null).toBe(true);
             expect(action.action).not.toHaveBeenCalled();
+      });
+   });
+   // Bug #83687: an enlarged chart in the Portal viewer keeps the shape it has on the dashboard.
+   describe("enlarged chart box", () => {
+      const PANE_W = 1068;
+      const PANE_H = 783;
+      let sendEvent: any;
+      let matchMediaDescriptor: PropertyDescriptor;
+
+      beforeEach(() => {
+         vi.useFakeTimers();
+         sendEvent = (<any> TestBed.inject(ViewsheetClientService)).sendEvent;
+         sendEvent.mockClear();
+         adhocFilterService.hideAdhocFilter = vi.fn();
+         (<any> TestBed.inject(DataTipService)).isCurrentDataTip = vi.fn();
+         // the chart area of an enlarged chart listens to the pixel ratio
+         matchMediaDescriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
+         Object.defineProperty(window, "matchMedia", {configurable: true, writable: true,
+            value: () => ({matches: false, addEventListener: vi.fn(),
+                           removeEventListener: vi.fn()})});
+      });
+
+      afterEach(() => {
+         vi.useRealTimers();
+         vi.restoreAllMocks();
+
+         if(matchMediaDescriptor) {
+            Object.defineProperty(window, "matchMedia", matchMediaDescriptor);
+         }
+         else {
+            delete (<any> window).matchMedia;
+         }
+      });
+
+      const mockPane = (width: number, height: number): HTMLElement => {
+         const pane = document.createElement("div");
+         pane.getClientRects = () => <any> [{width, height, top: 0, left: 0, right: width,
+                                            bottom: height}];
+         Object.defineProperty(pane, "offsetWidth", {configurable: true, value: width});
+         Object.defineProperty(pane, "offsetHeight", {configurable: true, value: height});
+         // the page body caps the pane
+         vi.spyOn(document.body, "clientWidth", "get").mockReturnValue(3000);
+         vi.spyOn(document.body, "clientHeight", "get").mockReturnValue(3000);
+         return pane;
+      };
+
+      const createChart = (original: [number, number] = [320, 240]) => {
+         const fixture = TestBed.createComponent(VSChart);
+         const chart = fixture.componentInstance;
+         chart.container = mockPane(PANE_W, PANE_H);
+         const model = TestUtils.createMockVSChartModel("Chart1");
+         model.sheetMaxMode = true;
+         model.originalWidth = original[0];
+         model.originalHeight = original[1];
+         model.objectFormat = <any> {width: original[0], height: original[1], top: 40, left: 30,
+                                     border: {}};
+         chart.model = model;
+         sendEvent.mockClear();
+         return chart;
+      };
+
+      const enlargedModel = (w: number, h: number): VSChartModel => {
+         const model = TestUtils.createMockVSChartModel("Chart1");
+         model.sheetMaxMode = true;
+         model.maxMode = true;
+         model.originalWidth = 320;
+         model.originalHeight = 240;
+         model.objectFormat = <any> {width: w, height: h, top: 0, left: 0, border: {}};
+         return model;
+      };
+
+      const maxModeEvents = () => sendEvent.mock.calls
+         .filter((c: any[]) => c[0].indexOf("toggle-max-mode") >= 0);
+
+      it("measures once on enlarge, holds the box and sends it as the size", () => {
+         const chart = createChart();
+         const measure = vi.spyOn(GuiTool, "getMaxModeSize");
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+
+         // criterion 1 (320x240, P 1068x783), criterion 8 (one measurement, the event carries
+         // the box) and b6
+         expect(chart.model.maxBox).toEqual(
+            {width: 1018, height: 764, left: 25, top: 9, applied: undefined});
+         expect(measure).toHaveBeenCalledTimes(1);
+         const events = maxModeEvents();
+         expect(events.length).toBe(1);
+         expect(events[0][1].maxSize).toEqual(new Dimension(1018, 764));
+      });
+
+      it("writes the offset to a model that arrives with the size of the box", () => {
+         const chart = createChart();
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+
+         const arriving = enlargedModel(1018, 764);
+         chart.model = arriving;
+
+         expect(arriving.maxBox).toBe(chart.model.maxBox);
+         expect(arriving.objectFormat.left).toBe(25);
+         expect(arriving.objectFormat.top).toBe(9);
+         // the chart areas request of the arriving model carries the same box
+         const areas = sendEvent.mock.calls.filter((c: any[]) => c[0].indexOf("vschart/areas") >= 0);
+         expect(areas.length).toBe(1);
+         expect(areas[0][1].maxSize).toEqual(new Dimension(1018, 764));
+      });
+
+      // criterion 11 and b7: the old size does not get the new offset
+      it("keeps the held offset for a model of the old size after the box changed", () => {
+         const chart = createChart();
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         chart.model = enlargedModel(1018, 764);
+
+         // the window becomes tall: P 939x1251 gives 920x690 at (9, 280)
+         chart.container = mockPane(939, 1251);
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         expect(chart.model.maxBox).toMatchObject({width: 920, height: 690, left: 9, top: 280});
+
+         // the server re-applies the old stored size during the refresh
+         const old = enlargedModel(1018, 764);
+         chart.model = old;
+         expect(old.objectFormat.left).toBe(25);
+         expect(old.objectFormat.top).toBe(9);
+
+         // the model of the new size gets the new offset, together with the size
+         const fresh = enlargedModel(920, 690);
+         chart.model = fresh;
+         expect(fresh.objectFormat.left).toBe(9);
+         expect(fresh.objectFormat.top).toBe(280);
+
+         // a replayed old model after that keeps the offset held now, not the corner
+         const replay = enlargedModel(1018, 764);
+         chart.model = replay;
+         expect(replay.objectFormat.left).toBe(9);
+         expect(replay.objectFormat.top).toBe(280);
+      });
+
+      // criterion 8: one tile set per enlarge or resize; the tile urls take the size of the box
+      // only once the chart areas laid out for it arrive
+      it("gives the tile urls the box size only when its chart areas arrive", () => {
+         const chart = createChart();
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         expect(chart.model.maxBox.tileSize).toBeUndefined();
+
+         chart.model = enlargedModel(1018, 764);
+         expect(chart.model.maxBox.tileSize).toBeUndefined();
+
+         chart.processSetChartAreasCommand(<any> {completed: true, genTime: 5, axes: []});
+         expect(chart.model.maxBox.tileSize).toEqual({width: 1018, height: 764});
+
+         // a resize measures a new box; the tiles keep the old size until its areas arrive
+         chart.container = mockPane(939, 1251);
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         expect(chart.model.maxBox).toMatchObject({width: 920, height: 690});
+         expect(chart.model.maxBox.tileSize).toEqual({width: 1018, height: 764});
+
+         // the model of the new size arrives: no tile is asked with the old max size and the
+         // new genTime, nothing until the areas laid out for the new box arrive
+         const fresh = enlargedModel(920, 690);
+         chart.model = fresh;
+         expect(fresh.maxBox.tileSize).toBeUndefined();
+         chart.processSetChartAreasCommand(<any> {completed: true, genTime: 6, axes: []});
+         expect(chart.model.maxBox.tileSize).toEqual({width: 920, height: 690});
+      });
+
+      it("keeps the old tile size for a model of the old size during a resize", () => {
+         const chart = createChart();
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         chart.model = enlargedModel(1018, 764);
+         chart.processSetChartAreasCommand(<any> {completed: true, genTime: 5, axes: []});
+         chart.container = mockPane(939, 1251);
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+
+         const old = enlargedModel(1018, 764);
+         chart.model = old;
+         expect(old.maxBox.tileSize).toEqual({width: 1018, height: 764});
+      });
+
+      // criterion b14, rework: the title host is a block as wide as the title inside the box,
+      // so it never ends past the box (the viewer scroll range); not enlarged: markup as before
+      it("makes the title host a block inside the box when enlarged and leaves it otherwise", () => {
+         const fixture = TestBed.createComponent(VSChart);
+         const chart = fixture.componentInstance;
+         chart.container = mockPane(PANE_W, PANE_H);
+         const m = TestUtils.createMockVSChartModel("Chart1");
+         m.sheetMaxMode = true;
+         m.titleVisible = true;
+         m.title = "Title";
+         m.titleFormat = <any> {height: 24, padding: {}, border: {top: "", left: "", bottom: "", right: ""}, wrapping: {}};
+         m.padding = <any> {left: 12, right: 5, top: 3, bottom: 0};
+         m.originalWidth = 320;
+         m.originalHeight = 240;
+         m.objectFormat = <any> {width: 320, height: 240, top: 40, left: 30, border: {}};
+         chart.model = m;
+         fixture.detectChanges();
+         let host: HTMLElement = fixture.nativeElement.querySelector("vs-title");
+         expect(host.style.display).toBe("");
+         expect(host.style.width).toBe("");
+
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         const big = enlargedModel(1018, 764);
+         big.titleVisible = true;
+         big.title = "Title";
+         big.titleFormat = <any> {height: 24, padding: {}, border: {top: "", left: "", bottom: "", right: ""}, wrapping: {}};
+         big.padding = <any> {left: 12, right: 5, top: 3, bottom: 0};
+         chart.model = big;
+         fixture.detectChanges();
+         host = fixture.nativeElement.querySelector("vs-title");
+         expect(host.style.display).toBe("block");
+         expect(host.style.width).toBe((1018 - 12 - 5) + "px");
+      });
+
+      it("does not give an unknown size an offset", () => {
+         const chart = createChart();
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         const other = enlargedModel(500, 400);
+         chart.model = other;
+         expect(other.objectFormat.left).toBe(0);
+         expect(other.objectFormat.top).toBe(0);
+      });
+
+      it("leaves no box on the model that arrives after the chart is closed", () => {
+         const chart = createChart();
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         chart.model = enlargedModel(1018, 764);
+         chart.closeMaxMode();
+
+         const closed = TestUtils.createMockVSChartModel("Chart1");
+         closed.sheetMaxMode = true;
+         closed.objectFormat = <any> {width: 320, height: 240, top: 40, left: 30};
+         chart.model = closed;
+         expect(closed.maxBox).toBeUndefined();
+         expect(closed.objectFormat.left).toBe(30);
+         expect(closed.objectFormat.top).toBe(40);
+      });
+
+      it("enlarging again gives the same box", () => {
+         const chart = createChart();
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         const first = {...chart.model.maxBox};
+         chart.model = enlargedModel(1018, 764);
+         chart.closeMaxMode();
+         const closed = TestUtils.createMockVSChartModel("Chart1");
+         closed.sheetMaxMode = true;
+         closed.originalWidth = 320;
+         closed.originalHeight = 240;
+         closed.objectFormat = <any> {width: 320, height: 240, top: 40, left: 30, border: {}};
+         chart.model = closed;
+
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         expect(chart.model.maxBox).toMatchObject({width: first.width, height: first.height,
+                                                  left: first.left, top: first.top});
+      });
+
+      it("uses today's pane-filling box when the original size is missing", () => {
+         const chart = createChart([0, 0]);
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         expect(chart.model.maxBox).toMatchObject({width: 1049, height: 764, left: 0, top: 0});
+      });
+
+      it("uses today's pane-filling box when the content area would be under 1 px", () => {
+         const chart = createChart([400, 20]);
+         chart.container = mockPane(300, 250);
+         chart.model.titleVisible = true;
+         chart.model.titleFormat = <any> {height: 24};
+         chart.model.objectFormat.border = <any> {top: "1px solid #000", bottom: "1px solid #000",
+                                                  left: "1px solid #000", right: "1px solid #000"};
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         expect(chart.model.maxBox).toMatchObject({width: 281, height: 231, left: 0, top: 0});
+      });
+
+      // criterion 23 and b1: the other contexts fill the pane as before
+      it.each([
+         ["the composer preview", new ContextProvider(false, false, true, false, false, false,
+                                                      false, false, false, false, false)],
+         ["the binding pane", new ContextProvider(true, false, false, true, false, false,
+                                                  false, false, false, false, false)],
+         ["the wizard preview", new ContextProvider(false, true, false, false, false, false,
+                                                    false, true, false, false, false)],
+         ["the embedded chart", new ContextProvider(true, false, false, false, false, false,
+                                                    false, false, false, false, true, true)]
+      ])("holds no box in %s", (name, context) => {
+         const chart = createChart();
+         (<any> chart).contextProvider = context;
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         expect(chart.model.maxBox).toBeUndefined();
+         const events = maxModeEvents();
+         expect(events.length).toBe(1);
+         // no held box: the container based size of today (the pane minus 19 px)
+         expect(events[0][1].maxSize).toEqual(
+            new Dimension(PANE_W - 19, PANE_H - 19));
+      });
+
+      it("holds no box without a container", () => {
+         const chart = createChart();
+         chart.container = null;
+         chart.openMaxMode();
+         vi.advanceTimersByTime(100);
+         expect(chart.model.maxBox).toBeUndefined();
       });
    });
 });

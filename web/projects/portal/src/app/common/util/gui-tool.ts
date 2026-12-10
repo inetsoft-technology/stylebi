@@ -32,6 +32,7 @@ import { DataRefType } from "../data/data-ref-type";
 import { Dimension } from "../data/dimension";
 import { DragEvent } from "../data/drag-event";
 import { XSchema } from "../data/xschema";
+import { ChartMaxBox } from "../../graph/model/chart-max-box";
 import { BrowserMaxHeight } from "./browser-max-height";
 import { NetTool } from "./net-tool";
 
@@ -325,6 +326,64 @@ export class GuiTool {
       }
 
       return size;
+   }
+
+   /**
+    * The reserve the chart max box keeps (and the scroll area reserve that
+    * getChartMaxModeSize subtracts from the pane).
+    */
+   static readonly CHART_MAX_MODE_RESERVE = 19;
+
+   /**
+    * Gets the box an enlarged chart takes in the Portal viewer: the largest box of the chart's
+    * authored shape inside the box getChartMaxModeSize gives (the pane minus the 19 px reserve),
+    * centered in the pane. Pure: the pane is measured once by the caller.
+    *
+    * @param pane           the measured viewer pane (GuiTool.getMaxModeSize).
+    * @param originalWidth  the authored chart width.
+    * @param originalHeight the authored chart height.
+    * @param reserve        what the chart takes from its box for the border (width) and for
+    *                       the border and the title (height); the content area left must be
+    *                       at least 1 px in each direction.
+    * @return the box and its offset from the viewer canvas origin; the pane-filling box at the
+    *         top-left (what getChartMaxModeSize gives) if the original size is missing, zero or
+    *         negative, or the content area would be under 1 px.
+    */
+   static getChartMaxBox(pane: Dimension, originalWidth: number, originalHeight: number,
+                         reserve: {width: number, height: number} = {width: 0, height: 0}): ChartMaxBox
+   {
+      const aw = pane.width - GuiTool.CHART_MAX_MODE_RESERVE;
+      const ah = pane.height - GuiTool.CHART_MAX_MODE_RESERVE;
+      const fill: ChartMaxBox = {width: aw, height: ah, left: 0, top: 0};
+
+      if(!(originalWidth > 0) || !(originalHeight > 0) || !isFinite(originalWidth) ||
+         !isFinite(originalHeight) || !(aw > 0) || !(ah > 0))
+      {
+         return fill;
+      }
+
+      let width: number;
+      let height: number;
+
+      // cross-multiplication: the width limits the box if aw / w0 <= ah / h0
+      if(aw * originalHeight <= ah * originalWidth) {
+         width = Math.floor(aw);
+         height = Math.floor(aw * originalHeight / originalWidth);
+      }
+      else {
+         height = Math.floor(ah);
+         width = Math.floor(ah * originalWidth / originalHeight);
+      }
+
+      if(width - (reserve?.width || 0) < 1 || height - (reserve?.height || 0) < 1) {
+         return fill;
+      }
+
+      return {
+         width, height,
+         left: Math.floor((pane.width - width) / 2),
+         top: Math.floor((pane.height - height) / 2)
+      };
    }
 
    static isTouchDevice(): Promise<boolean> {

@@ -21,6 +21,10 @@ import { VSFormatModel } from "./vs-format-model";
 import { VSObjectModel } from "./vs-object-model";
 
 export interface VSChartModel extends VSObjectModel, ChartModel {
+   // the authored size (device layout size, else the assembly size), not replaced by the
+   // enlarged size; optional so that an older model reads as missing
+   originalWidth?: number;
+   originalHeight?: number;
    initialWidthRatio?: number;
    widthRatio?: number;
    initialHeightRatio?: number;

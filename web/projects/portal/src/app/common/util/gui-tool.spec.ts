@@ -17,6 +17,7 @@
  */
 
 import { afterEach, describe, expect, it } from "vitest";
+import { Dimension } from "../data/dimension";
 import { GuiTool } from "./gui-tool";
 
 describe("GuiTool.getMiniToolbarHeight", () => {
@@ -107,5 +108,146 @@ describe("GuiTool.isVizModernElement", () => {
 
       // viz-shell is a body-level flag; the per-assembly mark must not read it
       expect(GuiTool.isVizModernElement(container)).toBe(false);
+   });
+});
+
+// Bug #83687: the box an enlarged chart takes keeps the authored shape of the chart.
+describe("GuiTool.getChartMaxBox", () => {
+   const box = (pw: number, ph: number, w0: number, h0: number, reserve?: any) =>
+      GuiTool.getChartMaxBox(new Dimension(pw, ph), w0, h0, reserve);
+
+   // criterion 1: 320x240 at the four measured panes
+   it.each([
+      [1068, 783, 1018, 764, 25, 9],
+      [1428, 963, 1258, 944, 85, 9],
+      [756, 651, 737, 552, 9, 49],
+      [939, 1251, 920, 690, 9, 280]
+   ])("320x240 in pane %ix%i is %ix%i at (%i, %i)", (pw, ph, w, h, x, y) => {
+      expect(box(pw, ph, 320, 240)).toEqual({width: w, height: h, left: x, top: y});
+   });
+
+   // criterion 2: 444x111
+   it.each([
+      [1068, 783, 1049, 262, 9, 260],
+      [939, 1251, 920, 230, 9, 510]
+   ])("444x111 in pane %ix%i is %ix%i at (%i, %i)", (pw, ph, w, h, x, y) => {
+      expect(box(pw, ph, 444, 111)).toEqual({width: w, height: h, left: x, top: y});
+   });
+
+   // criterion 4: extreme ratios
+   it("a 400x20 chart in pane 1068x783 is 1049x52", () => {
+      const b = box(1068, 783, 400, 20, {width: 2, height: 26});
+      expect(b.width).toBe(1049);
+      expect(b.height).toBe(52);
+   });
+
+   it("a 60x300 chart in pane 939x1251 is 246x1232", () => {
+      const b = box(939, 1251, 60, 300, {width: 2, height: 26});
+      expect(b.width).toBe(246);
+      expect(b.height).toBe(1232);
+   });
+
+   // criterion 6: the pane is smaller than the chart
+   it("fits a 320x240 chart in pane 300x250 (A 281x231) as 281x210", () => {
+      expect(box(300, 250, 320, 240)).toEqual({width: 281, height: 210, left: 9, top: 20});
+   });
+
+   it("fits a 320x240 chart in pane 500x200 (A 481x181) as 241x181", () => {
+      expect(box(500, 200, 320, 240)).toEqual({width: 241, height: 181, left: 129, top: 9});
+   });
+
+   // the box ratio of criterion 3, in a landscape and a portrait pane
+   it.each([[320, 240], [444, 111], [300, 300], [240, 320], [480, 270], [200, 400]])(
+      "keeps the %ix%i shape in a landscape and a portrait pane", (w0, h0) =>
+   {
+      for(const [pw, ph] of [[1068, 783], [939, 1251]]) {
+         const b = box(pw, ph, w0, h0);
+         const widthLimited = b.width === pw - 19;
+
+         if(widthLimited) {
+            expect(Math.abs(b.height - b.width * h0 / w0)).toBeLessThanOrEqual(1);
+            expect(b.height).toBeLessThanOrEqual(ph - 19);
+         }
+         else {
+            expect(b.height).toBe(ph - 19);
+            expect(Math.abs(b.width - b.height * w0 / h0)).toBeLessThanOrEqual(1);
+         }
+
+         expect(b.width).toBeLessThanOrEqual(pw - 19);
+         expect(b.left).toBe(Math.floor((pw - b.width) / 2));
+         expect(b.top).toBe(Math.floor((ph - b.height) / 2));
+      }
+   });
+
+   it("is never larger than the pane minus the 19 px reserve", () => {
+      const b = box(1068, 783, 320, 240);
+      expect(b.width).toBeLessThanOrEqual(1049);
+      expect(b.height).toBeLessThanOrEqual(764);
+   });
+
+   it("takes the width branch when the ratios are equal (cross-multiplication)", () => {
+      // A is 400x300, the chart is 4:3, so both limits give the same box
+      const b = box(419, 319, 4, 3);
+      expect(b).toEqual({width: 400, height: 300, left: 9, top: 9});
+   });
+
+   it("is at least the authored size in both directions when the pane allows it", () => {
+      const b = box(1068, 783, 400, 20, {width: 2, height: 26});
+      expect(b.width).toBeGreaterThanOrEqual(400);
+      expect(b.height).toBeGreaterThanOrEqual(20);
+      const c = box(939, 1251, 60, 300);
+      expect(c.width).toBeGreaterThanOrEqual(60);
+      expect(c.height).toBeGreaterThanOrEqual(300);
+   });
+
+   // criterion 5: the guards give today's box, the pane minus 19 px at the top-left
+   it.each([[0, 240], [320, 0], [-1, 240], [320, -5], [undefined, 240], [320, null],
+            [NaN, 240], [Infinity, 240]])(
+      "gives today's box for the original size %s x %s", (w0, h0) =>
+   {
+      expect(box(1068, 783, <any> w0, <any> h0)).toEqual(
+         {width: 1049, height: 764, left: 0, top: 0});
+   });
+
+   it("gives today's box when the content area would be under 1 px", () => {
+      // 400x20 in pane 300x250: the box would be 281x14, under the 26 px the title and border take
+      expect(box(300, 250, 400, 20, {width: 2, height: 26})).toEqual(
+         {width: 281, height: 231, left: 0, top: 0});
+   });
+
+   it("keeps the fitted box when the content area is exactly 1 px", () => {
+      const b = box(1068, 783, 400, 20, {width: 2, height: 51});
+      expect(b.height).toBe(52);
+      expect(b.left).toBe(9);
+   });
+
+   it("gives today's box for a pane smaller than the reserve", () => {
+      expect(box(10, 10, 320, 240)).toEqual({width: -9, height: -9, left: 0, top: 0});
+   });
+});
+
+// Bug #83687, criterion 26: the body cap is a property of the measurement, not of the box
+describe("GuiTool.getMaxModeSize body cap", () => {
+   afterEach(() => {
+      delete (<any> document.body).clientWidth;
+      delete (<any> document.body).clientHeight;
+   });
+
+   it("returns the body size for a pane larger than the body, and the box takes that as the pane",
+      () =>
+   {
+      Object.defineProperty(document.body, "clientWidth", {configurable: true, value: 900});
+      Object.defineProperty(document.body, "clientHeight", {configurable: true, value: 700});
+      const pane = document.createElement("div");
+      pane.getClientRects = () => <any> [{width: 1200, height: 1000, top: 0, left: 0,
+                                         right: 1200, bottom: 1000}];
+      Object.defineProperty(pane, "offsetWidth", {configurable: true, value: 1200});
+      Object.defineProperty(pane, "offsetHeight", {configurable: true, value: 1000});
+
+      const size = GuiTool.getMaxModeSize(pane);
+      expect(size.width).toBe(900);
+      expect(size.height).toBe(700);
+      expect(GuiTool.getChartMaxBox(size, 320, 240)).toEqual(
+         {width: 881, height: 660, left: 9, top: 20});
    });
 });

@@ -40,7 +40,12 @@ export class VSChartEvent implements ViewsheetEvent {
       this.chartName = model.absoluteName;
 
       if(maxMode) {
-         if(maxSize) {
+         // the box the chart component holds for an enlarged chart in the Portal viewer wins:
+         // the event, the tile urls and the stored size must all be that one box
+         if(model.maxBox) {
+            this.maxSize = new Dimension(model.maxBox.width, model.maxBox.height);
+         }
+         else if(maxSize) {
             this.maxSize = maxSize;
          }
          else {

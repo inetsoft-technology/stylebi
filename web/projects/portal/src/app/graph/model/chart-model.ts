@@ -26,9 +26,13 @@ import { Plot } from "./plot";
 import { Title } from "./title";
 import { RegionMeta } from "./region-meta";
 import { Rectangle } from "../../common/data/rectangle";
+import { ChartMaxBox } from "./chart-max-box";
 
 export interface ChartModel {
    maxMode: boolean;
+   // client only, never sent by the server: the box the chart takes while enlarged in the Portal
+   // viewer, held by the chart component (see ChartMaxBox). Absent when not enlarged.
+   maxBox?: ChartMaxBox;
    brushed: boolean;
    zoomed: boolean;
    hasFlyovers: boolean;
