@@ -1,0 +1,99 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { FontInfo, FormatInfoModel } from "../../../common/data/format-info-model";
+import { RichTitleModel } from "../../model/rich-title-model";
+
+export interface RichTitleColumnDraft {
+   width: "AUTO" | "FILL";
+   align: "START" | "CENTER" | "END";
+}
+
+export interface RichTitleRowDraft {
+   height: number;
+   vAlign: "BASELINE" | "START" | "CENTER" | "END";
+}
+
+export interface RichTitlePaddingDraft {
+   top: number;
+   left: number;
+   bottom: number;
+   right: number;
+}
+
+export interface RichTitleBoxDraft {
+   background: string | null;
+   foreground: string | null;
+   radius: number;
+   padding: RichTitlePaddingDraft;
+   fill: boolean;
+}
+
+export interface RichTitleRunDraft {
+   type: "text";
+   id: string;
+   value: string;
+   nullText: string | null;
+   format: FormatInfoModel | null;
+   font: FontInfo | null;
+   foreground: string | null;
+   breakBefore: boolean;
+}
+
+export interface RichTitleCellDraft {
+   row: number;
+   col: number;
+   rowSpan: number;
+   colSpan: number;
+   hideWhenNarrow: boolean;
+   box: RichTitleBoxDraft | null;
+   runs: RichTitleRunDraft[];
+}
+
+export interface RichTitleDraft {
+   columns: RichTitleColumnDraft[];
+   rows: RichTitleRowDraft[];
+   cells: RichTitleCellDraft[];
+   runIdMark: number;
+}
+
+export interface RichTitleDialogModel {
+   draft: RichTitleDraft;
+   rich: boolean;
+}
+
+export interface RichTitlePreviewRequest {
+   draft: RichTitleDraft;
+   width?: number;
+   padding?: RichTitlePaddingDraft;
+   userTitleHeight?: boolean;
+   titleHeight?: number;
+}
+
+export interface RichTitlePreviewModel {
+   title: RichTitleModel;
+   laneWidth: number;
+   laneHeight: number;
+   background: string | null;
+   tooTall: boolean;
+   setHeight: number;
+   sample: boolean;
+   plainValue: string;
+   flatText: string;
+}
+
+export type RichTitlePreviewOverrides = Omit<RichTitlePreviewRequest, "draft">;

@@ -1,0 +1,346 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft } from "./rich-title-draft";
+
+export const RICH_TITLE_CAPS = { rows: 6, columns: 4, runsPerCell: 12 };
+
+export interface RowEntry {
+   row: number;
+   runs: { cell: RichTitleCellDraft, run: RichTitleRunDraft, label: string }[];
+}
+
+export function draftFromPlain(value: string): RichTitleDraft {
+   return {
+      columns: [{ width: "FILL", align: "START" }],
+      rows: [{ height: 0, vAlign: "BASELINE" }],
+      cells: [{
+         row: 0, col: 0, rowSpan: 1, colSpan: 1, hideWhenNarrow: false, box: null,
+         runs: [{
+            type: "text", id: "title", value: value == null ? "" : value, nullText: null,
+            format: null, font: null, foreground: null, breakBefore: false
+         }]
+      }],
+      runIdMark: 0
+   };
+}
+
+export function newRunId(draft: RichTitleDraft): string {
+   return "r" + (++draft.runIdMark);
+}
+
+function readingOrder(draft: RichTitleDraft): RichTitleCellDraft[] {
+   return [...draft.cells].sort((a, b) => a.row - b.row || a.col - b.col);
+}
+
+export function runLabel(run: RichTitleRunDraft, col: number): string {
+   const value = run.value == null ? "" : run.value;
+   const v = value.length > 30 ? value.substring(0, 30) + "…" : value;
+   return `_#(js:Col) ${col + 1} · _#(js:Text) "${v}"`;
+}
+
+export function rowEntries(draft: RichTitleDraft): RowEntry[] {
+   const ordered = readingOrder(draft);
+
+   return draft.rows.map((_, row) => ({
+      row,
+      runs: ordered.filter(c => c.row === row)
+         .reduce((list, cell) => list.concat(cell.runs.map(run => ({
+            cell, run, label: runLabel(run, cell.col)
+         }))), [] as RowEntry["runs"])
+   }));
+}
+
+function findCell(draft: RichTitleDraft, row: number, col: number): RichTitleCellDraft | null {
+   return draft.cells.find(c => c.row === row && c.col === col) || null;
+}
+
+function covers(cell: RichTitleCellDraft, row: number, col: number): boolean {
+   return row >= cell.row && row < cell.row + cell.rowSpan &&
+      col >= cell.col && col < cell.col + cell.colSpan;
+}
+
+/** The cell whose span covers (row, col) without starting there. */
+export function coveringCell(draft: RichTitleDraft, row: number, col: number)
+   : RichTitleCellDraft | null
+{
+   return draft.cells.find(c => covers(c, row, col) && !(c.row === row && c.col === col)) ||
+      null;
+}
+
+export function addColumn(draft: RichTitleDraft): boolean {
+   if(draft.columns.length >= RICH_TITLE_CAPS.columns) {
+      return false;
+   }
+
+   draft.columns.push({ width: "AUTO", align: "END" });
+   return true;
+}
+
+export function addRow(draft: RichTitleDraft): boolean {
+   if(draft.rows.length >= RICH_TITLE_CAPS.rows) {
+      return false;
+   }
+
+   draft.rows.push({ height: 0, vAlign: "BASELINE" });
+   return true;
+}
+
+function createRun(draft: RichTitleDraft): RichTitleRunDraft {
+   return {
+      type: "text", id: newRunId(draft), value: "Text", nullText: null, format: null,
+      font: null, foreground: null, breakBefore: false
+   };
+}
+
+function createCell(draft: RichTitleDraft, row: number, col: number): RichTitleCellDraft {
+   const cell: RichTitleCellDraft = {
+      row, col, rowSpan: 1, colSpan: 1, hideWhenNarrow: false, box: null, runs: []
+   };
+   draft.cells.push(cell);
+   return cell;
+}
+
+function removeIfEmpty(draft: RichTitleDraft, cell: RichTitleCellDraft): void {
+   if(cell.runs.length === 0) {
+      const index = draft.cells.indexOf(cell);
+
+      if(index >= 0) {
+         draft.cells.splice(index, 1);
+      }
+   }
+}
+
+export function addText(draft: RichTitleDraft,
+                        after: { cell: RichTitleCellDraft, run: RichTitleRunDraft } |
+                           { row: number }): RichTitleRunDraft | null
+{
+   if("row" in after) {
+      let col = -1;
+
+      for(let c = 0; c < draft.columns.length; c++) {
+         if(!coveringCell(draft, after.row, c)) {
+            col = c;
+            break;
+         }
+      }
+
+      if(col < 0) {
+         return null;
+      }
+
+      let cell = findCell(draft, after.row, col);
+
+      if(cell && cell.runs.length >= RICH_TITLE_CAPS.runsPerCell) {
+         return null;
+      }
+
+      const run = createRun(draft);
+      cell = cell || createCell(draft, after.row, col);
+      cell.runs.push(run);
+      return run;
+   }
+
+   const cell = after.cell;
+
+   if(cell.runs.length >= RICH_TITLE_CAPS.runsPerCell) {
+      return null;
+   }
+
+   const run = createRun(draft);
+   cell.runs.splice(cell.runs.indexOf(after.run) + 1, 0, run);
+   return run;
+}
+
+function crossTarget(draft: RichTitleDraft, cell: RichTitleCellDraft, run: RichTitleRunDraft,
+                     dir: -1 | 1): RichTitleCellDraft | null
+{
+   const index = cell.runs.indexOf(run);
+   const target = index + dir;
+
+   if(target >= 0 && target < cell.runs.length) {
+      return cell;
+   }
+
+   const ordered = readingOrder(draft);
+   const next = ordered[ordered.indexOf(cell) + dir];
+
+   if(!next || next.runs.length >= RICH_TITLE_CAPS.runsPerCell) {
+      return null;
+   }
+
+   return next;
+}
+
+export function canMoveRun(draft: RichTitleDraft, cell: RichTitleCellDraft,
+                           run: RichTitleRunDraft, dir: -1 | 1): boolean
+{
+   return crossTarget(draft, cell, run, dir) != null;
+}
+
+export function moveRun(draft: RichTitleDraft, cell: RichTitleCellDraft,
+                        run: RichTitleRunDraft, dir: -1 | 1): boolean
+{
+   const target = crossTarget(draft, cell, run, dir);
+
+   if(!target) {
+      return false;
+   }
+
+   const index = cell.runs.indexOf(run);
+
+   if(target === cell) {
+      cell.runs[index] = cell.runs[index + dir];
+      cell.runs[index + dir] = run;
+      return true;
+   }
+
+   cell.runs.splice(index, 1);
+
+   if(dir < 0) {
+      target.runs.push(run);
+   }
+   else {
+      target.runs.unshift(run);
+   }
+
+   removeIfEmpty(draft, cell);
+   return true;
+}
+
+export function moveRunToColumn(draft: RichTitleDraft, cell: RichTitleCellDraft,
+                                run: RichTitleRunDraft, col: number): boolean
+{
+   if(col < 0 || col >= draft.columns.length || coveringCell(draft, cell.row, col)) {
+      return false;
+   }
+
+   const existing = findCell(draft, cell.row, col);
+
+   if(existing === cell) {
+      cell.runs.splice(cell.runs.indexOf(run), 1);
+      cell.runs.push(run);
+      return true;
+   }
+
+   if(existing && existing.runs.length >= RICH_TITLE_CAPS.runsPerCell) {
+      return false;
+   }
+
+   const target = existing || createCell(draft, cell.row, col);
+   cell.runs.splice(cell.runs.indexOf(run), 1);
+   target.runs.push(run);
+   removeIfEmpty(draft, cell);
+   return true;
+}
+
+export function deleteRun(draft: RichTitleDraft, cell: RichTitleCellDraft,
+                          run: RichTitleRunDraft): void
+{
+   const index = cell.runs.indexOf(run);
+
+   if(index >= 0) {
+      cell.runs.splice(index, 1);
+   }
+
+   removeIfEmpty(draft, cell);
+}
+
+export function deleteRow(draft: RichTitleDraft, row: number): void {
+   draft.rows.splice(row, 1);
+   draft.cells = draft.cells.filter(c => c.row !== row);
+
+   for(const cell of draft.cells) {
+      if(cell.row > row) {
+         cell.row--;
+      }
+      else if(cell.row + cell.rowSpan > row) {
+         cell.rowSpan--;
+      }
+   }
+}
+
+export function deleteColumn(draft: RichTitleDraft, col: number): void {
+   draft.columns.splice(col, 1);
+   draft.cells = draft.cells.filter(c => c.col !== col);
+
+   for(const cell of draft.cells) {
+      if(cell.col > col) {
+         cell.col--;
+      }
+      else if(cell.col + cell.colSpan > col) {
+         cell.colSpan--;
+      }
+   }
+}
+
+function blocked(draft: RichTitleDraft, cell: RichTitleCellDraft, row: number, col: number)
+   : boolean
+{
+   return draft.cells.some(c => c !== cell && c.runs.length > 0 && covers(c, row, col));
+}
+
+export function maxColSpan(draft: RichTitleDraft, cell: RichTitleCellDraft): number {
+   let span = 1;
+
+   for(let c = cell.col + 1; c < draft.columns.length; c++) {
+      let free = true;
+
+      for(let r = cell.row; r < cell.row + cell.rowSpan; r++) {
+         free = free && !blocked(draft, cell, r, c);
+      }
+
+      if(!free) {
+         break;
+      }
+
+      span++;
+   }
+
+   return span;
+}
+
+export function maxRowSpan(draft: RichTitleDraft, cell: RichTitleCellDraft): number {
+   let span = 1;
+
+   for(let r = cell.row + 1; r < draft.rows.length; r++) {
+      let free = true;
+
+      for(let c = cell.col; c < cell.col + cell.colSpan; c++) {
+         free = free && !blocked(draft, cell, r, c);
+      }
+
+      if(!free) {
+         break;
+      }
+
+      span++;
+   }
+
+   return span;
+}
+
+export function capMessage(kind: "rows" | "columns" | "runs"): string {
+   switch(kind) {
+   case "rows":
+      return "_#(js:A title can have at most 6 rows.)";
+   case "columns":
+      return "_#(js:A title can have at most 4 columns.)";
+   default:
+      return "_#(js:A cell can have at most 12 text runs.)";
+   }
+}
