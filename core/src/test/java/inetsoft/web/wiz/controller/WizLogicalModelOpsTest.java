@@ -160,15 +160,37 @@ class WizLogicalModelOpsTest extends WizLogicalModelTestBase {
    }
 
    @Test
-   void anExtendedModelIsNeitherRenamedNorDeleted() throws Exception {
+   void anExtendedModelIsNotRenamed() throws Exception {
       fresh().getLogicalModel("base").addLogicalModel(new XLogicalModel("child"), true);
       ModelRef child = new ModelRef(WizModelKindOps.Kind.LOGICAL_MODEL, "child", "base");
 
       assertEquals(WizDataModelWire.EXTENDED_UNSUPPORTED,
                    ops.rename(ctx, child, "x", null).reason());
-      assertEquals(WizDataModelWire.EXTENDED_UNSUPPORTED, ops.delete(ctx, child, false).reason());
       assertNotNull(fresh().getLogicalModel("base").getLogicalModel("child"));
       assertTrue(ops.find(ctx, child).orElseThrow().extended());
+   }
+
+   @Test
+   void anExtendedModelIsDeletedOnItsOwnAndTheBaseAndSiblingsStay() throws Exception {
+      fresh().getLogicalModel("base").addLogicalModel(new XLogicalModel("child"), true);
+      fresh().getLogicalModel("base").addLogicalModel(new XLogicalModel("sibling"), true);
+      ModelRef child = new ModelRef(WizModelKindOps.Kind.LOGICAL_MODEL, "child", "base");
+
+      OpResult result = ops.delete(ctx, child, false);
+
+      assertTrue(result.ok(), result.message());
+      assertEquals(List.of("child"), result.affected().stream().map(ModelRef::name).toList());
+      assertEquals("base", result.affected().get(0).parent());
+      assertNull(fresh().getLogicalModel("base").getLogicalModel("child"));
+      assertNotNull(fresh().getLogicalModel("base").getLogicalModel("sibling"));
+      assertNotNull(fresh().getLogicalModel("base"));
+   }
+
+   @Test
+   void aMissingExtendedModelIsNotFound() throws Exception {
+      ModelRef none = new ModelRef(WizModelKindOps.Kind.LOGICAL_MODEL, "none", "base");
+
+      assertEquals(WizDataModelWire.NOT_FOUND, ops.delete(ctx, none, false).reason());
    }
 
    @Test
