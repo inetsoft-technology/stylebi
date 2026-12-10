@@ -421,3 +421,13 @@ $chart-type-icons: (
     }
   }
 }
+
+// Dark shell: the shared primary-soft token is a brown fill there, so the selected card takes the neutral
+// selected fill, as PR13's chart toolbar toggles do. The orange border, inset, bold label and check badge
+// above stay, so the state does not rest on colour alone (scss/shell-dark-chart-style-selected.spec.ts).
+:host-context(.shell-dark) .chart-style-pane--modern .chart-style-item--selected {
+  &,
+  &:hover {
+    background: var(--inet-shell-selected-bg-color);
+  }
+}
