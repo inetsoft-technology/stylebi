@@ -1287,6 +1287,19 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
       return (src + "").replace("/plot_area/", "/plot_background/");
    }
 
+   /**
+    * Empties the inline SVG tiles, see ChartInlineSvgDirective.clear(). The tiles are expected to
+    * be replaced right after, so only the picture goes; the tile list and bounds stay.
+    */
+   public clearTiles(): void {
+      this.inlineSvgTiles?.forEach(tile => tile.clear());
+   }
+
+   /** Plays the entrance animations of the inline SVG tiles again. */
+   public restartAnimations(): void {
+      this.inlineSvgTiles?.forEach(tile => tile.restartAnimations());
+   }
+
    public getSrc(tile: ChartTile, container: any = null, ignoreLoadEvent: boolean = false): SafeStyle {
       const src = super.getSrc(tile, container);
 

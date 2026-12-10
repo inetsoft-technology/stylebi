@@ -22,7 +22,7 @@ import { waitForAsync, TestBed } from "@angular/core/testing";
 import { FormsModule } from "@angular/forms";
 import { By } from "@angular/platform-browser";
 import { NgbModule } from "@ng-bootstrap/ng-bootstrap";
-import { of as observableOf } from "rxjs";
+import { of as observableOf, Subject } from "rxjs";
 import { DownloadService } from "../../../../../../shared/download/download.service";
 import { AppInfoService } from "../../../../../../shared/util/app-info.service";
 import { AssemblyAction } from "../../../common/action/assembly-action";
@@ -96,6 +96,7 @@ describe("VSChart Tests", () => {
       let dropdownService = {};
       let downloadService = { download: vi.fn() };
       chartService = {
+         refreshRequested: new Subject<void>(),
          getXTitle: vi.fn(),
          getX2Title: vi.fn(),
          getYTitle: vi.fn(),
@@ -193,6 +194,240 @@ describe("VSChart Tests", () => {
       finally {
          document.body.removeChild(container);
       }
+   });
+
+   // Every inline SVG tile carries its own <style> with document-wide selectors. Cloning
+   // those into the snapshot added a stylesheet per chart to the page, and each one made the
+   // browser re-match styles across the whole doubled page (a dashboard Refresh spent over a
+   // minute in style recalculation). The static snapshot needs none of them, while the
+   // picture itself (the marks and their inline attributes) must stay.
+   it("should leave stylesheets out of the loading snapshot but keep the chart picture", () => {
+      let fixture = TestBed.createComponent(VSChart);
+      let chartComponent: any = fixture.componentInstance;
+
+      const container = document.createElement("div");
+      container.innerHTML = `<chart-area><div class="tile"><svg><defs><style>.inetsoft-bar{opacity:1}</style></defs>` +
+         `<g class="inetsoft-bar"><path d="M0 0 L1 1" fill="#0a84ff"></path></g></svg></div></chart-area>`;
+      document.body.appendChild(container);
+
+      try {
+         chartComponent.chartContainer = { nativeElement: container };
+         chartComponent.captureChartSnapshot();
+
+         const clone = chartComponent.chartSnapshot as HTMLElement;
+
+         expect(clone.querySelectorAll("style").length).toBe(0);
+         expect(clone.querySelector(".inetsoft-bar path").getAttribute("fill")).toBe("#0a84ff");
+         // the live chart keeps its own stylesheet
+         expect(container.querySelectorAll("chart-area style").length).toBe(1);
+
+         chartComponent.clearChartSnapshot();
+      }
+      finally {
+         document.body.removeChild(container);
+      }
+   });
+
+   // A chart update keeps the old picture on screen while the new tiles load, but a user
+   // Refresh requeries the data, so the chart it produces starts over to show the data is new.
+   describe("snapshot while the chart reloads", () => {
+      let container: HTMLElement;
+      let chartComponent: any;
+
+      // sheetMaxMode (with maxMode/dataTip both falsy) skips the CHART_AREAS_URI round-trip and
+      // the loading render in the model setter, leaving only the Refresh bookkeeping to test.
+      function setModel(): void {
+         const model: VSChartModel = TestUtils.createMockVSChartModel("Chart1");
+         model.sheetMaxMode = true;
+         chartComponent.model = model;
+      }
+
+      beforeEach(() => {
+         const fixture = TestBed.createComponent(VSChart);
+         chartComponent = fixture.componentInstance;
+         container = document.createElement("div");
+         container.innerHTML = `<chart-area><div class="tile"></div></chart-area>`;
+         document.body.appendChild(container);
+         chartComponent.chartContainer = { nativeElement: container };
+      });
+
+      afterEach(() => {
+         chartComponent.clearChartSnapshot();
+         document.body.removeChild(container);
+      });
+
+      it("should keep the old chart visible when the model is replaced by an update", () => {
+         setModel();
+         chartComponent.captureChartSnapshot();
+
+         expect(chartComponent.chartSnapshot).not.toBeNull();
+      });
+
+      it("should not keep the old chart visible after a user Refresh", () => {
+         chartService.refreshGeneration = 1;
+         setModel();
+         chartComponent.captureChartSnapshot();
+
+         expect(chartComponent.chartSnapshot).toBeNull();
+      });
+
+      it("should empty its tiles when the user asks for a Refresh", () => {
+         const clearTiles = vi.fn();
+         chartComponent.chartArea = { clearTiles };
+
+         chartService.refreshRequested.next();
+
+         expect(clearTiles).toHaveBeenCalledTimes(1);
+      });
+
+      it("should hold the reveal of a Refresh until its chart areas are applied", () => {
+         vi.useFakeTimers();
+
+         try {
+            setModel();
+            vi.spyOn(chartComponent as any, "detectChanges").mockImplementation(() => {});
+            const clear = vi.spyOn(chartComponent, "clearChartLoading");
+            chartService.refreshGeneration = 1;
+            setModel();
+            chartComponent.chartLoading = true;
+
+            // tiles of the previous layout load first
+            chartComponent.chartAreaLoaded();
+            expect(clear).not.toHaveBeenCalled();
+
+            // the chart areas arrive and their tiles load
+            chartComponent.refreshAreasApplied = true;
+            chartComponent.chartAreaLoaded();
+            expect(clear).toHaveBeenCalledTimes(1);
+         }
+         finally {
+            vi.useRealTimers();
+         }
+      });
+
+      it("should stop holding the reveal when the chart areas never arrive", () => {
+         vi.useFakeTimers();
+
+         try {
+            setModel();
+            vi.spyOn(chartComponent as any, "detectChanges").mockImplementation(() => {});
+            chartService.refreshGeneration = 1;
+            setModel();
+            chartComponent.chartLoading = true;
+            const clear = vi.spyOn(chartComponent, "clearChartLoading");
+
+            vi.advanceTimersByTime(8000);
+
+            expect(clear).toHaveBeenCalledTimes(1);
+         }
+         finally {
+            vi.useRealTimers();
+         }
+      });
+
+      it("should not hold the reveal for an update that is not a Refresh", () => {
+         setModel();
+         const clear = vi.spyOn(chartComponent, "clearChartLoading");
+
+         chartComponent.chartAreaLoaded();
+
+         expect(clear).toHaveBeenCalledTimes(1);
+      });
+
+      it("should replay the entrance animations when a Refresh finishes loading", () => {
+         const restartAnimations = vi.fn();
+         chartComponent.chartArea = { restartAnimations };
+         setModel();
+         vi.spyOn(chartComponent as any, "detectChanges").mockImplementation(() => {});
+         chartComponent.chartLoading = true;
+         chartComponent.chartLoadingIcon = true;
+         chartComponent.refreshAreasApplied = true;
+
+         chartComponent.clearChartLoading();
+
+         expect(restartAnimations).toHaveBeenCalledTimes(1);
+      });
+
+      it("should not replay the animations when the plot arrived while the chart was shown", () => {
+         const restartAnimations = vi.fn();
+         chartComponent.chartArea = { restartAnimations };
+         setModel();
+         vi.spyOn(chartComponent as any, "detectChanges").mockImplementation(() => {});
+         chartComponent.chartLoading = true;
+         chartComponent.chartLoadingIcon = false;
+         chartComponent.plotArrived();
+         // the loading icon came up afterwards and hid the chart again
+         chartComponent.chartLoadingIcon = true;
+         chartComponent.refreshAreasApplied = true;
+
+         chartComponent.clearChartLoading();
+
+         expect(restartAnimations).not.toHaveBeenCalled();
+      });
+
+      it("should replay the animations when the plot arrived while the chart was hidden", () => {
+         const restartAnimations = vi.fn();
+         chartComponent.chartArea = { restartAnimations };
+         setModel();
+         vi.spyOn(chartComponent as any, "detectChanges").mockImplementation(() => {});
+         chartComponent.chartLoading = true;
+         chartComponent.chartLoadingIcon = true;
+         chartComponent.plotArrived();
+         chartComponent.refreshAreasApplied = true;
+
+         chartComponent.clearChartLoading();
+
+         expect(restartAnimations).toHaveBeenCalledTimes(1);
+      });
+
+      it("should not replay the animations of a chart that was never hidden", () => {
+         const restartAnimations = vi.fn();
+         chartComponent.chartArea = { restartAnimations };
+         setModel();
+         vi.spyOn(chartComponent as any, "detectChanges").mockImplementation(() => {});
+         chartComponent.chartLoadingIcon = false;
+         chartComponent.chartLoading = true;
+         chartComponent.refreshAreasApplied = true;
+
+         chartComponent.clearChartLoading();
+
+         expect(restartAnimations).not.toHaveBeenCalled();
+      });
+
+      it("should not replay the animations when loading ends for another update", () => {
+         const restartAnimations = vi.fn();
+         chartComponent.chartArea = { restartAnimations };
+         setModel();
+         vi.spyOn(chartComponent as any, "detectChanges").mockImplementation(() => {});
+         chartComponent.chartLoading = true;
+
+         chartComponent.clearChartLoading();
+
+         expect(restartAnimations).not.toHaveBeenCalled();
+      });
+
+      it("should keep discarding snapshots when loading ends before the chart areas arrive", () => {
+         chartService.refreshGeneration = 1;
+         setModel();
+         chartComponent.clearChartLoading();
+         chartComponent.captureChartSnapshot();
+
+         expect(chartComponent.chartSnapshot).toBeNull();
+      });
+
+      it("should keep the old chart visible again once the Refresh has finished loading", () => {
+         chartService.refreshGeneration = 1;
+         setModel();
+         // the chart areas of the Refresh were applied, then loading ended
+         chartComponent.refreshAreasApplied = true;
+         chartComponent.clearChartLoading();
+
+         // same generation as before: this update did not come from a Refresh
+         setModel();
+         chartComponent.captureChartSnapshot();
+
+         expect(chartComponent.chartSnapshot).not.toBeNull();
+      });
    });
 
    // Bug #76631: the annotation overlay positions/hides chart data annotations using

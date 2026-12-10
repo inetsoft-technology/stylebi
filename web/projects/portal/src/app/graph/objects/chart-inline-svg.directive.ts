@@ -310,15 +310,46 @@ export class ChartInlineSvgDirective implements OnDestroy {
          );
       }
       else {
-         this.revokeRasterUrl();
-         this.teardownGridSnap();
-         this.element.nativeElement.innerHTML = "";
-         this.elementGroupMap.clear();
-         this.anchorGroupMap.clear();
-         this.labelGroupMap.clear();
-         this._activeKeys = [];
-         this._activeFound = false;
+         this.clear();
       }
+   }
+
+   /**
+    * Empties the host and forgets everything indexed from the SVG that was in it. Used when the
+    * tile is about to be replaced and nobody is going to look at it meanwhile: emptying many
+    * tiles in one go keeps the page small while the new ones are injected, where replacing each
+    * in turn makes the browser re-match styles across the whole page for every swap, as every
+    * tile carries its own stylesheet. The url is forgotten so a response still in flight for the
+    * old one is not injected after this.
+    */
+   clear(): void {
+      this._url = null;
+      this.revokeRasterUrl();
+      this.teardownGridSnap();
+      this.element.nativeElement.innerHTML = "";
+      this.elementGroupMap.clear();
+      this.anchorGroupMap.clear();
+      this.labelGroupMap.clear();
+      this._activeKeys = [];
+      this._activeFound = false;
+   }
+
+   /**
+    * Plays the entrance animations of the injected SVG again. Taking the host out of rendering for
+    * one forced style flush and putting it back restarts every CSS animation inside at once, which
+    * is far cheaper than restarting the Animation objects one by one.
+    */
+   restartAnimations(): void {
+      const host = this.element.nativeElement as HTMLElement;
+
+      if(!host.firstElementChild) {
+         return;
+      }
+
+      const display = host.style.display;
+      host.style.display = "none";
+      void host.offsetHeight;
+      host.style.display = display;
    }
 
    /**

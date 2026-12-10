@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 import { Injectable } from "@angular/core";
+import { Observable, Subject } from "rxjs";
 import { ViewsheetClientService } from "../../../../common/viewsheet-client";
 import { AreaResizeInfo } from "../../../../graph/model/area-resize-info";
 import { Axis } from "../../../../graph/model/axis";
@@ -66,6 +67,34 @@ export class VSChartService extends ChartService {
    }
 
    private zoom = 0;
+   private _refreshGeneration = 0;
+   private refreshRequested$ = new Subject<void>();
+
+   /**
+    * Emits when the user asks for a Refresh. Every chart hears it in the same call, so they can
+    * all empty their tiles together before the new ones arrive.
+    */
+   public get refreshRequested(): Observable<void> {
+      return this.refreshRequested$.asObservable();
+   }
+
+   /**
+    * Counts the Refresh requests the user has made in this viewer. Each chart remembers the
+    * last value it saw; a different value on its next model means that model is the result of
+    * a Refresh.
+    */
+   public get refreshGeneration(): number {
+      return this._refreshGeneration;
+   }
+
+   /**
+    * The user asked for a Refresh, which requeries the data. Charts then start over instead of
+    * keeping the old picture on screen while they reload, so it is clear the data is new.
+    */
+   public requestRefresh(): void {
+      this._refreshGeneration++;
+      this.refreshRequested$.next();
+   }
 
    /**
     * JS Event Handlers
