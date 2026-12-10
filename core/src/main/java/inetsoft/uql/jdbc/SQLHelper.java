@@ -637,6 +637,17 @@ public class SQLHelper implements KeywordProvider {
    }
 
    /**
+    * Check if this database returns NULL after every other value for both an ascending and a
+    * descending ORDER BY (ClickHouse default). This is a capability flag in sqlhelper.xml
+    * (nullsorder=last).
+    * @return true if NULL always sorts last.
+    */
+   public boolean isNullsSortAlwaysLast() {
+      getHelperClass(getSQLHelperType());
+      return nullsLast.contains(getSQLHelperType());
+   }
+
+   /**
     * Get the db product's version.
     */
    public String getProductVersion() {
@@ -6230,6 +6241,9 @@ public class SQLHelper implements KeywordProvider {
                      if(nnode != null && "high".equalsIgnoreCase(Tool.getValue(nnode))) {
                         nullsHigh.add(type);
                      }
+                     else if(nnode != null && "last".equalsIgnoreCase(Tool.getValue(nnode))) {
+                        nullsLast.add(type);
+                     }
                   }
 
                   nlist = Tool.getChildNodesByTagName(node, "testQuery");
@@ -7061,6 +7075,7 @@ public class SQLHelper implements KeywordProvider {
    private static Map<String, String> connectionTestQuery = new ConcurrentHashMap<>();
    // helper types whose ascending ORDER BY puts NULL last (NULL sorts above every value)
    private static final Set<String> nullsHigh = ConcurrentHashMap.newKeySet();
+   private static final Set<String> nullsLast = ConcurrentHashMap.newKeySet();
 
    static {
       keywords.add("absolute");

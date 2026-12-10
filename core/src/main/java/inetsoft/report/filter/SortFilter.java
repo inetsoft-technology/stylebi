@@ -479,13 +479,60 @@ public class SortFilter extends AbstractTableLens
             return rc;
          }
 
+         boolean ascending = asc[i % asc.length];
+
+         // NULL is last in both directions: do not reverse the NULL placement for descending,
+         // and on a tie (neither side NULL, or both) fall through to the next sort column
+         if(!ascending && comp instanceof NullsHighComparer &&
+            ((NullsHighComparer) comp).isAlwaysLast())
+         {
+            int nrc = cache[i].compare(r1, r2, NULL_PROBE);
+
+            if(nrc != 0) {
+               return nrc;
+            }
+         }
+
          if(rc != 0) {
-            return asc[i % asc.length] ? rc : -rc;
+            return ascending ? rc : -rc;
          }
       }
 
       return 0;
    }
+
+   // a comparer that only tells whether exactly one of two values is NULL (NULL is higher)
+   private static final Comparer NULL_PROBE = new NullsHighComparer(new Comparer() {
+      @Override
+      public int compare(Object v1, Object v2) {
+         return 0;
+      }
+
+      @Override
+      public int compare(double v1, double v2) {
+         return 0;
+      }
+
+      @Override
+      public int compare(float v1, float v2) {
+         return 0;
+      }
+
+      @Override
+      public int compare(long v1, long v2) {
+         return 0;
+      }
+
+      @Override
+      public int compare(int v1, int v2) {
+         return 0;
+      }
+
+      @Override
+      public int compare(short v1, short v2) {
+         return 0;
+      }
+   });
 
    /**
     * Sort the range of rows using merge sort.

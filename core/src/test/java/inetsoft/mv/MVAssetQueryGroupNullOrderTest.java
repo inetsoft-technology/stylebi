@@ -80,6 +80,7 @@ class MVAssetQueryGroupNullOrderTest {
    @AfterEach
    void tearDown() {
       DialectTable.helper = null;
+      aggregateSort = false;
    }
 
    @Test
@@ -226,6 +227,77 @@ class MVAssetQueryGroupNullOrderTest {
                    run(false, false, 0, XConstants.SORT_ASC, SCRIPT_AFTER));
    }
 
+   @Test
+   void aggregateSortNullsHighDialectFollowsDialect() throws Exception {
+      aggregateSort = true;
+
+      for(String dialect : new String[] { "db2", "oracle", "postgresql", "derby" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                      run(true, false, 0, XConstants.SORT_ASC), dialect);
+         assertEquals(List.of("null", "0.15", "0.1", "0.05", "0.01", "0.0"),
+                      run(true, false, 0, XConstants.SORT_DESC), dialect);
+      }
+   }
+
+   @Test
+   void aggregateSortSubMVFollowsDialect() throws Exception {
+      aggregateSort = true;
+      DialectTable.helper = SQLHelper.getSQLHelper("db2");
+
+      assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                   run(true, true, 0, XConstants.SORT_ASC));
+   }
+
+   @Test
+   void aggregateSortNullsLowOrUnknownIsUnchanged() throws Exception {
+      aggregateSort = true;
+
+      for(String dialect : new String[] { "mysql", "sql server" }) {
+         DialectTable.helper = SQLHelper.getSQLHelper(dialect);
+
+         assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
+                      run(true, false, 0, XConstants.SORT_ASC), dialect);
+         assertEquals(List.of("0.15", "0.1", "0.05", "0.01", "0.0", "null"),
+                      run(true, false, 0, XConstants.SORT_DESC), dialect);
+      }
+
+      DialectTable.helper = null;
+
+      assertEquals(List.of("null", "0.0", "0.01", "0.05", "0.1", "0.15"),
+                   run(true, false, 0, XConstants.SORT_ASC));
+   }
+
+   @Test
+   void derbyGroupSortFollowsDialect() throws Exception {
+      DialectTable.helper = SQLHelper.getSQLHelper("derby");
+
+      assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                   run(true, false, 0, XConstants.SORT_ASC));
+      assertEquals(List.of("null", "0.15", "0.1", "0.05", "0.01", "0.0"),
+                   run(true, false, 0, XConstants.SORT_DESC));
+   }
+
+   @Test
+   void clickhouseNullsLastInBothDirections() throws Exception {
+      DialectTable.helper = SQLHelper.getSQLHelper("clickhouse");
+
+      for(boolean grouped : new boolean[] { true, false }) {
+         assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                      run(grouped, false, 0, XConstants.SORT_ASC), "grouped=" + grouped);
+         assertEquals(List.of("0.15", "0.1", "0.05", "0.01", "0.0", "null"),
+                      run(grouped, false, 0, XConstants.SORT_DESC), "grouped=" + grouped);
+      }
+
+      aggregateSort = true;
+
+      assertEquals(List.of("0.0", "0.01", "0.05", "0.1", "0.15", "null"),
+                   run(true, false, 0, XConstants.SORT_ASC));
+      assertEquals(List.of("0.15", "0.1", "0.05", "0.01", "0.0", "null"),
+                   run(true, false, 0, XConstants.SORT_DESC));
+   }
+
    /**
     * Applies the MV post sorts and the max rows filter, in the order of
     * {@code MVAssetQuery.getTableLens()}, to a table of six groups (one of them NULL) in
@@ -263,7 +335,14 @@ class MVAssetQueryGroupNullOrderTest {
 
       table.setColumnSelection(sel);
 
-      if(grouped) {
+      if(aggregateSort) {
+         // Bug #83671: group by ORDER_ID, Sum(DISCOUNT), sorted by the aggregate column
+         AggregateInfo ainfo = new AggregateInfo();
+         ainfo.addGroup(new GroupRef(id));
+         ainfo.addAggregate(new AggregateRef(discount, AggregateFormula.SUM));
+         table.setAggregateInfo(ainfo);
+      }
+      else if(grouped) {
          AggregateInfo ainfo = new AggregateInfo();
          ainfo.addGroup(new GroupRef(discount));
          ainfo.addAggregate(new AggregateRef(id, AggregateFormula.COUNT_ALL));
@@ -296,8 +375,8 @@ class MVAssetQueryGroupNullOrderTest {
       AssetQuery query = MVAssetQuery.createQuery(table, user, new VariableTable(), false,
                                                   AssetQuerySandbox.RUNTIME_MODE);
       DefaultTableLens base = new DefaultTableLens(7, script == SCRIPT_NONE ? 2 : 3);
-      base.setObject(0, 0, "DISCOUNT");
-      base.setObject(0, 1, "Total");
+      base.setObject(0, 0, aggregateSort ? "ORDER_ID" : "DISCOUNT");
+      base.setObject(0, 1, aggregateSort ? "Sum(DISCOUNT)" : "Total");
 
       if(script != SCRIPT_NONE) {
          base.setObject(0, 2, "dx");
@@ -305,8 +384,8 @@ class MVAssetQueryGroupNullOrderTest {
       Object[] values = { 0.15, 0.05, null, 0.0, 0.1, 0.01 };
 
       for(int i = 0; i < values.length; i++) {
-         base.setObject(i + 1, 0, values[i]);
-         base.setObject(i + 1, 1, i + 1);
+         base.setObject(i + 1, aggregateSort ? 1 : 0, values[i]);
+         base.setObject(i + 1, aggregateSort ? 0 : 1, i + 1);
 
          if(script != SCRIPT_NONE) {
             base.setObject(i + 1, 2, 0);
@@ -323,7 +402,7 @@ class MVAssetQueryGroupNullOrderTest {
       result.moreRows(Integer.MAX_VALUE);
 
       for(int r = 1; r < result.getRowCount(); r++) {
-         rows.add(String.valueOf(result.getObject(r, 0)));
+         rows.add(String.valueOf(result.getObject(r, aggregateSort ? 1 : 0)));
       }
 
       return rows;
@@ -372,4 +451,5 @@ class MVAssetQueryGroupNullOrderTest {
    private static final int SCRIPT_AFTER = 1;
    private static final int SCRIPT_BEFORE = 2;
    private XPrincipal user;
+   private boolean aggregateSort;
 }

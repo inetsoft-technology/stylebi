@@ -2407,7 +2407,7 @@ public abstract class AssetQuery extends PreAssetQuery {
 
       SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
 
-      if(helper == null || !helper.isNullsSortHigh()) {
+      if(helper == null || !(helper.isNullsSortHigh() || helper.isNullsSortAlwaysLast())) {
          return comp;
       }
 
@@ -2417,7 +2417,40 @@ public abstract class AssetQuery extends PreAssetQuery {
          return comp;
       }
 
-      return new NullsHighComparer(comp != null ? comp : SortFilter.getDefaultComparer(base, col));
+      return createNullOrderComparer(helper, comp, base, col);
+   }
+
+   /**
+    * Wrap the comparer so that NULL is placed like the data source does, for a dialect that
+    * sorts NULL high or always last.
+    */
+   private Comparer createNullOrderComparer(SQLHelper helper, Comparer comp, TableLens base,
+                                            int col)
+   {
+      return new NullsHighComparer(comp != null ? comp : SortFilter.getDefaultComparer(base, col),
+                                   !helper.isNullsSortHigh());
+   }
+
+   /**
+    * Order NULL in the sort of an aggregate column of an MV-backed table like the data source
+    * does (Bug #83671). Same gates as the detail sort: MV-backed, a single known source dialect
+    * with a non-default NULL order, and the database would have performed the whole sort.
+    * @return the comparer, or null for the default comparer.
+    */
+   private Comparer applyAggregateNullOrder(TableLens base, int col, VariableTable vars) {
+      if(!isNullOrderMVBacked()) {
+         return null;
+      }
+
+      SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
+
+      if(helper == null || !(helper.isNullsSortHigh() || helper.isNullsSortAlwaysLast()) ||
+         !isSortPushedWithoutMV(vars))
+      {
+         return null;
+      }
+
+      return createNullOrderComparer(helper, null, base, col);
    }
 
    /**
@@ -2444,11 +2477,13 @@ public abstract class AssetQuery extends PreAssetQuery {
 
       SQLHelper helper = getSourceHelper(getNullOrderSourceTable());
 
-      if(helper == null || !helper.isNullsSortHigh() || !isSortPushedWithoutMV(vars)) {
+      if(helper == null || !(helper.isNullsSortHigh() || helper.isNullsSortAlwaysLast()) ||
+         !isSortPushedWithoutMV(vars))
+      {
          return comp;
       }
 
-      return new NullsHighComparer(comp != null ? comp : SortFilter.getDefaultComparer(base, col));
+      return createNullOrderComparer(helper, comp, base, col);
    }
 
    /**
@@ -3329,7 +3364,7 @@ public abstract class AssetQuery extends PreAssetQuery {
          }
          else if(aggregate != null) {
             cols.add(col);
-            comps.add(null);
+            comps.add(applyAggregateNullOrder(base, col, vars));
             orders.add(order == XConstants.SORT_ASC);
             saggregated = true;
          }
