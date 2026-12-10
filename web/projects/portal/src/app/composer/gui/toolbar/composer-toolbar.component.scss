@@ -80,22 +80,18 @@
   }
 
   button.btn.wiz-connect-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
     &.connect-blocked {
       opacity: 0.5;
       cursor: not-allowed;
     }
 
     min-width: 84px;
-    flex-direction: column;
 
     .wiz-connect-icon-wrap {
       position: relative;
-      display: inline-block;
-      line-height: 0;
+      display: flex;
+      width: fit-content;
+      align-self: center;
     }
 
     // Status dot with a 2px cut-out ring in the toolbar background color
@@ -107,7 +103,8 @@
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      border: 2px solid var(--inet-composer-navbar-muted-color, #9ca3af);
+      border: 2px solid #9ca3af;
+      border-color: color-mix(in srgb, var(--inet-composer-navbar-text-color) 55%, var(--inet-composer-navbar-bg-color));
       background-color: transparent;
       box-shadow: 0 0 0 2px var(--inet-composer-navbar-bg-color);
 
