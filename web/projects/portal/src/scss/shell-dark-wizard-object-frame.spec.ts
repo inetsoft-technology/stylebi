@@ -20,8 +20,9 @@
  * Guards the wizard grid's object frames in the dark shell (Feature #80673, shell dark phase 2, PR15,
  * ruled Q5 (b)). Light draws the hover/selected frame #e5e5e5 and the permanent frame #f5f5f5, which
  * glare on the dark grid. The dark shell swaps them by value to the existing dark-only border roles
- * (hover #5E5A66, permanent #49454F) and draws the selected frame in the primary orange. Light keeps
- * its literals: the roles are undeclared there, so the fallbacks apply.
+ * (hover #5E5A66, permanent #49454F). The selected frame is drawn by the ring (::after) alone, in the
+ * primary orange; the frame's own border is transparent. Light keeps its literals: the roles are
+ * undeclared there, so the fallbacks apply.
  */
 import { encapsulateStyle } from "@angular/compiler";
 import { execFileSync } from "node:child_process";
@@ -64,11 +65,12 @@ const rulesOf = (css: string): Rule[] => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/
 
 const DARK_RULE: Rule = {
    selector: ":host-context(.shell-dark) .wizard-object-container .object-border.selected-bd",
-   body: "border-color: var(--inet-primary-color) !important;",
+   body: "border-color: transparent !important;",
 };
 
-// The selected frame's ring, dark only. The object is W x H at the frame's content origin (1,1), so
-// it covers the frame's right and bottom border; the ring is drawn outside the object instead.
+// The selected frame's ring, dark only: it IS the selected frame. The object is W x H at the frame's
+// content origin (1,1), so it covers the frame's right and bottom border; the ring is drawn outside
+// the object instead, and the border itself is transparent so only the ring draws the selected state.
 const RING_RULE: Rule = {
    selector: ":host-context(.shell-dark) .wizard-object-container .object-border.selected-bd::after",
    body: "content: \"\"; position: absolute; top: 0; left: 0; right: -2px; bottom: -2px; " +
@@ -162,7 +164,7 @@ describe("wizard object frames in the dark shell (PR15)", () => {
          .toBe("border: 1px solid var(--inet-dark-border-color, #f5f5f5);");
    });
 
-   it("draws the selected frame in primary orange in the dark shell only", () => {
+   it("leaves the selected frame to the ring in the dark shell only", () => {
       expect(compiled.filter(r => r.selector.includes("shell-dark")), "the rules naming shell-dark")
          .toEqual([DARK_RULE, RING_RULE]);
 
@@ -176,7 +178,8 @@ describe("wizard object frames in the dark shell (PR15)", () => {
          ]);
 
       // the shared hover/selected rule, scoped; both it and the dark rule are !important, so
-      // specificity decides: a selected object that is also hovered stays orange
+      // specificity decides: a selected object that is also hovered keeps the transparent border (the
+      // ring stays its only frame)
       const shared = scoped.filter(r => r.selector.includes(".object-border") && r.selector.includes(":hover"));
       expect(shared.length, "the shared hover/selected rule").toBe(1);
       const sharedSelectors = shared[0].selector.split(",").map(s => s.trim());
@@ -268,15 +271,15 @@ describe("wizard object frames in the dark shell (PR15)", () => {
       const card = "#ECEBE9";
 
       const planned: [string, string, string, number][] = [
-         // V11, hover. accepted: a supplemental hover treatment (WCAG 1.4.11 Understanding); selected is orange
+         // V11, hover. accepted: a supplemental hover treatment (WCAG 1.4.11 Understanding); the selected ring is orange
          ["hover on the grid", strong, canvas, 2.55],
          ["hover against a light card", strong, card, 5.63],
-         // V11b, selected
+         // V11b, selected: the ring
          ["selected on the grid", primary, canvas, 5.51],
          ["classic + dark selected on the grid", classicPrimary, canvas, 5.69],
-         // accepted: the frame meets 3:1 against the grid around it (5.51); the card is the object's own fill
+         // accepted: the ring meets 3:1 against the grid around it (5.51); the card is the object's own fill
          ["selected against a light card", primary, card, 2.61],
-         // accepted: the frame meets 3:1 against the grid around it (5.51); the card is the object's own fill
+         // accepted: the ring meets 3:1 against the grid around it (5.51); the card is the object's own fill
          ["classic + dark selected against a light card", classicPrimary, card, 2.53],
          // V12, permanent. accepted: decorative extent line that mirrors light's 1.02; against a light card it is 7.84
          ["permanent on the grid", border, canvas, 1.83],

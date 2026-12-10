@@ -40,15 +40,17 @@
   }
 }
 
-// Dark shell: hover keeps a neutral frame; selected is primary orange, the dark shell's selected
-// colour. A selected text or image in edit mode (toEditMode) or an inserted text (interactionDisabled)
-// has no handles, so the frame is its selected cue. Light keeps #e5e5e5.
+// Dark shell: the ring (::after, below) IS the selected frame: primary orange, whole on four sides, below the
+// handles. The frame's own border is made transparent so only one element draws the selected state (during a
+// re-render the stale object no longer covers the border, which showed a second line). A selected text or image in
+// edit mode (toEditMode) or an inserted text (interactionDisabled) has no handles, so the ring is its selected cue.
+// Hover keeps the neutral frame; light keeps #e5e5e5.
 :host-context(.shell-dark) .wizard-object-container .object-border.selected-bd {
-  border-color: var(--inet-primary-color) !important;
+  border-color: transparent !important;
 }
 
 // The object is W x H at the frame's content origin, so it covers the frame's right and bottom border;
-// this ring redraws the selected frame around the object. Its containing block is the absolute
+// this ring draws the selected frame around the object. Its containing block is the absolute
 // .wizard-object-container (W x H; .object-border stays unpositioned), so x/y = 0 and W+1 / H+1. It
 // sits below the handles (z-index 200) and never takes the pointer.
 :host-context(.shell-dark) .wizard-object-container .object-border.selected-bd::after {
