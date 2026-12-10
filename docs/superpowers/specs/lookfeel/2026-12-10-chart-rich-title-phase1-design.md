@@ -284,8 +284,9 @@ digits come from the font, and the screen and the export stay identical.
 **N7. The server decides the text; the browser draws exactly that.**
 - The server decides every column width, row height, line break, ellipsis point, shrunk size and compact format,
   using Java font metrics, and sends the result.
-- The browser draws a CSS grid whose column and row sizes come from the server, with the lines already broken and
-  already ellipsized. It never wraps or ellipsizes on its own (`white-space: pre`, no `text-overflow`).
+- The browser places each cell, line and run at the position the server computed, with the lines already broken
+  and already ellipsized. It never wraps or ellipsizes on its own (`white-space: pre`, no `text-overflow`). (Not a
+  CSS grid: a grid puts its gap beside an emptied column, where the server's layout leaves none.)
 - If the browser's web font draws wider than the server measured, the cell clips at its edge instead of re-wrapping.
   The D16 font warning is what alerts the author.
 
@@ -353,12 +354,20 @@ would overlap whatever sits there. The band takes at most a third of the chart's
 **N17. The flattened text.** Used for an unmarked chart's title (N1), a script read of `title` (N9), rich to plain
 (D7), and the client model's `title` (tooltips).
 - Reading order: rows top to bottom, cells by column, runs in order.
-- Runs are joined by a space; cells and rows by " · ".
+- Text runs in a cell are joined as written, because authors type their own spaces ("=abs(delta)" then " pts", as
+  on design board 2); symbols and badges are set off by a space. Cells and rows are joined by " · ", and an empty
+  cell adds nothing.
 - Up, down and flat symbols become words ("up", "down", "no change"), never ▲/▼ (they draw as boxes in some server
   fonts, D16); dot and info symbols are dropped.
 - A badge gives its leading symbol's word, its text, and its state word when shown.
 - Values are formatted, null text included; hide-when-narrow cells are included (flattening ignores width); runs
   hidden by N11 are left out; tooltip text is left out; literal runs are translated.
+
+**N18. A run can start a new line in its cell.** Found while planning slice 1: pattern C's pill shows "98.2%" over
+"SLA" inside one cell, and nothing in the model stacked runs (wrapping is for long labels, not this). A run gets
+`breakBefore` ("start a new line" in the Run pane): it and the runs after it go on the next line of the same cell.
+Lines stack; the cell's height is the sum of its lines; each line takes the cell's alignment; a row's baseline
+alignment uses each cell's first line. The one-line text joins a cell's lines with a space.
 
 **Bookmarks.** The rich title is design content, like the plain title's value, which the chart's bookmark state
 doesn't store either. Restoring a bookmark keeps the current rich title and re-evaluates its runs against the
@@ -380,7 +389,8 @@ TitleCell
    List<TitleRun> runs
 TitleRun (abstract)            // String id (hidden, stable; "title" for the run plain-to-rich made)
                                // StyleFont font?, RunColor fg?, HighlightGroup highlight?,
-                               // DynamicValue2 driver? (null = same as value), boolean hideWhenEmpty (N11)
+                               // DynamicValue2 driver? (null = same as value), boolean hideWhenEmpty (N11),
+                               // boolean breakBefore (N18)
    TextRun                     // DynamicValue2 value, String format, String nullText,
                                // boolean valueRun (shrink to fit, never ellipsize)
    SymbolRun                   // SymbolShape shape; DynamicValue2 tooltip (INFO only)
@@ -412,7 +422,7 @@ top to bottom:
   saying why.
 - **Run pane** (right). Text / symbol / badge switch, then: value with a formula editor that recommends a scalar-bound
   Text and documents the two traps (D21); text when empty; number or date format; font (title font by default); "value
-  run"; "hide when empty" (N11). A Driver input ("same as value" by default) appears when the run has a highlight or
+  run"; "hide when empty" (N11); "start a new line" (N18). A Driver input ("same as value" by default) appears when the run has a highlight or
   "hide when empty" is on. A badge adds its leading
   symbol and driver, polarity and "show state word". A symbol adds its shape; info adds tooltip text. A chart host
   also offers series-colour binding with the D18 note. Colour pickers show tones first (N3). Run IDs are never shown.
@@ -441,11 +451,11 @@ notes a title taller than its set height (N14).
 | Auto title | `ChartAutoTitle.sync` also updates matching literal runs (N4). |
 | Script | `ChartVSAScriptable`'s `title` property: write goes to the `title` run, read returns the flattened text (N9). |
 | Client model | `VSChartModel.richTitle` (resolved), set only for a marked chart with a rich title. `title` then carries the flattened text for tooltips and accessibility. An unmarked chart with a stored rich title sends no `richTitle` and the flattened text as `title` (N1). |
-| Browser | A `vs-rich-title` component (CSS grid, N7) inside `vs-title`'s display div, so lane chrome, selection and the resize handle are unchanged. Symbols as inline SVG with `aria-hidden`; the title's `aria-label` is the spoken sentence; info symbols are buttons with tooltips. In rich mode double-click opens the dialog. Kebab residency off for rich-title charts (N2: `kebabResident`, `abstract-vs-actions`, `vs-object-container`). |
+| Browser | A `vs-rich-title` component (cells at the server's rectangles, N7) inside `vs-title`'s display div, so lane chrome, selection and the resize handle are unchanged. Symbols as inline SVG with `aria-hidden`; the title's `aria-label` is the spoken sentence; info symbols are buttons with tooltips. In rich mode double-click opens the dialog. Kebab residency off for rich-title charts (N2: `kebabResident`, `abstract-vs-actions`, `vs-object-container`). |
 | Composer | `rich-title-dialog` (§6); entry points; `changeRichTitle` with undo on the existing undoable path. `title-prop-pane` and `ChartPropertyDialogService` follow N12. |
 | Localization | `VSAssemblyInfoHandler.getLocalizationComponents` lists a rich chart's literal runs and spoken sentence; `TitleInfo.getTitle`'s whole-title key goes to the `title` run (N15). |
-| Export | In `AbstractVSExporter`'s chart branch (today the title is drawn through a temporary `TextVSAssembly`), call `writeRichTitle(bounds, resolved)` when the title is rich; the base version paints `RichTitlePainter` through `writePicture`, so every format works. Spreadsheet formats use light tone values (N3). The info footnote is a band inside the chart's bounds, and the plot shrinks for it (N16). |
-| Print layout | `VsToReportConverter` places a painter element where it places the title text box today. |
+| Export | In `AbstractVSExporter`'s chart branch (today the title is drawn through a temporary `TextVSAssembly`), a rich title keeps that text box with empty text, so the lane's background, border and hyperlink draw exactly as today, then `writeRichTitle` paints `RichTitlePainter` into a transparent image over the lane's content box. Only SVG/PNG and PDF reach an image through `getHelper()`, so HTML, Excel and PPT override the image write with their own picture calls (Phase 1 is still images in every format). Spreadsheet formats use light tone values (N3). The info footnote is a band inside the chart's bounds, and the plot shrinks for it (N16). |
+| Print layout | In `VsToReportConverter.addChart`, the title text box keeps empty text for the lane chrome, and a `PainterElementDef` holding a `RichTitlePainter` sits over its content box. |
 
 ## 8. Approaches considered
 
