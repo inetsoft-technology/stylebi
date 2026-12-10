@@ -7888,13 +7888,12 @@ public abstract class GraphGenerator {
     * Check if the chart type is drawn in a rectangular, non-3D coordinate, where a modern chart
     * lays out the y and y2 titles as a row above the plot. This is the chart type form of
     * VGraph.isLaneCoord, and is the one rule the dialog, the axis length estimate and the layout
-    * padding share: a type whose generator builds a coordinate that is not a RectCoord (the
-    * marimekko builds a MekkoCoord) is not a lane chart, though GraphTypes.isRect lets it through.
+    * padding share. The marimekko builds a MekkoCoord, which VGraph.isLaneCoord also accepts.
     * @hidden
     */
    public static boolean isLaneChart(ChartInfo info) {
       return info != null && !GraphTypeUtil.isChartType(
-         info, t -> !GraphTypes.isRect(t) || GraphTypes.is3DBar(t) || GraphTypes.isMekko(t));
+         info, t -> !GraphTypes.isRect(t) || GraphTypes.is3DBar(t));
    }
 
    // the plot width an X axis draws in: the graph less padding, the Y labels, title and legend
