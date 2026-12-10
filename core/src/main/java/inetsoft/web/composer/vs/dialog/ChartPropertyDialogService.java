@@ -31,6 +31,10 @@ import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
+import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
+import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
 import inetsoft.util.*;
 import inetsoft.web.binding.command.SetVSBindingModelCommand;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
@@ -70,6 +74,46 @@ public class ChartPropertyDialogService {
       this.vsBindingService = vsBindingService;
       this.assemblyInfoHandler = assemblyInfoHandler;
       this.trapService = trapService;
+   }
+
+   static void fillRichTitle(ChartVSAssemblyInfo info, TitlePropPaneModel m) {
+      m.setRichTitleMarked(VizContext.of(info).modern);
+      RichTitle rt = info.getRichTitle();
+
+      if(rt == null) {
+         return;
+      }
+
+      VSCompositeFormat format = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH, false);
+      String flat = RichTitleText.flatten(rt, format);
+      m.setFlatTitle(flat);
+
+      if(m.getRichTitleMarked()) {
+         m.setRichTitle(RichTitleDrafts.fromRichTitle(rt));
+      }
+      else {
+         m.setTitle(flat);
+      }
+   }
+
+   static void applyRichTitle(ChartVSAssemblyInfo info, TitlePropPaneModel m) {
+      RichTitleDraft draft = m.getRichTitle();
+      boolean marked = VizContext.of(info).modern;
+      boolean stored = info.getRichTitle() != null;
+
+      if(marked && draft != null) {
+         info.setRichTitle(RichTitleDrafts.toRichTitle(draft));
+      }
+      else if(stored && !marked && Objects.equals(m.getTitle(), m.getFlatTitle())) {
+         return;
+      }
+      else {
+         info.setTitleValue(m.getTitle());
+
+         if(stored) {
+            info.setRichTitle(null);
+         }
+      }
    }
 
    @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
@@ -154,6 +198,7 @@ public class ChartPropertyDialogService {
 
       titlePropPaneModel.setVisible(chartAssemblyInfo.getTitleVisibleValue());
       titlePropPaneModel.setTitle(chartAssemblyInfo.getTitleValue());
+      fillRichTitle(chartAssemblyInfo, titlePropPaneModel);
 
       tipPaneModel.setChart(true);
       tipPaneModel.setTipOption(
@@ -392,7 +437,7 @@ public class ChartPropertyDialogService {
       assemblyInfo.setVisibleValue(basicGeneralPaneModel.getVisible());
 
       assemblyInfo.setTitleVisibleValue(titlePropPaneModel.isVisible());
-      assemblyInfo.setTitleValue(titlePropPaneModel.getTitle());
+      applyRichTitle(assemblyInfo, titlePropPaneModel);
       Insets editedPadding = new Insets(paddingPaneModel.getTop(), paddingPaneModel.getLeft(),
                                         paddingPaneModel.getBottom(), paddingPaneModel.getRight());
       Boolean paddingFollowsDefault = paddingPaneModel.getFollowsDefault();

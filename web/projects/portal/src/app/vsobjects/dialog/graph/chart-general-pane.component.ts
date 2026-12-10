@@ -23,6 +23,11 @@ import { TipPane } from "./tip-pane.component";
 import { SizePositionPane } from "../size-position-pane.component";
 import { PaddingPane } from "../padding-pane.component";
 import { TitlePropPane } from "../title-prop-pane.component";
+import { ModelService } from "../../../widget/services/model.service";
+import { DialogService } from "../../../widget/slide-out/dialog-service.service";
+import { draftFromPlain } from "../rich-title/rich-title-draft-ops";
+import { RichTitleDialogResult } from "../rich-title/rich-title-dialog.component";
+import { openRichTitleDialog } from "../rich-title/rich-title-launcher";
 
 import { GeneralPropPane } from "../general-prop-pane.component";
 
@@ -49,6 +54,11 @@ export class ChartGeneralPane {
    @Input() scriptDefinitions: any = null;
 
    @ViewChild(TipPane) tipPane: TipPane;
+   @ViewChild(SizePositionPane) sizePositionPane: SizePositionPane;
+   openRichTitle = openRichTitleDialog;
+
+   constructor(private modelService: ModelService, private dialogService: DialogService) {
+   }
 
    get alphaInvalid(): boolean {
       return this.tipPane && this.tipPane.alphaInvalid;
@@ -56,5 +66,47 @@ export class ChartGeneralPane {
 
    get titleHeightEnable() {
       return this.model.generalPropPaneModel.enabled == "True" && this.model.titlePropPaneModel.visible;
+   }
+
+   editRichTitle(): void {
+      const tp = this.model.titlePropPaneModel;
+      const size = this.model.sizePositionPaneModel;
+      const pad = this.model.paddingPaneModel;
+      const follows = size.titleHeightFollowsDensity;
+
+      this.openRichTitle(
+         {modelService: this.modelService, dialogService: this.dialogService},
+         {
+            runtimeId: this.vsId,
+            objectId: this.assemblyName,
+            variableValues: this.variableValues,
+            seed: {draft: tp.richTitle ?? draftFromPlain(tp.title ?? ""), rich: !!tp.richTitle},
+            overrides: {
+               width: size.width,
+               padding: {top: pad.top, left: pad.left, bottom: pad.bottom, right: pad.right},
+               userTitleHeight: follows == null ? undefined : !follows,
+               titleHeight: size.titleHeight
+            }
+         },
+         r => this.applyRichTitleResult(r));
+   }
+
+   private applyRichTitleResult(r: RichTitleDialogResult): void {
+      const tp = this.model.titlePropPaneModel;
+
+      if(r.toPlain) {
+         tp.richTitle = null;
+         tp.title = r.plainValue;
+         tp.flatTitle = null;
+         return;
+      }
+
+      const wasPlain = !tp.richTitle;
+      tp.richTitle = r.draft;
+      tp.flatTitle = r.flatText;
+
+      if(wasPlain && this.model.sizePositionPaneModel.titleHeightFollowsDensity != null) {
+         this.sizePositionPane?.titleHeightFollowChanged(true);
+      }
    }
 }

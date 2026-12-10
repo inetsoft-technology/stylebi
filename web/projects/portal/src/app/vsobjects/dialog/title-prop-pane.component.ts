@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { Component, Input } from "@angular/core";
+import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { TitlePropPaneModel } from "../model/title-prop-pane-model";
 import { TreeNodeModel } from "../../widget/tree/tree-node-model";
 import { FormsModule } from "@angular/forms";
@@ -39,4 +39,5 @@ export class TitlePropPane {
    @Input() variableValues: string[];
    @Input() vsId: string;
    @Input() inSelectionContainer: boolean = false;
+   @Output() editRichTitle = new EventEmitter<void>();
 }

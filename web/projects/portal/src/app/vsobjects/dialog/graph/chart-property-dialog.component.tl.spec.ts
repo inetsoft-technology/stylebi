@@ -58,6 +58,8 @@ import { VSAssemblyScriptPaneModel } from "../../../widget/dialog/vsassembly-scr
 import { GeneralPropPaneModel } from "../../model/general-prop-pane-model";
 import { BasicGeneralPaneModel } from "../../model/basic-general-pane-model";
 import { ChartGeneralPane } from "./chart-general-pane.component";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { ComponentTool } from "../../../common/util/component-tool";
 
 // The component exposes the behavior under test only through protected hooks inherited from
 // PropertyDialog, so this narrow subclass is the least-invasive way to exercise those contracts.
@@ -230,7 +232,8 @@ function createComponent(options: {
       uiContextService as UIContextService,
       propertyDialogService as PropertyDialogService,
       trapService as VSTrapService,
-      contextProvider as ContextProvider
+      contextProvider as ContextProvider,
+      {} as NgbModal
    );
    comp.model = options.model ?? makeModel();
    comp.runtimeId = "runtime-1";
@@ -538,5 +541,92 @@ describe("ChartPropertyDialog - Group 5: lightweight getters", () => {
       const { comp } = createComponent();
 
       expect(comp.linePaneVisible).toBe(false);
+   });
+});
+
+describe("ChartPropertyDialog - Group 6: replacing a rich title on an unmarked chart", () => {
+   function unmarkedRich(title: string) {
+      const model = makeModel({
+         chartGeneralPaneModel: makeChartGeneralPaneModel({
+            titlePropPaneModel: {
+               visible: true, title, richTitleMarked: false, flatTitle: "Flat text"
+            },
+         }),
+      });
+      const ctx = createComponent({ model });
+      vi.mocked(ctx.trapService.checkTrap).mockImplementation(
+         (_info: TrapInfo, onOk: () => void) => onOk());
+      return { ...ctx, model };
+   }
+
+   it("asks before replacing a rich title on an unmarked chart", async () => {
+      const { comp, model } = unmarkedRich("Typed over");
+      const ask = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("no");
+      const committed: any[] = [];
+      comp.onCommit.subscribe(payload => committed.push(payload));
+
+      comp.callClosing(false);
+      await vi.waitFor(() => expect(committed.length).toBe(1));
+
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(ask.mock.calls[0][2]).toBe("_#(js:Replace the rich title with this plain title?)");
+      expect(model.chartGeneralPaneModel.titlePropPaneModel.title).toBe("Flat text");
+      expect(committed[0].chartGeneralPaneModel.titlePropPaneModel.title).toBe("Flat text");
+   });
+
+   it("keeps the typed title when the answer is yes", async () => {
+      const { comp } = unmarkedRich("Typed over");
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("yes");
+      const committed: any[] = [];
+      comp.onCommit.subscribe(payload => committed.push(payload));
+
+      comp.callClosing(false);
+      await vi.waitFor(() => expect(committed.length).toBe(1));
+
+      expect(committed[0].chartGeneralPaneModel.titlePropPaneModel.title).toBe("Typed over");
+   });
+
+   it("Apply with yes sends the new title and a second Apply does not ask again", async () => {
+      const { comp, model } = unmarkedRich("Typed over");
+      const ask = vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("yes");
+      const applied: any[] = [];
+      comp.onApply.subscribe(payload => applied.push(payload));
+
+      comp.callClosing(true);
+      await vi.waitFor(() => expect(applied.length).toBe(1));
+      comp.callClosing(true);
+      await vi.waitFor(() => expect(applied.length).toBe(2));
+
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(applied[0].result.chartGeneralPaneModel.titlePropPaneModel.title)
+         .toBe("Typed over");
+      expect(applied[1].result.chartGeneralPaneModel.titlePropPaneModel.title)
+         .toBe("Typed over");
+      expect(model.chartGeneralPaneModel.titlePropPaneModel.flatTitle).toBeNull();
+   });
+
+   it("Apply with no restores the flat title and sends it", async () => {
+      const { comp } = unmarkedRich("Typed over");
+      vi.spyOn(ComponentTool, "showConfirmDialog").mockResolvedValue("no");
+      const applied: any[] = [];
+      comp.onApply.subscribe(payload => applied.push(payload));
+
+      comp.callClosing(true);
+      await vi.waitFor(() => expect(applied.length).toBe(1));
+
+      expect(applied[0].result.chartGeneralPaneModel.titlePropPaneModel.title)
+         .toBe("Flat text");
+   });
+
+   it("does not ask when the field is unchanged", () => {
+      const { comp } = unmarkedRich("Flat text");
+      const ask = vi.spyOn(ComponentTool, "showConfirmDialog");
+      const committed: any[] = [];
+      comp.onCommit.subscribe(payload => committed.push(payload));
+
+      comp.callClosing(false);
+
+      expect(ask).not.toHaveBeenCalled();
+      expect(committed.length).toBe(1);
    });
 });
