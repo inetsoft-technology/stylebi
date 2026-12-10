@@ -2040,6 +2040,34 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
       }
    }
 
+   @Override
+   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
+                                  BufferedImage img, Insets padding)
+   {
+      // a data-only sheet writes no title or chart picture
+      if(onlyDataComponents) {
+         return;
+      }
+
+      try {
+         // the position and size getAnchorPosition anchors the title text box with
+         VSAssemblyInfo tinfo = titleObj.getVSAssemblyInfo();
+         Point pos = vs.getPixelPosition(tinfo);
+         Dimension size = vs.getPixelSize(tinfo);
+         Rectangle2D bounds = new Rectangle2D.Double(
+            pos.x + padding.left, pos.y + padding.top,
+            size.width - padding.left - padding.right,
+            size.height - padding.top - padding.bottom);
+         writePicture(img, getAnchorFromPixelRect(bounds));
+      }
+      catch(SheetMaxRowsException e) {
+         throw e;
+      }
+      catch(Exception e) {
+         LOG.error("Failed to write rich title: " + info.getAbsoluteName(), e);
+      }
+   }
+
    /**
     * Set the hyperlink into the helper.
     */

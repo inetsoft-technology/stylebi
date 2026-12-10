@@ -1037,6 +1037,18 @@ public class PPTVSExporter extends AbstractVSExporter {
       }
    }
 
+   @Override
+   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
+                                  BufferedImage img, Insets padding)
+   {
+      try {
+         writePicture(img, getTitleImageBounds(coordinator, titleObj, padding));
+      }
+      catch(Exception ex) {
+         LOG.error("Failed to write rich title: " + info.getAbsoluteName(), ex);
+      }
+   }
+
    /**
     * Write given BufferedImage to slide.
     * @param img the specified BufferedImage.

@@ -1,0 +1,378 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.report.io.viewsheet;
+
+import inetsoft.graph.VGraph;
+import inetsoft.graph.data.DataSet;
+import inetsoft.report.LibManagerProvider;
+import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.VGraphPair;
+import inetsoft.report.io.viewsheet.pdf.PDFVSExporter;
+import inetsoft.sree.internal.cluster.Cluster;
+import inetsoft.test.*;
+import inetsoft.uql.CompositeValue;
+import inetsoft.uql.viewsheet.*;
+import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedCell;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.util.DataSpace;
+import inetsoft.util.FileSystemService;
+import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.awt.*;
+import java.awt.geom.Point2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.*;
+
+/**
+ * Feature #83691: every export draws a modern-marked chart's rich title. The title text box
+ * keeps drawing the lane chrome with empty text, and the rich title is drawn over the lane's
+ * content box as an image. Runs the real {@code export(...)} with a PDF exporter that only
+ * captures the title writes; the chart body is not painted (that needs batik, which core lacks).
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(
+   classes = { BaseTestConfiguration.class, IntegrationTestConfiguration.class },
+   initializers = ConfigurationContextInitializer.class
+)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@SreeHome(importResources = "/inetsoft/graph/GraphRenderTest.zip")
+@Tag("core")
+@Tag("integration")
+class RichTitleExportTest {
+   @Test
+   void aMarkedRichTitleDrawsItsChromeWithEmptyTextThenItsImage() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      assertEquals(2, exporter.events.size(), "the title text then its image: " + exporter.events);
+      TitleText text = assertInstanceOf(TitleText.class, exporter.events.get(0));
+      // an empty text value reads back as null
+      assertTrue(text.text() == null || text.text().isEmpty(),
+                 "the lane chrome is drawn with empty text: " + text.text());
+
+      TitleImage image = assertInstanceOf(TitleImage.class, exporter.events.get(1));
+      Insets tpad = orZero(image.info().getTitlePadding());
+      assertEquals(tpad, image.padding(), "the title padding insets the image");
+      Rectangle2D box = exporter.titleBox;
+      assertNotNull(box, "precondition: the title text box is written");
+      assertEquals(1, exporter.getHelper().getScale(), "precondition: PDF draws in pixels");
+      Rectangle2D content = new Rectangle2D.Double(
+         box.getX() + tpad.left, box.getY() + tpad.top,
+         box.getWidth() - tpad.left - tpad.right, box.getHeight() - tpad.top - tpad.bottom);
+
+      assertEquals(content, exporter.drawn(image.image()),
+                   "the image covers the title box inset by the title padding");
+      assertEquals(2 * content.getWidth(), image.image().getWidth(), "the image is drawn at 2x");
+      assertEquals(2 * content.getHeight(), image.image().getHeight(),
+                   "the image is drawn at 2x");
+   }
+
+   @Test
+   void anUnmarkedRichTitleExportsItsOneLineText() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      // the export evaluates the runs on its own copy
+      assertNotNull(exporter.chart, "precondition: the chart is written");
+      String title = exporter.chart.getTitle();
+      assertTrue(title.contains("Revenue") && title.contains(" \u00b7 "),
+                 "precondition: the one-line text of the rich title: " + title);
+      assertEquals(List.of(new TitleText(title)), exporter.events);
+   }
+
+   @Test
+   void aChartWithoutARichTitleExportsAsBefore() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      assertEquals(List.of(new TitleText("Chart")), exporter.events);
+   }
+
+   @Test
+   void aHiddenRichTitleDrawsNothing() throws Exception {
+      ChartVSAssemblyInfo info = titledChart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      info.setTitleVisibleValue(false);
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      assertEquals(List.of(), exporter.events);
+   }
+
+   @Test
+   void theBaseImageWriteGoesThroughTheHelper() {
+      CoordinateHelper helper = mock(CoordinateHelper.class);
+      TextVSAssembly titleObj = new TextVSAssembly();
+      when(helper.getBounds(titleObj.getVSAssemblyInfo()))
+         .thenReturn(new Rectangle2D.Double(100, 200, 300, 40));
+      // output units per pixel, as in PowerPoint
+      when(helper.getScale()).thenReturn(2.0);
+      BufferedImage img = new BufferedImage(60, 80, BufferedImage.TYPE_INT_ARGB);
+
+      new HelperPdfExporter(helper).writeTitleImage(
+         getChartInfo(), titleObj, img, new Insets(4, 8, 6, 10));
+
+      // the title box inset by the padding in output units
+      verify(helper).drawImage(img, new Rectangle2D.Double(116, 208, 264, 20));
+   }
+
+   @Test
+   void anEmbeddedChartsImageSitsOnItsTitleBox() throws Exception {
+      Viewsheet root = new Viewsheet();
+      Viewsheet embedded = new Viewsheet();
+      ChartVSAssembly chart = new ChartVSAssembly(embedded, CHART);
+      embedded.addAssembly(chart);
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+      // content off the embedded origin, whose upper-left corner the viewer trims
+      info.setPixelOffset(new Point(60, 40));
+      info.setPixelSize(new Dimension(400, 300));
+      info.setPadding(new Insets(6, 10, 0, 10));
+      info.setTitlePadding(new Insets(4, 8, 4, 8), CompositeValue.Type.CSS);
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      embedded.getVSAssemblyInfo().setName("Embedded1");
+      root.addAssembly(embedded);
+      embedded.getVSAssemblyInfo().setPixelOffset(new Point(300, 200));
+      embedded.layout();
+
+      // the title text box as the chart branch builds it, from the top viewsheet's position
+      Point pos = root.getPixelPosition(info);
+      Insets pad = orZero(info.getPadding());
+      Insets tpad = orZero(info.getTitlePadding());
+      ResolvedRichTitle rich = info.resolveRichTitle();
+      TextVSAssembly titleObj = new TextVSAssembly();
+      TextVSAssemblyInfo titleInfo = (TextVSAssemblyInfo) titleObj.getInfo();
+      titleInfo.setPixelOffset(new Point(pos.x + pad.left, pos.y + pad.top));
+      titleInfo.setPixelSize(new Dimension(400 - pad.left - pad.right, info.getTitleHeight()));
+      titleInfo.setFormatInfo(info.getFormatInfo());
+      titleObj.setViewsheet(embedded);
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+      doNothing().when(exporter.getHelper()).drawImage(any(), any());
+      // sets the helper's viewsheet, as the chart branch does
+      ((AbstractVSExporter) exporter).prepareAssembly(titleObj);
+
+      exporter.writeRichTitle(titleObj, info, rich);
+
+      Rectangle2D box = exporter.getHelper().getBounds(titleInfo);
+      assertEquals(new Point2D.Double(300 + pad.left, 200 + pad.top),
+                   new Point2D.Double(box.getX(), box.getY()),
+                   "precondition: the title box sits at the embedded viewsheet's corner");
+      TitleImage image = assertInstanceOf(TitleImage.class, exporter.events.get(0));
+      assertEquals(new Rectangle2D.Double(
+                      300 + pad.left + tpad.left, 200 + pad.top + tpad.top,
+                      rich.getWidth(), rich.getLaneHeight() - tpad.top - tpad.bottom),
+                   exporter.drawn(image.image()),
+                   "the image sits on the title box, inset by the title padding");
+   }
+
+   @Test
+   void aSpreadsheetOptOutReachesInheritedRuns() throws Exception {
+      ChartVSAssemblyInfo info = new ChartVSAssemblyInfo();
+      info.setVizMark(VizMark.MODERN_DARK);
+      info.initDefaultFormat();
+      info.setPixelSize(new Dimension(600, 300));
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      String legacy = VSObjectChromeDefaults.legacyCellForegroundValue();
+      assertNotEquals(legacy, hex(firstRunColor(info.resolveRichTitle(), 1, 0)),
+                      "precondition: a dark chart's inherited run is not the legacy ink");
+
+      AbstractVSExporter.applyDarkOptOutInPlace(
+         info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH));
+      ResolvedRichTitle rich = info.resolveRichTitle();
+
+      assertEquals(legacy, hex(firstRunColor(rich, 1, 0)), "an inherited run takes the opt-out");
+      assertEquals("0x4b5563", hex(firstRunColor(rich, 0, 0)), "a run's own colour stays");
+   }
+
+   private static Color firstRunColor(ResolvedRichTitle rich, int row, int col) {
+      ResolvedCell cell = rich.getCells().stream()
+         .filter(c -> c.getRow() == row && c.getCol() == col).findFirst().orElseThrow();
+      return cell.getLines().get(0).getRuns().get(0).getAwtColor();
+   }
+
+   private static String hex(Color color) {
+      return String.format("0x%06x", color.getRGB() & 0xFFFFFF);
+   }
+
+   private static Insets orZero(Insets insets) {
+      return insets == null ? new Insets(0, 0, 0, 0) : insets;
+   }
+
+   private ChartVSAssemblyInfo getChartInfo() {
+      ChartVSAssembly chart = (ChartVSAssembly) getBox().getViewsheet().getAssembly(CHART);
+      return (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
+   }
+
+   // the fixture's chart hides its "Chart" title
+   private ChartVSAssemblyInfo titledChart() {
+      ChartVSAssemblyInfo info = getChartInfo();
+      info.setTitleVisibleValue(true);
+      return info;
+   }
+
+   private ViewsheetSandbox getBox() {
+      RuntimeViewsheet rvs = viewsheetResource.getRuntimeViewsheet();
+      return rvs.getViewsheetSandbox().orElseThrow();
+   }
+
+   private void export(AbstractVSExporter exporter) throws Exception {
+      exporter.export(getBox(), "Current View", 0, null);
+   }
+
+   private static boolean isChart(VSAssembly assembly) {
+      return assembly != null && CHART.equals(assembly.getAbsoluteName());
+   }
+
+   private static OpenViewsheetEvent createOpenViewsheetEvent() {
+      OpenViewsheetEvent event = new OpenViewsheetEvent();
+      event.setEntryId(ASSET_ID);
+      event.setViewer(true);
+      return event;
+   }
+
+   private record TitleText(String text) {
+   }
+
+   private record TitleImage(ChartVSAssemblyInfo info, BufferedImage image, Insets padding) {
+   }
+
+   /**
+    * Exports only the chart and records its title writes in order. Its helper forwards to the
+    * real PDF helper, so the rectangle the image is drawn into can be verified.
+    */
+   private static final class CapturingPdfExporter extends PDFVSExporter {
+      CapturingPdfExporter() {
+         super(LibManagerProvider.getInstance(), Cluster.getInstance(),
+               FileSystemService.getInstance(), DataSpace.getDataSpace(),
+               new ByteArrayOutputStream());
+      }
+
+      @Override
+      protected CoordinateHelper getHelper() {
+         if(forwarding == null) {
+            forwarding = mock(CoordinateHelper.class, delegatesTo(super.getHelper()));
+         }
+
+         return forwarding;
+      }
+
+      @Override
+      protected boolean needExport(VSAssembly assembly) {
+         return super.needExport(assembly) && isChart(assembly);
+      }
+
+      // painting the chart needs batik, which is not available in core
+      @Override
+      protected void writeChart(ChartVSAssembly chartAsm, VGraph vgraph, DataSet data,
+                                boolean imgOnly)
+      {
+         chart = (ChartVSAssemblyInfo) chartAsm.getVSAssemblyInfo();
+      }
+
+      @Override
+      protected void writeSliceChart(ChartVSAssembly assembly, DataSet data, VGraphPair pair,
+                                     boolean match, boolean imgOnly)
+      {
+         chart = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      }
+
+      // drawing PDF text needs ArabicTextUtilImpl, which is not available in core
+      @Override
+      protected void writeText(VSAssembly assembly, String txt) {
+         if(assembly instanceof TextVSAssembly) {
+            events.add(new TitleText(txt));
+            // the bounds PDFVSExporter.writeText draws the text box with
+            titleBox = super.getHelper().getBounds(assembly.getVSAssemblyInfo());
+         }
+      }
+
+      @Override
+      protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
+                                     BufferedImage img, Insets padding)
+      {
+         events.add(new TitleImage(info, img, padding));
+         super.writeTitleImage(info, titleObj, img, padding);
+      }
+
+      // the rectangle the image was drawn into
+      private Rectangle2D drawn(BufferedImage img) {
+         ArgumentCaptor<Rectangle2D> bounds = ArgumentCaptor.forClass(Rectangle2D.class);
+         verify(forwarding).drawImage(same(img), bounds.capture());
+         return bounds.getValue();
+      }
+
+      private final List<Object> events = new ArrayList<>();
+      // the exported copy of the chart
+      private ChartVSAssemblyInfo chart;
+      private Rectangle2D titleBox;
+      private CoordinateHelper forwarding;
+   }
+
+   private static final class HelperPdfExporter extends PDFVSExporter {
+      HelperPdfExporter(CoordinateHelper helper) {
+         super(LibManagerProvider.getInstance(), Cluster.getInstance(),
+               FileSystemService.getInstance(), DataSpace.getDataSpace(),
+               new ByteArrayOutputStream());
+         this.helper = helper;
+      }
+
+      @Override
+      protected CoordinateHelper getHelper() {
+         return helper;
+      }
+
+      private final CoordinateHelper helper;
+   }
+
+   @RegisterExtension
+   RuntimeViewsheetExtension viewsheetResource =
+      new RuntimeViewsheetExtension(createOpenViewsheetEvent());
+
+   private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
+   private static final String CHART = "Chart1";
+}

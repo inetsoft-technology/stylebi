@@ -64,6 +64,8 @@ import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
 import inetsoft.uql.viewsheet.vslayout.LayoutInfo;
 import inetsoft.util.*;
 import inetsoft.util.audit.*;
@@ -1606,6 +1608,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                      ChartVSAssembly chart = (ChartVSAssembly) assembly;
                      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) chart.getVSAssemblyInfo();
                      TextVSAssembly titleObj = null;
+                     ResolvedRichTitle rich = null;
                      info.setScalingRatio(new DimensionD(1.0, 1.0));
                      Point pos = viewsheet.getPixelPosition(info);
                      Dimension size = info.getPixelSize();
@@ -1619,6 +1622,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                         String title = info.getTitle();
                         int theight = info.getTitleHeight();
                         TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
+                        rich = info.resolveRichTitle();
 
                         titleObj = new TextVSAssembly();
                         TextVSAssemblyInfo titleInfo = (TextVSAssemblyInfo) titleObj.getInfo();
@@ -1628,7 +1632,8 @@ public abstract class AbstractVSExporter implements VSExporter {
                                                            pos.y + padding.top));
                         titleInfo.setPixelSize(
                            new Dimension(size.width - padding.left - padding.right, theight));
-                        titleObj.setTextValue(title);
+                        // a rich title keeps the lane chrome and is drawn over it as an image
+                        titleObj.setTextValue(rich != null ? "" : title);
                         titleInfo.setFormatInfo(info.getFormatInfo());
 
                         // the chart title is drawn via writeText using its OBJECT format, so seed the
@@ -1714,6 +1719,10 @@ public abstract class AbstractVSExporter implements VSExporter {
                         titleObj.setViewsheet(assembly.getViewsheet());
                         prepareAssembly(titleObj);
                         writeText(titleObj);
+
+                        if(rich != null) {
+                           writeRichTitle(titleObj, info, rich);
+                        }
                      }
 
                      break;
@@ -4280,6 +4289,56 @@ public abstract class AbstractVSExporter implements VSExporter {
    }
 
    /**
+    * Draw a chart's rich title as an image over the content box of its title lane.
+    * @param titleObj the title text box, already written with empty text.
+    */
+   protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
+                                 ResolvedRichTitle rich)
+   {
+      Insets tp = info.getTitlePadding();
+      tp = tp == null ? new Insets(0, 0, 0, 0) : tp;
+      int width = rich.getWidth();
+      int height = rich.getLaneHeight() - tp.top - tp.bottom;
+
+      // no content box to draw into
+      if(width <= 0 || height <= 0) {
+         return;
+      }
+
+      BufferedImage img = RichTitlePainter.toImage(rich, width, height, RICH_TITLE_IMAGE_SCALE);
+      writeTitleImage(info, titleObj, img, tp);
+   }
+
+   /**
+    * Write a chart's rich title image over the title text box, inset by the title padding.
+    * Draws through the coordinate helper, if any; formats without one override this.
+    * @param padding the title padding, in pixels.
+    */
+   protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
+                                  BufferedImage img, Insets padding)
+   {
+      CoordinateHelper helper = getHelper();
+
+      if(helper != null) {
+         helper.drawImage(img, getTitleImageBounds(helper, titleObj, padding));
+      }
+   }
+
+   /**
+    * The bounds the title text box is drawn with, inset by the title padding in output units.
+    */
+   protected static Rectangle2D getTitleImageBounds(CoordinateHelper helper,
+                                                    TextVSAssembly titleObj, Insets padding)
+   {
+      Rectangle2D box = helper.getBounds(titleObj.getVSAssemblyInfo());
+      double scale = helper.getScale();
+      return new Rectangle2D.Double(
+         box.getX() + padding.left * scale, box.getY() + padding.top * scale,
+         box.getWidth() - (padding.left + padding.right) * scale,
+         box.getHeight() - (padding.top + padding.bottom) * scale);
+   }
+
+   /**
     * Write an input assembly, rendering the label text and widget image
     * at split bounds. Falls back to writePicture() when no label is visible.
     * Subclasses must override writePicture() and may override this method
@@ -4915,6 +4974,8 @@ public abstract class AbstractVSExporter implements VSExporter {
    // expanded charts whose expanded size is capped (10000px) in the current sheet
    private final Set<String> cappedCharts = new HashSet<>();
    private static int fileType = -1;
+   // the resolution of a rich title image, relative to its pixel size
+   public static final int RICH_TITLE_IMAGE_SCALE = 2;
    // a browser selection row's 2px cell margin plus its 4px list indent
    private static final int SELECTION_TITLE_ROW_OFFSET = 6;
 
