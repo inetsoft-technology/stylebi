@@ -348,9 +348,11 @@ public final class WindowExpressionRef extends ExpressionRef implements SQLExpre
 
    /**
     * Get the SQL expression of this reference: {@code <fn>(<argFrag>) OVER (<partitionFrag>
-    * <orderFrag>)}. This is emitted verbatim regardless of database type — the {@code field['..']}
-    * tokens are rewritten downstream by {@code PreAssetQuery.getExpressionColumn}, mirroring the
-    * wiz {@code expandWindowColumns} text exactly (pushdown parity contract).
+    * <orderFrag>)}. This is emitted the same for every database type, except that a value-offset
+    * {@code RANGE} frame on PostgreSQL ({@code getDBType()} is "postgresql") adds
+    * {@code NULLS LAST} to its single ORDER BY key. The {@code field['..']} tokens are rewritten
+    * downstream by {@code PreAssetQuery.getExpressionColumn}, mirroring the wiz
+    * {@code expandWindowColumns} text (pushdown parity contract).
     */
    @Override
    public String getExpression() {
