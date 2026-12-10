@@ -28,6 +28,8 @@ import { GraphTypes } from "../../common/graph-types";
 import { UIContextService } from "../../common/services/ui-context.service";
 import { ModelService } from "../../widget/services/model.service";
 import { FormsModule } from "@angular/forms";
+import { NgTemplateOutlet } from "@angular/common";
+import { GuiTool } from "../../common/util/gui-tool";
 
 
 export interface ChartStyle {
@@ -41,11 +43,16 @@ export interface ChartStylesModel {
    stackStyles: ChartStyle[];
 }
 
+export interface ChartStyleGroup {
+   id: string;
+   items: ChartStyle[];
+}
+
 @Component({
     selector: "chart-style-pane",
     styleUrls: ["chart-style-pane.component.scss"],
     templateUrl: "chart-style-pane.component.html",
-    imports: [FormsModule]
+    imports: [FormsModule, NgTemplateOutlet]
 })
 export class ChartStylePane implements OnInit, OnChanges {
    @Input() chartType: number;
@@ -63,6 +70,13 @@ export class ChartStylePane implements OnInit, OnChanges {
    @Output() apply: EventEmitter<any> = new EventEmitter<any>();
    stylesModel: Array<{label: string, data: number}>;
    stylesRows: Array<Array<{label: string, data: number}>>;
+   // the modern look lists the styles under headings; the stacked variant of a style sits in the
+   // group of its plain style, so the groups do not move when Stack is toggled
+   stylesGroups: ChartStyleGroup[];
+
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    constructor(private uiContextService: UIContextService,
                private modelService: ModelService)
@@ -88,6 +102,7 @@ export class ChartStylePane implements OnInit, OnChanges {
          .filter(pair => !pair.custom ||
             this.customChartTypes && this.customChartTypes.includes(pair.data + ""));
       this.stylesRows = this.stylesToRows();
+      this.stylesGroups = this.stylesToGroups();
    }
 
    getCssIcon(item: any): string {
@@ -300,5 +315,55 @@ export class ChartStylePane implements OnInit, OnChanges {
       }
 
       return rows;
+   }
+
+   /**
+    * Split the styles into headed groups. A style that no group lists (a custom chart type) goes in
+    * a trailing "other" group; empty groups are left out.
+    */
+   stylesToGroups(): ChartStyleGroup[] {
+      const defs: Array<{id: string, types: number[]}> = [
+         {id: "common", types: [
+            GraphTypes.CHART_AUTO, GraphTypes.CHART_BAR, GraphTypes.CHART_BAR_STACK,
+            GraphTypes.CHART_3D_BAR, GraphTypes.CHART_3D_BAR_STACK, GraphTypes.CHART_LINE,
+            GraphTypes.CHART_LINE_STACK, GraphTypes.CHART_AREA, GraphTypes.CHART_AREA_STACK,
+            GraphTypes.CHART_POINT, GraphTypes.CHART_POINT_STACK, GraphTypes.CHART_PIE,
+            GraphTypes.CHART_3D_PIE]},
+         {id: "trend", types: [
+            GraphTypes.CHART_STEP, GraphTypes.CHART_STEP_STACK, GraphTypes.CHART_JUMP,
+            GraphTypes.CHART_STEP_AREA, GraphTypes.CHART_STEP_AREA_STACK,
+            GraphTypes.CHART_WATERFALL, GraphTypes.CHART_PARETO, GraphTypes.CHART_INTERVAL]},
+         {id: "whole", types: [
+            GraphTypes.CHART_DONUT, GraphTypes.CHART_TREEMAP, GraphTypes.CHART_SUNBURST,
+            GraphTypes.CHART_CIRCLE_PACKING, GraphTypes.CHART_ICICLE, GraphTypes.CHART_MEKKO]},
+         {id: "statistical", types: [
+            GraphTypes.CHART_RADAR, GraphTypes.CHART_FILL_RADAR, GraphTypes.CHART_STOCK,
+            GraphTypes.CHART_CANDLE, GraphTypes.CHART_BOXPLOT, GraphTypes.CHART_SCATTER_CONTOUR]},
+         {id: "relationship", types: [
+            GraphTypes.CHART_TREE, GraphTypes.CHART_NETWORK, GraphTypes.CHART_CIRCULAR,
+            GraphTypes.CHART_GANTT, GraphTypes.CHART_FUNNEL]},
+         {id: "geographic", types: [GraphTypes.CHART_MAP, GraphTypes.CHART_MAP_CONTOUR]}
+      ];
+      const assigned = new Set<ChartStyle>();
+      const groups: ChartStyleGroup[] = [];
+
+      for(let def of defs) {
+         const items = this.stylesModel
+            .filter(item => def.types.includes(item.data))
+            .sort((a, b) => def.types.indexOf(a.data) - def.types.indexOf(b.data));
+         items.forEach(item => assigned.add(item));
+
+         if(items.length > 0) {
+            groups.push({id: def.id, items: items});
+         }
+      }
+
+      const others = this.stylesModel.filter(item => !assigned.has(item));
+
+      if(others.length > 0) {
+         groups.push({id: "other", items: others});
+      }
+
+      return groups;
    }
 }

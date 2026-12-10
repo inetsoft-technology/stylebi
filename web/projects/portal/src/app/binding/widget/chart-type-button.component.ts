@@ -29,6 +29,7 @@ import { ChartBindingModel } from "../data/chart/chart-binding-model";
 import { ChartStylesModel, ChartStylePane } from "./chart-style-pane.component";
 import { BlockMouseDirective } from "../../widget/mouse-event/block-mouse.directive";
 import { NgClass } from "@angular/common";
+import { GuiTool } from "../../common/util/gui-tool";
 
 @Component({
     selector: "chart-type-button",
@@ -52,6 +53,12 @@ export class ChartTypeButton {
    private outsideClickListener: () => any;
    customChartTypes: string[];
    chartStyles: ChartStylesModel;
+
+   // org-level modern switch: the pane is kept inside the viewport (fitViewport) and its tile area
+   // scrolls, so the footer with Apply stays in view on a short screen
+   get vizShell(): boolean {
+      return GuiTool.isVizShell();
+   }
 
    constructor(private editorService: ChartEditorService,
                private modalService: NgbModal)
