@@ -236,7 +236,9 @@ public class WizUtil {
    /**
     * Applies the sampled-preview row cap to a worksheet's DETAIL tables, leaving any lookup table
     * injected purely to label a foreign key uncapped. Pass {@code maxRows <= 0} for full data, which
-    * clears a cap left by an earlier sampled render on the same runtime.
+    * restores each table's own stored cap (including the "no limit" encoding), clearing a cap left by
+    * an earlier sampled render on the same runtime. A positive sample never raises a table's own cap:
+    * the effective cap is {@code min(own cap, sample)} (bug #83696).
     *
     * <p>Bug #75989. {@code WorksheetInfo.setDesignMaxRows} is worksheet-WIDE, so it capped every table
     * assembly independently — including the few-row lookup wiz injects to turn an FK id into a name.
@@ -259,16 +261,39 @@ public class WizUtil {
          return;
       }
 
-      final int cap = Math.max(maxRows, 0);
+      final int sample = Math.max(maxRows, 0);
 
       // Never worksheet-wide (that is the bug). Cleared unconditionally so a cap set by an earlier
       // render of this same runtime cannot linger once the caller asks for full data.
       ws.getWorksheetInfo().setDesignMaxRows(0);
 
-      for(Assembly assembly : ws.getAssemblies()) {
-         if(assembly instanceof inetsoft.uql.asset.TableAssembly table) {
-            final String name = table.getName();
-            table.setMaxRows(name != null && name.contains(FK_LABEL_LOOKUP_INFIX) ? 0 : cap);
+      synchronized(PREVIEW_CAPS) {
+         final PreviewCapState state = PREVIEW_CAPS.computeIfAbsent(ws, k -> new PreviewCapState());
+         state.sample = sample;
+
+         for(Assembly assembly : ws.getAssemblies()) {
+            if(assembly instanceof inetsoft.uql.asset.TableAssembly table) {
+               final var info = table.getTableInfo();
+               final String name = table.getName();
+               final int stored = info.getStoredMaxRows();
+               int[] caps = state.tables.get(name);
+
+               // #83696: a table's own cap (tabular/JDBC maxRows) lives in the same field as the
+               // sample cap. Remember what the table had before the first sample write, and treat a
+               // value this method did not write as a fresh user choice.
+               if(caps == null || caps[1] != stored) {
+                  caps = new int[] { stored, stored };
+                  state.tables.put(name, caps);
+               }
+
+               final int original = caps[0];
+               final boolean lookup = name != null && name.contains(FK_LABEL_LOOKUP_INFIX);
+               final int target = lookup || sample == 0 ? original
+                  : original > 0 ? Math.min(original, sample) : sample;
+
+               info.setMaxRows(target);
+               caps[1] = target;
+            }
          }
       }
    }
@@ -283,30 +308,30 @@ public class WizUtil {
     * sampled. Left reading designMaxRows, the first silently claimed a sampled chart was full data and
     * the second silently promoted it to full data.
     *
-    * Reads the DETAIL tables only, mirroring how the cap is applied: an injected FK-label lookup is
-    * intentionally uncapped, so including it would always report 0.
+    * Returns the cap {@link #applySampledPreviewCap} was last asked for, not the tables' stored caps:
+    * a table's own maxRows (#83696) is not a sample the caller can opt out of, and reporting it as one
+    * would also re-apply it as a "sample" on the lazy re-fetch.
     */
    public static int sampledPreviewCap(inetsoft.uql.asset.Worksheet ws) {
       if(ws == null) {
          return 0;
       }
 
-      int cap = 0;
-
-      for(Assembly assembly : ws.getAssemblies()) {
-         if(assembly instanceof inetsoft.uql.asset.TableAssembly table) {
-            final String name = table.getName();
-
-            if(name != null && name.contains(FK_LABEL_LOOKUP_INFIX)) {
-               continue;
-            }
-
-            cap = Math.max(cap, table.getMaxRows());
-         }
+      synchronized(PREVIEW_CAPS) {
+         final PreviewCapState state = PREVIEW_CAPS.get(ws);
+         return state == null ? 0 : state.sample;
       }
-
-      return cap;
    }
+
+   /** Per-worksheet bookkeeping that lets the sample cap coexist with the tables' own caps. */
+   private static final class PreviewCapState {
+      int sample;
+      /** table name -> {stored cap before any sample write, stored cap last written here} */
+      final java.util.Map<String, int[]> tables = new java.util.HashMap<>();
+   }
+
+   private static final java.util.Map<inetsoft.uql.asset.Worksheet, PreviewCapState> PREVIEW_CAPS =
+      new java.util.WeakHashMap<>();
 
    /**
     * Reduce one chart-data cell to something worth putting on the wire.

@@ -20,6 +20,7 @@ package inetsoft.web.wiz;
 
 import inetsoft.uql.asset.PhysicalBoundTableAssembly;
 import inetsoft.uql.asset.TableAssembly;
+import inetsoft.uql.asset.TabularTableAssembly;
 import inetsoft.uql.asset.Worksheet;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
@@ -56,8 +57,8 @@ class WizUtilSampledPreviewCapTest {
       assertEquals(8, table(ws, "work_packages").getMaxRows());
       assertEquals(8, table(ws, "work_packages__fkjoin").getMaxRows());
       // ...but the injected lookup is a dimension table, never part of the sampled fact stream.
-      assertEquals(0, table(ws, "work_packages__fk_projects").getMaxRows(),
-                   "an injected FK-label lookup must stay uncapped, or the join loses matches");
+      assertTrue(table(ws, "work_packages__fk_projects").getMaxRows() <= 0,
+                 "an injected FK-label lookup must stay uncapped, or the join loses matches");
       // And never worksheet-wide — that is the defect itself.
       assertEquals(0, ws.getWorksheetInfo().getDesignMaxRows());
    }
@@ -71,9 +72,9 @@ class WizUtilSampledPreviewCapTest {
 
       WizUtil.applySampledPreviewCap(ws, 0);
 
-      assertEquals(0, table(ws, "work_packages").getMaxRows());
-      assertEquals(0, table(ws, "work_packages__fkjoin").getMaxRows());
-      assertEquals(0, table(ws, "work_packages__fk_projects").getMaxRows());
+      assertTrue(table(ws, "work_packages").getMaxRows() <= 0);
+      assertTrue(table(ws, "work_packages__fkjoin").getMaxRows() <= 0);
+      assertTrue(table(ws, "work_packages__fk_projects").getMaxRows() <= 0);
       assertEquals(0, ws.getWorksheetInfo().getDesignMaxRows());
    }
 
@@ -83,7 +84,7 @@ class WizUtilSampledPreviewCapTest {
 
       WizUtil.applySampledPreviewCap(ws, -5);
 
-      assertEquals(0, table(ws, "work_packages").getMaxRows());
+      assertTrue(table(ws, "work_packages").getMaxRows() <= 0);
    }
 
    @Test
@@ -130,7 +131,7 @@ class WizUtilSampledPreviewCapTest {
 
       WizUtil.applySampledPreviewCap(ws, 12);
 
-      assertEquals(0, table(ws, "work_packages__fk_projects").getMaxRows());
+      assertTrue(table(ws, "work_packages__fk_projects").getMaxRows() <= 0);
       assertEquals(12, WizUtil.sampledPreviewCap(ws));
    }
 
@@ -138,6 +139,66 @@ class WizUtilSampledPreviewCapTest {
    void toleratesANullWorksheet() {
       assertDoesNotThrow(() -> WizUtil.applySampledPreviewCap(null, 8));
       assertEquals(0, WizUtil.sampledPreviewCap(null));
+   }
+
+   // Bug #83696: a table's own cap (tabular/JDBC maxRows) shares a field with the sample cap, and the
+   // full-data call used to write 0 over it, so the first Wiz render read every row.
+   @Test
+   void fullDataKeepsATablesOwnCap() {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = tabular(ws, "t", 100);
+
+      WizUtil.applySampledPreviewCap(ws, 0);
+
+      assertEquals(100, t.getMaxRows());
+      assertEquals(0, WizUtil.sampledPreviewCap(ws), "a table's own cap is not a sample");
+   }
+
+   @Test
+   void aSampleNeverRaisesATablesOwnCap() {
+      Worksheet ws = new Worksheet();
+      TableAssembly big = tabular(ws, "big", 100);
+      TableAssembly small = tabular(ws, "small", 5);
+
+      WizUtil.applySampledPreviewCap(ws, 8);
+
+      assertEquals(8, big.getMaxRows());
+      assertEquals(5, small.getMaxRows());
+      assertEquals(8, WizUtil.sampledPreviewCap(ws));
+   }
+
+   @Test
+   void fullDataAfterASampleRestoresTheOriginalCaps() {
+      Worksheet ws = new Worksheet();
+      TableAssembly capped = tabular(ws, "capped", 100);
+      TableAssembly unlimited = tabular(ws, "unlimited", -1);
+      TableAssembly zero = tabular(ws, "zero", 0);
+
+      WizUtil.applySampledPreviewCap(ws, 8);
+      WizUtil.applySampledPreviewCap(ws, 0);
+
+      assertEquals(100, capped.getTableInfo().getStoredMaxRows());
+      assertEquals(-1, unlimited.getTableInfo().getStoredMaxRows());
+      assertEquals(0, zero.getTableInfo().getStoredMaxRows());
+   }
+
+   @Test
+   void aCapChangedBetweenRendersIsTreatedAsTheNewOriginal() {
+      Worksheet ws = new Worksheet();
+      TableAssembly t = tabular(ws, "t", 100);
+      WizUtil.applySampledPreviewCap(ws, 8);
+
+      t.setMaxRows(50);
+      WizUtil.applySampledPreviewCap(ws, 0);
+
+      assertEquals(50, t.getTableInfo().getStoredMaxRows());
+   }
+
+   private static TableAssembly tabular(Worksheet ws, String name, int maxRows) {
+      TabularTableAssembly t = new TabularTableAssembly(ws, name);
+      t.setMaxRows(maxRows);
+      ws.addAssembly(t);
+      return t;
    }
 
    /** A single-table worksheet after FK-label injection: fact table, injected lookup, and the join. */
