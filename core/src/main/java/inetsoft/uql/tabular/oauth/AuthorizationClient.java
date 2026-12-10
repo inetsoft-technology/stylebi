@@ -118,12 +118,18 @@ public class AuthorizationClient {
                                          dataSource.getRefreshToken());
    }
 
+   /**
+    * The token expiration comes from the broker's clock and a request can reach the service after
+    * the expiration, so a token is treated as expired this long before its expiration.
+    */
+   public static final long TOKEN_EXPIRY_MARGIN_MS = 60_000L;
+
    private static boolean shouldNotRefreshToken(OAuthDataSource dataSource) {
       final long tokenExpiration = dataSource.getTokenExpiration();
       final String refreshToken = dataSource.getRefreshToken();
 
       return tokenExpiration == 0L || refreshToken == null || refreshToken.isEmpty() ||
-         Instant.now().isBefore(Instant.ofEpochMilli(tokenExpiration));
+         Instant.now().plusMillis(TOKEN_EXPIRY_MARGIN_MS).isBefore(Instant.ofEpochMilli(tokenExpiration));
    }
 
    private static Tokens doRefreshPasswordGrantToken(String user, String password, String clientId,

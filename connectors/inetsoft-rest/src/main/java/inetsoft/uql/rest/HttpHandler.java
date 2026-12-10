@@ -74,7 +74,8 @@ public class HttpHandler implements IHttpHandler {
       }
       catch(RestResponseException e) {
          if(e.getResponse() == null || e.getResponse().getResponseStatusCode() != 401 ||
-            !restAuthenticator.credentialsRejected())
+            !(restAuthenticator.credentialsRejected() ||
+              getDataSource(query).expireRejectedAccessToken()))
          {
             throw e;
          }
