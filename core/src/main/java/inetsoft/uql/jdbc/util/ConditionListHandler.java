@@ -247,6 +247,32 @@ public class ConditionListHandler {
       return createCondNode(cond, field, vars);
    }
 
+   /**
+    * Bug #83755: check if the condition is a negated "one of" of a string or char column on an
+    * Oracle data source, whose pushed list must not hold ''.
+    */
+   private boolean isOracleNegatedStringOneOf(Condition cond) {
+      String type = cond.getType();
+      return cond.getOperation() == XCondition.ONE_OF && cond.isNegated() && isOracle() &&
+         (inetsoft.uql.schema.XSchema.STRING.equals(type) ||
+          inetsoft.uql.schema.XSchema.CHAR.equals(type));
+   }
+
+   /**
+    * @return a copy of the array without its '' elements (the array itself is not changed).
+    */
+   private static Object[] removeBlank(Object[] arr) {
+      List<Object> kept = new ArrayList<>(arr.length);
+
+      for(Object elem : arr) {
+         if(!"".equals(elem)) {
+            kept.add(elem);
+         }
+      }
+
+      return kept.toArray();
+   }
+
    private boolean isOracle() {
       return sql != null && sql.getDataSource() instanceof JDBCDataSource &&
          ((JDBCDataSource) sql.getDataSource()).getDatabaseType() == JDBCDataSource.JDBC_ORACLE;
@@ -627,6 +653,8 @@ public class ConditionListHandler {
          value.append('(');
 
          int itemCount = 0;
+         boolean dropBlank = isOracleNegatedStringOneOf(cond);
+         boolean dropped = false;
 
          for(int j = 0; j < cond.getValueCount(); j++) {
             // bug #83269: text that is not a number matches nothing, it is left out
@@ -635,6 +663,29 @@ public class ConditionListHandler {
             }
 
             Object item = toBindValue(field, cond.getComparisonValue(j));
+
+            // Bug #83755: Oracle binds '' as NULL, and "not col in (..., NULL)" is never true, so
+            // the negated list kept no row, while in memory it keeps the non-null rows that are
+            // not in the list. No stored value equals '' on Oracle, so leave '' out of the
+            // pushed list (only the pushed text, the condition's values are not changed). An
+            // emptied list is "col <> col", negated it keeps every non-null row (SQLHelper).
+            if(dropBlank) {
+               if("".equals(item)) {
+                  dropped = true;
+                  continue;
+               }
+
+               if(item instanceof Object[] arr) {
+                  Object[] kept = removeBlank(arr);
+                  dropped |= kept.length < arr.length;
+
+                  if(kept.length == 0) {
+                     continue;
+                  }
+
+                  item = kept;
+               }
+            }
 
             // an array whose values all are such text
             if(item instanceof Object[] && ((Object[]) item).length == 0 &&
@@ -667,6 +718,14 @@ public class ConditionListHandler {
          }
 
          value.append(')');
+
+         // the list was only '': OracleSQLHelper does not turn an empty "in ()" into a false
+         // condition (SQLHelper does), so push "col <> col" as for the cases above
+         if(dropped && itemCount == 0) {
+            condnode = new XBinaryCondition(field, field, "<>");
+            break;
+         }
+
          condnode = new XBinaryCondition(
             lhs, new XExpression(value.toString(), XExpression.EXPRESSION),
             "IN");
