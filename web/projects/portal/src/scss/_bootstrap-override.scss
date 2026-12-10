@@ -409,6 +409,11 @@ input[type="radio"]:not(.form-check-input) {
   /* ~half size of bootstraps btn-sm*/
   padding: 0 var(--inet-btn-xs-padding-x) !important;
   font-size: var(--inet-btn-xs-font-size);
+  // main's radius; the shell's is the gated rule below (Bug #83155)
+  border-radius: 0.2rem;
+}
+
+.btn-xs#{$modern-sizing} {
   border-radius: var(--inet-radius-sm);
 }
 
@@ -648,8 +653,12 @@ a:not([href]) {
 }
 
 .modal-content {
-  border-radius: var(--inet-radius-xl);
   box-shadow: var(--inet-shadow-overlay);
+}
+
+// main had no explicit radius: Bootstrap's --bs-border-radius-lg (Bug #83155)
+.modal-content#{$modern-sizing} {
+  border-radius: var(--inet-radius-xl);
 }
 
 .modal-header#{$modern-sizing} {
@@ -753,6 +762,11 @@ a:not([href]) {
   &.dropdown-menu {
     box-shadow: var(--inet-shadow-medium);
     border: 1px solid var(--inet-default-border-color);
+  }
+
+  // main had no explicit radius: .dropdown-menu took Bootstrap's --bs-border-radius (Bug #83155)
+  &.dropdown-pane#{$modern-sizing},
+  &.dropdown-menu#{$modern-sizing} {
     border-radius: var(--inet-radius-lg);
   }
 
@@ -999,6 +1013,14 @@ a:not([href]) {
     cursor: not-allowed;
     pointer-events: none;
   }
+}
+
+// Classic: main's resting border of the default button, the token the classic palette restores
+// (--inet-button-default-border-color, #105e5a). The rule above reads the shell's neutral border, so
+// the restored token was never used (Bug #83155). Not in the dark shell, which keeps its tokens. The
+// weight (0,3,1) beats the rule above and stays under the hover/focus/active states ((0,4,0)).
+:where(:root:not(.shell-dark)) body.viz-classic .btn.btn-default {
+  border-color: var(--inet-button-default-border-color);
 }
 
 .show > .btn-default.dropdown-toggle {
@@ -1679,8 +1701,9 @@ input[type="number"] {
 }
 
 // Classic keeps main's danger button hover: the dark-red label on the danger fill, not the shell's
-// white label on the darker fill (the two rules above). A custom-themed page keeps its derived fill.
-:where(:root:not(.custom-theme)) body.viz-classic .btn.btn-danger#{$outside-content} {
+// white label on the darker fill (the two rules above). A custom-themed classic page too (Bug #83155):
+// the rule reads the theme's own danger tokens, and with body.viz-classic it outweighs the themed rule.
+body.viz-classic .btn.btn-danger#{$outside-content} {
   &:hover:not(:disabled), &:active:not(:disabled),
   &:not(:disabled):not(.disabled):not(.condition-field-combo-toggle.disabled):active,
   &.focus, &:focus

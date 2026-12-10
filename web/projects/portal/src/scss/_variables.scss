@@ -970,6 +970,26 @@ $classic-on-fill: color(from var(--inet-button-primary-bg-color) srgb-linear cla
   --inet-vs-toolbar-bg-color: #fcfcfc;
 }
 
+// Classic keeps main's Bootstrap corner radii (Bug #83155). The shell bridge (inet-bootstrap-bridge on
+// :root) points --bs-border-radius at the 3px shell token and the Sass $border-radius-sm/-lg/-xl above
+// are shell values too, so every Bootstrap control, button, dropdown and modal resolved 3px instead of
+// main's .25rem. The four values are Bootstrap 5.3's defaults, which main compiled. Radius has nothing
+// to do with a custom theme's colours, so unlike the blocks around it this one also applies to a
+// themed page. A modern-marked assembly (.viz-modern) keeps the shell radii, as $modern-sizing does.
+body.viz-classic {
+  --bs-border-radius: .25rem;
+  --bs-border-radius-sm: .25rem;
+  --bs-border-radius-lg: .5rem;
+  --bs-border-radius-xl: 1rem;
+}
+
+body.viz-classic .viz-modern {
+  --bs-border-radius: var(--inet-radius-md);
+  --bs-border-radius-sm: var(--inet-radius-sm);
+  --bs-border-radius-lg: var(--inet-radius-lg);
+  --bs-border-radius-xl: var(--inet-radius-xl);
+}
+
 // The band's bottom rule is .bb-gray, which reads --inet-default-border-color. That token is used by
 // hundreds of rules and the shell palette moved it (#D9D5CC); restoring it for the whole classic page
 // would half-restore its derived input/table/list borders, so only the band's rule takes main's

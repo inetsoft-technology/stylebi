@@ -211,6 +211,78 @@
    padding-left: 28px;
 }
 
+// ── Classic ───────────────────────────────────────────────────────────────────
+// An organization with the Modern Visualization switch off (body.viz-classic) keeps main's number
+// field: a plain bordered Bootstrap input with the browser's own spinner and, for a unit, a separate
+// input-group-text add-on, not the stepper's -/+ buttons and inset unit (Bug #83155). The component
+// replaced <input type="number"> in the dialogs and is a ControlValueAccessor, so the callers are
+// untouched and only its look is switched. :host-context(body.viz-classic) compiles with the body
+// class, which outweighs the :host rules above, including the size and unit variants. The EM and the
+// login page never get the class.
+
+:host-context(body.viz-classic) {
+   display: flex;
+   align-self: stretch;
+   width: 100%;
+
+   .ns-btn {
+      display: none;
+   }
+
+   .form-control {
+      width: 100%;
+      height: auto;
+      padding: .375rem .75rem;
+      border-radius: var(--bs-border-radius);
+      text-align: left;
+      font-variant-numeric: normal;
+
+      // main's number input showed the native spinner
+      appearance: auto;
+      -moz-appearance: auto;
+
+      &::-webkit-inner-spin-button,
+      &::-webkit-outer-spin-button {
+         -webkit-appearance: inner-spin-button;
+         margin: initial;
+      }
+
+      // main drew the focus ring on the input itself
+      &:focus {
+         box-shadow: var(--inet-focus-ring);
+      }
+   }
+
+   // with a unit the input's right corners are square, as in main's input-group
+   .ns-input-wrap:has(.ns-unit) .form-control {
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+   }
+
+   // the unit is main's input-group-text add-on beside the input
+   .ns-unit {
+      position: static;
+      transform: none;
+      display: flex;
+      align-items: center;
+      margin-left: -1px;
+      padding: .375rem .75rem;
+      border: 1px solid var(--inet-input-border-color);
+      border-radius: 0 var(--bs-border-radius) var(--bs-border-radius) 0;
+      background-color: var(--inet-input-disabled-bg-color);
+      color: var(--inet-input-text-color);
+      font-size: inherit;
+      font-variant-numeric: normal;
+      white-space: nowrap;
+   }
+}
+
+// no group ring: the input draws it
+:host-context(body.viz-classic):focus-within {
+   box-shadow: none;
+   outline: none;
+}
+
 // ── Error state ───────────────────────────────────────────────────────────────
 
 :host(.is-invalid) .ns-btn,

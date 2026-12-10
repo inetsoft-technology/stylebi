@@ -175,15 +175,85 @@ describe("body.viz-classic tokens", () => {
       expect(palette).toMatch(/--inet-secondary-color:\s*#105e5a/);
    });
 
-   it("gives a classic danger button main's hover and leaves a themed page alone", () => {
+   it("gives a classic danger button main's hover, themed or not (Bug #83155)", () => {
       const override = read("_bootstrap-override.scss").replace(/\r\n/g, "\n");
-      const start = override.indexOf(":where(:root:not(.custom-theme)) body.viz-classic .btn.btn-danger");
+      const start = override.indexOf("\nbody.viz-classic .btn.btn-danger#{$outside-content} {");
 
       expect(start).toBeGreaterThan(-1);
+      // no :not(.custom-theme) guard: with it a themed classic page took the shell's white-on-darker hover
+      expect(override).not.toContain(":where(:root:not(.custom-theme)) body.viz-classic .btn.btn-danger");
       const rule = override.slice(start, closing(override, opening(override, start)));
 
       expect(rule).toMatch(/&\.focus, &:focus\s*\{/);
       expect(rule).toMatch(/color: var\(--inet-danger-color-dark\);\s+background-color: var\(--inet-danger-color\)/);
+      // the shell rules stay as they were: themed pages keep the derived fill outside classic
+      expect(override).toContain(":where(:root.custom-theme) .btn.btn-danger#{$outside-content}");
+   });
+
+   describe("main's corner radii (Bug #83155)", () => {
+      const override = read("_bootstrap-override.scss").replace(/\r\n/g, "\n");
+      const rule = (selector: string): string => {
+         const start = override.indexOf("\n" + selector);
+         expect(start, selector).toBeGreaterThan(-1);
+         return override.slice(start, closing(override, opening(override, start)));
+      };
+
+      it("restores the four Bootstrap radius variables for a classic page, themed or not", () => {
+         const start = variables.indexOf("\nbody.viz-classic {");
+         expect(start).toBeGreaterThan(-1);
+         const radii = variables.slice(start, closing(variables, opening(variables, start)));
+
+         expect(radii).toMatch(/--bs-border-radius:\s*\.25rem;/);
+         expect(radii).toMatch(/--bs-border-radius-sm:\s*\.25rem;/);
+         expect(radii).toMatch(/--bs-border-radius-lg:\s*\.5rem;/);
+         expect(radii).toMatch(/--bs-border-radius-xl:\s*1rem;/);
+      });
+
+      it("lets a modern-marked assembly keep the shell radii", () => {
+         const start = variables.indexOf("\nbody.viz-classic .viz-modern {");
+         expect(start).toBeGreaterThan(-1);
+         const optBack = variables.slice(start, closing(variables, opening(variables, start)));
+
+         expect(optBack).toMatch(/--bs-border-radius:\s*var\(--inet-radius-md\)/);
+         expect(optBack).toMatch(/--bs-border-radius-lg:\s*var\(--inet-radius-lg\)/);
+      });
+
+      it("gates the explicit shell radii main did not have", () => {
+         expect(rule(".modal-content#{$modern-sizing}")).toMatch(/border-radius: var\(--inet-radius-xl\)/);
+         expect(rule(".modal-content {")).not.toMatch(/border-radius/);
+         expect(override).toMatch(
+            /&\.dropdown-pane#\{\$modern-sizing\},\s*&\.dropdown-menu#\{\$modern-sizing\} \{\s*border-radius: var\(--inet-radius-lg\)/);
+      });
+
+      it("gives .btn-xs main's radius, and the shell's only behind the gate", () => {
+         expect(rule(".btn-xs {")).toMatch(/border-radius: 0\.2rem/);
+         expect(rule(".btn-xs#{$modern-sizing}")).toMatch(/border-radius: var\(--inet-radius-sm\)/);
+      });
+   });
+
+   it("gives a classic default button main's resting border (Bug #83155)", () => {
+      const override = read("_bootstrap-override.scss").replace(/\r\n/g, "\n");
+      const start = override.indexOf("\n:where(:root:not(.shell-dark)) body.viz-classic .btn.btn-default {");
+
+      expect(start).toBeGreaterThan(-1);
+      expect(override.slice(start, closing(override, opening(override, start))))
+         .toMatch(/border-color: var\(--inet-button-default-border-color\)/);
+   });
+
+   it("switches the number-stepper to main's plain number field for a classic page (Bug #83155)", () => {
+      const scss = read("../app/widget/number-stepper/number-stepper.component.scss").replace(/\r\n/g, "\n");
+      const start = scss.indexOf("\n:host-context(body.viz-classic) {");
+
+      expect(start).toBeGreaterThan(-1);
+      const classic = scss.slice(start, closing(scss, opening(scss, start)));
+
+      expect(classic).toMatch(/\.ns-btn\s*\{\s*display: none;/);
+      expect(classic).toMatch(/height: auto;/);
+      expect(classic).toMatch(/border-radius: var\(--bs-border-radius\)/);
+      expect(classic).toMatch(/\.ns-unit\s*\{\s*position: static;/);
+      expect(classic).toMatch(/&:focus\s*\{\s*box-shadow: var\(--inet-focus-ring\)/);
+      // the host ring is dropped as well: the input draws the focus ring
+      expect(scss).toMatch(/:host-context\(body\.viz-classic\):focus-within\s*\{\s*box-shadow: none;/);
    });
 
    // Bug #82971
