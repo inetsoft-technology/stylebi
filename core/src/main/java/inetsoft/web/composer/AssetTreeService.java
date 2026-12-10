@@ -780,7 +780,7 @@ public class AssetTreeService {
             .addAllChildren(getNodes(includeDatasources, includeColumns, includeWorksheets,
                                      includeViewsheets, includeTableStyles, includeScripts, includeLibrary,
                                      reportRepositoryEnabled, readOnly,
-                                     physical, false, childEvent, principal)
+                                     physical, childEvent, principal)
                                .treeNodeModel().children())
             .expanded(childEventOptional.isPresent())
             .build();
