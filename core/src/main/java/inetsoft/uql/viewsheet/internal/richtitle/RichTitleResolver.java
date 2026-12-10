@@ -34,10 +34,13 @@ public final class RichTitleResolver {
    }
 
    /**
+    * @param insets the space between the lane's edges and its content box (the title border
+    *               and padding), or null for none.
+    * @param laneWidth the width of the content box.
     * @param authorHeight the author's lane height, or 0 or less for automatic.
     */
    public static ResolvedRichTitle resolve(RichTitle rt, VSCompositeFormat titleFormat,
-                                           Insets titlePadding, int laneWidth,
+                                           Insets insets, int laneWidth,
                                            int minLaneHeight, int authorHeight,
                                            TextMeasurer m)
    {
@@ -55,8 +58,8 @@ public final class RichTitleResolver {
       }
 
       ResolvedRichTitle resolved = RichTitleLayout.layout(rt, content, laneWidth, m);
-      int top = titlePadding == null ? 0 : titlePadding.top;
-      int bottom = titlePadding == null ? 0 : titlePadding.bottom;
+      int top = insets == null ? 0 : insets.top;
+      int bottom = insets == null ? 0 : insets.bottom;
 
       if(authorHeight > 0) {
          resolved.setLaneHeight(authorHeight);

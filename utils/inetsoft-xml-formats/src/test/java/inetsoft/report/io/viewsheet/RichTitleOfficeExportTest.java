@@ -17,6 +17,7 @@
  */
 package inetsoft.report.io.viewsheet;
 
+import inetsoft.report.Hyperlink;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.sree.portal.PortalThemesManager;
@@ -91,6 +92,21 @@ class RichTitleOfficeExportTest {
       assertTrue(with.contains("<img id='" + TITLE_ID + "'"), "the rich title image is written");
    }
 
+   @Test
+   void htmlCarriesTheTitleLinkOnTheTitleImage() throws Exception {
+      ChartVSAssemblyInfo info = markedChart();
+      info.setTitleLinkValue(new Hyperlink(LINK, Hyperlink.WEB_LINK));
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+
+      String html = new String(export(FileFormatInfo.EXPORT_TYPE_HTML), StandardCharsets.UTF_8);
+
+      int start = html.indexOf("<img id='" + TITLE_ID + "'");
+      assertTrue(start >= 0, "the rich title image is written");
+      String img = html.substring(start, html.indexOf("/>", start));
+      assertTrue(img.contains("window.open(\"" + LINK), "the image opens the title link: " +
+         img.substring(0, Math.min(img.length(), 300)));
+   }
+
    // the fixture's chart hides its title
    private ChartVSAssemblyInfo markedChart() {
       Viewsheet vs = viewsheetResource.getRuntimeViewsheet().getViewsheet();
@@ -145,4 +161,5 @@ class RichTitleOfficeExportTest {
 
    private static final String CHART = "Chart1";
    private static final String TITLE_ID = "richTitle_" + CHART;
+   private static final String LINK = "https://example.com/rich";
 }

@@ -2042,7 +2042,7 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
 
    @Override
    protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                  BufferedImage img, Insets padding)
+                                  BufferedImage img, Insets insets)
    {
       // a data-only sheet writes no title or chart picture
       if(onlyDataComponents) {
@@ -2055,9 +2055,9 @@ public class PoiExcelVSExporter extends ExcelVSExporter {
          Point pos = vs.getPixelPosition(tinfo);
          Dimension size = vs.getPixelSize(tinfo);
          Rectangle2D bounds = new Rectangle2D.Double(
-            pos.x + padding.left, pos.y + padding.top,
-            size.width - padding.left - padding.right,
-            size.height - padding.top - padding.bottom);
+            pos.x + insets.left, pos.y + insets.top,
+            size.width - insets.left - insets.right,
+            size.height - insets.top - insets.bottom);
          writePicture(img, getAnchorFromPixelRect(bounds));
       }
       catch(SheetMaxRowsException e) {

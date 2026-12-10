@@ -46,9 +46,7 @@ public final class RichTitleLayout {
       List<Item> items = new ArrayList<>();
 
       for(TitleCell cell : rt.getCells()) {
-         if(cell.getRow() < 0 || cell.getRow() >= nr || cell.getCol() < 0 ||
-            cell.getCol() >= nc)
-         {
+         if(!rt.isInGrid(cell)) {
             continue;
          }
 
@@ -247,13 +245,20 @@ public final class RichTitleLayout {
          Seg seg = line.runs.get(line.runs.size() - 1);
          int room = avail - (line.width - seg.width);
          String text = "";
+         int lo = 0;
+         int hi = seg.text.length() - 1;
 
-         for(int n = seg.text.length() - 1; n >= 0; n--) {
+         // the longest prefix that fits with the ellipsis; width grows with the prefix
+         while(lo <= hi) {
+            int n = (lo + hi) >>> 1;
             String candidate = seg.text.substring(0, n) + ELLIPSIS;
 
             if(Math.ceil(m.width(candidate, seg.font)) <= room) {
                text = candidate;
-               break;
+               lo = n + 1;
+            }
+            else {
+               hi = n - 1;
             }
          }
 

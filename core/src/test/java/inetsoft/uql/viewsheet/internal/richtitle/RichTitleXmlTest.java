@@ -22,6 +22,7 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.XFormatInfo;
+import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.util.Tool;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -178,6 +179,68 @@ class RichTitleXmlTest {
       assertEquals(2, runs.size());
       assertFalse(runs.get(1).getId() == null || runs.get(1).getId().isEmpty());
       assertNotEquals(runs.get(0).getId(), runs.get(1).getId());
+   }
+
+   @Test
+   void aCdataEndAndControlCharactersRoundTrip() throws Exception {
+      String value = "=data[idx[0]]>0 ? 'up' : 'down'\u0001";
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      TextRun run = new TextRun("r1", value);
+      run.setNullText("n\u0002a");
+      cell.getRuns().add(run);
+      title.getCells().add(cell);
+
+      // the written XML parses
+      TextRun parsed = (TextRun) parse(write(title)).getRuns().get(0);
+
+      assertEquals(Tool.replaceXMLIllegalChars(value), parsed.getValue().getDValue());
+      assertEquals("=data[idx[0]]>0 ? 'up' : 'down' ", parsed.getValue().getDValue());
+      assertEquals("n a", parsed.getNullText());
+   }
+
+   @Test
+   void malformedNumbersFallBackToTheirDefaults() throws Exception {
+      RichTitle title = parse("<richTitle><column width=\"fill\" align=\"end\"/>" +
+         "<row height=\"?\" vAlign=\"center\"/>" +
+         "<cell row=\"0\" col=\"x\" rowSpan=\"x\" colSpan=\"1.5\">" +
+         "<box bg=\"#0f766e\" radius=\"r\" padding=\"1,a,3,4\"/>" +
+         "<text id=\"r99999999999\"><value><![CDATA[a]]></value></text>" +
+         "<text><value><![CDATA[b]]></value></text></cell></richTitle>");
+
+      assertEquals(List.of(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.END)),
+                   title.getColumns());
+      assertEquals(List.of(new TitleRow(0, TitleRow.VAlign.CENTER)), title.getRows());
+      TitleCell cell = title.getCells().get(0);
+      assertEquals(0, cell.getRow());
+      assertEquals(0, cell.getCol());
+      assertEquals(1, cell.getRowSpan());
+      assertEquals(1, cell.getColSpan());
+      assertEquals("#0f766e", cell.getBox().getBackground().toAttribute());
+      assertEquals(0, cell.getBox().getRadius());
+      assertEquals(new CellBox().getPadding(), cell.getBox().getPadding());
+      assertEquals(2, cell.getRuns().size());
+      assertEquals("a", ((TextRun) cell.getRuns().get(0)).getValue().getDValue());
+      assertEquals("b", ((TextRun) cell.getRuns().get(1)).getValue().getDValue());
+      assertNotNull(cell.getRuns().get(1).getId());
+   }
+
+   @Test
+   void aRepeatedRunIdGetsAFreshId() throws Exception {
+      RichTitle title = parse("<richTitle><column width=\"fill\" align=\"start\"/>" +
+         "<row height=\"0\" vAlign=\"baseline\"/><cell row=\"0\" col=\"0\">" +
+         "<text id=\"r1\"><value><![CDATA[Revenue]]></value></text>" +
+         "<text id=\"r1\"><value><![CDATA[ Q3]]></value></text></cell></richTitle>");
+
+      List<TitleRun> runs = title.getRuns();
+      assertEquals("r1", runs.get(0).getId());
+      assertNotEquals("r1", runs.get(1).getId());
+
+      ResolvedRichTitle rt = RichTitleResolver.resolve(
+         title, new VSCompositeFormat(), null, 400, 0, 0, new FakeTextMeasurer());
+      List<String> texts = rt.getCells().get(0).getLines().get(0).getRuns().stream()
+         .map(ResolvedRun::getText).toList();
+      assertEquals(List.of("Revenue", " Q3"), texts);
    }
 
    @Test

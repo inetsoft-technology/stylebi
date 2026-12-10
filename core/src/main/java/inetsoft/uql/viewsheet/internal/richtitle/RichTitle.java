@@ -70,6 +70,14 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       return runs;
    }
 
+   /**
+    * @return true if the cell's row and column lie inside the grid.
+    */
+   public boolean isInGrid(TitleCell cell) {
+      return cell.getRow() >= 0 && cell.getRow() < rows.size() && cell.getCol() >= 0 &&
+         cell.getCol() < columns.size();
+   }
+
    public List<DynamicValue> getDynamicValues() {
       List<DynamicValue> values = new ArrayList<>();
 
@@ -97,7 +105,12 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
             Matcher matcher = RUN_ID.matcher(run.getId());
 
             if(matcher.matches()) {
-               max = Math.max(max, Integer.parseInt(matcher.group(1)));
+               try {
+                  max = Math.max(max, Integer.parseInt(matcher.group(1)));
+               }
+               catch(NumberFormatException ex) {
+                  // too large to be one this method made
+               }
             }
          }
       }
@@ -196,9 +209,8 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
 
       for(int i = 0; i < list.getLength(); i++) {
          Element node = (Element) list.item(i);
-         String height = Tool.getAttribute(node, "height");
          rows.add(new TitleRow(
-            height == null ? 0 : Integer.parseInt(height),
+            parseInt(node, "height", 0),
             parseEnum(TitleRow.VAlign.class, Tool.getAttribute(node, "vAlign"),
                       TitleRow.VAlign.BASELINE)));
       }
@@ -209,9 +221,13 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          cells.add(parseCell((Element) list.item(i)));
       }
 
+      Set<String> ids = new HashSet<>();
+
       for(TitleRun run : getRuns()) {
-         if(run.getId() == null || run.getId().isEmpty()) {
+         // a missing id, or one an earlier run has, gets a fresh one
+         if(run.getId() == null || run.getId().isEmpty() || !ids.add(run.getId())) {
             run.setId(nextRunId());
+            ids.add(run.getId());
          }
       }
    }
@@ -234,10 +250,15 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
             String[] parts = padding.split(",");
 
             if(parts.length == 4) {
-               box.setPadding(new Insets(Integer.parseInt(parts[0].trim()),
-                                         Integer.parseInt(parts[1].trim()),
-                                         Integer.parseInt(parts[2].trim()),
-                                         Integer.parseInt(parts[3].trim())));
+               try {
+                  box.setPadding(new Insets(Integer.parseInt(parts[0].trim()),
+                                            Integer.parseInt(parts[1].trim()),
+                                            Integer.parseInt(parts[2].trim()),
+                                            Integer.parseInt(parts[3].trim())));
+               }
+               catch(NumberFormatException ex) {
+                  // keep the default padding
+               }
             }
          }
 
@@ -259,9 +280,22 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       return cell;
    }
 
+   /**
+    * @return the attribute's number, or the default when it is missing or malformed.
+    */
    private static int parseInt(Element node, String name, int def) {
       String value = Tool.getAttribute(node, name);
-      return value == null ? def : Integer.parseInt(value);
+
+      if(value == null) {
+         return def;
+      }
+
+      try {
+         return Integer.parseInt(value.trim());
+      }
+      catch(NumberFormatException ex) {
+         return def;
+      }
    }
 
    private static <E extends Enum<E>> E parseEnum(Class<E> type, String text, E def) {

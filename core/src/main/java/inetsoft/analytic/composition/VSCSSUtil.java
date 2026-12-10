@@ -118,7 +118,7 @@ public class VSCSSUtil {
             break;
          }
 
-         String width = (int) Math.ceil(Common.getLineWidth(bstyle)) + "px ";
+         String width = getLineWidth(bstyle) + "px ";
          String cssBStyle = getBorderStyle(bstyle);
          boolean raised = (bstyle & StyleConstants.RAISED_MASK) != 0 ||
             (bstyle & StyleConstants.LOWERED_MASK) != 0;
@@ -133,6 +133,43 @@ public class VSCSSUtil {
       }
 
       return "";
+   }
+
+   /**
+    * The width the browser draws a border side at: the width in the CSS border that
+    * {@link #getBorder} writes, or 0 when it writes none.
+    * @param side top, left, bottom or right.
+    * @return the width in pixels.
+    */
+   public static int getBorderWidth(XVSFormat format, String side) {
+      Insets borders = format == null ? null : format.getBorders();
+
+      if(borders == null || format.getBorderColors() == null) {
+         return 0;
+      }
+
+      switch(side) {
+      case "top":
+         return getLineWidth(borders.top);
+      case "bottom":
+         return getLineWidth(borders.bottom);
+      case "left":
+         return getLineWidth(borders.left);
+      default:
+         return getLineWidth(borders.right);
+      }
+   }
+
+   /**
+    * The border widths the browser draws, by side.
+    */
+   public static Insets getBorderWidths(XVSFormat format) {
+      return new Insets(getBorderWidth(format, "top"), getBorderWidth(format, "left"),
+                        getBorderWidth(format, "bottom"), getBorderWidth(format, "right"));
+   }
+
+   private static int getLineWidth(int bstyle) {
+      return (int) Math.ceil(Common.getLineWidth(bstyle));
    }
 
    public static String gethAlign(XVSFormat format) {

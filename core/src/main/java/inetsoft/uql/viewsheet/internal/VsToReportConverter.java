@@ -1689,12 +1689,18 @@ public class VsToReportConverter {
     */
    void addChartTitle(ChartVSAssemblyInfo cinfo, Rectangle tbounds, String sectionName) {
       TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
-      Insets tpad = cinfo.getTitlePadding() == null ? new Insets(0, 0, 0, 0) :
-         cinfo.getTitlePadding();
-      Rectangle content = new Rectangle(tbounds.x + tpad.left, tbounds.y + tpad.top,
-                                        tbounds.width - tpad.left - tpad.right,
-                                        tbounds.height - tpad.top - tpad.bottom);
-      ResolvedRichTitle rich = cinfo.resolveRichTitle(content.width);
+      Rectangle content = null;
+      ResolvedRichTitle rich = null;
+
+      if(cinfo.isRichTitleActive()) {
+         // the lane inset by the title border and padding
+         Insets insets = cinfo.getRichTitleInsets();
+         content = new Rectangle(tbounds.x + insets.left, tbounds.y + insets.top,
+                                 tbounds.width - insets.left - insets.right,
+                                 tbounds.height - insets.top - insets.bottom);
+         rich = cinfo.resolveRichTitle(content.width);
+      }
+
       String title = rich != null ? "" : cinfo.getTitle();
       TextBoxElementDef def = addTextBoxElement0(cinfo, tpath, title, tbounds, sectionName);
       def.setBorder(StyleConstants.NO_BORDER);

@@ -110,6 +110,36 @@ describe("VSTitle", () => {
       expect(fixture.nativeElement.querySelector(".title-text")).toBeNull();
    });
 
+   it("insets the rich content by nothing when the title has no padding", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.detectChanges();
+
+      const content = fixture.nativeElement.querySelector(".title-content") as HTMLElement;
+      expect(getComputedStyle(content).paddingLeft).toBe("0px");
+      expect(getComputedStyle(content).paddingTop).toBe("0px");
+   });
+
+   it("insets the rich content by the title padding", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.titleFormat.padding = { top: 4, left: 8, bottom: 6, right: 10 };
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.detectChanges();
+
+      const content = fixture.nativeElement.querySelector(".title-content") as HTMLElement;
+      expect(getComputedStyle(content).paddingLeft).toBe("8px");
+      expect(getComputedStyle(content).paddingTop).toBe("4px");
+   });
+
+   it("keeps a plain title's 2px left padding", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.detectChanges();
+
+      const content = fixture.nativeElement.querySelector(".title-content") as HTMLElement;
+      expect(content.style.paddingLeft).toBe("");
+      expect(getComputedStyle(content).paddingLeft).toBe("2px");
+   });
+
    it("does not open the inline editor on a rich title", () => {
       const fixture = TestBed.createComponent(TestApp);
       fixture.componentInstance.richTitle = richTitle();

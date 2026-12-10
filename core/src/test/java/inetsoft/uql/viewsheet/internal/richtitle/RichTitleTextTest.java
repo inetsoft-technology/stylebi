@@ -100,7 +100,7 @@ class RichTitleTextTest {
    void anEmptyTitleFlattensToNull() {
       assertNull(RichTitleText.flatten(new RichTitle(), new VSCompositeFormat()));
 
-      RichTitle title = new RichTitle();
+      RichTitle title = grid(2, 1);
       TitleCell cell = new TitleCell(0, 0);
       cell.getRuns().add(new TextRun("r1", ""));
       title.getCells().add(cell);
@@ -110,6 +110,36 @@ class RichTitleTextTest {
       second.getRuns().add(new TextRun("r2", "x"));
       title.getCells().add(second);
       assertEquals("x", RichTitleText.flatten(title, new VSCompositeFormat()));
+   }
+
+   @Test
+   void cellsOutsideTheGridAreLeftOut() {
+      RichTitle title = grid(2, 1);
+      String[][] cells = { { "0", "0", "kept" }, { "0", "1", "too" }, { "1", "0", "row out" },
+                           { "0", "2", "column out" }, { "-1", "0", "above" },
+                           { "0", "-1", "left" } };
+
+      for(String[] spec : cells) {
+         TitleCell cell = new TitleCell(Integer.parseInt(spec[0]), Integer.parseInt(spec[1]));
+         cell.getRuns().add(new TextRun(title.nextRunId(), spec[2]));
+         title.getCells().add(cell);
+      }
+
+      assertEquals("kept · too", RichTitleText.flatten(title, new VSCompositeFormat()));
+   }
+
+   private static RichTitle grid(int columns, int rows) {
+      RichTitle title = new RichTitle();
+
+      for(int c = 0; c < columns; c++) {
+         title.getColumns().add(new TitleColumn(TitleColumn.Width.AUTO, TitleColumn.Align.START));
+      }
+
+      for(int r = 0; r < rows; r++) {
+         title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      }
+
+      return title;
    }
 
    private static VSCompositeFormat titleFormat(String pattern) {

@@ -67,7 +67,10 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
 
       this.titleVisible = info.isTitleVisible();
       this.title = info.getTitle();
-      this.richTitle = info.isTitleVisible() ? info.resolveRichTitle() : null;
+      // laid out at the lane of the size the chart is drawn at
+      this.richTitle = info.isTitleVisible() && info.isRichTitleActive() ?
+         info.resolveRichTitle(info.getRichTitleLaneWidth((int) getObjectFormat().getWidth())) :
+         null;
 
       this.showValues = info.getChartDescriptor().getPlotDescriptor().isValuesVisible();
       this.empty = info.getTableName() == null;
@@ -800,6 +803,11 @@ public class VSChartModel extends VSObjectModel<ChartVSAssembly> implements Char
             objectFormat.setPositions(new Point(0, 0), maxSize);
             objectFormat.setzIndex(info.getMaxModeZIndex());
             model.maxMode = true;
+
+            // the enlarged chart draws a wider lane
+            if(model.richTitle != null) {
+               model.richTitle = info.resolveRichTitle(info.getRichTitleLaneWidth(maxSize.width));
+            }
          }
 
          try {

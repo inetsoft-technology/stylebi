@@ -4295,10 +4295,9 @@ public abstract class AbstractVSExporter implements VSExporter {
    protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
                                  ResolvedRichTitle rich)
    {
-      Insets tp = info.getTitlePadding();
-      tp = tp == null ? new Insets(0, 0, 0, 0) : tp;
+      Insets insets = info.getRichTitleInsets();
       int width = rich.getWidth();
-      int height = rich.getLaneHeight() - tp.top - tp.bottom;
+      int height = rich.getLaneHeight() - insets.top - insets.bottom;
 
       // no content box to draw into
       if(width <= 0 || height <= 0) {
@@ -4306,36 +4305,37 @@ public abstract class AbstractVSExporter implements VSExporter {
       }
 
       BufferedImage img = RichTitlePainter.toImage(rich, width, height, RICH_TITLE_IMAGE_SCALE);
-      writeTitleImage(info, titleObj, img, tp);
+      writeTitleImage(info, titleObj, img, insets);
    }
 
    /**
-    * Write a chart's rich title image over the title text box, inset by the title padding.
-    * Draws through the coordinate helper, if any; formats without one override this.
-    * @param padding the title padding, in pixels.
+    * Write a chart's rich title image over the title text box, inset by the title border and
+    * padding. Draws through the coordinate helper, if any; formats without one override this.
+    * @param insets the title border and padding, in pixels.
     */
    protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                  BufferedImage img, Insets padding)
+                                  BufferedImage img, Insets insets)
    {
       CoordinateHelper helper = getHelper();
 
       if(helper != null) {
-         helper.drawImage(img, getTitleImageBounds(helper, titleObj, padding));
+         helper.drawImage(img, getTitleImageBounds(helper, titleObj, insets));
       }
    }
 
    /**
-    * The bounds the title text box is drawn with, inset by the title padding in output units.
+    * The bounds the title text box is drawn with, inset by the title border and padding in
+    * output units.
     */
    protected static Rectangle2D getTitleImageBounds(CoordinateHelper helper,
-                                                    TextVSAssembly titleObj, Insets padding)
+                                                    TextVSAssembly titleObj, Insets insets)
    {
       Rectangle2D box = helper.getBounds(titleObj.getVSAssemblyInfo());
       double scale = helper.getScale();
       return new Rectangle2D.Double(
-         box.getX() + padding.left * scale, box.getY() + padding.top * scale,
-         box.getWidth() - (padding.left + padding.right) * scale,
-         box.getHeight() - (padding.top + padding.bottom) * scale);
+         box.getX() + insets.left * scale, box.getY() + insets.top * scale,
+         box.getWidth() - (insets.left + insets.right) * scale,
+         box.getHeight() - (insets.top + insets.bottom) * scale);
    }
 
    /**

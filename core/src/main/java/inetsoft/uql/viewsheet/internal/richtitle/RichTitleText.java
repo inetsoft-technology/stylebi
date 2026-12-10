@@ -90,7 +90,8 @@ public final class RichTitleText {
    }
 
    /**
-    * @return the cells' texts in reading order joined with the separator, or null when empty.
+    * @return the texts of the cells in the grid, in reading order, joined with the separator,
+    *         or null when empty.
     */
    public static String flatten(RichTitle rt, VSCompositeFormat titleFormat) {
       List<TitleCell> cells = new ArrayList<>(rt.getCells());
@@ -99,6 +100,11 @@ public final class RichTitleText {
       List<String> texts = new ArrayList<>();
 
       for(TitleCell cell : cells) {
+         // the layout draws no cell outside the grid
+         if(!rt.isInGrid(cell)) {
+            continue;
+         }
+
          String text = cellText(cell, titleFormat).trim();
 
          if(!text.isEmpty()) {

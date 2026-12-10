@@ -19,13 +19,19 @@ package inetsoft.web.viewsheet.model.chart;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import inetsoft.report.StyleConstants;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.CompositeValue;
+import inetsoft.uql.viewsheet.BorderColors;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VSAssemblyInfo;
 import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
@@ -36,8 +42,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Insets;
+import java.util.Optional;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Feature #83691: the chart model carries the resolved rich title for the browser.
@@ -102,6 +114,70 @@ class VSChartModelRichTitleTest {
                    model.getTitleFormat().getHeight(), 0);
       assertEquals(info.resolveRichTitle().getLaneHeight(),
                    model.getRichTitle().getLaneHeight());
+   }
+
+   @Test
+   void theTitleIsLaidOutAtTheLayoutSizesLane() throws Exception {
+      ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
+      ChartVSAssemblyInfo info = sized(assembly);
+      info.setLayoutSize(new Dimension(320, 240));
+      // 3 px left, 2 px right
+      VSCompositeFormat fmt = new VSCompositeFormat();
+      info.getFormatInfo().setFormat(VSAssemblyInfo.TITLEPATH, fmt);
+      fmt.getUserDefinedFormat().setBorders(new Insets(
+         StyleConstants.NO_BORDER, StyleConstants.THICK_LINE, StyleConstants.NO_BORDER,
+         StyleConstants.MEDIUM_LINE));
+      fmt.getUserDefinedFormat().setBorderColors(
+         new BorderColors(Color.BLACK, Color.BLACK, Color.BLACK, Color.BLACK));
+
+      VSChartModel model = model(assembly);
+
+      assertEquals(320, model.getObjectFormat().getWidth(), 0, "precondition: the drawn size");
+      assertEquals("3px solid #000000", model.getTitleFormat().getBorder().getLeft(),
+                   "precondition: the browser draws the left border 3 px wide");
+      assertEquals("2px solid #000000", model.getTitleFormat().getBorder().getRight(),
+                   "precondition: the browser draws the right border 2 px wide");
+      // the object less the chart padding, the title padding and the title border
+      assertEquals(320 - 20 - 16 - 5, model.getRichTitle().getWidth());
+   }
+
+   @Test
+   void theTitleIsLaidOutAtTheMaxSizesLane() throws Exception {
+      ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
+      ChartVSAssemblyInfo info = sized(assembly);
+      info.setMaxSize(new Dimension(1049, 262));
+
+      VSChartModel model = createModel(assembly);
+
+      assertEquals(1049, model.getObjectFormat().getWidth(), 0, "precondition: the drawn size");
+      assertEquals(1049 - 20 - 16, model.getRichTitle().getWidth());
+   }
+
+   @Test
+   void aChartAtItsPixelSizeKeepsThePixelLane() throws Exception {
+      ChartVSAssembly assembly = assembly(VizMark.MODERN_LIGHT, true, true);
+      ChartVSAssemblyInfo info = sized(assembly);
+
+      VSChartModel model = createModel(assembly);
+
+      assertEquals(info.resolveRichTitle().getWidth(), model.getRichTitle().getWidth());
+      assertEquals(600 - 20 - 16, model.getRichTitle().getWidth());
+   }
+
+   private static ChartVSAssemblyInfo sized(ChartVSAssembly assembly) {
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setPixelSize(new Dimension(600, 300));
+      info.setPadding(new Insets(0, 10, 0, 10));
+      info.setTitlePadding(new Insets(4, 8, 4, 8), CompositeValue.Type.CSS);
+      return info;
+   }
+
+   private static VSChartModel createModel(ChartVSAssembly assembly) {
+      RuntimeViewsheet rvs = mock(RuntimeViewsheet.class);
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      when(rvs.getViewsheetSandbox()).thenReturn(Optional.of(box));
+      when(box.getViewsheet()).thenReturn(assembly.getViewsheet());
+      return new VSChartModel.VSChartModelFactory().createModel(assembly, rvs);
    }
 
    private static VSChartModel model(ChartVSAssembly assembly) {

@@ -20,6 +20,7 @@ package inetsoft.report.io.viewsheet;
 import inetsoft.graph.VGraph;
 import inetsoft.graph.data.DataSet;
 import inetsoft.report.LibManagerProvider;
+import inetsoft.report.StyleConstants;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
@@ -77,6 +78,7 @@ class RichTitleExportTest {
       ChartVSAssemblyInfo info = titledChart();
       info.setVizMark(VizMark.MODERN_LIGHT);
       info.setRichTitle(RichTitleFixtures.pattern("A"));
+      setTitleBorder(info);
       CapturingPdfExporter exporter = new CapturingPdfExporter();
 
       export(exporter);
@@ -88,17 +90,17 @@ class RichTitleExportTest {
                  "the lane chrome is drawn with empty text: " + text.text());
 
       TitleImage image = assertInstanceOf(TitleImage.class, exporter.events.get(1));
-      Insets tpad = orZero(image.info().getTitlePadding());
-      assertEquals(tpad, image.padding(), "the title padding insets the image");
+      Insets in = bordered(orZero(image.info().getTitlePadding()));
+      assertEquals(in, image.insets(), "the title border and padding inset the image");
       Rectangle2D box = exporter.titleBox;
       assertNotNull(box, "precondition: the title text box is written");
       assertEquals(1, exporter.getHelper().getScale(), "precondition: PDF draws in pixels");
       Rectangle2D content = new Rectangle2D.Double(
-         box.getX() + tpad.left, box.getY() + tpad.top,
-         box.getWidth() - tpad.left - tpad.right, box.getHeight() - tpad.top - tpad.bottom);
+         box.getX() + in.left, box.getY() + in.top,
+         box.getWidth() - in.left - in.right, box.getHeight() - in.top - in.bottom);
 
       assertEquals(content, exporter.drawn(image.image()),
-                   "the image covers the title box inset by the title padding");
+                   "the image covers the title box inset by the title border and padding");
       assertEquals(2 * content.getWidth(), image.image().getWidth(), "the image is drawn at 2x");
       assertEquals(2 * content.getHeight(), image.image().getHeight(),
                    "the image is drawn at 2x");
@@ -175,6 +177,7 @@ class RichTitleExportTest {
       info.setTitlePadding(new Insets(4, 8, 4, 8), CompositeValue.Type.CSS);
       info.setVizMark(VizMark.MODERN_LIGHT);
       info.setRichTitle(RichTitleFixtures.pattern("A"));
+      setTitleBorder(info);
       embedded.getVSAssemblyInfo().setName("Embedded1");
       root.addAssembly(embedded);
       embedded.getVSAssemblyInfo().setPixelOffset(new Point(300, 200));
@@ -183,7 +186,7 @@ class RichTitleExportTest {
       // the title text box as the chart branch builds it, from the top viewsheet's position
       Point pos = root.getPixelPosition(info);
       Insets pad = orZero(info.getPadding());
-      Insets tpad = orZero(info.getTitlePadding());
+      Insets in = bordered(orZero(info.getTitlePadding()));
       ResolvedRichTitle rich = info.resolveRichTitle();
       TextVSAssembly titleObj = new TextVSAssembly();
       TextVSAssemblyInfo titleInfo = (TextVSAssemblyInfo) titleObj.getInfo();
@@ -203,11 +206,13 @@ class RichTitleExportTest {
                    new Point2D.Double(box.getX(), box.getY()),
                    "precondition: the title box sits at the embedded viewsheet's corner");
       TitleImage image = assertInstanceOf(TitleImage.class, exporter.events.get(0));
+      assertEquals(400 - pad.left - pad.right - in.left - in.right, rich.getWidth(),
+                   "precondition: the lane is the title box less the border and padding");
       assertEquals(new Rectangle2D.Double(
-                      300 + pad.left + tpad.left, 200 + pad.top + tpad.top,
-                      rich.getWidth(), rich.getLaneHeight() - tpad.top - tpad.bottom),
+                      300 + pad.left + in.left, 200 + pad.top + in.top,
+                      rich.getWidth(), rich.getLaneHeight() - in.top - in.bottom),
                    exporter.drawn(image.image()),
-                   "the image sits on the title box, inset by the title padding");
+                   "the image sits on the title box, inset by the title border and padding");
    }
 
    @Test
@@ -237,6 +242,27 @@ class RichTitleExportTest {
 
    private static String hex(Color color) {
       return String.format("0x%06x", color.getRGB() & 0xFFFFFF);
+   }
+
+   // 3, 3, 2 and 1 pixels at the top, left, bottom and right
+   private static void setTitleBorder(ChartVSAssemblyInfo info) {
+      VSCompositeFormat fmt = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH);
+
+      if(fmt == null) {
+         fmt = new VSCompositeFormat();
+         info.getFormatInfo().setFormat(VSAssemblyInfo.TITLEPATH, fmt);
+      }
+
+      fmt.getUserDefinedFormat().setBorders(new Insets(
+         StyleConstants.THICK_LINE, StyleConstants.THICK_LINE, StyleConstants.MEDIUM_LINE,
+         StyleConstants.THIN_LINE));
+      fmt.getUserDefinedFormat().setBorderColors(
+         new BorderColors(Color.BLACK, Color.BLACK, Color.BLACK, Color.BLACK));
+   }
+
+   private static Insets bordered(Insets padding) {
+      return new Insets(padding.top + 3, padding.left + 3, padding.bottom + 2,
+                        padding.right + 1);
    }
 
    private static Insets orZero(Insets insets) {
@@ -278,7 +304,7 @@ class RichTitleExportTest {
    private record TitleText(String text) {
    }
 
-   private record TitleImage(ChartVSAssemblyInfo info, BufferedImage image, Insets padding) {
+   private record TitleImage(ChartVSAssemblyInfo info, BufferedImage image, Insets insets) {
    }
 
    /**
@@ -333,10 +359,10 @@ class RichTitleExportTest {
 
       @Override
       protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                     BufferedImage img, Insets padding)
+                                     BufferedImage img, Insets insets)
       {
-         events.add(new TitleImage(info, img, padding));
-         super.writeTitleImage(info, titleObj, img, padding);
+         events.add(new TitleImage(info, img, insets));
+         super.writeTitleImage(info, titleObj, img, insets);
       }
 
       // the rectangle the image was drawn into

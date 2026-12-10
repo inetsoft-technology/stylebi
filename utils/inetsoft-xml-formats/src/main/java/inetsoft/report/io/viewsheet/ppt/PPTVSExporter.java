@@ -1039,10 +1039,10 @@ public class PPTVSExporter extends AbstractVSExporter {
 
    @Override
    protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
-                                  BufferedImage img, Insets padding)
+                                  BufferedImage img, Insets insets)
    {
       try {
-         writePicture(img, getTitleImageBounds(coordinator, titleObj, padding));
+         writePicture(img, getTitleImageBounds(coordinator, titleObj, insets));
       }
       catch(Exception ex) {
          LOG.error("Failed to write rich title: " + info.getAbsoluteName(), ex);

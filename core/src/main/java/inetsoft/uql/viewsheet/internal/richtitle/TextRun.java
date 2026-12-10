@@ -88,12 +88,13 @@ public class TextRun extends TitleRun {
       writeCommonAttributes(writer);
 
       if(nullText != null) {
-         writer.print(" nullText=\"" + Tool.escape(nullText) + "\"");
+         writer.print(" nullText=\"" + Tool.escape(Tool.replaceXMLIllegalChars(nullText)) +
+                      "\"");
       }
 
       writer.println(">");
-      writer.print("<value><![CDATA[" + (value.getDValue() == null ? "" : value.getDValue()) +
-                   "]]></value>");
+      String text = value.getDValue() == null ? "" : value.getDValue();
+      writer.print("<value><![CDATA[" + Tool.cdataText(text) + "]]></value>");
 
       if(format != null) {
          format.writeXML(writer);

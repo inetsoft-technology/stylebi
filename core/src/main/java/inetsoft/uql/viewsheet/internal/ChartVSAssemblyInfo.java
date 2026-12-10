@@ -17,6 +17,7 @@
  */
 package inetsoft.uql.viewsheet.internal;
 
+import inetsoft.analytic.composition.VSCSSUtil;
 import inetsoft.graph.GraphConstants;
 import inetsoft.graph.aesthetic.BluesColorFrame;
 import inetsoft.graph.aesthetic.CategoricalColorFrame;
@@ -3558,19 +3559,20 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
-    * Resolve the rich title at the chart's own lane width.
+    * Resolve the rich title at the lane width of the chart's own pixel size.
     * @return the resolved title, or null unless the rich title is active.
     */
    public ResolvedRichTitle resolveRichTitle() {
-      Insets tp = getTitlePadding();
-      Insets cp = getPadding();
-      int width = getPixelSize().width - (cp == null ? 0 : cp.left + cp.right) -
-         (tp == null ? 0 : tp.left + tp.right);
-      return resolveRichTitle(width);
+      if(!isRichTitleActive()) {
+         return null;
+      }
+
+      return resolveRichTitle(getRichTitleLaneWidth(getPixelSize().width));
    }
 
    /**
     * Resolve the rich title at a given lane width.
+    * @param laneWidth the width of the lane's content box.
     * @return the resolved title, or null unless the rich title is active.
     */
    public ResolvedRichTitle resolveRichTitle(int laneWidth) {
@@ -3579,10 +3581,41 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
       }
 
       int author = isUserTitleHeight() ? getTitleHeightValue() : 0;
+      VSCompositeFormat titleFormat = getFormatInfo().getFormat(TITLEPATH, false);
       return RichTitleResolver.resolve(
-         getRichTitle(), getFormatInfo().getFormat(TITLEPATH, false), getTitlePadding(),
-         laneWidth, VSDensityDefaults.titleHeight(VizContext.of(this)), author,
-         TextMeasurer.common());
+         getRichTitle(), titleFormat, getRichTitleInsets(titleFormat), laneWidth,
+         VSDensityDefaults.titleHeight(VizContext.of(this)), author, TextMeasurer.common());
+   }
+
+   /**
+    * Get the space between the title lane's edges and its rich content.
+    * @return the title border, as the browser draws it, plus the title padding.
+    */
+   public Insets getRichTitleInsets() {
+      return getRichTitleInsets(getFormatInfo().getFormat(TITLEPATH, false));
+   }
+
+   private Insets getRichTitleInsets(VSCompositeFormat titleFormat) {
+      Insets tp = getTitlePadding();
+      Insets border = VSCSSUtil.getBorderWidths(titleFormat);
+
+      if(tp == null) {
+         return border;
+      }
+
+      return new Insets(tp.top + border.top, tp.left + border.left,
+                        tp.bottom + border.bottom, tp.right + border.right);
+   }
+
+   /**
+    * Get the width of the rich title's content box in a chart drawn at a given width.
+    * @param objectWidth the width the chart is drawn at.
+    * @return the width less the chart padding, the title border and the title padding.
+    */
+   public int getRichTitleLaneWidth(int objectWidth) {
+      Insets cp = getPadding();
+      Insets insets = getRichTitleInsets();
+      return objectWidth - (cp == null ? 0 : cp.left + cp.right) - insets.left - insets.right;
    }
 
    /**

@@ -227,6 +227,27 @@ class RichTitleLayoutTest {
    }
 
    @Test
+   void aLongRunEllipsizesWithFewMeasurements() {
+      col(TitleColumn.Width.FILL, TitleColumn.Align.START);
+      row(0, TitleRow.VAlign.BASELINE);
+      run(cell(0, 0), "x".repeat(2000), F10, false);
+      int[] calls = { 0 };
+      TextMeasurer counting = new FakeTextMeasurer() {
+         @Override
+         public float width(String text, Font font) {
+            calls[0]++;
+            return super.width(text, font);
+         }
+      };
+
+      ResolvedRichTitle rt = RichTitleLayout.layout(title, content, 100, counting);
+
+      assertEquals("x".repeat(19) + "…",
+                   at(rt, 0, 0).getLines().get(0).getRuns().get(0).getText());
+      assertTrue(calls[0] < 40, "width measured " + calls[0] + " times");
+   }
+
+   @Test
    void autoColumnsNeverShrinkWhenTheLaneIsTooNarrow() {
       col(TitleColumn.Width.FILL, TitleColumn.Align.START);
       col(TitleColumn.Width.AUTO, TitleColumn.Align.START);

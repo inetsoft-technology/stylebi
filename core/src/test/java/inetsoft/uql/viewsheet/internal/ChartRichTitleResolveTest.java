@@ -17,12 +17,14 @@
  */
 package inetsoft.uql.viewsheet.internal;
 
+import inetsoft.report.StyleConstants;
 import inetsoft.sree.SreeEnv;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.LibManagerTestConfiguration;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.CompositeValue;
+import inetsoft.uql.viewsheet.BorderColors;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.junit.jupiter.api.*;
@@ -174,5 +176,53 @@ class ChartRichTitleResolveTest {
       info.setTitlePadding(new Insets(4, 8, 4, 8), CompositeValue.Type.CSS);
       info.setRichTitle(RichTitleFixtures.pattern("A"));
       assertEquals(364, info.resolveRichTitle().getWidth());
+   }
+
+   @Test
+   void theTitleBorderNarrowsAndDeepensTheLane() throws Exception {
+      SreeEnv.setProperty("viewsheet.density", "compact");
+      ChartVSAssemblyInfo info = marked();
+      info.setPixelSize(new Dimension(400, 300));
+      info.setPadding(new Insets(0, 10, 0, 10));
+      info.setTitlePadding(new Insets(4, 8, 4, 8), CompositeValue.Type.CSS);
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      ResolvedRichTitle plain = info.resolveRichTitle();
+      // top, left, bottom, right: 3, 3, 2, 2 pixels
+      VSCompositeFormat fmt = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH);
+      fmt.getUserDefinedFormat().setBorders(new Insets(
+         StyleConstants.THICK_LINE, StyleConstants.THICK_LINE, StyleConstants.MEDIUM_LINE,
+         StyleConstants.MEDIUM_LINE));
+      fmt.getUserDefinedFormat().setBorderColors(
+         new BorderColors(Color.BLACK, Color.BLACK, Color.BLACK, Color.BLACK));
+
+      ResolvedRichTitle bordered = info.resolveRichTitle();
+
+      assertEquals(364, plain.getWidth(), "precondition: no title border");
+      assertEquals(359, bordered.getWidth());
+      assertEquals(bordered.getContentHeight() + 8 + 5, bordered.getLaneHeight());
+      assertEquals(plain.getLaneHeight() + 5, bordered.getLaneHeight());
+      assertEquals(0, bordered.getOffsetY());
+      assertEquals(bordered.getLaneHeight(), info.getTitleHeight());
+      assertEquals(359, info.resolveRichTitle(359).getWidth());
+   }
+
+   @Test
+   void theContentCentresInsideTheBorderAndPadding() throws Exception {
+      SreeEnv.setProperty("viewsheet.density", "compact");
+      ChartVSAssemblyInfo info = marked();
+      info.setTitlePadding(new Insets(1, 0, 3, 0), CompositeValue.Type.CSS);
+      VSCompositeFormat fmt = info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH);
+      fmt.getUserDefinedFormat().setBorders(new Insets(
+         StyleConstants.THICK_LINE, StyleConstants.NO_BORDER, StyleConstants.THIN_LINE,
+         StyleConstants.NO_BORDER));
+      fmt.getUserDefinedFormat().setBorderColors(
+         new BorderColors(Color.BLACK, Color.BLACK, Color.BLACK, Color.BLACK));
+      info.setRichTitle(oneRun(new Font("Dialog", Font.PLAIN, 10), null));
+
+      ResolvedRichTitle rt = info.resolveRichTitle(600);
+
+      // the density minimum holds the lane; the inner box is the lane less 3 + 1 + 1 + 3
+      assertEquals(26, rt.getLaneHeight());
+      assertEquals((26 - 8 - rt.getContentHeight()) / 2, rt.getOffsetY());
    }
 }

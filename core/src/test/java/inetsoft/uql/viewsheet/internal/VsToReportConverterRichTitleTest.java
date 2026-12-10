@@ -19,13 +19,17 @@ package inetsoft.uql.viewsheet.internal;
 
 import inetsoft.report.ReportElement;
 import inetsoft.report.SectionBand;
+import inetsoft.report.StyleConstants;
 import inetsoft.report.TabularSheet;
 import inetsoft.report.internal.*;
 import inetsoft.report.TextLens;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.CompositeValue;
+import inetsoft.uql.viewsheet.BorderColors;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
@@ -36,6 +40,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.awt.Color;
 import java.awt.Insets;
 import java.awt.Rectangle;
 import java.lang.reflect.Field;
@@ -79,6 +84,31 @@ class VsToReportConverterRichTitleTest {
       TextBoxElementDef box = elements(band, TextBoxElementDef.class).get(0);
       assertEquals("", text(box));
       assertEquals(box.getZIndex() + 1, painters.get(0).getZIndex());
+   }
+
+   @Test
+   void theTitleBorderInsetsThePainter() throws Exception {
+      ChartVSAssemblyInfo info = chart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      info.setTitlePadding(new Insets(4, 8, 4, 8), CompositeValue.Type.CSS);
+      // 3, 3, 2 and 1 pixels at the top, left, bottom and right
+      VSCompositeFormat fmt = new VSCompositeFormat();
+      info.getFormatInfo().setFormat(VSAssemblyInfo.TITLEPATH, fmt);
+      fmt.getUserDefinedFormat().setBorders(new Insets(
+         StyleConstants.THICK_LINE, StyleConstants.THICK_LINE, StyleConstants.MEDIUM_LINE,
+         StyleConstants.THIN_LINE));
+      fmt.getUserDefinedFormat().setBorderColors(
+         new BorderColors(Color.BLACK, Color.BLACK, Color.BLACK, Color.BLACK));
+      Rectangle tbounds = new Rectangle(20, 30, 400, 60);
+
+      SectionBand band = print(info, tbounds);
+
+      PainterElementDef painter = richPainters(band).get(0);
+      Rectangle content = new Rectangle(20 + 8 + 3, 30 + 4 + 3, 400 - 16 - 4, 60 - 8 - 5);
+      assertEquals(content, band.getBounds(band.getElementIndex(painter)));
+      // laid out at the content width
+      assertEquals(content.width, painter.getPainter().getPreferredSize().width);
    }
 
    @Test
