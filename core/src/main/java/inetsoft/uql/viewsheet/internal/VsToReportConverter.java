@@ -2982,7 +2982,6 @@ public class VsToReportConverter {
 
          BufferedImage image =  container.getContentImage();
          ImageElementDef imageElem = new ImageElementDef(report);
-         boolean fadedRaster = false;
          imageElem.setImage(image);
          addElement(assembly, imageElem, sectionname);
       }

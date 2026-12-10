@@ -62,50 +62,59 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("core")
 class PDFVSExporterPrintLayoutImageAlphaTest {
    @Test
-   void alpha80WritesSoftMask() throws Exception {
-      String pdf = export("80", null);
-      assertTrue(pdf.contains("/SMask"), "a faded image needs a soft mask");
+   void alpha80WritesSoftMaskOfAbout204() throws Exception {
+      // 80% opaque: gray value 204 of 255 (a reversed coefficient would give about 51)
+      assertEquals(204, smaskValue(export("80", null)), 1);
+   }
+
+   @Test
+   void alpha50WritesSoftMaskOfAbout128() throws Exception {
+      assertEquals(128, smaskValue(export("50", null)), 1);
    }
 
    @Test
    void alpha0ExportsWithoutFailure() throws Exception {
-      // fully transparent: the export still succeeds and the image is not drawn opaque
-      String pdf = export("0", null);
+      // fully transparent: PDFPrinter writes no soft mask and no opaque image of the source
+      String pdf = text(export("0", null));
       assertTrue(pdf.startsWith("%PDF"));
-      assertFalse(pdf.contains("/Filter /DCTDecode"), "image must not be written as an opaque jpeg");
+      assertEquals(-1, smaskValue(export("0", null)), "no soft mask for a fully transparent image");
+      assertTrue(pdf.contains("/Mask [254 254 255 255 255 255]"),
+                 "a fully transparent image is written with the transparency color key");
    }
 
    @Test
    void alpha100IsUnchanged() throws Exception {
-      assertFalse(export("100", null).contains("/SMask"));
+      assertEquals(-1, smaskValue(export("100", null)));
    }
 
    @Test
    void defaultAlphaIsUnchanged() throws Exception {
-      assertFalse(export(null, null).contains("/SMask"));
+      assertEquals(-1, smaskValue(export(null, null)));
    }
 
    @Test
    void invalidAlphaIsUnchanged() throws Exception {
-      assertFalse(export("abc", null).contains("/SMask"));
+      assertEquals(-1, smaskValue(export("abc", null)));
    }
 
    @Test
    void decimalAlphaIsApplied() throws Exception {
-      assertTrue(export("80.0", null).contains("/SMask"));
+      assertEquals(204, smaskValue(export("80.0", null)), 1);
    }
 
    @Test
    void outOfRangeAlphaIsClamped() throws Exception {
-      assertFalse(export("250", null).contains("/SMask"));
+      assertEquals(-1, smaskValue(export("250", null)));
    }
 
    @Test
    void alpha80WithBackgroundWritesSoftMaskAndNoOpaqueBackground() throws Exception {
-      String opaque = export("100", Color.BLUE);
-      String faded = export("80", Color.BLUE);
+      String opaque = text(export("100", Color.BLUE));
+      byte[] fadedPdf = export("80", Color.BLUE);
+      String faded = text(fadedPdf);
 
-      assertTrue(faded.contains("/SMask"));
+      // the buffer carries the blue background, so the soft mask covers it too
+      assertEquals(204, smaskValue(fadedPdf), 1);
       // the blue background is painted by a fill with blue; at 100 it is an opaque element
       // background, at 80 it lives only in the translucent image
       assertTrue(opaque.contains("0 0 1 rg"), "opaque case should fill the blue background");
@@ -113,7 +122,24 @@ class PDFVSExporterPrintLayoutImageAlphaTest {
                   "the opaque background must not stay under a faded image");
    }
 
-   private static String export(String alpha, Color bg) throws Exception {
+   // the gray value of the (solid color) image's soft mask, or -1 if there is no soft mask
+   private static int smaskValue(byte[] pdf) {
+      String raw = new String(pdf, StandardCharsets.ISO_8859_1);
+      Matcher m = Pattern.compile("/SMask ([0-9]+) 0 R").matcher(raw);
+
+      if(!m.find()) {
+         return -1;
+      }
+
+      int obj = raw.indexOf("\n" + m.group(1) + " 0 obj");
+      assertTrue(obj >= 0, "soft mask object");
+      Matcher st = Pattern.compile("(?s)stream\r?\n(.*?)endstream").matcher(raw);
+      assertTrue(st.find(obj), "soft mask stream");
+      String data = inflate(st.group(1).getBytes(StandardCharsets.ISO_8859_1));
+      return data.charAt(0) & 0xff;
+   }
+
+   private static byte[] export(String alpha, Color bg) throws Exception {
       Viewsheet vs = new Viewsheet();
       Field wsField = Viewsheet.class.getDeclaredField("ws");
       wsField.setAccessible(true);
@@ -179,11 +205,11 @@ class PDFVSExporterPrintLayoutImageAlphaTest {
          box.dispose();
       }
 
-      return contentStreams(out.toByteArray());
+      return out.toByteArray();
    }
 
    // the PDF text including its inflated streams
-   private static String contentStreams(byte[] pdf) {
+   private static String text(byte[] pdf) {
       String text = new String(pdf, StandardCharsets.ISO_8859_1);
       Matcher matcher = Pattern.compile("(?s)stream\r?\n(.*?)endstream").matcher(text);
       StringBuilder all = new StringBuilder(text).append('\n');
