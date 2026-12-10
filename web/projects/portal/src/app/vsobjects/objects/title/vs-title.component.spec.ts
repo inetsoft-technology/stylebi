@@ -30,7 +30,7 @@ import { VSTitle } from "./vs-title.component";
 @Component({
    selector: "test-app",
    template: "<vs-title [titleFormat]='titleFormat' [titleVisible]='titleVisible' " +
-      "[cornerRadius]='cornerRadius'></vs-title>",
+      "[cornerRadius]='cornerRadius' [richTitle]='richTitle'></vs-title>",
    standalone: true,
    imports: [VSTitle]
 })
@@ -38,6 +38,7 @@ class TestApp {
    public titleFormat = TestUtils.createMockVSFormatModel();
    public titleVisible: boolean = true;
    public cornerRadius: string = null;
+   public richTitle: any = null;
 }
 
 describe("VSTitle", () => {
@@ -91,5 +92,33 @@ describe("VSTitle", () => {
 
       const titleDiv = fixture.debugElement.query(By.css(".vs-title")).nativeElement;
       expect(titleDiv.style.borderRadius).toBe("6px 6px 4px 4px");
+   });
+
+   const richTitle = () => ({
+      width: 100, columnWidths: [100], rowHeights: [14], columnGap: 16, rowGap: 4,
+      contentHeight: 14, laneHeight: 20, offsetY: 0,
+      cells: [{ row: 0, col: 0, rowSpan: 1, colSpan: 1, x: 0, y: 0, width: 100, height: 14,
+                background: null, radius: 0, lines: [] }]
+   });
+
+   it("draws vs-rich-title instead of the HTML text when it has a rich title", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector("vs-rich-title")).not.toBeNull();
+      expect(fixture.nativeElement.querySelector(".title-text")).toBeNull();
+   });
+
+   it("does not open the inline editor on a rich title", () => {
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.componentInstance.richTitle = richTitle();
+      fixture.detectChanges();
+
+      const content = fixture.nativeElement.querySelector(".title-content") as HTMLElement;
+      content.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector("input")).toBeNull();
    });
 });

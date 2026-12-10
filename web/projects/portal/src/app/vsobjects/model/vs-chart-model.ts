@@ -19,6 +19,7 @@ import { HyperlinkModel } from "../../common/data/hyperlink-model";
 import { ChartModel } from "../../graph/model/chart-model";
 import { VSFormatModel } from "./vs-format-model";
 import { VSObjectModel } from "./vs-object-model";
+import { RichTitleModel } from "./rich-title-model";
 
 export interface VSChartModel extends VSObjectModel, ChartModel {
    // the authored size (device layout size, else the assembly size), not replaced by the
@@ -40,6 +41,7 @@ export interface VSChartModel extends VSObjectModel, ChartModel {
    showPlotResizers?: boolean;
    titleFormat: VSFormatModel;
    title: string;
+   richTitle?: RichTitleModel;
    titleVisible: boolean;
    titleSelected: boolean;
    multiSelect?: boolean;

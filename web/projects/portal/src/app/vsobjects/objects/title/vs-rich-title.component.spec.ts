@@ -1,0 +1,119 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+import { Component, NO_ERRORS_SCHEMA } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { RichTitleModel } from "../../model/rich-title-model";
+import { VSRichTitle } from "./vs-rich-title.component";
+
+function run(text: string, x: number, top: number, color: string) {
+   return { text, x, top, width: 60, height: 14, ascent: 11,
+            cssFont: "bold 14px Roboto, roboto, arial, helvetica, sans-serif", color };
+}
+
+function line(x: number, top: number, runs: any[]) {
+   return { x, top, width: 60, height: 14, ascent: 11, runs };
+}
+
+function cell(row: number, col: number, x: number, y: number, width: number, height: number,
+              lines: any[], background: string = null, radius: number = 0)
+{
+   return { row, col, rowSpan: 1, colSpan: 1, x, y, width, height, background, radius, lines };
+}
+
+function createModel(): RichTitleModel {
+   return {
+      width: 400,
+      columnWidths: [319, 65],
+      rowHeights: [14, 24],
+      columnGap: 16,
+      rowGap: 4,
+      contentHeight: 42,
+      laneHeight: 60,
+      offsetY: 5,
+      cells: [
+         cell(0, 0, 0, 0, 319, 14, [line(0, 0, [run("Revenue", 0, 0, "#4b5563")])]),
+         cell(0, 1, 335, 0, 65, 14, [line(30, 0, [run("Q3 2026", 0, 0, "#111827")])]),
+         cell(1, 0, 0, 18, 319, 24, [line(0, 0, [run("$4.82M", 0, 0, "#111827")])]),
+         cell(1, 1, 335, 18, 65, 24,
+              [line(0, 10, [run("Target ", 0, 0, "#6b7280"), run("$4.50M", 40, 0, "#6b7280")])]),
+         cell(2, 0, 0, 46, 80, 20, [line(0, 0, [run("Box", 0, 0, "#ffffff")])], "#0f766e", 18)
+      ]
+   };
+}
+
+@Component({
+   selector: "test-app",
+   template: "<vs-rich-title [model]='model'></vs-rich-title>",
+   standalone: true,
+   imports: [VSRichTitle]
+})
+class TestApp {
+   model: RichTitleModel = createModel();
+}
+
+describe("VSRichTitle", () => {
+   let el: HTMLElement;
+
+   beforeEach(() => {
+      TestBed.configureTestingModule({ imports: [TestApp, VSRichTitle], schemas: [NO_ERRORS_SCHEMA] });
+      const fixture = TestBed.createComponent(TestApp);
+      fixture.detectChanges();
+      el = fixture.nativeElement;
+   });
+
+   it("places the content at the server offset", () => {
+      const content = el.querySelector(".rich-title-content") as HTMLElement;
+      expect(content.style.marginTop).toBe("5px");
+      expect(content.style.height).toBe("42px");
+   });
+
+   it("places every cell at its rectangle", () => {
+      const cellEl = el.querySelectorAll(".rich-title-cell")[3] as HTMLElement;
+      expect(cellEl.style.left).toBe("335px");
+      expect(cellEl.style.top).toBe("18px");
+      expect(cellEl.style.width).toBe("65px");
+      expect(cellEl.style.height).toBe("24px");
+   });
+
+   it("draws each run at its position with its colour", () => {
+      const runEl = el.querySelector(".rich-title-run") as HTMLElement;
+      expect(runEl.textContent).toBe("Revenue");
+      expect(runEl.style.left).toBe("0px");
+      expect(runEl.style.color).toBe("rgb(75, 85, 99)");
+   });
+
+   it("keeps the spaces the author typed", () => {
+      const runs = Array.from(el.querySelectorAll(".rich-title-run"));
+      const target = runs.find(r => r.textContent.startsWith("Target "));
+      expect(target.textContent).toBe("Target ");
+   });
+
+   it("paints a cell box", () => {
+      const cellEl = el.querySelectorAll(".rich-title-cell")[4] as HTMLElement;
+      expect(cellEl.style.background).toContain("rgb(15, 118, 110)");
+      expect(cellEl.style.borderRadius).toBe("18px");
+   });
+
+   it("clips instead of wrapping", () => {
+      el.querySelectorAll(".rich-title-cell").forEach(
+         (c: HTMLElement) => expect(c.style.overflow).toBe("hidden"));
+      el.querySelectorAll(".rich-title-run").forEach(
+         (r: HTMLElement) => expect(r.style.whiteSpace).toBe("pre"));
+   });
+});

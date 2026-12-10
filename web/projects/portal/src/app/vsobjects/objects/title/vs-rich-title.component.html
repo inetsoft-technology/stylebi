@@ -1,0 +1,33 @@
+<div class="rich-title-content"
+  [style.height.px]="model.contentHeight"
+  [style.margin-top.px]="model.offsetY">
+  @for (cell of model.cells; track $index) {
+    <div class="rich-title-cell"
+      [style.left.px]="cell.x"
+      [style.top.px]="cell.y"
+      [style.width.px]="cell.width"
+      [style.height.px]="cell.height"
+      [style.background]="cell.background"
+      [style.border-radius.px]="cell.radius"
+      style="overflow: hidden">
+      @for (line of cell.lines; track $index) {
+        <div class="rich-title-line"
+          [style.left.px]="line.x"
+          [style.top.px]="line.top"
+          [style.width.px]="line.width"
+          [style.height.px]="line.height">
+          @for (run of line.runs; track $index) {
+            <span class="rich-title-run"
+              [style.left.px]="run.x"
+              [style.top.px]="run.top"
+              [style.height.px]="run.height"
+              [style.line-height.px]="run.height"
+              [safeFont]="run.cssFont"
+              [style.color]="run.color"
+              style="white-space: pre">{{run.text}}</span>
+          }
+        </div>
+      }
+    </div>
+  }
+</div>

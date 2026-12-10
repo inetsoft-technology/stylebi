@@ -25,6 +25,8 @@ import { FormsModule } from "@angular/forms";
 import { SafeFontDirective } from "../../directives/safe-font.directive";
 import { InteractableDirective } from "../../../widget/interact/interactable.directive";
 import { TooltipIfDirective } from "../../../widget/tooltip/tooltip-if.directive";
+import { RichTitleModel } from "../../model/rich-title-model";
+import { VSRichTitle } from "./vs-rich-title.component";
 
 
 @Component({
@@ -32,10 +34,12 @@ import { TooltipIfDirective } from "../../../widget/tooltip/tooltip-if.directive
     templateUrl: "vs-title.component.html",
     styleUrls: ["vs-title.component.scss"],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [TooltipIfDirective, InteractableDirective, SafeFontDirective, FormsModule, DefaultFocusDirective]
+    imports: [TooltipIfDirective, InteractableDirective, SafeFontDirective, FormsModule, DefaultFocusDirective,
+               VSRichTitle]
 })
 export class VSTitle implements OnChanges {
    @Input() titleContent: string;
+   @Input() richTitle: RichTitleModel;
    @Input() titleFormat: VSFormatModel;
    @Input() titleWidth: number;
    @Input() titleSelected: boolean;
@@ -62,6 +66,14 @@ export class VSTitle implements OnChanges {
       if(changes["titleSelected"] && !this.titleSelected) {
          this.editingTitle = false;
       }
+   }
+
+   startEditing() {
+      if(this.richTitle) {
+         return;
+      }
+
+      this.editingTitle = true;
    }
 
    public get viewer() {
