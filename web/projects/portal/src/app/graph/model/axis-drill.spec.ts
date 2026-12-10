@@ -72,6 +72,25 @@ describe("getAxisDrillFields", () => {
       expect(getAxisDrillFields([a, b, y]).map(f => f.axisType)).toEqual(["x", "y"]);
    });
 
+   it("a Gantt-style axis with ops \"-\" and \"+\" gives two drill fields with the right dimmed " +
+      "directions", () => {
+      // the plain Y fields of a collapsed Gantt: the outer one can only collapse, the deepest only
+      // expand, and neither is a date, so the server sends no levels
+      const fields = getAxisDrillFields([axis({
+         axisType: "y",
+         axisFields: ["Site", "Area"],
+         axisFieldOps: ["-", "+"]
+      })]);
+
+      expect(fields).toEqual([
+         { axisType: "y", field: "Site", label: "Site", op: "-", level: "", up: "", down: "" },
+         { axisType: "y", field: "Area", label: "Area", op: "+", level: "", up: "", down: "" }
+      ]);
+      // a direction is dimmed when the op lacks its sign
+      expect(fields.map(f => [f.op.includes("-"), f.op.includes("+")]))
+         .toEqual([[true, false], [false, true]]);
+   });
+
    it("tolerates axes without the drill data", () => {
       expect(getAxisDrillFields(undefined)).toEqual([]);
       expect(getAxisDrillFields([axis({ axisFields: ["A"] })])).toEqual([]);

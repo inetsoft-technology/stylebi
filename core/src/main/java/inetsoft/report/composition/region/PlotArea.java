@@ -392,6 +392,7 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             }
 
             varea.setToolTip(tooltip);
+            varea.setGroupValues(getGanttGroupValues(elemVO, graph));
             visuals.add(varea);
 
             Shape[] shapes = elemVO.getShapes();
@@ -958,6 +959,16 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
       GraphElement element = egeom.getElement();
       String[] dims;
       String[] measures;
+
+      // a Gantt summary bar has no task row of its own: it reads as its group
+      if(egeom instanceof IntervalGeometry summary && summary.isSummary()) {
+         int[] subrows = evo.getSubRowIndexes();
+         int row = subrows != null && col >= 0 && col < subrows.length ? subrows[col]
+            : evo.getSubRowIndex();
+
+         return getGanttSummaryToolTip(tooltip, (IntervalElement) element, evo,
+                                       subset != null ? subset : dataset, row);
+      }
 
       if(element instanceof PointElement && ((PointElement) element).isWordCloud()) {
          PointElement pointElement = (PointElement) element;
@@ -2485,6 +2496,131 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
       return rest.toArray(new String[0]);
    }
 
+   /**
+    * The tooltip of a Gantt summary bar: "Summary of N tasks", the group's names, the span, the
+    * baseline span if any and the progress if any, the dates formatted as a bar's. The row holds
+    * a group, not a task, so nothing of a child task is shown.
+    * @param data the data set of the bar's coordinate.
+    * @param row  the bar's row in that data set.
+    */
+   private ChartToolTip getGanttSummaryToolTip(ChartToolTip tooltip, IntervalElement bar,
+                                               ElementVO evo, DataSet data, int row)
+   {
+      Catalog catalog = Catalog.getCatalog();
+      GanttChartInfo gantt = (GanttChartInfo) chartInfo;
+      Object count = data.getData(GanttSummaryDataSet.COUNT_COLUMN, row);
+      boolean one = count instanceof Number n && n.intValue() == 1;
+      tooltip.setCustomToolTip(one ? catalog.getString("Summary of 1 task")
+                                  : catalog.getString("Summary of {0} tasks", count));
+
+      Map<String, ChartRef> refs = new HashMap<>();
+
+      for(ChartRef[] fields : new ChartRef[][] { chartInfo.getRTXFields(),
+                                                 chartInfo.getRTYFields() })
+      {
+         for(ChartRef ref : fields) {
+            refs.put(GraphUtil.getName(ref), ref);
+         }
+      }
+
+      for(String dim : ganttDimsYFirst(bar.getDims(), chartInfo)) {
+         ChartRef ref = refs.get(dim);
+
+         if(ref != null && !tips.containsKey(dim)) {
+            tips.put(dim, getTipsValue(ref));
+         }
+
+         Format fmt = getColumnFormat(bar, data, dim);
+         addTooltip(getDataString(data, dim, row, fmt, false, evo, egraph, null), dim,
+                    getDataString(data, dim, row, fmt, true, evo, egraph, null), null, null,
+                    new ArrayList<>(), null, tooltip, false);
+      }
+
+      ChartRef startRef = gantt.getRTStartField();
+      ChartRef endRef = gantt.getRTEndField();
+      String start = GraphUtil.getName(startRef);
+      Format sfmt = getColumnFormat(bar, data, start);
+      String from = getDataString(data, start, row, sfmt, false, evo, egraph, null);
+      String end = GraphUtil.getName(endRef);
+      String to = getDataString(data, end, row, getColumnFormat(bar, data, end), false, evo,
+                                egraph, null);
+      addGanttSummaryLine(tooltip, getTipsValue(startRef) + " - " + getTipsValue(endRef),
+                          from + " - " + to);
+
+      if(bar.getBaselineStartVar() != null) {
+         String bfrom = getDataString(data, bar.getBaselineStartVar(), row, sfmt, false, evo,
+                                      egraph, null);
+         String bto = getDataString(data, bar.getBaselineEndVar(), row, sfmt, false, evo,
+                                    egraph, null);
+
+         if(!bfrom.isEmpty() && !bto.isEmpty()) {
+            addGanttSummaryLine(tooltip, catalog.getString("Baseline"),
+                                bfrom + " " + catalog.getString("to") + " " + bto);
+         }
+      }
+
+      if(bar.getProgressVar() != null) {
+         double fraction = IntervalElement.progressFraction(
+            getData(data, bar.getProgressVar(), row, evo, egraph));
+
+         if(!Double.isNaN(fraction)) {
+            addGanttSummaryLine(tooltip, catalog.getString("Progress"),
+                                new DecimalFormat("0.#%").format(fraction));
+         }
+      }
+
+      return tooltip;
+   }
+
+   private void addGanttSummaryLine(ChartToolTip tooltip, String label, String value) {
+      tooltip.addTooltip(palette.put(label), palette.put(value));
+   }
+
+   /**
+    * The format of a column of a summary bar as a task bar's tooltip finds it. The summary bar's
+    * count label hides the bar's own format from the chart formats, so the bar's text format is
+    * read for its Start and End, and a summary row has no base row to take a cell format from,
+    * so the column's format is read on the first row.
+    */
+   private Format getColumnFormat(IntervalElement bar, DataSet data, String col) {
+      Format fmt = fmts.getFormat(col);
+
+      if(fmt == null && Arrays.asList(bar.getVars()).contains(col) && bar.getTextSpec() != null &&
+         !(bar.getTextSpec().getFormat() instanceof inetsoft.util.MessageFormat))
+      {
+         fmt = bar.getTextSpec().getFormat();
+      }
+
+      if(fmt == null && data instanceof AttributeDataSet attr && data.getRowCount() > 0) {
+         fmt = attr.getFormat(col, 0);
+      }
+
+      return fmt;
+   }
+
+   /**
+    * The dimension names and values of a Gantt summary bar's group, as name, value pairs, or
+    * null when the object is not a summary bar's. A summary row has no task row to select, so a
+    * click on it selects by these values.
+    * @param subgraph the sub-graph of the object, null for the top graph.
+    */
+   private List<String> getGanttGroupValues(ElementVO vo, VGraph subgraph) {
+      if(!(vo.getGeometry() instanceof IntervalGeometry geom) || !geom.isSummary()) {
+         return null;
+      }
+
+      DataSet data = (subgraph != null ? subgraph : (VGraph) vobj).getCoordinate().getDataSet();
+      int row = vo.getSubRowIndex();
+      List<String> values = new ArrayList<>();
+
+      for(String dim : geom.getElement().getDims()) {
+         values.add(dim);
+         values.add(Tool.getDataString(data.getData(dim, row), true, true));
+      }
+
+      return values;
+   }
+
    private Map<String, ArrayList<Integer>> getRowValuePointMap(List<VisualObject> vos) {
       Map rowIndexMap = new HashMap<String, ArrayList<Integer>>();
 
@@ -3435,6 +3571,7 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
       }
 
       tarea.setToolTip(tooltip);
+      tarea.setGroupValues(getGanttGroupValues(v, subgraph));
 
       if(tarea.getRowIndexes().length > 0 && tarea.getRegion() != null) {
          addShape(tarea.getRowIndexes()[0], tarea.getColIndex(), tarea.getRegion().getBounds());

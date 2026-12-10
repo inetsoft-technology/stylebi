@@ -103,6 +103,7 @@ public class BarVO extends ElementVO {
       geomShape = shape;
       progress = geom.getProgress();
       stripOnly = geom.isStripOnly();
+      summaryColor = geom.isSummary() ? geom.getSummaryColor() : null;
 
       // a Gantt bar's done share runs from its Start end, the end away from the base, over
       // the progress share of the whole interval. it is kept in the bar's own logic space
@@ -414,6 +415,11 @@ public class BarVO extends ElementVO {
 
    // the colour the bar fills with, a funnel stage stepped toward the card
    private Color getFillColor() {
+      // a summary bar is neutral, not the aesthetic color
+      if(summaryColor != null) {
+         return summaryColor;
+      }
+
       ElementGeometry gobj = (ElementGeometry) getGeometry();
       Color color = gobj.getColor(0);
 
@@ -2385,6 +2391,8 @@ public class BarVO extends ElementVO {
    private double baselineTo = Double.NaN;
    // a segment kept only for its baseline strip, with no bar to draw
    private boolean stripOnly;
+   // the color of a summary bar (a collapsed Gantt group's roll-up), null for a normal bar
+   private Color summaryColor;
    // the centre a clamped bar scales about, pre-screen; null for its own centre
    private Point2D clusterCenter;
    // the bars dodged into this bar's slot, which share its width floor

@@ -24,6 +24,8 @@ import inetsoft.graph.coord.Rect25Coord;
 import inetsoft.graph.element.GraphElement;
 import inetsoft.graph.visual.*;
 
+import java.awt.Color;
+
 /**
  * An interval geomtry captures the information about a range in a coordinate
  * space.
@@ -249,6 +251,28 @@ public class IntervalGeometry extends ElementGeometry {
       this.stripOnly = stripOnly;
    }
 
+   /**
+    * Check if the bar is a summary bar (a collapsed Gantt group's roll-up).
+    */
+   public boolean isSummary() {
+      return summary;
+   }
+
+   /**
+    * Get the color a summary bar is drawn in, null for none.
+    */
+   public Color getSummaryColor() {
+      return summaryColor;
+   }
+
+   /**
+    * Set whether the bar is a summary bar, and the color it is drawn in.
+    */
+   public void setSummary(boolean summary, Color color) {
+      this.summary = summary;
+      this.summaryColor = color;
+   }
+
    private double[] tuple;
    private double interval = 0;
    private int ridx; // row index
@@ -262,4 +286,6 @@ public class IntervalGeometry extends ElementGeometry {
    private double baselineFrom = Double.NaN;
    private double baselineTo = Double.NaN;
    private boolean stripOnly = false;
+   private boolean summary = false;
+   private Color summaryColor;
 }

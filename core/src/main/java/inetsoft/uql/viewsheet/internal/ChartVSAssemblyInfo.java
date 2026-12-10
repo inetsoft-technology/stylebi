@@ -2299,6 +2299,42 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    }
 
    /**
+    * Get the deepest Y level a Gantt shows for this viewer, clamped to the Y fields.
+    * Unset means fully expanded.
+    */
+   public int getGanttDeepestLevel() {
+      String[] names = ganttYFieldNames();
+      int last = Math.max(0, names.length - 1);
+
+      // a level set on other Y fields no longer applies
+      if(ganttDeepestLevel == null || !Arrays.equals(ganttLevelYFields, names)) {
+         return last;
+      }
+
+      return Math.max(0, Math.min(ganttDeepestLevel, last));
+   }
+
+   /**
+    * Set the deepest Y level a Gantt shows for this viewer.
+    */
+   public void setGanttDeepestLevel(int level) {
+      ganttDeepestLevel = level;
+      ganttLevelYFields = ganttYFieldNames();
+   }
+
+   private String[] ganttYFieldNames() {
+      return Arrays.stream(getVSChartInfo().getRTYFields()).map(ChartRef::getFullName)
+         .toArray(String[]::new);
+   }
+
+   /**
+    * Check if the Gantt hides any of its Y levels.
+    */
+   public boolean isGanttCollapsed() {
+      return getGanttDeepestLevel() < Math.max(0, ganttYFieldNames().length - 1);
+   }
+
+   /**
     * Copy the view part assembly info.
     * @param info the specified viewsheet assembly info.
     * @return <tt>true</tt> if changed, <tt>false</tt> otherwise.
@@ -2323,6 +2359,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       // a copy never loses a request
       legendCountPending = legendCountPending || ninfo.legendCountPending;
+
+      // the level carries its binding snapshot, so a changed binding invalidates it on read
+      ganttDeepestLevel = ninfo.ganttDeepestLevel;
+      ganttLevelYFields = ninfo.ganttLevelYFields;
 
       if(!Tool.equalsContent(rdesc, ninfo.rdesc)) {
          rdesc = ninfo.rdesc;
@@ -4137,6 +4177,10 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private transient boolean drillCountGuard = false;
    private transient boolean drillCountPending = false;
    private transient List<String> seededLegendKey;
+   // the viewer's Gantt collapse level; null is fully expanded. Not saved, a clone carries it
+   private transient Integer ganttDeepestLevel;
+   // the full names of the Y fields the level was set on; never mutated
+   private transient String[] ganttLevelYFields;
 
    private static final Logger LOG = LoggerFactory.getLogger(ChartVSAssemblyInfo.class);
 }

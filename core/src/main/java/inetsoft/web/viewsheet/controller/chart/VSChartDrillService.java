@@ -23,14 +23,20 @@ import inetsoft.cluster.*;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.WorksheetEngine;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
+import inetsoft.report.composition.graph.GanttSummaryLevels;
 import inetsoft.report.composition.region.ChartConstants;
 import inetsoft.report.internal.graph.ChangeChartProcessor;
+import inetsoft.uql.XCube;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.ChartRef;
+import inetsoft.uql.viewsheet.graph.GanttChartInfo;
 import inetsoft.uql.viewsheet.graph.VSChartInfo;
+import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
+import inetsoft.uql.viewsheet.internal.VizContext;
 import inetsoft.web.binding.command.SetVSBindingModelCommand;
 import inetsoft.web.binding.model.BindingModel;
 import inetsoft.web.binding.service.VSBindingService;
+import inetsoft.web.graph.GraphBuilder;
 import inetsoft.web.viewsheet.event.chart.VSChartDrillEvent;
 import inetsoft.web.viewsheet.handler.chart.VSChartDrillHandler;
 import inetsoft.web.viewsheet.service.CommandDispatcher;
@@ -107,6 +113,25 @@ public class VSChartDrillService extends VSChartControllerService<VSChartDrillEv
          return VSAssembly.NONE_CHANGED;
       }
 
+      // a modern Gantt's Y drill sets the level of the summary view, the binding is unchanged
+      // (a brushed Gantt draws expanded, but the service has no signal for it: the brush data
+      // is fetched when the graph is built; the axis controls are hidden for it)
+      int ganttHint = applyGanttCollapse(chartAssembly.getChartInfo(), event.getField(),
+                                         event.isDrillUp(),
+                                         GraphBuilder.getCube(chartAssembly,
+                                                              chartAssembly.getXCube()));
+
+      if(ganttHint != NOT_HANDLED) {
+         if(ganttHint != VSAssembly.NONE_CHANGED) {
+            // the cached graph pair holds the level it was drawn at, and is not compared by it
+            box.clearGraph(chartAssembly.getAbsoluteName());
+            BindingModel binding = bindingFactory.createModel(chartAssembly);
+            dispatcher.sendCommand(new SetVSBindingModelCommand(binding));
+         }
+
+         return ganttHint;
+      }
+
       chartDrillHandler.drill(ref, chartAssembly, event.isDrillUp(), viewer, principal, false);
 
       // reset axis height after drill up/down since the height is meaningless with the
@@ -130,6 +155,61 @@ public class VSChartDrillService extends VSChartControllerService<VSChartDrillEv
 
       return VSAssembly.INPUT_DATA_CHANGED;
    }
+
+   /**
+    * Set the collapse level of a modern Gantt from a drill on one of its Y fields.
+    * @return {@link VSAssembly#VIEW_CHANGED} if the level changed, the chart draws again from the
+    *         data it has; {@link VSAssembly#NONE_CHANGED} if the field's control is not enabled
+    *         at the level; {@link #NOT_HANDLED} if the chart or the field does not collapse, and
+    *         the drill is the usual one.
+    */
+   static int applyGanttCollapse(ChartVSAssemblyInfo info, String field, boolean drillUp) {
+      return applyGanttCollapse(info, field, drillUp, null);
+   }
+
+   /**
+    * @param cube the cube of the chart's source, null if none. A cube-level drill turns the
+    *             collapse off, so the drill is the usual one.
+    */
+   static int applyGanttCollapse(ChartVSAssemblyInfo info, String field, boolean drillUp,
+                                 XCube cube)
+   {
+      VSChartInfo chartInfo = info.getVSChartInfo();
+
+      if(!(chartInfo instanceof GanttChartInfo) ||
+         !GanttSummaryLevels.collapseAllowed(chartInfo, cube, VizContext.of(info).modern))
+      {
+         return NOT_HANDLED;
+      }
+
+      ChartRef[] ys = chartInfo.getRTYFields();
+      ChartRef ref = chartInfo.getFieldByName(field, true);
+      int index = -1;
+
+      for(int i = 0; ref != null && i < ys.length; i++) {
+         if(ys[i] == ref) {
+            index = i;
+            break;
+         }
+      }
+
+      if(index < 0) {
+         return NOT_HANDLED;
+      }
+
+      int level = info.getGanttDeepestLevel();
+      int next = GanttSummaryLevels.nextLevel(level, index, drillUp, ys.length);
+
+      if(next == level) {
+         return VSAssembly.NONE_CHANGED;
+      }
+
+      info.setGanttDeepestLevel(next);
+      return VSAssembly.VIEW_CHANGED;
+   }
+
+   /** The result of {@link #applyGanttCollapse} for a drill that is not a Gantt collapse. */
+   static final int NOT_HANDLED = Integer.MIN_VALUE;
 
    private final VSBindingService bindingFactory;
    private final VSChartDrillHandler chartDrillHandler;

@@ -141,6 +141,41 @@ public class VSChartShowDataService extends VSChartControllerService<VSChartShow
    }
 
    /**
+    * The data set the chart's data is shown from: the chart's data with the wrappers that add
+    * rows or columns of their own (brushing, maps, a collapsed Gantt's summaries) taken off.
+    * @param dset the chart's data set.
+    */
+   static DataSet getShownDataSet(DataSet dset) {
+      DataSet filter = dset;
+
+      while(true) {
+         if(filter instanceof VSDataSet) {
+            break;
+         }
+         else if(filter instanceof PairsDataSet) {
+            dset = filter = ((PairsDataSet) filter).getDataSet();
+         }
+         else if(filter instanceof DataSetFilter) {
+            // a collapsed Gantt's summary rows and columns are not data
+            boolean useBase = filter instanceof BrushDataSet ||
+               filter instanceof GeoDataSet ||
+               filter instanceof MappedDataSet ||
+               filter instanceof GanttSummaryDataSet;
+            filter = ((DataSetFilter) filter).getDataSet();
+
+            if(useBase) {
+               dset = filter;
+            }
+         }
+         else {
+            break;
+         }
+      }
+
+      return dset;
+   }
+
+   /**
     * Apply changes to the table lens and return it. If the dispatcher is available,
     * send the table data.
     */
@@ -173,29 +208,7 @@ public class VSChartShowDataService extends VSChartControllerService<VSChartShow
       }
 
       boolean isMap = dset instanceof GeoDataSet;
-      DataSet filter = dset;
-
-      while(true) {
-         if(filter instanceof VSDataSet) {
-            break;
-         }
-         else if(filter instanceof PairsDataSet) {
-            dset = filter = ((PairsDataSet) filter).getDataSet();
-         }
-         else if(filter instanceof DataSetFilter) {
-            boolean useBase = filter instanceof BrushDataSet ||
-               filter instanceof GeoDataSet ||
-               filter instanceof MappedDataSet;
-            filter = ((DataSetFilter) filter).getDataSet();
-
-            if(useBase) {
-               dset = filter;
-            }
-         }
-         else {
-            break;
-         }
-      }
+      dset = getShownDataSet(dset);
 
       // Bug #38011, don't show special column used to bind the background shape in script
       if(isMap && (dset instanceof ExpandableDataSet) &&

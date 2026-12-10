@@ -129,7 +129,7 @@ public class ChartArea extends DefaultArea {
     * Constructor.
     */
    public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI, ChartInfo cinfo) {
-      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null, false);
+      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null, false, -1);
    }
 
    /**
@@ -140,13 +140,13 @@ public class ChartArea extends DefaultArea {
    public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI, ChartInfo cinfo,
                     boolean modern)
    {
-      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null, modern);
+      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, null, modern, -1);
    }
 
    public ChartArea(VGraph vgraph, EGraph egraph, DataSet data, String linkURI,
                     ChartInfo cinfo, String chartName)
    {
-      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, chartName, false);
+      this(vgraph, vgraph, egraph, data, linkURI, cinfo, null, false, false, chartName, false, -1);
    }
 
    /**
@@ -175,7 +175,7 @@ public class ChartArea extends DefaultArea {
    {
       this(graphPair.getRealSizeVGraph(), graphPair.getExpandedVGraph(),
            graphPair.getEGraph(), graphPair.getData(), linkURI, cinfo, cube,
-           drill, lightWeight, chartName, graphPair.isModern());
+           drill, lightWeight, chartName, graphPair.isModern(), graphPair.getGanttLevel());
       this.cscript = graphPair.isChangedByScript();
    }
 
@@ -189,11 +189,12 @@ public class ChartArea extends DefaultArea {
     */
    private ChartArea(VGraph vgraph, VGraph evgraph, EGraph egraph, DataSet data,
                      String linkURI, ChartInfo cinfo, XCube cube, boolean drill,
-                     boolean lightWeight, String chartName, boolean modern)
+                     boolean lightWeight, String chartName, boolean modern, int ganttLevel)
    {
       super(vgraph, GTool.getFlipYTransform(vgraph));
 
       this.modern = modern;
+      this.ganttLevel = ganttLevel;
       this.setLightWeight(lightWeight);
       this.cube = cube;
       this.vgraph = vgraph;
@@ -331,7 +332,7 @@ public class ChartArea extends DefaultArea {
          false, DROP_REGION_X, getAxisBounds(Coordinate.TOP_AXIS),
          getAxisLayoutBounds(Coordinate.TOP_AXIS), X_AXIS, etrans,
          getEAxisBounds(Coordinate.TOP_AXIS), true, cinfo, cube,
-         evgraph.getAxesAt(Coordinate.TOP_AXIS), drill, egraph);
+         evgraph.getAxesAt(Coordinate.TOP_AXIS), drill, egraph, ganttLevel);
 
       // init judge is waterfall or not
       axes = groupAxes(evgraph.getAxesAt(Coordinate.LEFT_AXIS));
@@ -353,7 +354,7 @@ public class ChartArea extends DefaultArea {
          false, DROP_REGION_X, getAxisBounds(Coordinate.BOTTOM_AXIS),
          getAxisLayoutBounds(Coordinate.BOTTOM_AXIS), X_AXIS, etrans,
          getEAxisBounds(Coordinate.BOTTOM_AXIS), false, cinfo, cube,
-         evgraph.getAxesAt(Coordinate.BOTTOM_AXIS), drill, egraph);
+         evgraph.getAxesAt(Coordinate.BOTTOM_AXIS), drill, egraph, ganttLevel);
 
       // get leftYAxisArea
       axes = groupAxes(evgraph.getAxesAt(Coordinate.LEFT_AXIS));
@@ -373,7 +374,7 @@ public class ChartArea extends DefaultArea {
          false, DROP_REGION_Y, getAxisBounds(Coordinate.LEFT_AXIS),
          getAxisLayoutBounds(Coordinate.LEFT_AXIS), Y_AXIS, etrans,
          getEAxisBounds(Coordinate.LEFT_AXIS), false, cinfo, cube,
-         evgraph.getAxesAt(Coordinate.LEFT_AXIS), drill, egraph);
+         evgraph.getAxesAt(Coordinate.LEFT_AXIS), drill, egraph, ganttLevel);
 
       // get rightYAxisArea
       axes = groupAxes(evgraph.getAxesAt(Coordinate.RIGHT_AXIS));
@@ -394,7 +395,7 @@ public class ChartArea extends DefaultArea {
          false, DROP_REGION_Y, getAxisBounds(Coordinate.RIGHT_AXIS),
          getAxisLayoutBounds(Coordinate.RIGHT_AXIS), Y_AXIS, etrans,
          getEAxisBounds(Coordinate.RIGHT_AXIS), true, cinfo, cube,
-         evgraph.getAxesAt(Coordinate.RIGHT_AXIS), drill, egraph);
+         evgraph.getAxesAt(Coordinate.RIGHT_AXIS), drill, egraph, ganttLevel);
 
       if(vgraph.getXTitle() != null || gbounds.hasFacetBorder(Coordinate.BOTTOM_AXIS)) {
          this.xTitleArea = new TitleArea(vgraph.getXTitle(), "x",
@@ -1373,6 +1374,8 @@ public class ChartArea extends DefaultArea {
    private boolean hasLegend;
    private boolean cscript;
    private final boolean modern;
+   // the deepest Y level of a Gantt with level controls on its axis, -1 if none
+   private final int ganttLevel;
    private boolean drill = true;
    private IndexedSet<String> palette;
    private String linkURI;

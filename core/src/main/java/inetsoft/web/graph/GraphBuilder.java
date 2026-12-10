@@ -1414,6 +1414,12 @@ public class GraphBuilder {
          valueIndex = getIndex(((LabelArea) childArea).getLabel());
       }
 
+      // a Gantt summary bar has no row: it selects by its group's dimension values
+      if(childArea instanceof InteractiveArea iarea && iarea.getGroupValues() != null) {
+         parentValues = iarea.getGroupValues().stream()
+            .map(str -> getIndex(str)).collect(Collectors.toList());
+      }
+
       if(childArea != null) {
          ChartAreaInfo chartAreaInfo = childArea.getChartAreaInfo();
 
