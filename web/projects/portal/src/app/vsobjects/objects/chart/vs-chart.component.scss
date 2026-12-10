@@ -33,7 +33,7 @@
 
 // Base rules keep the legacy box and thumb sizes; only the off-palette literals and the missing
 // focus indicator are corrected here, so a classic dashboard is unchanged apart from those two.
-// The decided redraw is gate-scoped further down.
+// The Modern redraw is gate-scoped further down.
 input[type=range] {
   -webkit-appearance: none;
   appearance: none;
@@ -61,12 +61,6 @@ input[type=range]:focus {
   border-radius: 50%;
   background: var(--inet-primary-color);
   cursor: pointer;
-}
-
-// the shipped ring, drawn outside the white separator the gated thumb carries
-@mixin plot-resizer-thumb-focus {
-  box-shadow: 0 0 0 2px #fff,
-              0 0 0 calc(2px + var(--inet-focus-ring-width)) var(--inet-focus-ring-color);
 }
 
 input[type=range]::-webkit-slider-runnable-track {
@@ -106,37 +100,100 @@ input[type=range]:focus-visible::-moz-range-thumb {
   box-shadow: var(--inet-focus-ring);
 }
 
-// The decided redraw: no container, since the plot is already the surface. The height is a
-// transparent hit area rather than a drawn box, the thumb holds one size in every pointer mode,
+// The Modern look draws each slider as a small pill (surface, hairline, shadow) holding a resize
+// symbol and the slider, anchored to the plot's visible window. The pill gives the track and the
+// thumb a surface this control owns, so their contrast no longer depends on the author-set card
+// colour: the track and thumb use text tokens, the thumb is ringed by the pill surface, and the
+// brand accent comes back only on hover and drag. The thumb holds one size in every pointer mode,
 // and only the grabbable band grows on touch.
 :host-context(.viz-modern) {
+  // the plot bounds arrive as --rs-* custom properties from the template; only this block reads them
+  .chart-plot-resizer-horizontal {
+    left: var(--rs-left, 0px);
+    top: calc(var(--rs-top, 0px) + var(--inet-space-2));
+    width: var(--rs-width, 100%);
+    pointer-events: none;
+  }
+
+  // the container is rotated about its top-left corner, so a wrapper exactly as high as the
+  // container puts the pill's visual centre at the wrapper top: the plot top plus half its height
+  .chart-plot-resizer-vertical {
+    left: calc(var(--rs-left, 0px) + var(--inet-space-2));
+    top: calc(var(--rs-top, 0px) + var(--rs-height, 0px) / 2);
+    height: auto;
+    pointer-events: none;
+  }
+
+  .chart-plot-resizer-horizontal-container,
+  .chart-plot-resizer-vertical-container {
+    display: flex;
+    align-items: center;
+    gap: var(--inet-space-2);
+    padding: var(--inet-space-2);
+    border: 1px solid var(--inet-default-border-color);
+    border-radius: var(--inet-radius-pill);
+    background: var(--inet-shell-surface-default);
+    box-shadow: var(--inet-shadow-low);
+    pointer-events: auto;
+
+    .max-width-icon {
+      display: inline-block;
+      flex: none;
+      font-size: var(--inet-icon-size-sm);
+      line-height: 1;
+      color: var(--inet-text-muted-color);
+    }
+  }
+
   input[type=range] {
+    display: block;
     height: var(--inet-control-height-sm);
     border: 0;
     background: transparent;
   }
 
-  // the ring separates the handle from the bars and gridlines under it, so it stays white on a
-  // dark card for the same reason it is there on a light one
+  input[type=range]::-webkit-slider-runnable-track {
+    background: var(--inet-text-muted-color);
+  }
+
+  input[type=range]::-moz-range-track {
+    background: var(--inet-text-muted-color);
+  }
+
   input[type=range]::-webkit-slider-thumb {
     width: var(--inet-icon-size-sm);
     height: var(--inet-icon-size-sm);
     margin-top: calc((2px - var(--inet-icon-size-sm)) / 2);
-    box-shadow: 0 0 0 2px #fff;
+    background: var(--inet-text-color);
+    box-shadow: 0 0 0 2px var(--inet-shell-surface-default);
   }
 
   input[type=range]::-moz-range-thumb {
     width: var(--inet-icon-size-sm);
     height: var(--inet-icon-size-sm);
-    box-shadow: 0 0 0 2px #fff;
+    background: var(--inet-text-color);
+    box-shadow: 0 0 0 2px var(--inet-shell-surface-default);
+  }
+
+  // this block's thumb rule is more specific than the base hover rule, so it needs its own
+  input[type=range]:hover::-webkit-slider-thumb,
+  input[type=range]:active::-webkit-slider-thumb {
+    background: var(--inet-primary-color-dark);
+  }
+
+  input[type=range]:hover::-moz-range-thumb,
+  input[type=range]:active::-moz-range-thumb {
+    background: var(--inet-primary-color-dark);
   }
 
   input[type=range]:focus-visible::-webkit-slider-thumb {
-    @include plot-resizer-thumb-focus;
+    box-shadow: 0 0 0 2px var(--inet-shell-surface-default),
+                0 0 0 4px var(--inet-text-color);
   }
 
   input[type=range]:focus-visible::-moz-range-thumb {
-    @include plot-resizer-thumb-focus;
+    box-shadow: 0 0 0 2px var(--inet-shell-surface-default),
+                0 0 0 4px var(--inet-text-color);
   }
 }
 
@@ -146,18 +203,120 @@ input[type=range]:focus-visible::-moz-range-thumb {
   }
 }
 
-// Dark: the track is the only themed surface here. The thumb is the brand accent, which already
-// carries its own dark step, and the ring is deliberately fixed.
+// Dark: the pill, track, thumb and symbol take the dark dashboard tokens. .viz-dark implies
+// .viz-modern, so this block needs no second gate; it follows the modern block so that it wins.
+// Hover and drag restate the accent because the dark thumb rule is more specific than the
+// modern hover rule.
 :host-context(.viz-dark) {
+  .chart-plot-resizer-horizontal-container,
+  .chart-plot-resizer-vertical-container {
+    border-color: var(--inet-viz-hairline-dark);
+    background: var(--inet-viz-surface-dark);
+
+    .max-width-icon {
+      color: var(--inet-viz-text-subtle-dark);
+    }
+  }
+
   input[type=range]::-webkit-slider-runnable-track {
-    background: var(--inet-viz-hairline-dark);
+    background: var(--inet-viz-text-subtle-dark);
   }
 
   input[type=range]::-moz-range-track {
-    background: var(--inet-viz-hairline-dark);
+    background: var(--inet-viz-text-subtle-dark);
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    background: var(--inet-viz-text-dark);
+    box-shadow: 0 0 0 2px var(--inet-viz-surface-dark);
+  }
+
+  input[type=range]::-moz-range-thumb {
+    background: var(--inet-viz-text-dark);
+    box-shadow: 0 0 0 2px var(--inet-viz-surface-dark);
+  }
+
+  input[type=range]:hover::-webkit-slider-thumb,
+  input[type=range]:active::-webkit-slider-thumb {
+    background: var(--inet-primary-color-dark);
+  }
+
+  input[type=range]:hover::-moz-range-thumb,
+  input[type=range]:active::-moz-range-thumb {
+    background: var(--inet-primary-color-dark);
+  }
+
+  input[type=range]:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 2px var(--inet-viz-surface-dark),
+                0 0 0 4px var(--inet-viz-text-dark);
+  }
+
+  input[type=range]:focus-visible::-moz-range-thumb {
+    box-shadow: 0 0 0 2px var(--inet-viz-surface-dark),
+                0 0 0 4px var(--inet-viz-text-dark);
   }
 }
 
+// Forced colors drop box-shadows and author colours: system colours carry the pill, track, thumb
+// and symbol, and the focused thumb gets a system-colour outline. The offset is positive (2px, as
+// in the issue): the thumb is Highlight-filled, so an outline inside it would vanish into the
+// fill. Last, so it wins over the dark block.
+@media (forced-colors: active) {
+  :host-context(.viz-modern) {
+    .chart-plot-resizer-horizontal-container,
+    .chart-plot-resizer-vertical-container {
+      border-color: CanvasText;
+      background: Canvas;
+      box-shadow: none;
+
+      .max-width-icon {
+        color: CanvasText;
+      }
+    }
+
+    input[type=range]::-webkit-slider-runnable-track {
+      background: CanvasText;
+    }
+
+    input[type=range]::-moz-range-track {
+      background: CanvasText;
+    }
+
+    input[type=range]::-webkit-slider-thumb,
+    input[type=range]:hover::-webkit-slider-thumb,
+    input[type=range]:active::-webkit-slider-thumb {
+      background: Highlight;
+      box-shadow: none;
+      outline: 1px solid ButtonText;
+    }
+
+    input[type=range]::-moz-range-thumb,
+    input[type=range]:hover::-moz-range-thumb,
+    input[type=range]:active::-moz-range-thumb {
+      background: Highlight;
+      box-shadow: none;
+      outline: 1px solid ButtonText;
+    }
+
+    input[type=range]:focus-visible::-webkit-slider-thumb {
+      box-shadow: none;
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+
+    input[type=range]:focus-visible::-moz-range-thumb {
+      box-shadow: none;
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
+}
+
+// The symbol is drawn by the Modern look only; a classic chart carries the element but shows nothing.
+.chart-plot-resizer-horizontal-container .max-width-icon,
+.chart-plot-resizer-vertical-container .max-width-icon {
+  display: none;
+}
 
 .chart-plot-resizer-horizontal {
   display: flex;

@@ -137,10 +137,18 @@
         [emptyPlotLinkTooltip]="model.emptyPlotLinkModel?.tooltip">
         <!-- chart data annotations rendered at vs-object-container level to avoid stacking context issues -->
         @if (horizontalResizerShown) {
-          <div class="chart-plot-resizer-horizontal">
-            <div class="chart-plot-resizer-horizontal-container">
+          <div class="chart-plot-resizer-horizontal"
+               [style.--rs-left.px]="model.plot?.layoutBounds?.x"
+               [style.--rs-top.px]="model.plot?.layoutBounds?.y"
+               [style.--rs-width.px]="model.plot?.layoutBounds?.width"
+               [style.--rs-height.px]="model.plot?.layoutBounds?.height">
+            <div class="chart-plot-resizer-horizontal-container"
+                 [attr.title]="model.vizModern ? '_#(Plot width)' : null">
+              <i class="max-width-icon" aria-hidden="true"></i>
               <input id="horizontal-resize-slider"
                 type="range"
+                aria-label="_#(Plot width)"
+                [attr.aria-valuetext]="horizontalResizerValueText"
                 [style.width.px]="horizontalResizerLength"
                 [attr.min]="model.initialWidthRatio"
                 [attr.max]="model.maxHorizontalResize"
@@ -152,10 +160,18 @@
           </div>
         }
         @if (verticalResizerShown) {
-          <div class="chart-plot-resizer-vertical">
-            <div class="chart-plot-resizer-vertical-container">
+          <div class="chart-plot-resizer-vertical"
+               [style.--rs-left.px]="model.plot?.layoutBounds?.x"
+               [style.--rs-top.px]="model.plot?.layoutBounds?.y"
+               [style.--rs-width.px]="model.plot?.layoutBounds?.width"
+               [style.--rs-height.px]="model.plot?.layoutBounds?.height">
+            <div class="chart-plot-resizer-vertical-container"
+                 [attr.title]="model.vizModern ? '_#(Plot height)' : null">
+              <i class="max-width-icon" aria-hidden="true"></i>
               <input id="vertical-resize-slider"
                 type="range"
+                aria-label="_#(Plot height)"
+                [attr.aria-valuetext]="verticalResizerValueText"
                 [style.width.px]="verticalResizerLength"
                 [attr.min]="model.initialHeightRatio"
                 [attr.max]="model.maxVerticalResize"
