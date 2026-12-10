@@ -1243,6 +1243,16 @@ public class WizVsService {
                                     ColumnSelection baseColumns)
       throws Exception
    {
+      // applyArea is a chart-only option; "axis" in particular would otherwise be silently ignored here.
+      for(ApplyHighlightModel.Highlight rule : hm.getHighlights()) {
+         if("axis".equals(rule.getApplyArea())) {
+            throw new IllegalArgumentException(
+               "highlight '" + rule.getName() + "': applyArea \"axis\" is for chart axis labels and does " +
+               "not apply to table '" + assembly.getName() + "'. Remove applyArea (use applyRow to style the " +
+               "whole row).");
+         }
+      }
+
       ViewsheetSandbox box = rvs.getViewsheetSandbox()
          .orElseThrow(() -> new IllegalStateException("ViewsheetSandbox is empty"));
       VSTableLens lens = box.getVSTableLens(assembly.getAbsoluteName(), false);
