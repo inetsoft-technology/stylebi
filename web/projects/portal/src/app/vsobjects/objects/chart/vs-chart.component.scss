@@ -124,6 +124,13 @@ input[type=range]:focus-visible::-moz-range-thumb {
     pointer-events: none;
   }
 
+  // the pill now sits over the plot, where the chart tiles are drawn: without a z-index of its own
+  // the tiles take the press and the vertical slider can neither be grabbed nor kept after a
+  // release (the horizontal container already has one in the base rules)
+  .chart-plot-resizer-vertical-container {
+    z-index: 1;
+  }
+
   .chart-plot-resizer-horizontal-container,
   .chart-plot-resizer-vertical-container {
     display: flex;
