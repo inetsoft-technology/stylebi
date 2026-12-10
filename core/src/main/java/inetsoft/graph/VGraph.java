@@ -201,7 +201,9 @@ public class VGraph extends BoundedContainer {
          return false;
       }
 
-      if(coord instanceof RectCoord) {
+      // the marimekko has a left percent axis like a bar chart, and its top axis labels are
+      // inside the coordinate, so the row above the coordinate does not collide with them
+      if(coord instanceof RectCoord || coord instanceof MekkoCoord) {
          return true;
       }
 
@@ -1140,14 +1142,23 @@ public class VGraph extends BoundedContainer {
    private double getLaneAnchor(boolean left, double coordx, double coordw) {
       double outer = left ? coordx : coordx + coordw;
 
-      if(!(coord instanceof RectCoord)) {
+      int position = left ? Coordinate.LEFT_AXIS : Coordinate.RIGHT_AXIS;
+      DefaultAxis axis;
+      Scale scale;
+
+      if(coord instanceof RectCoord) {
+         RectCoord rect = (RectCoord) coord;
+         axis = rect.getAxisAt(position);
+         scale = rect.getScaleAt(position);
+      }
+      else if(coord instanceof MekkoCoord) {
+         // the percent axis is on the left only
+         axis = ((MekkoCoord) coord).getAxisAt(position);
+         scale = axis == null ? null : axis.getScale();
+      }
+      else {
          return outer;
       }
-
-      RectCoord rect = (RectCoord) coord;
-      int position = left ? Coordinate.LEFT_AXIS : Coordinate.RIGHT_AXIS;
-      DefaultAxis axis = rect.getAxisAt(position);
-      Scale scale = rect.getScaleAt(position);
 
       // the labels of a crossing axis are inside of the plot
       if(axis == null || !axis.isLabelVisible() ||
