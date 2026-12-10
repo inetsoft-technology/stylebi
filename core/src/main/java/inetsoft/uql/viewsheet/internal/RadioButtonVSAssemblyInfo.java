@@ -21,6 +21,7 @@ import inetsoft.report.StyleConstants;
 import inetsoft.report.TableDataPath;
 import inetsoft.uql.CompositeValue;
 import inetsoft.uql.asset.internal.AssetUtil;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.util.Tool;
 import inetsoft.util.css.CSSConstants;
@@ -255,8 +256,10 @@ public class RadioButtonVSAssemblyInfo extends ListInputVSAssemblyInfo
 
       boolean contained = false;
 
-      int index = findSelectedIndex(selectedObject, values,
-                                    v -> getInputData(getDataType(), v));
+      // the blank item of a non-string list is null once converted, so a stored "" (the boolean
+      // blank) and null are one blank; compare it as null so validate is stable (Bug #83665)
+      Object selected = isBlankNonString(selectedObject) ? null : selectedObject;
+      int index = findSelectedIndex(selected, values, v -> getInputData(getDataType(), v));
 
       if(index >= 0) {
          selectedObject = values[index];
@@ -267,6 +270,23 @@ public class RadioButtonVSAssemblyInfo extends ListInputVSAssemblyInfo
       if(!contained && (getListData() != null && getListData().isBinding() || values.length > 0)) {
          selectedObject = values.length > 0 ? values[0] : null;
       }
+   }
+
+   /**
+    * Get the selected value for data use (variables, conditions, shared filters). The blank item
+    * of a non-string list is displayed as "" but stands for NULL, so a condition such as
+    * <tt>col = $(var)</tt> is ignored instead of becoming <tt>col = false</tt> (Bug #83665, same
+    * as the combo box, Bug #83521). The display value of {@link #getSelectedObject()} is unchanged.
+    * @return the selected object, or null for the blank item of a non-string list.
+    */
+   public Object getSelectedDataObject() {
+      Object obj = getSelectedObject();
+      return isBlankNonString(obj) ? null : obj;
+   }
+
+   private boolean isBlankNonString(Object obj) {
+      String type = getDataType();
+      return "".equals(obj) && !XSchema.STRING.equals(type) && !XSchema.CHAR.equals(type);
    }
 
    /**
