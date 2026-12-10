@@ -153,7 +153,18 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
     * @param dtype the data type of the aggregated column, as resolved from the table.
     */
    public String getExpression(AggregateHelper helper, String dtype) {
-      if(!needsBigintCast(helper.getDBType(), formula, dtype)) {
+      return getExpression(helper, dtype, java.sql.Types.NULL);
+   }
+
+   /**
+    * Get the SQL expression for this aggregate, also taking the sql type of the source column
+    * into account (Bug #83756).
+    * @param helper the aggregate helper.
+    * @param dtype the data type of the aggregated column, as resolved from the table.
+    * @param sqlType the java.sql.Types of the source column, <tt>Types.NULL</tt> if unknown.
+    */
+   public String getExpression(AggregateHelper helper, String dtype, int sqlType) {
+      if(!needsBigintCast(helper.getDBType(), formula, dtype, sqlType)) {
          return getExpression(helper);
       }
 
@@ -186,11 +197,22 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
     * @param dtype the data type of the aggregated column.
     */
    public static boolean needsBigintCast(String dbType, AggregateFormula formula, String dtype) {
+      return needsBigintCast(dbType, formula, dtype, java.sql.Types.NULL);
+   }
+
+   /**
+    * Check if the operand of a pushed aggregate must be widened, also using the sql type of
+    * the source column.
+    * @param sqlType the java.sql.Types of the source column, <tt>Types.NULL</tt> if unknown.
+    */
+   public static boolean needsBigintCast(String dbType, AggregateFormula formula, String dtype,
+                                         int sqlType)
+   {
       return dbType != null && formula != null &&
          ("sql server".equals(dbType) || "db2".equals(dbType) || "derby".equals(dbType)) &&
          (formula == AggregateFormula.SUM || formula == AggregateFormula.AVG) &&
          (XSchema.INTEGER.equals(dtype) || XSchema.SHORT.equals(dtype) ||
-          XSchema.BYTE.equals(dtype) || needsFloatAverage(formula, dtype));
+          XSchema.BYTE.equals(dtype) || needsFloatAverage(formula, dtype, sqlType));
    }
 
    /**
@@ -198,14 +220,21 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
     * (Bug #83552). A SUM of a BIGINT needs no widening, and an average that keeps the input
     * type (formula.avg.keep.type) is intended to be integral. A column whose type was changed
     * to Double or Float in the worksheet can still be BIGINT in the database, because the
-    * declared type is only a label, so those types are widened too (Bug #83756); widening a
-    * real floating point column by a FLOAT zero does not change its average.
+    * declared type is only a label (Bug #83756). Such a column is widened only when the real
+    * source type is known to be integral: a DECIMAL column, expression, mirror or join that is
+    * labelled Double must stay unchanged to keep its decimal arithmetic (Bug #82569).
     */
-   private static boolean needsFloatAverage(AggregateFormula formula, String dtype) {
+   private static boolean needsFloatAverage(AggregateFormula formula, String dtype, int sqlType) {
       return formula == AggregateFormula.AVG &&
-         (XSchema.LONG.equals(dtype) || XSchema.DOUBLE.equals(dtype) ||
-          XSchema.FLOAT.equals(dtype)) &&
+         (XSchema.LONG.equals(dtype) ||
+          (XSchema.DOUBLE.equals(dtype) || XSchema.FLOAT.equals(dtype)) &&
+          isIntegralSqlType(sqlType)) &&
          AggregateFormula.AVG.getDataType() != null;
+   }
+
+   private static boolean isIntegralSqlType(int sqlType) {
+      return sqlType == java.sql.Types.BIGINT || sqlType == java.sql.Types.INTEGER ||
+         sqlType == java.sql.Types.SMALLINT || sqlType == java.sql.Types.TINYINT;
    }
 
    /**
