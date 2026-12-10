@@ -19,8 +19,8 @@
 /**
  * Guards the dark visualization-wizard icons (Feature #80673, shell dark phase 2, PR15). Thirteen
  * light icons `assets/vs-wizard/<stem>.svg` draw a light-tuned neutral; each has a dark twin
- * `assets/shell-dark/vs-wizard/<stem>-dark.svg`. The basename must differ from the light one:
- * Angular emits component-style url() resources unhashed as `media/[name]`, so two files collide.
+ * `assets/shell-dark/vs-wizard/<stem>-dark.svg`. The twins are plain asset paths in TS strings; the
+ * `-dark` suffix is the convention that `wizardIconSrc` builds.
  *
  * Recipe. A twin is its light icon through this neutral map, and nothing else (series colours keep
  * their bytes; every match is case-insensitive and asserts its exact count; the twin keeps the
@@ -237,8 +237,11 @@ describe("dark wizard icons (PR15)", () => {
    });
 
    it("meets the planned ratios on the canvas", () => {
-      const primary = read(src, "scss", "_variables.scss")
-         .match(/--inet-primary-color:\s*(#[0-9A-Fa-f]{6});/)[1].toUpperCase();
+      // the plus disc's own fill, read from the twin (not a token)
+      const fills = read(src, "assets", "shell-dark", "vs-wizard", "plus-dark.svg")
+         .match(/fill:(#[0-9A-Fa-f]{6});stroke:none/g) || [];
+      expect(fills.length, "the plus disc's fill in plus-dark.svg").toBe(1);
+      const primary = fills[0].slice("fill:".length, "fill:".length + 7).toUpperCase();
       expect(primary).toBe("#ED711C");
 
       expectRatio(ratio(BORDER_STRONG, CANVAS), 2.55, "V1 neutrals"); // accepted: decorative, mirrors light (Q4)

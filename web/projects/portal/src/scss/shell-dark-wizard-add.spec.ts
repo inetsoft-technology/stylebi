@@ -179,6 +179,8 @@ describe("wizard Click to Add tile in the dark shell (PR15)", () => {
       const planned: [string, string, number][] = [
          ["rest text", muted, 7.37],
          ["hover", primary, 5.51],
+         // V10 accepted: the rest frame only outlines the tile; its text and orange plus carry it (Q4);
+         // 2.55 token, renders 1.79 on a half pixel
          ["rest frame", border, 2.55],
       ];
 
