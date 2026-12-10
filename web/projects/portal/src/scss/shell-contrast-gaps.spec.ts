@@ -319,6 +319,8 @@ describe("dark shell: secondary text on a selected row (Bug #81984)", () => {
          "a tile's pressed state, not a selected row",
       "app/binding/editor/chart/aesthetic/shape-pane.scss: .sp-cell--selected, .sp-cell--selected:hover, .sp-cell--selected:active":
          "a shape glyph tile: it holds no secondary text",
+      "app/binding/widget/chart-style-pane.component.scss: :host-context(.shell-dark) .chart-style-pane--modern .chart-style-item--selected, :host-context(.shell-dark) .chart-style-pane--modern .chart-style-item--selected:hover":
+         "the chart type popup's selected card (#9548): it holds only its icon and a --inet-text-color label, never muted",
       "app/composer/gui/ws/editor/ws-details-pane.component.scss: .bg-button-toggled":
          "a toggled toolbar button, not a row; its label is outside this fix's scope",
    };
