@@ -102,6 +102,29 @@ public final class ResolvedCell implements Serializable {
       this.radius = radius;
    }
 
+   public int getBoxX() {
+      return boxX;
+   }
+
+   public int getBoxY() {
+      return boxY;
+   }
+
+   public int getBoxWidth() {
+      return boxWidth;
+   }
+
+   public int getBoxHeight() {
+      return boxHeight;
+   }
+
+   public void setBox(int x, int y, int width, int height) {
+      this.boxX = x;
+      this.boxY = y;
+      this.boxWidth = width;
+      this.boxHeight = height;
+   }
+
    private final int row;
    private final int col;
    private final int rowSpan;
@@ -113,4 +136,8 @@ public final class ResolvedCell implements Serializable {
    private final List<ResolvedLine> lines = new ArrayList<>();
    private Color background;
    private int radius;
+   private int boxX;
+   private int boxY;
+   private int boxWidth;
+   private int boxHeight;
 }

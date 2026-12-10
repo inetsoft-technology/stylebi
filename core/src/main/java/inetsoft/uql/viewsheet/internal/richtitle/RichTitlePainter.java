@@ -62,10 +62,11 @@ public class RichTitlePainter implements Painter {
          return;
       }
 
-      int arc = Math.min(2 * cell.getRadius(), Math.min(cell.getWidth(), cell.getHeight()));
+      int arc = Math.min(2 * cell.getRadius(), Math.min(cell.getBoxWidth(), cell.getBoxHeight()));
       g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
       g2.setColor(cell.getBackgroundColor());
-      g2.fillRoundRect(cx, cy, cell.getWidth(), cell.getHeight(), arc, arc);
+      g2.fillRoundRect(cx + cell.getBoxX(), cy + cell.getBoxY(), cell.getBoxWidth(),
+                       cell.getBoxHeight(), arc, arc);
    }
 
    protected void drawRun(Graphics g, ResolvedRun run, float x, float baseline) {

@@ -68,11 +68,32 @@ class RichTitleXmlTest {
       assertEquals("#0f766e", cell.getBox().getBackground().toAttribute());
       assertEquals(18, cell.getBox().getRadius());
       assertEquals(new Insets(6, 12, 6, 12), cell.getBox().getPadding());
+      assertTrue(cell.getBox().isFill());
+      assertFalse(findCell(title, 1, 2).getBox().isFill());
 
       TitleRun r2 = cell.getRuns().get(1);
       assertEquals("r2", r2.getId());
       assertTrue(r2 instanceof TextRun);
       assertTrue(r2.isBreakBefore());
+   }
+
+   @Test
+   void theFillFlagRoundTripsAndIsOmittedWhenOff() throws Exception {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r1", "x"));
+      CellBox box = new CellBox();
+      box.setFill(true);
+      cell.setBox(box);
+      title.getCells().add(cell);
+      String xml = write(title);
+      assertTrue(xml.contains("fill=\"true\""), xml);
+      assertTrue(findCell(parse(xml), 0, 0).getBox().isFill());
+
+      box.setFill(false);
+      xml = write(title);
+      assertFalse(xml.contains("fill="), xml);
+      assertFalse(findCell(parse(xml), 0, 0).getBox().isFill());
    }
 
    @Test

@@ -33,7 +33,8 @@ function line(x: number, top: number, runs: any[]) {
 function cell(row: number, col: number, x: number, y: number, width: number, height: number,
               lines: any[], background: string = null, radius: number = 0)
 {
-   return { row, col, rowSpan: 1, colSpan: 1, x, y, width, height, background, radius, lines };
+   return { row, col, rowSpan: 1, colSpan: 1, x, y, width, height, background, radius, lines,
+            boxX: 4, boxY: 2, boxWidth: 30, boxHeight: 20 };
 }
 
 function createModel(): RichTitleModel {
@@ -104,10 +105,23 @@ describe("VSRichTitle", () => {
       expect(target.textContent).toBe("Target ");
    });
 
-   it("paints a cell box", () => {
+   it("paints the box at its rectangle", () => {
       const cellEl = el.querySelectorAll(".rich-title-cell")[4] as HTMLElement;
-      expect(cellEl.style.background).toContain("rgb(15, 118, 110)");
-      expect(cellEl.style.borderRadius).toBe("18px");
+      const boxes = cellEl.querySelectorAll(".rich-title-box");
+      expect(boxes.length).toBe(1);
+      const box = boxes[0] as HTMLElement;
+      expect(box.style.left).toBe("4px");
+      expect(box.style.top).toBe("2px");
+      expect(box.style.width).toBe("30px");
+      expect(box.style.height).toBe("20px");
+      expect(box.style.background).toContain("rgb(15, 118, 110)");
+      expect(box.style.borderRadius).toBe("18px");
+      expect(cellEl.style.background).toBe("");
+   });
+
+   it("draws no box without a background", () => {
+      const cellEl = el.querySelectorAll(".rich-title-cell")[0] as HTMLElement;
+      expect(cellEl.querySelector(".rich-title-box")).toBeNull();
    });
 
    it("clips instead of wrapping", () => {

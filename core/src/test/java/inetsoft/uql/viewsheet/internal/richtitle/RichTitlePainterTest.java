@@ -134,6 +134,28 @@ class RichTitlePainterTest {
    }
 
    @Test
+   void fillsOnlyTheHugBox() {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      row();
+      row();
+      text(0, 0, "BIG", F20);
+      TitleCell cell = text(0, 1, "OK", F10);
+      CellBox box = new CellBox();
+      box.setPadding(new Insets(2, 8, 2, 8));
+      box.setBackground(RunColor.parse("#fde8e8"));
+      cell.setBox(box);
+      text(1, 1, "LONGER TEXT", F10);
+      Recorder p = new Recorder(RichTitleLayout.layout(title, content, 400, M));
+      BufferedImage img = new BufferedImage(120, 40, BufferedImage.TYPE_INT_ARGB);
+      Graphics2D g = img.createGraphics();
+      p.paint(g, 0, 0, 120, 40);
+      g.dispose();
+      assertEquals(0xfffde8e8, img.getRGB(46 + 29 + 13, 8 + 9));
+      assertEquals(0, img.getRGB(46 + 2, 2) >>> 24);
+   }
+
+   @Test
    void preferredSizeIsTheContent() {
       ResolvedRichTitle rt = twoRows();
       rt.setOffsetY(5);

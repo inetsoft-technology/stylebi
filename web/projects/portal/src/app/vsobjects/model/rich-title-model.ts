@@ -47,6 +47,10 @@ export interface RichTitleCellModel {
    height: number;
    background?: string;
    radius: number;
+   boxX: number;
+   boxY: number;
+   boxWidth: number;
+   boxHeight: number;
    lines: RichTitleLineModel[];
 }
 

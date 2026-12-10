@@ -7,9 +7,16 @@
       [style.top.px]="cell.y"
       [style.width.px]="cell.width"
       [style.height.px]="cell.height"
-      [style.background]="cell.background"
-      [style.border-radius.px]="cell.radius"
       style="overflow: hidden">
+      @if(cell.background) {
+        <div class="rich-title-box"
+          [style.left.px]="cell.boxX"
+          [style.top.px]="cell.boxY"
+          [style.width.px]="cell.boxWidth"
+          [style.height.px]="cell.boxHeight"
+          [style.background]="cell.background"
+          [style.border-radius.px]="cell.radius"></div>
+      }
       @for (line of cell.lines; track $index) {
         <div class="rich-title-line"
           [style.left.px]="line.x"

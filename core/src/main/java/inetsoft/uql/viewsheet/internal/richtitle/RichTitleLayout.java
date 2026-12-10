@@ -438,6 +438,29 @@ public final class RichTitleLayout {
          top += line.height;
       }
 
+      if(box != null) {
+         if(box.isFill() || cell.getLines().isEmpty()) {
+            cell.setBox(0, 0, item.width, item.height);
+         }
+         else {
+            int minX = Integer.MAX_VALUE;
+            int minY = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE;
+            int maxY = Integer.MIN_VALUE;
+
+            for(ResolvedLine line : cell.getLines()) {
+               minX = Math.min(minX, line.getX());
+               minY = Math.min(minY, line.getTop());
+               maxX = Math.max(maxX, line.getX() + line.getWidth());
+               maxY = Math.max(maxY, line.getTop() + line.getHeight());
+            }
+
+            Insets p = box.getPadding();
+            cell.setBox(minX - p.left, minY - p.top, maxX - minX + p.left + p.right,
+                        maxY - minY + p.top + p.bottom);
+         }
+      }
+
       return cell;
    }
 

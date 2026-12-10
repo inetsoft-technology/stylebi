@@ -178,6 +178,10 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
                          "\"");
          }
 
+         if(box.isFill()) {
+            writer.print(" fill=\"true\"");
+         }
+
          writer.println("/>");
       }
 
@@ -244,6 +248,7 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          box.setBackground(RunColor.parse(Tool.getAttribute(bnode, "bg")));
          box.setForeground(RunColor.parse(Tool.getAttribute(bnode, "fg")));
          box.setRadius(parseInt(bnode, "radius", 0));
+         box.setFill("true".equals(Tool.getAttribute(bnode, "fill")));
          String padding = Tool.getAttribute(bnode, "padding");
 
          if(padding != null) {

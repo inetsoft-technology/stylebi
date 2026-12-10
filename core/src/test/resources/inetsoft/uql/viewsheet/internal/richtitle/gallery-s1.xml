@@ -22,7 +22,7 @@
   <pattern name="C"><richTitle>
     <column width="auto" align="center"/><column width="fill" align="start"/><column width="auto" align="end"/>
     <row height="0" vAlign="baseline"/><row height="0" vAlign="baseline"/>
-    <cell row="0" col="0" rowSpan="2"><box bg="#0f766e" fg="#ffffff" radius="18" padding="6,12,6,12"/>
+    <cell row="0" col="0" rowSpan="2"><box bg="#0f766e" fg="#ffffff" radius="18" padding="6,12,6,12" fill="true"/>
       <text id="r1" font="Roboto-BOLD-28"><value><![CDATA[98.2%]]></value></text>
       <text id="r2" font="Roboto-BOLD-12" breakBefore="true"><value><![CDATA[SLA]]></value></text>
     </cell>

@@ -57,6 +57,14 @@ public class CellBox implements Cloneable, Serializable {
       this.padding = padding;
    }
 
+   public boolean isFill() {
+      return fill;
+   }
+
+   public void setFill(boolean fill) {
+      this.fill = fill;
+   }
+
    @Override
    public CellBox clone() {
       try {
@@ -76,17 +84,18 @@ public class CellBox implements Cloneable, Serializable {
       }
 
       CellBox box = (CellBox) obj;
-      return radius == box.radius && Objects.equals(background, box.background) &&
+      return radius == box.radius && fill == box.fill && Objects.equals(background, box.background) &&
          Objects.equals(foreground, box.foreground) && Objects.equals(padding, box.padding);
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(background, foreground, radius, padding);
+      return Objects.hash(background, foreground, radius, padding, fill);
    }
 
    private RunColor background;
    private RunColor foreground;
    private int radius = 0;
+   private boolean fill = false;
    private Insets padding = new Insets(3, 8, 3, 8);
 }

@@ -305,6 +305,43 @@ class RichTitleLayoutTest {
       assertEquals(18, c.getRadius());
    }
 
+   private void hugGrid(boolean fill) {
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
+      col(TitleColumn.Width.AUTO, TitleColumn.Align.END);
+      row(0, TitleRow.VAlign.BASELINE);
+      row(0, TitleRow.VAlign.BASELINE);
+      text(0, 0, "BIG", F20);
+      TitleCell cell = text(0, 1, "OK", F10);
+      CellBox box = new CellBox();
+      box.setPadding(new Insets(2, 8, 2, 8));
+      box.setBackground(RunColor.parse("#fde8e8"));
+      box.setFill(fill);
+      cell.setBox(box);
+      text(1, 1, "LONGER TEXT", F10);
+   }
+
+   @Test
+   void aBoxHugsItsText() {
+      hugGrid(false);
+      ResolvedCell c = at(layout(400), 0, 1);
+      assertEquals(55, c.getWidth());
+      assertEquals(26, c.getHeight());
+      assertEquals(29, c.getBoxX());
+      assertEquals(8, c.getBoxY());
+      assertEquals(26, c.getBoxWidth());
+      assertEquals(18, c.getBoxHeight());
+   }
+
+   @Test
+   void aFillBoxCoversTheCell() {
+      hugGrid(true);
+      ResolvedCell c = at(layout(400), 0, 1);
+      assertEquals(0, c.getBoxX());
+      assertEquals(0, c.getBoxY());
+      assertEquals(55, c.getBoxWidth());
+      assertEquals(26, c.getBoxHeight());
+   }
+
    @Test
    void cellsOutsideTheGridAreSkippedAndSpansClamped() {
       col(TitleColumn.Width.AUTO, TitleColumn.Align.START);
