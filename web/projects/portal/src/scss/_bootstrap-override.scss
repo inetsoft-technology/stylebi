@@ -1017,9 +1017,10 @@ a:not([href]) {
 
 // Classic: main's resting border of the default button, the token the classic palette restores
 // (--inet-button-default-border-color, #105e5a). The rule above reads the shell's neutral border, so
-// the restored token was never used (Bug #83155). Not in the dark shell, which keeps its tokens. The
+// the restored token was never used (Bug #83155). Not in the dark shell, which keeps its tokens, and not on
+// a themed page, where the classic token block is skipped and the token is the shell's (transparent). The
 // weight (0,3,1) beats the rule above and stays under the hover/focus/active states ((0,4,0)).
-:where(:root:not(.shell-dark)) body.viz-classic .btn.btn-default {
+:where(:root:not(.shell-dark):not(.custom-theme)) body.viz-classic .btn.btn-default {
   border-color: var(--inet-button-default-border-color);
 }
 

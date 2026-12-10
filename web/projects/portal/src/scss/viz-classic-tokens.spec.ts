@@ -233,8 +233,9 @@ describe("body.viz-classic tokens", () => {
 
    it("gives a classic default button main's resting border (Bug #83155)", () => {
       const override = read("_bootstrap-override.scss").replace(/\r\n/g, "\n");
-      const start = override.indexOf("\n:where(:root:not(.shell-dark)) body.viz-classic .btn.btn-default {");
+      const start = override.indexOf("\n:where(:root:not(.shell-dark):not(.custom-theme)) body.viz-classic .btn.btn-default {");
 
+      // gated like the token block that sets #105e5a: a themed page has no such token
       expect(start).toBeGreaterThan(-1);
       expect(override.slice(start, closing(override, opening(override, start))))
          .toMatch(/border-color: var\(--inet-button-default-border-color\)/);
