@@ -67,12 +67,27 @@ const DARK_RULE: Rule = {
    body: "border-color: var(--inet-primary-color) !important;",
 };
 
+// The selected frame's ring, dark only. The object is W x H at the frame's content origin (1,1), so
+// it covers the frame's right and bottom border; the ring is drawn outside the object instead.
+const RING_RULE: Rule = {
+   selector: ":host-context(.shell-dark) .wizard-object-container .object-border.selected-bd::after",
+   body: "content: \"\"; position: absolute; top: 0; left: 0; right: -2px; bottom: -2px; " +
+      "border: 1px solid var(--inet-primary-color); pointer-events: none; z-index: 199;",
+};
+
 // the dark rule as Angular scopes it: :host-context() yields the host-is-the-ancestor form and the
 // descendant form
 const ENCAPSULATED = [
    ".shell-dark[_nghost-c1] .wizard-object-container[_ngcontent-c1] .object-border.selected-bd[_ngcontent-c1]",
    ".shell-dark [_nghost-c1] .wizard-object-container[_ngcontent-c1] .object-border.selected-bd[_ngcontent-c1]",
 ];
+
+const ENCAPSULATED_RING = ENCAPSULATED.map(s => `${s}::after`);
+
+// a rule body as a property -> value map
+const declarations = (body: string): Map<string, string> => new Map(body.split(";")
+   .map(d => d.trim()).filter(d => d.length > 0)
+   .map(d => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()] as [string, string]));
 
 // The middle number of a compound selector list's specificity: classes, attributes and pseudo-classes.
 // Scoped to the selectors this spec measures: ids and functional pseudo-classes (:not(), :is(), ...)
@@ -149,13 +164,16 @@ describe("wizard object frames in the dark shell (PR15)", () => {
 
    it("draws the selected frame in primary orange in the dark shell only", () => {
       expect(compiled.filter(r => r.selector.includes("shell-dark")), "the rules naming shell-dark")
-         .toEqual([DARK_RULE]);
+         .toEqual([DARK_RULE, RING_RULE]);
 
       const scoped = rulesOf(encapsulateStyle(css, "c1"));
       const dark = scoped.filter(r => r.selector.includes("shell-dark"));
       expect(dark.map(r => ({ selectors: r.selector.split(",").map(s => s.trim()), body: r.body })),
-         "the dark rule as Angular scopes it")
-         .toEqual([{ selectors: ENCAPSULATED, body: DARK_RULE.body }]);
+         "the dark rules as Angular scopes them")
+         .toEqual([
+            { selectors: ENCAPSULATED, body: DARK_RULE.body },
+            { selectors: ENCAPSULATED_RING, body: RING_RULE.body },
+         ]);
 
       // the shared hover/selected rule, scoped; both it and the dark rule are !important, so
       // specificity decides: a selected object that is also hovered stays orange
@@ -174,6 +192,32 @@ describe("wizard object frames in the dark shell (PR15)", () => {
       for(const s of ENCAPSULATED) {
          expect(specificity(s), s).toBe(7);
       }
+   });
+
+   it("rings the selected frame outside the object in the dark shell only", () => {
+      const ring = compiled.filter(r => r.selector === RING_RULE.selector);
+      expect(ring.length, "the ring rule").toBe(1);
+      const d = declarations(ring[0].body);
+
+      // an overlay: it never takes the pointer, so drag, resize, double-click and hover reach the object
+      expect(d.get("pointer-events")).toBe("none");
+      expect(d.get("content")).toBe("\"\"");
+      // containing block: .wizard-object-container (absolute, W x H); .object-border stays unpositioned
+      expect(d.get("position")).toBe("absolute");
+      expect([d.get("top"), d.get("left"), d.get("right"), d.get("bottom")]).toEqual(["0", "0", "-2px", "-2px"]);
+      expect(d.get("border")).toBe("1px solid var(--inet-primary-color)");
+      // above the object, below PR8's handles (z-index 200 in the same stacking context)
+      const z = Number(d.get("z-index"));
+      expect(Number.isInteger(z), `z-index ${d.get("z-index")}`).toBe(true);
+      expect(z).toBeLessThan(200);
+      expect(z).toBeGreaterThan(0);
+      expect(compiled.find(r => r.selector === ".wizard-object-container .handle")?.body).toBe("z-index: 200;");
+
+      // light draws no ring, and nothing positions the frame
+      expect(compiled.filter(r => !r.selector.includes("shell-dark") && r.selector.includes("::after")),
+         "a non-shell-dark ::after").toEqual([]);
+      expect(compiled.filter(r => r.selector.includes("object-border") && !r.selector.includes("::") && /position\s*:/.test(r.body)),
+         "a positioned frame").toEqual([]);
    });
 
    it("counts specificity as the spec needs it", () => {
