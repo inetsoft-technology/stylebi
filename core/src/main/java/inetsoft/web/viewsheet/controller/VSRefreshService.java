@@ -176,6 +176,13 @@ public class VSRefreshService {
             execTimestamp, ExecutionRecord.EXEC_STATUS_SUCCESS, null);
       }
 
+      // Bug #83602: ViewsheetSandbox.reset() swallows the missing-MV ConfirmException thrown for
+      // a selection list and only records it in this thread-local; nothing drains it on the
+      // refresh path. Install a list for the duration of the refresh and deliver only the MV
+      // wait from it (other recorded messages are deliberately not shown, as before).
+      List<Exception> oldAssetExceptions = WorksheetService.ASSET_EXCEPTIONS.get();
+      WorksheetService.ASSET_EXCEPTIONS.set(new ArrayList<>());
+
       try {
          try {
             refreshViewsheet(rvs, bookmarkName, bookmarkUser, initing, checkShareFilter,
@@ -195,6 +202,9 @@ public class VSRefreshService {
             }
          }
 
+         // the list can be replaced while the sheet is reset, so read it here
+         waitForSwallowedMV(WorksheetService.ASSET_EXCEPTIONS.get(), commandDispatcher);
+
          execTimestamp = new Date(System.currentTimeMillis());
          executionRecord.setExecTimestamp(execTimestamp);
          executionRecord.setExecStatus(ExecutionRecord.EXEC_STATUS_SUCCESS);
@@ -210,6 +220,13 @@ public class VSRefreshService {
          throw e;
       }
       finally {
+         if(oldAssetExceptions == null) {
+            WorksheetService.ASSET_EXCEPTIONS.remove();
+         }
+         else {
+            WorksheetService.ASSET_EXCEPTIONS.set(oldAssetExceptions);
+         }
+
          pending.remove(id);
          box.get().unlockWrite();
          LOG.debug("BUG76488-76485-TRACE VSRefreshService.refreshViewsheet write-lock " +
@@ -227,6 +244,25 @@ public class VSRefreshService {
       }
 
       return null;
+   }
+
+   /**
+    * Ask the client to wait for the MV when a missing-MV wait was recorded (and swallowed) while
+    * the sheet was reset. Other recorded exceptions are ignored. waitForMV sends the dialog at
+    * most once per dispatcher.
+    */
+   private void waitForSwallowedMV(List<Exception> exceptions, CommandDispatcher dispatcher) {
+      if(exceptions == null) {
+         return;
+      }
+
+      for(Exception ex : new ArrayList<>(exceptions)) {
+         if(ex instanceof ConfirmException ce &&
+            coreLifecycleService.waitForMV(ce, null, dispatcher))
+         {
+            break;
+         }
+      }
    }
 
    private void refreshViewsheet(RuntimeViewsheet rvs, String bookmarkName, IdentityID bookmarkUser,
