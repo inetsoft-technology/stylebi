@@ -28,6 +28,9 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
+import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.vs.VSObjectTreeNode;
 import inetsoft.web.composer.vs.VSObjectTreeService;
@@ -695,6 +698,50 @@ public class ComposerObjectService {
          }
       }
 
+      return null;
+   }
+
+   @ClusterProxyMethod(WorksheetEngine.CACHE_NAME)
+   @ClusterWriteMethod
+   public Void changeRichTitle(@ClusterProxyKey String vsId, ChangeRichTitleEvent event,
+                               Principal principal, CommandDispatcher dispatcher)
+      throws Exception
+   {
+      RuntimeViewsheet rvs = engine.getViewsheet(vsId, principal);
+      Viewsheet viewsheet = rvs.getViewsheet();
+      VSAssembly assembly = viewsheet.getAssembly(event.getName());
+
+      if(!(assembly instanceof ChartVSAssembly)) {
+         return null;
+      }
+
+      ChartVSAssemblyInfo info = ((ChartVSAssembly) assembly).getChartInfo();
+
+      if(!VizContext.of(info).modern) {
+         return null;
+      }
+
+      RichTitle stored = info.getRichTitle();
+
+      if(event.isToPlain()) {
+         if(stored == null) {
+            return null;
+         }
+
+         VSCompositeFormat titleFormat = info.getFormatInfo().getFormat(TITLEPATH, false);
+         info.setTitleValue(RichTitleText.plainValue(stored, titleFormat));
+         info.setRichTitle(null);
+      }
+      else {
+         info.setRichTitle(RichTitleDrafts.toRichTitle(event.getDraft()));
+
+         if(stored == null) {
+            info.setUserTitleHeight(false);
+            info.setTitleHeightValue(info.getLegacyTitleHeight());
+         }
+      }
+
+      coreLifecycleService.refreshVSAssembly(rvs, assembly, dispatcher);
       return null;
    }
 

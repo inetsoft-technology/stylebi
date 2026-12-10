@@ -31,6 +31,11 @@ import inetsoft.uql.viewsheet.internal.VizMark;
 import inetsoft.web.binding.handler.VSAssemblyInfoHandler;
 import inetsoft.web.composer.vs.VSObjectTreeService;
 import inetsoft.web.composer.vs.event.CopyVSObjectsEvent;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.TextRun;
+import inetsoft.web.composer.vs.objects.event.ChangeRichTitleEvent;
+import inetsoft.web.composer.vs.richtitle.RichTitleDraft;
+import inetsoft.web.composer.vs.richtitle.RichTitleDrafts;
 import inetsoft.web.composer.vs.objects.event.LockVSObjectEvent;
 import inetsoft.web.composer.vs.objects.event.ResizeVSObjectEvent;
 import inetsoft.web.composer.vs.objects.event.ResizeVSObjectTitleEvent;
@@ -523,6 +528,128 @@ class ComposerObjectServiceTest {
       resize(vs, "SelectionList1", 100, 20);
 
       assertEquals(6, list.getSelectionListInfo().getListHeight());
+   }
+
+   @Test
+   void aDraftIsStoredAndRefreshed() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = richChart(vs, true);
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("Sales");
+
+      changeRichTitle(vs, "Chart1", draft, false);
+
+      RichTitle stored = chart.getChartInfo().getRichTitle();
+      assertNotNull(stored);
+      assertEquals("Sales", ((TextRun) stored.getRuns().get(0)).getValue().getDValue());
+      verify(coreLifecycleService, times(1)).refreshVSAssembly(rvs, chart, dispatcher);
+   }
+
+   @Test
+   void aFirstRichTitleClearsTheAuthorHeight() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = richChart(vs, true);
+      chart.getChartInfo().setUserTitleHeight(true);
+      chart.getChartInfo().setTitleHeightValue(60);
+
+      changeRichTitle(vs, "Chart1", RichTitleDrafts.fromPlain("Sales"), false);
+
+      assertFalse(chart.getChartInfo().isUserTitleHeight());
+   }
+
+   @Test
+   void replacingARichTitleKeepsTheAuthorHeight() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = richChart(vs, true);
+      chart.getChartInfo().setRichTitle(RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("A")));
+      chart.getChartInfo().setUserTitleHeight(true);
+      chart.getChartInfo().setTitleHeightValue(60);
+
+      changeRichTitle(vs, "Chart1", RichTitleDrafts.fromPlain("B"), false);
+
+      assertTrue(chart.getChartInfo().isUserTitleHeight());
+      assertEquals(60, chart.getChartInfo().getTitleHeightValue());
+   }
+
+   @Test
+   void convertingToPlainStoresTheD7Value() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = richChart(vs, true);
+      chart.getChartInfo().setRichTitle(
+         RichTitleDrafts.toRichTitle(RichTitleDrafts.fromPlain("=revenue")));
+
+      changeRichTitle(vs, "Chart1", null, true);
+
+      assertEquals("=revenue", chart.getChartInfo().getTitleValue());
+      assertNull(chart.getChartInfo().getRichTitle());
+
+      RichTitleDraft two = RichTitleDrafts.fromPlain("Revenue");
+      RichTitleDraft.Column column = new RichTitleDraft.Column();
+      two.getColumns().add(column);
+      RichTitleDraft.Cell cell = new RichTitleDraft.Cell();
+      cell.setCol(1);
+      RichTitleDraft.Run run = new RichTitleDraft.Run();
+      run.setId("r2");
+      run.setValue("Q3");
+      cell.getRuns().add(run);
+      two.getCells().add(cell);
+      chart.getChartInfo().setRichTitle(RichTitleDrafts.toRichTitle(two));
+
+      changeRichTitle(vs, "Chart1", null, true);
+
+      assertEquals("Revenue · Q3", chart.getChartInfo().getTitleValue());
+      assertNull(chart.getChartInfo().getRichTitle());
+   }
+
+   @Test
+   void anUnmarkedChartIsRefused() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = richChart(vs, false);
+
+      changeRichTitle(vs, "Chart1", RichTitleDrafts.fromPlain("Sales"), false);
+
+      assertNull(chart.getChartInfo().getRichTitle());
+      verify(coreLifecycleService, never()).refreshVSAssembly(any(), any(VSAssembly.class), any());
+   }
+
+   @Test
+   void aMissingChartIsIgnored() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      richChart(vs, true);
+
+      changeRichTitle(vs, "Nope", RichTitleDrafts.fromPlain("Sales"), false);
+
+      verify(coreLifecycleService, never()).refreshVSAssembly(any(), any(VSAssembly.class), any());
+   }
+
+   @Test
+   void theIdsSentAreKept() throws Exception {
+      Viewsheet vs = new Viewsheet();
+      ChartVSAssembly chart = richChart(vs, true);
+      RichTitleDraft draft = RichTitleDrafts.fromPlain("Sales");
+      draft.getCells().get(0).getRuns().get(0).setId("r9");
+
+      changeRichTitle(vs, "Chart1", draft, false);
+
+      assertEquals("r9", chart.getChartInfo().getRichTitle().getRuns().get(0).getId());
+   }
+
+   private static ChartVSAssembly richChart(Viewsheet vs, boolean marked) {
+      ChartVSAssembly chart = new ChartVSAssembly(vs, "Chart1");
+      chart.getChartInfo().setVizMark(marked ? VizMark.MODERN_LIGHT : null);
+      vs.addAssembly(chart);
+      return chart;
+   }
+
+   private void changeRichTitle(Viewsheet vs, String name, RichTitleDraft draft, boolean toPlain)
+      throws Exception
+   {
+      when(engine.getViewsheet(any(), any())).thenReturn(rvs);
+      when(rvs.getViewsheet()).thenReturn(vs);
+      ChangeRichTitleEvent event = new ChangeRichTitleEvent();
+      event.setName(name);
+      event.setDraft(draft);
+      event.setToPlain(toPlain);
+      service.changeRichTitle(runtimeViewsheetRef.getRuntimeId(), event, principal, dispatcher);
    }
 
    private static Viewsheet tierViewsheet(String density) {
