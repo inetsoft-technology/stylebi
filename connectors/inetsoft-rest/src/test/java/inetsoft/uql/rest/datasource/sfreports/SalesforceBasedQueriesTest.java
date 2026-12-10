@@ -179,24 +179,55 @@ class SalesforceBasedQueriesTest {
    }
 
    @Test
-   void foldersAndFolderChildrenFollowNextPageUrl() throws Exception {
+   void folderChildrenPageByNumberUntilTotalSizeWhenPageTwoHasNoNextLink() throws Exception {
       for(String name : new String[] { "Folders", "Folder Children" }) {
          SalesforceReportsQuery query = new SalesforceReportsQuery();
          query.setDataSource(reports("v50.0"));
          fill(query, name);
          query.setJsonPath("$.folders[*]");
-         String next = "https://na99.example.com/services/data/v43.0/folders?page=2";
          ScriptedHttpHandler http = new ScriptedHttpHandler().on(
             url -> true,
-            "{\"folders\":[{\"id\":\"a\"}],\"nextPageUrl\":\"" + next + "\"}",
-            "{\"folders\":[{\"id\":\"b\"}],\"nextPageUrl\":null}");
+            "{\"folders\":[" + ids(0, 25) + "],\"totalSize\":60,\"nextPageUrl\":\"https://na99.example.com/services/data/v43.0/folders?page=2\"}",
+            "{\"folders\":[" + ids(25, 50) + "],\"totalSize\":60,\"nextPageUrl\":null}",
+            "{\"folders\":[" + ids(50, 60) + "],\"totalSize\":60,\"nextPageUrl\":null}");
 
          List<Map<String, Object>> rows = ReplaySupport.run(query, http);
 
-         assertEquals(2, rows.size(), name);
-         assertEquals(2, http.requests().size(), name);
-         assertEquals(next, http.requests().get(1), name);
+         assertEquals(60, rows.size(), name);
+         assertEquals(3, http.requests().size(), name);
+         assertTrue(http.requests().get(1).contains("page=2"), name);
+         assertTrue(http.requests().get(1).contains("pageSize=25"), name);
+         assertTrue(http.requests().get(2).contains("page=3"), name);
       }
+   }
+
+   @Test
+   void folderChildrenMaxRowsStillStopsPagingEarly() throws Exception {
+      SalesforceReportsQuery query = new SalesforceReportsQuery();
+      query.setDataSource(reports("v50.0"));
+      fill(query, "Folder Children");
+      query.setJsonPath("$.folders[*]");
+      query.setMaxRows(30);
+      ScriptedHttpHandler http = new ScriptedHttpHandler().on(
+         url -> true,
+         "{\"folders\":[" + ids(0, 25) + "],\"totalSize\":60}",
+         "{\"folders\":[" + ids(25, 50) + "],\"totalSize\":60}",
+         "{\"folders\":[" + ids(50, 60) + "],\"totalSize\":60}");
+
+      List<Map<String, Object>> rows = ReplaySupport.run(query, http);
+
+      assertEquals(30, rows.size());
+      assertEquals(2, http.requests().size());
+   }
+
+   private static String ids(int from, int to) {
+      StringBuilder sb = new StringBuilder();
+
+      for(int i = from; i < to; i++) {
+         sb.append(i > from ? "," : "").append("{\"id\":\"f").append(i).append("\"}");
+      }
+
+      return sb.toString();
    }
 
    @Test
