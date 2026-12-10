@@ -52,6 +52,8 @@ import inetsoft.uql.asset.Assembly;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
 import inetsoft.uql.viewsheet.vslayout.*;
 import inetsoft.util.*;
 import inetsoft.util.graphics.SVGSupport;
@@ -1683,6 +1685,41 @@ public class VsToReportConverter {
    }
 
    /**
+    * Add the title of a chart as a text box, and a rich title as a painter over it.
+    */
+   void addChartTitle(ChartVSAssemblyInfo cinfo, Rectangle tbounds, String sectionName) {
+      TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
+      Insets tpad = cinfo.getTitlePadding() == null ? new Insets(0, 0, 0, 0) :
+         cinfo.getTitlePadding();
+      Rectangle content = new Rectangle(tbounds.x + tpad.left, tbounds.y + tpad.top,
+                                        tbounds.width - tpad.left - tpad.right,
+                                        tbounds.height - tpad.top - tpad.bottom);
+      ResolvedRichTitle rich = cinfo.resolveRichTitle(content.width);
+      String title = rich != null ? "" : cinfo.getTitle();
+      TextBoxElementDef def = addTextBoxElement0(cinfo, tpath, title, tbounds, sectionName);
+      def.setBorder(StyleConstants.NO_BORDER);
+      VSCompositeFormat tformat = cinfo.getFormatInfo().getFormat(tpath);
+
+      if(tformat != null) {
+         Insets tborders = tformat.getBorders() != null ?
+            tformat.getBorders() : new Insets(0, 0, 0, 0);
+         def.setBorders(tborders);
+      }
+
+      Hyperlink titleLink = cinfo.getTitleLinkValue();
+
+      if(titleLink != null) {
+         def.setHyperlink(titleLink);
+      }
+
+      if(rich != null) {
+         PainterElementDef painter = new PainterElementDef(report, new RichTitlePainter(rich));
+         painter.setZIndex(def.getZIndex() + 1);
+         addElement0(content, painter, sectionName);
+      }
+   }
+
+   /**
     * Convert ChartVSAssembly to ChartElementDef and add to the reportsheet.
     */
    private void addChart(ChartVSAssembly assembly, DataSet data,
@@ -1724,27 +1761,10 @@ public class VsToReportConverter {
          assembly = assembly.clone();
          cinfo = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
 
-         String title = cinfo.getTitle();
          int theight = cinfo.getTitleHeight();
-         TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
-
          Rectangle tbounds = new Rectangle(cbounds.x, cbounds.y, cbounds.width - padding.right,
                                            theight);
-         TextBoxElementDef def = addTextBoxElement0(cinfo, tpath, title, tbounds, sectionName);
-         def.setBorder(StyleConstants.NO_BORDER);
-         VSCompositeFormat tformat = assembly.getFormatInfo().getFormat(tpath);
-
-         if(tformat != null) {
-            Insets tborders = tformat.getBorders() != null ?
-               tformat.getBorders() : new Insets(0, 0, 0, 0);
-            def.setBorders(tborders);
-         }
-
-         Hyperlink titleLink = cinfo.getTitleLinkValue();
-
-         if(titleLink != null) {
-            def.setHyperlink(titleLink);
-         }
+         addChartTitle(cinfo, tbounds, sectionName);
 
          cinfo.setLayoutPosition(new Point(cbounds.x, cbounds.y + theight));
          cinfo.setLayoutSize(new Dimension(cbounds.width, cbounds.height - theight));

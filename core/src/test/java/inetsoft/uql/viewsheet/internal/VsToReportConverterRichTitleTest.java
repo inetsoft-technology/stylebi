@@ -1,0 +1,156 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal;
+
+import inetsoft.report.ReportElement;
+import inetsoft.report.SectionBand;
+import inetsoft.report.TabularSheet;
+import inetsoft.report.internal.*;
+import inetsoft.report.TextLens;
+import inetsoft.test.BaseTestConfiguration;
+import inetsoft.test.ConfigurationContextInitializer;
+import inetsoft.test.SreeHome;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.awt.Insets;
+import java.awt.Rectangle;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Feature #83691: the print layout draws a marked chart's rich title as a painter over an
+ * empty title text box.
+ */
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class },
+                      initializers = ConfigurationContextInitializer.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@SreeHome
+@Tag("core")
+class VsToReportConverterRichTitleTest {
+   private static final String SECTION = "section1";
+
+   @Test
+   void aMarkedRichTitleAddsAPainterOverAnEmptyTextBox() throws Exception {
+      ChartVSAssemblyInfo info = chart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      Insets pad = info.getTitlePadding() == null ? new Insets(0, 0, 0, 0) :
+         info.getTitlePadding();
+      Rectangle tbounds = new Rectangle(20, 30, 400, 40);
+
+      SectionBand band = print(info, tbounds);
+
+      List<PainterElementDef> painters = richPainters(band);
+      assertEquals(1, painters.size());
+      assertInstanceOf(RichTitlePainter.class, painters.get(0).getPainter());
+      assertEquals(new Rectangle(tbounds.x + pad.left, tbounds.y + pad.top,
+                                 tbounds.width - pad.left - pad.right,
+                                 tbounds.height - pad.top - pad.bottom),
+                   band.getBounds(band.getElementIndex(painters.get(0))));
+
+      TextBoxElementDef box = elements(band, TextBoxElementDef.class).get(0);
+      assertEquals("", text(box));
+      assertEquals(box.getZIndex() + 1, painters.get(0).getZIndex());
+   }
+
+   @Test
+   void anUnmarkedRichTitlePrintsItsOneLineText() throws Exception {
+      ChartVSAssemblyInfo info = chart();
+      info.setVizMark(null);
+      info.setRichTitle(RichTitleFixtures.pattern("A"));
+      String oneLine = info.getTitle();
+
+      SectionBand band = print(info, new Rectangle(20, 30, 400, 40));
+
+      assertTrue(richPainters(band).isEmpty());
+      assertFalse(oneLine.isEmpty());
+      assertEquals(oneLine, text(elements(band, TextBoxElementDef.class).get(0)));
+   }
+
+   @Test
+   void aPlainTitlePrintsAsBefore() throws Exception {
+      ChartVSAssemblyInfo info = chart();
+      info.setVizMark(VizMark.MODERN_LIGHT);
+
+      SectionBand band = print(info, new Rectangle(20, 30, 400, 40));
+
+      assertTrue(richPainters(band).isEmpty());
+      assertEquals("Chart", text(elements(band, TextBoxElementDef.class).get(0)));
+   }
+
+   private static ChartVSAssemblyInfo chart() {
+      ChartVSAssembly assembly = new ChartVSAssembly(new Viewsheet(), "Chart1");
+      ChartVSAssemblyInfo info = (ChartVSAssemblyInfo) assembly.getVSAssemblyInfo();
+      info.setTitleVisibleValue(true);
+      info.setTitleValue("Chart");
+      return info;
+   }
+
+   // adds the title to a fresh section and returns the section's content band
+   private static SectionBand print(ChartVSAssemblyInfo info, Rectangle tbounds)
+      throws Exception
+   {
+      VsToReportConverter converter = new VsToReportConverter(null, null, null, null, null);
+      Field reportField = VsToReportConverter.class.getDeclaredField("report");
+      reportField.setAccessible(true);
+      TabularSheet report = new TabularSheet(null, null);
+      reportField.set(converter, report);
+      SectionElementDef section = new SectionElementDef(report);
+      section.setID(SECTION);
+      report.addElement(0, 0, section);
+
+      converter.addChartTitle(info, tbounds, SECTION);
+      return section.getSection().getSectionContent()[0];
+   }
+
+   private static <T extends ReportElement> List<T> elements(SectionBand band, Class<T> type) {
+      List<T> found = new ArrayList<>();
+
+      for(int i = 0; i < band.getElementCount(); i++) {
+         if(type.isInstance(band.getElement(i))) {
+            found.add(type.cast(band.getElement(i)));
+         }
+      }
+
+      return found;
+   }
+
+   // a text box is a painter element too, so pick the rich title painters only
+   private static List<PainterElementDef> richPainters(SectionBand band) {
+      return elements(band, PainterElementDef.class).stream()
+         .filter(e -> e.getPainter() instanceof RichTitlePainter).toList();
+   }
+
+   private static String text(TextBoxElementDef box) {
+      TextLens lens = box.getTextLens();
+      return lens.getText();
+   }
+}
