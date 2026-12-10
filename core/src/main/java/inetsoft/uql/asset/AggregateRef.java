@@ -196,10 +196,15 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
    /**
     * AVG of a BIGINT column also returns BIGINT on these databases and drops the fraction
     * (Bug #83552). A SUM of a BIGINT needs no widening, and an average that keeps the input
-    * type (formula.avg.keep.type) is intended to be integral.
+    * type (formula.avg.keep.type) is intended to be integral. A column whose type was changed
+    * to Double or Float in the worksheet can still be BIGINT in the database, because the
+    * declared type is only a label, so those types are widened too (Bug #83756); widening a
+    * real floating point column by a FLOAT zero does not change its average.
     */
    private static boolean needsFloatAverage(AggregateFormula formula, String dtype) {
-      return formula == AggregateFormula.AVG && XSchema.LONG.equals(dtype) &&
+      return formula == AggregateFormula.AVG &&
+         (XSchema.LONG.equals(dtype) || XSchema.DOUBLE.equals(dtype) ||
+          XSchema.FLOAT.equals(dtype)) &&
          AggregateFormula.AVG.getDataType() != null;
    }
 

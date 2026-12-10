@@ -90,8 +90,10 @@ class AggregateBigintWideningTest {
             for(String type : new String[] { XSchema.STRING, XSchema.DOUBLE, XSchema.LONG, XSchema.FLOAT,
                                              XSchema.DATE, null })
             {
-               // Bug #83552: only the AVG of a BIGINT column is widened
-               boolean expected = f == AggregateFormula.AVG && XSchema.LONG.equals(type);
+               // Bug #83552, #83756: only the AVG of a BIGINT, Double or Float labelled column
+               boolean expected = f == AggregateFormula.AVG &&
+                  (XSchema.LONG.equals(type) || XSchema.DOUBLE.equals(type) ||
+                   XSchema.FLOAT.equals(type));
                assertEquals(expected, AggregateRef.needsBigintCast(db, f, type),
                             db + " " + f + " " + type);
             }
@@ -129,6 +131,9 @@ class AggregateBigintWideningTest {
       assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper("sql server"), XSchema.LONG));
       assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper("db2"), XSchema.LONG));
       assertEquals("AVG(t.v)", avg.getExpression(helper("postgresql"), XSchema.LONG));
+      // Bug #83756: a BIGINT column whose type was changed to Double is still BIGINT in the database
+      assertEquals("AVG((t.v) + CAST(0 AS FLOAT))", avg.getExpression(helper("sql server"), XSchema.DOUBLE));
+      assertEquals("AVG(t.v)", avg.getExpression(helper("postgresql"), XSchema.DOUBLE));
       assertEquals("COUNT(t.v)", cnt.getExpression(helper("sql server"), XSchema.INTEGER));
       // the one argument form is what every other caller still gets
       assertEquals("SUM(t.v)", sum.getExpression(helper("sql server")));
