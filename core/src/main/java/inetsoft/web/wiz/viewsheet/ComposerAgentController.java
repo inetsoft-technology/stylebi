@@ -226,7 +226,7 @@ public class ComposerAgentController {
                                      SheetJoinService.COMPOSER_CLOSED_TEXT);
       }
 
-      return new PairingException(PairingException.Kind.SESSION_EXPIRED,
+      return SheetSessionService.notLive(sessions, token,
          "Invalid or expired Composer session: " + token + ". Ask the user to click the link " +
          "icon in the Composer toolbar for a new code and run connect_sheet with it.");
    }

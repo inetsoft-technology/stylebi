@@ -209,7 +209,7 @@ public class WorksheetEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       RuntimeWorksheet rws = (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
@@ -299,7 +299,7 @@ public class WorksheetEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       RuntimeWorksheet rws = (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
@@ -378,7 +378,7 @@ public class WorksheetEditService {
       JoinSession target = sessions.resolve(targetToken, agentKey);
 
       if(target == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED,
+         throw SheetSessionService.notLive(sessions, targetToken,
                                     "Invalid or expired session: " + targetToken);
       }
 
@@ -635,7 +635,7 @@ public class WorksheetEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       RuntimeWorksheet rws = (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
@@ -672,7 +672,7 @@ public class WorksheetEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       return (RuntimeWorksheet) runtimeAccess.getSheetForPairing(
@@ -687,7 +687,7 @@ public class WorksheetEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       RuntimeWorksheet rws = (RuntimeWorksheet) runtimeAccess.getSheetForPairing(

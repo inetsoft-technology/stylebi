@@ -911,6 +911,27 @@ public class SheetPairingService {
       return (g == null || g.isExpired(clock.getAsLong())) ? null : g;
    }
 
+   /**
+    * Revokes {@code owner}'s unredeemed Composer codes of the page {@code tabId} (the Composer's
+    * Disconnect button): a code the user showed must not outlive their decision. A code minted
+    * without a tab id is named by its socket, so it is matched by {@code socketSessionId} too.
+    *
+    * @return how many codes were revoked
+    */
+   public int revokeComposerGrants(String owner, String tabId, String socketSessionId) {
+      if(owner == null) {
+         return 0;
+      }
+
+      int before = grants.size();
+      grants.values().removeIf(g -> g.sheetType() == SheetType.COMPOSER &&
+         owner.equals(g.ownerIdentity()) &&
+         (g.composer() != null && g.composer().tabId() != null &&
+             g.composer().tabId().equals(tabId) ||
+          socketSessionId != null && socketSessionId.equals(g.socketSessionId())));
+      return Math.max(0, before - grants.size());
+   }
+
    @Scheduled(fixedDelay = 10 * 60_000)
    void evictExpired() {
       long now = clock.getAsLong();

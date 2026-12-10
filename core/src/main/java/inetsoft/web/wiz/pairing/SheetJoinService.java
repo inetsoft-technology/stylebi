@@ -811,6 +811,40 @@ public class SheetJoinService {
       return true;
    }
 
+   /**
+    * The Composer's Disconnect button: ends every agent connection to the page {@code tabId} of
+    * {@code browser} and revokes its unredeemed Composer codes. The sheets stay open with their
+    * unsaved edits. The page is always told it is not connected afterwards, so a toolbar that
+    * still showed "connected" re-syncs even when nothing was found. {@code tabId} comes from the
+    * page and is matched only against the browser user's own sessions; the socket id and user
+    * name are the STOMP accessor's.
+    *
+    * @return how many sessions ended
+    */
+   public int disconnectComposer(String tabId, Principal browser, String socketSessionId,
+                                 String socketUserName)
+   {
+      String browserKey = PairingUtil.identityKey(browser);
+
+      if(!feature.isEnabled() || browserKey == null || socketSessionId == null) {
+         return 0;
+      }
+
+      List<JoinSession> ended = sessions.endAgentSessionsOfTab(browserKey, tabId, socketSessionId);
+      int revoked = pairing.revokeComposerGrants(browserKey, tabId, socketSessionId);
+
+      try {
+         broadcast.sendComposerAgentActive(socketSessionId, false, null);
+      }
+      catch(Exception ex) {
+         LOG.warn("Composer disconnect ended the pairing, but notifying the toolbar failed", ex);
+      }
+
+      LOG.info("Composer disconnected by the user (sessions={}, codesRevoked={}, sessionId={})",
+               ended.size(), revoked, socketSessionId);
+      return ended.size();
+   }
+
    private final SheetPairingService pairing;
    private final SheetSessionService sessions;
    private final SheetAgentFeature feature;

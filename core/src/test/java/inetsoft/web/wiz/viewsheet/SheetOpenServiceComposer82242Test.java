@@ -160,6 +160,23 @@ class SheetOpenServiceComposer82242Test {
       assertEquals(SheetJoinService.COMPOSER_CLOSED_TEXT, e.getMessage());
    }
 
+   @Test
+   void aPairingTheUserDisconnectedSaysSoForTheComposerAndForASheetToken() {
+      when(sheetSessions.resolveActing(eq("tok-gone"), eq(OWNER))).thenReturn(null);
+      when(sheetSessions.endedReason("tok-gone")).thenReturn(SheetSessionService.USER_DISCONNECTED);
+
+      // Bug #83790: the sheet token an open_*/create_* call is driven by is covered too, and the
+      // text is not the "reloaded or closed" one
+      PairingException open = assertThrows(PairingException.class, () ->
+         service.openSavedSheet("tok-gone", agent, SheetType.VIEWSHEET, "Sales/Dashboard", null,
+                                false));
+      PairingException create = assertThrows(PairingException.class, () ->
+         service.createWorksheet("tok-gone", agent));
+      assertEquals(SheetSessionService.USER_DISCONNECTED_TEXT, open.getMessage());
+      assertEquals(SheetSessionService.USER_DISCONNECTED_TEXT, create.getMessage());
+      assertEquals(PairingException.Kind.SESSION_EXPIRED, open.getKind());
+   }
+
    // ---------------------------------------------------------------------------------------------
    // list / attach the tabs open in the Composer
    // ---------------------------------------------------------------------------------------------

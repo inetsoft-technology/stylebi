@@ -117,8 +117,8 @@ public class ViewsheetSessionService {
                                        ViewerModePolicy.VIEWER_CLOSED_TEXT);
          }
 
-         throw new PairingException(
-            PairingException.Kind.SESSION_EXPIRED,
+         throw SheetSessionService.notLive(
+            sessions, sessionToken,
             "Invalid or expired viewsheet session: " + sessionToken +
             ". Ask the user for a fresh pairing code and run connect_sheet again.");
       }
