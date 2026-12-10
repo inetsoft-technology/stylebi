@@ -95,12 +95,27 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
    }
 
    /**
-    * @return an id one past the highest {@code rN} id in use.
+    * @return the highest run id number ever issued, or 0 when none.
     */
-   public String nextRunId() {
+   public int getRunIdMark() {
+      return runIdMark;
+   }
+
+   public void setRunIdMark(int runIdMark) {
+      this.runIdMark = Math.max(0, runIdMark);
+   }
+
+   /**
+    * @return the larger of the mark and the highest {@code rN} id in use.
+    */
+   private int effectiveMark() {
+      return Math.max(runIdMark, highestRunId(getRuns()));
+   }
+
+   private static int highestRunId(List<TitleRun> runs) {
       int max = 0;
 
-      for(TitleRun run : getRuns()) {
+      for(TitleRun run : runs) {
          if(run.getId() != null) {
             Matcher matcher = RUN_ID.matcher(run.getId());
 
@@ -115,12 +130,65 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          }
       }
 
-      return "r" + (max + 1);
+      return max;
    }
 
+   /**
+    * @return an id above every one issued so far, and records it in the mark.
+    */
+   public String nextRunId() {
+      int max = effectiveMark();
+
+      if(max == Integer.MAX_VALUE) {
+         Set<String> used = new HashSet<>();
+
+         for(TitleRun run : getRuns()) {
+            used.add(run.getId());
+         }
+
+         for(int k = 1; ; k++) {
+            if(!used.contains("r" + k)) {
+               return "r" + k;
+            }
+         }
+      }
+
+      runIdMark = max + 1;
+      return "r" + runIdMark;
+   }
+
+   /**
+    * Keeps the first run with each valid id, gives every other run a fresh one, and raises the
+    * mark to the highest {@code rN}.
+    */
+   public void repairRunIds() {
+      List<TitleRun> runs = getRuns();
+      Set<String> ids = new HashSet<>();
+      List<TitleRun> bad = new ArrayList<>();
+
+      for(TitleRun run : runs) {
+         String id = run.getId();
+
+         if(id == null || !VALID_RUN_ID.matcher(id).matches() || !ids.add(id)) {
+            bad.add(run);
+         }
+      }
+
+      runIdMark = Math.max(runIdMark, highestRunId(runs));
+
+      for(TitleRun run : bad) {
+         String id = nextRunId();
+         run.setId(id);
+         ids.add(id);
+      }
+
+      runIdMark = Math.max(runIdMark, highestRunId(runs));
+   }
    @Override
    public void writeXML(PrintWriter writer) {
-      writer.println("<richTitle>");
+      int mark = effectiveMark();
+      writer.println("<richTitle" +
+                     (mark > highestRunId(getRuns()) ? " runIdMark=\"" + mark + "\"" : "") + ">");
 
       for(TitleColumn column : columns) {
          writer.println("<column width=\"" + lower(column.getWidth()) + "\" align=\"" +
@@ -225,15 +293,8 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
          cells.add(parseCell((Element) list.item(i)));
       }
 
-      Set<String> ids = new HashSet<>();
-
-      for(TitleRun run : getRuns()) {
-         // a missing id, or one an earlier run has, gets a fresh one
-         if(run.getId() == null || run.getId().isEmpty() || !ids.add(run.getId())) {
-            run.setId(nextRunId());
-            ids.add(run.getId());
-         }
-      }
+      runIdMark = Math.max(0, parseInt(elem, "runIdMark", 0));
+      repairRunIds();
    }
 
    private TitleCell parseCell(Element node) throws Exception {
@@ -355,18 +416,20 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
 
       RichTitle title = (RichTitle) obj;
       return columns.equals(title.columns) && rows.equals(title.rows) &&
-         cells.equals(title.cells);
+         cells.equals(title.cells) && effectiveMark() == title.effectiveMark();
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(columns, rows, cells);
+      return Objects.hash(columns, rows, cells, effectiveMark());
    }
 
    private static final Pattern RUN_ID = Pattern.compile("r(\\d+)");
+   private static final Pattern VALID_RUN_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
    private static final Insets DEFAULT_PADDING = new Insets(3, 8, 3, 8);
 
    private List<TitleColumn> columns = new ArrayList<>();
    private List<TitleRow> rows = new ArrayList<>();
    private List<TitleCell> cells = new ArrayList<>();
+   private int runIdMark;
 }

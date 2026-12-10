@@ -1,0 +1,348 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.composer.vs.richtitle;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import inetsoft.web.adhoc.model.FontInfo;
+import inetsoft.web.adhoc.model.FormatInfoModel;
+
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The editable JSON form of a rich title, as the dialog sends and receives it.
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class RichTitleDraft implements Serializable {
+   public List<Column> getColumns() {
+      return columns;
+   }
+
+   public void setColumns(List<Column> columns) {
+      this.columns = columns;
+   }
+
+   public List<Row> getRows() {
+      return rows;
+   }
+
+   public void setRows(List<Row> rows) {
+      this.rows = rows;
+   }
+
+   public List<Cell> getCells() {
+      return cells;
+   }
+
+   public void setCells(List<Cell> cells) {
+      this.cells = cells;
+   }
+
+   public int getRunIdMark() {
+      return runIdMark;
+   }
+
+   public void setRunIdMark(int runIdMark) {
+      this.runIdMark = runIdMark;
+   }
+
+   private List<Column> columns = new ArrayList<>();
+   private List<Row> rows = new ArrayList<>();
+   private List<Cell> cells = new ArrayList<>();
+   private int runIdMark;
+
+   @JsonIgnoreProperties(ignoreUnknown = true)
+   public static class Column implements Serializable {
+      public String getWidth() {
+         return width;
+      }
+
+      public void setWidth(String width) {
+         this.width = width;
+      }
+
+      public String getAlign() {
+         return align;
+      }
+
+      public void setAlign(String align) {
+         this.align = align;
+      }
+
+      private String width = "AUTO";
+      private String align = "START";
+   }
+
+   @JsonIgnoreProperties(ignoreUnknown = true)
+   public static class Row implements Serializable {
+      public int getHeight() {
+         return height;
+      }
+
+      public void setHeight(int height) {
+         this.height = height;
+      }
+
+      @JsonProperty("vAlign")
+      public String getVAlign() {
+         return vAlign;
+      }
+
+      @JsonProperty("vAlign")
+      public void setVAlign(String vAlign) {
+         this.vAlign = vAlign;
+      }
+
+      private int height;
+      private String vAlign = "BASELINE";
+   }
+
+   @JsonIgnoreProperties(ignoreUnknown = true)
+   public static class Cell implements Serializable {
+      public int getRow() {
+         return row;
+      }
+
+      public void setRow(int row) {
+         this.row = row;
+      }
+
+      public int getCol() {
+         return col;
+      }
+
+      public void setCol(int col) {
+         this.col = col;
+      }
+
+      public int getRowSpan() {
+         return rowSpan;
+      }
+
+      public void setRowSpan(int rowSpan) {
+         this.rowSpan = rowSpan;
+      }
+
+      public int getColSpan() {
+         return colSpan;
+      }
+
+      public void setColSpan(int colSpan) {
+         this.colSpan = colSpan;
+      }
+
+      public boolean isHideWhenNarrow() {
+         return hideWhenNarrow;
+      }
+
+      public void setHideWhenNarrow(boolean hideWhenNarrow) {
+         this.hideWhenNarrow = hideWhenNarrow;
+      }
+
+      public Box getBox() {
+         return box;
+      }
+
+      public void setBox(Box box) {
+         this.box = box;
+      }
+
+      public List<Run> getRuns() {
+         return runs;
+      }
+
+      public void setRuns(List<Run> runs) {
+         this.runs = runs;
+      }
+
+      private int row;
+      private int col;
+      private int rowSpan = 1;
+      private int colSpan = 1;
+      private boolean hideWhenNarrow;
+      private Box box;
+      private List<Run> runs = new ArrayList<>();
+   }
+
+   @JsonIgnoreProperties(ignoreUnknown = true)
+   public static class Box implements Serializable {
+      public String getBackground() {
+         return background;
+      }
+
+      public void setBackground(String background) {
+         this.background = background;
+      }
+
+      public String getForeground() {
+         return foreground;
+      }
+
+      public void setForeground(String foreground) {
+         this.foreground = foreground;
+      }
+
+      public int getRadius() {
+         return radius;
+      }
+
+      public void setRadius(int radius) {
+         this.radius = radius;
+      }
+
+      public Padding getPadding() {
+         return padding;
+      }
+
+      public void setPadding(Padding padding) {
+         this.padding = padding;
+      }
+
+      public boolean isFill() {
+         return fill;
+      }
+
+      public void setFill(boolean fill) {
+         this.fill = fill;
+      }
+
+      private String background;
+      private String foreground;
+      private int radius;
+      private Padding padding = new Padding();
+      private boolean fill;
+   }
+
+   @JsonIgnoreProperties(ignoreUnknown = true)
+   public static class Padding implements Serializable {
+      public int getTop() {
+         return top;
+      }
+
+      public void setTop(int top) {
+         this.top = top;
+      }
+
+      public int getLeft() {
+         return left;
+      }
+
+      public void setLeft(int left) {
+         this.left = left;
+      }
+
+      public int getBottom() {
+         return bottom;
+      }
+
+      public void setBottom(int bottom) {
+         this.bottom = bottom;
+      }
+
+      public int getRight() {
+         return right;
+      }
+
+      public void setRight(int right) {
+         this.right = right;
+      }
+
+      private int top = 3;
+      private int left = 8;
+      private int bottom = 3;
+      private int right = 8;
+   }
+
+   @JsonIgnoreProperties(ignoreUnknown = true)
+   public static class Run implements Serializable {
+      public String getType() {
+         return type;
+      }
+
+      public void setType(String type) {
+         this.type = type;
+      }
+
+      public String getId() {
+         return id;
+      }
+
+      public void setId(String id) {
+         this.id = id;
+      }
+
+      public String getValue() {
+         return value;
+      }
+
+      public void setValue(String value) {
+         this.value = value;
+      }
+
+      public String getNullText() {
+         return nullText;
+      }
+
+      public void setNullText(String nullText) {
+         this.nullText = nullText;
+      }
+
+      public FormatInfoModel getFormat() {
+         return format;
+      }
+
+      public void setFormat(FormatInfoModel format) {
+         this.format = format;
+      }
+
+      public FontInfo getFont() {
+         return font;
+      }
+
+      public void setFont(FontInfo font) {
+         this.font = font;
+      }
+
+      public String getForeground() {
+         return foreground;
+      }
+
+      public void setForeground(String foreground) {
+         this.foreground = foreground;
+      }
+
+      public boolean isBreakBefore() {
+         return breakBefore;
+      }
+
+      public void setBreakBefore(boolean breakBefore) {
+         this.breakBefore = breakBefore;
+      }
+
+      private String type = "text";
+      private String id;
+      private String value = "";
+      private String nullText;
+      private FormatInfoModel format;
+      private FontInfo font;
+      private String foreground;
+      private boolean breakBefore;
+   }
+}

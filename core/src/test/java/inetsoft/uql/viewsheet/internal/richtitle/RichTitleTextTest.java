@@ -128,6 +128,31 @@ class RichTitleTextTest {
       assertEquals("kept · too", RichTitleText.flatten(title, new VSCompositeFormat()));
    }
 
+   @Test
+   void aSingleRunGivesItsValueUnchanged() {
+      RichTitle title = grid(1, 1);
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("title", "=revenue"));
+      title.getCells().add(cell);
+
+      assertEquals("=revenue", RichTitleText.plainValue(title, new VSCompositeFormat()));
+   }
+
+   @Test
+   void severalRunsGiveTheFlattenedText() {
+      RichTitle title = grid(2, 1);
+      String[] texts = { "Revenue", "Q3" };
+
+      for(int i = 0; i < 2; i++) {
+         TitleCell cell = new TitleCell(0, i);
+         cell.getRuns().add(new TextRun(title.nextRunId(), texts[i]));
+         title.getCells().add(cell);
+      }
+
+      assertEquals(RichTitleText.flatten(title, null), RichTitleText.plainValue(title, null));
+      assertEquals("Revenue · Q3", RichTitleText.plainValue(title, null));
+   }
+
    private static RichTitle grid(int columns, int rows) {
       RichTitle title = new RichTitle();
 

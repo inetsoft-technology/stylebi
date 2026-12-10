@@ -90,6 +90,20 @@ public final class RichTitleText {
    }
 
    /**
+    * @return the design value of a title that is one text run, else its flattened text.
+    */
+   public static String plainValue(RichTitle rt, VSCompositeFormat titleFormat) {
+      List<TitleRun> runs = rt.getRuns();
+
+      if(runs.size() == 1 && runs.get(0) instanceof TextRun) {
+         String value = ((TextRun) runs.get(0)).getValue().getDValue();
+         return value == null ? "" : value;
+      }
+
+      return flatten(rt, titleFormat);
+   }
+
+   /**
     * @return the texts of the cells in the grid, in reading order, joined with the separator,
     *         or null when empty.
     */

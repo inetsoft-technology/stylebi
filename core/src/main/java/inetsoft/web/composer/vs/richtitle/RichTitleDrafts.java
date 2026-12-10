@@ -1,0 +1,239 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.web.composer.vs.richtitle;
+
+import inetsoft.uql.XConstants;
+import inetsoft.uql.XFormatInfo;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
+import inetsoft.web.adhoc.model.FontInfo;
+import inetsoft.web.adhoc.model.FormatInfoModel;
+
+import java.awt.Insets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Converts between the stored rich title and its editable draft.
+ */
+public final class RichTitleDrafts {
+   private RichTitleDrafts() {
+   }
+
+   public static RichTitleDraft fromRichTitle(RichTitle title) {
+      RichTitleDraft draft = new RichTitleDraft();
+      draft.setRunIdMark(title.getRunIdMark());
+
+      for(TitleColumn column : title.getColumns()) {
+         RichTitleDraft.Column c = new RichTitleDraft.Column();
+         c.setWidth(column.getWidth().name());
+         c.setAlign(column.getAlign().name());
+         draft.getColumns().add(c);
+      }
+
+      for(TitleRow row : title.getRows()) {
+         RichTitleDraft.Row r = new RichTitleDraft.Row();
+         r.setHeight(row.getHeight());
+         r.setVAlign(row.getVAlign().name());
+         draft.getRows().add(r);
+      }
+
+      for(TitleCell cell : title.getCells()) {
+         draft.getCells().add(fromCell(cell));
+      }
+
+      return draft;
+   }
+
+   private static RichTitleDraft.Cell fromCell(TitleCell cell) {
+      RichTitleDraft.Cell c = new RichTitleDraft.Cell();
+      c.setRow(cell.getRow());
+      c.setCol(cell.getCol());
+      c.setRowSpan(cell.getRowSpan());
+      c.setColSpan(cell.getColSpan());
+      c.setHideWhenNarrow(cell.isHideWhenNarrow());
+      CellBox box = cell.getBox();
+
+      if(box != null) {
+         RichTitleDraft.Box b = new RichTitleDraft.Box();
+         b.setBackground(box.getBackground() == null ? null : box.getBackground().toAttribute());
+         b.setForeground(box.getForeground() == null ? null : box.getForeground().toAttribute());
+         b.setRadius(box.getRadius());
+         b.setFill(box.isFill());
+         Insets p = box.getPadding();
+         RichTitleDraft.Padding padding = new RichTitleDraft.Padding();
+         padding.setTop(p.top);
+         padding.setLeft(p.left);
+         padding.setBottom(p.bottom);
+         padding.setRight(p.right);
+         b.setPadding(padding);
+         c.setBox(b);
+      }
+
+      for(TitleRun run : cell.getRuns()) {
+         if(run instanceof TextRun) {
+            c.getRuns().add(fromRun((TextRun) run));
+         }
+      }
+
+      return c;
+   }
+
+   private static RichTitleDraft.Run fromRun(TextRun run) {
+      RichTitleDraft.Run r = new RichTitleDraft.Run();
+      r.setType("text");
+      r.setId(run.getId());
+      r.setValue(run.getValue().getDValue() == null ? "" : run.getValue().getDValue());
+      String nullText = run.getNullText();
+      r.setNullText(TextRun.DEFAULT_NULL_TEXT.equals(nullText) ? null : nullText);
+      r.setFont(run.getFont() == null ? null : new FontInfo(run.getFont()));
+      r.setForeground(run.getForeground() == null ? null : run.getForeground().toAttribute());
+      r.setBreakBefore(run.isBreakBefore());
+      XFormatInfo format = run.getFormat();
+
+      if(format != null) {
+         FormatInfoModel m = new FormatInfoModel();
+         m.setFormat(format.getFormat());
+         m.setFormatSpec(format.getFormatSpec());
+         m.fixDateSpec(format.getFormat(), format.getFormatSpec());
+         r.setFormat(m);
+      }
+
+      return r;
+   }
+
+   public static RichTitle toRichTitle(RichTitleDraft draft) {
+      RichTitle title = new RichTitle();
+
+      if(draft.getColumns() != null) {
+         for(RichTitleDraft.Column c : draft.getColumns()) {
+            title.getColumns().add(new TitleColumn(
+               parseEnum(TitleColumn.Width.class, c.getWidth(), TitleColumn.Width.AUTO),
+               parseEnum(TitleColumn.Align.class, c.getAlign(), TitleColumn.Align.START)));
+         }
+      }
+
+      if(draft.getRows() != null) {
+         for(RichTitleDraft.Row r : draft.getRows()) {
+            title.getRows().add(new TitleRow(
+               r.getHeight(),
+               parseEnum(TitleRow.VAlign.class, r.getVAlign(), TitleRow.VAlign.BASELINE)));
+         }
+      }
+
+      if(draft.getCells() != null) {
+         for(RichTitleDraft.Cell c : draft.getCells()) {
+            title.getCells().add(toCell(c));
+         }
+      }
+
+      title.setRunIdMark(draft.getRunIdMark());
+      title.repairRunIds();
+      return title;
+   }
+
+   private static TitleCell toCell(RichTitleDraft.Cell c) {
+      TitleCell cell = new TitleCell(c.getRow(), c.getCol());
+      cell.setRowSpan(Math.max(1, c.getRowSpan()));
+      cell.setColSpan(Math.max(1, c.getColSpan()));
+      cell.setHideWhenNarrow(c.isHideWhenNarrow());
+      RichTitleDraft.Box b = c.getBox();
+
+      if(b != null) {
+         CellBox box = new CellBox();
+         box.setBackground(RunColor.parse(b.getBackground()));
+         box.setForeground(RunColor.parse(b.getForeground()));
+         box.setRadius(b.getRadius());
+         box.setFill(b.isFill());
+
+         if(b.getPadding() != null) {
+            RichTitleDraft.Padding p = b.getPadding();
+            box.setPadding(new Insets(p.getTop(), p.getLeft(), p.getBottom(), p.getRight()));
+         }
+
+         cell.setBox(box);
+      }
+
+      if(c.getRuns() != null) {
+         for(RichTitleDraft.Run r : c.getRuns()) {
+            if(r != null && "text".equals(r.getType())) {
+               cell.getRuns().add(toRun(r));
+            }
+         }
+      }
+
+      return cell;
+   }
+
+   private static TextRun toRun(RichTitleDraft.Run r) {
+      TextRun run = new TextRun(r.getId(), r.getValue() == null ? "" : r.getValue());
+      run.setNullText(r.getNullText());
+      run.setBreakBefore(r.isBreakBefore());
+      run.setForeground(RunColor.parse(r.getForeground()));
+
+      if(r.getFont() != null) {
+         run.setFont(r.getFont().toFont());
+      }
+
+      FormatInfoModel m = r.getFormat();
+
+      if(m != null && m.getFormat() != null && !m.getFormat().isEmpty()) {
+         String spec = XConstants.DATE_FORMAT.equals(m.getFormat()) && m.getDateSpec() != null &&
+            !"Custom".equals(m.getDateSpec()) ? m.getDateSpec() : m.getFormatSpec();
+         run.setFormat(new XFormatInfo(
+            FormatInfoModel.getDurationFormat(m.getFormat(), m.isDurationPadZeros()), spec));
+      }
+
+      return run;
+   }
+
+   /**
+    * @return a draft of a single text run called "title" holding the plain value.
+    */
+   public static RichTitleDraft fromPlain(String titleValue) {
+      RichTitleDraft draft = new RichTitleDraft();
+      RichTitleDraft.Column column = new RichTitleDraft.Column();
+      column.setWidth(TitleColumn.Width.FILL.name());
+      column.setAlign(TitleColumn.Align.START.name());
+      draft.getColumns().add(column);
+      RichTitleDraft.Row row = new RichTitleDraft.Row();
+      row.setHeight(0);
+      row.setVAlign(TitleRow.VAlign.BASELINE.name());
+      draft.getRows().add(row);
+      RichTitleDraft.Cell cell = new RichTitleDraft.Cell();
+      RichTitleDraft.Run run = new RichTitleDraft.Run();
+      run.setId("title");
+      run.setValue(titleValue == null ? "" : titleValue);
+      cell.getRuns().add(run);
+      draft.getCells().add(cell);
+      return draft;
+   }
+
+   private static <E extends Enum<E>> E parseEnum(Class<E> type, String text, E def) {
+      if(text == null) {
+         return def;
+      }
+
+      try {
+         return Enum.valueOf(type, text.toUpperCase(Locale.ROOT));
+      }
+      catch(IllegalArgumentException ex) {
+         return def;
+      }
+   }
+}

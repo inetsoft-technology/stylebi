@@ -278,6 +278,58 @@ class RichTitleXmlTest {
    }
 
    @Test
+   void aDeletedHighestIdIsNotReused() {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+
+      for(String id : new String[] { "r1", "r2", "r3" }) {
+         cell.getRuns().add(new TextRun(id, id));
+      }
+
+      title.getCells().add(cell);
+      title.repairRunIds();
+      cell.getRuns().remove(2);
+
+      assertEquals("r4", title.nextRunId());
+   }
+
+   @Test
+   void theMarkIsWrittenOnlyAboveTheHighestId() throws Exception {
+      RichTitle title = pattern("A");
+      assertFalse(write(title).contains("runIdMark"));
+
+      title.repairRunIds();
+      TitleCell last = title.getCells().get(title.getCells().size() - 1);
+      int highest = title.getRuns().size();
+      last.getRuns().remove(last.getRuns().size() - 1);
+      String xml = write(title);
+      assertTrue(xml.contains("runIdMark=\"" + highest + "\""), xml);
+
+      RichTitle parsed = parse(xml);
+      assertEquals("r" + (highest + 1), parsed.nextRunId());
+   }
+
+   @Test
+   void anExhaustedMarkFallsBackToAFreeId() {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r2147483647", "a"));
+      title.getCells().add(cell);
+
+      assertEquals("r1", title.nextRunId());
+   }
+
+   @Test
+   void aMalformedIdIsReassigned() throws Exception {
+      RichTitle title = parse("<richTitle><cell row=\"0\" col=\"0\">" +
+         "<text id=\"a b\"><value><![CDATA[x]]></value></text>" +
+         "<text id=\"r1\"><value><![CDATA[y]]></value></text></cell></richTitle>");
+
+      assertEquals("r2", title.getRuns().get(0).getId());
+      assertEquals("r1", title.getRuns().get(1).getId());
+   }
+
+   @Test
    void anUnknownRunElementIsSkipped() throws Exception {
       RichTitle title = parse("<richTitle><cell row=\"0\" col=\"0\">" +
          "<symbol id=\"s1\" name=\"up\"/>" +
