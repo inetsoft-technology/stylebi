@@ -1,0 +1,121 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2024  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package inetsoft.uql.viewsheet.internal.richtitle;
+
+import inetsoft.test.BaseTestConfiguration;
+import inetsoft.test.ConfigurationContextInitializer;
+import inetsoft.test.SreeHome;
+import inetsoft.uql.XConstants;
+import inetsoft.uql.XFormatInfo;
+import inetsoft.uql.viewsheet.VSCompositeFormat;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@ExtendWith(SpringExtension.class)
+@ContextConfiguration(classes = { BaseTestConfiguration.class },
+                      initializers = ConfigurationContextInitializer.class)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@SreeHome
+@Tag("core")
+class RichTitleTextTest {
+   @Test
+   void textRunsJoinAsWrittenAndCellsWithASeparator() throws Exception {
+      RichTitle title = RichTitleFixtures.pattern("A");
+      ((TextRun) title.getRuns().get(2)).getValue().setRValue("$4.82M");
+
+      assertEquals("Revenue \u00b7 Q3 2026 \u00b7 $4.82M  +12.4%  vs Q2 \u00b7 Target $4.50M",
+                   RichTitleText.flatten(title, new VSCompositeFormat()));
+   }
+
+   @Test
+   void linesInACellJoinWithASpace() throws Exception {
+      String text = RichTitleText.flatten(RichTitleFixtures.pattern("C"), new VSCompositeFormat());
+      assertTrue(text.startsWith("98.2% SLA \u00b7 Service uptime"), text);
+   }
+
+   @Test
+   void nullShowsTheNullText() {
+      TextRun run = new TextRun("r1", "=script");
+      assertEquals("\u2014", RichTitleText.runText(run, new VSCompositeFormat()));
+
+      run.setNullText("n/a");
+      assertEquals("n/a", RichTitleText.runText(run, new VSCompositeFormat()));
+   }
+
+   @Test
+   void aRunFormatWins() {
+      TextRun run = new TextRun("r1", "=script");
+      run.getValue().setRValue(4820.46);
+      run.setFormat(new XFormatInfo(XConstants.DECIMAL_FORMAT, "#,##0.0"));
+
+      assertEquals("4,820.5", RichTitleText.runText(run, titleFormat("0.00")));
+   }
+
+   @Test
+   void theTitleFormatsFormatIsTheDefault() {
+      TextRun run = new TextRun("r1", "=script");
+      run.getValue().setRValue(3);
+
+      assertEquals("3.00", RichTitleText.runText(run, titleFormat("0.00")));
+   }
+
+   @Test
+   void nonStringValuesAreFormatted() {
+      TextRun run = new TextRun("r1", "=script");
+      run.getValue().setRValue(new Object[] { 3, 4 });
+      assertEquals("3", RichTitleText.runText(run, new VSCompositeFormat()));
+
+      run.getValue().setRValue(Integer.valueOf(7));
+      assertEquals("7", RichTitleText.runText(run, new VSCompositeFormat()));
+   }
+
+   @Test
+   void hiddenWhenNarrowCellsAreIncluded() throws Exception {
+      String text = RichTitleText.flatten(RichTitleFixtures.pattern("B"), new VSCompositeFormat());
+      assertTrue(text.contains("Updated 9:40 AM"), text);
+   }
+
+   @Test
+   void anEmptyTitleFlattensToNull() {
+      assertNull(RichTitleText.flatten(new RichTitle(), new VSCompositeFormat()));
+
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r1", ""));
+      title.getCells().add(cell);
+      assertNull(RichTitleText.flatten(title, new VSCompositeFormat()));
+
+      TitleCell second = new TitleCell(0, 1);
+      second.getRuns().add(new TextRun("r2", "x"));
+      title.getCells().add(second);
+      assertEquals("x", RichTitleText.flatten(title, new VSCompositeFormat()));
+   }
+
+   private static VSCompositeFormat titleFormat(String pattern) {
+      VSCompositeFormat format = new VSCompositeFormat();
+      format.getUserDefinedFormat().setFormatValue(XConstants.DECIMAL_FORMAT);
+      format.getUserDefinedFormat().setFormatExtentValue(pattern);
+      return format;
+   }
+}

@@ -251,22 +251,7 @@ class RichTitleXmlTest {
    }
 
    private static RichTitle pattern(String name) throws Exception {
-      try(InputStream in = RichTitleXmlTest.class.getResourceAsStream("gallery-s1.xml")) {
-         Document doc = Tool.parseXML(new InputStreamReader(in, "UTF-8"));
-         org.w3c.dom.NodeList patterns = doc.getDocumentElement().getElementsByTagName("pattern");
-
-         for(int i = 0; i < patterns.getLength(); i++) {
-            Element pattern = (Element) patterns.item(i);
-
-            if(name.equals(pattern.getAttribute("name"))) {
-               RichTitle title = new RichTitle();
-               title.parseXML(Tool.getChildNodeByTagName(pattern, "richTitle"));
-               return title;
-            }
-         }
-      }
-
-      throw new IllegalArgumentException(name);
+      return RichTitleFixtures.pattern(name);
    }
 
    private static String write(RichTitle title) {

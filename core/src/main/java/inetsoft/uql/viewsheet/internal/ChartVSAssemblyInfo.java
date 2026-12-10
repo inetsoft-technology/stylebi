@@ -48,6 +48,8 @@ import inetsoft.uql.viewsheet.graph.aesthetic.ColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.LinearColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.StaticColorFrameWrapper;
 import inetsoft.uql.viewsheet.graph.aesthetic.VisualFrameWrapper;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
 import inetsoft.util.*;
 import inetsoft.util.css.*;
 import org.slf4j.Logger;
@@ -3518,8 +3520,38 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the title of assembly.
     */
    public String getTitle() {
+      RichTitle rich = titleInfo.getRichTitle();
+
+      if(rich != null) {
+         return RichTitleText.flatten(rich, getFormatInfo().getFormat(TITLEPATH, false));
+      }
+
       return titleInfo.getTitle(getFormatInfo().getFormat(TITLEPATH),
                                 getViewsheet(), getName());
+   }
+
+   /**
+    * Get the rich title.
+    * @return the rich title, or null when the title is plain text.
+    */
+   public RichTitle getRichTitle() {
+      return titleInfo.getRichTitle();
+   }
+
+   /**
+    * Set the rich title.
+    * @param richTitle the rich title, or null for a plain text title.
+    */
+   public void setRichTitle(RichTitle richTitle) {
+      titleInfo.setRichTitle(richTitle);
+   }
+
+   /**
+    * Check whether the rich title is drawn, which needs a modern marked chart.
+    * @return true if a rich title is set and the chart is modern marked.
+    */
+   public boolean isRichTitleActive() {
+      return getRichTitle() != null && VizContext.of(this).modern;
    }
 
    /**
