@@ -508,6 +508,12 @@ export class VSChart extends AbstractVSObject<VSChartModel>
          if(this.chartLoading) {
             this.clearChartLoading();
          }
+
+         // The chart areas never arrived, so clearChartLoading() did not end the refresh. Leaving
+         // discardSnapshot set would skip every later snapshot (max mode, resize) until the next
+         // refresh completes.
+         this.discardSnapshot = false;
+         this.refreshAreasApplied = false;
       }, VSChart.REFRESH_HOLD_MS);
    }
 

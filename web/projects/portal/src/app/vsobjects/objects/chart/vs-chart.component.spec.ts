@@ -319,6 +319,8 @@ describe("VSChart Tests", () => {
             vi.advanceTimersByTime(8000);
 
             expect(clear).toHaveBeenCalledTimes(1);
+            expect(chartComponent.discardSnapshot).toBe(false);
+            expect(chartComponent.refreshAreasApplied).toBe(false);
          }
          finally {
             vi.useRealTimers();
