@@ -21,6 +21,7 @@ import inetsoft.graph.EGraph;
 import inetsoft.graph.coord.MekkoCoord;
 import inetsoft.graph.guide.axis.DefaultAxis;
 import inetsoft.graph.scale.TimeScale;
+import inetsoft.report.composition.graph.GanttSummaryLevels;
 import inetsoft.report.composition.graph.GraphTypeUtil;
 import inetsoft.report.composition.graph.GraphUtil;
 import inetsoft.report.internal.RectangleRegion;
@@ -54,7 +55,7 @@ public class AxisArea extends SortedContainerArea implements GraphComponentArea 
                    String axisType, AffineTransform trans,
                    Rectangle2D ebounds, boolean secondary, ChartInfo cinfo,
                    XCube cube, DefaultAxis[] axes, boolean drillEnabled,
-                   EGraph egraph)
+                   EGraph egraph, int ganttLevel)
    {
       super(areas, direction, isRotated, trans);
 
@@ -101,6 +102,8 @@ public class AxisArea extends SortedContainerArea implements GraphComponentArea 
          ("x".equals(axisType) ? cinfo.getXFields() : cinfo.getYFields());
       Set allfields = new HashSet();
       boolean mekko = egraph.getCoordinate() instanceof MekkoCoord;
+      // the Y fields of a Gantt with level controls, even those whose labels are hidden
+      List<String> ganttYDims = ganttLevelYDims(cinfo, ganttLevel, drillEnabled, axisType, refs);
 
       for(int i = 0; i < alist.size(); i++) {
          Rectangle2D asize = alist.get(i).getBounds();
@@ -110,6 +113,13 @@ public class AxisArea extends SortedContainerArea implements GraphComponentArea 
          axisSizes[i] = direction.equals(ChartArea.VERTICAL_DIRECTION)
             ? (int) asize.getHeight() : (int) asize.getWidth();
          axisFields[i] = (fields.length > 0) ? fields[0] : "";
+         int level = ganttYDims.indexOf(axisFields[i]);
+
+         if(level >= 0) {
+            axisOps[i] = GanttSummaryLevels.axisOp(level, ganttLevel, ganttYDims.size());
+            continue;
+         }
+
          // fix bug1303981735253, should not drill period dimension
          boolean period = cinfo != null && refs != null && drefs != null &&
             isPeriod(axisFields[i], cinfo, refs, drefs);
@@ -177,6 +187,33 @@ public class AxisArea extends SortedContainerArea implements GraphComponentArea 
       }
 
       return null;
+   }
+
+   /**
+    * Get the names of the Y dimensions of a Gantt whose axis has level controls, outermost first.
+    * Empty for any other axis or chart.
+    * @param ganttLevel the deepest level the chart shows, -1 if it has no level controls (the
+    *                   generator decides: modern, not brushed, able to collapse).
+    */
+   private static List<String> ganttLevelYDims(ChartInfo cinfo, int ganttLevel,
+                                               boolean drillEnabled, String axisType,
+                                               DataRef[] refs)
+   {
+      List<String> names = new ArrayList<>();
+
+      if(ganttLevel < 0 || !drillEnabled || !"y".equals(axisType) || refs == null ||
+         !(cinfo instanceof GanttChartInfo))
+      {
+         return names;
+      }
+
+      for(DataRef ref : refs) {
+         if(ref instanceof XDimensionRef) {
+            names.add(((ChartRef) ref).getFullName());
+         }
+      }
+
+      return names;
    }
 
    /**

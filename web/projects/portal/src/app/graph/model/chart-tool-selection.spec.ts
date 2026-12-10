@@ -150,6 +150,56 @@ describe("drawRegions chrome selection outline", () => {
    });
 });
 
+describe("getSelectedString on the plot area", () => {
+   // strings: 0 measure, 1 Site, 2 Site 01, 3 Area, 4 A001
+   const model: any = {
+      stringDictionary: ["Min(Start)", "Site", "Site 01", "Area", "A001"],
+      regionMetaDictionary: [{meaIdx: 0, dimIdx: -1, colIdx: 3, areaType: "vo"}]
+   };
+   const plot: any = {areaName: "plot_area"};
+
+   function selected(...regions: any[]): string {
+      return ChartTool.getSelectedString(model, {chartObject: plot, regions} as any);
+   }
+
+   it("selects a Gantt summary bar, which has no row, by its group's dimension values", () => {
+      expect(selected({rowIdx: -1, metaIdx: 0, parentVals: [1, 2, 3, 4]}))
+         .toBe("Site^VALUE:Site 01^AND^Area^VALUE:A001");
+   });
+
+   it("selects any summary bar by its group, whatever its own negative row", () => {
+      expect(selected({rowIdx: -3, metaIdx: 0, parentVals: [1, 2, 3, 4]}))
+         .toBe("Site^VALUE:Site 01^AND^Area^VALUE:A001");
+      expect(selected({rowIdx: -2, metaIdx: 0, parentVals: [1, 2]},
+                      {rowIdx: -3, metaIdx: 0, parentVals: [1, 2, 3, 4]}))
+         .toBe("Site^VALUE:Site 01``Site^VALUE:Site 01^AND^Area^VALUE:A001");
+   });
+
+   it("tells a summary bar's region from a data row's and an axis label's", () => {
+      const axisModel: any = {
+         stringDictionary: model.stringDictionary,
+         regionMetaDictionary: [{meaIdx: -1, dimIdx: 3, colIdx: -1, areaType: "axis"}]
+      };
+
+      expect(ChartTool.isGroupValueRegion(model, {rowIdx: -3, metaIdx: 0, parentVals: [1, 2]} as any))
+         .toBe(true);
+      expect(ChartTool.isGroupValueRegion(model, {rowIdx: 5, metaIdx: 0, parentVals: [1, 2]} as any))
+         .toBe(false);
+      expect(ChartTool.isGroupValueRegion(model, {rowIdx: -1, metaIdx: 0} as any)).toBe(false);
+      expect(ChartTool.isGroupValueRegion(axisModel,
+                                          {rowIdx: -1, metaIdx: 0, parentVals: [1, 2]} as any))
+         .toBe(false);
+   });
+
+   it("selects a bar with a row by its row, as before", () => {
+      expect(selected({rowIdx: 5, metaIdx: 0})).toBe("Min(Start)^INDEX:5");
+   });
+
+   it("selects nothing for a region with neither a row nor group values, as before", () => {
+      expect(selected({rowIdx: -1, metaIdx: 0})).toBe("");
+   });
+});
+
 // the 2px stroke is centred on the rect's edges, so an edge on the canvas edge loses its outer half
 describe("drawRegions chrome selection on the canvas edge", () => {
    function rectRegion(x: number, y: number, w: number, h: number): any {

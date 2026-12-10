@@ -24,6 +24,7 @@ import inetsoft.report.Hyperlink;
 import java.awt.geom.AffineTransform;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.util.List;
 
 /**
  * InteractiveArea represents areas with hyperlink and could do brushing.
@@ -221,7 +222,25 @@ public class InteractiveArea extends DefaultArea {
       return dlinkLabels;
    }
 
+   /**
+    * Get the dimension names and values that identify this area's data when it has no row of
+    * its own (a Gantt summary bar), as name, value pairs.
+    * @return the pairs, null if the area is identified by its row.
+    */
+   public List<String> getGroupValues() {
+      return groupValues;
+   }
+
+   /**
+    * Set the dimension names and values that identify this area's data.
+    * @param groupValues name, value pairs, null if the area is identified by its row.
+    */
+   public void setGroupValues(List<String> groupValues) {
+      this.groupValues = groupValues;
+   }
+
    private Hyperlink.Ref href;
+   private List<String> groupValues;
    private String hyperlinkLabel;
    private HRef[] drillHrefs = new Hyperlink.Ref[0];
    private String[] dlinkLabels = new String[0];

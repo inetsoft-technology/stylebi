@@ -470,6 +470,8 @@ public class IntervalElement extends StackableElement {
                gobj.setProgress(progressFraction(data.getData(progressVar, i)));
             }
 
+            gobj.setSummary(summary, summaryColor);
+
             // mapped through the bar's own scale, so the strip and the bar share the axis
             if(baselineCols) {
                gobj.setBaseline(mapBaseline(scale, data.getData(baselineStartVar, i)),
@@ -924,6 +926,35 @@ public class IntervalElement extends StackableElement {
       this.baselineFollowsBar = follows;
    }
 
+   /**
+    * Check if the bars are drawn as summary bars (a collapsed Gantt group's roll-up): in the
+    * plain bars in the summary color.
+    */
+   public boolean isSummary() {
+      return summary;
+   }
+
+   /**
+    * Set whether the bars are drawn as summary bars.
+    */
+   public void setSummary(boolean summary) {
+      this.summary = summary;
+   }
+
+   /**
+    * Get the color summary bars are drawn in, null for the bar's own color.
+    */
+   public Color getSummaryColor() {
+      return summaryColor;
+   }
+
+   /**
+    * Set the color summary bars are drawn in.
+    */
+   public void setSummaryColor(Color color) {
+      this.summaryColor = color;
+   }
+
    // a baseline date mapped through the scale, NaN for a missing value
    private static double mapBaseline(Scale scale, Object value) {
       return value == null ? Double.NaN : scale.map(value);
@@ -1144,6 +1175,7 @@ public class IntervalElement extends StackableElement {
             Objects.equals(baselineEndVar, elem.baselineEndVar) &&
             Objects.equals(baselineColor, elem.baselineColor) &&
             baselineFollowsBar == elem.baselineFollowsBar &&
+            summary == elem.summary && Objects.equals(summaryColor, elem.summaryColor) &&
             Objects.equals(stageStepBase, elem.stageStepBase) &&
             Objects.equals(stageStepCard, elem.stageStepCard) &&
             Objects.equals(bridgeLineColor, elem.bridgeLineColor) &&
@@ -1330,6 +1362,8 @@ public class IntervalElement extends StackableElement {
    private String baselineEndVar; // the column of each bar's baseline end, null for none
    private Color baselineColor; // the baseline strip color, null for the default gray
    private boolean baselineFollowsBar = false;
+   private boolean summary = false; // the bars are summary bars (a collapsed group's roll-up)
+   private Color summaryColor; // the summary bar color, null for the bar's own color
    private Color stageStepBase;
    private Color stageStepCard;
    private Boolean visualStacked;

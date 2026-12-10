@@ -599,13 +599,7 @@ public class VGraphPair {
                // do nothing
             }
             else if(nset != null) {
-               // make sure added dimensions and measures are not lost. (73088)
-               if(this.data instanceof ExpandableDataSet) {
-                  this.data = ((ExpandableDataSet) this.data).create(nset);
-               }
-               else {
-                  this.data = nset;
-               }
+               this.data = scriptDataSet(this.data, nset);
             }
 
             // for script chart, if multi-element is defined but no color frame,
@@ -634,6 +628,7 @@ public class VGraphPair {
 
             sortFrameValues(egraph, this.data, creator.getFunnelStage());
             sortFrameValues(egraph2, this.data, creator2.getFunnelStage());
+            ganttLevel = creator.getGanttLevel();
 
             // repopulate the properties changed by script
             info = chart.getVSChartInfo();
@@ -1277,6 +1272,25 @@ public class VGraphPair {
                                    DataMap.NO_FILTER);
       */
       return null;
+   }
+
+   /**
+    * The data set a chart is plotted with when its script set or read the chart's data set.
+    * @param graphData the data set of the generated graph.
+    * @param nset      the script's data set.
+    */
+   static DataSet scriptDataSet(DataSet graphData, DataSet nset) {
+      // make sure added dimensions and measures are not lost. (73088)
+      if(graphData instanceof ExpandableDataSet) {
+         return ((ExpandableDataSet) graphData).create(nset);
+      }
+
+      // a collapsed Gantt draws its summary bars from rows appended to the task rows
+      if(graphData instanceof GanttSummaryDataSet summary) {
+         return summary.create(nset);
+      }
+
+      return nset;
    }
 
    /**
@@ -3064,6 +3078,7 @@ public class VGraphPair {
             graph = gen.createEGraph();
             graphdata = gen.getData();
             funnelStage = gen.getFunnelStage();
+            ganttLevel = gen.getGanttLevel();
          }
 
          // if the EGraph is generated, we take a snapshot of the ChartInfo
@@ -3108,6 +3123,13 @@ public class VGraphPair {
          return funnelStage;
       }
 
+      /**
+       * The deepest Y level of a Gantt whose axis has level controls, -1 if it has none.
+       */
+      int getGanttLevel() {
+         return ganttLevel;
+      }
+
       private void addScriptables() {
          if(vbox == null || vars == null || ainfo == null) {
             return;
@@ -3128,10 +3150,19 @@ public class VGraphPair {
       private double legendSize;
       private Dimension size;
       private XDimensionRef funnelStage;
+      private int ganttLevel = -1;
    }
 
    public ChartInfo getChartInfo() {
       return cinfo;
+   }
+
+   /**
+    * Get the deepest Y level of a Gantt whose axis has the level controls: modern, not brushed,
+    * and able to collapse. -1 for any other chart.
+    */
+   public int getGanttLevel() {
+      return ganttLevel;
    }
 
    private int leftPadding = 0;
@@ -3158,6 +3189,8 @@ public class VGraphPair {
    private boolean legendRecount = false;
    // the chart is marked modern; the classic look paints its tiles exactly as before (Bug #82505)
    private volatile boolean modern = false;
+   // the deepest Y level of a Gantt with level controls on its axis, -1 if none
+   private volatile int ganttLevel = -1;
    private boolean isStructureChanged = false;
    private ViewsheetSandbox vbox;
    private String vsrc;

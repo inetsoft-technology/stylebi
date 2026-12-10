@@ -229,6 +229,14 @@ public abstract class GraphGenerator {
    }
 
    /**
+    * The deepest Y level a Gantt shows when its axis has level controls, -1 for any other chart or
+    * a Gantt drawn without them.
+    */
+   int getGanttLevel() {
+      return -1;
+   }
+
+   /**
     * Get the axis descriptor of a column.
     */
    protected abstract AxisDescriptor getAxisDescriptor(String col);
@@ -3926,7 +3934,7 @@ public abstract class GraphGenerator {
     */
    private String[] getGanttSegmentKeys(String[] names) {
       List<String> keys = new ArrayList<>(xdims);
-      keys.addAll(ydims);
+      keys.addAll(getGanttTaskDims());
 
       for(int i = 0; i < Math.min(2, names.length); i++) {
          if(names[i] != null) {
@@ -4004,6 +4012,21 @@ public abstract class GraphGenerator {
    private boolean isGanttMilestoneChart(int chartType) {
       return vizContext.modern && GraphTypes.isGantt(chartType) && info instanceof GanttChartInfo &&
          ((GanttChartInfo) info).getRTMilestoneField() instanceof ChartAggregateRef;
+   }
+
+   /**
+    * Check if a Gantt draws a collapsed level: the data has the summary rows, which the bar
+    * element draws in place of the task bars.
+    */
+   protected boolean isGanttSummary() {
+      return false;
+   }
+
+   /**
+    * The Y dimensions that key a Gantt task: every level, those a collapse hides included.
+    */
+   protected List<String> getGanttTaskDims() {
+      return ydims;
    }
 
    /**
@@ -4139,6 +4162,7 @@ public abstract class GraphGenerator {
 
    /**
     * Check if the column has one value for each Gantt bar, i.e. for each task, Start and End.
+    * Read over the task rows by every level, so a collapsed level answers as the expanded one.
     */
    private boolean isGanttBarLevel(String field, String[] names) {
       int col = data.indexOfHeader(field);
@@ -4152,6 +4176,11 @@ public abstract class GraphGenerator {
       Map<List<Object>, Object> values = new HashMap<>();
 
       for(int r = 0; r < data.getRowCount(); r++) {
+         // a summary row of a collapsed level is not a task
+         if(GanttSummaryDataSet.isSummary(data, r)) {
+            continue;
+         }
+
          List<Object> key = new ArrayList<>(keys.length);
 
          for(int k : keys) {
@@ -4565,6 +4594,8 @@ public abstract class GraphGenerator {
          elements.add(new MekkoElement());
       }
       else if(GraphTypes.isGantt(chartType)) {
+         // a collapsed level: the bar element draws the summary rows, not the task bars
+         boolean summary = isGanttSummary();
          IntervalElement elem = new IntervalElement();
          elem.setLabelPlacement(GraphConstants.CENTER);
          elem.setCornerRadius(desc.getPlotDescriptor().getBarCornerRadius());
@@ -4594,6 +4625,15 @@ public abstract class GraphGenerator {
             }
          }
 
+         // a plain neutral bar, labelled with its task count past its end
+         if(summary) {
+            elem.setSummary(true);
+            elem.setSummaryColor(new Color(vizContext.dark ? 0xB8C2D1 : 0x3D4A5E));
+            elem.setGraphDataSelector(new GanttSummaryLevels.RowSelector(true));
+            elem.setTextFrame(new DefaultTextFrame(GanttSummaryDataSet.LABEL_COLUMN));
+            elem.setLabelPlacement(GraphConstants.RIGHT);
+         }
+
          elements.add(elem);
 
          if(((GanttChartInfo) info).getRTMilestoneField() instanceof ChartAggregateRef) {
@@ -4611,7 +4651,7 @@ public abstract class GraphGenerator {
 
             // a row with no bar and both baseline values is kept for its strip. a task and its
             // baseline are keyed by the element's dimensions, as the element itself keys them
-            if(vizContext.modern) {
+            if(vizContext.modern && !summary) {
                boolean baseline = isGanttBaselineBound(names);
                elem.setGraphDataSelector(new GanttSegmentSelector(
                   () -> getGanttMilestoneColumns(elem, pointRef[0], names),
@@ -4645,7 +4685,14 @@ public abstract class GraphGenerator {
                point.setHint(PointElement.HINT_GANTT_MILESTONE_LABEL_LEVELS, "true");
             }
 
-            elements.add(point);
+            // the task rows' milestones draw on their parent's row, unless switched off
+            if(summary) {
+               point.setGraphDataSelector(new GanttSummaryLevels.RowSelector(false));
+            }
+
+            if(!summary || GanttSummaryLevels.isMilestonesInSummary()) {
+               elements.add(point);
+            }
          }
       }
       else if(fake && !GraphTypes.isBar(chartType) && !GraphTypes.isPie(chartType)) {
@@ -5521,6 +5568,14 @@ public abstract class GraphGenerator {
       // the shape so the milestone shape is fixed with the colors it had
       if(!all && isGanttMilestoneChart(chartType)) {
          scopeGanttColors(elem, names);
+      }
+
+      // the summary bars of a collapsed Gantt level are drawn in a neutral color, not by a
+      // field, so they add no color legend
+      if(!all && elem instanceof IntervalElement && GraphTypes.isGantt(chartType) &&
+         isGanttSummary())
+      {
+         elem.setColorFrame(getGanttStaticColor(elem, elem.getColorFrame()));
       }
 
       if(GraphTypeUtil.supportsFrame(info, chartType2, getSizeFrame(null), elem,

@@ -1538,6 +1538,11 @@ export namespace ChartTool {
             let dim = ChartTool.getDim(model, region);
             let index = region.rowIdx;
 
+            // a Gantt summary bar has no row: it selects by its group's dimension values
+            if(ChartTool.isGroupValueRegion(model, region)) {
+               return ChartTool.getGroupValueString(model, region);
+            }
+
             return (measureName && index >= 0) ? measureName + "^INDEX:" + index :
                (dim && ChartTool.areaType(model, region) == "axis"
                   ? dim + "^VALUE:" + ChartTool.getVal(model, region) : null);
@@ -1859,6 +1864,31 @@ export namespace ChartTool {
       }
 
       return null;
+   }
+
+   /**
+    * Check if a plot region is identified by its group's dimension values rather than a data
+    * row: a Gantt summary bar or its count label. Such a region has a negative row of its own
+    * (unique per bar, not a data row) and carries the group's values.
+    */
+   export function isGroupValueRegion(model: ChartModel, region: ChartRegion): boolean {
+      return !!region && region.rowIdx < 0 && region.parentVals?.length > 1 &&
+         ChartTool.areaType(model, region) != "axis";
+   }
+
+   /**
+    * The selection string of a region identified by its group's dimension values (a Gantt
+    * summary bar) rather than a row: name^VALUE:value pairs joined by ^AND^.
+    */
+   export function getGroupValueString(model: ChartModel, region: ChartRegion): string {
+      const pairs: string[] = [];
+
+      for(let i = 0; i + 1 < region.parentVals.length; i += 2) {
+         pairs.push(model.stringDictionary[region.parentVals[i]] + "^VALUE:" +
+            model.stringDictionary[region.parentVals[i + 1]]);
+      }
+
+      return pairs.join("^AND^");
    }
 
    export function getParentVals(model: ChartModel, region: ChartRegion): string[] {

@@ -37,7 +37,10 @@ import inetsoft.graph.scale.Scale;
 import inetsoft.graph.scale.TimeScale;
 import inetsoft.uql.VariableTable;
 import inetsoft.uql.XConstants;
+import inetsoft.uql.XCube;
 import inetsoft.uql.asset.DateRangeRef;
+import inetsoft.uql.asset.SourceInfo;
+import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.XAggregateRef;
 import inetsoft.uql.viewsheet.XDimensionRef;
@@ -71,6 +74,7 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
                               VariableTable vars, DataSet vdata, int sourceType, Dimension size)
    {
       super(chart, adata, data, vars, vdata, sourceType, size);
+      this.chart = chart;
    }
 
    /**
@@ -96,8 +100,10 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
       // 1. add fields
       addXDFields(); // add x dimension fields
       addYDFields(); // add y dimension fields
+      List<String> hidden = collapseYDims();
       addGanttFields();
       checkValidity();
+      addSummaryRows(hidden);
 
       // 2. add elements
       createElement(GraphTypes.CHART_GANTT, ganttFields.toArray(new String[0]), null);
@@ -123,6 +129,101 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
    }
 
    /**
+    * Cut the Y dimensions to the viewer's collapsed level, when the chart draws it as summary
+    * bars. Everything after this reads the cut list.
+    * @return the hidden Y dimensions, empty when the chart is drawn fully expanded.
+    */
+   private List<String> collapseYDims() {
+      GanttChartInfo ginfo = (GanttChartInfo) info;
+
+      ganttLevel = -1;
+
+      // checked before the cube is looked up
+      if(chart == null || !vizContext.modern || !(info instanceof VSChartInfo vinfo) ||
+         ginfo.getRTStartField() == null || ginfo.getRTEndField() == null ||
+         !GanttSummaryLevels.isEligible(vinfo, getCube(), vizContext.modern, isBrusingTarget()))
+      {
+         return List.of();
+      }
+
+      // the chart's axis has the level controls, collapsed or not
+      ganttLevel = chart.getGanttDeepestLevel();
+
+      if(!chart.isGanttCollapsed()) {
+         return List.of();
+      }
+
+      List<String> visible = GanttSummaryLevels.visibleYDims(ydims, chart.getGanttDeepestLevel());
+      // a task is keyed by every level, the hidden ones included
+      allYDims = new ArrayList<>(ydims);
+      List<String> hidden = new ArrayList<>(ydims.subList(visible.size(), ydims.size()));
+      ydims.subList(visible.size(), ydims.size()).clear();
+      return hidden;
+   }
+
+   /**
+    * The cube of the chart's source, as the chart's axis drill finds it, null if none.
+    */
+   private XCube getCube() {
+      XCube cube = chart.getXCube();
+      SourceInfo src = chart.getSourceInfo();
+
+      if(cube == null && src != null) {
+         cube = AssetUtil.getCube(src.getPrefix(), src.getSource());
+      }
+
+      return cube;
+   }
+
+   /**
+    * Append a summary row for each group of the visible dimensions to the data, for the
+    * summary bar element; the task rows stay for the milestones.
+    * @param hidden the hidden Y dimensions, outermost first; none for a fully expanded chart.
+    */
+   private void addSummaryRows(List<String> hidden) {
+      if(hidden.isEmpty()) {
+         return;
+      }
+
+      List<String> groups = new ArrayList<>(xdims);
+      groups.addAll(ydims);
+      // [start, end, milestone, progress, baselineStart, baselineEnd]
+      String[] f = ganttFields.toArray(new String[0]);
+      // a task's milestone rows count once: keyed as the bar element keys a bar segment (the
+      // dimensions of every level, Start, End and both baseline dates when both are bound)
+      List<String> segment = new ArrayList<>(xdims);
+      segment.addAll(allYDims);
+      segment.add(f[0]);
+      segment.add(f[1]);
+
+      if(f[4] != null && f[5] != null) {
+         segment.add(f[4]);
+         segment.add(f[5]);
+      }
+
+      List<GanttSummaryRollup.Summary> summaries =
+         new GanttSummaryRollup(data, f[0], f[1], f[2], f[3], f[4], f[5]).rollup(groups, segment);
+
+      data = new GanttSummaryDataSet(data, summaries, groups, f[0], f[1], f[3], f[4], f[5]);
+      summary = true;
+   }
+
+   @Override
+   int getGanttLevel() {
+      return ganttLevel;
+   }
+
+   @Override
+   protected boolean isGanttSummary() {
+      return summary;
+   }
+
+   @Override
+   protected List<String> getGanttTaskDims() {
+      return summary ? allYDims : super.getGanttTaskDims();
+   }
+
+   /**
     * Order the task rows of each Y dimension sorted by value on the Start field by their
     * earliest Start, so a project plan reads in sequence. The dimension's own by-value order
     * takes the largest Start of a task (a task with several segments or milestone rows sorts
@@ -145,7 +246,8 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
          GraphUtil.getName(baselineStart) : null;
 
       for(ChartRef ref : info.getRTYFields()) {
-         if(!(ref instanceof XDimensionRef dim)) {
+         // a level hidden by a collapse has no rows on the axis
+         if(!(ref instanceof XDimensionRef dim) || !ydims.contains(GraphUtil.getName(ref))) {
             continue;
          }
 
@@ -706,4 +808,12 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
    }
 
    private final List<String> ganttFields = new ArrayList<>();
+   // the assembly the chart is drawn for, null when built from a chart info only
+   private ChartVSAssemblyInfo chart;
+   // the data has the summary rows of a collapsed level
+   private boolean summary;
+   // the Y dimensions of every level, before a collapse cuts the hidden ones
+   private List<String> allYDims = List.of();
+   // the deepest level of a chart whose axis has the level controls, -1 if it has none
+   private int ganttLevel = -1;
 }
