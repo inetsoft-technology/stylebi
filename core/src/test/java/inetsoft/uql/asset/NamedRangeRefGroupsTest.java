@@ -229,6 +229,65 @@ class NamedRangeRefGroupsTest {
       assertEquals(Arrays.asList("Missing", "B", "z"), bySql(ref, TEXT, null, "b", "z"));
    }
 
+   // #83657: the null member is a real null test, "" is its own value like in the SQL
+   @Test
+   void emptyStringIsNotInANullGroup() throws Exception {
+      NamedRangeRef ref = groups(XSchema.STRING, "Missing or A", Arrays.asList(null, "a"));
+
+      check(ref, TEXT, Arrays.asList("Missing or A", "Missing or A", "", "z"),
+            null, "a", "", "z");
+   }
+
+   @Test
+   void emptyStringIsNotInAGroupOfOnlyNull() {
+      NamedRangeRef ref = groups(XSchema.STRING, "Missing", Arrays.asList((Object) null));
+
+      assertEquals(Arrays.asList("Missing", "", "z"), byScript(ref, null, "", "z"));
+   }
+
+   // an empty member is converted to a NULL and a  condition by SNamedGroupInfo
+   @Test
+   void emptyMemberMatchesEmptyAndNull() throws Exception {
+      NamedRangeRef ref = groups(XSchema.STRING, "Blank", values(""), "A", values("a"));
+
+      check(ref, TEXT, Arrays.asList("Blank", "Blank", "A", "z"), null, "", "a", "z");
+   }
+
+   @Test
+   void emptyStringIsNotInANamedGroupWithoutIt() throws Exception {
+      NamedRangeRef ref = groups(XSchema.STRING, "A", values("a"));
+
+      check(ref, TEXT, Arrays.asList("A", "", "z"), "a", "", "z");
+   }
+
+   // the null member of a numeric column does not take the 0
+   @Test
+   void zeroIsNotInANullGroup() {
+      NamedRangeRef ref = groups(XSchema.INTEGER, "Missing or 5", Arrays.asList(null, "5"));
+
+      List<String> labels = byScript(ref, null, 5, 0, 7);
+
+      assertEquals("Missing or 5", labels.get(0));
+      assertEquals("Missing or 5", labels.get(1));
+      // the 0 and the 7 keep their own value
+      assertEquals(0, Double.parseDouble(labels.get(2)), 0);
+      assertEquals(7, Double.parseDouble(labels.get(3)), 0);
+   }
+
+   @Test
+   void zeroIsNotInANullGroupOfDoubles() {
+      NamedRangeRef ref = groups(XSchema.DOUBLE, "Missing", Arrays.asList((Object) null));
+
+      assertEquals(Arrays.asList("Missing", "0"), byScript(ref, null, 0.0));
+   }
+
+   @Test
+   void falseIsNotInANullGroup() {
+      NamedRangeRef ref = groups(XSchema.BOOLEAN, "Missing", Arrays.asList((Object) null));
+
+      assertEquals(Arrays.asList("Missing", "false", "true"), byScript(ref, null, false, true));
+   }
+
    @Test
    void numbersAreLabeledByTheirGroup() throws Exception {
       NamedRangeRef ref = groups(XSchema.INTEGER,
