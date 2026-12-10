@@ -55,9 +55,8 @@ public class SheetKeepAliveService {
       }
 
       if(session == null) {
-         throw new PairingException(
-            PairingException.Kind.SESSION_EXPIRED,
-            "Invalid or expired sheet session: " + sessionToken);
+         throw SheetSessionService.notLive(
+            sessions, sessionToken, "Invalid or expired sheet session: " + sessionToken);
       }
 
       runtimeAccess.keepAlive(session.sheetType(), session.runtimeId());

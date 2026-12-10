@@ -144,6 +144,18 @@ export class ComposerClientService {
       }
    }
 
+   /**
+    * The Composer's Disconnect button: asks the server to end every agent connection to this page
+    * (Bug #83790). Fire-and-forget; the server answers with a {@code composerAgentActive}
+    * command, which is what flips the connected state shown in the toolbar.
+    */
+   disconnectAgent(): void {
+      if(this.connection) {
+         this.connection.send("/events/wiz/pairing/composer-disconnect", {},
+                              JSON.stringify({ tabId: this.tabId }));
+      }
+   }
+
    private static newTabId(): string {
       const bytes = new Uint8Array(16);
       globalThis.crypto?.getRandomValues?.(bytes);

@@ -475,6 +475,25 @@ public class SheetPairingController {
                                destinationUserName(user));
    }
 
+   /** Payload for the STOMP composer-disconnect. */
+   public record ComposerDisconnectRequest(String tabId) {}
+
+   /**
+    * STOMP composer-disconnect -- the Composer's Disconnect button: ends every agent connection
+    * to the sending page. Fire-and-forget like {@link #rebindViaSocket}; the page learns the
+    * result from the {@code composerAgentActive} command the server always sends back. The
+    * session id and user come from the accessor, never from the payload.
+    *
+    * <p>Send to: {@code /app/wiz/pairing/composer-disconnect}
+    */
+   @MessageMapping("/wiz/pairing/composer-disconnect")
+   public void composerDisconnectViaSocket(@Payload(required = false) ComposerDisconnectRequest req,
+                                           Principal user, SimpMessageHeaderAccessor accessor)
+   {
+      joinService.disconnectComposer(req == null ? null : req.tabId(), user,
+                                     accessor.getSessionId(), destinationUserName(user));
+   }
+
    @ExceptionHandler(PairingException.class)
    public ResponseEntity<Map<String, String>> handlePairingException(PairingException e) {
       HttpStatus status = switch(e.getKind()) {

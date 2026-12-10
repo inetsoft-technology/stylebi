@@ -640,6 +640,23 @@ export class ConnectToClaudeComponent implements OnInit, OnChanges, OnDestroy {
          (a.table ?? null) === (b.table ?? null);
    }
 
+   /** Whether the Disconnect button shows: the Composer toolbar's instance while connected. */
+   get disconnectVisible(): boolean {
+      return this.composerScope && !this.viewerMode && this.isConnected;
+   }
+
+   /**
+    * Ends every agent connection to this Composer tab (Bug #83790). The displayed state is not
+    * changed here: the server answers with the command that flips it, so the toolbar never shows
+    * "disconnected" while the server still holds a pairing.
+    */
+   disconnectAgent(): void {
+      this.composerClient?.disconnectAgent();
+      this.code = null;
+      this.connected = false;
+      this.error = null;
+   }
+
    onCopySuccess(): void {
       this.copied = true;
       setTimeout(() => {

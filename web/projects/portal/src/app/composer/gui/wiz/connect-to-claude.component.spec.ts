@@ -1712,7 +1712,8 @@ describe("ConnectToClaudeComponent", () => {
          composerClient = {
             tabId: "tab-1",
             whenConnected: vi.fn(() => of(composerConn)),
-            connectionError: vi.fn(() => new Subject<string>().asObservable())
+            connectionError: vi.fn(() => new Subject<string>().asObservable()),
+            disconnectAgent: vi.fn()
          };
       });
 
@@ -1768,6 +1769,79 @@ describe("ConnectToClaudeComponent", () => {
          c.composerAgentConnected = false;
          expect(c.isConnected).toBe(false);
          expect(c.currentTargetLabel).toBe("This Composer tab");
+      });
+
+      describe("Disconnect (Bug #83790)", () => {
+         const button = (f: any): HTMLButtonElement | null =>
+            f.nativeElement.querySelector(".wiz-disconnect");
+
+         it("shows only while the server says an agent is connected", () => {
+            const { f, c } = composerComponent();
+            c.composerAgentConnected = false;
+            f.detectChanges();
+            expect(button(f)).toBeNull();
+
+            c.composerAgentConnected = true;
+            f.detectChanges();
+            expect(button(f)).not.toBeNull();
+            expect(button(f)!.textContent).toContain("Disconnect");
+         });
+
+         it("asks the Composer client to disconnect and does not flip the state itself", () => {
+            const { f, c } = composerComponent();
+            c.composerAgentConnected = true;
+            f.detectChanges();
+
+            button(f)!.click();
+            f.detectChanges();
+
+            expect(composerClient.disconnectAgent).toHaveBeenCalledTimes(1);
+            // still shown as connected until the server's composerAgentActive command arrives
+            expect(c.isConnected).toBe(true);
+            expect(button(f)).not.toBeNull();
+
+            c.composerAgentConnected = false;
+            f.detectChanges();
+            expect(button(f)).toBeNull();
+            expect(f.nativeElement.querySelector(".wiz-connect-connected")).toBeNull();
+         });
+
+         it("clears a stale code and lets the user mint a new one without a reload", () => {
+            const { f, c } = composerComponent();
+            c.requestCode();
+            reply("/user/commands/wiz/pairing/mint", { code: "ABC" });
+            c.composerAgentConnected = true;
+            f.detectChanges();
+
+            c.disconnectAgent();
+            c.composerAgentConnected = false;
+            composerConn.send.mockClear();
+            c.requestCode();
+
+            expect(c.code).toBeNull();
+            expect(composerConn.send).toHaveBeenCalledWith(
+               "/events/wiz/pairing/mint", {}, expect.stringContaining('"tabId":"tab-1"'));
+         });
+
+         it("is never shown by a pane-scoped, sheet-scoped or viewer host", () => {
+            const f = TestBed.createComponent(ConnectToClaudeComponent);
+            const c = f.componentInstance;
+            c.runtimeId = "rt-1";
+            c.sheetType = "WORKSHEET";
+            c.socketConnection = mockSocketConnection;
+            c.sheetAgentConnected = true;
+            f.detectChanges();
+            expect(c.isConnected).toBe(true);
+            expect(button(f)).toBeNull();
+
+            const v = TestBed.createComponent(ConnectToClaudeComponent);
+            v.componentInstance.composerScope = true;
+            v.componentInstance.viewerMode = true;
+            v.componentInstance.composerClient = composerClient;
+            v.componentInstance.composerAgentConnected = true;
+            v.detectChanges();
+            expect(button(v)).toBeNull();
+         });
       });
 
       it("a sheet-scope instance ignores a Composer join notice", () => {

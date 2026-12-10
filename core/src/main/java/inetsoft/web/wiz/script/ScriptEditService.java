@@ -508,8 +508,8 @@ public class ScriptEditService {
       JoinSession session = sessions.resolve(sessionToken, agentKey);
 
       if(session == null) {
-         throw new PairingException(
-            PairingException.Kind.SESSION_EXPIRED, "Invalid or expired session: " + sessionToken);
+         throw SheetSessionService.notLive(
+            sessions, sessionToken, "Invalid or expired session: " + sessionToken);
       }
 
       return session;

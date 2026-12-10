@@ -1288,6 +1288,15 @@ public class SheetOpenService {
          throw new PairingException(PairingException.Kind.SESSION_EXPIRED,
                                     SheetJoinService.COMPOSER_CLOSED_TEXT);
       }
+
+      // the sheet token an open_*/create_* call was driven by can be a session the user's
+      // Disconnect ended along with the Composer's
+      if(actingSession == null &&
+         SheetSessionService.USER_DISCONNECTED.equals(sheetSessions.endedReason(token)))
+      {
+         throw new PairingException(PairingException.Kind.SESSION_EXPIRED,
+                                    SheetSessionService.USER_DISCONNECTED_TEXT);
+      }
    }
 
    private static String agentKey(Principal agent) {
