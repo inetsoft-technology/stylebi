@@ -62,6 +62,19 @@ class ChartVSAssemblyInfoDecimalConditionTest {
       assertTrue(conditionValue(XSchema.DOUBLE, "0") instanceof Number);
    }
 
+   // Bug #83757: 2^53 + 1 of a double dimension is selected exactly, not as 2^53
+   @Test
+   void wholeNumberAboveTwoPow53OfDoubleDimensionIsExact() {
+      Object val = conditionValue(XSchema.DOUBLE, "9007199254740993");
+
+      assertEquals(new BigDecimal("9007199254740993"), val);
+   }
+
+   @Test
+   void doubleCellTextWithExponentStaysDouble() {
+      assertTrue(conditionValue(XSchema.DOUBLE, "9.007199254740994E15") instanceof Double);
+   }
+
    private Object conditionValue(String dtype, String value) {
       ColumnSelection columns = new ColumnSelection();
       ColumnRef col = new ColumnRef(new AttributeRef(null, "DEC"));

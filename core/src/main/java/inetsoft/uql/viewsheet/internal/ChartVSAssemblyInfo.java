@@ -922,6 +922,11 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
    // the most significant digits the text of a double has (Double.toString)
    private static final int MAX_DOUBLE_DIGITS = 17;
+   // the largest whole number below which every integer is a double (2^53)
+   private static final java.math.BigDecimal MAX_EXACT_DOUBLE_INTEGER =
+      new java.math.BigDecimal(9007199254740992L);
+   private static final java.util.regex.Pattern PLAIN_WHOLE_NUMBER =
+      java.util.regex.Pattern.compile("[+-]?\\d+");
 
    /**
     * Get the exact decimal of a number text that has more significant digits than a double holds
@@ -940,7 +945,23 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       try {
          java.math.BigDecimal decimal = new java.math.BigDecimal(value.getValue().trim());
-         return decimal.stripTrailingZeros().precision() > MAX_DOUBLE_DIGITS ? decimal : null;
+
+         if(decimal.stripTrailingZeros().precision() > MAX_DOUBLE_DIGITS) {
+            return decimal;
+         }
+
+         // bug #83757: a whole number above 2^53 written in plain digits (the text of a decimal
+         // cell; a double cell is written with an exponent) is not always a double (2^53 + 1),
+         // parsing it as a double selects the rows of the neighbouring double
+         String text = value.getValue().trim();
+
+         if(PLAIN_WHOLE_NUMBER.matcher(text).matches() &&
+            decimal.abs().compareTo(MAX_EXACT_DOUBLE_INTEGER) > 0)
+         {
+            return decimal;
+         }
+
+         return null;
       }
       catch(NumberFormatException ex) {
          // not a number (e.g. Others)
