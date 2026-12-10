@@ -207,8 +207,11 @@ public class WorksheetPreviewService {
             }
 
             throw new PairingException("Preview of worksheet table '" + tableName
-               + "' was cancelled before it finished (the query was stopped, e.g. the worksheet"
-               + " was closed or loading was cancelled), so the rows are incomplete. Retry.");
+               + "' was cancelled before it finished, so the rows are incomplete. Most often an"
+               + " earlier preview of the same table reached its time limit (or its caller gave"
+               + " up) while this call was waiting on the same data fetch, and that stop"
+               + " cancelled the shared fetch; a retry starts a fresh fetch. It can also mean"
+               + " the worksheet was closed or loading was cancelled. Retry.");
          }
       }
    }

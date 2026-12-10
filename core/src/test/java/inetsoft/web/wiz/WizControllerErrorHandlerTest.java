@@ -308,6 +308,21 @@ class WizControllerErrorHandlerTest {
                   "and it must not carry the catch-all's do-not-retry advice, got: [" + content + "]");
    }
 
+   /** Bug #83364: an abandoned image render holds the claim; the 2 s retry promise is false. */
+   @Test
+   void exportInProgressHeldByAnAbandonedRenderNamesItAndDropsTheTwoSecondPromise()
+      throws Exception
+   {
+      String content = mvc.perform(get("/wiz-test/throw").param("type", "renderholds"))
+         .andExpect(status().isServiceUnavailable())
+         .andReturn().getResponse().getContentAsString();
+
+      assertTrue(content.contains("get_viewsheet_image"), content);
+      assertTrue(content.contains("EXPORT_IN_PROGRESS"), content);
+      assertFalse(content.contains("retry after 2s"), content);
+      assertFalse(content.contains("should succeed once"), content);
+   }
+
    /**
     * Only the export-in-progress subtype is retryable. A plain {@code MessageException} is used
     * throughout core for permanent user-facing errors, so it keeps its old mapping.
@@ -491,6 +506,10 @@ class WizControllerErrorHandlerTest {
             throw new inetsoft.web.viewsheet.service.ExportInProgressException(
                "Exporting Dashboard in progress, please wait...",
                inetsoft.util.log.LogLevel.INFO, false);
+         }
+
+         if("renderholds".equals(type)) {
+            throw new inetsoft.web.wiz.service.WizRenderHoldsExportException();
          }
 
          if("message".equals(type)) {

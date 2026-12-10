@@ -58,6 +58,7 @@ import inetsoft.uql.erm.XAttribute;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.erm.XEntity;
 import inetsoft.uql.erm.XLogicalModel;
+import inetsoft.uql.asset.EmbeddedTableAssembly;
 import inetsoft.uql.jdbc.JDBCDataSource;
 import inetsoft.uql.jdbc.JDBCQuery;
 import inetsoft.uql.jdbc.JDBCSelection;
@@ -16791,6 +16792,56 @@ class WorksheetAgentControllerTest {
          addTabularTableRequestWithMaxRows("Iss", MAXROWS_DS, null, "/paged", 30), q);
 
       assertEquals(30, ((TableAssembly) ws.getAssembly("Iss")).getMaxRows());
+   }
+
+   /**
+    * Bug #83364 (BUG-150): a query whose probe, while running, lets another call register the same
+    * table name (the retry of a client-side timeout) before this one adds its assembly.
+    */
+   public static class RacingColumnQuery extends FakeColumnProducingNamedConnectorQuery {
+      static volatile Runnable duringProbe;
+
+      @Override
+      public void loadOutputColumns(VariableTable vtable) throws Exception {
+         super.loadOutputColumns(vtable);
+
+         if(duringProbe != null) {
+            duringProbe.run();
+         }
+      }
+   }
+
+   private static RacingColumnQuery racingQuery() {
+      RacingColumnQuery q = new RacingColumnQuery();
+      q.setColumnsByEndpoint(Map.of("Issues", List.of("issueId")));
+      JDBCDataSource ds = mock(JDBCDataSource.class);
+      when(ds.getFullName()).thenReturn(MAXROWS_DS);
+      q.setDataSource(ds);
+      return q;
+   }
+
+   @Test
+   void addTableLosingItsNameToAnEarlierRetryRefusesInsteadOfReplacing() throws Exception {
+      Worksheet ws = new Worksheet();
+      MaxRowsFixture f = maxRowsFixture("TOK-R150", ws);
+      EmbeddedTableAssembly retry = new EmbeddedTableAssembly(ws, "Iss");
+      RacingColumnQuery.duringProbe = () -> ws.addAssembly(retry);
+
+      try {
+         PairingException e = assertThrows(PairingException.class, () -> runAddTabular(
+            f, "TOK-R150",
+            addTabularTableRequestWithMaxRows("Iss", MAXROWS_DS, "Issues", null, 5000),
+            racingQuery()));
+
+         assertTrue(e.getMessage().contains("read_worksheet_model"), e.getMessage());
+         assertTrue(e.getMessage().contains("was created while the data source was being read"),
+                    e.getMessage());
+         assertSame(retry, ws.getAssembly("Iss"), "the retry's table must be left intact");
+         assertEquals(1, ws.getAssemblies().length);
+      }
+      finally {
+         RacingColumnQuery.duringProbe = null;
+      }
    }
 
    @Test

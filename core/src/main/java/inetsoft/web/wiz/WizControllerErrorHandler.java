@@ -226,9 +226,18 @@ public class WizControllerErrorHandler {
                 e.getMessage());
 
       Map<String, String> payload = new HashMap<>();
-      payload.put("error", e.getMessage() + " Another export or render of this viewsheet is " +
-         "still running. This is not a failure: retry after " + EXPORT_IN_PROGRESS_RETRY_AFTER +
-         "s, and the same call should succeed once that export is done.");
+
+      if(e instanceof inetsoft.web.wiz.service.WizRenderHoldsExportException) {
+         payload.put("error", e.getMessage() + " Call get_viewsheet_image again to join that " +
+            "render, or retry this export once it has finished. It is not a failure of this " +
+            "export.");
+      }
+      else {
+         payload.put("error", e.getMessage() + " Another export or render of this viewsheet is " +
+            "still running. This is not a failure: retry after " + EXPORT_IN_PROGRESS_RETRY_AFTER +
+            "s, and the same call should succeed once that export is done.");
+      }
+
       payload.put("errorCode", "EXPORT_IN_PROGRESS");
       HttpHeaders headers = new HttpHeaders();
       headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(EXPORT_IN_PROGRESS_RETRY_AFTER));
