@@ -28,6 +28,10 @@
 // blocks at the end of this file). The list carries viz-dark only on its dark surface (Bug #82946).
 // Same specificity as the others.
 $content-popup-light: ".vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:not(.viz-dark)";
+// The Table Style editor's sample table: content drawn in the style being edited, laid on the light
+// paper a dashboard gets (dark shell only, PR16). Only the restore below names it, not
+// $outside-content, so the shell rules that skip content still reach it as before.
+$content-preview-light: "table-style-preview-pane .table-container";
 
 /***
  * Shell dark
@@ -651,7 +655,7 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   selected-tint-color, neutral-chip-color, neutral-chip-border-color,
   disabled-primary-bg, disabled-primary-text, disabled-selected-color, disabled-selected-mark-color;
 
-:root.shell-dark :is(#{$dashboard-content}, #{$annotation-tooltip}, #{$content-popup-light}) {
+:root.shell-dark :is(#{$dashboard-content}, #{$annotation-tooltip}, #{$content-popup-light}, #{$content-preview-light}) {
   color-scheme: light;
   // content inherits the body's text color, computed from the dark token before this point
   color: var(--inet-text-color);

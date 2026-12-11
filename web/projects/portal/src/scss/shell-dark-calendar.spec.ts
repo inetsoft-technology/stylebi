@@ -60,7 +60,7 @@ describe("dark-marked date calendar styles", () => {
       expect(shellDark).toMatch(
          /\$content-popup-light:\s*"[^"]*\.dropdown-datepicker:not\(\.viz-dark\)[^"]*"/);
       for(const head of [
-         ":root.shell-dark :is(#{$dashboard-content}, #{$annotation-tooltip}, #{$content-popup-light})",
+         ":root.shell-dark :is(#{$dashboard-content}, #{$annotation-tooltip}, #{$content-popup-light}, #{$content-preview-light})",
          ":root.shell-dark :is(#{$dashboard-content}, #{$content-popup-light}):not(#{$viz-scopes})",
          ":where(.shell-dark) :where(#{$dashboard-content}, #{$content-popup-light})"
       ]) {

@@ -91,6 +91,7 @@ describe("dark combo box list styles (Bug #82946)", () => {
       expect(m[1]).toMatch(/--inet-default-border-color:\s*#49454F/i);
       expect(css).toContain(":root.shell-dark :is(.vs-pane, .viewer-root, .wizard-preview-container " +
          ".assembly-container, .object-view .vs-object-container, .hidden__annotation-tooltip, " +
-         ".vs-annotation__tooltip, .vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:not(.viz-dark))");
+         ".vs-annotation__tooltip, .vs-combo-box__list:not(.viz-dark), .dropdown-datepicker:not(.viz-dark), " +
+         "table-style-preview-pane .table-container)");
    }, 60000);
 });
