@@ -1398,7 +1398,7 @@ public class AssemblyHighlightService {
    }
 
    /** The Composer refuses axis highlights on period regions and custom-merged DC refs. */
-   private static boolean isPeriodAxis(VSChartInfo info, ChartRef ref) {
+   public static boolean isPeriodAxis(VSChartInfo info, ChartRef ref) {
       String name = ref.getFullName();
 
       if(info.isPeriodRef(name) || info.isPeriodPartRef(name)) {

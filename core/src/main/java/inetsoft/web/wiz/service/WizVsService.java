@@ -1081,8 +1081,13 @@ public class WizVsService {
             boolean isText = !wordCloud && "dataLabel".equals(rule.getApplyArea());
             // The refs THIS rule attaches to: only the one it names when that is unambiguous, otherwise
             // every ref (the long-standing behaviour). See resolveRuleHighlightRefs.
-            List<HighlightRef> ruleRefs =
-               resolveRuleHighlightRefs(rule, highlightRefs, chartInfo, wordCloud, highlightWarnings);
+            // applyArea "axis" (Bug #83782) is the explicit route to a dimension's AXIS-label highlight; it
+            // attaches to the named axis dimension only and fails loud otherwise. It lands in the point group
+            // (AxisHLColorFrame reads the ref's regular highlight group).
+            boolean isAxis = "axis".equals(rule.getApplyArea());
+            List<HighlightRef> ruleRefs = isAxis
+               ? resolveAxisRuleRefs(rule, highlightRefs, chartInfo, wordCloud)
+               : resolveRuleHighlightRefs(rule, highlightRefs, chartInfo, wordCloud, highlightWarnings);
 
             // A rule that sets ONLY a font (no foreground) has no visible effect when the font cannot render:
             // not a data-label highlight AND no font-capable ref to carry it (all marks are continuous
@@ -1238,6 +1243,16 @@ public class WizVsService {
                                     ColumnSelection baseColumns)
       throws Exception
    {
+      // applyArea is a chart-only option; "axis" in particular would otherwise be silently ignored here.
+      for(ApplyHighlightModel.Highlight rule : hm.getHighlights()) {
+         if("axis".equals(rule.getApplyArea())) {
+            throw new IllegalArgumentException(
+               "highlight '" + rule.getName() + "': applyArea \"axis\" is for chart axis labels and does " +
+               "not apply to table '" + assembly.getName() + "'. Remove applyArea (use applyRow to style the " +
+               "whole row).");
+         }
+      }
+
       ViewsheetSandbox box = rvs.getViewsheetSandbox()
          .orElseThrow(() -> new IllegalStateException("ViewsheetSandbox is empty"));
       VSTableLens lens = box.getVSTableLens(assembly.getAbsoluteName(), false);
@@ -1575,6 +1590,11 @@ public class WizVsService {
     * the full name (e.g. {@code "Avg(Sales)"}); a full name only ever equals {@code getFullName()}, never
     * another ref's plain name, so it resolves the same way whatever the ref order.
     *
+    * A rule that names a DIMENSION (a VSChartDimensionRef) on a plain X/Y chart is moved to the chart's
+    * measure ref(s), with a warning (Bug #83782): a group on a dimension colors only the axis labels, which
+    * a mark / data-label rule never means. The rule's condition is untouched, so "color the bars whose
+    * rating is PG or R" still tests the dimension. A chart with no measure keeps the dimension.
+    *
     * Falls back to ALL refs — the previous behaviour, so nothing that renders today regresses — when
     * the rule names no field, when the name matches no ref, or for the chart types whose highlightable
     * ref is not a plain X/Y binding: word cloud (text aesthetic), treemap (group fields), relation
@@ -1621,6 +1641,40 @@ public class WizVsService {
             (target.equalsIgnoreCase(dataRef.getFullName()) ||
              target.equalsIgnoreCase(dataRef.getName())))
          {
+            if(hlRef instanceof VSChartDimensionRef) {
+               // Bug #83782: a group on a dimension colors only its AXIS labels; the marks are keyed by
+               // the measure's full name and never match it. A mark / data-label rule that names a
+               // dimension means "color the marks whose <dimension> condition holds" - the condition is
+               // evaluated per row, so it stays on the dimension while the group moves to the measure(s).
+               List<HighlightRef> measures = new ArrayList<>();
+
+               for(HighlightRef candidate : allRefs) {
+                  if(candidate instanceof VSChartAggregateRef) {
+                     measures.add(candidate);
+                  }
+               }
+
+               if(measures.isEmpty()) {
+                  // getBindingRefs() holds only the x/y/group fields, so a measure bound only to an aesthetic
+                  // shelf is not here: there is nothing to move the rule to. Keep it on the dimension (the
+                  // previous behaviour) but say what that does.
+                  addWarning(warnings, "highlight:" + target,
+                     "'" + target + "' is a dimension and this chart has no measure on its x/y axes to move " +
+                     "the rule to, so it stays on the dimension and only colors its axis labels, not the " +
+                     "marks. To style the axis labels on purpose use applyArea \"axis\".");
+               }
+               else {
+                  addWarning(warnings, "highlight:" + target,
+                     "'" + target + "' is a dimension: a highlight on a dimension only colors the axis " +
+                     "labels, not the marks, so the rule was applied to the measure " +
+                     measures.stream().map(m -> ((VSDataRef) m).getFullName())
+                        .collect(java.util.stream.Collectors.joining(", ")) +
+                     " instead (its condition still tests '" + target + "'). To style a mark, name the " +
+                     "measure in `field`; to style the axis labels use applyArea \"axis\".");
+                  return measures;
+               }
+            }
+
             return List.of(hlRef);
          }
       }
@@ -1630,6 +1684,91 @@ public class WizVsService {
          "applied to every series instead of just that one.");
 
       return allRefs;
+   }
+
+   /**
+    * The ref an {@code applyArea = "axis"} chart rule attaches to (Bug #83782): the x/y dimension (or string
+    * measure / radar-one group field) the rule names, whose highlight group the engine draws on the AXIS
+    * labels. Mirrors {@code AssemblyHighlightService.requireAxisField} (composer set_highlight axis:true):
+    * fails loud, naming applyArea and the axis fields, when the rule names no field, the chart type has no
+    * such axis (word cloud, treemap, relation, gantt, scatter matrix), the field is not drawn on an axis
+    * (e.g. a color-shelf dimension), or it is a numeric measure (its axis shows a value scale).
+    * Package-private for {@code WizVsServiceResolveRuleHighlightRefsTest}.
+    */
+   List<HighlightRef> resolveAxisRuleRefs(
+      ApplyHighlightModel.Highlight rule, List<HighlightRef> allRefs, VSChartInfo chartInfo,
+      boolean wordCloud)
+   {
+      String field = rule.getField() == null ? "" : rule.getField().trim();
+      Map<String, ChartRef> axisFields = new LinkedHashMap<>();
+      List<ChartRef[]> sources = new ArrayList<>(List.of(
+         chartInfo.getXFields(), chartInfo.getYFields(), chartInfo.getRTXFields(), chartInfo.getRTYFields()));
+      boolean radarOne = GraphTypes.isRadarOne(chartInfo);
+
+      if(radarOne) {
+         sources.add(chartInfo.getGroupFields());
+         sources.add(chartInfo.getRTGroupFields());
+      }
+
+      for(ChartRef[] refs : sources) {
+         if(refs != null) {
+            for(ChartRef r : refs) {
+               if(r != null && (!r.isMeasure() || radarOne || XSchema.STRING.equals(r.getDataType()))) {
+                  axisFields.putIfAbsent(r.getFullName(), r);
+               }
+            }
+         }
+      }
+
+      String choices = axisFields.isEmpty() ? "" : " (axis fields: " + String.join(", ", axisFields.keySet()) + ")";
+
+      if(field.isEmpty()) {
+         throw new IllegalArgumentException(
+            "highlight '" + rule.getName() + "': applyArea \"axis\" needs a `field` naming the axis " +
+            "dimension whose labels to style" + choices + ".");
+      }
+
+      if(wordCloud || GraphTypeUtil.isScatterMatrix(chartInfo) ||
+         GraphTypes.isTreemap(chartInfo.getRTChartType()) ||
+         GraphTypes.isRelation(chartInfo.getRTChartType()) ||
+         GraphTypes.isGantt(chartInfo.getChartType()))
+      {
+         throw new IllegalArgumentException(
+            "highlight '" + rule.getName() + "': applyArea \"axis\" is not supported on this chart type " +
+            "(word cloud, treemap, relation, gantt and scatter matrix highlight their own fields). Use " +
+            "applyArea \"dataPoint\" or \"dataLabel\".");
+      }
+
+      for(HighlightRef hlRef : allRefs) {
+         if(hlRef instanceof VSDataRef dataRef &&
+            (field.equalsIgnoreCase(dataRef.getFullName()) || field.equalsIgnoreCase(dataRef.getName())))
+         {
+            ChartRef chartRef = (ChartRef) hlRef;
+
+            if(axisFields.containsKey(chartRef.getFullName())) {
+               if(inetsoft.web.wiz.viewsheet.AssemblyHighlightService.isPeriodAxis(chartInfo, chartRef)) {
+                  throw new IllegalArgumentException(
+                     "highlight '" + rule.getName() + "': applyArea \"axis\" field '" + field + "' is a date " +
+                     "comparison period axis, which is never highlighted (the rule would be stored and not " +
+                     "drawn). Use applyArea \"dataPoint\" with the measure as `field` instead.");
+               }
+
+               return List.of(hlRef);
+            }
+
+            if(chartRef.isMeasure()) {
+               throw new IllegalArgumentException(
+                  "highlight '" + rule.getName() + "': applyArea \"axis\" field '" + field + "' is a numeric " +
+                  "measure; its axis shows a value scale, not labels. Use applyArea \"dataPoint\" with " +
+                  "`field` '" + field + "' to color its marks, or name an axis dimension" + choices + ".");
+            }
+         }
+      }
+
+      throw new IllegalArgumentException(
+         "highlight '" + rule.getName() + "': applyArea \"axis\" field '" + field + "' is not a field this " +
+         "chart draws an axis for" + choices + ". An axis highlight styles the labels of an x/y dimension; " +
+         "for a field on a color/shape/size shelf use applyArea \"dataPoint\".");
    }
 
    /**
