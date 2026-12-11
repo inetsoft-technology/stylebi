@@ -1295,6 +1295,11 @@ class ViewsheetEditServiceTest {
          mutation.run(null, "rt1", dispatcher);
          return null;
       }).when(sessions).mutate(anyString(), any(Principal.class), any());
+      doAnswer(invocation -> {
+         ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+         mutation.run(null, "rt1", dispatcher);
+         return null;
+      }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       ViewsheetEditService service = new ViewsheetEditService(
          sessions, objects, mock(ClipboardControllerService.class),
          mock(VSObjectPropertyService.class), reader, mock(ComposerGroupService.class),
@@ -2895,6 +2900,12 @@ class ViewsheetEditServiceTest {
             "ReferenceError: F is not defined"));
          return new ArrayList<String>();
       }).when(sessions).mutate(anyString(), any(Principal.class), any());
+      doAnswer(invocation -> {
+         WorksheetService.ASSET_EXCEPTIONS.get().add(new ScriptException(
+            "Script execution error in assembly: T\nTo fix: define F\nScript failed:\n" +
+            "ReferenceError: F is not defined"));
+         return new ArrayList<String>();
+      }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       ViewsheetEditService service = new ViewsheetEditService(
          sessions, mock(ComposerObjectService.class), mock(ClipboardControllerService.class),
          mock(VSObjectPropertyService.class), mock(ViewsheetReadService.class),
@@ -2925,6 +2936,11 @@ class ViewsheetEditServiceTest {
             mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
             return null;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
@@ -2972,6 +2988,11 @@ class ViewsheetEditServiceTest {
             mutation.run(rvs, "rt1", null);
             return null;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
@@ -2997,6 +3018,11 @@ class ViewsheetEditServiceTest {
             mutation.run(rvs, "rt1", null);
             return null;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
@@ -3023,6 +3049,11 @@ class ViewsheetEditServiceTest {
             mutation.run(rvs, "rt1", null);
             return null;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
@@ -3068,6 +3099,11 @@ class ViewsheetEditServiceTest {
             mutation.run(rvs, "rt1", null);
             return null;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(rvs, "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
@@ -3094,6 +3130,11 @@ class ViewsheetEditServiceTest {
             mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
             return null;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
+            return null;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
@@ -3120,6 +3161,11 @@ class ViewsheetEditServiceTest {
             mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
             return warnings;
          }).when(sessions).mutate(anyString(), any(Principal.class), any());
+         doAnswer(invocation -> {
+            ViewsheetSessionService.Mutation mutation = invocation.getArgument(2);
+            mutation.run(mock(RuntimeViewsheet.class), "rt1", null);
+            return warnings;
+         }).when(sessions).mutateWithoutCheckpoint(anyString(), any(Principal.class), any());
       }
       catch(Exception e) {
          throw new IllegalStateException(e);
