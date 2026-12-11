@@ -118,7 +118,7 @@ public class SalesforceReportsQuery extends EndpointJsonQuery<SalesforceReportsE
             .totalCountParam(PaginationParamType.JSON_PATH, "$.totalSize")
             .pageNumberParamToWrite(PaginationParamType.QUERY, "page")
             .maxResultsPerPageParam(PaginationParamType.QUERY, "pageSize")
-            .maxResultsPerPage(25)
+            .maxResultsPerPage(10)
             .build();
       }
       else {

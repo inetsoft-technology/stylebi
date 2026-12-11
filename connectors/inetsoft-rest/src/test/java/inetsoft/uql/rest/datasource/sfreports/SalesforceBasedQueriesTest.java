@@ -187,17 +187,18 @@ class SalesforceBasedQueriesTest {
          query.setJsonPath("$.folders[*]");
          ScriptedHttpHandler http = new ScriptedHttpHandler().on(
             url -> true,
-            "{\"folders\":[" + ids(0, 25) + "],\"totalSize\":60,\"nextPageUrl\":\"https://na99.example.com/services/data/v43.0/folders?page=2\"}",
-            "{\"folders\":[" + ids(25, 50) + "],\"totalSize\":60,\"nextPageUrl\":null}",
-            "{\"folders\":[" + ids(50, 60) + "],\"totalSize\":60,\"nextPageUrl\":null}");
+            "{\"folders\":[" + ids(0, 10) + "],\"totalSize\":23,\"nextPageUrl\":\"https://na99.example.com/services/data/v43.0/folders?page=2\"}",
+            "{\"folders\":[" + ids(10, 20) + "],\"totalSize\":23,\"nextPageUrl\":null}",
+            "{\"folders\":[" + ids(20, 23) + "],\"totalSize\":23,\"nextPageUrl\":null}");
 
          List<Map<String, Object>> rows = ReplaySupport.run(query, http);
 
-         assertEquals(60, rows.size(), name);
+         assertEquals(23, rows.size(), name);
          assertEquals(3, http.requests().size(), name);
          assertTrue(http.requests().get(1).contains("page=2"), name);
-         assertTrue(http.requests().get(1).contains("pageSize=25"), name);
+         assertTrue(http.requests().get(1).contains("pageSize=10"), name);
          assertTrue(http.requests().get(2).contains("page=3"), name);
+         assertTrue(http.requests().get(2).contains("pageSize=10"), name);
       }
    }
 
@@ -207,16 +208,16 @@ class SalesforceBasedQueriesTest {
       query.setDataSource(reports("v50.0"));
       fill(query, "Folder Children");
       query.setJsonPath("$.folders[*]");
-      query.setMaxRows(30);
+      query.setMaxRows(15);
       ScriptedHttpHandler http = new ScriptedHttpHandler().on(
          url -> true,
-         "{\"folders\":[" + ids(0, 25) + "],\"totalSize\":60}",
-         "{\"folders\":[" + ids(25, 50) + "],\"totalSize\":60}",
-         "{\"folders\":[" + ids(50, 60) + "],\"totalSize\":60}");
+         "{\"folders\":[" + ids(0, 10) + "],\"totalSize\":23}",
+         "{\"folders\":[" + ids(10, 20) + "],\"totalSize\":23}",
+         "{\"folders\":[" + ids(20, 23) + "],\"totalSize\":23}");
 
       List<Map<String, Object>> rows = ReplaySupport.run(query, http);
 
-      assertEquals(30, rows.size());
+      assertEquals(15, rows.size());
       assertEquals(2, http.requests().size());
    }
 
