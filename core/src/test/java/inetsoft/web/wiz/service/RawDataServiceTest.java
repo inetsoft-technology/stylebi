@@ -434,6 +434,147 @@ class RawDataServiceTest {
    }
 
    // ---------------------------------------------------------------------------
+   // Bug #83813: every user-fixable failure of the table read must leave the service as an
+   // IllegalArgumentException (the wiz error advice answers 400 with the message), a failure of
+   // the read itself as a retryable 503, and a genuine bug must stay a plain RuntimeException
+   // (the advice answers a logged 500).
+   // ---------------------------------------------------------------------------
+
+   private static Exception exportThrowing(Throwable thrown) throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenThrow(thrown);
+      return assertThrows(Exception.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", new ByteArrayOutputStream()));
+   }
+
+   @Test
+   void aScriptErrorInTheReadIsUserFixableAndKeepsItsText() throws Exception {
+      Exception ex = exportThrowing(new inetsoft.util.script.ScriptException("Script error: Error: boom"));
+
+      assertEquals(IllegalArgumentException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("Script error: Error: boom"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("'T'"), ex.getMessage());
+   }
+
+   @Test
+   void aMessageExceptionInTheReadIsUserFixableAndKeepsItsText() throws Exception {
+      Exception ex = exportThrowing(new inetsoft.util.MessageException("column PRICE is not numeric"));
+
+      assertEquals(IllegalArgumentException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("column PRICE is not numeric"), ex.getMessage());
+   }
+
+   @Test
+   void aDatabaseErrorBehindAWrapperIsUserFixableAndKeepsItsText() throws Exception {
+      Exception ex = exportThrowing(new RuntimeException(
+         "query failed", new java.sql.SQLException("No authorized routine named 'LIKE'")));
+
+      assertEquals(IllegalArgumentException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("query failed"), ex.getMessage());
+   }
+
+   @Test
+   void aGenuineBugStaysAPlainRuntimeException() throws Exception {
+      Exception ex = exportThrowing(new NullPointerException("internal state"));
+
+      assertEquals(RuntimeException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("internal state"), ex.getMessage());
+   }
+
+   @Test
+   void aLensThatIsNullWithARecordedCauseIsUserFixableAndNamesIt() throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenAnswer(inv -> {
+         XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.set("No authorized routine named 'LIKE'");
+         return null;
+      });
+
+      Exception ex = assertThrows(Exception.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", new ByteArrayOutputStream()));
+
+      assertEquals(IllegalArgumentException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("produced no data: No authorized routine named 'LIKE'"),
+                 ex.getMessage());
+   }
+
+   @Test
+   void aLensThatIsNullWithoutACauseStaysAPlainRuntimeException() throws Exception {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenReturn(null);
+
+      Exception ex = assertThrows(Exception.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", new ByteArrayOutputStream()));
+
+      assertEquals(RuntimeException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("produced no data."), ex.getMessage());
+   }
+
+   @Test
+   void aTableThatIsNotOnTheWorksheetIsUserFixable() {
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+
+      Exception ex = assertThrows(Exception.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, mock(AssetQuerySandbox.class)), "missing",
+            new ByteArrayOutputStream()));
+
+      assertEquals(IllegalArgumentException.class, ex.getClass());
+      assertTrue(ex.getMessage().contains("missing"), ex.getMessage());
+   }
+
+   @Test
+   void aTableOrWorksheetThatIsNotThereIsUserFixableOnThePersistedPathToo() throws Exception {
+      Deps deps = new Deps();
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      when(deps.assetRepository.getSheet(any(), any(), anyBoolean(), any())).thenReturn(ws);
+      String id = new AssetEntry(AssetRepository.GLOBAL_SCOPE, AssetEntry.Type.WORKSHEET, "x", null)
+         .toIdentifier();
+
+      Exception table = assertThrows(Exception.class,
+         () -> deps.service().writeWorksheetTableCsvStream(id, "missing", null,
+                                                           new ByteArrayOutputStream()));
+      assertEquals(IllegalArgumentException.class, table.getClass());
+      assertTrue(table.getMessage().contains("missing"), table.getMessage());
+
+      when(deps.assetRepository.getSheet(any(), any(), anyBoolean(), any())).thenReturn(null);
+      Exception sheet = assertThrows(Exception.class,
+         () -> deps.service().writeWorksheetTableCsvStream(id, "T", null,
+                                                           new ByteArrayOutputStream()));
+      assertEquals(IllegalArgumentException.class, sheet.getClass());
+   }
+
+   /** The cancelled read is the one failure a retry can fix, so it is a 503 whose text is the
+    *  reason alone, not a 500 that says retrying fails the same way. */
+   @Test
+   void aCancelledReadIsARetryable503WithItsReasonAsTheMessage() throws Exception {
+      XNodeTableLens lens = readStateLens(2, true, null);
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenReturn(lens);
+
+      ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", new ByteArrayOutputStream()));
+
+      assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatusCode());
+      assertTrue(ex.getMessage().startsWith("Failed to export worksheet table 'T': "), ex.getMessage());
+      assertTrue(ex.getMessage().contains("Retry."), ex.getMessage());
+      assertEquals(ex.getReason(), ex.getMessage());
+   }
+
+   // ---------------------------------------------------------------------------
    // Bug #79074: writeLiveWorksheetTableCsvStream reuses the live session's own, pairing-held,
    // amap-registered AssetQuerySandbox -- the identical exposure WorksheetPreviewService.preview0
    // has -- and this export has no row cap at all (unlike preview's 200-row limit), so it is at

@@ -163,6 +163,8 @@ public class WorksheetTableService {
 
       List<WorksheetTableResponse> results = new ArrayList<>();
       Set<String> failed = new HashSet<>();
+      // why each failed table failed, so a table built on it can say so (Bug #83813)
+      Map<String, String> failedCause = new HashMap<>();
       List<WorksheetTable> tables = request.getTables() != null
          ? request.getTables() : Collections.emptyList();
 
@@ -170,9 +172,16 @@ public class WorksheetTableService {
          String missing = firstMissingDependency(worksheet, table, failed);
 
          if(missing != null) {
+            String cause = failedCause.get(missing);
             results.add(failure(table.getTableName(),
-               "Depends on table \"" + missing + "\" which failed to create or does not exist."));
+               "Depends on table \"" + missing + "\" which failed to create" +
+               (cause == null ? " or does not exist." : " (" + cause + ").")));
             failed.add(table.getTableName());
+
+            if(cause != null) {
+               failedCause.put(table.getTableName(), cause);
+            }
+
             continue;
          }
 
@@ -198,8 +207,10 @@ public class WorksheetTableService {
                }
             }
 
-            results.add(failure(table.getTableName(), rootMessage(e)));
+            String cause = rootMessage(e);
+            results.add(failure(table.getTableName(), cause));
             failed.add(table.getTableName());
+            failedCause.put(table.getTableName(), cause);
          }
       }
 

@@ -78,4 +78,50 @@ class RawDataControllerExportFailureTest {
          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
          .andExpect(jsonPath("$.error", containsString(CAUSE)));
    }
+
+   private org.springframework.test.web.servlet.ResultActions export(String table) throws Exception {
+      return mvc.perform(get("/api/wiz/profiling/rawdata/export/worksheet/" + id())
+                            .param("tableName", table)
+                            .header("Accept", "text/csv, application/json"));
+   }
+
+   @Test
+   void aServiceFailureThatIsNotUserFixableStaysTheGeneric500() throws Exception {
+      doThrow(new RuntimeException("Failed to export worksheet table 'm_bad': internal state",
+                                   new NullPointerException("internal state")))
+         .when(service).writeWorksheetTableCsvStream(anyString(), eq("m_bad"), any(), any());
+
+      export("m_bad")
+         .andExpect(status().isInternalServerError())
+         .andExpect(jsonPath("$.error", containsString("StyleBI-side bug")));
+   }
+
+   @Test
+   void aRetryableReadFailureAnswers503WithTheReasonNotTheFailSameWayText() throws Exception {
+      doThrow(new RawDataService.RetryableExportException(
+         "Failed to export worksheet table 'm_bad': the read was cancelled. Retry.", null))
+         .when(service).writeWorksheetTableCsvStream(anyString(), eq("m_bad"), any(), any());
+
+      export("m_bad")
+         .andExpect(status().isServiceUnavailable())
+         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+         .andExpect(jsonPath("$.error", containsString("the read was cancelled. Retry.")))
+         .andExpect(jsonPath("$.error", org.hamcrest.Matchers.not(containsString("fail the same way"))));
+   }
+
+   /** The data-source export presets text/csv the same way; its failure was rethrown as a
+    *  ServletException with no answer at all. */
+   @Test
+   void theDataSourceExportAnswersAFailureAsJsonToo() throws Exception {
+      doThrow(new IllegalArgumentException("Table is not readable: " + CAUSE))
+         .when(service).writeDataSourceTableCsvStream(any(), any(), any());
+
+      mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                     .post("/api/wiz/profiling/rawdata/export/datasource")
+                     .contentType(MediaType.APPLICATION_JSON).content("{}")
+                     .header("Accept", "text/csv, application/json"))
+         .andExpect(status().isBadRequest())
+         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+         .andExpect(jsonPath("$.error", containsString(CAUSE)));
+   }
 }

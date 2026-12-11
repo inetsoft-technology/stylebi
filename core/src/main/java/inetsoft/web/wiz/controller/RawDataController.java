@@ -47,7 +47,14 @@ public class RawDataController {
    {
       response.setContentType("text/csv");
       ServletOutputStream outputStream = response.getOutputStream();
-      rawDataService.writeDataSourceTableCsvStream(data, principal, outputStream);
+
+      try {
+         rawDataService.writeDataSourceTableCsvStream(data, principal, outputStream);
+      }
+      catch(Exception e) {
+         resetUncommitted(response);
+         throw e;
+      }
    }
 
    @GetMapping(
@@ -72,16 +79,22 @@ public class RawDataController {
          );
       }
       catch(Exception e) {
-         // text/csv was preset above, and Spring then looks for a converter that writes the error
-         // body as text/csv and finds none, so WizControllerErrorHandler's {error} answer was
-         // never delivered (Bug #83813). The service writes no byte before its checks pass, so
-         // while the response is uncommitted, drop the preset and let the advice answer in JSON.
-         if(!response.isCommitted()) {
-            response.reset();
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-         }
-
+         resetUncommitted(response);
          throw e;
+      }
+   }
+
+   /**
+    * text/csv was preset before the service ran, and Spring then looks for a converter that
+    * writes the error body as text/csv and finds none, so WizControllerErrorHandler's {error}
+    * answer was never delivered (Bug #83813). The services write no byte before their checks
+    * pass, so while the response is uncommitted, drop the preset and let the advice answer in
+    * JSON. Once bytes were sent the status is final and nothing can be reported.
+    */
+   private static void resetUncommitted(HttpServletResponse response) {
+      if(!response.isCommitted()) {
+         response.reset();
+         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
       }
    }
 
