@@ -235,10 +235,12 @@ describe("composer overlay consumers", () => {
       const move = rule(wizard, /^\.vs-wizard-object__move-handle\s*\{/m);
       expect(move).toMatch(/border:\s*1px solid var\(--inet-composer-overlay-stroke,\s*var\(--inet-default-border-color\)\)/);
       expect(move).toMatch(/background:\s*var\(--inet-composer-overlay-halo,\s*var\(--inet-shell-surface-default\)\)/);
-      // the object border is PR14's and stays as it is
+      // the object border is PR15's: dark-only roles by value swap, and a dark selected rule
+      // (shell-dark-wizard-object-frame.spec.ts)
       expect(wizard.replace(/\r\n/g, "\n")).toContain(
          "  .object-border {\n    border: 1px solid transparent;\n\n    &:hover, &.selected-bd {\n" +
-         "      border: 1px solid #e5e5e5 !important;\n    }\n\n    &.def-bd {\n      border: 1px solid #f5f5f5;\n    }\n  }");
+         "      border: 1px solid var(--inet-dark-border-strong-color, #e5e5e5) !important;\n    }\n\n" +
+         "    &.def-bd {\n      border: 1px solid var(--inet-dark-border-color, #f5f5f5);\n    }\n  }");
    });
 
    it("layoutHandlesAreTwoTone", () => {

@@ -84,3 +84,29 @@
   color: var(--inet-primary-color);
   border-color: currentColor;
 }
+
+// Dark shell: no ghost opacity (50% orange over the dark grid composites to brown, text 2.34:1). At rest the frame and text are neutral and the orange plus is the accent; hover turns them primary. Light keeps the ghost.
+:host-context(.shell-dark) .wizard-add {
+  opacity: 1;
+}
+
+// Dark shell: the ::before layer (z -1 in the tile's own stacking context, offsets -1px) sat on the 1px frame and
+// halved it. Inset to 0 it fills the padding box: it tints the grid inside the tile as before and leaves the frame.
+:host-context(.shell-dark) .wizard-add::before {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: auto;
+  height: auto;
+}
+
+:host-context(.shell-dark) .wizard-add--accent {
+  color: var(--inet-text-muted-color);
+  border-color: var(--inet-shell-border-strong);
+
+  &:hover {
+    color: var(--inet-primary-color);
+    border-color: currentColor;
+  }
+}

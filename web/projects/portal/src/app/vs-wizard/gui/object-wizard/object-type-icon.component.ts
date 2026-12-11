@@ -21,6 +21,7 @@ import { GaugeFaceType } from "../../model/recommender/gauge-face-type";
 import { GraphTypes } from "../../../common/graph-types";
 import { VSFilterType } from "../../model/recommender/vs-filter-type";
 import { VSSubType } from "../../model/recommender/vs-sub-type";
+import { wizardIconSrc } from "../wizard-dark-icons";
 
 
 @Component({
@@ -44,6 +45,7 @@ export class ObjectTypeIcon {
    getImageInfo(): any {
       const info = this.getImageInfo0();
       info.tooltip = this.getPrefix() + info.tooltip;
+      info.src = wizardIconSrc(info.src);
 
       return info;
    }

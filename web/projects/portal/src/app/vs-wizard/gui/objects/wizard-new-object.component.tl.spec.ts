@@ -27,6 +27,7 @@
  *   Group 4  [baseline] — leaveMenu(): closes dropdown; no-op when dropdownRef is null
  *   Group 5  [baseline] — insertObject() / insertImage() / insertText(): doInsertObject emissions
  *   Group 6  [baseline] — ngOnChanges(): clears boundingRect when model input changes
+ *   Group 7  [PR15] — plus icon: the light file in the light shell, its dark twin with shell-dark (wizardIconSrc)
  *
  * Confirmed bugs (it.fails): none
  *
@@ -250,5 +251,28 @@ describe("WizardNewObject — ngOnChanges()", () => {
       };
       comp.onMousemove({ target: newTarget, pageX: 50, pageY: 50 } as any);
       expect(newTarget.getBoundingClientRect).toHaveBeenCalledOnce();
+   });
+});
+
+// ---------------------------------------------------------------------------
+// Group 7 — "Click to Add" plus icon in the light and the dark shell [PR15]
+// ---------------------------------------------------------------------------
+
+describe("WizardNewObject — plus icon (wizardIconSrc)", () => {
+   afterEach(() => document.documentElement.classList.remove("shell-dark"));
+
+   it("shows the light plus in the light shell", async () => {
+      const { fixture } = await renderComponent();
+      const img = fixture.nativeElement.querySelector("img.add-item");
+
+      expect(img.getAttribute("src")).toBe("assets/vs-wizard/plus.svg");
+   });
+
+   it("shows the plus twin in the dark shell", async () => {
+      document.documentElement.classList.add("shell-dark");
+      const { fixture } = await renderComponent();
+      const img = fixture.nativeElement.querySelector("img.add-item");
+
+      expect(img.getAttribute("src")).toBe("assets/shell-dark/vs-wizard/plus-dark.svg");
    });
 });
