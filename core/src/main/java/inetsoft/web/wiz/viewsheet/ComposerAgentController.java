@@ -131,6 +131,24 @@ public class ComposerAgentController {
    }
 
    /**
+    * The agent's sign of life (about every 30 s, whether or not it is working). Records when the
+    * agent was last seen so the Composer can end a pairing whose agent is gone; does not touch
+    * the session's idle TTL. A session that is not live answers like {@link #keepAlive}.
+    */
+   @PostMapping("/api/wiz/v1/agent/composer/{sessionToken}/heartbeat")
+   public Map<String, Boolean> heartbeat(@PathVariable String sessionToken, Principal user)
+      throws PairingException
+   {
+      requireEnabled();
+
+      if(!sessions.heartbeatComposer(sessionToken, PairingUtil.identityKey(user))) {
+         throw notLive(sessionToken);
+      }
+
+      return Map.of("alive", true);
+   }
+
+   /**
     * Ends the Composer session only. Sheet sessions opened through it are separate and stay.
     */
    @PostMapping("/api/wiz/v1/agent/composer/{sessionToken}/detach")
