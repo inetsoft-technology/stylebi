@@ -930,7 +930,7 @@ public class WorksheetTableService {
    }
 
    /** The read-time columns of a request, for the probe's failure message. */
-   private static String probeCulprits(WorksheetTable request) {
+   static String probeCulprits(WorksheetTable request) {
       List<String> names = new ArrayList<>();
 
       if(request.getExpressionColumns() != null) {
