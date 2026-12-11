@@ -68,7 +68,7 @@ function previewModel(width: number, extra: Partial<RichTitlePreviewModel> = {})
    : RichTitlePreviewModel
 {
    return {
-      title: titleModel(width), laneWidth: 300, laneHeight: 40, background: "#ffffff",
+      title: titleModel(width), runs: [], laneWidth: 300, laneHeight: 40, background: "#ffffff",
       tooTall: false, setHeight: 60, sample: false, plainValue: "Sales", flatText: "Sales 2026",
       dark: false, ...extra
    };

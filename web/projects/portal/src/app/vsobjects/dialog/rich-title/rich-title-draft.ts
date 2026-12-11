@@ -54,6 +54,16 @@ export interface RichTitleTone {
    darkFill: string;
 }
 
+export type RichTitlePolarity = "HIGHER_BETTER" | "HIGHER_WORSE";
+
+export interface RichTitleRuleDraft {
+   name: string;
+   conditions: any[];
+   foreground: string | null;
+   background: string | null;
+   font: FontInfo | null;
+}
+
 export interface RichTitleRunDraft {
    type: RichTitleRunType;
    id: string;
@@ -66,6 +76,11 @@ export interface RichTitleRunDraft {
    shape?: RichTitleShape | null;
    driver?: string | null;
    background?: string | null;
+   highlights?: RichTitleRuleDraft[] | null;
+   hideWhenEmpty?: boolean;
+   polarity?: RichTitlePolarity | null;
+   showStateWord?: boolean;
+   leadingDriver?: string | null;
 }
 
 export interface RichTitleCellDraft {
@@ -99,8 +114,16 @@ export interface RichTitlePreviewRequest {
    openedPlain?: boolean;
 }
 
+export interface RichTitleRunPreview {
+   id: string;
+   match: string | null;
+   driverType: string;
+   driverText: string | null;
+}
+
 export interface RichTitlePreviewModel {
    title: RichTitleModel;
+   runs: RichTitleRunPreview[];
    laneWidth: number;
    laneHeight: number;
    background: string | null;

@@ -349,4 +349,21 @@ describe("rich title draft ops", () => {
       s.shape = "DOWN";
       expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:Down)");
    });
+
+   it("convertingKeepsTheRules", () => {
+      const r = run("r", "x");
+      r.highlights = [{ name: "a", conditions: [], foreground: "tone:bad", background: null,
+                        font: null }];
+      r.hideWhenEmpty = true;
+      r.polarity = "HIGHER_BETTER";
+      r.showStateWord = true;
+      r.leadingDriver = "=d";
+      convertRun(r, "badge");
+      convertRun(r, "text");
+      expect(r.highlights.length).toBe(1);
+      expect(r.hideWhenEmpty).toBe(true);
+      expect(r.polarity).toBe("HIGHER_BETTER");
+      expect(r.showStateWord).toBe(true);
+      expect(r.leadingDriver).toBe("=d");
+   });
 });
