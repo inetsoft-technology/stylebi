@@ -31,6 +31,7 @@ import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.TableDataVSAssemblyInfo;
+import inetsoft.web.wiz.model.ApplyWarning;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -382,6 +383,147 @@ final class HighlightTypeCarry {
       }
 
       return rule;
+   }
+
+   /**
+    * Carries the highlights of a chart that a re-bind REPLACES IN PLACE onto its replacement, which is
+    * built from the recommender's temporary chart and so starts with none. Unlike a type switch, the
+    * chart is meant to be the same chart bound differently, so a rule survives only when it still means
+    * what it did: every field it names, and every field its condition reads, must still be bound under
+    * the SAME name (a measure whose aggregate changed, "Sum(Sales)" to "Average(Sales)", is a different
+    * measure and a threshold written for the first says nothing about the second). A rule that cannot be
+    * carried is dropped and reported, never rebound to something else.
+    *
+    * <p>Only a chart target is carried: a table or crosstab keys a highlight to a cell path of its
+    * executed lens, which does not exist yet at this point, so those rules are dropped and reported.
+    *
+    * @return one warning per dropped rule, option {@code highlight:<name>}; empty when nothing was lost.
+    */
+   static List<ApplyWarning> carryOnReplace(VSAssembly source, VSAssembly target, WizVsService vsService) {
+      List<CarriedHighlight> carried = extract(source);
+      List<ApplyWarning> warnings = new ArrayList<>();
+
+      if(carried.isEmpty()) {
+         return warnings;
+      }
+
+      if(!(target instanceof ChartVSAssembly chart) || chart.getVSChartInfo() == null) {
+         for(CarriedHighlight hl : carried) {
+            warnings.add(dropped(hl, "the re-bound assembly is not a chart, and a highlight can only be " +
+               "carried onto a chart here"));
+         }
+
+         return warnings;
+      }
+
+      VSChartInfo info = chart.getVSChartInfo();
+      ColumnSelection cols = WizVsService.buildChartHighlightColumns(info);
+      Set<String> refNames = new LinkedHashSet<>();
+
+      for(HighlightRef ref : chartHighlightRefs(info)) {
+         String name = fieldName(ref);
+
+         if(name != null) {
+            refNames.add(name);
+         }
+      }
+
+      for(CarriedHighlight hl : carried) {
+         String problem = changedBinding(hl, cols, refNames, vsService);
+         // A merged chart reads its point highlights from one chart-level group, not from its refs.
+         boolean chartLevel = info instanceof MergedChartInfo && hl.fields().isEmpty() && !hl.text();
+
+         if(problem == null && chartLevel) {
+            Highlight rule = hl.highlight().clone();
+            vsService.rebindConditionFieldsToViewColumns(rule.getConditionGroup(), cols);
+            HighlightGroup group = info.getHighlightGroup();
+
+            if(group == null) {
+               group = new HighlightGroup();
+               info.setHighlightGroup(group);
+            }
+
+            group.addHighlight(hl.name(), rule);
+         }
+         else if(problem == null && applyToChart(List.of(hl), info, vsService) == 0) {
+            problem = "the re-bound chart has no field to attach it to";
+         }
+
+         if(problem != null) {
+            warnings.add(dropped(hl, problem));
+            continue;
+         }
+
+         // Kept on the fields that are still bound; say which ones lost it.
+         List<String> missing = hl.fields().stream().filter(f -> !refNames.contains(f)).toList();
+
+         if(!missing.isEmpty()) {
+            warnings.add(new ApplyWarning(
+               "highlight:" + hl.name(),
+               "The highlight rule '" + hl.name() + "' was kept only on the fields that are still bound; " +
+                  "it was not kept on " + String.join(", ", missing) + ", which the re-bind removed."));
+         }
+      }
+
+      return warnings;
+   }
+
+   /**
+    * Why {@code hl} cannot be carried onto a chart whose fields are {@code cols} (refs {@code refNames}),
+    * or null when it can. Beyond what {@link #rebound} checks, a field that is only present under a
+    * different aggregate counts as gone: {@code rebindConditionFieldsToViewColumns} would otherwise bind a
+    * condition written for a base column to whichever aggregate of it the chart lists first.
+    */
+   private static String changedBinding(CarriedHighlight hl, ColumnSelection cols, Set<String> refNames,
+                                        WizVsService vsService)
+   {
+      int exact = 0;
+
+      for(String field : hl.fields()) {
+         if(refNames.contains(field)) {
+            exact++;
+         }
+         else if(namesField(refNames, field)) {
+            return "its field " + field + " is now bound differently (for example with another aggregate)";
+         }
+      }
+
+      if(!hl.fields().isEmpty() && exact == 0) {
+         return "its field " + String.join(", ", hl.fields()) + " is no longer bound";
+      }
+
+      ConditionList conds = hl.highlight().getConditionGroup();
+
+      for(int i = 0; conds != null && i < conds.getSize(); i++) {
+         if(!conds.isConditionItem(i)) {
+            continue;
+         }
+
+         DataRef attr = conds.getConditionItem(i).getAttribute();
+
+         if(attr == null) {
+            continue;
+         }
+
+         String header = WizVsService.aggregateHeaderOf(attr);
+         String required = header != null ? header : attr.getName().indexOf('(') > 0 ? attr.getName() : null;
+
+         if(required != null && cols.getAttribute(required) == null) {
+            return "its condition field " + required + " is no longer bound under that aggregate";
+         }
+      }
+
+      Set<String> unresolved = vsService.rebindConditionFieldsToViewColumns(
+         hl.highlight().clone().getConditionGroup(), cols);
+
+      return unresolved.isEmpty() ? null : "its condition field(s) " + String.join(", ", unresolved) +
+         " are no longer bound";
+   }
+
+   private static ApplyWarning dropped(CarriedHighlight hl, String problem) {
+      return new ApplyWarning(
+         "highlight:" + hl.name(),
+         "The highlight rule '" + hl.name() + "' was not kept by the re-bind: " + problem + ".");
    }
 
    /** The highlightable refs of a chart: every binding ref, plus a word cloud's text field. */
