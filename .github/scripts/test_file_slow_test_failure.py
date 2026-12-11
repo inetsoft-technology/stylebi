@@ -240,8 +240,25 @@ class FileSlowTestFailureTests(unittest.TestCase):
         self.assertIn("./mvnw -pl core test '-Dsurefire.groups=core | slow' "
                       "-Dlockcycle.pool=false -Dtest='inetsoft.lockcycle.CycleTest'", desc)
         self.assertIn("inetsoft.lockcycle.CycleTest#testTiming (lockcycle.pool=false):", desc)
+        self.assertEqual(desc.splitlines()[2],
+                         "Slow test cause signatures: "
+                         "slow-cause:test-nopool:inetsoft.lockcycle.CycleTest "
+                         "slow-cause:test:inetsoft.server.SlowServerTest")
         self.assertIn("./mvnw -pl server test -Dsurefire.excludedGroups=integration,endpoints "
                       "-Dgroups=slow -Dtest='inetsoft.server.SlowServerTest'", desc)
+
+    def test_one_class_failing_with_the_pool_on_and_off_gets_both_signatures(self):
+        self.report("core", "inetsoft.lockcycle.CycleTest", dirname="surefire-reports-slow")
+        self.report("core", "inetsoft.lockcycle.CycleTest", dirname="surefire-reports-nopool")
+        with Stub(jobs(("Slow core tests", "failure"),
+                       ("Lockcycle suite with the pool off", "failure"))) as s:
+            self.run_script(s.url)
+            issue = self.only_issue(s)
+        self.assertEqual(issue["description"].splitlines()[2],
+                         "Slow test cause signatures: "
+                         "slow-cause:test-nopool:inetsoft.lockcycle.CycleTest "
+                         "slow-cause:test:inetsoft.lockcycle.CycleTest")
+        self.assertIn("1 class)", issue["subject"])
 
     def test_unknown_failed_step_still_files_when_the_jobs_api_fails(self):
         self.report("core", "a.BTest")

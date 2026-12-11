@@ -24,8 +24,9 @@ Environment:
     WORKSPACE        where to look for surefire reports (default the working directory)
 
 Surefire reports are read from every <module>/target/surefire-reports* directory. A directory
-named surefire-reports-nopool holds the lockcycle suite's run with -Dlockcycle.pool=false, and
-its reproduce lines carry that flag.
+named surefire-reports-nopool holds the lockcycle suite's run with -Dlockcycle.pool=false: its
+failing classes get a slow-cause:test-nopool:<class> signature, and its reproduce lines carry
+that flag.
 """
 import json
 import os
@@ -113,6 +114,8 @@ def failing_tests(workspace):
             if not (name.startswith("TEST-") and name.endswith(".xml")):
                 continue
             try:
+                # The reports are surefire's output from this same job, not outside input.
+                # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse
                 tree = ET.parse(os.path.join(root, name))
             except ET.ParseError:
                 continue
@@ -200,7 +203,10 @@ def main():
     tests = failing_tests(env("WORKSPACE", os.getcwd()))
     classes = sorted({c for _, c, _, _, _ in tests if c})
     if classes:
-        signatures = ["slow-cause:test:" + c for c in classes]
+        # A pool-off failure gets its own signature: the same class failing with the pool on
+        # may have another cause, so neither bug is taken for a duplicate of the other.
+        signatures = sorted({("slow-cause:test-nopool:" if nopool else "slow-cause:test:") + c
+                             for _, c, _, _, nopool in tests if c})
     else:
         signatures = ["slow-cause:step:" + s.replace(" ", "_") for s in steps]
 
