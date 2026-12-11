@@ -242,3 +242,124 @@ describe("the Table Style preview sits on a light card in the dark shell (PR16 T
       expect(rules.filter(r => r.selector !== CARD && r.selector !== CARD_ROOM)).toEqual(PREVIEW_BASE);
    });
 });
+
+const vizTokens = readFileSync(join(__dirname, "_viz-tokens.scss"), "utf-8");
+
+// the declarations of every compiled rule whose whole head is the given selector, whitespace
+// normalised and split at the top-level semicolons
+function declarationsOf(text: string, head: string): string[][] {
+   const result: string[][] = [];
+   let from = 0;
+   let at: number;
+
+   while((at = text.indexOf(head + " {", from)) >= 0) {
+      from = at + head.length;
+
+      // a whole head only: the selector starts the prelude
+      if(at > 0 && !/[{};]\s*$/.test(text.substring(Math.max(0, at - 200), at))) {
+         continue;
+      }
+
+      result.push(ruleBody(text, at).split(";").map(d => d.replace(/\s+/g, " ").trim())
+         .filter(d => d.length > 0));
+   }
+
+   return result;
+}
+
+// the hex value of a CSS custom property or SCSS variable declared once in the given text
+function hexOf(text: string, name: string): string {
+   const all = [...text.matchAll(new RegExp("^\\s*" + name.replace(/\$/g, "\\$") +
+      ":\\s*(#[0-9A-Fa-f]{6});", "gm"))];
+   expect(all.length, name + " declared once").toBe(1);
+   return all[0][1];
+}
+
+// WCAG 2 contrast ratio of two #RRGGBB colours
+function contrast(a: string, b: string): number {
+   const lum = (hex: string) => {
+      const [r, g, bl] = [1, 3, 5].map(i => parseInt(hex.substring(i, i + 2), 16) / 255)
+         .map(c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+   };
+   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+   return (hi + 0.05) / (lo + 0.05);
+}
+
+describe("an org whose dashboards are dark by default sees the preview on a dark card (PR16 Task 2b)", () => {
+   it("gives a dark-default org a dark card in the dark shell", () => {
+      const card = declarationsOf(css(), DARK_CARD);
+      expect(card.length, `rules for ${DARK_CARD}`).toBe(1);
+
+      const body = card[0];
+      expect(body.filter(d => /^border\b/.test(d)),
+         "the dark card's outline must not widen the card past the wrapper's 798px").toEqual([]);
+      expect(body.filter(d => /^min-width\b/.test(d))).toEqual([]);
+      expect(body.filter(d => d.includes("!important"))).toEqual([]);
+      expect(body).toEqual([
+         "color-scheme: dark",
+         "color: var(--inet-viz-text-emphasis-dark)",
+         "--inet-text-color: var(--inet-viz-text-emphasis-dark)",
+         "--inet-icon-color: var(--inet-viz-text-subtle-dark)",
+         "--inet-selected-item-text-color: var(--inet-viz-selected-text-dark)",
+         "--inet-main-panel-bg-color: #1C1B1F",
+         "box-shadow: inset 0 0 0 1px #49454F",
+      ]);
+   }, 60000);
+
+   it("gives the dark card its own highlights", () => {
+      const text = css();
+      const selected = declarationsOf(text, DARK_CARD + " .selected");
+      const hover = declarationsOf(text, DARK_CARD + " .hover");
+
+      expect(selected).toEqual([["background-color: #1F5C68 !important"]]);
+      expect(hover).toEqual([["background-color: var(--inet-viz-hover-bg-dark) !important"]]);
+
+      // hover wins over selected by source order, as in light
+      expect(text.indexOf(DARK_CARD + " .hover {"))
+         .toBeGreaterThan(text.indexOf(DARK_CARD + " .selected {"));
+   }, 60000);
+
+   it("leaves a light-default org and the light shell alone", () => {
+      const all = selectors(css());
+      const outside = all.filter(s => s.includes("viz-shell-dark") && s.includes("table-style") &&
+         !s.startsWith(":root.shell-dark "));
+
+      expect(outside).toEqual([]);
+      expect(all.filter(s => s === RESTORE_HEAD).length).toBe(1);
+   }, 60000);
+
+   it("ties the dark card's selected fill to the composer's selected border", () => {
+      expect(hexOf(shellDark, "$dark-composer-selected-border"),
+         "the Table Style preview's dark selected fill reads $dark-composer-selected-border; that token " +
+         "changed, so choose the preview's selected fill deliberately (keep the token, or give the " +
+         "preview its own value) and update this spec").toBe("#1F5C68");
+   });
+
+   it("keeps the dark card's text readable", () => {
+      const text = hexOf(vizTokens, "--inet-viz-text-emphasis-dark");
+      const paper = hexOf(shellDark, "$dark-surface-canvas");
+      const hover = hexOf(vizTokens, "--inet-viz-hover-bg-dark");
+      const selected = hexOf(shellDark, "$dark-composer-selected-border");
+      const selectedText = hexOf(vizTokens, "--inet-viz-selected-text-dark");
+
+      expect([text, paper, hover, selected, selectedText])
+         .toEqual(["#E6E0E9", "#1C1B1F", "#26313A", "#1F5C68", "#A8EEF5"]);
+
+      // W3 unset text on the paper, W4 text on the hover fill, W5 selected text on the selected
+      // fill, W6 hover against selected (plan values 13.22, 10.24, 5.81, 1.76)
+      const w3 = contrast(text, paper);
+      const w4 = contrast(text, hover);
+      const w5 = contrast(selectedText, selected);
+      const w6 = contrast(hover, selected);
+
+      expect(w3, "W3").toBeGreaterThanOrEqual(4.5);
+      expect(w4, "W4").toBeGreaterThanOrEqual(4.5);
+      expect(w5, "W5").toBeGreaterThanOrEqual(4.5);
+      expect(w6, "W6").toBeGreaterThanOrEqual(1.5);
+      expect(Math.abs(w3 - 13.22), "W3 " + w3).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(w4 - 10.24), "W4 " + w4).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(w5 - 5.81), "W5 " + w5).toBeLessThanOrEqual(0.01);
+      expect(Math.abs(w6 - 1.76), "W6 " + w6).toBeLessThanOrEqual(0.01);
+   });
+});

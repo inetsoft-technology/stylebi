@@ -712,6 +712,32 @@ $dark-only-tokens: surface-color, surface-subtle-color, surface-hover-color, bor
   }
 }
 
+// An org whose dashboards are dark by default sees the style on a dark-marked dashboard's tokens
+// (Q6). The card is the page, as in the light card; both omit the table's card tint. The outline
+// (an inset shadow, so the width stays 798px) frames the card where the paper equals the pane.
+// The selected fill reads the border token $dark-composer-selected-border as a fill on purpose
+// (the composer's selected teal; no new literal); the spec ties the two, so changing that token is
+// a deliberate choice for the preview too. The green and blue fills give 1.07-1.40 under light
+// text, so the card takes the dark mark's hover and the composer's selected teal. Hover still wins
+// over selected, as in light.
+:root.shell-dark body.viz-shell-dark #{$content-preview-light} {
+  color-scheme: dark;
+  color: var(--inet-viz-text-emphasis-dark);
+  --inet-text-color: var(--inet-viz-text-emphasis-dark);
+  --inet-icon-color: var(--inet-viz-text-subtle-dark);
+  --inet-selected-item-text-color: var(--inet-viz-selected-text-dark);
+  --inet-main-panel-bg-color: #{$dark-surface-canvas};
+  box-shadow: inset 0 0 0 1px $dark-border-default;
+
+  .selected {
+    background-color: $dark-composer-selected-border !important;
+  }
+
+  .hover {
+    background-color: var(--inet-viz-hover-bg-dark) !important;
+  }
+}
+
 // The legacy viz state tokens derive from shell tokens where :root declares them, so a dark shell
 // resolves them dark. Content re-derives them from its restored light tokens, unless a viz scope on
 // the content root or any ancestor already declares its own (.viz-shell / .viz-shell-dark on body
