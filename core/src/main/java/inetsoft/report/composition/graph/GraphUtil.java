@@ -2370,6 +2370,17 @@ public class GraphUtil {
          if(GraphUtil.equalsName(baselineEnd, fld)) {
             return baselineEnd;
          }
+
+         GanttChartInfo ginfo = (GanttChartInfo) info;
+
+         for(ChartRef link : new ChartRef[] { ginfo.getRTTaskIdField(),
+                                              ginfo.getRTPredecessorField(),
+                                              ginfo.getRTLinkTypeField(), ginfo.getRTLagField() })
+         {
+            if(GraphUtil.equalsName(link, fld)) {
+               return link;
+            }
+         }
       }
 
       if(includeGroup) {
@@ -3742,7 +3753,19 @@ public class GraphUtil {
          type == ChartConstants.DROP_REGION_MILESTONE ||
          type == ChartConstants.DROP_REGION_PROGRESS ||
          type == ChartConstants.DROP_REGION_BASELINE_START ||
-         type == ChartConstants.DROP_REGION_BASELINE_END;
+         type == ChartConstants.DROP_REGION_BASELINE_END ||
+         isGanttLinkRegion(type);
+   }
+
+   /**
+    * Check if the drop region is one of the Gantt dependency slots: Task ID, Predecessor, Link
+    * Type or Lag. They take a dimension of any type.
+    */
+   public static boolean isGanttLinkRegion(int type) {
+      return type == ChartConstants.DROP_REGION_TASK_ID ||
+         type == ChartConstants.DROP_REGION_PREDECESSOR ||
+         type == ChartConstants.DROP_REGION_LINK_TYPE ||
+         type == ChartConstants.DROP_REGION_LAG;
    }
 
    public static int getHighLowRegionType(String name) {

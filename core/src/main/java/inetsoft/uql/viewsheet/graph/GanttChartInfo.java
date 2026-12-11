@@ -120,6 +120,66 @@ public interface GanttChartInfo extends MergedChartInfo {
    public void setBaselineEndField(ChartRef ref);
 
    /**
+    * Get the task id field, the dimension that identifies a task for dependency links.
+    */
+   public ChartRef getTaskIdField();
+
+   /**
+    * Get the runtime task id field.
+    */
+   public ChartRef getRTTaskIdField();
+
+   /**
+    * Set the task id field.
+    */
+   public void setTaskIdField(ChartRef ref);
+
+   /**
+    * Get the predecessor field, the dimension that lists the tasks a task depends on.
+    */
+   public ChartRef getPredecessorField();
+
+   /**
+    * Get the runtime predecessor field.
+    */
+   public ChartRef getRTPredecessorField();
+
+   /**
+    * Set the predecessor field.
+    */
+   public void setPredecessorField(ChartRef ref);
+
+   /**
+    * Get the link type field, the dimension that holds the dependency link type.
+    */
+   public ChartRef getLinkTypeField();
+
+   /**
+    * Get the runtime link type field.
+    */
+   public ChartRef getRTLinkTypeField();
+
+   /**
+    * Set the link type field.
+    */
+   public void setLinkTypeField(ChartRef ref);
+
+   /**
+    * Get the lag field, the dimension that holds the dependency lag.
+    */
+   public ChartRef getLagField();
+
+   /**
+    * Get the runtime lag field.
+    */
+   public ChartRef getRTLagField();
+
+   /**
+    * Set the lag field.
+    */
+   public void setLagField(ChartRef ref);
+
+   /**
     * Get the baseline strip color, null for the default gray.
     */
    public Color getBaselineColor();

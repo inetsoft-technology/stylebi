@@ -717,6 +717,38 @@ public final class ChartDndHandler {
       return agg;
    }
 
+   /**
+    * Turn a measure dropped on a Gantt dependency slot (Task ID, Predecessor, Link Type, Lag)
+    * into the dimension the slot takes. A numeric column arrives from the binding tree as a
+    * measure; the slot reads its raw value, so it is never grouped or sorted.
+    *
+    * @param agg the dropped measure.
+    *
+    * @return a dimension over the same column, in no particular order.
+    */
+   public VSChartDimensionRef toGanttDimension(VSChartAggregateRef agg) {
+      VSChartDimensionRef dim = new VSChartDimensionRef();
+      dim.setGroupColumnValue(agg.getColumnValue());
+      dim.setRefType(agg.getRefType());
+      dim.setDataType(agg.getOriginalDataType());
+      dim.setCaption(agg.getCaption());
+      dim.setOrder(XConstants.SORT_NONE);
+      return dim;
+   }
+
+   // the dimension a dependency slot stores: the raw value, in no order, dates not bucketed
+   private VSChartRef toGanttLinkRef(ChartRef ref) {
+      VSChartDimensionRef dim = ref instanceof VSChartAggregateRef ?
+         toGanttDimension((VSChartAggregateRef) ref) : (VSChartDimensionRef) ref;
+      dim.setOrder(XConstants.SORT_NONE);
+
+      if(XSchema.isDateType(dim.getDataType())) {
+         dim.setDateLevelValue(String.valueOf(XConstants.NONE_DATE_GROUP));
+      }
+
+      return dim;
+   }
+
    // the error for a non-date field on a date slot
    private static String ganttDateError(int dropType) {
       boolean baseline = dropType == ChartConstants.DROP_REGION_BASELINE_START ||
@@ -754,8 +786,22 @@ public final class ChartDndHandler {
       boolean baseline = dropType == ChartConstants.DROP_REGION_BASELINE_START ||
          dropType == ChartConstants.DROP_REGION_BASELINE_END;
 
-      // the Progress and Baseline slots are modern-only, classic charts draw nothing for them
-      if((progress || baseline) && !ctx.modern) {
+      boolean link = GraphUtil.isGanttLinkRegion(dropType);
+
+      // the Progress, Baseline and dependency slots are modern-only, classic charts draw
+      // nothing for them
+      if((progress || baseline || link) && !ctx.modern) {
+         return notes;
+      }
+
+      // the Gantt slots only exist on a Gantt chart
+      if(!(cinfo instanceof GanttChartInfo)) {
+         return notes;
+      }
+
+      // the dependency slots take a dimension of any type, nothing to convert or color
+      if(link) {
+         dropToGanttLink(ref, (GanttChartInfo) cinfo, transfer, dropType);
          return notes;
       }
 
@@ -879,6 +925,38 @@ public final class ChartDndHandler {
 
       removeDragFields(transfer, cinfo);
       return notes;
+   }
+
+   // drop a field on the Task ID, Predecessor, Link Type or Lag slot
+   private void dropToGanttLink(ChartRef ref, GanttChartInfo cinfo, ChartTransfer transfer,
+                                int dropType)
+   {
+      ChartRef link = toGanttLinkRef(ref);
+
+      // If drag from X/Y/group/geo pane, marke drag fields.
+      if(transfer != null && isChartEditorRegion(transfer.getDragType())) {
+         markFields(transfer, transfer.getRefs(), cinfo);
+      }
+
+      switch(dropType) {
+      case ChartConstants.DROP_REGION_TASK_ID:
+         cinfo.setTaskIdField(link);
+         break;
+      case ChartConstants.DROP_REGION_PREDECESSOR:
+         cinfo.setPredecessorField(link);
+         break;
+      case ChartConstants.DROP_REGION_LINK_TYPE:
+         cinfo.setLinkTypeField(link);
+         break;
+      default:
+         cinfo.setLagField(link);
+         break;
+      }
+
+      // a field dragged within its own slot stays in it
+      if(transfer == null || !String.valueOf(dropType).equals(transfer.getDragType())) {
+         removeDragFields(transfer, cinfo);
+      }
    }
 
    public List<ChartRef> removeBindingRefs(ChartInfo cinfo, ChartTransfer transfer) {
@@ -1160,6 +1238,18 @@ public final class ChartDndHandler {
       }
       else if(isBaselineRegion(transfer.getDragType(), false)) {
          ((GanttChartInfo) cinfo).setBaselineEndField(null);
+      }
+      else if(isLinkRegion(transfer.getDragType(), ChartConstants.DROP_REGION_TASK_ID)) {
+         ((GanttChartInfo) cinfo).setTaskIdField(null);
+      }
+      else if(isLinkRegion(transfer.getDragType(), ChartConstants.DROP_REGION_PREDECESSOR)) {
+         ((GanttChartInfo) cinfo).setPredecessorField(null);
+      }
+      else if(isLinkRegion(transfer.getDragType(), ChartConstants.DROP_REGION_LINK_TYPE)) {
+         ((GanttChartInfo) cinfo).setLinkTypeField(null);
+      }
+      else if(isLinkRegion(transfer.getDragType(), ChartConstants.DROP_REGION_LAG)) {
+         ((GanttChartInfo) cinfo).setLagField(null);
       }
    }
 
@@ -1618,6 +1708,22 @@ public final class ChartDndHandler {
          removeRefs.add(((GanttChartInfo) cinfo).getBaselineEndField());
          ((GanttChartInfo) cinfo).setBaselineEndField(null);
       }
+      else if(dragType == ChartConstants.DROP_REGION_TASK_ID) {
+         removeRefs.add(((GanttChartInfo) cinfo).getTaskIdField());
+         ((GanttChartInfo) cinfo).setTaskIdField(null);
+      }
+      else if(dragType == ChartConstants.DROP_REGION_PREDECESSOR) {
+         removeRefs.add(((GanttChartInfo) cinfo).getPredecessorField());
+         ((GanttChartInfo) cinfo).setPredecessorField(null);
+      }
+      else if(dragType == ChartConstants.DROP_REGION_LINK_TYPE) {
+         removeRefs.add(((GanttChartInfo) cinfo).getLinkTypeField());
+         ((GanttChartInfo) cinfo).setLinkTypeField(null);
+      }
+      else if(dragType == ChartConstants.DROP_REGION_LAG) {
+         removeRefs.add(((GanttChartInfo) cinfo).getLagField());
+         ((GanttChartInfo) cinfo).setLagField(null);
+      }
 
       return removeRefs;
    }
@@ -1785,6 +1891,15 @@ public final class ChartDndHandler {
    private boolean isProgressRegion(String type) {
       try {
          return Integer.parseInt(type) == ChartConstants.DROP_REGION_PROGRESS;
+      }
+      catch(NumberFormatException e) {
+         return false;
+      }
+   }
+
+   private boolean isLinkRegion(String type, int region) {
+      try {
+         return Integer.parseInt(type) == region;
       }
       catch(NumberFormatException e) {
          return false;

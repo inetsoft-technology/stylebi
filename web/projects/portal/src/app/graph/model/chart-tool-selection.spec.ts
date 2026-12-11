@@ -198,6 +198,35 @@ describe("getSelectedString on the plot area", () => {
    it("selects nothing for a region with neither a row nor group values, as before", () => {
       expect(selected({rowIdx: -1, metaIdx: 0})).toBe("");
    });
+
+   it("a click on a link region builds no selection string", () => {
+      // a Gantt link arrow: its own negative row, never selectable, no group values
+      const link = {rowIdx: -1000256, metaIdx: 0, noselect: true};
+
+      expect(selected(link)).toBe("");
+      expect(selected(link, {rowIdx: 5, metaIdx: 0})).toBe("Min(Start)^INDEX:5");
+      expect(selected({rowIdx: 5, metaIdx: 0, noselect: true})).toBe("");
+      expect(selected(link)).not.toContain("INDEX:");
+      expect(selected(link)).not.toContain("VALUE:");
+   });
+
+   it("tells a link region from a summary bar's, a data row's and an axis label's", () => {
+      const axisModel: any = {
+         stringDictionary: model.stringDictionary,
+         regionMetaDictionary: [{meaIdx: -1, dimIdx: 3, colIdx: -1, areaType: "axis"}]
+      };
+      const link: any = {rowIdx: -1000256, metaIdx: 0, noselect: true};
+
+      expect(ChartTool.isLinkRegion(model, link)).toBe(true);
+      expect(ChartTool.isGroupValueRegion(model, link)).toBe(false);
+      // a summary bar, a bar and a plain region are not link regions
+      expect(ChartTool.isLinkRegion(model, {rowIdx: -3, metaIdx: 0, parentVals: [1, 2]} as any))
+         .toBe(false);
+      expect(ChartTool.isLinkRegion(model, {rowIdx: 5, metaIdx: 0} as any)).toBe(false);
+      expect(ChartTool.isLinkRegion(model, {rowIdx: -1, metaIdx: 0} as any)).toBe(false);
+      expect(ChartTool.isLinkRegion(axisModel, link)).toBe(false);
+      expect(ChartTool.isLinkRegion(model, null)).toBe(false);
+   });
 });
 
 // the 2px stroke is centred on the rect's edges, so an edge on the canvas edge loses its outer half

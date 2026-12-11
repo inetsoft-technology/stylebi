@@ -1280,8 +1280,13 @@ public class GraphBuilder {
       boolean supportReference = false;
       boolean isPeriod = false;
 
+      // a Gantt link arrow: its hit region is thin boxes, one per segment, and a short or
+      // clipped segment is small, but the arrow's tooltip is still needed
+      boolean ganttLink = childArea instanceof VisualObjectArea &&
+         childArea.getVisualizable() instanceof LinkVO;
+
       // optimization, no need to get much information for very small area
-      if(smallArea && childArea instanceof InteractiveArea) {
+      if(smallArea && !ganttLink && childArea instanceof InteractiveArea) {
          InteractiveArea iarea = (InteractiveArea) childArea;
          measureNameIndex = getIndex(GraphUtil.getHyperlinkMeasure(iarea));
          rowIndex = iarea.getRowIndex();
@@ -1421,6 +1426,12 @@ public class GraphBuilder {
       }
       else if(childArea instanceof LabelArea) {
          valueIndex = getIndex(((LabelArea) childArea).getLabel());
+      }
+
+      // a Gantt link arrow is never selected: its row (LinkVO.getLinkId) only pairs the region
+      // with the arrow's svg group, for the hover
+      if(ganttLink) {
+         selectable = false;
       }
 
       // a Gantt summary bar has no row: it selects by its group's dimension values

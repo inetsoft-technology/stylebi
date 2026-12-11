@@ -87,6 +87,10 @@ export class ChartBindingModel extends BindingModel implements ChartAestheticMod
    progressField?: ChartRef;
    baselineStartField?: ChartRef;
    baselineEndField?: ChartRef;
+   taskIdField?: ChartRef;
+   predecessorField?: ChartRef;
+   linkTypeField?: ChartRef;
+   lagField?: ChartRef;
    // "#RRGGBB" or null for the default gray
    baselineColor?: string;
    baselineFollowsBar?: boolean;

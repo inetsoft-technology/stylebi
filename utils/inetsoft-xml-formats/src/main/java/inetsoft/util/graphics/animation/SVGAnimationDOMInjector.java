@@ -237,6 +237,20 @@ public class SVGAnimationDOMInjector {
          else if(!collectAnnotationGroups(svgRoot, SVGSupport.ANNOTATION_POINT).isEmpty()) {
             injectPointAnimation(svgRoot, doc);
          }
+
+         // Gantt link arrows join two bars, so they fade in once the bars are all there, with
+         // the milestones.  A2 pattern: the inner children animate, so the group's own opacity
+         // stays free for the hover dim.
+         if(animHint.contains(":" + SVGSupport.ANIMATION_FLAG_LINKS)) {
+            double linkDelay = lastBarDelay + AnimationConstants.DURATION + AnimationConstants.READY_BUFFER;
+            String linkAnimStyle = String.format(java.util.Locale.US,
+               "opacity:0;animation:inetsoft-bar-fade %.2fs %s %.2fs both",
+               AnimationConstants.DURATION, AnimationConstants.EASING, linkDelay);
+
+            for(Element link : collectAnnotationGroups(svgRoot, SVGSupport.ANNOTATION_LINK)) {
+               applyAnimStyleToChildren(link, linkAnimStyle);
+            }
+         }
       }
 
       // Signal to the Angular directive that animation was injected so it can schedule .ready.
@@ -3754,6 +3768,39 @@ public class SVGAnimationDOMInjector {
          ".inetsoft-line-fill{pointer-events:none}");
 
       appendMultiStyleHoverCSS(svgRoot, doc, dim);
+      appendLinkHoverCSS(svgRoot, doc, dim, tr);
+   }
+
+   /**
+    * Inject the hover dim rules of a Gantt chart's link arrows ({@code inetsoft-link}).
+    *
+    * <p>A hovered bar (or milestone) dims the rest, as without arrows; the Angular directive
+    * activates the arrows into and out of the hovered bar's task (matched by {@code data-task}
+    * against the arrows' {@code data-source}/{@code data-target}), so only the other arrows
+    * dim.  A hovered arrow is the only bright thing: every bar, bar label, milestone and other
+    * arrow dims.  The milestone rules are gated on {@code svg.ready} like every point rule, the
+    * bar and arrow rules are not (their groups' own opacity is never animated: the arrows fade
+    * in on their inner children, see {@link #injectAnimation}).
+    *
+    * <p>Emitted only when the SVG holds an arrow, so every other chart's CSS is unchanged.
+    */
+   private static void appendLinkHoverCSS(Element svgRoot, Document doc, String dim, String tr) {
+      if(collectAnnotationGroups(svgRoot, SVGSupport.ANNOTATION_LINK).isEmpty()) {
+         return;
+      }
+
+      appendStyle(svgRoot, doc,
+         ".inetsoft-link{transition:" + tr + "}" +
+         "svg:has(.inetsoft-bar.inetsoft-active) .inetsoft-link:not(.inetsoft-active)," +
+         "svg:has(.inetsoft-link.inetsoft-active) .inetsoft-link:not(.inetsoft-active)," +
+         "svg:has(.inetsoft-link.inetsoft-active) .inetsoft-bar:not(.inetsoft-active)," +
+         "svg:has(.inetsoft-link.inetsoft-active) .inetsoft-bar-label:not(.inetsoft-active)," +
+         "svg.inetsoft-dim-all .inetsoft-link" +
+         "{opacity:" + dim + "!important}" +
+         "svg.ready:has(.inetsoft-point.inetsoft-active) .inetsoft-link:not(.inetsoft-active)," +
+         "svg.ready:has(.inetsoft-link.inetsoft-active) .inetsoft-point:not(.inetsoft-active)," +
+         "svg.ready:has(.inetsoft-link.inetsoft-active) .inetsoft-point-label:not(.inetsoft-active)" +
+         "{opacity:" + dim + "!important}");
    }
 
    /**

@@ -230,6 +230,22 @@ public class PointElement extends StackableElement {
    }
 
    /**
+    * Get the column holding each point's task id, null for none.
+    */
+   public String getTaskVar() {
+      return taskVar;
+   }
+
+   /**
+    * Set the column holding each point's task id (a Gantt Task ID field, for the milestones),
+    * so a link to a task with no bar finds its milestone, see {@link PointGeometry#getTaskId()}.
+    * @param column the column, null for none.
+    */
+   public void setTaskVar(String column) {
+      this.taskVar = column;
+   }
+
+   /**
     * Create the geometry objects for the chartLens.
     * @hidden
     * @param data the chartLens to plot using this element.
@@ -244,6 +260,7 @@ public class PointElement extends StackableElement {
       int max = getEndRow(data);
       boolean stack = isStack();
       PointTracker tracker = new PointTracker(this, graph, 20);
+      boolean taskCol = taskVar != null && data.indexOfHeader(taskVar) >= 0;
 
       if(getVarCount() == 0) {
          for(int i = getStartRow(data); i < max; i++) {
@@ -292,6 +309,12 @@ public class PointElement extends StackableElement {
                gobj.setSubRowIndex(sidx);
                gobj.setRowIndex(getRootRowIndex(data, i));
                gobj.setColIndex(getRootColIndex(data, vname));
+
+               // a Gantt milestone carries its task's id: a task with no bar links at it
+               if(taskCol) {
+                  gobj.setTaskId(GanttLinkParser.idKey(data.getData(taskVar, i)));
+               }
+
                graph.addGeometry(gobj);
             }
          }
@@ -407,7 +430,8 @@ public class PointElement extends StackableElement {
          PointElement elem = (PointElement) obj;
          return stackValue == elem.stackValue && wordCloud == elem.wordCloud &&
             contour == elem.contour && sortData == elem.sortData && fontScale == elem.fontScale &&
-            Objects.equals(outlineColor, elem.outlineColor);
+            Objects.equals(outlineColor, elem.outlineColor) &&
+            Objects.equals(taskVar, elem.taskVar);
       }
 
       return false;
@@ -419,5 +443,6 @@ public class PointElement extends StackableElement {
    private boolean sortData = true;
    private Color outlineColor = null;
    private double fontScale;
+   private String taskVar; // the column of each point's task id, null for none
    private static final long serialVersionUID = 1L;
 }

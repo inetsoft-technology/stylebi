@@ -26,6 +26,23 @@ describe("ChangeChartRefEvent", () => {
       expect(event.model.progressField).toBe(progress);
    });
 
+   it("change-chart-ref-event carries the dependency fields", () => {
+      const taskId = <any> { name: "Task" };
+      const predecessor = <any> { name: "Depends On" };
+      const linkType = <any> { name: "Kind" };
+      const lag = <any> { name: "Delay" };
+      const model = <any> {
+         taskIdField: taskId, predecessorField: predecessor, linkTypeField: linkType,
+         lagField: lag
+      };
+      const event = new ChangeChartRefEvent("Chart1", null, model, "colorField");
+
+      expect(event.model.taskIdField).toBe(taskId);
+      expect(event.model.predecessorField).toBe(predecessor);
+      expect(event.model.linkTypeField).toBe(linkType);
+      expect(event.model.lagField).toBe(lag);
+   });
+
    it("change-chart-ref-event carries the baseline fields", () => {
       const start = <any> { name: "Planned Start" };
       const end = <any> { name: "Planned End" };

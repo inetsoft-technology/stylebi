@@ -117,6 +117,22 @@ export class ChartConstants {
     */
    public static DROP_REGION_BASELINE_END = 25;
    /**
+    * Drop to task id field of gantt.
+    */
+   public static DROP_REGION_TASK_ID = 26;
+   /**
+    * Drop to predecessor field of gantt.
+    */
+   public static DROP_REGION_PREDECESSOR = 27;
+   /**
+    * Drop to link type field of gantt.
+    */
+   public static DROP_REGION_LINK_TYPE = 28;
+   /**
+    * Drop to lag field of gantt.
+    */
+   public static DROP_REGION_LAG = 29;
+   /**
     * Drill down op.
     */
    public static DRILL_DOWN_OP = "+";

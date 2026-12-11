@@ -273,6 +273,21 @@ public class IntervalGeometry extends ElementGeometry {
       this.summaryColor = color;
    }
 
+   /**
+    * Get the id of the Gantt task the bar draws (its Task ID, as matched by the links), null
+    * when the chart has no links or the row has no id.
+    */
+   public String getTaskId() {
+      return taskId;
+   }
+
+   /**
+    * Set the id of the Gantt task the bar draws.
+    */
+   public void setTaskId(String taskId) {
+      this.taskId = taskId;
+   }
+
    private double[] tuple;
    private double interval = 0;
    private int ridx; // row index
@@ -288,4 +303,5 @@ public class IntervalGeometry extends ElementGeometry {
    private boolean stripOnly = false;
    private boolean summary = false;
    private Color summaryColor;
+   private String taskId;
 }

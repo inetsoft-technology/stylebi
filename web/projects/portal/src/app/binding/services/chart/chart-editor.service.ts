@@ -183,6 +183,18 @@ export abstract class ChartEditorService {
       else if(fieldType == "baselineEnd") {
          return ChartConstants.DROP_REGION_BASELINE_END;
       }
+      else if(fieldType == "taskId") {
+         return ChartConstants.DROP_REGION_TASK_ID;
+      }
+      else if(fieldType == "predecessor") {
+         return ChartConstants.DROP_REGION_PREDECESSOR;
+      }
+      else if(fieldType == "linkType") {
+         return ChartConstants.DROP_REGION_LINK_TYPE;
+      }
+      else if(fieldType == "lag") {
+         return ChartConstants.DROP_REGION_LAG;
+      }
 
       return -1;
    }

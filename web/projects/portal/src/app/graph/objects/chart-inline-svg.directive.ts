@@ -120,6 +120,10 @@ export class ChartInlineSvgDirective implements OnDestroy {
    private relationEdges: Array<{el: Element, sourceId: string, targetId: string}> = [];
    /** Elements activated as neighbors of the current relation node (cleared on deactivation). */
    private activeRelationNeighbors: Element[] = [];
+   /** Gantt link arrows with the task ids (data-source/data-target) of the bars they join. */
+   private ganttLinks: Array<{el: Element, source: string, target: string}> = [];
+   /** Arrows activated with the current Gantt bar or milestone (cleared on deactivation). */
+   private activeGanttLinks: Element[] = [];
    /** All treemap/circle-packing/sunburst/icicle node groups, used to find a hovered container's
     *  descendants (matched by data-subrow against the container's data-childrows). */
    private treemapGroups: Element[] = [];
@@ -201,7 +205,7 @@ export class ChartInlineSvgDirective implements OnDestroy {
     *  populate elementGroupMap (a later class wins a row-col collision). */
    private static readonly HOVER_CLASSES = [".inetsoft-bar", ".inetsoft-point", ".inetsoft-candle",
       ".inetsoft-box", ".inetsoft-radar", ".inetsoft-treemap", ".inetsoft-mekko",
-      ".inetsoft-relation"];
+      ".inetsoft-relation", ".inetsoft-link"];
    /** Label classes paired with the HOVER_CLASSES groups by data-row/data-col. */
    private static readonly HOVER_LABEL_CLASSES = [".inetsoft-bar-label", ".inetsoft-point-label",
       ".inetsoft-treemap-label", ".inetsoft-mekko-label", ".inetsoft-relation-label"];
@@ -596,6 +600,8 @@ export class ChartInlineSvgDirective implements OnDestroy {
                // Called for every remaining hovered VO (bar, candle, point, box, ...); it self-guards
                // on the data-group attribute, which is only stamped for box plots.
                this.activateBoxGroup(el);
+               // Likewise self-guarded on data-task, only stamped on a Gantt bar or milestone.
+               this.activateTaskLinks(el);
             }
          }
 
@@ -679,6 +685,11 @@ export class ChartInlineSvgDirective implements OnDestroy {
          n.classList.remove("inetsoft-active");
       }
       this.activeBoxGroupMembers = [];
+
+      for(const n of this.activeGanttLinks) {
+         n.classList.remove("inetsoft-active");
+      }
+      this.activeGanttLinks = [];
    }
 
    /**
@@ -797,6 +808,23 @@ export class ChartInlineSvgDirective implements OnDestroy {
       }
    }
 
+   // Keep the link arrows into and out of a hovered Gantt bar's (or milestone's) task undimmed.
+   // The bar carries its task id in data-task and each arrow the ids of the two tasks it joins in
+   // data-source/data-target (task ids, not relation node ids), so the arrows incident to the task
+   // are activated with it and the server :has() rule dims the rest. A hovered arrow carries no
+   // data-task and lights only itself. Cleared by deactivateCurrent() via activeGanttLinks.
+   private activateTaskLinks(el: Element): void {
+      const task = el.getAttribute("data-task");
+      if(!task) return; // not a Gantt bar or milestone with a task id
+
+      for(const link of this.ganttLinks) {
+         if(link.source === task || link.target === task) {
+            link.el.classList.add("inetsoft-active");
+            this.activeGanttLinks.push(link.el);
+         }
+      }
+   }
+
    /**
     * Schedule adding the {@code .ready} class to the SVG root element shortly after load.
     * The {@code .ready} class gates hover CSS rules for A1 chart types (point, candle, box,
@@ -881,6 +909,8 @@ export class ChartInlineSvgDirective implements OnDestroy {
       this.activeTreemapDescendants = [];
       this.boxGroupMap.clear();
       this.activeBoxGroupMembers = [];
+      this.ganttLinks = [];
+      this.activeGanttLinks = [];
       this._activeKeys = [];
       this.svgRootEl = this.element.nativeElement.querySelector("svg");
 
@@ -1025,6 +1055,17 @@ export class ChartInlineSvgDirective implements OnDestroy {
          const arr = this.boxGroupMap.get(group);
          if(arr) arr.push(el);
          else this.boxGroupMap.set(group, [el]);
+      }
+
+      // Index the Gantt link arrows by the task ids they join, so activateTaskLinks can light the
+      // arrows of a hovered bar's task. Empty for every chart without arrows.
+      const linkEls = Array.from(
+         this.element.nativeElement.querySelectorAll(".inetsoft-link") as NodeListOf<Element>);
+
+      for(const el of linkEls) {
+         const source = el.getAttribute("data-source");
+         const target = el.getAttribute("data-target");
+         if(source != null && target != null) this.ganttLinks.push({el, source, target});
       }
 
       // Build label map from server-annotated label elements for all chart types that have

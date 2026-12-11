@@ -139,14 +139,25 @@ public final class GanttSummaryLevels {
     */
    static final class RowSelector implements GraphtDataSelector {
       RowSelector(boolean summary) {
+         this(summary, null);
+      }
+
+      /**
+       * @param next the selector the selected rows must pass too, asked only about them, or
+       *             null for none.
+       */
+      RowSelector(boolean summary, GraphtDataSelector next) {
          this.summary = summary;
+         this.next = next;
       }
 
       @Override
       public boolean accept(DataSet data, int row, String[] fields) {
-         return GanttSummaryDataSet.isSummary(data, row) == summary;
+         return GanttSummaryDataSet.isSummary(data, row) == summary &&
+            (next == null || next.accept(data, row, fields));
       }
 
       private final boolean summary;
+      private final GraphtDataSelector next;
    }
 }

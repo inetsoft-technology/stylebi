@@ -1534,6 +1534,11 @@ export namespace ChartTool {
          }
 
          const selStrs = regions.map(region => {
+            // a region that is never selected (a Gantt link arrow) selects nothing
+            if(region.noselect) {
+               return null;
+            }
+
             let measureName = ChartTool.getMea(model, region);
             let dim = ChartTool.getDim(model, region);
             let index = region.rowIdx;
@@ -1874,6 +1879,16 @@ export namespace ChartTool {
    export function isGroupValueRegion(model: ChartModel, region: ChartRegion): boolean {
       return !!region && region.rowIdx < 0 && region.parentVals?.length > 1 &&
          ChartTool.areaType(model, region) != "axis";
+   }
+
+   /**
+    * Check if a plot region is a Gantt link arrow: a mark that is never selected, with a negative
+    * row of its own (unique per arrow, not a data row, the one its svg group carries) and no
+    * group values.
+    */
+   export function isLinkRegion(model: ChartModel, region: ChartRegion): boolean {
+      return !!region && !!region.noselect && region.rowIdx < 0 && !region.parentVals?.length &&
+         ChartTool.areaType(model, region) == "vo";
    }
 
    /**

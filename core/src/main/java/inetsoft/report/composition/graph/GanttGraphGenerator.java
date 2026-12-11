@@ -418,12 +418,15 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
     */
    private void addGanttFields() {
       GanttChartInfo ginfo = (GanttChartInfo) info;
-      // [start, end, milestone, progress, baselineStart, baselineEnd], a null kept for an
-      // unbound field so the indices stay fixed. progress is per-bar data only, never on the
-      // time scale; the baseline dates are on it (modern only), so the axis covers them
+      // [start, end, milestone, progress, baselineStart, baselineEnd, taskId, predecessor,
+      // linkType, lag], a null kept for an unbound field so the indices stay fixed. progress is
+      // per-bar data only, never on the time scale; the baseline dates are on it (modern only),
+      // so the axis covers them. the dependency fields (6 to 9) are dimensions read per row
       ChartRef[] chartRefs = { ginfo.getRTStartField(), ginfo.getRTEndField(),
                              ginfo.getRTMilestoneField(), ginfo.getRTProgressField(),
-                             ginfo.getRTBaselineStartField(), ginfo.getRTBaselineEndField() };
+                             ginfo.getRTBaselineStartField(), ginfo.getRTBaselineEndField(),
+                             ginfo.getRTTaskIdField(), ginfo.getRTPredecessorField(),
+                             ginfo.getRTLinkTypeField(), ginfo.getRTLagField() };
 
       for(ChartRef ref : chartRefs) {
          if(ref == null) {
@@ -761,7 +764,9 @@ public class GanttGraphGenerator extends MergedGraphGenerator {
          GanttChartInfo ginfo = (GanttChartInfo) info;
          ChartRef[] grefs = { ginfo.getRTStartField(), ginfo.getRTEndField(),
                              ginfo.getRTMilestoneField(), ginfo.getRTProgressField(),
-                             ginfo.getRTBaselineStartField(), ginfo.getRTBaselineEndField() };
+                             ginfo.getRTBaselineStartField(), ginfo.getRTBaselineEndField(),
+                             ginfo.getRTTaskIdField(), ginfo.getRTPredecessorField(),
+                             ginfo.getRTLinkTypeField(), ginfo.getRTLagField() };
 
          for(ChartRef gref : grefs) {
             if(gref != null && (fullname && GraphUtil.equalsName(gref, fld) ||

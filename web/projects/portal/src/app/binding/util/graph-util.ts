@@ -116,6 +116,10 @@ export class GraphUtil {
          arr.push(bindingModel.progressField);
          arr.push(bindingModel.baselineStartField);
          arr.push(bindingModel.baselineEndField);
+         arr.push(bindingModel.taskIdField);
+         arr.push(bindingModel.predecessorField);
+         arr.push(bindingModel.linkTypeField);
+         arr.push(bindingModel.lagField);
       }
 
       return arr.concat(GraphUtil.getAllAestheticRefs(bindingModel)).filter(a => a != null);
@@ -835,7 +839,9 @@ export class GraphUtil {
       }
       else if(fieldType == "source" || fieldType == "target" ||
          fieldType == "start" || fieldType == "end" || fieldType == "milestone" ||
-         fieldType == "progress" || fieldType == "baselineStart" || fieldType == "baselineEnd")
+         fieldType == "progress" || fieldType == "baselineStart" || fieldType == "baselineEnd" ||
+         fieldType == "taskId" || fieldType == "predecessor" || fieldType == "linkType" ||
+         fieldType == "lag")
       {
          return false;
       }

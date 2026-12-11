@@ -41,6 +41,7 @@ import inetsoft.uql.asset.internal.ColumnInfo;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.ChartAggregateRef;
+import inetsoft.uql.viewsheet.graph.GanttChartInfo;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.*;
 import inetsoft.web.adhoc.model.FormatInfoModel;
@@ -146,6 +147,26 @@ public class VSChartShowDataService extends VSChartControllerService<VSChartShow
     * @param dset the chart's data set.
     */
    static DataSet getShownDataSet(DataSet dset) {
+      return getShownDataSet(dset, null, null);
+   }
+
+   /**
+    * The data set Show Summary Data shows. A Gantt with link fields is joined to its links, a
+    * row per link, so its summary data is shown one row per bar, with each task's links in the
+    * Predecessor cell. Show Detail Data is another service and keeps the joined rows.
+    * @param dset the chart's data set.
+    * @param assembly the chart's info, may be null.
+    * @param graph the chart's graph.
+    */
+   static DataSet getShownDataSet(DataSet dset, ChartVSAssemblyInfo assembly, EGraph graph) {
+      dset = getShownDataSet0(dset);
+
+      // the links are drawn by the modern look only
+      return assembly != null && assembly.getVSChartInfo() instanceof GanttChartInfo info &&
+         VizContext.of(assembly).modern ? GanttTaskRowsDataSet.create(dset, info, graph) : dset;
+   }
+
+   private static DataSet getShownDataSet0(DataSet dset) {
       DataSet filter = dset;
 
       while(true) {
@@ -240,6 +261,12 @@ public class VSChartShowDataService extends VSChartControllerService<VSChartShow
             .filter(ref -> ref instanceof ChartAggregateRef)
             .anyMatch(ref -> ((ChartAggregateRef) ref).isDiscrete() &&
                ((ChartAggregateRef) ref).getCalculator() != null);
+
+      // a Gantt joined to its links shows one row per bar (the wrapper is after the steps above,
+      // which need the chart's own data set)
+      if(data instanceof ChartVSAssembly) {
+         dset = getShownDataSet(dset, ((ChartVSAssembly) data).getChartInfo(), pair.getEGraph());
+      }
 
       // project forward is performed at sub-graph level, so we should use sub-datasets to
       // capture the correct projected values. however, the sub-datasets may not have the

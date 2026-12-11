@@ -1071,6 +1071,12 @@ public abstract class GraphGenerator {
       // checks existance of TextFrame
       for(int i = 0; i < graph.getElementCount(); i++) {
          GraphElement elem = graph.getElement(i);
+
+         // the Gantt arrows take no legend, no values, no text format and no chart alpha
+         if(elem instanceof LinkElement) {
+            continue;
+         }
+
          String var = elem.getVarCount() == 0 ? null : elem.getVar(0);
          boolean interval = var != null && var.contains(IntervalDataSet.TOP_PREFIX);
          var = GraphUtil.getOriginalCol(var);
@@ -1210,6 +1216,11 @@ public abstract class GraphGenerator {
 
       for(int i = 0; i < graph.getElementCount(); i++) {
          GraphElement elem = graph.getElement(i);
+
+         if(elem instanceof LinkElement) {
+            continue;
+         }
+
          // if stack-measure, the last measure is used for setting formats (48341).
          String var = elem.getVarCount() == 0 ? null : elem.getVar(elem.getVarCount() - 1);
 
@@ -3969,7 +3980,8 @@ public abstract class GraphGenerator {
     * The columns that belong to the milestone, which rows of one bar segment may differ in: the
     * milestone field and the fields of the milestone's own Shape, Size, Text and Color (the
     * color only when it is not the bars' color). A lone bound baseline slot (Baseline Start
-    * or End without the other) draws nothing, so rows may differ in it too.
+    * or End without the other) draws nothing, so rows may differ in it too, and in the link
+    * columns (a row per link). The point is null when no milestone is bound.
     */
    private Set<String> getGanttMilestoneColumns(GraphElement bar, PointElement point,
                                                 String[] names)
@@ -4011,7 +4023,45 @@ public abstract class GraphGenerator {
          cols.add(ElementVO.ALL_PREFIX + col);
       }
 
+      cols.addAll(getGanttLinkColumns(names));
       return cols;
+   }
+
+   /**
+    * The link columns (Predecessor, Link Type and Lag) and their brushed copies, which the rows
+    * of one task differ in: joined to its links, a task has a row per link. The Task ID is part
+    * of the task. The brushed pass prefixes every gantt name, but the brush data prefixes only
+    * measures: a link field is a dimension and keeps its own header there, so the name without
+    * the prefix is in the set too.
+    * @param names the gantt fields, [.., taskId, predecessor, linkType, lag] at 6 to 9,
+    *              ALL-prefixed for the element that plots the unbrushed data.
+    */
+   private static Set<String> getGanttLinkColumns(String[] names) {
+      Set<String> cols = new HashSet<>();
+
+      for(int i = 7; i < Math.min(10, names.length); i++) {
+         if(names[i] != null) {
+            String name = names[i].startsWith(ElementVO.ALL_PREFIX)
+               ? names[i].substring(ElementVO.ALL_PREFIX.length()) : names[i];
+            cols.add(name);
+            cols.add(ElementVO.ALL_PREFIX + name);
+            cols.add(ElementVO.ALL_PREFIX + ElementVO.ALL_PREFIX + name);
+         }
+      }
+
+      return cols;
+   }
+
+   // check if any of the link fields (Task ID, Predecessor, Link Type, Lag) is bound in the
+   // gantt fields, at 6 to 9
+   private static boolean isGanttLinkBound(String[] names) {
+      for(int i = 6; i < Math.min(10, names.length); i++) {
+         if(names[i] != null) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -4262,6 +4312,8 @@ public abstract class GraphGenerator {
    {
       List<GraphElement> elements = new ArrayList<>();
       boolean showPoint = false;
+      // the dependency arrows of a Gantt, added after the other elements
+      LinkElement ganttLinks = null;
 
       if(GraphTypes.isPoint(chartType)) {
          if(GraphTypeUtil.isHeatMap(info)) {
@@ -4645,30 +4697,53 @@ public abstract class GraphGenerator {
 
          elements.add(elem);
 
-         if(((GanttChartInfo) info).getRTMilestoneField() instanceof ChartAggregateRef) {
-            // a task has a row per milestone, each repeating its Start and End: draw one
-            // bar per (task, Start, End) and leave every row to the milestone points. a
-            // Start = End row with a milestone value is the diamond only, and a blank End has
-            // no bar, so neither takes a sub-lane that pushes the task's bar off its line. a
-            // classic dashboard keeps every row: rows of one task and span that differ in a
-            // color field stack as separate bars there
-            // a repeat is a row that differs from another only in the milestone, so a plan and
-            // an actual bar of one task (a color field, or other dimensions) both draw
+         boolean hasMilestone =
+            ((GanttChartInfo) info).getRTMilestoneField() instanceof ChartAggregateRef;
+         // joined to its links, a task has a row per link
+         boolean links = vizContext.modern && isGanttLinkBound(names);
+         PointElement[] pointRef = new PointElement[1];
+         // [.., taskId, predecessor, linkType, lag]: arrows between the tasks' bars, when both
+         // Task ID and Predecessor are bound and the tasks are drawn (not a collapsed level).
+         // the link fields are dimensions, so the brushed pass's data keeps their own names
+         String taskVar = vizContext.modern && !summary && names.length > 7 &&
+            names[6] != null && names[7] != null ? ElementVO.getBaseName(names[6]) : null;
+
+         // every bar (of either pass) carries its task id, the arrows find the bars by it
+         if(taskVar != null) {
+            elem.setTaskVar(taskVar);
+
+            // made once, from the pass that plots the chart's own data
+            if(!all) {
+               ganttLinks = new LinkElement(taskVar, ElementVO.getBaseName(names[7]),
+                  names.length > 8 ? ElementVO.getBaseName(names[8]) : null,
+                  names.length > 9 ? ElementVO.getBaseName(names[9]) : null);
+               ganttLinks.setLinkColor(new Color(vizContext.dark ? 0x9AA5B5 : 0x5D6879));
+            }
+         }
+
+         // a task has a row per milestone (and per link), each repeating its Start and End:
+         // draw one bar per (task, Start, End) and leave every row to the milestone points. a
+         // Start = End row with a milestone value is the diamond only, and a blank End has
+         // no bar, so neither takes a sub-lane that pushes the task's bar off its line. a
+         // classic dashboard keeps every row: rows of one task and span that differ in a
+         // color field stack as separate bars there
+         // a repeat is a row that differs from another only in the milestone or the link, so
+         // a plan and an actual bar of one task (a color field, or other dimensions) both draw
+         // a row with no bar and both baseline values is kept for its strip. a task and its
+         // baseline are keyed by the element's dimensions, as the element itself keys them
+         if(vizContext.modern && !summary && (hasMilestone || links)) {
+            boolean baseline = isGanttBaselineBound(names);
+            elem.setGraphDataSelector(new GanttSegmentSelector(
+               () -> getGanttMilestoneColumns(elem, pointRef[0], names),
+               names.length > 0 ? names[0] : null,
+               names.length > 1 ? names[1] : null, names.length > 2 ? names[2] : null,
+               baseline ? names[4] : null, baseline ? names[5] : null,
+               () -> Arrays.asList(elem.getDims())));
+         }
+
+         if(hasMilestone) {
             ChartAggregateRef milestone =
                (ChartAggregateRef) ((GanttChartInfo) info).getRTMilestoneField();
-            PointElement[] pointRef = new PointElement[1];
-
-            // a row with no bar and both baseline values is kept for its strip. a task and its
-            // baseline are keyed by the element's dimensions, as the element itself keys them
-            if(vizContext.modern && !summary) {
-               boolean baseline = isGanttBaselineBound(names);
-               elem.setGraphDataSelector(new GanttSegmentSelector(
-                  () -> getGanttMilestoneColumns(elem, pointRef[0], names),
-                  names.length > 0 ? names[0] : null,
-                  names.length > 1 ? names[1] : null, names.length > 2 ? names[2] : null,
-                  baseline ? names[4] : null, baseline ? names[5] : null,
-                  () -> Arrays.asList(elem.getDims())));
-            }
             ShapeFrame frame = milestone.getShapeFrame();
 
             if(frame == null) {
@@ -4678,6 +4753,8 @@ public abstract class GraphGenerator {
             PointElement point = new PointElement();
             point.setShapeFrame(frame);
             point.setHint(PointElement.HINT_GANTT_MILESTONE, "true");
+            // a task with no bar links at its milestone
+            point.setTaskVar(taskVar);
             // the marker size the author binds does not change the rows or the bars, whose size
             // is bound on its own
             point.setHint(PointElement.HINT_GANTT_MILESTONE_LAYOUT_SIZE,
@@ -4694,9 +4771,19 @@ public abstract class GraphGenerator {
                point.setHint(PointElement.HINT_GANTT_MILESTONE_LABEL_LEVELS, "true");
             }
 
+            // the rows of a milestone that differ only in the link (a row per link) draw one
+            // diamond. every column else is kept, so the start, end and milestone rules of the
+            // bar's selector do not apply here
+            GanttSegmentSelector linkRows = links
+               ? new GanttSegmentSelector(() -> getGanttLinkColumns(names), null, null, null)
+               : null;
+
             // the task rows' milestones draw on their parent's row, unless switched off
             if(summary) {
-               point.setGraphDataSelector(new GanttSummaryLevels.RowSelector(false));
+               point.setGraphDataSelector(new GanttSummaryLevels.RowSelector(false, linkRows));
+            }
+            else if(linkRows != null) {
+               point.setGraphDataSelector(linkRows);
             }
 
             if(!summary || GanttSummaryLevels.isMilestonesInSummary()) {
@@ -4788,6 +4875,16 @@ public abstract class GraphGenerator {
             elem.setHint("overlay", alls.get(i));
             alls.get(i).setHint("overlaid", elem);
          }
+      }
+
+      // the arrows take no frames and no scale. they have the bar's dimensions, so in a facet
+      // they are made in the cells the bars are made in. added last, the bar stays element 0
+      if(ganttLinks != null) {
+         for(String dim : elements.get(0).getDims()) {
+            ganttLinks.addDim(dim);
+         }
+
+         graph.addElement(ganttLinks);
       }
 
       AestheticRef sref = info.getSizeField();

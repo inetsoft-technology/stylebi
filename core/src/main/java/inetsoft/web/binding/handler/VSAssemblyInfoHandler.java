@@ -793,6 +793,22 @@ public class VSAssemblyInfoHandler {
          if(!isAvailableQueryField(ginfo.getBaselineEndField(), ncols)) {
             ginfo.setBaselineEndField(null);
          }
+
+         if(!isAvailableQueryField(ginfo.getTaskIdField(), ncols)) {
+            ginfo.setTaskIdField(null);
+         }
+
+         if(!isAvailableQueryField(ginfo.getPredecessorField(), ncols)) {
+            ginfo.setPredecessorField(null);
+         }
+
+         if(!isAvailableQueryField(ginfo.getLinkTypeField(), ncols)) {
+            ginfo.setLinkTypeField(null);
+         }
+
+         if(!isAvailableQueryField(ginfo.getLagField(), ncols)) {
+            ginfo.setLagField(null);
+         }
       }
 
       validateAestheticFields(info, ncols);
