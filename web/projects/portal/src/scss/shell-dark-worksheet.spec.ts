@@ -61,6 +61,7 @@ interface Rule {
 }
 
 const normSelector = (s: string): string => s.trim().replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ");
+// splits on every ";": fine for the simple declarations these tests compare (no ";" inside a value)
 const normBody = (s: string): string => s.split(";").map(d => d.trim().replace(/\s+/g, " ")
    .replace(/^([\w-]+)\s*:\s*/, "$1: ")).filter(d => d.length > 0).join("; ");
 
@@ -292,5 +293,62 @@ describe("worksheet endpoint discs and concatenation icon (E1, E2, C2, G)", () =
       const glyph = hexOf(shellDark, "dark-surface-canvas");
       expectRatio(glyph, DARK_ENDPOINT, 6.94, "dark glyph on the dark role");
       expectRatio(glyph, hexOf(variables, "shell-primary"), 5.51, "dark glyph on the hovered disc");
+   });
+});
+
+describe("dimmed worksheet nodes and connections, dark shell (D, T, K; Q5 A)", () => {
+   const N = ".shell-dark .ws-assembly-graph-pane .ws-graph-thumbnail.ws-assembly-graph-element--dimmed";
+
+   // exactly one compiled rule with this selector list, and its body is exactly the given one
+   const expectOnly = (selector: string, body: string) => {
+      const found = ruleNamed(selector);
+      expect(found.length, selector).toBe(1);
+      expect(sameBody(found[0].body, body), `${selector} { ${found[0].body} }`).toBe(true);
+   };
+
+   it("draws dimmed graph elements at full opacity in the dark shell", () => {
+      expectOnly(".shell-dark .ws-assembly-graph-pane .ws-assembly-graph-element--dimmed", "opacity: 1");
+   });
+
+   it("gives a dimmed node the dimmed set", () => {
+      expectOnly(N, "border-color: var(--inet-composer-dimmed-border)");
+      expectOnly(`${N} .ws-graph-thumbnail__title, ${N} .ws-assembly-thumbnail-info`,
+         "color: var(--inet-text-subtle-color)");
+      expectOnly(`${N} .ws-assembly-thumbnail-info`, "background-color: var(--inet-composer-dimmed-bg)");
+   });
+
+   it("turns a dimmed primary tile into an orange glyph", () => {
+      expectOnly(`${N}.ws-assembly-graph-element--primary .ws-assembly-thumbnail-image`,
+         "background-color: transparent; color: var(--inet-primary-color)");
+   });
+
+   it("draws dimmed connections in the dimmed text colour", () => {
+      expect(shellDark).toMatch(/^\$dark-ws-connection-muted:\s*\$dark-composer-dimmed-text;/m);
+      const dark = ruleNamed(":root.shell-dark")
+         .filter(r => declares(r, "--inet-ws-connection-muted: #6F6B76"));
+      expect(dark.length).toBeGreaterThan(0);
+   });
+
+   it("leaves the physical and query graphs and the light dim alone", () => {
+      expect(directives).toMatch(/^\.ws-assembly-graph-element--dimmed\s*\{\s*opacity:\s*0\.5;/m);
+
+      for(const r of rules()) {
+         for(const s of selectorsOf(r)) {
+            if(s.includes(".shell-dark") && s.includes("ws-assembly-graph-element--dimmed")) {
+               expect(s).toContain(".ws-assembly-graph-pane");
+               expect(s).not.toMatch(/physical-graph|join-node-graph/);
+            }
+         }
+      }
+   });
+
+   it("keeps the dimmed node readable", () => {
+      const dimmedBg = hexOf(shellDark, "dark-composer-dimmed-bg");
+      const subtle = contrast(hexOf(shellDark, "dark-text-subtle"), dimmedBg);
+      expect(subtle, "subtle text on the dimmed body").toBeGreaterThanOrEqual(4.5);
+      expectRatio(hexOf(shellDark, "dark-text-subtle"), dimmedBg, 5.15, "subtle text on the dimmed body");
+      expectRatio(hexOf(variables, "shell-primary"), dimmedBg, 5.25, "orange glyph on the dimmed body");
+      expectRatio(hexOf(shellDark, "dark-composer-dimmed-text"), hexOf(shellDark, "dark-surface-canvas"), 3.30,
+         "dimmed connection on the canvas");
    });
 });
