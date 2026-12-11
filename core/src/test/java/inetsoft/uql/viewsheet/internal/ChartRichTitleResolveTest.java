@@ -83,6 +83,93 @@ class ChartRichTitleResolveTest {
       return rt.getCells().get(0).getLines().get(0).getRuns().get(0);
    }
 
+   private static final String LONG_TEXT =
+      "Revenue by region and quarter for the current fiscal year";
+
+   private ChartVSAssemblyInfo wrapping() {
+      ChartVSAssemblyInfo info = marked();
+      info.setPixelSize(new Dimension(600, 300));
+      info.setRichTitle(wrappingTitle());
+      return info;
+   }
+
+   private RichTitle wrappingTitle() {
+      RichTitle title = oneRun(null, null);
+      TitleCell cell = title.getCells().get(0);
+      cell.setMaxLines(2);
+      ((TextRun) cell.getRuns().get(0)).setValue(LONG_TEXT);
+      return title;
+   }
+
+   @Test
+   void theHeightFollowsTheWidthOnceTheTitleWraps() {
+      ChartVSAssemblyInfo info = wrapping();
+      assertTrue(info.getTitleHeight(200) > info.getTitleHeight(2000));
+      assertEquals(info.getTitleHeight(), info.getTitleHeight(info.getPixelSize().width));
+      assertEquals(info.getTitleHeight(200),
+                   info.getTitleHeightAtLane(info.getRichTitleLaneWidth(200)));
+   }
+
+   @Test
+   void aPlainChartIgnoresTheWidth() {
+      ChartVSAssemblyInfo info = marked();
+
+      for(int w : new int[] { 100, 400, 2000 }) {
+         assertEquals(info.getTitleHeight(), info.getTitleHeight(w));
+      }
+   }
+
+   @Test
+   void anAuthorHeightIgnoresTheWidth() {
+      ChartVSAssemblyInfo info = wrapping();
+      info.setUserTitleHeight(true);
+      info.setTitleHeightValue(40);
+      assertEquals(info.getTitleHeight(), info.getTitleHeight(100));
+      assertEquals(info.getTitleHeight(), info.getTitleHeight(2000));
+   }
+
+   @Test
+   void theSameKeyReturnsTheSameObject() {
+      ChartVSAssemblyInfo info = wrapping();
+      assertSame(info.resolveRichTitle(300), info.resolveRichTitle(300));
+   }
+
+   @Test
+   void aChangedValueOrLookMisses() {
+      ChartVSAssemblyInfo info = wrapping();
+      ResolvedRichTitle first = info.resolveRichTitle(300, false);
+      assertNotSame(first, info.resolveRichTitle(301, false));
+      assertNotSame(first, info.resolveRichTitle(300, true));
+
+      TitleCell cell = info.getRichTitle().getCells().get(0);
+      ((TextRun) cell.getRuns().get(0)).setValue("Margin");
+      ResolvedRichTitle changed = info.resolveRichTitle(300, false);
+      assertNotSame(first, changed);
+      assertEquals("Margin", changed.getCells().get(0).getLines().get(0).getRuns().get(0)
+         .getText());
+
+      ((TextRun) cell.getRuns().get(0)).setValue(LONG_TEXT);
+      ResolvedRichTitle wide = info.resolveRichTitle(300, false);
+      cell.setMaxLines(1);
+      assertNotSame(wide, info.resolveRichTitle(300, false));
+   }
+
+   @Test
+   void aCloneStartsWithAnEmptyCache() {
+      ChartVSAssemblyInfo info = wrapping();
+      ResolvedRichTitle orig = info.resolveRichTitle(300);
+      ChartVSAssemblyInfo copy = (ChartVSAssemblyInfo) info.clone();
+      ResolvedRichTitle other = copy.resolveRichTitle(300);
+      assertNotSame(orig, other);
+      assertEquals(orig.getLaneHeight(), other.getLaneHeight());
+      assertEquals(orig.getContentHeight(), other.getContentHeight());
+
+      TitleCell cell = copy.getRichTitle().getCells().get(0);
+      ((TextRun) cell.getRuns().get(0)).setValue("Margin");
+      copy.resolveRichTitle(300);
+      assertSame(orig, info.resolveRichTitle(300));
+   }
+
    @Test
    void runsInheritTheTitleFontAndColour() {
       ChartVSAssemblyInfo info = marked();

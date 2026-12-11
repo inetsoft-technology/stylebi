@@ -52,7 +52,9 @@ import inetsoft.uql.viewsheet.graph.aesthetic.VisualFrameWrapper;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleResolver;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedTitleCache;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleText;
+import inetsoft.uql.viewsheet.internal.richtitle.RunContent;
 import inetsoft.uql.viewsheet.internal.richtitle.TextMeasurer;
 import inetsoft.util.*;
 import inetsoft.util.css.*;
@@ -2105,6 +2107,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
          // a clone never carries a guard armed mid-drill
          info.drillCountGuard = false;
          info.drillCountPending = false;
+         info.richTitleCache = null;
 
          return info;
       }
@@ -3608,10 +3611,47 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
 
       int author = isUserTitleHeight() ? getTitleHeightValue() : 0;
       VSCompositeFormat titleFormat = getFormatInfo().getFormat(TITLEPATH, false);
-      return RichTitleResolver.resolve(
-         getRichTitle(), titleFormat, getRichTitleInsets(titleFormat), laneWidth,
-         VSDensityDefaults.titleHeight(VizContext.of(this)), author, dark,
-         TextMeasurer.common());
+      RichTitle rt = getRichTitle();
+      Insets insets = getRichTitleInsets(titleFormat);
+      int minHeight = VSDensityDefaults.titleHeight(VizContext.of(this));
+      Map<String, RunContent> content = RichTitleResolver.content(rt, titleFormat, dark);
+
+      synchronized(this) {
+         if(richTitleCache == null) {
+            richTitleCache = new ResolvedTitleCache();
+         }
+      }
+
+      return richTitleCache.get(
+         rt, content, insets, laneWidth, minHeight, author, dark,
+         () -> RichTitleResolver.resolve(rt, content, insets, laneWidth, minHeight, author,
+                                         dark, TextMeasurer.common()));
+   }
+
+   /**
+    * Get the title height when the chart is drawn at a given width.
+    * @param objectWidth the width the chart is drawn at.
+    * @return the height of the rich title lane at that width, or the title height.
+    */
+   public int getTitleHeight(int objectWidth) {
+      if(isRichTitleActive() && !isUserTitleHeight()) {
+         return resolveRichTitle(getRichTitleLaneWidth(objectWidth)).getLaneHeight();
+      }
+
+      return getTitleHeight();
+   }
+
+   /**
+    * Get the title height when the rich title lane's content box has a given width.
+    * @param laneWidth the width of the lane's content box.
+    * @return the height of the rich title lane at that width, or the title height.
+    */
+   public int getTitleHeightAtLane(int laneWidth) {
+      if(isRichTitleActive() && !isUserTitleHeight()) {
+         return resolveRichTitle(laneWidth).getLaneHeight();
+      }
+
+      return getTitleHeight();
    }
 
    /**
@@ -4495,6 +4535,7 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
    private transient boolean legendCountPending = false;
    private transient boolean drillCountGuard = false;
    private transient boolean drillCountPending = false;
+   private transient ResolvedTitleCache richTitleCache;
    private transient List<String> seededLegendKey;
    // the viewer's Gantt collapse level; null is fully expanded. Not saved, a clone carries it
    private transient Integer ganttDeepestLevel;
