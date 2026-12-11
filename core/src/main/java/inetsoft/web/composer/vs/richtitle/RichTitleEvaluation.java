@@ -67,7 +67,7 @@ public final class RichTitleEvaluation {
    {
       List<TitleRun> runs = rich.getRuns();
 
-      if(runs.size() != 1 || !(runs.get(0) instanceof TextRun)) {
+      if(runs.size() != 1 || !RichTitleText.isPlainText(runs.get(0))) {
          execute(box, name, rich.getDynamicValues());
       }
 

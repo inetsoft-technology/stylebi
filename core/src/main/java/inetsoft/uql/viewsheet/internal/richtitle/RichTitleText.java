@@ -68,18 +68,50 @@ public final class RichTitleText {
    public static String cellText(TitleCell cell, VSCompositeFormat titleFormat) {
       List<String> lines = new ArrayList<>();
       StringBuilder line = new StringBuilder();
+      boolean setOff = false;
 
       for(TitleRun run : cell.getRuns()) {
-         if(!(run instanceof TextRun)) {
-            continue;
-         }
-
          if(run.isBreakBefore() && line.length() > 0) {
             lines.add(line.toString());
             line.setLength(0);
+            setOff = false;
          }
 
-         line.append(runText((TextRun) run, titleFormat));
+         String word;
+         boolean marker = true;
+
+         if(run instanceof BadgeRun) {
+            BadgeRun badge = (BadgeRun) run;
+            SymbolShape leading = badge.leadingDirection();
+            String text = runText(badge, titleFormat);
+            String leadWord = leading == null ? null : leading.word();
+            word = leadWord == null || leadWord.isEmpty() ? text : leadWord + " " + text;
+         }
+         else if(run instanceof SymbolRun) {
+            word = ((SymbolRun) run).direction().word();
+            word = word == null ? "" : word;
+         }
+         else if(run instanceof TextRun) {
+            word = runText((TextRun) run, titleFormat);
+            marker = false;
+         }
+         else {
+            continue;
+         }
+
+         // a symbol or badge is set off by a space on each side, added only before visible text
+         setOff = setOff || marker;
+
+         if(!word.isEmpty()) {
+            if(setOff && line.length() > 0 && !endsInSpace(line) &&
+               !Character.isWhitespace(word.charAt(0)))
+            {
+               line.append(' ');
+            }
+
+            line.append(word);
+            setOff = marker;
+         }
       }
 
       if(line.length() > 0) {
@@ -89,13 +121,24 @@ public final class RichTitleText {
       return String.join(" ", lines);
    }
 
+   private static boolean endsInSpace(StringBuilder line) {
+      return line.length() > 0 && Character.isWhitespace(line.charAt(line.length() - 1));
+   }
+
    /**
-    * @return the design value of a title that is one text run, else its flattened text.
+    * @return true for a run that is plain text, not a badge.
+    */
+   public static boolean isPlainText(TitleRun run) {
+      return run instanceof TextRun && !(run instanceof BadgeRun);
+   }
+
+   /**
+    * @return the design value of a title that is one plain text run, else its flattened text.
     */
    public static String plainValue(RichTitle rt, VSCompositeFormat titleFormat) {
       List<TitleRun> runs = rt.getRuns();
 
-      if(runs.size() == 1 && runs.get(0) instanceof TextRun) {
+      if(runs.size() == 1 && isPlainText(runs.get(0))) {
          String value = ((TextRun) runs.get(0)).getValue().getDValue();
          return value == null ? "" : value;
       }

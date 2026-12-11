@@ -153,6 +153,106 @@ class RichTitleTextTest {
       assertEquals("Revenue · Q3", RichTitleText.plainValue(title, null));
    }
 
+   @Test
+   void symbolsReadAsWordsSetOffBySpaces() {
+      SymbolRun symbol = new SymbolRun("s", SymbolShape.AUTO);
+      symbol.setDriver("=driver");
+      symbol.getDriver().setRValue(0.031);
+
+      assertEquals("North 12,480 up 3.1%",
+                   oneCell(new TextRun("a", "North 12,480"), symbol, new TextRun("b", "3.1%")));
+   }
+
+   @Test
+   void noDoubledSpaces() {
+      assertEquals("North 12,480 up 3.1%",
+                   oneCell(new TextRun("a", "North 12,480 "),
+                           new SymbolRun("s", SymbolShape.UP), new TextRun("b", " 3.1%")));
+   }
+
+   @Test
+   void aBadgeGivesItsWordThenItsText() {
+      BadgeRun badge = new BadgeRun("g", "12.4%");
+      badge.setLeading(SymbolShape.AUTO);
+      badge.setDriver("=driver");
+      badge.getDriver().setRValue(0.124);
+
+      assertEquals("$4.82M up 12.4% vs Q2",
+                   oneCell(new TextRun("a", "$4.82M"), badge, new TextRun("b", "vs Q2")));
+   }
+
+   @Test
+   void aFlatSymbolSaysNoChange() {
+      assertEquals("A no change B",
+                   oneCell(new TextRun("a", "A"), new SymbolRun("s", SymbolShape.FLAT),
+                           new TextRun("b", "B")));
+   }
+
+   @Test
+   void aDotSaysNothingButSetsOff() {
+      assertEquals("A B",
+                   oneCell(new TextRun("a", "A"), new SymbolRun("s", SymbolShape.DOT),
+                           new TextRun("b", "B")));
+   }
+
+   @Test
+   void theFlattenedGalleryHasNoTriangles() throws Exception {
+      for(String name : new String[] { "A", "B", "C", "D" }) {
+         String text = RichTitleText.flatten(RichTitleFixtures.pattern("gallery-s3.xml", name),
+                                             new VSCompositeFormat());
+         assertFalse(text.contains("▲") || text.contains("▼"), text);
+      }
+
+      RichTitle b = RichTitleFixtures.pattern("gallery-s3.xml", "B");
+      TitleCell cell = b.getCells().stream()
+         .filter(c -> c.getRow() == 1 && c.getCol() == 0).findFirst().orElseThrow();
+      assertEquals("North 12,480 up 3.1%   South 9,115 down 1.2%   West 20,307 no change 0.0%",
+                   RichTitleText.cellText(cell, new VSCompositeFormat()));
+   }
+
+   @Test
+   void aSingleBadgeIsFlattened() {
+      BadgeRun badge = new BadgeRun("g", "OK");
+      badge.setLeading(SymbolShape.UP);
+      RichTitle title = grid(1, 1);
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(badge);
+      title.getCells().add(cell);
+
+      assertEquals("up OK", RichTitleText.plainValue(title, new VSCompositeFormat()));
+   }
+
+   @Test
+   void setOffSpacesAreOnlyBetweenVisibleText() {
+      SymbolRun dot = new SymbolRun("d", SymbolShape.DOT);
+      assertEquals("B", oneCell(dot, new TextRun("b", "B")));
+
+      SymbolRun lineDot = new SymbolRun("d", SymbolShape.DOT);
+      TextRun broken = new TextRun("b", "B");
+      lineDot.setBreakBefore(true);
+      assertEquals("A B", oneCell(new TextRun("a", "A"), lineDot, broken));
+
+      assertEquals("A up B",
+                   oneCell(new TextRun("a", "A"), new SymbolRun("s", SymbolShape.UP),
+                           new TextRun("e", ""), new TextRun("b", "B")));
+      assertEquals("A", oneCell(new TextRun("a", "A"), new SymbolRun("d", SymbolShape.DOT)));
+      assertEquals("A up down B",
+                   oneCell(new TextRun("a", "A"), new SymbolRun("s", SymbolShape.UP),
+                           new SymbolRun("t", SymbolShape.DOWN), new TextRun("b", "B")));
+
+      SymbolRun up = new SymbolRun("s", SymbolShape.UP);
+      up.setBreakBefore(true);
+      assertEquals("A up", oneCell(new TextRun("a", "A"), up));
+      assertEquals("A OK B",
+                   oneCell(new TextRun("a", "A"), new BadgeRun("g", "OK"), new TextRun("b", "B")));
+   }
+
+   private static String oneCell(TitleRun... runs) {
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().addAll(java.util.Arrays.asList(runs));
+      return RichTitleText.cellText(cell, new VSCompositeFormat());
+   }
+
    private static RichTitle grid(int columns, int rows) {
       RichTitle title = new RichTitle();
 
