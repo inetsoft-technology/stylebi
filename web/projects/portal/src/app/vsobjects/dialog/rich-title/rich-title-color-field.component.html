@@ -15,14 +15,25 @@
 ~ You should have received a copy of the GNU Affero General Public License
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
-<div class="d-flex align-items-center gap-2">
-  <select class="form-control rich-title-color-mode" [attr.aria-label]="label"
-    [value]="color == null ? 'none' : 'color'"
-    (change)="choose($any($event.target).value)">
-    <option value="none" [selected]="color == null">{{nullLabel}}</option>
-    <option value="color" [selected]="color != null">_#(js:Colour)</option>
-  </select>
-  @if (color != null) {
-    <color-editor [color]="color" (colorChange)="pick($event)"></color-editor>
+<div class="d-flex flex-wrap align-items-center gap-2" role="group" [attr.aria-label]="label">
+  <button type="button" class="btn btn-sm btn-outline-secondary rich-title-color-choice"
+    [class.active]="isNull" [attr.aria-pressed]="isNull" (click)="chooseNull()">{{nullLabel}}</button>
+  @for (name of toneNames; track name) {
+    <button type="button" class="btn btn-sm btn-outline-secondary rich-title-color-choice"
+      [class.active]="isToneSelected(name)" [attr.aria-pressed]="isToneSelected(name)"
+      [attr.title]="toneTitle(name)" (click)="chooseTone(name)">
+      <span class="rich-title-swatch d-inline-flex align-middle me-1">
+        <span class="rich-title-swatch-half" [style.background]="light(name)"></span><span
+          class="rich-title-swatch-half" [style.background]="dark(name)"></span>
+      </span>{{toneText(name)}}
+    </button>
   }
+  <button type="button" class="btn btn-sm btn-outline-secondary rich-title-color-choice"
+    [class.active]="isCustom" [attr.aria-pressed]="isCustom" (click)="chooseCustom()">_#(js:Custom colour)…</button>
 </div>
+@if (isCustom) {
+  <div class="d-flex align-items-center gap-2 mt-1">
+    <color-editor [color]="color" (colorChange)="pick($event)"></color-editor>
+    <small class="text-muted">_#(js:Stays the same in dark mode.)</small>
+  </div>
+}
