@@ -113,6 +113,22 @@ export function getChartBindingContext(bindingModel: ChartBindingModel): string 
       bindingFields.baseline_end = convertDataRef(bindingModel.baselineEndField);
    }
 
+   if(bindingModel.taskIdField) {
+      bindingFields.task_id = convertDataRef(bindingModel.taskIdField);
+   }
+
+   if(bindingModel.predecessorField) {
+      bindingFields.predecessor = convertDataRef(bindingModel.predecessorField);
+   }
+
+   if(bindingModel.linkTypeField) {
+      bindingFields.link_type = convertDataRef(bindingModel.linkTypeField);
+   }
+
+   if(bindingModel.lagField) {
+      bindingFields.lag = convertDataRef(bindingModel.lagField);
+   }
+
    if(bindingModel.nodeColorField) {
       bindingFields.node_color = convertDataRef(bindingModel.nodeColorField?.dataInfo);
    }

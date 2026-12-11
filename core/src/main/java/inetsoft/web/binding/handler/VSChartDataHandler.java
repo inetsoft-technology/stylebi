@@ -1169,6 +1169,38 @@ public class VSChartDataHandler {
                changed = true;
             }
          }
+         // the Gantt dependency slots take dimensions only
+         else if(cinfo instanceof GanttVSChartInfo) {
+            GanttVSChartInfo ginfo = (GanttVSChartInfo) cinfo;
+
+            if(ginfo.getTaskIdField() != null &&
+               chartHandler.equalsFieldName(refName, ginfo.getTaskIdField()))
+            {
+               ginfo.setTaskIdField(null);
+               changed = true;
+            }
+
+            if(ginfo.getPredecessorField() != null &&
+               chartHandler.equalsFieldName(refName, ginfo.getPredecessorField()))
+            {
+               ginfo.setPredecessorField(null);
+               changed = true;
+            }
+
+            if(ginfo.getLinkTypeField() != null &&
+               chartHandler.equalsFieldName(refName, ginfo.getLinkTypeField()))
+            {
+               ginfo.setLinkTypeField(null);
+               changed = true;
+            }
+
+            if(ginfo.getLagField() != null &&
+               chartHandler.equalsFieldName(refName, ginfo.getLagField()))
+            {
+               ginfo.setLagField(null);
+               changed = true;
+            }
+         }
       }
 
       // check aesthetic fields

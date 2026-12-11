@@ -182,6 +182,25 @@ describe("VSChartEditorService.isDropPaneAccept gantt baseline slots", () => {
       }
    });
 
+   it("accepts a text, numeric and date field on the dependency slots", () => {
+      for(const slot of ["taskId", "predecessor", "linkType", "lag"]) {
+         for(const entry of [textDimension, numericMeasure, dateMeasure]) {
+            expect(service.isDropPaneAccept(dnd(entry), gantt(), slot)).toBe(true);
+         }
+      }
+   });
+
+   it("getDNDType returns the four dependency regions, equal to the Java constants", () => {
+      expect(service.getDNDType("taskId")).toBe(ChartConstants.DROP_REGION_TASK_ID);
+      expect(service.getDNDType("predecessor")).toBe(ChartConstants.DROP_REGION_PREDECESSOR);
+      expect(service.getDNDType("linkType")).toBe(ChartConstants.DROP_REGION_LINK_TYPE);
+      expect(service.getDNDType("lag")).toBe(ChartConstants.DROP_REGION_LAG);
+      expect(ChartConstants.DROP_REGION_TASK_ID).toBe(26);
+      expect(ChartConstants.DROP_REGION_PREDECESSOR).toBe(27);
+      expect(ChartConstants.DROP_REGION_LINK_TYPE).toBe(28);
+      expect(ChartConstants.DROP_REGION_LAG).toBe(29);
+   });
+
    it("getDNDType returns the two baseline regions", () => {
       expect(service.getDNDType("baselineStart")).toBe(ChartConstants.DROP_REGION_BASELINE_START);
       expect(service.getDNDType("baselineEnd")).toBe(ChartConstants.DROP_REGION_BASELINE_END);

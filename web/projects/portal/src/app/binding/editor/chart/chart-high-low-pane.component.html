@@ -132,6 +132,34 @@
         [grayedOutValues]="grayedOutValues"></field-pane>
       </div>
       <div class="field-row mt-1">
+        <div class="aesthetic-row-label">_#(Task ID)</div>
+        <field-pane class="fill-width" [field]="bindingModel.taskIdField"
+          [fieldType]="'taskId'" [isPrimaryField]="true" dropHighlight
+          [displayLabel]="'_#(Dimension)'" [binding]="bindingModel"
+        [grayedOutValues]="grayedOutValues"></field-pane>
+      </div>
+      <div class="field-row mt-1">
+        <div class="aesthetic-row-label">_#(Predecessor)</div>
+        <field-pane class="fill-width" [field]="bindingModel.predecessorField"
+          [fieldType]="'predecessor'" [isPrimaryField]="true" dropHighlight
+          [displayLabel]="'_#(Dimension)'" [binding]="bindingModel"
+        [grayedOutValues]="grayedOutValues"></field-pane>
+      </div>
+      <div class="field-row mt-1">
+        <div class="aesthetic-row-label">_#(Link Type)</div>
+        <field-pane class="fill-width" [field]="bindingModel.linkTypeField"
+          [fieldType]="'linkType'" [isPrimaryField]="true" dropHighlight
+          [displayLabel]="'_#(Dimension)'" [binding]="bindingModel"
+        [grayedOutValues]="grayedOutValues"></field-pane>
+      </div>
+      <div class="field-row mt-1">
+        <div class="aesthetic-row-label">_#(Lag)</div>
+        <field-pane class="fill-width" [field]="bindingModel.lagField"
+          [fieldType]="'lag'" [isPrimaryField]="true" dropHighlight
+          [displayLabel]="'_#(Dimension)'" [binding]="bindingModel"
+        [grayedOutValues]="grayedOutValues"></field-pane>
+      </div>
+      <div class="field-row mt-1">
         <div class="aesthetic-row-label">_#(Baseline)</div>
         <select class="form-select form-select-sm baseline-mode"
           (change)="setBaselineFollowsBar($any($event.target).value == 'follows')">

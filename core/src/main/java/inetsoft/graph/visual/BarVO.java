@@ -387,6 +387,11 @@ public class BarVO extends ElementVO {
             attrs.put(SVGSupport.ATTR_ANCHOR, anchor);
          }
 
+         // a Gantt bar's task, so a hover of the bar also lights its link arrows
+         if(getGeometry() instanceof IntervalGeometry ig && ig.getTaskId() != null) {
+            attrs.put(SVGSupport.ATTR_TASK, ig.getTaskId());
+         }
+
          svg.beginAnnotationGroup(g, SVGSupport.ANNOTATION_BAR, attrs);
       }
 

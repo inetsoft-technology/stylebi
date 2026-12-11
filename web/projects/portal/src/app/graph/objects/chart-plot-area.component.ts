@@ -854,12 +854,14 @@ export class ChartPlotArea extends ChartObjectAreaBase<Plot> implements OnChange
          if(this.inlineSvg) {
             // Find the hovered VO region (bar, point, etc.) by row/col presence.
             // Snap supplies the nearest bar/series so the highlight tracks it. A Gantt summary
-            // bar has no data row but a negative row of its own, which its svg group carries.
+            // bar has no data row but a negative row of its own, which its svg group carries; so
+            // has a Gantt link arrow.
             const voRegion = (snapPrimary && snapPrimary.rowIdx >= 0 &&
                ChartTool.colIdx(this.model, snapPrimary) >= 0)
                ? snapPrimary
                : regions?.find(r => r && (r.rowIdx >= 0 ||
-                  ChartTool.isGroupValueRegion(this.model, r)) &&
+                  ChartTool.isGroupValueRegion(this.model, r) ||
+                  ChartTool.isLinkRegion(this.model, r)) &&
                   ChartTool.colIdx(this.model, r) >= 0);
 
             // Snap buckets by rowIdx, but each segment of a stacked bar column is a distinct

@@ -72,6 +72,10 @@ public class OriginalDescriptor {
    public static final String PROGRESS = "Progress";
    public static final String BASELINE_START = "BaselineStart";
    public static final String BASELINE_END = "BaselineEnd";
+   public static final String TASK_ID = "TaskId";
+   public static final String PREDECESSOR = "Predecessor";
+   public static final String LINK_TYPE = "LinkType";
+   public static final String LAG = "Lag";
    /**
     * Shape legend.
     */

@@ -222,6 +222,8 @@ public class IntervalElement extends StackableElement {
       List<IntervalGeometry> negStackGeoms = new ArrayList<>();
       // the bars carry their row's progress (a Gantt Progress field)
       boolean progressCol = progressVar != null && data.indexOfHeader(progressVar) >= 0;
+      // the bars carry their row's task id (a Gantt Task ID field), for the links
+      boolean taskCol = taskVar != null && data.indexOfHeader(taskVar) >= 0;
       // the bars carry their row's baseline dates (the Gantt Baseline Start and End fields)
       boolean baselineCols = baselineStartVar != null && baselineEndVar != null &&
          data.indexOfHeader(baselineStartVar) >= 0 && data.indexOfHeader(baselineEndVar) >= 0;
@@ -468,6 +470,10 @@ public class IntervalElement extends StackableElement {
 
             if(progressCol) {
                gobj.setProgress(progressFraction(data.getData(progressVar, i)));
+            }
+
+            if(taskCol) {
+               gobj.setTaskId(GanttLinkParser.idKey(data.getData(taskVar, i)));
             }
 
             gobj.setSummary(summary, summaryColor);
@@ -873,6 +879,23 @@ public class IntervalElement extends StackableElement {
    }
 
    /**
+    * Get the column holding each bar's task id, null for none.
+    */
+   public String getTaskVar() {
+      return taskVar;
+   }
+
+   /**
+    * Set the column holding each bar's task id (a Gantt Task ID field). The column is not a var
+    * of the element: it only names the task each bar draws, so the links of a
+    * {@link LinkElement} find their bars, see {@link IntervalGeometry#getTaskId()}.
+    * @param column the column, null for none.
+    */
+   public void setTaskVar(String column) {
+      this.taskVar = column;
+   }
+
+   /**
     * Get the column holding each bar's baseline start, null for none.
     */
    public String getBaselineStartVar() {
@@ -1171,6 +1194,7 @@ public class IntervalElement extends StackableElement {
             dodgeReversed == elem.dodgeReversed &&
             minStepPx == elem.minStepPx &&
             Objects.equals(progressVar, elem.progressVar) &&
+            Objects.equals(taskVar, elem.taskVar) &&
             Objects.equals(baselineStartVar, elem.baselineStartVar) &&
             Objects.equals(baselineEndVar, elem.baselineEndVar) &&
             Objects.equals(baselineColor, elem.baselineColor) &&
@@ -1358,6 +1382,7 @@ public class IntervalElement extends StackableElement {
    private boolean dodgeReversed = false;
    private double minStepPx = 0;
    private String progressVar; // the column of each bar's progress, null for none
+   private String taskVar; // the column of each bar's task id, null for none
    private String baselineStartVar; // the column of each bar's baseline start, null for none
    private String baselineEndVar; // the column of each bar's baseline end, null for none
    private Color baselineColor; // the baseline strip color, null for the default gray

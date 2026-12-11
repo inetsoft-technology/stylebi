@@ -182,6 +182,11 @@ public class PointVO extends ElementVO {
             annotAttrs.put(SVGSupport.ATTR_GROUP, getGroupKey());
          }
 
+         // a Gantt milestone's task, so a hover of the diamond also lights its link arrows
+         if(gobj instanceof PointGeometry pg && pg.getTaskId() != null) {
+            annotAttrs.put(SVGSupport.ATTR_TASK, pg.getTaskId());
+         }
+
          svg.beginAnnotationGroup(g, SVGSupport.ANNOTATION_POINT, annotAttrs);
       }
 

@@ -237,6 +237,12 @@ export class VSChartEditorService extends ChartEditorService {
       else if(dropType == "progress") {
          return this.isNumericField(val, isDimension);
       }
+      else if(dropType == "taskId" || dropType == "predecessor" || dropType == "linkType" ||
+              dropType == "lag")
+      {
+         // any column is accepted, the server converts a numeric or date column to a dimension
+         return true;
+      }
       else if(dropType == "source" || dropType == "target") {
          return isDimension;
       }

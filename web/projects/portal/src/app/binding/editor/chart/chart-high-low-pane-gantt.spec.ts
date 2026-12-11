@@ -80,13 +80,37 @@ describe("ChartHighLowPane gantt slots", () => {
 
    it("renders Baseline Start and Baseline End after Progress for a modern Gantt", () => {
       const types = render(GraphTypes.CHART_GANTT);
-      expect(types).toEqual(
+      expect(types.slice(0, 6)).toEqual(
          ["start", "end", "milestone", "progress", "baselineStart", "baselineEnd"]);
 
       const panes = fixture.debugElement.queryAll(By.directive(StubFieldPane));
       expect(panes[3].componentInstance.displayLabel).toContain("Progress Measure");
       expect(panes[4].componentInstance.displayLabel).toContain("Date Measure");
       expect(panes[5].componentInstance.displayLabel).toContain("Date Measure");
+   });
+
+   it("renders Task ID, Predecessor, Link Type and Lag after Baseline End for a modern Gantt", () => {
+      const types = render(GraphTypes.CHART_GANTT);
+      expect(types).toEqual(["start", "end", "milestone", "progress", "baselineStart",
+         "baselineEnd", "taskId", "predecessor", "linkType", "lag"]);
+
+      const panes = fixture.debugElement.queryAll(By.directive(StubFieldPane));
+
+      for(const i of [6, 7, 8, 9]) {
+         expect(panes[i].componentInstance.displayLabel).toContain("Dimension");
+      }
+   });
+
+   it("does not render the dependency slots on a classic Gantt or a non-Gantt", () => {
+      const slots = ["taskId", "predecessor", "linkType", "lag"];
+
+      for(const type of render(GraphTypes.CHART_GANTT, false)) {
+         expect(slots).not.toContain(type);
+      }
+
+      for(const type of render(GraphTypes.CHART_BAR)) {
+         expect(slots).not.toContain(type);
+      }
    });
 
    it("does not render them on a classic Gantt or a non-Gantt", () => {

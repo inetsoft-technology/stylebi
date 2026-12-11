@@ -40,6 +40,10 @@ export interface ChartBindingFields {
    progress?: BindingField;
    baseline_start?: BindingField;
    baseline_end?: BindingField;
+   task_id?: BindingField;
+   predecessor?: BindingField;
+   link_type?: BindingField;
+   lag?: BindingField;
    node_color?: BindingField;
    node_size?: BindingField;
 }

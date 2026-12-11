@@ -70,6 +70,10 @@ public interface SVGSupport {
    /** Gantt chart: milestone points fade in after the bars. Example hint: "grow:gantt". */
    String ANIMATION_FLAG_GANTT = "gantt";
 
+   /** Gantt chart with link arrows: the arrows fade in after the bars. Example hint:
+    *  "grow:gantt:links". */
+   String ANIMATION_FLAG_LINKS = "links";
+
    /** Suppress the entrance animation but still inject hover-dim CSS. Appended to the base hint
     *  for design-time surfaces (composer canvas, binding editor, wizard) so hover highlighting
     *  works while the entrance animation is skipped. Example hint: "grow:noanim". */
@@ -117,6 +121,9 @@ public interface SVGSupport {
    String ANNOTATION_RELATION_EDGE = "inetsoft-relation-edge";
    /** CSS class for external text labels matched to relation/tree chart nodes. */
    String ANNOTATION_RELATION_LABEL = "inetsoft-relation-label";
+   /** CSS class for a Gantt link arrow ({@code <g class="inetsoft-link" data-row data-col
+    *  data-source data-target>}). */
+   String ANNOTATION_LINK = "inetsoft-link";
    /** CSS class for a pixel-snapped grid or zero line, which the browser snaps to its device pixels. */
    String ANNOTATION_GRID = "inetsoft-grid";
 
@@ -183,6 +190,9 @@ public interface SVGSupport {
    String ATTR_SOURCE = "source";
    /** {@code data-target} — target node's mxCell ID for relation/tree chart edges. */
    String ATTR_TARGET = "target";
+   /** {@code data-task} — the Gantt task id of a bar or milestone, matched against the
+    *  {@code data-source}/{@code data-target} of the link arrows (task ids, not node ids). */
+   String ATTR_TASK = "task";
    /** {@code data-panel} — facet panel key for relation/tree chart nodes and edges.  Node ids are
     *  only unique within a panel (each facet panel builds its own mxGraph), so hover matching must
     *  pair the id with this key.  Absent on non-faceted charts. */

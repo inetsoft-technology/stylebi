@@ -2437,6 +2437,11 @@ public class VGraphPair {
             if(hasGanttMilestoneVO(graph)) {
                hint += ":" + SVGSupport.ANIMATION_FLAG_GANTT;
             }
+
+            // Gantt link arrows fade in after the bars they join
+            if(hasLinkVO(graph)) {
+               hint += ":" + SVGSupport.ANIMATION_FLAG_LINKS;
+            }
          }
       }
       else if(hasLineVO(graph)) {
@@ -2636,6 +2641,15 @@ public class VGraphPair {
          }
 
          if(v instanceof GraphVO && hasGanttMilestoneVO(((GraphVO) v).getVGraph())) return true;
+      }
+      return false;
+   }
+
+   private static boolean hasLinkVO(VGraph graph) {
+      for(int i = 0; i < graph.getVisualCount(); i++) {
+         Visualizable v = graph.getVisual(i);
+         if(v instanceof LinkVO) return true;
+         if(v instanceof GraphVO && hasLinkVO(((GraphVO) v).getVGraph())) return true;
       }
       return false;
    }

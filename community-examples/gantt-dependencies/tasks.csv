@@ -1,0 +1,12 @@
+id,name,start,end
+T01,Requirements,2026-12-14,2026-12-16
+T02,Design,2026-12-17,2026-12-23
+T03,Database setup,2026-12-17,2026-12-22
+T04,Backend dev,2026-12-24,2026-12-31
+T05,Frontend dev,2026-12-24,2026-12-30
+T06,Integration,2027-01-01,2027-01-05
+T07,Testing,2027-01-06,2027-01-11
+T08,Documentation,2026-12-28,2027-01-11
+T09,Release prep,2027-01-05,2027-01-06
+T10,Legacy support,2027-01-04,2027-01-11
+T11,Release,2027-01-12,2027-01-12

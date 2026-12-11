@@ -161,6 +161,18 @@ public class ChartRefModelFactoryService {
       else if(OriginalDescriptor.BASELINE_END.equals(source) && cinfo instanceof GanttChartInfo) {
          return ((GanttChartInfo) cinfo).getBaselineEndField();
       }
+      else if(OriginalDescriptor.TASK_ID.equals(source) && cinfo instanceof GanttChartInfo) {
+         return ((GanttChartInfo) cinfo).getTaskIdField();
+      }
+      else if(OriginalDescriptor.PREDECESSOR.equals(source) && cinfo instanceof GanttChartInfo) {
+         return ((GanttChartInfo) cinfo).getPredecessorField();
+      }
+      else if(OriginalDescriptor.LINK_TYPE.equals(source) && cinfo instanceof GanttChartInfo) {
+         return ((GanttChartInfo) cinfo).getLinkTypeField();
+      }
+      else if(OriginalDescriptor.LAG.equals(source) && cinfo instanceof GanttChartInfo) {
+         return ((GanttChartInfo) cinfo).getLagField();
+      }
       else if(OriginalDescriptor.ALL.equals(source)) {
          // use clone info insteadof cinfo, to avoid the bug like drag color
          // field to shape, the colorfield will be updated to null, when

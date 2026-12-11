@@ -158,6 +158,13 @@ final class GanttSegmentSelector implements GraphtDataSelector {
       return isNoBar(data, row) && hasBaseline(data, row);
    }
 
+   /**
+    * The columns the rows of one bar may differ in: the milestone's own and the link columns.
+    */
+   Set<String> getIgnoredColumns() {
+      return ignored == null ? Set.of() : ignored.get();
+   }
+
    // find the columns once per dataset and forget the rows of an earlier one
    private void prepare(DataSet data) {
       if(lastData == null || lastData.get() != data) {

@@ -359,7 +359,9 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
                continue;
             }
 
-            Hyperlink.Ref ref = getHyperlink(elemVO, -1, graph, false, null);
+            // a Gantt link arrow is not a data row: it links nowhere
+            Hyperlink.Ref ref = elemVO instanceof LinkVO ? null
+               : getHyperlink(elemVO, -1, graph, false, null);
             // the tooltip is created on demand when the point is hovered (getLazyToolTip)
             ChartToolTip tooltip = lazyTips
                ? new ChartToolTip() : getPlotToolTip(vos, elemVO, graph, pointValueMap);
@@ -413,7 +415,8 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
                varea.setHyperlinkLabel(ref.getName());
             }
 
-            HRef[] drefs = getDrillHyperlinks(elemVO, -1, false);
+            HRef[] drefs = elemVO instanceof LinkVO ? null
+               : getDrillHyperlinks(elemVO, -1, false);
 
             if(drefs != null) {
                int cnt = drefs.length;
@@ -431,6 +434,11 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
             varea.setToolTip(tooltip);
             varea.setGroupValues(getGanttGroupValues(elemVO, graph));
 
+            // a Gantt link arrow's region has the arrow's own row, the one its svg group carries
+            if(elemVO instanceof LinkVO link) {
+               varea.setRowIndexes(new int[] { link.getLinkId() });
+            }
+
             if(lazyTips) {
                varea.setTipKey(tipBase + i);
             }
@@ -444,7 +452,8 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
 
                for(Region region : regions) {
                   Shape nshape = getShapeFromRegion(region);
-                  int r = elemVO.getRowIndex();
+                  int r = elemVO instanceof LinkVO link ? link.getLinkId()
+                     : elemVO.getRowIndex();
                   int c = elemVO.getColIndex();
                   addShape(r, c, nshape);
 
@@ -1227,6 +1236,11 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
       GraphElement element = egeom.getElement();
       String[] dims;
       String[] measures;
+
+      // a Gantt link arrow reads as its link, not as the row it is read from
+      if(egeom instanceof LinkGeometry link) {
+         return getGanttLinkToolTip(tooltip, link);
+      }
 
       // a Gantt summary bar has no task row of its own: it reads as its group
       if(egeom instanceof IntervalGeometry summary && summary.isSummary()) {
@@ -2838,6 +2852,50 @@ public class PlotArea extends GridContainerArea implements GraphComponentArea, R
       }
 
       return tooltip;
+   }
+
+   /**
+    * The tooltip of a Gantt link arrow: "{predecessor} -> {task}", the link type spelled out and
+    * the lag in days. The names are the tasks' lane labels, else their ids.
+    */
+   private ChartToolTip getGanttLinkToolTip(ChartToolTip tooltip, LinkGeometry gobj) {
+      Catalog catalog = Catalog.getCatalog();
+      GanttLink link = gobj.getLink();
+      // the client renders the tooltip as html: the names are text, encoded as the values of a
+      // custom tooltip format are (Bug #6623)
+      tooltip.setCustomToolTip(Tool.encodeHTML(gobj.getPredecessorName()) + " -> " +
+                               Tool.encodeHTML(gobj.getTaskName()));
+      addGanttSummaryLine(tooltip, catalog.getString("Link Type"),
+                          catalog.getString(getLinkTypeText(link.type())));
+      addGanttSummaryLine(tooltip, catalog.getString("Lag"), formatLag(link.lag(), catalog));
+      return tooltip;
+   }
+
+   /**
+    * The catalog key of a link type spelled out.
+    */
+   private static String getLinkTypeText(GanttLinkType type) {
+      return switch(type) {
+         case SS -> "start-to-start";
+         case FF -> "finish-to-finish";
+         case SF -> "start-to-finish";
+         default -> "finish-to-start";
+      };
+   }
+
+   /**
+    * The lag of a link in days: "0", else signed with its unit, "+2 days", "-1 day", "+1.5
+    * days". A lag that is not a whole number shows as given.
+    */
+   private static String formatLag(double lag, Catalog catalog) {
+      if(lag == 0 || !Double.isFinite(lag)) {
+         return "0";
+      }
+
+      String days = (lag > 0 ? "+" : "-") +
+         java.math.BigDecimal.valueOf(Math.abs(lag)).stripTrailingZeros().toPlainString();
+      return Math.abs(lag) == 1 ? catalog.getString("{0} day", days)
+         : catalog.getString("{0} days", days);
    }
 
    private void addGanttSummaryLine(ChartToolTip tooltip, String label, String value) {

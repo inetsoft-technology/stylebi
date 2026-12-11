@@ -1071,6 +1071,11 @@ public class ChartVSAssembly extends DataVSAssembly
             removeXBindingCol(refName, cinfo);
             removeYBindingCol(refName, cinfo);
 
+            // an aggregate calc is no dimension, so it cannot sit in a dependency slot
+            if(cinfo instanceof GanttVSChartInfo) {
+               fixLinkFields((GanttVSChartInfo) cinfo, refName, null);
+            }
+
             if(!XSchema.isDateType(dtype)) {
                removeStartEndBindingCol(refName, cinfo);
             }
@@ -1517,6 +1522,10 @@ public class ChartVSAssembly extends DataVSAssembly
             }
          }
       }
+      // the Gantt dependency fields: Task ID, Predecessor, Link Type, Lag
+      else if(cinfo instanceof GanttVSChartInfo) {
+         fixLinkFields((GanttVSChartInfo) cinfo, refName, nName);
+      }
 
       ColumnSelection geos = cinfo.getGeoColumns();
 
@@ -1535,6 +1544,46 @@ public class ChartVSAssembly extends DataVSAssembly
 
       // check aesthetic fields
       renameColumn(cinfo, refName, nName);
+   }
+
+   /**
+    * Handle the Gantt dependency fields when a column is removed (nName is null) or renamed.
+    */
+   private void fixLinkFields(GanttVSChartInfo ginfo, String refName, String nName) {
+      if(removesLinkField(ginfo.getTaskIdField(), refName, nName)) {
+         ginfo.setTaskIdField(null);
+      }
+
+      if(removesLinkField(ginfo.getPredecessorField(), refName, nName)) {
+         ginfo.setPredecessorField(null);
+      }
+
+      if(removesLinkField(ginfo.getLinkTypeField(), refName, nName)) {
+         ginfo.setLinkTypeField(null);
+      }
+
+      if(removesLinkField(ginfo.getLagField(), refName, nName)) {
+         ginfo.setLagField(null);
+      }
+   }
+
+   /**
+    * Handle a Gantt dependency field when a column is removed or renamed: a rename follows the
+    * column, a removal drops the field.
+    *
+    * @return true if the field is to be cleared.
+    */
+   private boolean removesLinkField(ChartRef field, String refName, String nName) {
+      if(field == null || !equalsFieldName(refName, field)) {
+         return false;
+      }
+
+      if(nName != null) {
+         renameColumn(field, refName, nName);
+         return false;
+      }
+
+      return true;
    }
 
    /**

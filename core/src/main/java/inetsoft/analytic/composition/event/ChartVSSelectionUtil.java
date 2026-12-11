@@ -284,11 +284,16 @@ public abstract class ChartVSSelectionUtil {
             else {
                VSFieldValue[][] pts = lens.getFieldValues(
                   row, headers, headers2, expothers, GraphTypes.isTreemap(cinfo.getChartType()));
+               Set<String> linkFields = getGanttLinkFields(cinfo);
 
                for(VSFieldValue[] pt : pts) {
                   VSPoint pj = new VSPoint();
 
                   for(VSFieldValue pair : pt) {
+                     if(linkFields.contains(pair.getFieldName())) {
+                        continue;
+                     }
+
                      if(treeFields == null || treeFields.contains(pair.getFieldName())) {
                         pj.addValue(pair);
                      }
@@ -585,6 +590,29 @@ public abstract class ChartVSSelectionUtil {
       }
 
       return header;
+   }
+
+   /**
+    * The columns of a Gantt's links (Predecessor, Link Type, Lag). A task with several
+    * predecessors has a row per link, so these columns are not part of the task a bar selects:
+    * kept, they would select one link row instead of the task. Task ID is part of the task.
+    */
+   private static Set<String> getGanttLinkFields(VSChartInfo cinfo) {
+      if(!(cinfo instanceof GanttChartInfo gantt)) {
+         return Collections.emptySet();
+      }
+
+      Set<String> fields = new HashSet<>();
+
+      for(ChartRef ref : new ChartRef[] { gantt.getRTPredecessorField(),
+                                          gantt.getRTLinkTypeField(), gantt.getRTLagField() })
+      {
+         if(ref != null) {
+            fields.add(ref.getFullName());
+         }
+      }
+
+      return fields;
    }
 
    /**

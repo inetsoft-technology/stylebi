@@ -601,6 +601,38 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
       this.baselineEndField = baselineEndField;
    }
 
+   public ChartRefModel getTaskIdField() {
+      return taskIdField;
+   }
+
+   public void setTaskIdField(ChartRefModel taskIdField) {
+      this.taskIdField = taskIdField;
+   }
+
+   public ChartRefModel getPredecessorField() {
+      return predecessorField;
+   }
+
+   public void setPredecessorField(ChartRefModel predecessorField) {
+      this.predecessorField = predecessorField;
+   }
+
+   public ChartRefModel getLinkTypeField() {
+      return linkTypeField;
+   }
+
+   public void setLinkTypeField(ChartRefModel linkTypeField) {
+      this.linkTypeField = linkTypeField;
+   }
+
+   public ChartRefModel getLagField() {
+      return lagField;
+   }
+
+   public void setLagField(ChartRefModel lagField) {
+      this.lagField = lagField;
+   }
+
    /**
     * Get the baseline strip color as a hex string, null for the default gray.
     */
@@ -746,6 +778,10 @@ public class ChartBindingModel extends BindingModel implements ChartAestheticMod
    private ChartRefModel progressField;
    private ChartRefModel baselineStartField;
    private ChartRefModel baselineEndField;
+   private ChartRefModel taskIdField;
+   private ChartRefModel predecessorField;
+   private ChartRefModel linkTypeField;
+   private ChartRefModel lagField;
    private String baselineColor;
    private boolean baselineFollowsBar;
    // tree chart info

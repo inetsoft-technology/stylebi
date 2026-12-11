@@ -112,6 +112,21 @@ public class PointGeometry extends ElementGeometry {
       return subridx;
    }
 
+   /**
+    * Get the id of the Gantt task the point is a milestone of (its Task ID, as matched by the
+    * links), null when the chart has no links or the row has no id.
+    */
+   public String getTaskId() {
+      return taskId;
+   }
+
+   /**
+    * Set the id of the Gantt task the point is a milestone of.
+    */
+   public void setTaskId(String taskId) {
+      this.taskId = taskId;
+   }
+
    @Override
    public void clearTuple() {
       tuple = null;
@@ -121,4 +136,5 @@ public class PointGeometry extends ElementGeometry {
    private int ridx; // row index
    private int subridx; // sub row index
    private short cidx; // column index
+   private String taskId;
 }

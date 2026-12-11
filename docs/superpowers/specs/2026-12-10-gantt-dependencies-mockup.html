@@ -1,0 +1,74 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Gantt dependencies mockup</title>
+<style>
+ body{font:13px "Segoe UI",system-ui,sans-serif;background:#f6f7f9;color:#1b2330;margin:0;padding:24px 28px}
+ h1{font-size:18px;margin:0 0 4px} p.sub{margin:0 0 14px;color:#5d6879;max-width:980px}
+ .panel{background:#fff;border:1px solid #d9dee6;border-radius:6px;padding:12px 16px 8px;margin-bottom:18px}
+ .panel h2{font-size:14px;margin:0 0 2px} .panel .cap{color:#5d6879;margin:0 0 8px;font-size:12px}
+ table{border-collapse:collapse;font-size:12px} td,th{border:1px solid #d9dee6;padding:3px 8px;text-align:left} th{background:#f0f2f6}
+ .cols{display:flex;gap:24px;flex-wrap:wrap}
+ svg text{font-family:"Segoe UI",system-ui,sans-serif}
+</style></head><body>
+<h1>Gantt dependencies: concept mockup</h1>
+<p class="sub">Hand-drawn from the mock data (11 tasks, 15 links). Not rendered by StyleBI. Arrows are drawn from the dates already in the data: finish-to-start leaves the predecessor's end and enters the successor's start, start-to-start leaves start and enters start, finish-to-finish end to end, start-to-finish leaves the predecessor's start and enters the successor's end. Lag is shown in the tooltip only.</p>
+<div id="app"></div>
+<script>
+const tasks = [
+ ['T01','Requirements','2026-12-14','2026-12-16'],['T02','Design','2026-12-17','2026-12-23'],
+ ['T03','Database setup','2026-12-17','2026-12-22'],['T04','Backend dev','2026-12-24','2026-12-31'],
+ ['T05','Frontend dev','2026-12-24','2026-12-30'],['T06','Integration','2027-01-01','2027-01-05'],
+ ['T07','Testing','2027-01-06','2027-01-11'],['T08','Documentation','2026-12-28','2027-01-11'],
+ ['T09','Release prep','2027-01-05','2027-01-06'],['T10','Legacy support','2027-01-04','2027-01-11'],
+ ['T11','Release','2027-01-12','2027-01-12']];
+const links = [
+ ['T01','T02','FS',0],['T01','T03','FS',0],['T02','T04','FS',0],['T03','T04','FS',0],['T02','T05','FS',0],
+ ['T04','T06','FS',0],['T05','T06','FS',0],['T06','T07','FS',0],['T04','T08','SS',2],['T07','T08','FF',0],
+ ['T06','T09','FS',-1],['T11','T10','SF',0],['T07','T11','FS',0],['T08','T11','FS',0],['T09','T11','FS',0]];
+const day = s => Math.round((Date.parse(s + 'T00:00:00Z') - Date.parse('2026-12-14T00:00:00Z')) / 86400000);
+const W=1000, LBL=130, X0=LBL, DAYW=(W-LBL-40)/30, RH=34, BH=14, TOP=30;
+const x = d => X0 + d * DAYW;                   // left edge of day d
+const info = {}; tasks.forEach((t,i) => info[t[0]] = {i, name:t[1], l:x(day(t[2])), r:x(day(t[3])+1), y:TOP + i*RH + RH/2});
+const col = {FS:'#2d6cdf', SS:'#c2410c', FF:'#15803d', SF:'#7c3aed'};
+
+function route(a, b, type){
+  const A = info[a], B = info[b], g = 9;
+  if(type === 'FS'){
+    const ax = A.r, ay = A.y, bx = B.l, by = B.y;
+    if(bx - ax >= 2*g) return [[ax,ay],[ax+g,ay],[ax+g,by],[bx,by]];
+    const my = ay + (by > ay ? RH/2 : -RH/2);                 // loop through the gap between rows
+    return [[ax,ay],[ax+g,ay],[ax+g,my],[bx-g,my],[bx-g,by],[bx,by]];
+  }
+  if(type === 'SS'){
+    const ax = A.l, ay = A.y, bx = B.l, by = B.y, xo = Math.min(ax,bx) - g;
+    return [[ax,ay],[xo,ay],[xo,by],[bx,by]];
+  }
+  if(type === 'FF'){
+    const ax = A.r, ay = A.y, bx = B.r, by = B.y, xo = Math.max(ax,bx) + g;
+    return [[ax,ay],[xo,ay],[xo,by],[bx,by]];
+  }
+  // SF: leaves the predecessor's start, enters the successor's end
+  const ax = A.l, ay = A.y, bx = B.r, by = B.y, xo = Math.min(ax,bx) - g;
+  return [[ax,ay],[xo,ay],[xo,by],[bx,by]];
+}
+function chart(title, cap, shown){
+  const H = TOP + tasks.length*RH + 30;
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+  s += `<defs>${Object.keys(col).map(k=>`<marker id="h${k}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="${col[k]}"/></marker>`).join('')}</defs>`;
+  for(let d=0; d<=30; d+=7){ s += `<line x1="${x(d)}" y1="${TOP-8}" x2="${x(d)}" y2="${H-24}" stroke="#eceff4"/><text x="${x(d)+3}" y="${TOP-12}" font-size="10" fill="#5d6879">${new Date(Date.parse('2026-12-14')+d*864e5).toISOString().slice(5,10)}</text>`; }
+  tasks.forEach((t,i) => { const y = TOP + i*RH; s += `<line x1="0" y1="${y+RH}" x2="${W}" y2="${y+RH}" stroke="#eceff4"/><text x="4" y="${y+RH/2+4}" font-size="12">${t[0]} ${t[1]}</text>`; });
+  tasks.forEach(t => { const o = info[t[0]]; s += `<rect x="${o.l}" y="${o.y-BH/2}" width="${Math.max(o.r-o.l,4)}" height="${BH}" rx="3" fill="#ff5a36"/>`; });
+  shown.forEach(([a,b,t,lag]) => { const p = route(a,b,t).map(q=>q.join(',')).join(' '); s += `<polyline points="${p}" fill="none" stroke="${col[t]}" stroke-width="1.4" marker-end="url(#h${t})"><title>${a} to ${b}: ${t}${lag?(lag>0?'+':'')+lag:''}</title></polyline>`; });
+  s += '</svg>';
+  return `<div class="panel"><h2>${title}</h2><p class="cap">${cap}</p>${s}</div>`;
+}
+const legend = `<div class="panel"><h2>Link types</h2><p class="cap">Blue finish-to-start, orange start-to-start, green finish-to-finish, purple start-to-finish. Lag and the type show in the arrow's tooltip.</p></div>`;
+function dataTables(){
+  const joined = [];
+  tasks.forEach(t => { const ls = links.filter(l => l[1]===t[0]); if(!ls.length) joined.push([t[0],t[1],t[2],t[3],'','','']); else ls.forEach(l => joined.push([t[0],t[1],t[2],t[3],l[0],l[2],l[3]])); });
+  return `<div class="panel"><h2>The data the chart gets: tasks LEFT JOIN links ON tasks.id = links.successor_id</h2><p class="cap">One row per link, plus one row for a task with no links. Rows that differ only in the link columns draw one bar.</p><div class="cols"><table><tr><th>id</th><th>name</th><th>start</th><th>end</th><th>Predecessor ID</th><th>Link Type</th><th>Lag</th></tr>${joined.map(r=>'<tr>'+r.map(c=>`<td>${c}</td>`).join('')+'</tr>').join('')}</table></div></div>`;
+}
+document.getElementById('app').innerHTML =
+  chart('All links', 'Every link in the sample data: dual link on T08 (SS+2 from T04, FF from T07), the backward SF link T11 to T10, and the lead on T06 to T09 (FS-1).', links) +
+  chart('Finish-to-start only (the common case)', 'What an author sees when the Link Type field is not bound: every link is finish-to-start.', links.map(l => [l[0],l[1],'FS',l[3]])) +
+  dataTables() + legend;
+</script></body></html>

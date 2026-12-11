@@ -148,6 +148,71 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    }
 
    /**
+    * Set the task id field. Does not call updateChartTypes(), the dependency fields have no
+    * chart type of their own.
+    */
+   @Override
+   public void setTaskIdField(ChartRef field) {
+      this.taskIdField = (VSChartRef) field;
+   }
+
+   /**
+    * Get the task id field.
+    */
+   @Override
+   public ChartRef getTaskIdField() {
+      return this.taskIdField;
+   }
+
+   /**
+    * Set the predecessor field. Does not call updateChartTypes().
+    */
+   @Override
+   public void setPredecessorField(ChartRef field) {
+      this.predecessorField = (VSChartRef) field;
+   }
+
+   /**
+    * Get the predecessor field.
+    */
+   @Override
+   public ChartRef getPredecessorField() {
+      return this.predecessorField;
+   }
+
+   /**
+    * Set the link type field. Does not call updateChartTypes().
+    */
+   @Override
+   public void setLinkTypeField(ChartRef field) {
+      this.linkTypeField = (VSChartRef) field;
+   }
+
+   /**
+    * Get the link type field.
+    */
+   @Override
+   public ChartRef getLinkTypeField() {
+      return this.linkTypeField;
+   }
+
+   /**
+    * Set the lag field. Does not call updateChartTypes().
+    */
+   @Override
+   public void setLagField(ChartRef field) {
+      this.lagField = (VSChartRef) field;
+   }
+
+   /**
+    * Get the lag field.
+    */
+   @Override
+   public ChartRef getLagField() {
+      return this.lagField;
+   }
+
+   /**
     * Get the baseline strip color, null for the default gray.
     */
    @Override
@@ -225,6 +290,18 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          list.add(baselineEnd);
       }
 
+      ChartRef[] links = runtime ?
+         new ChartRef[] { getRTTaskIdField(), getRTPredecessorField(), getRTLinkTypeField(),
+                          getRTLagField() } :
+         new ChartRef[] { getTaskIdField(), getPredecessorField(), getLinkTypeField(),
+                          getLagField() };
+
+      for(ChartRef link : links) {
+         if(link != null) {
+            list.add(link);
+         }
+      }
+
       return list.toArray(new ChartRef[0]);
    }
 
@@ -260,6 +337,14 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          list.add(baselineEndField);
       }
 
+      for(VSChartRef link : new VSChartRef[] { taskIdField, predecessorField, linkTypeField,
+                                               lagField })
+      {
+         if(link != null) {
+            list.add(link);
+         }
+      }
+
       return list.toArray(new VSDataRef[0]);
    }
 
@@ -278,6 +363,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
       baselineEndField = null;
       baselineColor = null;
       baselineFollowsBar = false;
+      taskIdField = null;
+      predecessorField = null;
+      linkTypeField = null;
+      lagField = null;
    }
 
    /**
@@ -346,6 +435,30 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          writer.println("</baselineEnd>");
       }
 
+      if(taskIdField != null) {
+         writer.println("<taskId>");
+         taskIdField.writeXML(writer);
+         writer.println("</taskId>");
+      }
+
+      if(predecessorField != null) {
+         writer.println("<predecessor>");
+         predecessorField.writeXML(writer);
+         writer.println("</predecessor>");
+      }
+
+      if(linkTypeField != null) {
+         writer.println("<linkType>");
+         linkTypeField.writeXML(writer);
+         writer.println("</linkType>");
+      }
+
+      if(lagField != null) {
+         writer.println("<lag>");
+         lagField.writeXML(writer);
+         writer.println("</lag>");
+      }
+
       if(baselineColor != null || baselineFollowsBar) {
          writer.print("<baselineStyle");
 
@@ -395,6 +508,30 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          rbaselineEndField.writeXML(writer);
          writer.println("</rbaselineEnd>");
       }
+
+      if(rtaskIdField != null) {
+         writer.println("<rtaskId>");
+         rtaskIdField.writeXML(writer);
+         writer.println("</rtaskId>");
+      }
+
+      if(rpredecessorField != null) {
+         writer.println("<rpredecessor>");
+         rpredecessorField.writeXML(writer);
+         writer.println("</rpredecessor>");
+      }
+
+      if(rlinkTypeField != null) {
+         writer.println("<rlinkType>");
+         rlinkTypeField.writeXML(writer);
+         writer.println("</rlinkType>");
+      }
+
+      if(rlagField != null) {
+         writer.println("<rlag>");
+         rlagField.writeXML(writer);
+         writer.println("</rlag>");
+      }
    }
 
    /**
@@ -443,6 +580,34 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
       if(baselineEndNode != null) {
          setBaselineEndField(
             (ChartRef) AbstractDataRef.createDataRef(Tool.getFirstChildNode(baselineEndNode)));
+      }
+
+      Element taskIdNode = Tool.getChildNodeByTagName(elem, "taskId");
+
+      if(taskIdNode != null) {
+         setTaskIdField(
+            (ChartRef) AbstractDataRef.createDataRef(Tool.getFirstChildNode(taskIdNode)));
+      }
+
+      Element predecessorNode = Tool.getChildNodeByTagName(elem, "predecessor");
+
+      if(predecessorNode != null) {
+         setPredecessorField(
+            (ChartRef) AbstractDataRef.createDataRef(Tool.getFirstChildNode(predecessorNode)));
+      }
+
+      Element linkTypeNode = Tool.getChildNodeByTagName(elem, "linkType");
+
+      if(linkTypeNode != null) {
+         setLinkTypeField(
+            (ChartRef) AbstractDataRef.createDataRef(Tool.getFirstChildNode(linkTypeNode)));
+      }
+
+      Element lagNode = Tool.getChildNodeByTagName(elem, "lag");
+
+      if(lagNode != null) {
+         setLagField(
+            (ChartRef) AbstractDataRef.createDataRef(Tool.getFirstChildNode(lagNode)));
       }
 
       Element styleNode = Tool.getChildNodeByTagName(elem, "baselineStyle");
@@ -502,6 +667,22 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
             obj.baselineEndField = (VSChartRef) baselineEndField.clone();
          }
 
+         if(taskIdField != null) {
+            obj.taskIdField = (VSChartRef) taskIdField.clone();
+         }
+
+         if(predecessorField != null) {
+            obj.predecessorField = (VSChartRef) predecessorField.clone();
+         }
+
+         if(linkTypeField != null) {
+            obj.linkTypeField = (VSChartRef) linkTypeField.clone();
+         }
+
+         if(lagField != null) {
+            obj.lagField = (VSChartRef) lagField.clone();
+         }
+
          return obj;
       }
       catch(Exception ex) {
@@ -555,7 +736,11 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
       if(!Tool.equalsContent(baselineStartField, chartInfo.baselineStartField) ||
          !Tool.equalsContent(baselineEndField, chartInfo.baselineEndField) ||
          !Objects.equals(baselineColor, chartInfo.baselineColor) ||
-         baselineFollowsBar != chartInfo.baselineFollowsBar)
+         baselineFollowsBar != chartInfo.baselineFollowsBar ||
+         !Tool.equalsContent(taskIdField, chartInfo.taskIdField) ||
+         !Tool.equalsContent(predecessorField, chartInfo.predecessorField) ||
+         !Tool.equalsContent(linkTypeField, chartInfo.linkTypeField) ||
+         !Tool.equalsContent(lagField, chartInfo.lagField))
       {
          return false;
       }
@@ -590,6 +775,22 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
       if(baselineEndField != null) {
          baselineEndField.renameDepended(oname, nname, vs);
       }
+
+      if(taskIdField != null) {
+         taskIdField.renameDepended(oname, nname, vs);
+      }
+
+      if(predecessorField != null) {
+         predecessorField.renameDepended(oname, nname, vs);
+      }
+
+      if(linkTypeField != null) {
+         linkTypeField.renameDepended(oname, nname, vs);
+      }
+
+      if(lagField != null) {
+         lagField.renameDepended(oname, nname, vs);
+      }
    }
 
    @Override
@@ -620,6 +821,22 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          list.addAll(baselineEndField.getDynamicValues());
       }
 
+      if(taskIdField != null) {
+         list.addAll(taskIdField.getDynamicValues());
+      }
+
+      if(predecessorField != null) {
+         list.addAll(predecessorField.getDynamicValues());
+      }
+
+      if(linkTypeField != null) {
+         list.addAll(linkTypeField.getDynamicValues());
+      }
+
+      if(lagField != null) {
+         list.addAll(lagField.getDynamicValues());
+      }
+
       return list;
    }
 
@@ -636,6 +853,10 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
       rprogressField = null;
       rbaselineStartField = null;
       rbaselineEndField = null;
+      rtaskIdField = null;
+      rpredecessorField = null;
+      rlinkTypeField = null;
+      rlagField = null;
 
       if(startField != null) {
          List list = startField.update(vs, columns);
@@ -682,6 +903,38 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
 
          if(list.size() > 0) {
             rbaselineEndField = (VSChartRef) list.get(0);
+         }
+      }
+
+      if(taskIdField != null) {
+         List list = taskIdField.update(vs, columns);
+
+         if(list.size() > 0) {
+            rtaskIdField = (VSChartRef) list.get(0);
+         }
+      }
+
+      if(predecessorField != null) {
+         List list = predecessorField.update(vs, columns);
+
+         if(list.size() > 0) {
+            rpredecessorField = (VSChartRef) list.get(0);
+         }
+      }
+
+      if(linkTypeField != null) {
+         List list = linkTypeField.update(vs, columns);
+
+         if(list.size() > 0) {
+            rlinkTypeField = (VSChartRef) list.get(0);
+         }
+      }
+
+      if(lagField != null) {
+         List list = lagField.update(vs, columns);
+
+         if(list.size() > 0) {
+            rlagField = (VSChartRef) list.get(0);
          }
       }
 
@@ -791,6 +1044,74 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    }
 
    /**
+    * Set the runtime task id field.
+    * @param field the specified runtime task id field.
+    */
+   public void setRTTaskIdField(VSChartRef field) {
+      this.rtaskIdField = field;
+   }
+
+   /**
+    * Get the runtime task id field.
+    * @return the runtime task id field.
+    */
+   @Override
+   public synchronized ChartRef getRTTaskIdField() {
+      return rtaskIdField;
+   }
+
+   /**
+    * Set the runtime predecessor field.
+    * @param field the specified runtime predecessor field.
+    */
+   public void setRTPredecessorField(VSChartRef field) {
+      this.rpredecessorField = field;
+   }
+
+   /**
+    * Get the runtime predecessor field.
+    * @return the runtime predecessor field.
+    */
+   @Override
+   public synchronized ChartRef getRTPredecessorField() {
+      return rpredecessorField;
+   }
+
+   /**
+    * Set the runtime link type field.
+    * @param field the specified runtime link type field.
+    */
+   public void setRTLinkTypeField(VSChartRef field) {
+      this.rlinkTypeField = field;
+   }
+
+   /**
+    * Get the runtime link type field.
+    * @return the runtime link type field.
+    */
+   @Override
+   public synchronized ChartRef getRTLinkTypeField() {
+      return rlinkTypeField;
+   }
+
+   /**
+    * Set the runtime lag field.
+    * @param field the specified runtime lag field.
+    */
+   public void setRTLagField(VSChartRef field) {
+      this.rlagField = field;
+   }
+
+   /**
+    * Get the runtime lag field.
+    * @return the runtime lag field.
+    */
+   @Override
+   public synchronized ChartRef getRTLagField() {
+      return rlagField;
+   }
+
+   /**
     * Get merge info special fields, not including x, y and aesthetic fields.
     */
    @Override
@@ -821,6 +1142,14 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          list.add(rbaselineEndField);
       }
 
+      for(VSChartRef link : new VSChartRef[] { rtaskIdField, rpredecessorField, rlinkTypeField,
+                                               rlagField })
+      {
+         if(link != null) {
+            list.add(link);
+         }
+      }
+
       VSDataRef[] arr = new VSDataRef[list.size()];
       list.toArray(arr);
 
@@ -845,9 +1174,11 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    public ChartRef getFieldByName(String name, boolean rt) {
       ChartRef[] refs = rt ?
          new ChartRef[] {rstartField, rendField, rmilestoneField, rprogressField,
-                         rbaselineStartField, rbaselineEndField} :
+                         rbaselineStartField, rbaselineEndField, rtaskIdField,
+                         rpredecessorField, rlinkTypeField, rlagField} :
          new ChartRef[] {startField, endField, milestoneField, progressField,
-                         baselineStartField, baselineEndField};
+                         baselineStartField, baselineEndField, taskIdField,
+                         predecessorField, linkTypeField, lagField};
 
       for(int i = 0; i < refs.length; i++) {
          if(refs[i] != null && refs[i].getFullName().equals(name)) {
@@ -862,9 +1193,11 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    public ChartRef getFieldByName(String name, boolean rt, boolean ignoreDataGroup) {
       ChartRef[] refs = rt ?
          new ChartRef[] {rstartField, rendField, rmilestoneField, rprogressField,
-                         rbaselineStartField, rbaselineEndField} :
+                         rbaselineStartField, rbaselineEndField, rtaskIdField,
+                         rpredecessorField, rlinkTypeField, rlagField} :
          new ChartRef[] {startField, endField, milestoneField, progressField,
-                         baselineStartField, baselineEndField};
+                         baselineStartField, baselineEndField, taskIdField,
+                         predecessorField, linkTypeField, lagField};
 
       for(int i = 0; i < refs.length; i++) {
          if(isSameField(refs[i], name, ignoreDataGroup)) {
@@ -917,6 +1250,34 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
          Tool.equals(baselineEndField.getFullName(), oldFiled.getFullName()))
       {
          baselineEndField = (VSChartRef) newFiled;
+
+         return true;
+      }
+
+      if(taskIdField != null && Tool.equals(taskIdField.getFullName(), oldFiled.getFullName())) {
+         taskIdField = (VSChartRef) newFiled;
+
+         return true;
+      }
+
+      if(predecessorField != null &&
+         Tool.equals(predecessorField.getFullName(), oldFiled.getFullName()))
+      {
+         predecessorField = (VSChartRef) newFiled;
+
+         return true;
+      }
+
+      if(linkTypeField != null &&
+         Tool.equals(linkTypeField.getFullName(), oldFiled.getFullName()))
+      {
+         linkTypeField = (VSChartRef) newFiled;
+
+         return true;
+      }
+
+      if(lagField != null && Tool.equals(lagField.getFullName(), oldFiled.getFullName())) {
+         lagField = (VSChartRef) newFiled;
 
          return true;
       }
@@ -978,6 +1339,15 @@ public class GanttVSChartInfo extends MergedVSChartInfo implements GanttChartInf
    private boolean baselineFollowsBar;
    private VSChartRef progressField;
    private VSChartRef rprogressField;
+   // the dependency fields: dimensions, never aggregates or aesthetic carriers
+   private VSChartRef taskIdField;
+   private VSChartRef predecessorField;
+   private VSChartRef linkTypeField;
+   private VSChartRef lagField;
+   private VSChartRef rtaskIdField;
+   private VSChartRef rpredecessorField;
+   private VSChartRef rlinkTypeField;
+   private VSChartRef rlagField;
 
    private static final Logger LOG = LoggerFactory.getLogger(GanttVSChartInfo.class);
 }

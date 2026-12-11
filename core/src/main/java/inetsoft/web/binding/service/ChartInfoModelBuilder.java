@@ -249,6 +249,26 @@ public abstract class ChartInfoModelBuilder {
                new OriginalDescriptor(OriginalDescriptor.BASELINE_END)));
          }
 
+         if(ganttInfo.getTaskIdField() != null) {
+            model.setTaskIdField(createRefModel(ganttInfo.getTaskIdField(), cinfo,
+               new OriginalDescriptor(OriginalDescriptor.TASK_ID)));
+         }
+
+         if(ganttInfo.getPredecessorField() != null) {
+            model.setPredecessorField(createRefModel(ganttInfo.getPredecessorField(), cinfo,
+               new OriginalDescriptor(OriginalDescriptor.PREDECESSOR)));
+         }
+
+         if(ganttInfo.getLinkTypeField() != null) {
+            model.setLinkTypeField(createRefModel(ganttInfo.getLinkTypeField(), cinfo,
+               new OriginalDescriptor(OriginalDescriptor.LINK_TYPE)));
+         }
+
+         if(ganttInfo.getLagField() != null) {
+            model.setLagField(createRefModel(ganttInfo.getLagField(), cinfo,
+               new OriginalDescriptor(OriginalDescriptor.LAG)));
+         }
+
          // null color is the default gray
          model.setBaselineColor(ganttInfo.getBaselineColor() == null ? null :
                                    "#" + Tool.colorToHTMLString(ganttInfo.getBaselineColor()));
@@ -436,6 +456,11 @@ public abstract class ChartInfoModelBuilder {
             refService.pasteChartRef(ocinfo, model.getBaselineStartField()));
          ganttInfo.setBaselineEndField(
             refService.pasteChartRef(ocinfo, model.getBaselineEndField()));
+         ganttInfo.setTaskIdField(refService.pasteChartRef(ocinfo, model.getTaskIdField()));
+         ganttInfo.setPredecessorField(
+            refService.pasteChartRef(ocinfo, model.getPredecessorField()));
+         ganttInfo.setLinkTypeField(refService.pasteChartRef(ocinfo, model.getLinkTypeField()));
+         ganttInfo.setLagField(refService.pasteChartRef(ocinfo, model.getLagField()));
          ganttInfo.setBaselineColor(getBaselineColor(model.getBaselineColor()));
          ganttInfo.setBaselineFollowsBar(model.isBaselineFollowsBar());
       }
