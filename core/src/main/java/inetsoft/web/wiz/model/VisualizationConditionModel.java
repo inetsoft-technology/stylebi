@@ -175,6 +175,12 @@ public class VisualizationConditionModel {
                                   negated, operation, equal, values);
       }
 
+      /** Returns a copy of this spec with {@code newValues}; every other setting is kept. */
+      public ConditionSpec withValues(List<ValueSpec> newValues) {
+         return new ConditionSpec(field, aggregateFormula, secondaryField, nOrP, dateGroupLevel,
+                                  negated, operation, equal, newValues);
+      }
+
       /**
        * Aggregation function for aggregate conditions (e.g., Sum, Average, Count, Max, Min).
        */

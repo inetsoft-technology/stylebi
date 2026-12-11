@@ -36,6 +36,7 @@ import inetsoft.report.lens.AbstractTableLens;
 import inetsoft.uql.XTable;
 import inetsoft.report.composition.ExpiredSheetException;
 import inetsoft.report.composition.RuntimeViewsheet;
+import inetsoft.report.composition.execution.VSAQuery;
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.report.composition.graph.VGraphPair;
 import inetsoft.report.composition.graph.VSDataSet;
@@ -76,6 +77,8 @@ import inetsoft.web.wiz.BindingFieldSettings;
 import inetsoft.web.wiz.WizUtil;
 import inetsoft.web.wiz.model.*;
 import inetsoft.web.wiz.script.ScriptImageService;
+import inetsoft.web.wiz.viewsheet.AssemblyConditionService;
+import inetsoft.web.wiz.viewsheet.ConditionVocabulary;
 import inetsoft.web.wiz.viewsheet.DateComparisonService;
 import inetsoft.web.wiz.worksheet.DateInConditionResolver;
 import org.slf4j.Logger;
@@ -2531,12 +2534,14 @@ public class WizVsService {
                   // Fallback to original path if worksheet table not found
                   LOG.warn("Aggregate conditions specified but worksheet table '{}' not found; " +
                               "aggregate conditions will be ignored", wsTableName);
-                  applyConditionModel(assembly, conditionModel, applyWarnings);
+                  applyConditionModel(assembly, conditionModel, applyWarnings,
+                     rvs.getViewsheetSandbox().orElse(null));
                }
             }
             else {
                // Original path: apply base conditions to VS assembly
-               applyConditionModel(assembly, conditionModel, applyWarnings);
+               applyConditionModel(assembly, conditionModel, applyWarnings,
+                     rvs.getViewsheetSandbox().orElse(null));
             }
 
             // In incremental mode, GenerateWsService may have added new WS assemblies. Reload
@@ -5624,7 +5629,7 @@ public class WizVsService {
     *                 caller has no way to detect it and no way to reconstruct it afterwards.
     */
    private void applyConditionModel(VSAssembly assembly, VisualizationConditionModel conditionModel,
-                                    List<ApplyWarning> warnings)
+                                    List<ApplyWarning> warnings, ViewsheetSandbox box)
    {
       // The model itself is the boundary: absent means the request said nothing about conditions and
       // whatever the assembly carries must be left alone, present means it IS the complete new
@@ -5663,6 +5668,11 @@ public class WizVsService {
       // ignores it, every row stays, and the call reports the filter as applied. Refuse it here.
       List<VisualizationConditionModel.ConditionNode> baseNodes =
          checkBaseConditionFields(conditionModel.getBaseConditions(), columns, warnings);
+
+      // A value that cannot be a value of the column's type, or an expression that cannot be
+      // evaluated, is just as inert as an unknown column: refuse or disclose it here.
+      baseNodes = checkBaseConditionValues(baseNodes, columns, warnings);
+      checkConditionExpressions(baseNodes, box, VSAQuery::evaluateConditionExpression, warnings);
 
       if(baseNodes != conditionModel.getBaseConditions()) {
          VisualizationConditionModel checked = new VisualizationConditionModel();
@@ -5756,6 +5766,220 @@ public class WizVsService {
       }
 
       return changed ? result : nodes;
+   }
+
+   /** Evaluates a condition expression the way the viewsheet refresh will. */
+   @FunctionalInterface
+   interface ConditionExpressionEvaluator {
+      VSAQuery.ExpressionResult evaluate(String expression, ViewsheetSandbox box) throws Exception;
+   }
+
+   /**
+    * Checks the VALUE operands of each base leaf against the type of the column it filters. The
+    * engine does not: an unparseable date literal is stored as text and read back as "now", an
+    * impossible date such as 2026-02-30 likewise, and date_in on a text column resolves a range
+    * nothing can fall in, so each of these empties (or fills) the chart while the call reports the
+    * filter as applied. A date-family column refuses a non-date literal and a number/boolean;
+    * date_in refuses a column that is not date/timeInstant; a boolean on a numeric column and a
+    * number on a boolean column are refused; a number/boolean on a text column is sent as its
+    * string form and reported. Variables ({@code $(x)}), blank values, non-VALUE operands and
+    * leaves that aggregate or bucket the column are not judged. Skipped when no column list or no
+    * type for the field is available.
+    *
+    * @return {@code nodes} itself when nothing was rewritten, else a rewritten copy
+    */
+   static List<VisualizationConditionModel.ConditionNode> checkBaseConditionValues(
+      List<VisualizationConditionModel.ConditionNode> nodes, ColumnSelection columns,
+      List<ApplyWarning> warnings)
+   {
+      if(nodes == null || columns == null || columns.isEmpty()) {
+         return nodes;
+      }
+
+      boolean changed = false;
+      List<VisualizationConditionModel.ConditionNode> result = new ArrayList<>();
+
+      for(VisualizationConditionModel.ConditionNode node : nodes) {
+         VisualizationConditionModel.ConditionNode out = node;
+
+         if(node instanceof VisualizationConditionModel.ConditionLeaf leaf) {
+            VisualizationConditionModel.ConditionSpec spec = leaf.getCondition();
+            VisualizationConditionModel.ConditionSpec checked =
+               spec == null ? null : checkLeafValues(spec, columns, warnings);
+
+            if(checked != spec) {
+               out = new VisualizationConditionModel.ConditionLeaf(leaf.getJunction(), checked);
+            }
+         }
+         else if(node instanceof VisualizationConditionModel.ConditionGroup group) {
+            List<VisualizationConditionModel.ConditionNode> items =
+               checkBaseConditionValues(group.getItems(), columns, warnings);
+
+            if(items != group.getItems()) {
+               out = new VisualizationConditionModel.ConditionGroup(group.getJunction(), items);
+            }
+         }
+
+         changed |= out != node;
+         result.add(out);
+      }
+
+      return changed ? result : nodes;
+   }
+
+   private static VisualizationConditionModel.ConditionSpec checkLeafValues(
+      VisualizationConditionModel.ConditionSpec spec, ColumnSelection columns,
+      List<ApplyWarning> warnings)
+   {
+      if(Tool.isEmptyString(spec.getField()) || !Tool.isEmptyString(spec.getAggregateFormula()) ||
+         !Tool.isEmptyString(spec.getDateGroupLevel()))
+      {
+         return spec;
+      }
+
+      DataRef ref = columns.getAttribute(spec.getField());
+      String type = ref == null ? null : ref.getDataType();
+
+      if(type == null) {
+         return spec;
+      }
+
+      String field = spec.getField();
+      boolean dateType = XSchema.DATE.equals(type) || XSchema.TIME_INSTANT.equals(type);
+
+      if("DATE_IN".equals(spec.getOperation())) {
+         if(!dateType) {
+            throw new IllegalArgumentException(
+               "Filter on column " + field + " uses DATE_IN, but " + field + " is a " + type +
+               " column. DATE_IN applies only to date and timeInstant columns; for a " + type +
+               " column use EQUAL_TO, ONE_OF, STARTING_WITH or CONTAINS. Nothing was changed.");
+         }
+
+         return spec;
+      }
+
+      if(spec.getValues() == null) {
+         return spec;
+      }
+
+      boolean numeric = XSchema.isNumericType(type) || XSchema.DECIMAL.equals(type);
+      boolean text = XSchema.STRING.equals(type) || XSchema.CHAR.equals(type);
+      List<VisualizationConditionModel.ValueSpec> values = new ArrayList<>();
+      boolean changed = false;
+
+      for(VisualizationConditionModel.ValueSpec val : spec.getValues()) {
+         Object raw = val == null ? null : val.getValue();
+         boolean literal = val != null && raw != null &&
+            (val.getType() == null || "VALUE".equalsIgnoreCase(val.getType()));
+
+         if(literal && DateConditionLiteral.isDateType(type)) {
+            if(raw instanceof Number || raw instanceof Boolean) {
+               throw new IllegalArgumentException(
+                  "Filter on column " + field + ": the value " + raw + " is a " +
+                  (raw instanceof Number ? "number" : "boolean") + " but " + field + " is a " +
+                  type + " column. Pass a date string such as '2024-01-01' or " +
+                  "'2024-01-01 00:00:00'. Nothing was changed.");
+            }
+
+            if(raw instanceof String str && !str.isBlank() && !str.trim().startsWith("$(") &&
+               DateConditionLiteral.canonicalize(type, str) == null)
+            {
+               throw new IllegalArgumentException(
+                  "Filter on column " + field + ": the value '" + str + "' is not a valid " + type +
+                  ", so the engine would read it as the current date/time. Pass a date string " +
+                  "such as '2024-01-01' or '2024-01-01 00:00:00'. Nothing was changed.");
+            }
+         }
+         else if(literal && numeric && raw instanceof Boolean ||
+                 literal && XSchema.BOOLEAN.equals(type) && raw instanceof Number)
+         {
+            throw new IllegalArgumentException(
+               "Filter on column " + field + ": the value " + raw + " is a " +
+               (raw instanceof Boolean ? "boolean" : "number") + " but " + field + " is a " +
+               type + " column. " + (numeric ? "Pass a number." : "Pass true or false.") +
+               " Nothing was changed.");
+         }
+         else if(literal && text && (raw instanceof Number || raw instanceof Boolean)) {
+            String str = raw instanceof Number n && n.doubleValue() == Math.rint(n.doubleValue()) &&
+               Math.abs(n.doubleValue()) < 1e15 ? Long.toString(n.longValue()) : raw.toString();
+            addWarning(warnings, "filter:" + field,
+               "The value " + raw + " on column " + field + " is not text, so it was sent as the " +
+               "text '" + str + "'. Pass a string to be explicit.");
+            val = new VisualizationConditionModel.ValueSpec(val.getType(), str, val.getSubQuery());
+            changed = true;
+         }
+
+         values.add(val);
+      }
+
+      return changed ? spec.withValues(values) : spec;
+   }
+
+   /**
+    * Evaluates each EXPRESSION operand of the base leaves at write time, the way the viewsheet
+    * refresh and the composer's condition dialog do. Without it a script that does not compile or
+    * throws empties the chart, and one that evaluates to NaN/null leaves the filter comparing
+    * against nothing, while the call reports "Filter applied". A script that does not compile is
+    * refused naming the field and the expression; one that throws, or yields no value, is reported
+    * as a warning. Skipped when there is no sandbox.
+    */
+   static void checkConditionExpressions(
+      List<VisualizationConditionModel.ConditionNode> nodes, ViewsheetSandbox box,
+      ConditionExpressionEvaluator evaluator, List<ApplyWarning> warnings)
+   {
+      if(nodes == null || box == null) {
+         return;
+      }
+
+      for(VisualizationConditionModel.ConditionNode node : nodes) {
+         if(node instanceof VisualizationConditionModel.ConditionGroup group) {
+            checkConditionExpressions(group.getItems(), box, evaluator, warnings);
+         }
+         else if(node instanceof VisualizationConditionModel.ConditionLeaf leaf &&
+            leaf.getCondition() != null && leaf.getCondition().getValues() != null)
+         {
+            String field = leaf.getCondition().getField();
+
+            for(VisualizationConditionModel.ValueSpec val : leaf.getCondition().getValues()) {
+               if(val != null && "EXPRESSION".equalsIgnoreCase(val.getType()) &&
+                  val.getValue() != null)
+               {
+                  checkConditionExpression(field, String.valueOf(val.getValue()), box, evaluator,
+                                           warnings);
+               }
+            }
+         }
+      }
+   }
+
+   private static void checkConditionExpression(String field, String text, ViewsheetSandbox box,
+                                                ConditionExpressionEvaluator evaluator,
+                                                List<ApplyWarning> warnings)
+   {
+      VSAQuery.ExpressionResult result;
+
+      try {
+         result = evaluator.evaluate(text, box);
+      }
+      catch(Exception e) {
+         throw new IllegalArgumentException(
+            "Filter on " + field + ": the expression '" + text + "' on " + field +
+            " does not compile: " + e.getMessage() + ". Nothing was changed.");
+      }
+
+      if(result.error() != null) {
+         addWarning(warnings, "filter:" + field,
+            "The expression '" + text + "' on " + field + " threw: " + result.error() +
+            "; the chart shows no rows until it evaluates.");
+      }
+      else if(ConditionVocabulary.isNullExpressionResult(result.value()) &&
+         !AssemblyConditionService.readsUnsetParameter(text, false, box))
+      {
+         addWarning(warnings, "filter:" + field,
+            "The expression '" + text + "' on " + field + " evaluated to null/NaN (no value), so " +
+            "the condition compares against no value and the filter may keep every row or none. " +
+            "Check the names it reads.");
+      }
    }
 
    private static String resolveBaseConditionField(String field, ColumnSelection columns) {
@@ -6207,8 +6431,9 @@ public class WizVsService {
       // The base-field check in applyConditionModel is not reached on this path, so an unknown or
       // case-mismatched field would become an inert condition and the call would report the filter as
       // applied. Check both halves before anything on the table is changed.
-      List<VisualizationConditionModel.ConditionNode> checkedBase = checkBaseConditionFields(
-         conditionModel.getBaseConditions(), cols, warnings);
+      List<VisualizationConditionModel.ConditionNode> checkedBase = checkBaseConditionValues(
+         checkBaseConditionFields(conditionModel.getBaseConditions(), cols, warnings), cols,
+         warnings);
       List<VisualizationConditionModel.ConditionNode> checkedAggregate =
          checkAggregateConditionFields(conditionModel.getAggregateConditions(), cols, warnings);
 
