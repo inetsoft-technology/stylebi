@@ -81,6 +81,14 @@ public class TextRun extends TitleRun {
       return values;
    }
 
+   /**
+    * @return the driver's runtime value, or the value's when there is no driver.
+    */
+   @Override
+   public Object getDriverValue() {
+      return hasDriver() ? super.getDriverValue() : value.getRuntimeValue(true);
+   }
+
    @Override
    public void resetRuntimeValues() {
       super.resetRuntimeValues();
@@ -113,6 +121,7 @@ public class TextRun extends TitleRun {
       }
 
       writeDriver(writer);
+      writeTrailingChildren(writer);
       writer.println("</" + getTagName() + ">");
    }
 

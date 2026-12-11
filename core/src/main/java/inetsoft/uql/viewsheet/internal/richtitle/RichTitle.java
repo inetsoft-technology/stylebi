@@ -17,7 +17,9 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import inetsoft.uql.schema.UserVariable;
 import inetsoft.uql.viewsheet.DynamicValue;
+import inetsoft.uql.viewsheet.Viewsheet;
 import inetsoft.util.Tool;
 import inetsoft.util.XMLSerializable;
 import org.w3c.dom.Element;
@@ -86,6 +88,34 @@ public class RichTitle implements XMLSerializable, Cloneable, Serializable {
       }
 
       return values;
+   }
+
+   /**
+    * @return true if any run has a rule with a condition.
+    */
+   public boolean hasRules() {
+      for(TitleRun run : getRuns()) {
+         if(run.getHighlightGroup() != null && run.getHighlightGroup().hasRules()) {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * @return the variables of every run's rules, merged in run order.
+    */
+   public UserVariable[] getAllVariables() {
+      List<UserVariable> list = new ArrayList<>();
+
+      for(TitleRun run : getRuns()) {
+         if(run.getHighlightGroup() != null) {
+            Viewsheet.mergeVariables(list, run.getHighlightGroup().getAllVariables());
+         }
+      }
+
+      return list.toArray(new UserVariable[0]);
    }
 
    public void resetRuntimeValues() {

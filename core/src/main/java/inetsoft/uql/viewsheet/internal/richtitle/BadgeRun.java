@@ -17,11 +17,15 @@
  */
 package inetsoft.uql.viewsheet.internal.richtitle;
 
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.DynamicValue;
 import inetsoft.uql.viewsheet.DynamicValue2;
 import inetsoft.util.Tool;
 import org.w3c.dom.Element;
 
 import java.io.PrintWriter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -56,15 +60,84 @@ public class BadgeRun extends TextRun {
    }
 
    /**
-    * @return the leading symbol to draw, AUTO resolved from the driver, or the value when
-    * there is no driver; null without a leading symbol.
+    * @return the polarity that seeds the rules, or null for none.
+    */
+   public Polarity getPolarity() {
+      return polarity;
+   }
+
+   public void setPolarity(Polarity polarity) {
+      this.polarity = polarity;
+   }
+
+   public boolean isShowStateWord() {
+      return showStateWord;
+   }
+
+   public void setShowStateWord(boolean showStateWord) {
+      this.showStateWord = showStateWord;
+   }
+
+   /**
+    * @return the driver of the leading symbol, or null to use the badge's.
+    */
+   public DynamicValue2 getLeadingDriver() {
+      return leadingDriver;
+   }
+
+   /**
+    * Sets the leading driver's design value; null or empty clears it.
+    */
+   public void setLeadingDriver(String value) {
+      leadingDriver = value == null || value.isEmpty() ?
+         null : new DynamicValue2(value, XSchema.STRING);
+   }
+
+   // the leading driver's design value, null when unset or empty
+   private String leadingDriverValue() {
+      String text = leadingDriver == null ? null : leadingDriver.getDValue();
+      return text == null || text.isEmpty() ? null : text;
+   }
+
+   /**
+    * @return the name of the matched rule when the state word is on, or null.
+    */
+   public String stateWord() {
+      RunHighlight match = showStateWord ? getMatch() : null;
+      return match == null ? null : match.getName();
+   }
+
+   @Override
+   public List<DynamicValue> getDynamicValues() {
+      List<DynamicValue> values = new ArrayList<>(super.getDynamicValues());
+
+      if(leadingDriverValue() != null) {
+         values.add(leadingDriver);
+      }
+
+      return values;
+   }
+
+   @Override
+   public void resetRuntimeValues() {
+      super.resetRuntimeValues();
+
+      if(leadingDriver != null) {
+         leadingDriver.setRValue(null);
+      }
+   }
+
+   /**
+    * @return the leading symbol to draw, AUTO resolved from the leading driver, else the
+    * driver, or the value when there is neither; null without a leading symbol.
     */
    public SymbolShape leadingDirection() {
       if(leading == null) {
          return null;
       }
 
-      DynamicValue2 source = hasDriver() ? getDriver() : getValue();
+      DynamicValue2 source = leadingDriverValue() != null ? leadingDriver :
+         hasDriver() ? getDriver() : getValue();
       return leading.resolve(source.getRuntimeValue(true));
    }
 
@@ -82,18 +155,46 @@ public class BadgeRun extends TextRun {
       if(background != null) {
          writer.print(" bg=\"" + background.toAttribute() + "\"");
       }
+
+      if(polarity != null) {
+         writer.print(" polarity=\"" + polarity.getName() + "\"");
+      }
+
+      if(showStateWord) {
+         writer.print(" stateWord=\"true\"");
+      }
+   }
+
+   @Override
+   protected boolean hasTrailingChildren() {
+      return leadingDriverValue() != null || super.hasTrailingChildren();
+   }
+
+   @Override
+   protected void writeTrailingChildren(PrintWriter writer) {
+      if(leadingDriverValue() != null) {
+         writer.print("<leadingDriver><![CDATA[" + Tool.cdataText(leadingDriverValue()) +
+                      "]]></leadingDriver>");
+      }
+
+      super.writeTrailingChildren(writer);
    }
 
    @Override
    void parseXML(Element elem) throws Exception {
       super.parseXML(elem);
+      setLeadingDriver(Tool.getChildValueByTagName(elem, "leadingDriver"));
+      polarity = Polarity.of(Tool.getAttribute(elem, "polarity"));
+      showStateWord = "true".equals(Tool.getAttribute(elem, "stateWord"));
       leading = SymbolShape.of(Tool.getAttribute(elem, "leading"), null);
       background = RunColor.parse(Tool.getAttribute(elem, "bg"));
    }
 
    @Override
    public BadgeRun clone() {
-      return (BadgeRun) super.clone();
+      BadgeRun copy = (BadgeRun) super.clone();
+      copy.leadingDriver = leadingDriver == null ? null : (DynamicValue2) leadingDriver.clone();
+      return copy;
    }
 
    @Override
@@ -103,14 +204,20 @@ public class BadgeRun extends TextRun {
       }
 
       BadgeRun run = (BadgeRun) obj;
-      return leading == run.leading && Objects.equals(background, run.background);
+      return leading == run.leading && Objects.equals(background, run.background) &&
+         polarity == run.polarity && showStateWord == run.showStateWord &&
+         Objects.equals(leadingDriverValue(), run.leadingDriverValue());
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(super.hashCode(), leading, background);
+      return Objects.hash(super.hashCode(), leading, background, polarity, showStateWord,
+                          leadingDriverValue());
    }
 
    private SymbolShape leading;
    private RunColor background;
+   private Polarity polarity;
+   private boolean showStateWord;
+   private DynamicValue2 leadingDriver;
 }

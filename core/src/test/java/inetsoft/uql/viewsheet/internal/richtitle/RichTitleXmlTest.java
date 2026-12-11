@@ -659,6 +659,205 @@ class RichTitleXmlTest {
       assertNotEquals(original, copy);
    }
 
+   @Test
+   void everyNewSettingRoundTrips() throws Exception {
+      BadgeRun badge = new BadgeRun("r1", "Better");
+      badge.setHideWhenEmpty(true);
+      badge.setPolarity(Polarity.HIGHER_WORSE);
+      badge.setShowStateWord(true);
+      badge.setLeading(SymbolShape.AUTO);
+      badge.setLeadingDriver("=vsLastQuarter");
+      badge.setDriver("=vsPlan");
+      badge.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_WORSE));
+      RichTitle title = titleOf(badge);
+      String xml = write(title);
+
+      assertTrue(xml.contains("hideWhenEmpty=\"true\""), xml);
+      assertTrue(xml.contains("polarity=\"higherWorse\""), xml);
+      assertTrue(xml.contains("stateWord=\"true\""), xml);
+      assertTrue(xml.indexOf("<driver>") < xml.indexOf("<leadingDriver>"), xml);
+      assertTrue(xml.indexOf("<leadingDriver>") < xml.indexOf("<HighlightGroup>"), xml);
+      assertTrue(xml.indexOf("<HighlightGroup>") < xml.indexOf("</badge>"), xml);
+
+      RichTitle parsed = parse(xml);
+      assertEquals(title, parsed);
+      assertEquals(xml, write(parsed));
+      BadgeRun back = (BadgeRun) parsed.getRuns().get(0);
+      assertEquals("=vsLastQuarter", back.getLeadingDriver().getDValue());
+      assertEquals(Polarity.HIGHER_WORSE, back.getPolarity());
+      assertEquals(2, back.getHighlightGroup().getRules().size());
+   }
+
+   @Test
+   void defaultsWriteNothingNew() throws Exception {
+      String xml = write(RichTitleFixtures.pattern("gallery-s3.xml", "A"));
+      RichTitle parsed = parse(xml);
+      assertEquals(xml, write(parsed));
+
+      for(String name : new String[] { "hideWhenEmpty", "polarity", "stateWord", "leadingDriver",
+                                       "HighlightGroup" }) {
+         assertFalse(xml.contains(name), name);
+      }
+
+      TextRun text = new TextRun("r1", "x");
+      text.setHighlightGroup(new RunHighlightGroup());
+      assertFalse(write(titleOf(text)).contains("HighlightGroup"));
+   }
+
+   @Test
+   void anUnknownPolarityLoadsAsNone() throws Exception {
+      BadgeRun badge = new BadgeRun("r1", "x");
+      badge.setPolarity(Polarity.HIGHER_BETTER);
+      String xml = write(titleOf(badge)).replace("higherBetter", "sideways");
+      assertNull(((BadgeRun) parse(xml).getRuns().get(0)).getPolarity());
+      assertEquals(Polarity.HIGHER_WORSE, Polarity.of("HIGHERWORSE"));
+      assertNull(Polarity.of(null));
+   }
+
+   @Test
+   void aCloneKeepsItsOwnRulesAndMatch() {
+      TextRun run = new TextRun("r1", "x");
+      run.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_BETTER));
+      run.setMatchName("Better");
+      TextRun copy = run.clone();
+
+      assertEquals("Better", copy.getMatch().getName());
+      copy.getHighlightGroup().removeHighlight("Better");
+      assertNull(copy.getMatch());
+      assertNotNull(run.getMatch());
+      assertEquals(2, run.getHighlightGroup().getRules().size());
+   }
+
+   @Test
+   void matchIsNullWithoutGroupNameOrRule() {
+      TextRun run = new TextRun("r1", "x");
+      run.setMatchName("Better");
+      assertNull(run.getMatch());
+      run.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_BETTER));
+      run.setMatchName(null);
+      assertNull(run.getMatch());
+      run.setMatchName("Nope");
+      assertNull(run.getMatch());
+   }
+
+   @Test
+   void resetClearsTheMatch() {
+      TextRun run = new TextRun("r1", "x");
+      run.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_BETTER));
+      run.setMatchName("Better");
+      assertNotNull(run.getMatch());
+      run.resetRuntimeValues();
+      assertNull(run.getMatch());
+   }
+
+   @Test
+   void theMatchIsNotPartOfEqualsOrXml() {
+      TextRun a = new TextRun("r1", "x");
+      a.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_BETTER));
+      TextRun b = a.clone();
+      b.setMatchName("Worse");
+      assertEquals(a, b);
+      assertEquals(a.hashCode(), b.hashCode());
+      assertEquals(write(titleOf(a)), write(titleOf(b)));
+
+      b.setHideWhenEmpty(true);
+      assertNotEquals(a, b);
+      b.setHideWhenEmpty(false);
+      b.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_WORSE));
+      assertNotEquals(a, b);
+   }
+
+   @Test
+   void hiddenFollowsTheDriverOrTheValue() {
+      TextRun text = new TextRun("r1", "=null");
+      text.setHideWhenEmpty(true);
+      text.getValue().setRValue(null);
+      assertTrue(text.isHidden());
+
+      text.setDriver("1");
+      text.getDriver().setRValue(Double.NaN);
+      assertTrue(text.isHidden());
+      text.getDriver().setRValue(Double.POSITIVE_INFINITY);
+      assertTrue(text.isHidden());
+      text.getDriver().setRValue(Double.NEGATIVE_INFINITY);
+      assertTrue(text.isHidden());
+      text.getDriver().setRValue(0);
+      assertFalse(text.isHidden());
+      text.getDriver().setRValue(Double.NaN);
+      text.setHideWhenEmpty(false);
+      assertFalse(text.isHidden());
+
+      SymbolRun symbol = new SymbolRun("r2", SymbolShape.AUTO);
+      symbol.setHideWhenEmpty(true);
+      assertTrue(symbol.isHidden());
+   }
+
+   @Test
+   void theLeadingSymbolFollowsItsOwnDriver() {
+      BadgeRun badge = new BadgeRun("r1", "x");
+      badge.setLeading(SymbolShape.AUTO);
+      badge.setDriver("5");
+      badge.getDriver().setRValue(5);
+      badge.setLeadingDriver("-1");
+      badge.getLeadingDriver().setRValue(-1);
+      assertEquals(SymbolShape.DOWN, badge.leadingDirection());
+
+      badge.setLeadingDriver("");
+      assertNull(badge.getLeadingDriver());
+      assertEquals(SymbolShape.UP, badge.leadingDirection());
+   }
+
+   @Test
+   void theLeadingDriverIsADynamicValueAfterTheDriver() {
+      BadgeRun badge = new BadgeRun("r1", "x");
+      badge.setDriver("1");
+      assertEquals(2, badge.getDynamicValues().size());
+      badge.setLeadingDriver("2");
+      assertEquals(3, badge.getDynamicValues().size());
+      assertSame(badge.getLeadingDriver(), badge.getDynamicValues().get(2));
+
+      badge.getLeadingDriver().setRValue(7);
+      badge.resetRuntimeValues();
+      assertEquals("2", badge.getLeadingDriver().getRValue());
+
+      BadgeRun copy = badge.clone();
+      copy.getLeadingDriver().setDValue("9");
+      assertEquals("2", badge.getLeadingDriver().getDValue());
+      assertNotEquals(badge, copy);
+   }
+
+   @Test
+   void theStateWordIsTheMatchName() {
+      BadgeRun badge = new BadgeRun("r1", "x");
+      badge.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_WORSE));
+      badge.setMatchName("Worse");
+      badge.setShowStateWord(true);
+      assertEquals("Worse", badge.stateWord());
+
+      badge.setShowStateWord(false);
+      assertNull(badge.stateWord());
+      badge.setShowStateWord(true);
+      badge.setMatchName(null);
+      assertNull(badge.stateWord());
+   }
+
+   @Test
+   void aTitleListsItsRunsVariables() {
+      RichTitle title = new RichTitle();
+      assertFalse(title.hasRules());
+      assertEquals(0, title.getAllVariables().length);
+
+      TextRun run = new TextRun("r1", "x");
+      run.setHighlightGroup(new RunHighlightGroup());
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(run);
+      title.getCells().add(cell);
+      assertFalse(title.hasRules());
+
+      run.setHighlightGroup(RichTitleRuleFixtures.pair(Polarity.HIGHER_BETTER));
+      assertTrue(title.hasRules());
+      assertEquals(0, title.getAllVariables().length);
+   }
    private static TitleCell findCell(RichTitle title, int row, int col) {
       return title.getCells().stream()
          .filter(c -> c.getRow() == row && c.getCol() == col).findFirst().orElseThrow();

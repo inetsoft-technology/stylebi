@@ -60,18 +60,19 @@ public class SymbolRun extends TitleRun {
       writer.print("<symbol");
       writeCommonAttributes(writer);
 
-      if(!hasDriver()) {
+      if(!hasDriver() && !hasTrailingChildren()) {
          writer.println("/>");
          return;
       }
 
       writer.println(">");
       writeDriver(writer);
+      writeTrailingChildren(writer);
       writer.println("</symbol>");
    }
 
    @Override
-   void parseXML(Element elem) {
+   void parseXML(Element elem) throws Exception {
       parseCommonAttributes(elem);
       shape = SymbolShape.of(Tool.getAttribute(elem, "shape"), SymbolShape.AUTO);
       parseDriver(elem);

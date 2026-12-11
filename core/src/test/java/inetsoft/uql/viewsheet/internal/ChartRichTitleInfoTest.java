@@ -22,8 +22,11 @@ import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.LibManagerTestConfiguration;
 import inetsoft.test.SreeHome;
-import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
-import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.uql.XCondition;
+import inetsoft.uql.schema.UserVariable;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.ChartVSAssembly;
+import inetsoft.uql.viewsheet.internal.richtitle.*;
 import inetsoft.util.Tool;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,6 +38,7 @@ import org.w3c.dom.Document;
 import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -116,6 +120,40 @@ class ChartRichTitleInfoTest {
       assertEquals(RichTitleFixtures.pattern("C"), rich);
    }
 
+   @Test
+   void aRunRulesVariableJoinsTheChartsVariables() throws Exception {
+      ChartVSAssembly plain = new ChartVSAssembly();
+      String[] before = names(plain.getAllVariables());
+      assertEquals(0, before.length);
+
+      ChartVSAssembly chart = new ChartVSAssembly();
+      chart.getChartInfo().setVizMark(VizMark.MODERN_LIGHT);
+      assertArrayEquals(before, names(chart.getAllVariables()));
+
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      TextRun run = new TextRun("r1", "x");
+      run.setDriver("1");
+      RunHighlightGroup group = new RunHighlightGroup();
+      RunHighlight rule = RichTitleRuleFixtures.rule(
+         "Over", XSchema.DOUBLE, XCondition.GREATER_THAN, new UserVariable("limit"));
+      group.addHighlight(rule.getName(), rule);
+      run.setHighlightGroup(group);
+      cell.getRuns().add(run);
+      title.getCells().add(cell);
+      chart.getChartInfo().setRichTitle(title);
+
+      String[] after = names(chart.getAllVariables());
+      assertEquals(before.length + 1, after.length);
+      assertTrue(Arrays.asList(after).contains("limit"));
+
+      chart.getChartInfo().setRichTitle(null);
+      assertArrayEquals(before, names(chart.getAllVariables()));
+   }
+
+   private static String[] names(UserVariable[] vars) {
+      return Arrays.stream(vars).map(UserVariable::getName).toArray(String[]::new);
+   }
    private static String write(ChartVSAssemblyInfo info) {
       StringWriter buf = new StringWriter();
       PrintWriter writer = new PrintWriter(buf);

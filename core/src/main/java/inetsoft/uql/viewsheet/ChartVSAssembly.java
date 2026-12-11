@@ -158,6 +158,10 @@ public class ChartVSAssembly extends DataVSAssembly
 
       collectHLVariables(list, chartInfo.getRuntimeDateComparisonRefs());
 
+      if(getChartInfo().getRichTitle() != null) {
+         Viewsheet.mergeVariables(list, getChartInfo().getRichTitle().getAllVariables());
+      }
+
       UserVariable[] vars = new UserVariable[list.size()];
       list.toArray(vars);
       return vars;

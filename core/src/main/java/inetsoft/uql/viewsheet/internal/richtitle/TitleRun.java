@@ -18,6 +18,7 @@
 package inetsoft.uql.viewsheet.internal.richtitle;
 
 import inetsoft.report.StyleFont;
+import inetsoft.report.filter.Highlight;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.DynamicValue;
 import inetsoft.uql.viewsheet.DynamicValue2;
@@ -93,6 +94,78 @@ public abstract class TitleRun implements Cloneable, Serializable {
       return driverValue() != null;
    }
 
+   public boolean isHideWhenEmpty() {
+      return hideWhenEmpty;
+   }
+
+   public void setHideWhenEmpty(boolean hideWhenEmpty) {
+      this.hideWhenEmpty = hideWhenEmpty;
+   }
+
+   /**
+    * @return the highlight rules of the run, or null for none.
+    */
+   public RunHighlightGroup getHighlightGroup() {
+      return highlightGroup;
+   }
+
+   public void setHighlightGroup(RunHighlightGroup highlightGroup) {
+      this.highlightGroup = highlightGroup;
+   }
+
+   /**
+    * @return the driver's runtime value, or null when there is no driver.
+    */
+   public Object getDriverValue() {
+      return hasDriver() ? driver.getRuntimeValue(true) : null;
+   }
+
+   /**
+    * @return true for null, and for a number that is NaN or infinite.
+    */
+   public static boolean isEmptyValue(Object value) {
+      if(value == null) {
+         return true;
+      }
+
+      if(value instanceof Number) {
+         double number = ((Number) value).doubleValue();
+         return Double.isNaN(number) || Double.isInfinite(number);
+      }
+
+      return false;
+   }
+
+   /**
+    * @return true if the run is hidden when empty and its driver value is empty.
+    */
+   public boolean isHidden() {
+      return hideWhenEmpty && isEmptyValue(getDriverValue());
+   }
+
+   /**
+    * @return the name of the rule that matched at runtime, or null.
+    */
+   public String getMatchName() {
+      return matchName;
+   }
+
+   public void setMatchName(String matchName) {
+      this.matchName = matchName;
+   }
+
+   /**
+    * @return the rule that matched at runtime, or null for none.
+    */
+   public RunHighlight getMatch() {
+      if(highlightGroup == null || matchName == null) {
+         return null;
+      }
+
+      Highlight rule = highlightGroup.getHighlight(matchName);
+      return rule instanceof RunHighlight ? (RunHighlight) rule : null;
+   }
+
    /**
     * @return the run's dynamic values, ending with the driver when set.
     */
@@ -104,6 +177,8 @@ public abstract class TitleRun implements Cloneable, Serializable {
       if(driver != null) {
          driver.setRValue(null);
       }
+
+      matchName = null;
    }
 
    public abstract void writeXML(PrintWriter writer);
@@ -153,6 +228,10 @@ public abstract class TitleRun implements Cloneable, Serializable {
       if(breakBefore) {
          writer.print(" breakBefore=\"true\"");
       }
+
+      if(hideWhenEmpty) {
+         writer.print(" hideWhenEmpty=\"true\"");
+      }
    }
 
    /**
@@ -161,11 +240,19 @@ public abstract class TitleRun implements Cloneable, Serializable {
    protected void writeKindAttributes(PrintWriter writer) {
    }
 
-   protected void parseCommonAttributes(Element elem) {
+   protected void parseCommonAttributes(Element elem) throws Exception {
       id = Tool.getAttribute(elem, "id");
       font = StyleFont.decode(Tool.getAttribute(elem, "font"));
       foreground = RunColor.parse(Tool.getAttribute(elem, "fg"));
       breakBefore = "true".equals(Tool.getAttribute(elem, "breakBefore"));
+      hideWhenEmpty = "true".equals(Tool.getAttribute(elem, "hideWhenEmpty"));
+      Element gnode = Tool.getChildNodeByTagName(elem, "HighlightGroup");
+      highlightGroup = null;
+
+      if(gnode != null) {
+         highlightGroup = new RunHighlightGroup();
+         highlightGroup.parseXML(gnode);
+      }
    }
 
    /**
@@ -175,6 +262,31 @@ public abstract class TitleRun implements Cloneable, Serializable {
       if(hasDriver()) {
          writer.print("<driver><![CDATA[" + Tool.cdataText(driverValue()) + "]]></driver>");
       }
+   }
+
+   /**
+    * @return true if the run writes children after its driver.
+    */
+   protected boolean hasTrailingChildren() {
+      return hasRules();
+   }
+
+   /**
+    * Writes the children that follow the driver, the rules last.
+    */
+   protected void writeTrailingChildren(PrintWriter writer) {
+      if(hasRules()) {
+         highlightGroup.writeXML(writer);
+      }
+   }
+
+   // the rules when at least one has a condition, else null
+   private RunHighlightGroup ruleGroup() {
+      return hasRules() ? highlightGroup : null;
+   }
+
+   private boolean hasRules() {
+      return highlightGroup != null && highlightGroup.hasRules();
    }
 
    protected void parseDriver(Element elem) {
@@ -192,6 +304,8 @@ public abstract class TitleRun implements Cloneable, Serializable {
       try {
          TitleRun copy = (TitleRun) super.clone();
          copy.driver = driver == null ? null : (DynamicValue2) driver.clone();
+         copy.highlightGroup =
+            highlightGroup == null ? null : (RunHighlightGroup) highlightGroup.clone();
          return copy;
       }
       catch(CloneNotSupportedException ex) {
@@ -209,6 +323,8 @@ public abstract class TitleRun implements Cloneable, Serializable {
 
       // StyleFont.toString may rewrite a default family, so compare the encoded form
       return Objects.equals(id, run.id) && breakBefore == run.breakBefore &&
+         hideWhenEmpty == run.hideWhenEmpty &&
+         Objects.equals(ruleGroup(), run.ruleGroup()) &&
          Objects.equals(foreground, run.foreground) &&
          Objects.equals(font == null ? null : StyleFont.toString(font),
                         run.font == null ? null : StyleFont.toString(run.font)) &&
@@ -217,8 +333,10 @@ public abstract class TitleRun implements Cloneable, Serializable {
 
    @Override
    public int hashCode() {
-      return Objects.hash(id, breakBefore, foreground,
-                          font == null ? null : StyleFont.toString(font), driverValue());
+      RunHighlightGroup group = ruleGroup();
+      return Objects.hash(id, breakBefore, hideWhenEmpty, foreground,
+                          font == null ? null : StyleFont.toString(font), driverValue(),
+                          group == null ? null : group.getRules());
    }
 
    private String id;
@@ -226,4 +344,7 @@ public abstract class TitleRun implements Cloneable, Serializable {
    private RunColor foreground;
    private boolean breakBefore;
    private DynamicValue2 driver;
+   private boolean hideWhenEmpty;
+   private RunHighlightGroup highlightGroup;
+   private String matchName;
 }
