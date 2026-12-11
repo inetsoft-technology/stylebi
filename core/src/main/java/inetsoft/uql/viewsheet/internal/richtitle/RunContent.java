@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet.internal.richtitle;
 
 import java.awt.Color;
 import java.awt.Font;
+import java.util.Objects;
 
 /**
  * The resolved text, symbol or badge of one run, with its font and colours.
@@ -28,12 +29,15 @@ public final class RunContent {
     * Text content.
     */
    public RunContent(String text, Font font, Color color) {
-      this(RunKind.TEXT, text, font, color, null, null);
+      this(RunKind.TEXT, text, font, color, null, null, null, 0, false);
    }
 
    private RunContent(RunKind kind, String text, Font font, Color color, Color fill,
-                      SymbolShape shape)
+                      SymbolShape shape, String compact, float floor, boolean valueRun)
    {
+      this.compact = compact;
+      this.floor = floor;
+      this.valueRun = valueRun;
       this.kind = kind;
       this.text = text;
       this.font = font;
@@ -47,7 +51,7 @@ public final class RunContent {
     * @param font the font whose size sizes the symbol.
     */
    public static RunContent symbol(SymbolShape shape, Font font, Color ink) {
-      return new RunContent(RunKind.SYMBOL, null, font, ink, null, shape);
+      return new RunContent(RunKind.SYMBOL, null, font, ink, null, shape, null, 0, false);
    }
 
    /**
@@ -56,7 +60,37 @@ public final class RunContent {
    public static RunContent badge(String text, Font font, Color ink, Color fill,
                                   SymbolShape leading)
    {
-      return new RunContent(RunKind.BADGE, text, font, ink, fill, leading);
+      return new RunContent(RunKind.BADGE, text, font, ink, fill, leading, null, 0, false);
+   }
+
+   /**
+    * Text of a value run, which the layout may shrink toward its floor or swap for its
+    * compact form.
+    * @param compact the compact text, or null for none.
+    * @param floor the smallest font size the run may be drawn at.
+    */
+   public static RunContent value(String text, String compact, Font font, Color color,
+                                  float floor)
+   {
+      return new RunContent(RunKind.TEXT, text, font, color, null, null, compact, floor, true);
+   }
+
+   public boolean isValueRun() {
+      return valueRun;
+   }
+
+   /**
+    * @return the compact text of a value run, or null.
+    */
+   public String getCompactText() {
+      return compact;
+   }
+
+   /**
+    * @return the smallest font size of a value run, or 0 for another run.
+    */
+   public float getFloor() {
+      return floor;
    }
 
    public RunKind getKind() {
@@ -95,10 +129,35 @@ public final class RunContent {
       return shape;
    }
 
+   @Override
+   public boolean equals(Object obj) {
+      if(this == obj) {
+         return true;
+      }
+
+      if(!(obj instanceof RunContent)) {
+         return false;
+      }
+
+      RunContent c = (RunContent) obj;
+      return kind == c.kind && valueRun == c.valueRun &&
+         Float.compare(floor, c.floor) == 0 && Objects.equals(text, c.text) &&
+         Objects.equals(compact, c.compact) && Objects.equals(font, c.font) &&
+         Objects.equals(color, c.color) && Objects.equals(fill, c.fill) && shape == c.shape;
+   }
+
+   @Override
+   public int hashCode() {
+      return Objects.hash(kind, text, compact, font, color, fill, shape, floor, valueRun);
+   }
+
    private final RunKind kind;
    private final String text;
    private final Font font;
    private final Color color;
    private final Color fill;
    private final SymbolShape shape;
+   private final String compact;
+   private final float floor;
+   private final boolean valueRun;
 }

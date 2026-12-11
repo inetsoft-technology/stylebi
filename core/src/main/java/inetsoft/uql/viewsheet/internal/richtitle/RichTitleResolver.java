@@ -56,6 +56,16 @@ public final class RichTitleResolver {
                                            int minLaneHeight, int authorHeight,
                                            boolean dark, TextMeasurer m)
    {
+      return resolve(rt, content(rt, titleFormat, dark), insets, laneWidth, minLaneHeight,
+                     authorHeight, dark, m);
+   }
+
+   /**
+    * Resolves every visible run's content.
+    */
+   public static Map<String, RunContent> content(RichTitle rt, VSCompositeFormat titleFormat,
+                                                 boolean dark)
+   {
       Map<String, RunContent> content = new HashMap<>();
 
       for(TitleCell cell : rt.getCells()) {
@@ -79,9 +89,19 @@ public final class RichTitleResolver {
                content.put(run.getId(), badge((BadgeRun) run, titleFormat, inherited, dark));
             }
             else if(run instanceof TextRun) {
-               content.put(run.getId(), new RunContent(
-                  RichTitleText.runText((TextRun) run, titleFormat),
-                  font(run, titleFormat, true), ink(run, inherited, dark)));
+               TextRun text = (TextRun) run;
+               String shown = RichTitleText.runText(text, titleFormat);
+               Font font = font(run, titleFormat, true);
+               Color color = ink(run, inherited, dark);
+
+               if(text.isValueRun()) {
+                  content.put(run.getId(), RunContent.value(
+                     shown, RichTitleText.compactText(text, titleFormat), font, color,
+                     floor(titleFormat)));
+               }
+               else {
+                  content.put(run.getId(), new RunContent(shown, font, color));
+               }
             }
             else if(run instanceof SymbolRun) {
                content.put(run.getId(), RunContent.symbol(
@@ -91,6 +111,19 @@ public final class RichTitleResolver {
          }
       }
 
+      return content;
+   }
+
+   /**
+    * Sizes the lane around the laid-out content.
+    * @param insets the space between the lane's edges and its content box, or null for none.
+    * @param laneWidth the width of the content box.
+    * @param authorHeight the author's lane height, or 0 or less for automatic.
+    */
+   public static ResolvedRichTitle resolve(RichTitle rt, Map<String, RunContent> content,
+                                           Insets insets, int laneWidth, int minLaneHeight,
+                                           int authorHeight, boolean dark, TextMeasurer m)
+   {
       ResolvedRichTitle resolved = RichTitleLayout.layout(rt, content, laneWidth, m, dark);
       int top = insets == null ? 0 : insets.top;
       int bottom = insets == null ? 0 : insets.bottom;
@@ -107,6 +140,20 @@ public final class RichTitleResolver {
       }
 
       return resolved;
+   }
+
+   /**
+    * @return the smallest size a value run is drawn at: the title font, at least 10 pixels
+    * before the font scale.
+    */
+   static float floor(VSCompositeFormat titleFormat) {
+      Font font = titleFormat == null ? null : titleFormat.getFont();
+
+      if(font == null) {
+         return 11;
+      }
+
+      return Math.max(font.getSize2D(), 10 * titleFormat.getRScaleFont());
    }
 
    private static RunContent badge(BadgeRun run, VSCompositeFormat titleFormat, Color inherited,
