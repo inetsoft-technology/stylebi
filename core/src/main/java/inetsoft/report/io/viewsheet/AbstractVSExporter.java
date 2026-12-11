@@ -1346,6 +1346,7 @@ public abstract class AbstractVSExporter implements VSExporter {
       this.box = box;
       expandedCharts.clear();
       cappedCharts.clear();
+      darkOptOutTitles.clear();
       Viewsheet origViewsheet = box.getViewsheet();
       Viewsheet rvsOrigViewsheet = rvs != null ? rvs.getViewsheet() : null;
 
@@ -1622,7 +1623,7 @@ public abstract class AbstractVSExporter implements VSExporter {
                         String title = info.getTitle();
                         int theight = info.getTitleHeight();
                         TableDataPath tpath = new TableDataPath(-1, TableDataPath.TITLE);
-                        rich = info.resolveRichTitle();
+                        rich = info.resolveRichTitle(richTitleDark(info, name));
 
                         titleObj = new TextVSAssembly();
                         TextVSAssemblyInfo titleInfo = (TextVSAssemblyInfo) titleObj.getInfo();
@@ -2102,6 +2103,7 @@ public abstract class AbstractVSExporter implements VSExporter {
             // a title without its own fill sits on the card fill, so it keeps its modern ink
             if(cardFill == null || title == null || title.getBackground() != null) {
                applyDarkOptOutInPlace(title);
+               darkOptOutTitles.add(assembly.getAbsoluteName());
             }
          }
 
@@ -2135,6 +2137,14 @@ public abstract class AbstractVSExporter implements VSExporter {
             cardFill == null ? null : String.format("#%06x", cardFill.getRGB() & 0xFFFFFF));
          def.setAlphaValue(100);
       }
+   }
+
+   /**
+    * Whether a chart's rich title tones resolve dark: the chart's look, unless its title ink went
+    * back to near-black.
+    */
+   protected boolean richTitleDark(ChartVSAssemblyInfo info, String name) {
+      return VizContext.of(info).dark && !darkOptOutTitles.contains(name);
    }
 
    /**
@@ -4973,6 +4983,8 @@ public abstract class AbstractVSExporter implements VSExporter {
    private final Set<String> expandedCharts = new HashSet<>();
    // expanded charts whose expanded size is capped (10000px) in the current sheet
    private final Set<String> cappedCharts = new HashSet<>();
+   // assemblies whose title ink prepareAssembly put back to near-black in the current sheet
+   private final Set<String> darkOptOutTitles = new HashSet<>();
    private static int fileType = -1;
    // the resolution of a rich title image, relative to its pixel size
    public static final int RICH_TITLE_IMAGE_SCALE = 2;

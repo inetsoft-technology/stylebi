@@ -60,4 +60,19 @@ public final class RichTitleFixtures {
 
       throw new IllegalArgumentException(name);
    }
+
+   /**
+    * @return a title of one cell holding one text run in a tone.
+    */
+   public static RichTitle oneToneRun(Tone tone) {
+      RichTitle title = new RichTitle();
+      title.getColumns().add(new TitleColumn(TitleColumn.Width.FILL, TitleColumn.Align.START));
+      title.getRows().add(new TitleRow(0, TitleRow.VAlign.BASELINE));
+      TitleCell cell = new TitleCell(0, 0);
+      TextRun run = new TextRun("r1", "Revenue");
+      run.setForeground(RunColor.tone(tone));
+      cell.getRuns().add(run);
+      title.getCells().add(cell);
+      return title;
+   }
 }

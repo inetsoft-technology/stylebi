@@ -33,6 +33,7 @@ import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedCell;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
+import inetsoft.uql.viewsheet.internal.richtitle.Tone;
 import inetsoft.util.DataSpace;
 import inetsoft.util.FileSystemService;
 import inetsoft.web.viewsheet.event.OpenViewsheetEvent;
@@ -234,6 +235,63 @@ class RichTitleExportTest {
       assertEquals("0x4b5563", hex(firstRunColor(rich, 0, 0)), "a run's own colour stays");
    }
 
+   @Test
+   void aPdfKeepsADarkChartsTones() throws Exception {
+      darkToneChart();
+      CapturingPdfExporter exporter = new CapturingPdfExporter();
+
+      export(exporter);
+
+      assertNotNull(exporter.rich, "precondition: the rich title is written");
+      assertEquals(GOOD_DARK, firstRunColor(exporter.rich, 0, 0));
+   }
+
+   @Test
+   void aSpreadsheetKeepsDarkTonesOnTheDefaultCard() throws Exception {
+      ChartVSAssemblyInfo info = darkToneChart();
+      assertTrue(info.getFormat().isDefaultCardTint(), "precondition: the default card tint");
+      CapturingPdfExporter exporter = new SpreadsheetExporter();
+
+      export(exporter);
+
+      assertNotNull(exporter.rich, "precondition: the rich title is written");
+      assertNotEquals(VSObjectChromeDefaults.legacyCellForegroundValue(),
+                      hex(titleForeground(exporter.richChart)),
+                      "precondition: the title on the opaque card keeps its modern ink");
+      assertEquals(GOOD_DARK, firstRunColor(exporter.rich, 0, 0));
+   }
+
+   @Test
+   void aSpreadsheetThatResetsTheTitleInkUsesLightTones() throws Exception {
+      ChartVSAssemblyInfo info = darkToneChart();
+      // a user background, so the card is not the default tint
+      info.getFormat().getUserDefinedFormat().setBackgroundValue("#00ff00");
+      assertFalse(info.getFormat().isDefaultCardTint(), "precondition: not the default tint");
+      CapturingPdfExporter exporter = new SpreadsheetExporter();
+
+      export(exporter);
+
+      assertNotNull(exporter.rich, "precondition: the rich title is written");
+      assertEquals(VSObjectChromeDefaults.legacyCellForegroundValue(),
+                   hex(titleForeground(exporter.richChart)),
+                   "precondition: the spreadsheet puts the title ink back to near-black");
+      assertEquals(GOOD_LIGHT, firstRunColor(exporter.rich, 0, 0));
+   }
+
+   // the fixture chart, dark and seeded, titled by one run in the good tone
+   private ChartVSAssemblyInfo darkToneChart() {
+      ChartVSAssemblyInfo info = getChartInfo();
+      info.setVizMark(VizMark.MODERN_DARK);
+      info.initDefaultFormat();
+      info.setTitleVisibleValue(true);
+      info.setRichTitle(RichTitleFixtures.oneToneRun(Tone.GOOD));
+      return info;
+   }
+
+   private static Color titleForeground(ChartVSAssemblyInfo info) {
+      return info.getFormatInfo().getFormat(VSAssemblyInfo.TITLEPATH).getForeground();
+   }
+
    private static Color firstRunColor(ResolvedRichTitle rich, int row, int col) {
       ResolvedCell cell = rich.getCells().stream()
          .filter(c -> c.getRow() == row && c.getCol() == col).findFirst().orElseThrow();
@@ -311,7 +369,7 @@ class RichTitleExportTest {
     * Exports only the chart and records its title writes in order. Its helper forwards to the
     * real PDF helper, so the rectangle the image is drawn into can be verified.
     */
-   private static final class CapturingPdfExporter extends PDFVSExporter {
+   private static class CapturingPdfExporter extends PDFVSExporter {
       CapturingPdfExporter() {
          super(LibManagerProvider.getInstance(), Cluster.getInstance(),
                FileSystemService.getInstance(), DataSpace.getDataSpace(),
@@ -358,6 +416,15 @@ class RichTitleExportTest {
       }
 
       @Override
+      protected void writeRichTitle(TextVSAssembly titleObj, ChartVSAssemblyInfo info,
+                                    ResolvedRichTitle rich)
+      {
+         this.rich = rich;
+         richChart = info;
+         super.writeRichTitle(titleObj, info, rich);
+      }
+
+      @Override
       protected void writeTitleImage(ChartVSAssemblyInfo info, TextVSAssembly titleObj,
                                      BufferedImage img, Insets insets)
       {
@@ -375,8 +442,32 @@ class RichTitleExportTest {
       private final List<Object> events = new ArrayList<>();
       // the exported copy of the chart
       private ChartVSAssemblyInfo chart;
+      // the rich title written, and the chart copy it was written for
+      private ResolvedRichTitle rich;
+      private ChartVSAssemblyInfo richChart;
       private Rectangle2D titleBox;
       private CoordinateHelper forwarding;
+   }
+
+   /**
+    * Prepares assemblies as a spreadsheet does: no page background, and the default card tint
+    * replaced by the opaque card.
+    */
+   private static final class SpreadsheetExporter extends CapturingPdfExporter {
+      @Override
+      protected boolean paintsPageBackground() {
+         return false;
+      }
+
+      @Override
+      protected boolean substitutesCardTint() {
+         return true;
+      }
+
+      @Override
+      protected Color cardTintSubstitute(VSAssemblyInfo info) {
+         return VSObjectChromeDefaults.excelCardFill(info);
+      }
    }
 
    private static final class HelperPdfExporter extends PDFVSExporter {
@@ -401,4 +492,7 @@ class RichTitleExportTest {
 
    private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
    private static final String CHART = "Chart1";
+   // the good tone's ink in each look
+   private static final Color GOOD_LIGHT = new Color(0x19766D);
+   private static final Color GOOD_DARK = new Color(0x3FBFB2);
 }

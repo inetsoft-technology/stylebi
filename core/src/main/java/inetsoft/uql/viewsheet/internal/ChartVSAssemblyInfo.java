@@ -3570,11 +3570,20 @@ public class ChartVSAssemblyInfo extends DataVSAssemblyInfo
     * @return the resolved title, or null unless the rich title is active.
     */
    public ResolvedRichTitle resolveRichTitle() {
+      return resolveRichTitle(VizContext.of(this).dark);
+   }
+
+   /**
+    * Resolve the rich title at the lane width of the chart's own pixel size for a given look.
+    * @param dark true to resolve tones for a dark chart.
+    * @return the resolved title, or null unless the rich title is active.
+    */
+   public ResolvedRichTitle resolveRichTitle(boolean dark) {
       if(!isRichTitleActive()) {
          return null;
       }
 
-      return resolveRichTitle(getRichTitleLaneWidth(getPixelSize().width));
+      return resolveRichTitle(getRichTitleLaneWidth(getPixelSize().width), dark);
    }
 
    /**

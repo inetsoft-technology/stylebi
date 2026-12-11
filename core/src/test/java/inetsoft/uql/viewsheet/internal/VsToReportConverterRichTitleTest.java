@@ -31,8 +31,10 @@ import inetsoft.uql.viewsheet.BorderColors;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
+import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRun;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitleFixtures;
 import inetsoft.uql.viewsheet.internal.richtitle.RichTitlePainter;
+import inetsoft.uql.viewsheet.internal.richtitle.Tone;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -134,6 +136,20 @@ class VsToReportConverterRichTitleTest {
 
       assertTrue(richPainters(band).isEmpty());
       assertEquals("Chart", text(elements(band, TextBoxElementDef.class).get(0)));
+   }
+
+   @Test
+   void thePrintLayoutKeepsTheChartsLook() throws Exception {
+      ChartVSAssemblyInfo info = chart();
+      info.setVizMark(VizMark.MODERN_DARK);
+      info.setRichTitle(RichTitleFixtures.oneToneRun(Tone.GOOD));
+
+      SectionBand band = print(info, new Rectangle(20, 30, 400, 40));
+
+      RichTitlePainter painter = (RichTitlePainter) richPainters(band).get(0).getPainter();
+      ResolvedRun run =
+         painter.getTitle().getCells().get(0).getLines().get(0).getRuns().get(0);
+      assertEquals(new Color(0x3FBFB2), run.getAwtColor(), "the good tone's dark ink");
    }
 
    private static ChartVSAssemblyInfo chart() {
