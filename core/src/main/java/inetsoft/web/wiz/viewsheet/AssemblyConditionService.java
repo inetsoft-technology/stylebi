@@ -513,7 +513,7 @@ public class AssemblyConditionService {
     * an expression (ConditionGroup compares the column with itself), so its null is not a
     * result, and the value may be supplied later.
     */
-   private static boolean readsUnsetParameter(String text, boolean sql, ViewsheetSandbox box) {
+   public static boolean readsUnsetParameter(String text, boolean sql, ViewsheetSandbox box) {
       String name = ConditionVocabulary.referencedParameter(text, sql);
 
       if(name == null) {
