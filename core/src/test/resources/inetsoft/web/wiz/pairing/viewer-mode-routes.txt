@@ -102,6 +102,7 @@ DENIED POST /api/wiz/v1/agent/binding/{sessionToken}/table/source
 UNGATED POST /api/wiz/v1/agent/composer/join
 DENIED POST /api/wiz/v1/agent/composer/{sessionToken}/attach
 DENIED POST /api/wiz/v1/agent/composer/{sessionToken}/detach
+DENIED POST /api/wiz/v1/agent/composer/{sessionToken}/heartbeat
 DENIED POST /api/wiz/v1/agent/composer/{sessionToken}/keep-alive
 UNGATED POST /api/wiz/v1/agent/script/join
 DENIED POST /api/wiz/v1/agent/script/{sessionToken}/detach

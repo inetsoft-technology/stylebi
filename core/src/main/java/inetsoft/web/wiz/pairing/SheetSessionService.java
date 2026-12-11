@@ -106,6 +106,35 @@ public class SheetSessionService {
       "open in the Composer. Do not retry: ask the user to click the link icon in the Composer " +
       "toolbar for a new code and run connect_sheet with it.";
 
+   /** What {@link #endedReason} answers for a Composer session whose agent stopped heartbeating. */
+   public static final String AGENT_GONE = "agent-gone";
+
+   /** What {@link #endedReason} answers for a Composer session whose idle TTL ran out. */
+   public static final String COMPOSER_EXPIRED = "composer-expired";
+
+   /** Why a session no longer works: its agent ended or stopped responding. */
+   public static final String AGENT_GONE_TEXT =
+      "The agent session that held this Composer pairing ended or stopped responding (no sign of " +
+      "life for about 2 minutes), so the Composer ended the pairing and shows Connect AI again. " +
+      "The sheets and any unsaved edits are still open in the Composer. Do not retry: ask the " +
+      "user to click the link icon in the Composer toolbar for a new code and run connect_sheet " +
+      "with it.";
+
+   /** Why a session no longer works: the Composer pairing idled out. */
+   public static final String COMPOSER_EXPIRED_TEXT =
+      "The Composer pairing expired after two hours without use, so the Composer ended it. The " +
+      "sheets and any unsaved edits are still open in the Composer. Do not retry: ask the user " +
+      "to click the link icon in the Composer toolbar for a new code and run connect_sheet with it.";
+
+   /**
+    * How long a Composer agent may stay silent before its pairing is ended: the plugin's 30 s
+    * heartbeat interval, three missed beats, plus a margin for a slow request.
+    */
+   public static final long COMPOSER_AGENT_SILENCE_MILLIS = 100_000L;
+
+   /** How often {@link #evictClosedComposers} runs. */
+   static final long COMPOSER_SWEEP_MILLIS = 10_000L;
+
    /**
     * The exception for a token that no longer resolves: the user-disconnected text when that is
     * why, otherwise {@code genericText}. Same kind either way, so the plugin's reaper still clears
@@ -114,9 +143,20 @@ public class SheetSessionService {
    public static PairingException notLive(SheetSessionService sessions, String token,
                                           String genericText)
    {
-      if(sessions != null && USER_DISCONNECTED.equals(sessions.endedReason(token))) {
+      String reason = sessions == null ? null : sessions.endedReason(token);
+
+      if(USER_DISCONNECTED.equals(reason)) {
          return new PairingException(PairingException.Kind.SESSION_EXPIRED,
                                      USER_DISCONNECTED_TEXT);
+      }
+
+      if(AGENT_GONE.equals(reason)) {
+         return new PairingException(PairingException.Kind.SESSION_EXPIRED, AGENT_GONE_TEXT);
+      }
+
+      if(COMPOSER_EXPIRED.equals(reason)) {
+         return new PairingException(PairingException.Kind.SESSION_EXPIRED,
+                                     COMPOSER_EXPIRED_TEXT);
       }
 
       return new PairingException(PairingException.Kind.SESSION_EXPIRED, genericText);
@@ -149,6 +189,26 @@ public class SheetSessionService {
     * user ended with the Composer's Disconnect button.
     */
    private final ConcurrentHashMap<String, Long> userDisconnectTombstones;
+
+   /**
+    * When the agent behind each Composer session last sent a heartbeat ({@link #heartbeatComposer}),
+    * keyed by token. An entry exists only for a session its agent has heartbeated at least once,
+    * which is what arms the silence sweep: an older plugin never heartbeats, is never armed and so
+    * is never ended for silence. Removed with the session.
+    */
+   private final ConcurrentHashMap<String, Long> composerLastSeen;
+
+   /**
+    * Composer sessions that ended because their agent went silent or their idle TTL ran out:
+    * {@code token -> reason and when}. Like {@link #viewerTombstones}, so the agent's next call
+    * is told why.
+    */
+   private final ConcurrentHashMap<String, EndedComposer> composerEndedTombstones;
+
+   /** When {@link #evictClosedComposers} last ran, for its clock-jump guard; 0 before the first run. */
+   private volatile long lastComposerSweep;
+
+   private record EndedComposer(String reason, long endedAt) {}
 
    private record ComposerInfo(String tabId, Principal browser, Set<String> socketIds) {}
 
@@ -190,6 +250,8 @@ public class SheetSessionService {
       this.composerDisconnectedAt = new ConcurrentHashMap<>();
       this.composerTombstones = new ConcurrentHashMap<>();
       this.userDisconnectTombstones = new ConcurrentHashMap<>();
+      this.composerLastSeen = new ConcurrentHashMap<>();
+      this.composerEndedTombstones = new ConcurrentHashMap<>();
    }
 
    /**
@@ -216,6 +278,8 @@ public class SheetSessionService {
       this.composerDisconnectedAt = new ConcurrentHashMap<>();
       this.composerTombstones = new ConcurrentHashMap<>();
       this.userDisconnectTombstones = new ConcurrentHashMap<>();
+      this.composerLastSeen = new ConcurrentHashMap<>();
+      this.composerEndedTombstones = new ConcurrentHashMap<>();
    }
 
    /** Test-only constructor: exercises the {@link #broadcast} call sites without needing the
@@ -232,6 +296,8 @@ public class SheetSessionService {
       this.composerDisconnectedAt = new ConcurrentHashMap<>();
       this.composerTombstones = new ConcurrentHashMap<>();
       this.userDisconnectTombstones = new ConcurrentHashMap<>();
+      this.composerLastSeen = new ConcurrentHashMap<>();
+      this.composerEndedTombstones = new ConcurrentHashMap<>();
    }
 
    /** Test constructor: shares the sessions map (and focus stacks) of an existing service with a
@@ -248,6 +314,8 @@ public class SheetSessionService {
       this.composerDisconnectedAt = source.composerDisconnectedAt;
       this.composerTombstones = source.composerTombstones;
       this.userDisconnectTombstones = source.userDisconnectTombstones;
+      this.composerLastSeen = source.composerLastSeen;
+      this.composerEndedTombstones = source.composerEndedTombstones;
    }
 
    public JoinSession open(String runtimeId, String ownerIdentity, SheetType sheetType,
@@ -447,16 +515,57 @@ public class SheetSessionService {
       return true;
    }
 
-   /** Ends every Composer session whose socket has been gone longer than its grace. */
-   @Scheduled(fixedDelay = 10_000)
+   /**
+    * Ends the Composer sessions that no longer have an agent or a tab: those whose socket has been
+    * gone longer than its grace, whose idle TTL ran out, or whose agent has stopped heartbeating
+    * for {@link #COMPOSER_AGENT_SILENCE_MILLIS}. Every one ends through {@link #removeSessionsIf}
+    * and {@link #notifyAgentInactive}, so the tab flips to Connect AI by push, and stays connected
+    * while another agent's Composer session remains on its socket. Only Composer sessions are
+    * considered: pane-scoped and sheet sessions, and the open sheets, are never touched.
+    *
+    * <p>The silence check only covers a session its agent has heartbeated at least once (an older
+    * plugin never does). A pass that runs far later than its period (the server was paused, the
+    * machine suspended) re-arms every heartbeat instead of judging them, since every agent would
+    * look silent at once.
+    */
+   @Scheduled(fixedDelay = COMPOSER_SWEEP_MILLIS)
    void evictClosedComposers() {
       long now = clock.getAsLong();
-      List<JoinSession> ended = removeSessionsIf(s -> {
+      long previous = lastComposerSweep;
+      lastComposerSweep = now;
+      composerLastSeen.keySet().removeIf(t -> !sessions.containsKey(t));
+
+      if(previous != 0 && now - previous > 2 * COMPOSER_SWEEP_MILLIS) {
+         composerLastSeen.replaceAll((t, seen) -> now);
+      }
+
+      List<JoinSession> closed = removeSessionsIf(s -> {
          Long closedAt = composerDisconnectedAt.get(s.sessionToken());
          return isComposer(s) && closedAt != null && now - closedAt >= COMPOSER_GRACE_MILLIS;
       });
-      tombstoneComposerSessions(ended);
+      tombstoneComposerSessions(closed);
+      List<JoinSession> expired = removeSessionsIf(s -> isComposer(s) && s.isExpired(now));
+      tombstoneComposerEnded(expired, COMPOSER_EXPIRED);
+      List<JoinSession> silent = removeSessionsIf(s -> {
+         Long seen = composerLastSeen.get(s.sessionToken());
+         return isComposer(s) && seen != null &&
+            !composerDisconnectedAt.containsKey(s.sessionToken()) &&
+            now - seen >= COMPOSER_AGENT_SILENCE_MILLIS;
+      });
+      tombstoneComposerEnded(silent, AGENT_GONE);
+
+      List<JoinSession> ended = new ArrayList<>(closed);
+      ended.addAll(expired);
+      ended.addAll(silent);
       notifyAgentInactive(ended);
+   }
+
+   private void tombstoneComposerEnded(List<JoinSession> ended, String reason) {
+      long now = clock.getAsLong();
+
+      for(JoinSession s : ended) {
+         composerEndedTombstones.put(s.sessionToken(), new EndedComposer(reason, now));
+      }
    }
 
    private void tombstoneComposerSessions(List<JoinSession> ended) {
@@ -514,6 +623,29 @@ public class SheetSessionService {
    }
 
    /**
+    * Records that the agent behind Composer session {@code token} is alive (the plugin's
+    * heartbeat), arming the silence sweep for it. Does not touch the session's idle TTL.
+    *
+    * @return whether the session is a live Composer session of the agent; {@code false} records
+    *         nothing
+    */
+   public boolean heartbeatComposer(String token, String agentIdentity) {
+      if(peekComposer(token, agentIdentity) == null) {
+         return false;
+      }
+
+      composerLastSeen.put(token, clock.getAsLong());
+
+      // the session may have ended between the check and the put; do not leave an orphan entry
+      if(!sessions.containsKey(token)) {
+         composerLastSeen.remove(token);
+         return false;
+      }
+
+      return true;
+   }
+
+   /**
     * Refreshes a Composer session's idle TTL (the agent's keep-alive). A Composer session ends
     * with its tab, so keeping it from idling out while the agent is running is intended.
     *
@@ -540,6 +672,7 @@ public class SheetSessionService {
          focusStacks.remove(token);
          composerInfos.remove(token);
          composerDisconnectedAt.remove(token);
+         composerLastSeen.remove(token);
       }
    }
 
@@ -642,6 +775,12 @@ public class SheetSessionService {
 
       if(viewerTombstones.containsKey(token)) {
          return VIEWER_CLOSED;
+      }
+
+      EndedComposer ended = composerEndedTombstones.get(token);
+
+      if(ended != null) {
+         return ended.reason();
       }
 
       return composerTombstones.containsKey(token) ? COMPOSER_CLOSED : null;
@@ -1132,12 +1271,18 @@ public class SheetSessionService {
       return focusStacks.containsKey(token);
    }
 
+   /** Test-only: whether {@code token} has no {@link #composerLastSeen} entry (no leak check). */
+   boolean hasNoHeartbeatEntryForTesting(String token) {
+      return !composerLastSeen.containsKey(token);
+   }
+
    @Scheduled(fixedDelay = 10 * 60_000)
    void evictExpired() {
       long now = clock.getAsLong();
       List<JoinSession> ended = removeSessionsIf(s -> s.isExpired(now));
       viewerTombstones.values().removeIf(endedAt -> now - endedAt > TTL_MILLIS);
       composerTombstones.values().removeIf(endedAt -> now - endedAt > TTL_MILLIS);
+      composerEndedTombstones.values().removeIf(e -> now - e.endedAt() > TTL_MILLIS);
       userDisconnectTombstones.values().removeIf(endedAt -> now - endedAt > TTL_MILLIS);
       notifyAgentInactive(ended);
    }
@@ -1165,6 +1310,7 @@ public class SheetSessionService {
             focusStacks.remove(s.sessionToken());
             composerInfos.remove(s.sessionToken());
             composerDisconnectedAt.remove(s.sessionToken());
+            composerLastSeen.remove(s.sessionToken());
             removed.add(s);
             return true;
          }
