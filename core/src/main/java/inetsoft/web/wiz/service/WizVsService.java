@@ -2236,6 +2236,7 @@ public class WizVsService {
          // Highlight rules a replace-in-place re-bind could not carry over; merged into applyWarnings
          // below, which is declared after this branch.
          List<ApplyWarning> highlightWarnings = new ArrayList<>();
+         boolean carriedChartSettings = false;
 
          if(modificationOnly) {
             targetVs = vs;
@@ -2449,6 +2450,21 @@ public class WizVsService {
                   highlightWarnings.add(new ApplyWarning(
                      "highlight", "The chart's highlight rules could not be kept by the re-bind."));
                }
+
+               // Same for the chart title, axis titles, date comparison and static colours (Bugs
+               // #83842, #83841, #83831): none of them exist on the recommender's temp chart.
+               try {
+                  highlightWarnings.addAll(
+                     ChartSettingsCarry.carryOnReplace(replacedAssembly, assembly, targetVs));
+                  carriedChartSettings = true;
+               }
+               catch(RuntimeException e) {
+                  LOG.warn("Chart settings carry failed on replace-in-place of {}", targetAssemblyName, e);
+                  highlightWarnings.add(new ApplyWarning(
+                     "chartSettings",
+                     "The chart's title, axis titles, date comparison or colours could not be kept by " +
+                        "the re-bind."));
+               }
             }
 
             // On a rebuild (syncConfigs), carry the source chart's configs (highlight/format/condition/
@@ -2618,42 +2634,7 @@ public class WizVsService {
                // so a chart whose title isn't shown is unaffected. Gather refs the same way
                // collectChartFlatBinding does — x/y/group PLUS aesthetics — because for some types
                // (e.g. treemap) the measure lives on the size aesthetic, not in getBindingRefs.
-               VSChartInfo titleInfo = titleChart.getVSChartInfo();
-               List<DataRef> titleCandidates = new ArrayList<>();
-               ChartRef[] titleRefs = titleInfo.getBindingRefs(false);
-
-               if(titleRefs != null) {
-                  Collections.addAll(titleCandidates, titleRefs);
-               }
-
-               for(AestheticRef aref : new AestheticRef[]{
-                  titleInfo.getColorField(), titleInfo.getShapeField(),
-                  titleInfo.getSizeField(), titleInfo.getTextField()
-               }) {
-                  if(aref != null && aref.getDataRef() != null) {
-                     titleCandidates.add(aref.getDataRef());
-                  }
-               }
-
-               List<DataRef> chartMeasures = new ArrayList<>();
-               List<DataRef> chartDims = new ArrayList<>();
-               Set<String> titleSeen = new HashSet<>();
-
-               for(DataRef cr : titleCandidates) {
-                  if(cr == null) {
-                     continue;
-                  }
-
-                  if(cr instanceof VSAggregateRef && titleSeen.add("m:" + cr.getName())) {
-                     chartMeasures.add(cr);
-                  }
-                  else if(cr instanceof VSDimensionRef && titleSeen.add("d:" + cr.getName())) {
-                     chartDims.add(cr);
-                  }
-               }
-
-               applyGridTitle(titleChart, buildGridTitle(
-                  chartMeasures.toArray(new DataRef[0]), null, chartDims.toArray(new DataRef[0])));
+               applyGridTitle(titleChart, deriveChartTitle(titleChart));
             }
 
             CreateViewsheetResult result;
@@ -2664,6 +2645,11 @@ public class WizVsService {
             else {
                int sampleMaxRows = model.getSampleMaxRows() != null ? model.getSampleMaxRows() : 0;
                result = executeAndExtract(rvs, assembly, sampleMaxRows);
+
+               if(carriedChartSettings) {
+                  applyWarnings.addAll(ChartSettingsCarry.verifyDateComparison(assembly));
+               }
+
                boolean metadataMode = rvs.getViewsheet().getViewsheetInfo().isMetadata();
                result.setHasData(computeHasData(metadataMode, result));
             }
@@ -5238,6 +5224,56 @@ public class WizVsService {
       if(meas.length() > 0) { return meas.toString(); }
       if(dims.length() > 0) { return dims.toString(); }
       return null;
+   }
+
+   /**
+    * The binding-derived title ("Sum(amount) by sales_stage") a chart gets when it has no title of its
+    * own, or null when its binding offers nothing to derive one from. Gathers refs the same way
+    * collectChartFlatBinding does, x/y/group PLUS aesthetics, because for some types (e.g. treemap)
+    * the measure lives on the size aesthetic, not in getBindingRefs.
+    */
+   static String deriveChartTitle(ChartVSAssembly chart) {
+      VSChartInfo titleInfo = chart.getVSChartInfo();
+
+      if(titleInfo == null) {
+         return null;
+      }
+
+      List<DataRef> titleCandidates = new ArrayList<>();
+      ChartRef[] titleRefs = titleInfo.getBindingRefs(false);
+
+      if(titleRefs != null) {
+         Collections.addAll(titleCandidates, titleRefs);
+      }
+
+      for(AestheticRef aref : new AestheticRef[]{
+         titleInfo.getColorField(), titleInfo.getShapeField(),
+         titleInfo.getSizeField(), titleInfo.getTextField()
+      }) {
+         if(aref != null && aref.getDataRef() != null) {
+            titleCandidates.add(aref.getDataRef());
+         }
+      }
+
+      List<DataRef> chartMeasures = new ArrayList<>();
+      List<DataRef> chartDims = new ArrayList<>();
+      Set<String> titleSeen = new HashSet<>();
+
+      for(DataRef cr : titleCandidates) {
+         if(cr == null) {
+            continue;
+         }
+
+         if(cr instanceof VSAggregateRef && titleSeen.add("m:" + cr.getName())) {
+            chartMeasures.add(cr);
+         }
+         else if(cr instanceof VSDimensionRef && titleSeen.add("d:" + cr.getName())) {
+            chartDims.add(cr);
+         }
+      }
+
+      return buildGridTitle(
+         chartMeasures.toArray(new DataRef[0]), null, chartDims.toArray(new DataRef[0]));
    }
 
    /** Set a derived display title on a titled assembly (crosstab/table); no-op on blank input. */
