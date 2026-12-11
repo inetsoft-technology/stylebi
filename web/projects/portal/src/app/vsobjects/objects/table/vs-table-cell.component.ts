@@ -27,6 +27,7 @@ import {
    OnChanges,
    OnDestroy,
    OnInit,
+   Optional,
    Output,
    Renderer2,
    SimpleChanges,
@@ -43,6 +44,13 @@ import { DropdownOptions } from "../../../widget/fixed-dropdown/dropdown-options
 import { DropdownRef } from "../../../widget/fixed-dropdown/fixed-dropdown-ref";
 import { FixedDropdownService } from "../../../widget/fixed-dropdown/fixed-dropdown.service";
 import { DebounceService } from "../../../widget/services/debounce.service";
+import {
+   presenterImageScale,
+   presenterScaleParam
+} from "../../../widget/services/scale/presenter-image-scale";
+import { ScaleService } from "../../../widget/services/scale/scale-service";
+import { Subscription } from "rxjs";
+import { distinctUntilChanged, map } from "rxjs/operators";
 import { ContextProvider } from "../../context-provider.service";
 import { VSAnnotationModel } from "../../model/annotation/vs-annotation-model";
 import { BaseTableCellModel } from "../../model/base-table-cell-model";
@@ -151,6 +159,7 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
    private safari: boolean = GuiTool.isSafari();
    private mobile: boolean = GuiTool.isMobileDevice();
    currentTimeout: any;
+   private scaleSubscription: Subscription;
 
    get selected(): boolean {
       return this._selected;
@@ -170,7 +179,8 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
                private debounceService: DebounceService,
                private changeDetectionRef: ChangeDetectorRef,
                private popComponentService: PopComponentService,
-               private zone: NgZone)
+               private zone: NgZone,
+               @Optional() private scaleService?: ScaleService)
    {
    }
 
@@ -219,12 +229,38 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
          }
       }
 
+      this.updatePresenterScaleSubscription();
+
       if(ocellType != this.cellType) {
          this.changeDetectionRef.detectChanges();
       }
    }
 
+   /**
+    * The presenter image is requested at a scale that depends on the viewsheet zoom, and
+    * this OnPush cell is not checked when the zoom changes, so follow the zoom while the cell
+    * shows a presenter image (and only then, as a table has many cells).
+    */
+   private updatePresenterScaleSubscription() {
+      const needed = !!this.scaleService && (this.cellType == CellType.IMAGE ||
+         this.cellType == CellType.PRESENTER || this.isForm && !!this.cell.presenter);
+
+      if(needed && !this.scaleSubscription) {
+         this.scaleSubscription = this.scaleService.getScale().pipe(
+            map(zoom => presenterImageScale(zoom)),
+            distinctUntilChanged())
+            .subscribe(() => this.changeDetectionRef.markForCheck());
+      }
+      else if(!needed && this.scaleSubscription) {
+         this.scaleSubscription.unsubscribe();
+         this.scaleSubscription = null;
+      }
+   }
+
    ngOnDestroy() {
+      this.scaleSubscription?.unsubscribe();
+      this.scaleSubscription = null;
+
       if(this.dropdownRef) {
          this.dropdownRef.close();
       }
@@ -606,15 +642,25 @@ export class VSTableCell implements OnInit, OnChanges, OnDestroy {
       });
    }
 
+   // Account for padding.
+   get presenterWidth(): number {
+      return Math.floor(this.width - 4);
+   }
+
+   get presenterHeight(): number {
+      return Math.floor(this.height - 2);
+   }
+
    get presenter(): string {
-      // Account for padding.
       return this.linkUri + "vs/table/presenter/" +
          encodeURIComponent(this.tableName) + "/"
          + this.cell.row + "/" + this.cell.col
-         + "/" + Math.floor(this.width - 4) + "/" + Math.floor(this.height - 2) + "/"
+         + "/" + this.presenterWidth + "/" + this.presenterHeight + "/"
          + Tool.encodeURIPath(this.viewsheetClientService.runtimeId)
          // Force reload in case image changes.
-         + "?" + this.table.genTime;
+         + "?" + this.table.genTime
+         // The bitmap is requested at the device pixel ratio times the viewsheet zoom.
+         + presenterScaleParam(presenterImageScale(this.scaleService?.getCurrentScale()));
    }
 
    get viewer(): boolean {

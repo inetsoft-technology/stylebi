@@ -52,10 +52,12 @@
                 [innerHTML]="htmlText"></div>
               }
               @case (CellType0.IMAGE) {
-                <img [src]="presenter"/>
+                <img [src]="presenter" [style.width.px]="presenterWidth"
+                     [style.height.px]="presenterHeight"/>
               }
               @case (CellType0.PRESENTER) {
-                <img [src]="presenter"/>
+                <img [src]="presenter" [style.width.px]="presenterWidth"
+                     [style.height.px]="presenterHeight"/>
               }
               @case (CellType0.HTML_PRESENTER) {
                 <div #staticHeaderContent
@@ -80,7 +82,8 @@
                 [innerHTML]="htmlText"></span>
               }
               @if (cell.presenter) {
-                <img [src]="presenter"/>
+                <img [src]="presenter" [style.width.px]="presenterWidth"
+                     [style.height.px]="presenterHeight"/>
               }
             }
             @if (((viewer || preview) && cell.editable || isEmbedded) && !popComponentShow && cell.editorType == ColumnOptionType.BOOLEAN) {
