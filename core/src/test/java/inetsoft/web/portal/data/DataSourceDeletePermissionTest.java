@@ -21,6 +21,7 @@ import inetsoft.sree.security.*;
 import inetsoft.sree.security.SecurityException;
 import inetsoft.test.*;
 import inetsoft.uql.XRepository;
+import inetsoft.uql.asset.sync.DependencyStorageService;
 import inetsoft.uql.erm.XDataModel;
 import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.uql.service.DataSourceRegistry;
@@ -35,6 +36,8 @@ import inetsoft.web.portal.service.datasource.DataSourceStatusService;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
@@ -56,11 +59,21 @@ import static org.mockito.Mockito.*;
  * {@link DataSourceRegistry} (removeDataSource, removeDataSourceFolder, getDataModel) are no-ops.
  */
 @ExtendWith(SpringExtension.class)
-@ContextConfiguration(classes = BaseTestConfiguration.class,
+@ContextConfiguration(classes = { BaseTestConfiguration.class,
+                                  DataSourceDeletePermissionTest.Beans.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
 @Tag("core")
 class DataSourceDeletePermissionTest {
+   // the data source check reads the dependency storage (Bug #83802), nothing is stored here
+   @Configuration
+   static class Beans {
+      @Bean
+      public DependencyStorageService dependencyStorageService() {
+         return mock(DependencyStorageService.class);
+      }
+   }
+
    private static final String FOLDER = "F";
    private static final String DS = "F/ds";
    private static final String OTHER_DS = "F/other";
