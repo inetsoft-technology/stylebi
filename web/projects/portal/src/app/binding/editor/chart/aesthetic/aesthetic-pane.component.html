@@ -19,14 +19,15 @@
   <!-- aesthetic toolbar -->
   @if (multiStyles) {
     <div class="field-row m-1 aggregate-selector">
-      <div class="aggregate-arrow me-1" onselectstart="return false;">
-        <i class="chevron-circle-arrow-left-icon" aria-hidden="true" (click)="showPrevious()"></i>
-      </div>
+      <button type="button" class="aggregate-arrow me-1" title="_#(Previous)" aria-label="_#(Previous)"
+              onselectstart="return false;" (click)="showPrevious()">
+        <i class="chevron-circle-arrow-left-icon" aria-hidden="true"></i>
+      </button>
       @if (currAggregate) {
         <div ngbDropdown class="fill-width">
-          <div data-test="aggregateDropdown" class="aggregate-trigger aesthetic-pane__aggregate-trigger" ngbDropdownToggle>
+          <button type="button" data-test="aggregateDropdown" class="aggregate-trigger aesthetic-pane__aggregate-trigger form-select" ngbDropdownToggle>
             <div>{{currAggregate.view}}</div>
-          </div>
+          </button>
           <ul ngbDropdownMenu role="menu"
             aria-labelledby="simple-dropdown">
             @for (aggr of aggregates; track aggr.fullName) {
@@ -38,9 +39,10 @@
           </ul>
         </div>
       }
-      <div class="aggregate-arrow ms-1 me-1" onselectstart="return false;">
-        <i class="chevron-circle-arrow-right-icon" aria-hidden="true"(click)="showNext()"></i>
-      </div>
+      <button type="button" class="aggregate-arrow ms-1 me-1" title="_#(Next)" aria-label="_#(Next)"
+              onselectstart="return false;" (click)="showNext()">
+        <i class="chevron-circle-arrow-right-icon" aria-hidden="true"></i>
+      </button>
     </div>
   }
 
