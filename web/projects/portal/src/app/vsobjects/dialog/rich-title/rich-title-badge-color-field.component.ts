@@ -38,6 +38,7 @@ export class RichTitleBadgeColorField {
    @Input() foreground: string | null = null;
    @Input() tones: RichTitleTone[] = [];
    @Input() dark: boolean = false;
+   @Input() noneLabel: string | null = null;
    @Output() colorsChange = new EventEmitter<BadgeColors>();
    readonly toneNames = BADGE_TONES;
    readonly toneLabel = toneLabel;

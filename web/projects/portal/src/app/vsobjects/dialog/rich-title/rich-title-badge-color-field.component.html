@@ -16,16 +16,23 @@
 ~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 -->
 <div class="d-flex flex-wrap align-items-center gap-2">
-  <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
-    [class.active]="isNeutral" [attr.aria-pressed]="isNeutral"
-    [attr.title]="toneTitle('neutral')" (click)="chooseNeutral()">
-    <span class="rich-title-swatch d-inline-flex align-middle me-1">
-      <span class="rich-title-swatch-half" [style.background]="swatchFill('neutral', false)"
-        [style.box-shadow]="swatchInk('neutral', false)"></span><span
-        class="rich-title-swatch-half" [style.background]="swatchFill('neutral', true)"
-        [style.box-shadow]="swatchInk('neutral', true)"></span>
-    </span>_#(js:Neutral)
-  </button>
+  @if (noneLabel != null) {
+    <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
+      [class.active]="isNeutral" [attr.aria-pressed]="isNeutral"
+      (click)="chooseNeutral()">{{noneLabel}}</button>
+  }
+  @else {
+    <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
+      [class.active]="isNeutral" [attr.aria-pressed]="isNeutral"
+      [attr.title]="toneTitle('neutral')" (click)="chooseNeutral()">
+      <span class="rich-title-swatch d-inline-flex align-middle me-1">
+        <span class="rich-title-swatch-half" [style.background]="swatchFill('neutral', false)"
+          [style.box-shadow]="swatchInk('neutral', false)"></span><span
+          class="rich-title-swatch-half" [style.background]="swatchFill('neutral', true)"
+          [style.box-shadow]="swatchInk('neutral', true)"></span>
+      </span>_#(js:Neutral)
+    </button>
+  }
   @for (name of toneNames; track name) {
     <button type="button" class="btn btn-sm btn-outline-secondary rich-title-badge-choice"
       [class.active]="isToneSelected(name)" [attr.aria-pressed]="isToneSelected(name)"
@@ -45,11 +52,11 @@
   <div class="mt-1">
     <label class="form-label mb-0">_#(js:Background)</label>
     <rich-title-color-field [color]="background" [role]="'background'" [tones]="tones"
-      nullLabel="_#(js:Neutral)" label="_#(js:Background)"
+      [nullLabel]="noneLabel ?? '_#(js:Neutral)'" label="_#(js:Background)"
       (colorChange)="setBackground($event)"></rich-title-color-field>
     <label class="form-label mb-0 mt-1">_#(js:Text)</label>
     <rich-title-color-field [color]="foreground" [role]="'text'" [tones]="tones"
-      nullLabel="_#(js:Automatic)" label="_#(js:Text)"
+      [nullLabel]="noneLabel ?? '_#(js:Automatic)'" label="_#(js:Text)"
       (colorChange)="setForeground($event)"></rich-title-color-field>
   </div>
 }

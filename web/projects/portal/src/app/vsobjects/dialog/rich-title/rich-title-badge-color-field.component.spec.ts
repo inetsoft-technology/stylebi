@@ -29,13 +29,19 @@ describe("RichTitleBadgeColorField", () => {
    let emitted: Pair[];
 
    function create(background: string | null, foreground: string | null,
-                   dark: boolean = false, tones: RichTitleTone[] = TONES): void
+                   dark: boolean = false, tones: RichTitleTone[] = TONES,
+                   noneLabel?: string): void
    {
       comp = TestBed.createComponent(RichTitleBadgeColorField);
       comp.componentInstance.background = background;
       comp.componentInstance.foreground = foreground;
       comp.componentInstance.tones = tones;
       comp.componentInstance.dark = dark;
+
+      if(noneLabel !== undefined) {
+         comp.componentInstance.noneLabel = noneLabel;
+      }
+
       emitted = [];
       comp.componentInstance.colorsChange.subscribe(c => emitted.push(c));
       comp.detectChanges();
@@ -184,5 +190,39 @@ describe("RichTitleBadgeColorField", () => {
       comp.componentInstance.tones = [];
       button("_#(js:Custom colour)…").click();
       expect(emitted).toEqual([{ background: "#ffffff", foreground: "#000000" }]);
+   });
+
+   it("aNoneLabelReplacesNeutral", () => {
+      create("tone:good", "tone:good", false, TONES, "_#(js:Unchanged)");
+      expect(buttons().map(b => b.textContent.trim())).toEqual([
+         "_#(js:Unchanged)", "_#(js:Good)", "_#(js:Bad)", "_#(js:Warning)", "_#(js:Muted)",
+         "_#(js:Custom colour)…"]);
+      const none = button("_#(js:Unchanged)");
+      expect(none.querySelector(".rich-title-swatch")).toBeNull();
+      expect(none.hasAttribute("title")).toBe(false);
+      expect(none.getAttribute("aria-pressed")).toBe("false");
+      none.click();
+      expect(emitted).toEqual([{ background: null, foreground: null }]);
+      create(null, null, false, TONES, "_#(js:Unchanged)");
+      expect(button("_#(js:Unchanged)").getAttribute("aria-pressed")).toBe("true");
+   });
+
+   it("aNoneLabelNamesNullInTheCustomFields", () => {
+      create("tone:good", "#123456", false, TONES, "_#(js:Unchanged)");
+      expect(fields().map(f => f.nullLabel)).toEqual(["_#(js:Unchanged)", "_#(js:Unchanged)"]);
+   });
+
+   it("withoutANoneLabelNothingChanges", () => {
+      create(null, null);
+      expect(comp.componentInstance.noneLabel).toBeNull();
+      expect(buttons()[0].textContent.trim()).toBe("_#(js:Neutral)");
+      expect(halves("_#(js:Neutral)").length).toBe(2);
+      expect(button("_#(js:Neutral)").getAttribute("title")).toBe(
+         "_#(js:Neutral): _#(js:Light) #555555/#dedcd8 · _#(js:Dark) #cac4d0/#47454c");
+      expect(button("_#(js:Neutral)").getAttribute("aria-pressed")).toBe("true");
+      button("_#(js:Neutral)").click();
+      expect(emitted).toEqual([{ background: null, foreground: null }]);
+      create("tone:good", "#123456");
+      expect(fields().map(f => f.nullLabel)).toEqual(["_#(js:Neutral)", "_#(js:Automatic)"]);
    });
 });

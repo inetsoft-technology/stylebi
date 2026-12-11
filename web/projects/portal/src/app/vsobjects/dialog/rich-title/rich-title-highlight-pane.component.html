@@ -1,0 +1,115 @@
+<!--
+~ This file is part of StyleBI.
+~ Copyright (C) 2026  InetSoft Technology
+~
+~ This program is free software: you can redistribute it and/or modify
+~ it under the terms of the GNU Affero General Public License as published by
+~ the Free Software Foundation, either version 3 of the License, or
+~ (at your option) any later version.
+~
+~ This program is distributed in the hope that it will be useful,
+~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+~ GNU Affero General Public License for more details.
+~
+~ You should have received a copy of the GNU Affero General Public License
+~ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-->
+<div class="rich-title-highlight-pane">
+  <div class="rich-title-highlight-header">
+    <div class="rich-title-section-label">_#(js:Highlight)</div>
+    <div class="rich-title-highlight-actions">
+      <span class="rich-title-cap" [attr.title]="atCap ? capTitle : null">
+        <button type="button" class="btn btn-default btn-sm" [disabled]="atCap"
+          [attr.title]="atCap ? capTitle : null" (click)="add()">+ _#(js:Add)</button>
+      </span>
+      <span class="rich-title-cap"
+        title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)">
+        <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
+          title="_#(js:Thresholds can read parameters and other objects. To compare with this chart's data, put it in the Driver.)"
+          (click)="editConditions()">_#(js:Edit conditions)…</button>
+      </span>
+    </div>
+  </div>
+  <div class="rich-title-rules">
+    @for (rule of rules; track rule) {
+      <button type="button" class="rich-title-rule" [class.selected]="rule === selected"
+        [class.rich-title-rule-now]="isNow(rule)" [attr.aria-pressed]="rule === selected"
+        (click)="select(rule)">
+        <span class="rich-title-rule-chip" [class.rich-title-rule-pill]="run.type === 'badge'"
+          [style.color]="chipInk(rule)" [style.background-color]="chipFill(rule)">{{rule.name}}</span>
+        <span class="rich-title-rule-condition">{{conditionText(rule)}}</span>
+        @if (isNow(rule)) {
+          <span class="rich-title-rule-now-mark">_#(js:now)</span>
+        }
+      </button>
+    }
+  </div>
+  <div class="rich-title-rule-buttons">
+    <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
+      (click)="rename()">_#(js:Rename)</button>
+    <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(-1)"
+      (click)="move(-1)">_#(js:Up)</button>
+    <button type="button" class="btn btn-default btn-sm" [disabled]="!canMove(1)"
+      (click)="move(1)">_#(js:Down)</button>
+    <button type="button" class="btn btn-default btn-sm" [disabled]="!selected"
+      (click)="deleteSelected()">_#(js:Delete)</button>
+  </div>
+  <div class="rich-title-driver-now text-muted">{{driverLine}}</div>
+  @if (hint === 'text') {
+    <div class="rich-title-hint">
+      <span>_#(js:Only colour shows what this rule means.)</span>
+      <button type="button" class="btn btn-link btn-sm" (click)="insertSymbol()">+ _#(js:Up/down symbol)</button>
+      <button type="button" class="btn btn-link btn-sm" (click)="insertBadge()">+ _#(js:State badge)</button>
+      @if (capNote) {
+        <div class="rich-title-hint-cap text-danger">{{capNote}}</div>
+      }
+    </div>
+  }
+  @else if (hint === 'badge') {
+    <div class="rich-title-hint">
+      <span>_#(js:Only colour shows the state.)</span>
+      <button type="button" class="btn btn-link btn-sm" (click)="showStateWord()">_#(js:Show state word)</button>
+    </div>
+  }
+  @if (selected; as rule) {
+    <div class="shell-form-row--field">
+      <label class="form-label">_#(js:Colour)</label>
+      @if (run.type === 'badge') {
+        <rich-title-badge-color-field [background]="rule.background" [foreground]="rule.foreground"
+          noneLabel="_#(js:Unchanged)" [tones]="tones" [dark]="dark"
+          (colorsChange)="setBadgeColors($event)">
+        </rich-title-badge-color-field>
+      }
+      @else {
+        <rich-title-color-field [color]="rule.foreground" nullLabel="_#(js:Unchanged)"
+          label="_#(js:Colour)" [role]="'text'" [tones]="tones" (colorChange)="setColor($event)">
+        </rich-title-color-field>
+      }
+    </div>
+    @if (run.type !== 'symbol') {
+      <div class="shell-form-row--field">
+        <div class="form-floating">
+          <select class="form-control" id="rich-title-rule-font-mode"
+            (change)="setFontMode($any($event.target).value)">
+            <option value="inherit" [selected]="!rule.font">_#(js:Unchanged)</option>
+            <option value="custom" [selected]="!!rule.font">_#(js:Custom font)</option>
+          </select>
+          <label for="rich-title-rule-font-mode">_#(js:Font)</label>
+        </div>
+        @if (rule.font) {
+          @for (owner of [rule]; track owner) {
+            <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"></font-pane>
+          }
+        }
+      </div>
+    }
+  }
+</div>
+<ng-template #conditionDialog let-close="close" let-dismiss="dismiss">
+  <vs-condition-dialog (onCommit)="close($event)" (onCancel)="dismiss($event)"
+    [model]="conditionModel" [runtimeId]="runtimeId" [assemblyName]="objectId"
+    [variableValues]="variableValues" [supportApply]="false" [isHighlight]="true"
+    [resizeable]="true" [nonSupportBrowseFields]="driverOnly">
+  </vs-condition-dialog>
+</ng-template>

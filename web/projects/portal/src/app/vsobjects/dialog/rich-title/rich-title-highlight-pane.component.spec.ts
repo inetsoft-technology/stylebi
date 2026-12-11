@@ -1,0 +1,587 @@
+/*
+ * This file is part of StyleBI.
+ * Copyright (C) 2026  InetSoft Technology
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+import { HttpClientTestingModule } from "@angular/common/http/testing";
+import { Component, EventEmitter, Input, Output, TemplateRef } from "@angular/core";
+import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
+import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
+import { FontInfo } from "../../../common/data/format-info-model";
+import { ConditionPipe } from "../../../widget/condition/condition.pipe";
+import { FontPane } from "../../../widget/font-pane/font-pane.component";
+import { AddHighlightDialog } from "../../../widget/highlight/add-highlight-dialog.component";
+import { VSConditionDialog } from "../vs-condition-dialog.component";
+import { RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
+import { RichTitleColorField } from "./rich-title-color-field.component";
+import {
+   RichTitleCellDraft, RichTitleDraft, RichTitleRuleDraft, RichTitleRunDraft, RichTitleRunPreview
+} from "./rich-title-draft";
+import { capMessage } from "./rich-title-draft-ops";
+import { RichTitleHighlightPane } from "./rich-title-highlight-pane.component";
+import { driverField, insertDirectionSymbol, insertStateBadge } from "./rich-title-rule-ops";
+import { TONES } from "./rich-title-test-tones";
+
+const LESS_THAN = 3;
+const GREATER_THAN = 4;
+const C11 = "_#(js:Thresholds can read parameters and other objects. " +
+   "To compare with this chart's data, put it in the Driver.)";
+const RULE_CAP = "_#(js:A run can have at most 8 rules.)";
+
+@Component({ selector: "vs-condition-dialog", template: "" })
+class ConditionDialogStub {
+   static last: ConditionDialogStub = null;
+   @Input() model: any;
+   @Input() runtimeId: string;
+   @Input() assemblyName: string;
+   @Input() variableValues: string[];
+   @Input() supportApply: boolean;
+   @Input() isHighlight: boolean;
+   @Input() resizeable: boolean;
+   @Input() nonSupportBrowseFields: string[];
+   @Input() checkTrap: any;
+   @Output() onCommit = new EventEmitter<any>();
+   @Output() onCancel = new EventEmitter<string>();
+
+   constructor() {
+      ConditionDialogStub.last = this;
+   }
+}
+
+interface Answer {
+   value?: any;
+   cancel?: boolean;
+   wait?: Promise<any>;
+}
+
+function cond(operation: number, value: number, type: string = "double"): any {
+   return {
+      jsonType: "condition", field: driverField(type), operation,
+      values: [{ value, type: "VALUE" }], level: 0, equal: false, negated: false
+   };
+}
+
+function rule(name: string, conditions: any[] = [], foreground: string | null = null,
+              background: string | null = null): RichTitleRuleDraft
+{
+   return { name, conditions, foreground, background, font: null };
+}
+
+function textRun(id: string, rules: RichTitleRuleDraft[] | null,
+                 driver: string | null = "=[x]"): RichTitleRunDraft
+{
+   return {
+      type: "text", id, value: "Revenue", nullText: null, format: null, font: null,
+      foreground: null, breakBefore: false, driver, highlights: rules
+   };
+}
+
+function symbolRun(rules: RichTitleRuleDraft[]): RichTitleRunDraft {
+   return {
+      type: "symbol", id: "r1", value: "", nullText: null, format: null, font: null,
+      foreground: null, breakBefore: false, shape: "AUTO", driver: "=[x]", background: null,
+      highlights: rules
+   };
+}
+
+function badgeRun(rules: RichTitleRuleDraft[]): RichTitleRunDraft {
+   return {
+      type: "badge", id: "r1", value: "=[v]", nullText: null, format: null, font: null,
+      foreground: null, breakBefore: false, shape: null, driver: null, background: null,
+      highlights: rules, showStateWord: false
+   };
+}
+
+function twoRules(): RichTitleRunDraft {
+   return textRun("r1", [
+      rule("Low", [cond(LESS_THAN, 0)], "tone:bad"),
+      rule("High", [cond(GREATER_THAN, 10)], "tone:good")
+   ]);
+}
+
+function many(n: number): RichTitleRuleDraft[] {
+   return Array.from({ length: n }, (_, i) => rule("R" + i, [cond(GREATER_THAN, i)]));
+}
+
+function preview(match: string | null, driverText: string | null = "-3.2",
+                 driverType: string = "double"): RichTitleRunPreview
+{
+   return { id: "r1", match, driverType, driverText };
+}
+
+function rgb(hex: string): string {
+   const n = parseInt(hex.substring(1), 16);
+   return `rgb(${n >> 16}, ${(n >> 8) & 255}, ${n & 255})`;
+}
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+describe("RichTitleHighlightPane", () => {
+   let comp: ComponentFixture<RichTitleHighlightPane>;
+   let pane: RichTitleHighlightPane;
+   let draft: RichTitleDraft;
+   let changed: number;
+   let answers: Answer[];
+   let opened: { content: any, options: any, instance: any }[];
+
+   function create(target: RichTitleRunDraft = twoRules(), others: RichTitleRunDraft[] = [],
+                   view: RichTitleRunPreview | null = preview(null)): void
+   {
+      const cell: RichTitleCellDraft = {
+         row: 0, col: 0, rowSpan: 1, colSpan: 1, hideWhenNarrow: false, box: null,
+         runs: [target, ...others]
+      };
+      draft = {
+         columns: [{ width: "FILL", align: "START" }],
+         rows: [{ height: 0, vAlign: "BASELINE" }],
+         cells: [cell],
+         runIdMark: 1
+      };
+      comp = TestBed.createComponent(RichTitleHighlightPane);
+      pane = comp.componentInstance;
+      pane.draft = draft;
+      pane.cell = cell;
+      pane.run = target;
+      pane.tones = TONES;
+      pane.dark = false;
+      pane.preview = view;
+      pane.runtimeId = "rt1";
+      pane.objectId = "Chart1";
+      pane.variableValues = ["region"];
+      changed = 0;
+      pane.changed.subscribe(() => changed++);
+      comp.detectChanges();
+   }
+
+   function rows(): HTMLElement[] {
+      return Array.from(comp.nativeElement.querySelectorAll(".rich-title-rule"));
+   }
+
+   function names(): string[] {
+      return rows().map(r => r.querySelector(".rich-title-rule-chip").textContent.trim());
+   }
+
+   function conditionTexts(): string[] {
+      return rows().map(r => r.querySelector(".rich-title-rule-condition").textContent.trim());
+   }
+
+   function button(text: string): HTMLButtonElement {
+      return Array.from<HTMLButtonElement>(comp.nativeElement.querySelectorAll("button"))
+         .find(b => b.textContent.trim() === text);
+   }
+
+   function text(selector: string): string | undefined {
+      return comp.nativeElement.querySelector(selector)?.textContent.trim();
+   }
+
+   function choose(id: string, value: string): void {
+      const el: HTMLSelectElement = comp.nativeElement.querySelector("#" + id);
+      el.value = value;
+      el.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+   }
+
+   beforeEach(() => {
+      ConditionDialogStub.last = null;
+      answers = [];
+      opened = [];
+      const modal = {
+         open: vi.fn((content: any, options: any) => {
+            const instance: any = {};
+            const answer = answers.shift() ?? { cancel: true };
+            opened.push({ content, options, instance });
+            const result = answer.wait ??
+               (answer.cancel ? Promise.reject("cancel") : Promise.resolve(answer.value));
+            return { componentInstance: instance, result };
+         })
+      };
+      TestBed.configureTestingModule({
+         imports: [RichTitleHighlightPane, HttpClientTestingModule],
+         providers: [{ provide: NgbModal, useValue: modal }]
+      }).overrideComponent(RichTitleHighlightPane, {
+         remove: { imports: [VSConditionDialog] },
+         add: { imports: [ConditionDialogStub] }
+      });
+   });
+
+   it("listsRulesWithTheirConditionText", () => {
+      create();
+      const pipe = new ConditionPipe();
+      expect(text(".rich-title-section-label")).toBe("_#(js:Highlight)");
+      expect(rows().length).toBe(2);
+      expect(names()).toEqual(["Low", "High"]);
+      expect(conditionTexts()).toEqual([
+         pipe.transform(cond(LESS_THAN, 0)), pipe.transform(cond(GREATER_THAN, 10))]);
+      expect(conditionTexts()[0]).toContain("[Driver]");
+   });
+
+   it("aJunctionReadsBetweenConditions", () => {
+      const pipe = new ConditionPipe();
+      const low = cond(GREATER_THAN, 0);
+      const high = cond(LESS_THAN, 10);
+      create(textRun("r1", [rule("Band", [low, { jsonType: "junction", type: 0, level: 0 }, high])]));
+      expect(conditionTexts()).toEqual([
+         `${pipe.transform(low)} [and] ${pipe.transform(high)}`]);
+   });
+
+   it("aRuleWithoutAConditionSaysSo", () => {
+      create(textRun("r1", [rule("Empty")]));
+      expect(conditionTexts()).toEqual(["(_#(js:no condition))"]);
+   });
+
+   it("theMatchingRuleIsMarkedNow", () => {
+      create(twoRules(), [], preview("High"));
+      expect(comp.nativeElement.querySelectorAll(".rich-title-rule-now").length).toBe(1);
+      expect(rows()[1].classList).toContain("rich-title-rule-now");
+      expect(rows()[1].textContent).toContain("_#(js:now)");
+      expect(rows()[0].textContent).not.toContain("_#(js:now)");
+      pane.preview = preview(null);
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelectorAll(".rich-title-rule-now").length).toBe(0);
+      expect(comp.nativeElement.textContent).not.toContain("_#(js:now)");
+   });
+
+   it("theDriverLineReadsThePreview", () => {
+      create(twoRules(), [], preview(null, "-3.2"));
+      expect(text(".rich-title-driver-now")).toBe("_#(js:Driver now:) -3.2");
+      pane.preview = preview(null, null);
+      comp.detectChanges();
+      expect(text(".rich-title-driver-now")).toBe("_#(js:Driver is empty)");
+      pane.preview = null;
+      comp.detectChanges();
+      expect(text(".rich-title-driver-now")).toBe("_#(js:Driver is empty)");
+   });
+
+   it("addAsksForANameThenConditions", async () => {
+      create(textRun("r1", [rule("Low", [cond(LESS_THAN, 0)], "tone:bad")]));
+      const conditions = [cond(GREATER_THAN, 10)];
+      answers.push({ value: { name: "High", renameIndex: -1 } },
+                   { value: { tableName: null, fields: [], conditionList: conditions } });
+      button("+ _#(js:Add)").click();
+      expect(opened[0].content).toBe(AddHighlightDialog);
+      expect(opened[0].options.backdrop).toBe("static");
+      expect(opened[0].instance.renameIndex).toBe(-1);
+      expect(opened[0].instance.highlights).toEqual([{ name: "Low" }]);
+      await settle();
+      comp.detectChanges();
+      expect(opened.length).toBe(2);
+      expect(opened[1].content).toBeInstanceOf(TemplateRef);
+      expect(opened[1].options).toEqual(
+         { size: "lg", backdrop: "static", windowClass: "condition-dialog" });
+      expect(pane.run.highlights.map(r => r.name)).toEqual(["Low", "High"]);
+      expect(pane.run.highlights[1].conditions).toEqual(conditions);
+      expect(changed).toBeGreaterThan(0);
+      expect(names()).toEqual(["Low", "High"]);
+      expect(rows()[1].classList).toContain("selected");
+   });
+
+   it("cancellingConditionsKeepsTheNamedRule", async () => {
+      create(textRun("r1", []));
+      answers.push({ value: { name: "High", renameIndex: -1 } }, { cancel: true });
+      button("+ _#(js:Add)").click();
+      await settle();
+      comp.detectChanges();
+      expect(opened.length).toBe(2);
+      expect(pane.run.highlights).toEqual([rule("High")]);
+      expect(conditionTexts()).toEqual(["(_#(js:no condition))"]);
+      expect(changed).toBe(1);
+   });
+
+   it("aTakenNameAddsNothing", async () => {
+      create();
+      answers.push({ value: { name: "Low", renameIndex: -1 } });
+      button("+ _#(js:Add)").click();
+      await settle();
+      expect(opened.length).toBe(1);
+      expect(pane.run.highlights.map(r => r.name)).toEqual(["Low", "High"]);
+      expect(changed).toBe(0);
+   });
+
+   it("addStopsAtEightRules", () => {
+      create(textRun("r1", many(7)));
+      const add = button("+ _#(js:Add)");
+      expect(add.disabled).toBe(false);
+      expect(add.hasAttribute("title")).toBe(false);
+      pane.run.highlights.push(rule("R7"));
+      comp.detectChanges();
+      expect(rows().length).toBe(8);
+      expect(add.disabled).toBe(true);
+      expect(add.getAttribute("title")).toBe(RULE_CAP);
+      pane.add();
+      expect(opened.length).toBe(0);
+   });
+
+   it("aRunLoadedWithNineRulesShowsAll", () => {
+      create(textRun("r1", many(9)));
+      expect(rows().length).toBe(9);
+      expect(button("+ _#(js:Add)").disabled).toBe(true);
+      expect(button("+ _#(js:Add)").getAttribute("title")).toBe(RULE_CAP);
+   });
+
+   it("editConditionsSendsOneDriverField", async () => {
+      create(twoRules(), [], preview(null, "Q3", "string"));
+      let release: (value: any) => void;
+      answers.push({ wait: new Promise(resolve => release = resolve) });
+      button("_#(js:Edit conditions)…").click();
+      const model = pane.conditionModel;
+      expect(model.tableName).toBeNull();
+      expect(model.fields.length).toBe(1);
+      expect(model.fields[0].name).toBe("Driver");
+      expect(model.fields[0].dataType).toBe("string");
+      expect(model.fields[0]).toEqual(driverField("string"));
+      const stored = pane.run.highlights[0].conditions;
+      expect(model.conditionList).toEqual(stored);
+      expect(model.conditionList).not.toBe(stored);
+      model.conditionList[0].values[0].value = 99;
+      model.conditionList.push({ jsonType: "junction", type: 1, level: 0 });
+      expect(pane.run.highlights[0].conditions).toEqual([cond(LESS_THAN, 0)]);
+      expect(changed).toBe(0);
+      const committed = [cond(GREATER_THAN, 5)];
+      release({ tableName: null, fields: [], conditionList: committed });
+      await settle();
+      expect(pane.run.highlights[0].conditions).toEqual(committed);
+      expect(changed).toBe(1);
+
+      pane.preview = null;
+      comp.detectChanges();
+      answers.push({ cancel: true });
+      button("_#(js:Edit conditions)…").click();
+      expect(pane.conditionModel.fields).toEqual([driverField("double")]);
+      await settle();
+      expect(pane.run.highlights[0].conditions).toEqual(committed);
+      expect(changed).toBe(1);
+   });
+
+   it("theConditionDialogOpensAsTheHighlightDialogOpensIt", () => {
+      create();
+      answers.push({ wait: new Promise(() => {}) });
+      button("_#(js:Edit conditions)…").click();
+      const close = vi.fn();
+      const dismiss = vi.fn();
+      const view = (opened[0].content as TemplateRef<any>).createEmbeddedView({ close, dismiss });
+      view.detectChanges();
+      const stub = ConditionDialogStub.last;
+      expect(stub).not.toBeNull();
+      expect(stub.model).toBe(pane.conditionModel);
+      expect(stub.runtimeId).toBe("rt1");
+      expect(stub.assemblyName).toBe("Chart1");
+      expect(stub.variableValues).toEqual(["region"]);
+      expect(stub.supportApply).toBe(false);
+      expect(stub.isHighlight).toBe(true);
+      expect(stub.nonSupportBrowseFields).toEqual(["Driver"]);
+      expect(stub.checkTrap).toBeUndefined();
+      const result = { tableName: null, fields: [], conditionList: [] };
+      stub.onCommit.emit(result);
+      expect(close).toHaveBeenCalledWith(result);
+      stub.onCancel.emit("cancel");
+      expect(dismiss).toHaveBeenCalledWith("cancel");
+      view.destroy();
+   });
+
+   it("theConditionsButtonSaysWhereThresholdsRun", () => {
+      create(textRun("r1", []));
+      expect(button("_#(js:Edit conditions)…").getAttribute("title")).toBe(C11);
+      expect(button("_#(js:Edit conditions)…").disabled).toBe(true);
+      create();
+      expect(button("_#(js:Edit conditions)…").getAttribute("title")).toBe(C11);
+      expect(button("_#(js:Edit conditions)…").disabled).toBe(false);
+   });
+
+   it("fieldsFollowTheRunKind", () => {
+      const fontOptions = () => Array.from<HTMLOptionElement>(
+         comp.nativeElement.querySelectorAll("#rich-title-rule-font-mode option"))
+         .map(o => o.textContent.trim());
+      const colourFields = () => comp.debugElement.queryAll(By.directive(RichTitleColorField));
+      const badgeField = () => comp.debugElement.query(By.directive(RichTitleBadgeColorField));
+
+      create();
+      expect(colourFields().length).toBe(1);
+      const colour = colourFields()[0].componentInstance as RichTitleColorField;
+      expect(colour.nullLabel).toBe("_#(js:Unchanged)");
+      expect(colour.color).toBe("tone:bad");
+      expect(colour.role).toBe("text");
+      expect(colour.tones).toBe(TONES);
+      expect(badgeField()).toBeNull();
+      expect(fontOptions()).toEqual(["_#(js:Unchanged)", "_#(js:Custom font)"]);
+      colour.colorChange.emit("#aa0000");
+      expect(pane.run.highlights[0].foreground).toBe("#aa0000");
+      expect(changed).toBe(1);
+
+      create(symbolRun([rule("Up", [cond(GREATER_THAN, 0)], "tone:good")]));
+      expect(colourFields().length).toBe(1);
+      expect(colourFields()[0].componentInstance.nullLabel).toBe("_#(js:Unchanged)");
+      expect(badgeField()).toBeNull();
+      expect(comp.nativeElement.querySelector("#rich-title-rule-font-mode")).toBeNull();
+
+      create(badgeRun([rule("Worse", [cond(GREATER_THAN, 0)], "tone:bad", "tone:bad")]));
+      pane.dark = true;
+      comp.detectChanges();
+      const badge = badgeField().componentInstance as RichTitleBadgeColorField;
+      expect(badge.noneLabel).toBe("_#(js:Unchanged)");
+      expect(badge.background).toBe("tone:bad");
+      expect(badge.foreground).toBe("tone:bad");
+      expect(badge.tones).toBe(TONES);
+      expect(badge.dark).toBe(true);
+      expect(colourFields().length).toBe(0);
+      expect(fontOptions()).toEqual(["_#(js:Unchanged)", "_#(js:Custom font)"]);
+      badge.colorsChange.emit({ background: "tone:warning", foreground: "tone:warning" });
+      expect(pane.run.highlights[0].background).toBe("tone:warning");
+      expect(pane.run.highlights[0].foreground).toBe("tone:warning");
+      expect(changed).toBe(1);
+   });
+
+   it("aRuleFontIsUnchangedOrCustom", () => {
+      const runFont = {
+         fontFamily: "Roboto", fontSize: "14", fontStyle: "normal", fontUnderline: "normal",
+         fontStrikethrough: "normal", fontWeight: "bold"
+      } as FontInfo;
+      const target = twoRules();
+      target.font = runFont;
+      create(target);
+      expect(comp.nativeElement.querySelector("font-pane")).toBeNull();
+      choose("rich-title-rule-font-mode", "custom");
+      const font = pane.run.highlights[0].font;
+      expect(font).toEqual(runFont);
+      expect(font).not.toBe(runFont);
+      expect(comp.debugElement.query(By.directive(FontPane)).componentInstance.fontModel)
+         .toBe(font);
+      choose("rich-title-rule-font-mode", "inherit");
+      expect(pane.run.highlights[0].font).toBeNull();
+      expect(comp.nativeElement.querySelector("font-pane")).toBeNull();
+      expect(changed).toBe(2);
+   });
+
+   it("theButtonsEditTheSelectedRule", async () => {
+      create(textRun("r1", [rule("A"), rule("B"), rule("C")]));
+      expect(rows()[0].classList).toContain("selected");
+      expect(button("_#(js:Up)").disabled).toBe(true);
+      expect(button("_#(js:Down)").disabled).toBe(false);
+      rows()[1].click();
+      comp.detectChanges();
+      expect(rows()[1].classList).toContain("selected");
+      button("_#(js:Up)").click();
+      comp.detectChanges();
+      expect(names()).toEqual(["B", "A", "C"]);
+      expect(rows()[0].classList).toContain("selected");
+      button("_#(js:Down)").click();
+      comp.detectChanges();
+      expect(names()).toEqual(["A", "B", "C"]);
+      expect(rows()[1].classList).toContain("selected");
+      button("_#(js:Delete)").click();
+      comp.detectChanges();
+      expect(names()).toEqual(["A", "C"]);
+      expect(rows()[1].classList).toContain("selected");
+      expect(changed).toBe(3);
+
+      answers.push({ value: { name: "Z", renameIndex: 1 } });
+      button("_#(js:Rename)").click();
+      expect(opened[0].content).toBe(AddHighlightDialog);
+      expect(opened[0].instance.renameIndex).toBe(1);
+      expect(opened[0].instance.highlights).toEqual([{ name: "A" }, { name: "C" }]);
+      await settle();
+      comp.detectChanges();
+      expect(names()).toEqual(["A", "Z"]);
+      expect(changed).toBe(4);
+
+      button("_#(js:Delete)").click();
+      comp.detectChanges();
+      expect(names()).toEqual(["A"]);
+      expect(rows()[0].classList).toContain("selected");
+      button("_#(js:Delete)").click();
+      comp.detectChanges();
+      expect(rows().length).toBe(0);
+      ["_#(js:Rename)", "_#(js:Up)", "_#(js:Down)", "_#(js:Delete)"].forEach(label => {
+         const b = button(label);
+         expect(!b || b.disabled).toBe(true);
+      });
+   });
+
+   it("theChipShowsTheRuleInTheChartsLook", () => {
+      const bad = TONES.find(t => t.name === "bad");
+      const neutral = TONES.find(t => t.name === "neutral");
+      const chips = () => rows().map(r => r.querySelector<HTMLElement>(".rich-title-rule-chip"));
+
+      create(textRun("r1", [rule("Bad", [], "tone:bad"), rule("Fixed", [], "#123456"),
+                            rule("Plain")]));
+      expect(chips()[0].style.color).toBe(rgb(bad.lightInk));
+      expect(chips()[1].style.color).toBe(rgb("#123456"));
+      expect(chips()[2].style.color).toBe("");
+      expect(chips()[0].classList).not.toContain("rich-title-rule-pill");
+      pane.dark = true;
+      comp.detectChanges();
+      expect(chips()[0].style.color).toBe(rgb(bad.darkInk));
+
+      create(badgeRun([rule("Worse", [], "tone:bad", "tone:bad"), rule("Plain")]));
+      expect(chips()[0].classList).toContain("rich-title-rule-pill");
+      expect(chips()[0].style.backgroundColor).toBe(rgb(bad.lightFill));
+      expect(chips()[0].style.color).toBe(rgb(bad.lightInk));
+      expect(chips()[1].style.backgroundColor).toBe(rgb(neutral.lightFill));
+      expect(chips()[1].style.color).toBe(rgb(neutral.lightInk));
+   });
+
+   it("hintInsertsASymbolAndABadge", () => {
+      create();
+      expect(text(".rich-title-hint")).toContain("_#(js:Only colour shows what this rule means.)");
+      let expected: RichTitleDraft = JSON.parse(JSON.stringify(draft));
+      insertDirectionSymbol(expected, expected.cells[0], expected.cells[0].runs[0]);
+      button("+ _#(js:Up/down symbol)").click();
+      expect(draft).toEqual(expected);
+      expect(draft.cells[0].runs.map(r => r.type)).toEqual(["symbol", "text"]);
+      expect(changed).toBe(1);
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector(".rich-title-hint")).toBeNull();
+
+      create();
+      expected = JSON.parse(JSON.stringify(draft));
+      insertStateBadge(expected, expected.cells[0], expected.cells[0].runs[0]);
+      button("+ _#(js:State badge)").click();
+      expect(draft).toEqual(expected);
+      expect(draft.cells[0].runs.map(r => r.type)).toEqual(["text", "badge"]);
+      expect(changed).toBe(1);
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector(".rich-title-hint")).toBeNull();
+   });
+
+   it("hintShowsTheCapMessageWhenFull", () => {
+      create(twoRules(), Array.from({ length: 11 }, (_, i) => textRun("o" + i, null, null)));
+      expect(text(".rich-title-hint")).not.toContain(capMessage("runs"));
+      button("+ _#(js:Up/down symbol)").click();
+      comp.detectChanges();
+      expect(draft.cells[0].runs.length).toBe(12);
+      expect(text(".rich-title-hint")).toContain(capMessage("runs"));
+      button("+ _#(js:State badge)").click();
+      comp.detectChanges();
+      expect(draft.cells[0].runs.length).toBe(12);
+      expect(text(".rich-title-hint")).toContain(capMessage("runs"));
+      expect(changed).toBe(0);
+   });
+
+   it("aBadgeHintTurnsOnTheStateWord", () => {
+      create(badgeRun([rule("Worse", [cond(GREATER_THAN, 0)], "tone:bad", "tone:bad")]));
+      expect(text(".rich-title-hint")).toContain("_#(js:Only colour shows the state.)");
+      expect(button("+ _#(js:Up/down symbol)")).toBeUndefined();
+      button("_#(js:Show state word)").click();
+      expect(pane.run.showStateWord).toBe(true);
+      expect(changed).toBe(1);
+      comp.detectChanges();
+      expect(comp.nativeElement.querySelector(".rich-title-hint")).toBeNull();
+   });
+
+   it("aSymbolGetsNoHint", () => {
+      create(symbolRun([rule("Up", [cond(GREATER_THAN, 0)], "tone:good")]));
+      expect(comp.nativeElement.querySelector(".rich-title-hint")).toBeNull();
+   });
+});
