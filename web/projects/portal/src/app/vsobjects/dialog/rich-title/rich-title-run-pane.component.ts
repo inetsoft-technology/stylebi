@@ -108,6 +108,11 @@ export class RichTitleRunPane {
       this.changed.emit();
    }
 
+   setValueRun(on: boolean): void {
+      this.run.valueRun = on;
+      this.changed.emit();
+   }
+
    setHideWhenEmpty(on: boolean): void {
       this.run.hideWhenEmpty = on;
       this.changed.emit();

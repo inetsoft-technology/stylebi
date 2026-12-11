@@ -173,4 +173,51 @@ describe("RichTitleCellPane", () => {
       expect(pane.cell.hideWhenNarrow).toBe(true);
       expect(changed).toBe(1);
    });
+
+   function wrapBox(): HTMLInputElement {
+      return comp.nativeElement.querySelector("#rich-title-wrap");
+   }
+
+   it("Wrap is enabled in a fill column", () => {
+      create();
+      const box = wrapBox();
+      expect(box.disabled).toBe(false);
+      expect(box.checked).toBe(false);
+      expect(box.labels[0].textContent.trim()).toBe("_#(js:Wrap, up to 2 lines)");
+      expect(box.closest("span").hasAttribute("title")).toBe(false);
+   });
+
+   it("Wrap is disabled with the tooltip outside a fill column and keeps a stored true", () => {
+      create();
+      pane.cell = draft.cells[1];
+      pane.cell.wrap = true;
+      comp.detectChanges();
+      const box = wrapBox();
+      expect(box.disabled).toBe(true);
+      expect(box.checked).toBe(true);
+      expect(box.closest("span").getAttribute("title"))
+         .toBe("_#(js:Only cells in a fill column wrap)");
+      expect(pane.cell.wrap).toBe(true);
+   });
+
+   it("Wrap is enabled for a span reaching a fill column", () => {
+      create();
+      pane.cell = draft.cells[2];
+      comp.detectChanges();
+      expect(wrapBox().disabled).toBe(true);
+      draft.cells[2].col = 0;
+      draft.cells[2].colSpan = 2;
+      comp.detectChanges();
+      expect(wrapBox().disabled).toBe(false);
+   });
+
+   it("checking Wrap sets it and emits changed", () => {
+      create();
+      check("rich-title-wrap", true);
+      expect(pane.cell.wrap).toBe(true);
+      expect(changed).toBe(1);
+      check("rich-title-wrap", false);
+      expect(pane.cell.wrap).toBe(false);
+      expect(changed).toBe(2);
+   });
 });

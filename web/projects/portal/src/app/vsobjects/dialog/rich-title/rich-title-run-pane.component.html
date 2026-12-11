@@ -209,6 +209,13 @@
       <label class="form-check-label" for="rich-title-state-word">_#(js:Show state word)</label>
     </div>
   }
+  @if (run.type === 'text') {
+    <div class="form-check">
+      <input class="form-check-input" type="checkbox" id="rich-title-value-run"
+        [checked]="!!run.valueRun" (change)="setValueRun($any($event.target).checked)">
+      <label class="form-check-label" for="rich-title-value-run">_#(js:Value run: shrink to fit, never cut off)</label>
+    </div>
+  }
   <div class="form-check">
     <input class="form-check-input" type="checkbox" id="rich-title-hide-empty"
       [checked]="run.hideWhenEmpty" (change)="setHideWhenEmpty($any($event.target).checked)">

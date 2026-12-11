@@ -21,7 +21,7 @@ import { NumberStepperComponent } from "../../../widget/number-stepper/number-st
 import {
    RichTitleCellDraft, RichTitleDraft, RichTitlePaddingDraft, RichTitleTone
 } from "./rich-title-draft";
-import { maxColSpan, maxRowSpan } from "./rich-title-draft-ops";
+import { maxColSpan, maxRowSpan, spansFillColumn } from "./rich-title-draft-ops";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 
 @Component({
@@ -45,6 +45,17 @@ export class RichTitleCellPane {
 
    get colSpanMax(): number {
       return maxColSpan(this.draft, this.cell);
+   }
+
+   readonly wrapTitle = "_#(js:Only cells in a fill column wrap)";
+
+   get canWrap(): boolean {
+      return spansFillColumn(this.draft, this.cell);
+   }
+
+   setWrap(on: boolean): void {
+      this.cell.wrap = on;
+      this.changed.emit();
    }
 
    setBox(on: boolean): void {

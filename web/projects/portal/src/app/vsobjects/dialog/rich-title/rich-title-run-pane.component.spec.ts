@@ -467,6 +467,29 @@ describe("RichTitleRunPane", () => {
       }];
    }
 
+   it("the Value run box shows only for a text run", () => {
+      create();
+      const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-value-run");
+      expect(box).not.toBeNull();
+      expect(box.checked).toBe(false);
+      expect(box.labels[0].textContent.trim())
+         .toBe("_#(js:Value run: shrink to fit, never cut off)");
+      symbolRun();
+      expect(comp.nativeElement.querySelector("#rich-title-value-run")).toBeNull();
+      badgeRun();
+      expect(comp.nativeElement.querySelector("#rich-title-value-run")).toBeNull();
+   });
+
+   it("checking Value run sets it and emits changed", () => {
+      create();
+      check("rich-title-value-run", true);
+      expect(pane.run.valueRun).toBe(true);
+      expect(changed).toBe(1);
+      check("rich-title-value-run", false);
+      expect(pane.run.valueRun).toBe(false);
+      expect(changed).toBe(2);
+   });
+
    it("hideWhenEmptyOnEveryKind", () => {
       for(const make of [() => create(), symbolRun, () => badgeRun()]) {
          make();
