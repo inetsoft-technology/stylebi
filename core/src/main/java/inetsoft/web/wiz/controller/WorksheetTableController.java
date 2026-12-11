@@ -105,6 +105,14 @@ public class WorksheetTableController {
          return worksheetTableService.deleteTables(request, user);
       }
       catch(Exception e) {
+         // a refusal is not a delete failure; the local handler answers it as 403
+         inetsoft.web.wiz.WizPermissionDeniedException denied =
+            inetsoft.web.wiz.WizPermissionDeniedException.translate(e);
+
+         if(denied != null) {
+            throw denied;
+         }
+
          DeleteWorksheetTablesResponse response = new DeleteWorksheetTablesResponse();
          response.setSuccess(false);
          response.setErrorMessage(e.getMessage());
