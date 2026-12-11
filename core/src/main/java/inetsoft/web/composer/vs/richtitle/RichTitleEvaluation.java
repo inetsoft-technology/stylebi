@@ -19,6 +19,7 @@ package inetsoft.web.composer.vs.richtitle;
 
 import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.uql.viewsheet.DynamicValue;
+import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.slf4j.Logger;
@@ -35,12 +36,27 @@ public final class RichTitleEvaluation {
    }
 
    /**
-    * Runs each value in the scope of the assembly. A failing value keeps its old runtime value
-    * and does not stop the rest.
+    * Runs each value in the scope of the assembly, then tests the title's rules against the
+    * new values. A failing value keeps its old runtime value and does not stop the rest.
     * @param box the sandbox, or null to run nothing.
+    * @param rt the rich title whose rules are tested, or null to only run the values.
     */
-   public static void execute(ViewsheetSandbox box, String name, List<DynamicValue> values) {
-      if(box == null || name == null || values == null) {
+   public static void evaluate(ViewsheetSandbox box, VSAssembly assembly,
+                               List<DynamicValue> values, RichTitle rt)
+   {
+      if(box == null || assembly == null) {
+         return;
+      }
+
+      execute(box, assembly.getAbsoluteName(), values);
+
+      if(rt != null) {
+         box.matchRichTitle(assembly, rt);
+      }
+   }
+
+   private static void execute(ViewsheetSandbox box, String name, List<DynamicValue> values) {
+      if(name == null || values == null) {
          return;
       }
 
@@ -62,13 +78,13 @@ public final class RichTitleEvaluation {
     * @return the plain title a rich title converts to: a single text run as written, else the
     *         evaluated text of its cells flattened.
     */
-   public static String plainValue(ViewsheetSandbox box, String name, RichTitle rich,
+   public static String plainValue(ViewsheetSandbox box, VSAssembly assembly, RichTitle rich,
                                    VSCompositeFormat titleFormat)
    {
       List<TitleRun> runs = rich.getRuns();
 
       if(runs.size() != 1 || !RichTitleText.isPlainText(runs.get(0))) {
-         execute(box, name, rich.getDynamicValues());
+         evaluate(box, assembly, rich.getDynamicValues(), rich);
       }
 
       return RichTitleText.plainValue(rich, titleFormat);

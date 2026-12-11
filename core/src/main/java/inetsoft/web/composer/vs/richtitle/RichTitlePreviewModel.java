@@ -20,6 +20,8 @@ package inetsoft.web.composer.vs.richtitle;
 import inetsoft.uql.viewsheet.internal.richtitle.ResolvedRichTitle;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * A draft resolved as the chart would draw it.
@@ -129,6 +131,17 @@ public class RichTitlePreviewModel implements Serializable {
       this.dark = dark;
    }
 
+   /**
+    * @return the match and driver of each run, in reading order.
+    */
+   public List<RichTitleRunPreview> getRuns() {
+      return runs;
+   }
+
+   public void setRuns(List<RichTitleRunPreview> runs) {
+      this.runs = runs == null ? new ArrayList<>() : runs;
+   }
+
    private ResolvedRichTitle title;
    private boolean dark;
    private int laneWidth;
@@ -139,4 +152,5 @@ public class RichTitlePreviewModel implements Serializable {
    private boolean sample;
    private String plainValue;
    private String flatText;
+   private List<RichTitleRunPreview> runs = new ArrayList<>();
 }

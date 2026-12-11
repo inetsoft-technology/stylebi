@@ -21,6 +21,10 @@ import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
+import inetsoft.uql.XCondition;
+import inetsoft.uql.schema.XSchema;
+import inetsoft.uql.viewsheet.DynamicValue;
+import inetsoft.uql.viewsheet.VSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.internal.richtitle.*;
 import org.junit.jupiter.api.Tag;
@@ -29,6 +33,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -45,7 +51,7 @@ class RichTitleEvaluationTest {
    @Test
    void aSingleTextRunIsNotEvaluated() throws Exception {
       ViewsheetSandbox box = mock(ViewsheetSandbox.class);
-      String value = RichTitleEvaluation.plainValue(box, "Chart1", titleOf(new TextRun("r", "=x")),
+      String value = RichTitleEvaluation.plainValue(box, chart(), titleOf(new TextRun("r", "=x")),
                                                     new VSCompositeFormat());
 
       assertEquals("=x", value);
@@ -57,11 +63,53 @@ class RichTitleEvaluationTest {
       ViewsheetSandbox box = mock(ViewsheetSandbox.class);
       BadgeRun badge = new BadgeRun("b", "OK");
       badge.setLeading(SymbolShape.UP);
-      String value = RichTitleEvaluation.plainValue(box, "Chart1", titleOf(badge),
+      String value = RichTitleEvaluation.plainValue(box, chart(), titleOf(badge),
                                                     new VSCompositeFormat());
 
       assertEquals("up OK", value);
       verify(box, atLeastOnce()).executeDynamicValues(eq("Chart1"), any());
+   }
+
+   @Test
+   void evaluateRunsThenMatches() throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      // runs "=2" as the chart's scope would
+      doAnswer(call -> {
+         List<DynamicValue> values = call.getArgument(1);
+         values.stream().filter(v -> "=2".equals(v.getDValue())).forEach(v -> v.setRValue(2));
+         return null;
+      }).when(box).executeDynamicValues(any(), any());
+      doCallRealMethod().when(box).matchRichTitle(any(), any());
+      TextRun run = new TextRun("r", "x");
+      run.setDriver("=2");
+      RunHighlightGroup group = new RunHighlightGroup();
+      group.addHighlight("Up", RichTitleRuleFixtures.rule("Up", XSchema.DOUBLE,
+                                                         XCondition.GREATER_THAN, 1.0));
+      run.setHighlightGroup(group);
+      RichTitle title = titleOf(run);
+
+      RichTitleEvaluation.evaluate(box, chart(), title.getDynamicValues(), title);
+
+      assertEquals("Up", run.getMatchName());
+   }
+
+   @Test
+   void aTitleWithoutRulesIsNotMatched() throws Exception {
+      ViewsheetSandbox box = mock(ViewsheetSandbox.class);
+      doCallRealMethod().when(box).matchRichTitle(any(), any());
+      RichTitle title = titleOf(new TextRun("r", "=x"));
+
+      RichTitleEvaluation.evaluate(box, chart(), title.getDynamicValues(), title);
+      RichTitleEvaluation.evaluate(box, chart(), title.getDynamicValues(), null);
+
+      verify(box, never()).getConditionAssetQuerySandbox(any());
+      verify(box, never()).getAllVariables();
+   }
+
+   private static VSAssembly chart() {
+      VSAssembly chart = mock(VSAssembly.class);
+      when(chart.getAbsoluteName()).thenReturn("Chart1");
+      return chart;
    }
 
    private static RichTitle titleOf(TitleRun run) {

@@ -32,6 +32,8 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Insets;
 import java.security.Principal;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Opens a chart's title in the rich title dialog and resolves the dialog's drafts.
@@ -116,8 +118,9 @@ public class RichTitleDialogService {
       }
 
       ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
+      VSAssembly assembly = rvs.getViewsheet().getAssembly(objectId);
       // a failed expression leaves its run's value null
-      RichTitleEvaluation.execute(box, objectId, rich.getDynamicValues());
+      RichTitleEvaluation.evaluate(box, assembly, rich.getDynamicValues(), rich);
 
       ResolvedRichTitle resolved = copy.resolveRichTitle();
       Insets insets = copy.getRichTitleInsets();
@@ -137,7 +140,24 @@ public class RichTitleDialogService {
       model.setSample(RichTitleSample.isCut(box, objectId));
       model.setPlainValue(RichTitleText.plainValue(rich, titleFormat));
       model.setFlatText(RichTitleText.flatten(rich, titleFormat));
+      model.setRuns(runPreviews(rich));
       return model;
+   }
+
+   /**
+    * @return each run's match and driver, in reading order.
+    */
+   private static List<RichTitleRunPreview> runPreviews(RichTitle rich) {
+      List<RichTitleRunPreview> runs = new ArrayList<>();
+
+      for(TitleRun run : rich.getRuns()) {
+         Object driver = run.getDriverValue();
+         runs.add(new RichTitleRunPreview(run.getId(), run.getMatchName(),
+                                          RichTitleMatch.driverType(driver),
+                                          RichTitleMatch.driverText(driver)));
+      }
+
+      return runs;
    }
 
    /**

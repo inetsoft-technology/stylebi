@@ -726,7 +726,6 @@ public class ComposerObjectService {
       RichTitle stored = info.getRichTitle();
       RichTitleDraft draft = event.getDraft();
       ViewsheetSandbox box = rvs.getViewsheetSandbox().orElse(null);
-      String name = assembly.getAbsoluteName();
 
       if(event.isToPlain()) {
          if(stored == null) {
@@ -736,7 +735,7 @@ public class ComposerObjectService {
          VSCompositeFormat titleFormat = info.getFormatInfo().getFormat(TITLEPATH, false);
          // the dialog's unsaved draft wins over the stored title
          String plain = draft == null ? RichTitleText.plainValue(stored, titleFormat) :
-            RichTitleEvaluation.plainValue(box, name, RichTitleDrafts.toRichTitle(draft),
+            RichTitleEvaluation.plainValue(box, assembly, RichTitleDrafts.toRichTitle(draft),
                                            titleFormat);
          info.setTitleValue(plain);
          info.setRichTitle(null);
@@ -753,8 +752,9 @@ public class ComposerObjectService {
          }
       }
 
-      // the new values have no runtime value until run
-      RichTitleEvaluation.execute(box, name, info.getTitleDynamicValues());
+      // the new values have no runtime value until run, nor the runs a match
+      RichTitleEvaluation.evaluate(box, assembly, info.getTitleDynamicValues(),
+                                   info.getRichTitle());
       coreLifecycleService.refreshVSAssembly(rvs, assembly, dispatcher);
       return null;
    }

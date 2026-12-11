@@ -45,12 +45,15 @@ import inetsoft.uql.util.*;
 import inetsoft.uql.viewsheet.*;
 import inetsoft.uql.viewsheet.graph.*;
 import inetsoft.uql.viewsheet.internal.*;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitle;
+import inetsoft.uql.viewsheet.internal.richtitle.RichTitleMatch;
 import inetsoft.util.*;
 import inetsoft.util.audit.ExecutionBreakDownRecord;
 import inetsoft.util.log.LogContext;
 import inetsoft.util.profile.ProfileUtils;
 import inetsoft.util.script.*;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
+import inetsoft.util.script.graal.pool.WorksheetScriptEnv;
 import inetsoft.util.stall.LockStallException;
 import inetsoft.util.swap.DataUnavailable;
 import inetsoft.util.swap.SwapFileReadException;
@@ -5683,6 +5686,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
          executeViewDynamicValues(name, assembly);
 
+         if(assembly instanceof ChartVSAssembly chart) {
+            matchRichTitle(chart, chart.getChartInfo().getRichTitle());
+         }
+
          List<DynamicValue> hvalues = assembly.getHyperlinkDynamicValues();
 
          try{
@@ -6929,6 +6936,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             executeDynamicValues(assembly.getName(), values);
          }
 
+         if(chart != null) {
+            matchRichTitle(chart, chart.getChartInfo().getRichTitle());
+         }
+
          if(out) {
             values = assembly.getOutputDynamicValues();
             executeDynamicValues(assembly.getName(), values);
@@ -7289,6 +7300,46 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       executeDynamicValues(name, strict);
+   }
+
+   /**
+    * Tests the rules of a rich title's runs against their drivers, keeping each run's match.
+    * Run it after the title's values are executed. Inside a match of the same chart on this
+    * thread it does nothing.
+    * @param assembly the chart the title belongs to.
+    * @param rt the rich title, or null for none.
+    */
+   public void matchRichTitle(VSAssembly assembly, RichTitle rt) {
+      if(rt == null || !rt.hasRules()) {
+         return;
+      }
+
+      // a threshold reading the chart's data gets here again through getData()
+      Set<String> matching = matchingTitles.get();
+      String key = assembly.getAbsoluteName();
+
+      if(!matching.add(key)) {
+         return;
+      }
+
+      AssetQuerySandbox qbox = null;
+
+      try {
+         qbox = getConditionAssetQuerySandbox(assembly.getViewsheet());
+         RichTitleMatch.match(rt, getAllVariables(), qbox);
+      }
+      finally {
+         matching.remove(key);
+
+         if(matching.isEmpty()) {
+            matchingTitles.remove();
+         }
+
+         // a throwaway sandbox, release the contexts its expressions used
+         if(qbox != null && qbox.peekScriptEnv() instanceof WorksheetScriptEnv env) {
+            env.retire();
+         }
+      }
    }
 
    /**
@@ -9652,6 +9703,9 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       ThreadLocal.withInitial(() -> 0);
    private static final ThreadLocal<Set<String>> execAssemblies =
            ThreadLocal.withInitial(HashSet::new);
+   // charts whose rich title rules this thread is matching
+   private static final ThreadLocal<Set<String>> matchingTitles =
+      ThreadLocal.withInitial(HashSet::new);
    private static final Logger LOG = LoggerFactory.getLogger(ViewsheetSandbox.class);
    private static final String FORM_OPTION = "__FORM_OPTION__";
    private static final String DEBOUNCER_KEY = "ViewsheetSandbox.debouncer";

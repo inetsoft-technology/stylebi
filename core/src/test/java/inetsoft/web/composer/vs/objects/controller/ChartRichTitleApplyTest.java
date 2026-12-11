@@ -17,7 +17,10 @@
  */
 package inetsoft.web.composer.vs.objects.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import inetsoft.analytic.composition.ViewsheetService;
+import inetsoft.report.composition.execution.ViewsheetSandbox;
 import inetsoft.test.*;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.internal.ChartVSAssemblyInfo;
@@ -42,6 +45,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
+
+import java.io.IOException;
+import java.io.InputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -104,6 +110,66 @@ class ChartRichTitleApplyTest {
                    info().getTitleValue());
    }
 
+   @Test
+   void anAppliedVariableRuleDrawsItsColour() throws Exception {
+      RichTitleDraft draft = ruledDraft(variable("limit"));
+      box().getVariableTable().put("limit", 9);
+
+      assertNotEquals(RED, firstRunColor(apply(draft, false)), "premise: no match, no red");
+
+      box().getVariableTable().put("limit", 3);
+
+      assertEquals(RED, firstRunColor(apply(draft, false)));
+   }
+
+   @Test
+   void anAppliedExpressionRuleDrawsItsColour() throws Exception {
+      assertEquals(RED, firstRunColor(apply(ruledDraft(expression("1+1")), false)));
+      assertNotEquals(RED, firstRunColor(apply(ruledDraft(expression("5+1")), false)),
+                      "the threshold is evaluated");
+   }
+
+   // a title "Sales" driven by 5, red when Driver > the threshold, as the browser sends it
+   private static RichTitleDraft ruledDraft(ObjectNode threshold) throws IOException {
+      ObjectNode rule;
+
+      try(InputStream in = ChartRichTitleApplyTest.class.getResourceAsStream(SEEDED_PAIR)) {
+         rule = (ObjectNode) MAPPER.readTree(in).get(0);
+      }
+
+      rule.put("name", "Hot");
+      rule.put("foreground", RED);
+      rule.putNull("background");
+      ((ObjectNode) rule.get("conditions").get(0))
+         .set("values", MAPPER.createArrayNode().add(threshold));
+      ObjectNode tree = MAPPER.valueToTree(RichTitleDrafts.fromPlain("Sales"));
+      ObjectNode run = (ObjectNode) tree.get("cells").get(0).get("runs").get(0);
+      run.put("driver", "5");
+      run.set("highlights", MAPPER.createArrayNode().add(rule));
+      return MAPPER.treeToValue(tree, RichTitleDraft.class);
+   }
+
+   private static ObjectNode variable(String name) {
+      return MAPPER.createObjectNode().put("value", "$(" + name + ")").put("type", "VARIABLE");
+   }
+
+   private static ObjectNode expression(String script) {
+      ObjectNode value = MAPPER.createObjectNode().put("expression", script).put("type", 0);
+      ObjectNode node = MAPPER.createObjectNode().put("type", "EXPRESSION");
+      node.set("value", value);
+      return node;
+   }
+
+   private static String firstRunColor(VSChartModel model) {
+      assertNotNull(model.getRichTitle(), "premise: the chart draws a rich title");
+      return model.getRichTitle().getCells().get(0).getLines().get(0).getRuns().get(0)
+         .getColor();
+   }
+
+   private ViewsheetSandbox box() {
+      return composer.getRuntimeViewsheet().getViewsheetSandbox().orElseThrow();
+   }
+
    // the chart model of the refresh the event sent
    private VSChartModel apply(RichTitleDraft draft, boolean toPlain) throws Exception {
       ChangeRichTitleEvent event = new ChangeRichTitleEvent();
@@ -153,4 +219,7 @@ class ChartRichTitleApplyTest {
 
    private static final String ASSET_ID = "1^128^__NULL__^TEST_GraphRender";
    private static final String CHART = "Chart1";
+   private static final String RED = "#ff0000";
+   private static final String SEEDED_PAIR = "/inetsoft/web/composer/vs/richtitle/seeded-pair.json";
+   private static final ObjectMapper MAPPER = new ObjectMapper();
 }

@@ -18,6 +18,8 @@
 package inetsoft.web.composer.vs.richtitle;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import inetsoft.analytic.composition.ViewsheetService;
 import inetsoft.report.composition.RuntimeViewsheet;
 import inetsoft.report.composition.execution.AssetDataCache;
@@ -29,6 +31,7 @@ import inetsoft.test.*;
 import inetsoft.uql.XTable;
 import inetsoft.uql.asset.EmbeddedTableAssembly;
 import inetsoft.uql.asset.MirrorTableAssembly;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.viewsheet.ChartVSAssembly;
 import inetsoft.uql.viewsheet.VSCompositeFormat;
 import inetsoft.uql.viewsheet.Viewsheet;
@@ -46,6 +49,9 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 
@@ -342,6 +348,111 @@ class RichTitleDialogServiceTest {
       assertEquals("=revenue", model.getPlainValue());
    }
 
+   @Test
+   void thePreviewShowsTheMatchAndTheDriver() throws Exception {
+      ObjectNode badge = runNode("badge", "r2", "vs Q2");
+      badge.put("driver", "-3.2");
+      badge.set("highlights", seededPair());
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request(draftWith(badge)), null);
+
+      assertEquals(List.of("title", "r2"),
+                   model.getRuns().stream().map(RichTitleRunPreview::getId).toList());
+      RichTitleRunPreview run = model.getRuns().get(1);
+      assertEquals("Worse", run.getMatch());
+      assertEquals(XSchema.DOUBLE, run.getDriverType());
+      assertEquals("-3.2", run.getDriverText());
+      ResolvedRun pill = resolvedRuns(model).stream()
+         .filter(r -> "badge".equals(r.getKind())).findFirst().orElseThrow();
+      assertEquals(Tone.BAD.fill(false), pill.getBadge().getAwtFill());
+   }
+
+   @Test
+   void aTextDriverPreviewsAsAString() throws Exception {
+      ObjectNode text = runNode("text", "r2", "West");
+      text.put("driver", "=('West')");
+      text.put("hideWhenEmpty", true);
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request(draftWith(text)), null);
+
+      RichTitleRunPreview run = model.getRuns().get(1);
+      assertEquals("r2", run.getId());
+      assertEquals(XSchema.STRING, run.getDriverType());
+      assertEquals("West", run.getDriverText());
+      assertNull(run.getMatch());
+   }
+
+   @Test
+   void anEmptyDriverPreviewsAsANumber() throws Exception {
+      ObjectNode symbol = runNode("symbol", "r2", "");
+      symbol.put("shape", "AUTO");
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request(draftWith(symbol)), null);
+
+      RichTitleRunPreview run = model.getRuns().get(1);
+      assertEquals("r2", run.getId());
+      assertEquals(XSchema.DOUBLE, run.getDriverType());
+      assertNull(run.getDriverText());
+      assertNull(run.getMatch());
+   }
+
+   @Test
+   void aVariableRulePreviewsItsMatch() throws Exception {
+      ObjectNode rule = (ObjectNode) seededPair().get(0);
+      rule.put("name", "Hot");
+      rule.put("foreground", "#ff0000");
+      rule.putNull("background");
+      ((ObjectNode) rule.get("conditions").get(0)).set("values", MAPPER.createArrayNode()
+         .add(MAPPER.createObjectNode().put("value", "$(limit)").put("type", "VARIABLE")));
+      ObjectNode text = runNode("text", "r2", "Up");
+      text.put("driver", "5");
+      text.set("highlights", MAPPER.createArrayNode().add(rule));
+      box().getVariableTable().put("limit", 3);
+
+      RichTitlePreviewModel model = service.preview(id(), CHART, request(draftWith(text)), null);
+
+      assertEquals("Hot", model.getRuns().get(1).getMatch());
+      ResolvedRun up = resolvedRuns(model).stream()
+         .filter(r -> "Up".equals(r.getText())).findFirst().orElseThrow();
+      assertEquals("#ff0000", up.getColor());
+   }
+
+   // a plain "Sales" title followed by the run, in the browser's form
+   private static RichTitleDraft draftWith(ObjectNode run) throws IOException {
+      ObjectNode tree = MAPPER.valueToTree(RichTitleDrafts.fromPlain("Sales"));
+      ((ArrayNode) tree.get("cells").get(0).get("runs")).add(run);
+      return MAPPER.treeToValue(tree, RichTitleDraft.class);
+   }
+
+   private static ObjectNode runNode(String type, String id, String value) {
+      ObjectNode run = MAPPER.createObjectNode();
+      run.put("type", type);
+      run.put("id", id);
+      run.put("value", value);
+      return run;
+   }
+
+   // the rules the browser sends for a higher-is-better badge
+   private static ArrayNode seededPair() throws IOException {
+      try(InputStream in =
+             RichTitleDialogServiceTest.class.getResourceAsStream("seeded-pair.json"))
+      {
+         return (ArrayNode) MAPPER.readTree(in);
+      }
+   }
+
+   private static List<ResolvedRun> resolvedRuns(RichTitlePreviewModel model) {
+      List<ResolvedRun> runs = new ArrayList<>();
+
+      for(ResolvedCell cell : model.getTitle().getCells()) {
+         for(ResolvedLine line : cell.getLines()) {
+            runs.addAll(line.getRuns());
+         }
+      }
+
+      return runs;
+   }
+
    private String previewBackground() throws Exception {
       return service.preview(id(), CHART, request(RichTitleDrafts.fromPlain("Sales")), null)
          .getBackground();
@@ -409,4 +520,5 @@ class RichTitleDialogServiceTest {
    private static final String CHART = "Chart1";
    private static final String TABLE = "RegionalProductSales";
    private static final int SAMPLE = 100;
+   private static final ObjectMapper MAPPER = new ObjectMapper();
 }
