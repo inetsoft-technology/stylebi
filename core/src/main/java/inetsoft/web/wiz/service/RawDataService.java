@@ -34,8 +34,10 @@ import inetsoft.uql.asset.*;
 import inetsoft.uql.asset.internal.AssetUtil;
 import inetsoft.uql.jdbc.*;
 import inetsoft.util.CoreTool;
+import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.util.TimedQueue;
+import inetsoft.util.script.ScriptException;
 import inetsoft.web.portal.controller.database.DataSourceService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,6 +47,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -70,7 +73,7 @@ public class RawDataService {
       AbstractSheet sheet = assetRepository.getSheet(entry, principal, true, AssetContent.ALL);
 
       if(!(sheet instanceof Worksheet)) {
-         throw new RuntimeException("Worksheet " + wsId + " not found.");
+         throw new IllegalArgumentException("Worksheet " + wsId + " not found.");
       }
 
       AssetQuerySandbox box = new AssetQuerySandbox((Worksheet) sheet);
@@ -87,7 +90,8 @@ public class RawDataService {
       }
 
       if(targetTable == null) {
-         throw new RuntimeException("Table " + tableName + " not found.");
+         // user-fixable (a wrong table name), so 400 with the name, not the generic 500
+         throw new IllegalArgumentException("Table " + tableName + " not found.");
       }
 
       TableLens lens;
@@ -100,8 +104,7 @@ public class RawDataService {
             String cause = XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.get();
             XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.remove();
 
-            throw new RuntimeException("Table " + tableName + " produced no data" +
-                                       (cause == null || cause.isBlank() ? "." : ": " + cause));
+            throw producedNoData(tableName, cause);
          }
 
          // a failed query degrades to sample rows (999/XXX); fail like worksheet preview does
@@ -158,7 +161,8 @@ public class RawDataService {
       }
 
       if(targetTable == null) {
-         throw new RuntimeException("Table " + tableName + " not found.");
+         // user-fixable (a wrong table name), so 400 with the name, not the generic 500
+         throw new IllegalArgumentException("Table " + tableName + " not found.");
       }
 
       TableLens lens;
@@ -178,8 +182,7 @@ public class RawDataService {
             String cause = XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.get();
             XNodeMetaTable.LAST_FAILED_QUERY_MESSAGE.remove();
 
-            throw new RuntimeException("Table " + tableName + " produced no data" +
-                                       (cause == null || cause.isBlank() ? "." : ": " + cause));
+            throw producedNoData(tableName, cause);
          }
 
          // a failed query degrades to sample rows (999/XXX); fail like worksheet preview does
@@ -271,16 +274,70 @@ public class RawDataService {
    }
 
    /**
-    * Wraps an export failure with the table name. A user-fixable failure
-    * ({@link IllegalArgumentException}: a failed query, a read that stopped on a database error)
-    * stays an {@code IllegalArgumentException} so {@code WizControllerErrorHandler} answers 400
-    * with the cause; wrapping it in a plain {@code RuntimeException} turned it into a cause-less
-    * 500 (Bug #83813).
+    * The table read returned no lens. When the query layer recorded why, that is a user-fixable
+    * failure of the table's own definition (a condition or expression the database or script
+    * engine rejected), so it is an {@link IllegalArgumentException} the wiz error advice answers
+    * with 400 and the cause; without a recorded cause nothing says it is user-fixable.
+    */
+   private static RuntimeException producedNoData(String tableName, String cause) {
+      if(cause == null || cause.isBlank()) {
+         return new RuntimeException("Table " + tableName + " produced no data.");
+      }
+
+      return new IllegalArgumentException("Table " + tableName + " produced no data: " + cause);
+   }
+
+   /**
+    * Wraps an export failure with the table name and classifies it for
+    * {@code WizControllerErrorHandler}. A user-fixable failure keeps the cause in a 400
+    * ({@link IllegalArgumentException}): one already raised as such (a failed query, a read that
+    * stopped on a database error, a table that is not there), and any failure whose cause chain
+    * holds a script, expression, message or SQL error, which the table's own definition or data
+    * caused. A read that was only interrupted is a 503 ({@link RetryableExportException}). Anything
+    * else (a NullPointerException, say) stays a plain {@code RuntimeException}, a logged 500 for a
+    * genuine StyleBI bug. Wrapping everything in a plain {@code RuntimeException} turned every
+    * user-fixable failure into a cause-less 500 (Bug #83813). A failure after the first byte was
+    * written cannot be classified: the response is already committed.
     */
    private static RuntimeException exportFailure(String tableName, Exception e) {
       String message = "Failed to export worksheet table '" + tableName + "': " + e.getMessage();
-      return e instanceof IllegalArgumentException
+
+      if(e instanceof RetryableExportException) {
+         return new RetryableExportException(message, e);
+      }
+
+      return e instanceof IllegalArgumentException || isUserFixable(e)
          ? new IllegalArgumentException(message, e) : new RuntimeException(message, e);
+   }
+
+   private static boolean isUserFixable(Throwable e) {
+      Throwable t = e;
+
+      for(int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) {
+         if(t instanceof ScriptException || t instanceof MessageException ||
+            t instanceof SQLException)
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * A read that was interrupted, not one that cannot succeed: the caller can ask again. Answered
+    * as 503 by {@code WizControllerErrorHandler}, which sends the reason in {@code error}; the
+    * message is the reason alone so callers that print {@code getMessage()} stay readable.
+    */
+   public static final class RetryableExportException extends ResponseStatusException {
+      public RetryableExportException(String message, Throwable cause) {
+         super(HttpStatus.SERVICE_UNAVAILABLE, message, cause);
+      }
+
+      @Override
+      public String getMessage() {
+         return getReason();
+      }
    }
 
    private void writeCsvContent(TableLens lens, OutputStream outputStream,
@@ -361,9 +418,9 @@ public class RawDataService {
             AssetDataCache.getLoadException(lens));
       }
 
-      throw new RuntimeException(
+      throw new RetryableExportException(
          "the read was cancelled before it finished (the query was stopped, e.g. the worksheet " +
-         "was closed or loading was cancelled), so the rows are incomplete. Retry.");
+         "was closed or loading was cancelled), so the rows are incomplete. Retry.", null);
    }
 
    /**
