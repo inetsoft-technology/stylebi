@@ -26,6 +26,7 @@ import inetsoft.sree.SreeEnv;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
@@ -51,6 +52,44 @@ class GraphTypesTest {
          assertEquals(1500, GraphTypes.getGeomMaxCount(GraphTypes.CHART_BAR),
                       "A numeric graph.bar.maxcount must be used as-is");
       }
+   }
+
+   @ParameterizedTest(name = "graph.tooltip.lazy.threshold [{0}] is read as {1}")
+   @CsvSource({ "50000, 50000", "0, 0", "-1, -1", "1, 1" })
+   void getTooltipLazyThresholdReturnsConfiguredValue(String value, int expected) {
+      try(MockedStatic<SreeEnv> sreeEnv = mockStatic(SreeEnv.class)) {
+         sreeEnv.when(() -> SreeEnv.getProperty(GraphTypes.TOOLTIP_LAZY_THRESHOLD))
+            .thenReturn(value);
+
+         assertEquals(expected, GraphTypes.getTooltipLazyThreshold());
+      }
+   }
+
+   @Test
+   void getTooltipLazyThresholdFallsBackToTheShippedDefaultWhenNotANumber() {
+      try(MockedStatic<SreeEnv> sreeEnv = mockStatic(SreeEnv.class)) {
+         sreeEnv.when(() -> SreeEnv.getProperty(GraphTypes.TOOLTIP_LAZY_THRESHOLD))
+            .thenReturn("abc");
+         sreeEnv.when(SreeEnv::getDefaultProperties)
+            .thenReturn(defaults(GraphTypes.TOOLTIP_LAZY_THRESHOLD, "50000"));
+
+         assertEquals(50000, GraphTypes.getTooltipLazyThreshold());
+      }
+   }
+
+   @Test
+   void tooltipLazyThresholdIsShippedInDefaultProperties() throws Exception {
+      Properties props = new Properties();
+
+      try(java.io.InputStream in = getClass().getResourceAsStream(
+         "/inetsoft/report/defaults.properties"))
+      {
+         assertNotNull(in);
+         props.load(in);
+      }
+
+      // the EM properties page lists the keys of the defaults, so this makes it editable there
+      assertEquals("50000", props.getProperty(GraphTypes.TOOLTIP_LAZY_THRESHOLD));
    }
 
    @Test

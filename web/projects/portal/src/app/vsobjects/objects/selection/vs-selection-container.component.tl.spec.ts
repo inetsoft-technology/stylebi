@@ -41,10 +41,10 @@
 
 import { provideHttpClient } from "@angular/common/http";
 import { Component, EventEmitter, Input, NO_ERRORS_SCHEMA, Output } from "@angular/core";
+import { By } from "@angular/platform-browser";
 import { render, waitFor } from "@testing-library/angular";
 import { http, HttpResponse as MswHttpResponse } from "msw";
 import { NgbModal } from "@ng-bootstrap/ng-bootstrap";
-import { By } from "@angular/platform-browser";
 import { Subject, Subscription } from "rxjs";
 
 import { server } from "@test-mocks/server";
@@ -319,8 +319,8 @@ describe("VSSelectionContainer - title corners", () => {
       expect(await titleCorners(2, 20)).toBe("4px 4px 2px 2px");
    });
 
-   it("keeps the title's own radius on a square card", async () => {
-      expect(await titleCorners(3, 20, 0)).toBe("3px 3px 3px 3px");
+   it("leaves the title's own radius to its format on a square card", async () => {
+      expect(await titleCorners(3, 20, 0)).toBeFalsy();
    });
 
    it("rounds all four corners of a title that fills the card", async () => {
@@ -591,5 +591,40 @@ describe("VSSelectionContainer - lifecycle and mobile max mode", () => {
       expect(unsubscribeSpy).toHaveBeenCalled();
       expect(comp["actionSubscription"]).toBeNull();
       expect(comp["subscriptions"]).toBeNull();
+   });
+});
+
+// Bug #82330: the container title is drawn over the container's top corners, so it gets the
+// container's radius on its top corners (same rule as VSSelection.headerBorderRadius).
+describe("VSSelectionContainer - title corners of a rounded container", () => {
+   function titleStub(fixture: any): VSTitleStub {
+      return fixture.debugElement.query(By.directive(VSTitleStub)).componentInstance;
+   }
+
+   it("should give the title the container's radius on its top corners", async () => {
+      const model = makeModel();
+      model.objectFormat.roundCorner = 6;
+      model.titleFormat.roundCorner = 0;
+      const { fixture } = await renderComponent({ model });
+
+      expect(titleStub(fixture).cornerRadius).toBe("6px 6px 0px 0px");
+   });
+
+   it("should keep a rounder title corner and its own bottom corners", async () => {
+      const model = makeModel();
+      model.objectFormat.roundCorner = 6;
+      model.titleFormat.roundCorner = 10;
+      const { fixture } = await renderComponent({ model });
+
+      expect(titleStub(fixture).cornerRadius).toBe("10px 10px 10px 10px");
+   });
+
+   it("should leave the title radius to the title format when the container has no radius", async () => {
+      const model = makeModel();
+      model.objectFormat.roundCorner = 0;
+      model.titleFormat.roundCorner = 3;
+      const { fixture } = await renderComponent({ model });
+
+      expect(titleStub(fixture).cornerRadius).toBeFalsy();
    });
 });

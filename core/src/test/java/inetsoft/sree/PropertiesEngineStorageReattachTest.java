@@ -53,7 +53,7 @@ import static org.mockito.Mockito.when;
 @ContextConfiguration(classes = { BaseTestConfiguration.class },
                       initializers = ConfigurationContextInitializer.class)
 @SreeHome
-@Tag("core")
+@Tag("slow")
 class PropertiesEngineStorageReattachTest {
    /**
     * Bug #77871: the reload that a re-attach schedules runs once and does not schedule another

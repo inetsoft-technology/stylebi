@@ -21,7 +21,9 @@ import com.google.api.client.googleapis.json.GoogleJsonError;
 import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.client.http.*;
 import com.google.api.client.json.Json;
+import com.google.api.client.util.BackOff;
 import com.google.api.client.util.ExponentialBackOff;
+import com.google.api.client.util.Sleeper;
 import inetsoft.uql.XRepository;
 import inetsoft.uql.tabular.oauth.AuthorizationClient;
 import inetsoft.uql.tabular.oauth.Tokens;
@@ -31,16 +33,37 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Supplier;
 
 public class GDataRequestInitializer implements HttpRequestInitializer {
    public GDataRequestInitializer(GDataDataSource dataSource, boolean saveTokens) {
+      this(dataSource, saveTokens, GDataRequestInitializer::createBackOff, Sleeper.DEFAULT);
+   }
+
+   /**
+    * @param backOffFactory creates the back-off policy used for the retries of one request.
+    * @param sleeper        waits between two attempts; replaced by tests so they never sleep.
+    */
+   GDataRequestInitializer(GDataDataSource dataSource, boolean saveTokens,
+                           Supplier<BackOff> backOffFactory, Sleeper sleeper)
+   {
       this.dataSource = dataSource;
       this.saveTokens = saveTokens;
+      this.backOffFactory = backOffFactory;
+      this.sleeper = sleeper;
    }
 
    @Override
    public void initialize(HttpRequest request) {
-      if(Instant.now().isAfter(Instant.ofEpochMilli(dataSource.getTokenExpiration()))) {
+      // Bug #83464, a missing access token needs a refresh as much as an expired one:
+      // GDataQuery.getSpreadsheet() moves the expiration ahead when its own refresh fails, and
+      // without this the failure would surface as "Access token is not set"
+      boolean noAccessToken =
+         dataSource.getAccessToken() == null || dataSource.getAccessToken().isEmpty();
+
+      if(noAccessToken ||
+         Instant.now().isAfter(Instant.ofEpochMilli(dataSource.getTokenExpiration())))
+      {
          if(dataSource.getRefreshToken() == null || dataSource.getRefreshToken().isEmpty()) {
             throw new IllegalStateException("Refresh token is not set");
          }
@@ -83,36 +106,145 @@ public class GDataRequestInitializer implements HttpRequestInitializer {
          request.setReadTimeout(dataSource.getReadTimeout());
       }
 
-      HttpBackOffUnsuccessfulResponseHandler handler =
-         new HttpBackOffUnsuccessfulResponseHandler(new ExponentialBackOff());
-      handler.setBackOffRequired(backOffRequired);
-      request.setUnsuccessfulResponseHandler(handler);
+      request.setUnsuccessfulResponseHandler(
+         new RateLimitRetryHandler(backOffFactory.get(), sleeper));
    }
 
-   private final GDataDataSource dataSource;
-   private final boolean saveTokens;
+   /**
+    * The default back-off: long enough to outlast the per-minute Sheets API quota window (Bug
+    * #83465), so a query that hit the quota waits for the window to reset instead of failing.
+    */
+   static BackOff createBackOff() {
+      return new ExponentialBackOff.Builder()
+         .setInitialIntervalMillis(1000)
+         .setMultiplier(2.0)
+         .setMaxIntervalMillis(30000)
+         .setMaxElapsedTimeMillis(MAX_RETRY_MILLIS)
+         .build();
+   }
 
-   private static final Logger LOG = LoggerFactory.getLogger(GDataRequestInitializer.class);
-   private static final Set<String> retryErrors = new HashSet<>(Arrays.asList(
-      "userRateLimitExceeded", "quotaExceeded", "internalServerError", "backendError"));
-   private static final HttpBackOffUnsuccessfulResponseHandler.BackOffRequired backOffRequired = response -> {
+   /**
+    * Determines if a failed response should be retried. Never throws: a failure to inspect the
+    * response means "do not retry", not a crash of the request.
+    */
+   static boolean isRetryable(HttpResponse response) {
       try {
+         int status = response.getStatusCode();
+
+         // 429 is the standard rate-limit status and 503 a transient outage; the reason strings
+         // that accompany them vary (errors[] or only details[]), so decide by status
+         if(status == 429 || status == 503) {
+            return true;
+         }
+
          if(!response.isSuccessStatusCode()
             && HttpMediaType.equalsIgnoreParameters(Json.MEDIA_TYPE, response.getContentType())
             && response.getContent() != null)
          {
             GoogleJsonResponseException ex =
                GoogleJsonResponseException.from(GDataRuntime.JSON_FACTORY, response);
-            GoogleJsonError details = ex.getDetails();
-            return details.getErrors().stream()
-               .map(GoogleJsonError.ErrorInfo::getReason)
-               .anyMatch(retryErrors::contains);
+            return hasRetryReason(ex.getDetails());
          }
       }
-      catch(IOException e) {
+      catch(IOException | RuntimeException e) {
          LOG.warn("Failed to parse response", e);
       }
 
       return false;
-   };
+   }
+
+   private static boolean hasRetryReason(GoogleJsonError error) {
+      if(error == null) {
+         return false;
+      }
+
+      if(error.getErrors() != null) {
+         for(GoogleJsonError.ErrorInfo info : error.getErrors()) {
+            if(info != null && info.getReason() != null && retryErrors.contains(info.getReason())) {
+               return true;
+            }
+         }
+      }
+
+      // newer google.rpc style bodies carry the reason only in details[]
+      if(error.getDetails() != null) {
+         for(GoogleJsonError.Details detail : error.getDetails()) {
+            if(detail != null && detail.getReason() != null &&
+               retryErrors.contains(detail.getReason()))
+            {
+               return true;
+            }
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Retries a rate-limited/transient failure with back-off, waiting at least as long as the
+    * Retry-After header asks.
+    */
+   private static final class RateLimitRetryHandler implements HttpUnsuccessfulResponseHandler {
+      RateLimitRetryHandler(BackOff backOff, Sleeper sleeper) {
+         this.backOff = backOff;
+         this.sleeper = sleeper;
+      }
+
+      @Override
+      public boolean handleResponse(HttpRequest request, HttpResponse response,
+                                    boolean supportsRetry) throws IOException
+      {
+         if(!supportsRetry || !isRetryable(response)) {
+            return false;
+         }
+
+         long millis = backOff.nextBackOffMillis();
+
+         if(millis == BackOff.STOP) {
+            return false;
+         }
+
+         millis = Math.max(millis, getRetryAfterMillis(response));
+
+         try {
+            sleeper.sleep(millis);
+         }
+         catch(InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+         }
+
+         return true;
+      }
+
+      private long getRetryAfterMillis(HttpResponse response) {
+         try {
+            String value = response.getHeaders().getRetryAfter();
+
+            if(value != null) {
+               return Math.min(Long.parseLong(value.trim()) * 1000L, MAX_RETRY_AFTER_MILLIS);
+            }
+         }
+         catch(RuntimeException e) {
+            // an HTTP-date or garbage value; the back-off interval is used instead
+         }
+
+         return 0L;
+      }
+
+      private final BackOff backOff;
+      private final Sleeper sleeper;
+   }
+
+   private final GDataDataSource dataSource;
+   private final boolean saveTokens;
+   private final Supplier<BackOff> backOffFactory;
+   private final Sleeper sleeper;
+
+   private static final int MAX_RETRY_MILLIS = 75000;
+   private static final long MAX_RETRY_AFTER_MILLIS = 60000L;
+   private static final Logger LOG = LoggerFactory.getLogger(GDataRequestInitializer.class);
+   private static final Set<String> retryErrors = new HashSet<>(Arrays.asList(
+      "rateLimitExceeded", "RATE_LIMIT_EXCEEDED", "userRateLimitExceeded", "quotaExceeded",
+      "internalServerError", "backendError"));
 }

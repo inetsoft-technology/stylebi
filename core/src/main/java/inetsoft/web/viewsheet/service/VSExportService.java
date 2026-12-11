@@ -351,18 +351,25 @@ public class VSExportService {
       // update css format before executing the vs
       rvs.getViewsheet().updateCSSFormat(AbstractVSExporter.getFileType(format), null, box.get());
 
+      String exportType = AbstractVSExporter.getFileType(format);
+
       // execute the vs to ensure script variable is available(variable is isolated for threads).
       // see code VSAScriptable#varMap
       CommandDispatcher.withDummyDispatcher(principal, d -> {
          ChangedAssemblyList clist = this.coreLifecycleService.createList(false, d, rvs, null);
          // do not reset the form table.
          ViewsheetSandbox.exportRefresh.set(true);
+         // an export must not wait for an on-demand MV build: with the export format set the
+         // sandbox falls back to a live query, same as the scheduled export.
+         String prevFormat = box.get().getExportFormat();
+         box.get().setExportFormat(exportType);
 
          try {
             coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), null, d, false, true, true, clist);
          }
          finally {
             ViewsheetSandbox.exportRefresh.set(false);
+            box.get().setExportFormat(prevFormat);
          }
 
          return null;

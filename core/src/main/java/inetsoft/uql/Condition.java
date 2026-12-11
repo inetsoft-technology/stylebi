@@ -27,12 +27,14 @@ import inetsoft.uql.schema.*;
 import inetsoft.uql.util.XUtil;
 import inetsoft.util.*;
 import inetsoft.util.pojava.datetime.DateTime;
+import org.apache.commons.lang3.math.NumberUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 import java.io.PrintWriter;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -320,8 +322,276 @@ public class Condition extends AbstractCondition {
 
       Object val = values.get(index);
 
+      // Bug #82491: a like, starting with or contains value that is not a number (e.g. 2%)
+      // is kept as is, not turned into the default value 0 of a numeric type. It matches no
+      // row of the numeric column (see isNonNumericPatternValue).
+      if(isNonNumericPatternValue(val)) {
+         return val;
+      }
+
       return (val instanceof String) && ctype && op != DATE_IN ?
          getObject(getType(), (String) val) : val;
+   }
+
+   /**
+    * Get the specified value for a comparison that is pushed down to a data source or an mv
+    * (bug #82930). Same as {@link #getValue(int)}, except that a fractional numeric string
+    * (e.g. "2.5" from a url parameter) on an integral column (integer, long, short, byte) is
+    * kept as a Double instead of being truncated to 2. The in-memory evaluate() compares the
+    * raw value, so this makes the pushed down comparison agree with it. A whole-valued string
+    * ("2", "2.0") still becomes the integral value, and a non-numeric string behaves as in
+    * getValue(). The elements of a raw array (one of) are converted the same way.
+    * @param index the zero-based index of the value to get.
+    * @return the value object.
+    */
+   public Object getComparisonValue(int index) {
+      Object val = getValue(index);
+
+      // bug #83269: text that is not a number matches nothing in a one of, it is not the 0
+      if(op == ONE_OF && val instanceof Object[] && ctype && isNumericComparisonType(type)) {
+         Object[] arr = (Object[]) val;
+         List<Object> list = new ArrayList<>();
+
+         for(Object elem : arr) {
+            if(!isNonNumericValue(elem)) {
+               list.add(elem);
+            }
+         }
+
+         if(list.size() < arr.length) {
+            val = list.toArray();
+         }
+      }
+
+      if(!ctype || op == DATE_IN || !isIntegralType(getType())) {
+         return val;
+      }
+
+      if(val instanceof Number) {
+         Object raw = values.get(index);
+         Double dval = raw instanceof String ? getFractionalValue((String) raw) : null;
+         return dval != null ? dval : val;
+      }
+
+      if(val instanceof Object[]) {
+         Object[] arr = (Object[]) val;
+         Object[] result = null;
+
+         for(int i = 0; i < arr.length; i++) {
+            Double dval = arr[i] instanceof String ? getFractionalValue((String) arr[i]) : null;
+
+            if(dval != null) {
+               if(result == null) {
+                  result = arr.clone();
+               }
+
+               result[i] = dval;
+            }
+         }
+
+         return result != null ? result : val;
+      }
+
+      return val;
+   }
+
+   private static boolean isIntegralType(String type) {
+      return XSchema.INTEGER.equals(type) || XSchema.LONG.equals(type) ||
+         XSchema.SHORT.equals(type) || XSchema.BYTE.equals(type);
+   }
+
+   /**
+    * @return the double value of a string that is a finite number with a fractional part,
+    * or null if the string is not a number or is whole-valued.
+    */
+   private static Double getFractionalValue(String str) {
+      try {
+         double dval = Double.parseDouble(str.trim());
+         return Double.isFinite(dval) && dval != Math.rint(dval) ? dval : null;
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
+   }
+
+   /**
+    * Check if a value of this condition is a like, starting with or contains value that
+    * can't be compared with the numeric type of this condition: a string that is not a
+    * number. A numeric column has no text to match a pattern against, so such a value
+    * matches no row (bug #82491).
+    * @param val the raw value of this condition.
+    * @return <code>true</code> if the value matches no row of the numeric column.
+    */
+   public boolean isNonNumericPatternValue(Object val) {
+      return ctype && isNonNumericPatternValue(op, getType(), val);
+   }
+
+   /**
+    * Check if a value is a like, starting with or contains value that can't be compared
+    * with a numeric type: a string that is not a number. Such a value is kept as text
+    * instead of being converted to the numeric type, so it matches no row (bug #82491).
+    * @param op the condition operation.
+    * @param type the data type of the condition.
+    * @param val the value.
+    * @return <code>true</code> if the value must be kept as text.
+    */
+   public static boolean isNonNumericPatternValue(int op, String type, Object val) {
+      return isNumericPatternOperation(op, type) && val instanceof String &&
+         !isNumberString(type, (String) val);
+   }
+
+   /**
+    * Check if the operation is like, starting with or contains on a numeric type. The
+    * value of such a condition is a text pattern, not a number (bug #82491).
+    */
+   private static boolean isNumericPatternOperation(int op, String type) {
+      return (op == LIKE || op == STARTING_WITH || op == CONTAINS) &&
+         XSchema.isNumericType(type);
+   }
+
+   /**
+    * Get the type of a variable used as a value of this condition. A like, starting with
+    * or contains pattern on a numeric column is text (e.g. 2% or _1), so its variable is
+    * a string. Converting the entered text to a number would turn 2% into 0 and _1 into
+    * no value (bug #82491).
+    */
+   protected String getVariableType() {
+      return isNumericPatternOperation(op, type) ? XSchema.STRING : type;
+   }
+
+   /**
+    * Check if a string is parsed as a number of the numeric type by getObject() without
+    * falling back to the default value 0.
+    */
+   private static boolean isNumberString(String type, String val) {
+      try {
+         if(XSchema.BYTE.equals(type)) {
+            Byte.valueOf(val);
+         }
+         else {
+            // getObject() parses the other numeric types as a double if needed
+            Double.valueOf(val);
+         }
+
+         return true;
+      }
+      catch(NumberFormatException ex) {
+         return false;
+      }
+   }
+
+   /**
+    * Check if this condition compares a numeric column with a value that can match no row
+    * because the value is text that is not a number (bug #83269): an equal to, less than,
+    * greater than or between value, or a one of whose values all are such text. The value is
+    * typically a String variable (e.g. from a text input). It must not become the default
+    * value 0 of the numeric type (getObject()), which would match the rows holding 0. As for
+    * a non-numeric like pattern (bug #82491), sql ("col <> col"), the mv and evaluate() all
+    * match no row, and the negated condition matches the non-null rows. Only the
+    * variable/parameter value path is covered; script and expression values (getObject()
+    * called from ConditionGroup.getScriptValue) keep their own coercion.
+    * @return <code>true</code> if no row of the numeric column can match.
+    */
+   public boolean isNonNumericComparison() {
+      if(!ctype || values.isEmpty() || !isNumericComparisonType(type)) {
+         return false;
+      }
+
+      switch(op) {
+      case EQUAL_TO:
+         return isNonNumericValue(firstElement(values.get(0)));
+      case LESS_THAN:
+      case GREATER_THAN:
+         return !isSubQueryComparison() && isNonNumericValue(firstElement(values.get(0)));
+      case BETWEEN:
+         return values.size() > 1 && (isNonNumericValue(firstElement(values.get(0))) ||
+            isNonNumericValue(firstElement(values.get(1))));
+      case ONE_OF:
+         int count = 0;
+
+         for(Object val : values) {
+            if(val instanceof Object[]) {
+               for(Object elem : (Object[]) val) {
+                  if(elem != null) {
+                     count++;
+
+                     if(!isNonNumericValue(elem)) {
+                        return false;
+                     }
+                  }
+               }
+            }
+            else if(val != null) {
+               count++;
+
+               if(!isNonNumericValue(val)) {
+                  return false;
+               }
+            }
+         }
+
+         return count > 0;
+      default:
+         return false;
+      }
+   }
+
+   /**
+    * Check if a value of a one of condition on a numeric column is text that is not a
+    * number. Such a value matches nothing and is left out of the list (bug #83269).
+    */
+   public boolean isNonNumericOneOfValue(Object val) {
+      return ctype && op == ONE_OF && isNumericComparisonType(type) && isNonNumericValue(val);
+   }
+
+   private static Object firstElement(Object val) {
+      return val instanceof Object[] && ((Object[]) val).length > 0 ? ((Object[]) val)[0] : val;
+   }
+
+   private static boolean isNumericComparisonType(String type) {
+      return XSchema.isNumericType(type) || XSchema.DECIMAL.equals(type);
+   }
+
+   /**
+    * Check if the value is text that is not a number. A blank text is not, it keeps its
+    * behavior, unless it comes from a variable (bug #83563, see isBlankVariable()): then it
+    * is not a number either and matches no row, as the text of bug #83269.
+    */
+   private boolean isNonNumericValue(Object val) {
+      if(!(val instanceof String) || isVariable(val)) {
+         return false;
+      }
+
+      if(((String) val).isBlank()) {
+         return blankVariable;
+      }
+
+      try {
+         Double.valueOf((String) val);
+         return false;
+      }
+      catch(NumberFormatException ex) {
+         return true;
+      }
+   }
+
+   /**
+    * Parse the text of a long value exactly (bug #83269). A comparison of a number with a
+    * string reads the text as a double, which rounds above 2^53. A text with a fractional
+    * part or a non-number is not parsed.
+    * @return the Long, a BigDecimal for a whole number out of the long range, or null.
+    */
+   private static Object parseLongValue(String str) {
+      if(!isPlainInteger(str)) {
+         return null;
+      }
+
+      try {
+         return Long.valueOf(str.trim());
+      }
+      catch(NumberFormatException ex) {
+         return new BigDecimal(str.trim());
+      }
    }
 
    /**
@@ -406,6 +676,7 @@ public class Condition extends AbstractCondition {
             }
             else if(userv != null) {
                values.set(i, userv);
+               checkBlankVariable(i);
             }
             else {
                ignored = true;
@@ -438,7 +709,7 @@ public class Condition extends AbstractCondition {
 
             uvar.setName(name);
             uvar.setAlias(name);
-            uvar.setTypeNode(XSchema.createPrimitiveType(type));
+            uvar.setTypeNode(XSchema.createPrimitiveType(getVariableType()));
 
             if(!list.contains(uvar)) {
                list.add(uvar);
@@ -446,7 +717,7 @@ public class Condition extends AbstractCondition {
          }
          else if(val instanceof UserVariable) {
             uvar = (UserVariable) val;
-            uvar.setTypeNode(XSchema.createPrimitiveType(type));
+            uvar.setTypeNode(XSchema.createPrimitiveType(getVariableType()));
 
             if(VariableTable.isBuiltinVariable(uvar.getName())) {
                continue;
@@ -595,6 +866,20 @@ public class Condition extends AbstractCondition {
          }
       }
 
+      // Bug #82491: a like, starting with or contains value that is not a number matches no
+      // row of a numeric column, as in sql ("col <> col") and in the mv. In sync with sql,
+      // null never matches, so the negated condition matches the non-null values.
+      if(values.size() > 0 && isNonNumericPatternValue(values.get(0))) {
+         return value != null && isNegated();
+      }
+
+      // Bug #83269: text that is not a number matches no row of a numeric column, in sync with
+      // sql and the mv. It is not compared as a string with the number (CoreTool.compare),
+      // which e.g. makes a less than match every row, and it is not parsed (Float.valueOf).
+      if(isNonNumericComparison()) {
+         return value != null && isNegated();
+      }
+
       if(op == ONE_OF) {
          // in sync with sql
          if(value == null) {
@@ -606,40 +891,49 @@ public class Condition extends AbstractCondition {
             return false;
          }
 
-         List<Object> currentSortedValues = sortedValues;
-
+         String valueType = Tool.getDataType(value);
+         boolean sameType = Tool.equals(valueType, type);
+         SortedValues cache = sortedValues;
          // optimization, avoid iterative search. (54486)
-         if(sortedValues == null || !Tool.equals(Tool.getDataType(value), type)) {
+         // the list is normalized against the cell, so it is reused only for cells that
+         // normalize the values the same way (bug #82410)
+         List<Object> currentSortedValues = sameType && cache != null ? cache.get(value) : null;
+
+         if(currentSortedValues == null) {
             currentSortedValues = new ArrayList<>();
+            boolean hasFloat = false;
 
             for(Object obj : values) {
                if(obj instanceof Object[]) {
                   for(Object v : (Object[]) obj) {
+                     if(isNonNumericOneOfValue(v)) {
+                        continue;
+                     }
+
+                     hasFloat = hasFloat || isFloatValue(v);
                      currentSortedValues.add(normalizeValue(v, value));
                   }
                }
-               else {
+               else if(!isNonNumericOneOfValue(obj)) {
+                  hasFloat = hasFloat || isFloatValue(obj);
                   currentSortedValues.add(normalizeValue(obj, value));
                }
             }
 
             Collections.sort(currentSortedValues, comp);
 
-            if(value != null && !"".equals(value)) {
-               sortedValues = currentSortedValues;
+            // a list built for a cell of another type is not reused for the column's cells
+            if(sameType && !"".equals(value)) {
+               sortedValues = SortedValues.with(cache, hasFloat, value, currentSortedValues);
             }
          }
-         else {
-            currentSortedValues = sortedValues;
-         }
 
-         String valueType = Tool.getDataType(value);
-
-         if(!Tool.equals(valueType, type) && sortedValues != null &&
-            sortedValues.size() > 0 && !Tool.equals(Tool.getDataType(sortedValues.get(0)), valueType))
+         if(!sameType && currentSortedValues.size() > 0 &&
+            !Tool.equals(Tool.getDataType(currentSortedValues.get(0)), valueType))
          {
             final Object currentValue = value;
-            result = sortedValues.stream().anyMatch(sv -> comp.compare(currentValue, sv) == 0);
+            result = currentSortedValues.stream()
+               .anyMatch(sv -> comp.compare(currentValue, sv) == 0);
          }
          else {
             result = Collections.binarySearch(currentSortedValues, value, comp) >= 0;
@@ -651,17 +945,30 @@ public class Condition extends AbstractCondition {
             return false;
          }
 
-         if(values.size() > 0) {
-            Object obj = values.get(0);
-            obj = normalizeValue(obj, value);
+         if(isSubQueryComparison()) {
+            // any value of the sub query satisfies the comparison (sql 'op any (...)');
+            // null means unknown, which is not negated, in sync with sql
+            Boolean any = anyValueMatch(values, value, comp, true);
 
-            // in sync with sql
-            if(obj == null) {
+            if(any == null) {
                return false;
             }
 
-            int r = comp.compare(value, obj);
-            result = isEqual() ? (r <= 0) : (r < 0);
+            result = any;
+         }
+         else {
+            if(values.size() > 0) {
+               Object obj = values.get(0);
+               obj = normalizeValue(obj, value);
+
+               // in sync with sql
+               if(obj == null) {
+                  return false;
+               }
+
+               int r = comp.compare(value, obj);
+               result = isEqual() ? (r <= 0) : (r < 0);
+            }
          }
       }
       else if(op == GREATER_THAN) {
@@ -670,17 +977,30 @@ public class Condition extends AbstractCondition {
             return false;
          }
 
-         if(values.size() > 0) {
-            Object obj = values.get(0);
-            obj = normalizeValue(obj, value);
+         if(isSubQueryComparison()) {
+            // any value of the sub query satisfies the comparison (sql 'op any (...)');
+            // null means unknown, which is not negated, in sync with sql
+            Boolean any = anyValueMatch(values, value, comp, false);
 
-            // in sync with sql
-            if(obj == null) {
+            if(any == null) {
                return false;
             }
 
-            int r = comp.compare(value, obj);
-            result = isEqual() ? (r >= 0) : (r > 0);
+            result = any;
+         }
+         else {
+            if(values.size() > 0) {
+               Object obj = values.get(0);
+               obj = normalizeValue(obj, value);
+
+               // in sync with sql
+               if(obj == null) {
+                  return false;
+               }
+
+               int r = comp.compare(value, obj);
+               result = isEqual() ? (r >= 0) : (r > 0);
+            }
          }
       }
       else if(op == EQUAL_TO) {
@@ -813,8 +1133,10 @@ public class Condition extends AbstractCondition {
          }
       }
       else if(op == NULL) {
+         // '' is a value, not null, the same as in a database query (82547). A condition
+         // that stands for a blank cell is built as "is null or = ''" for a string column,
+         // see VSUtil.createBlankCondition.
          result = value == null ||
-            (value instanceof String && ((String) value).length() == 0) ||
             (value instanceof String && value.equals("null") && !isStrictMatchNull());
       }
 
@@ -868,14 +1190,17 @@ public class Condition extends AbstractCondition {
          }
       }
 
-      regex.append('$');
+      // '\z' (not '$') so a trailing line terminator is not ignored; LIKE is an exact match
+      regex.append("\\z");
       Pattern pattern;
 
+      // DOTALL so the wildcards match line breaks, same as SQL LIKE
       if(caseSensitive) {
-         pattern = Pattern.compile(regex.toString());
+         pattern = Pattern.compile(regex.toString(), Pattern.DOTALL);
       }
       else {
-         pattern = Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE);
+         pattern = Pattern.compile(regex.toString(),
+                                   Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
       }
       return pattern;
    }
@@ -1552,6 +1877,142 @@ public class Condition extends AbstractCondition {
    }
 
    /**
+    * Check if the values are the values of a sub query, which a comparison matches as
+    * 'any' of them.
+    */
+   protected boolean isSubQueryComparison() {
+      return false;
+   }
+
+   /**
+    * Whether the values of the sub query are the same for every row, so that their extremes
+    * can be kept between the rows.
+    */
+   protected boolean isFixedSubQueryValues() {
+      return false;
+   }
+
+   private static final class AnyExtremes {
+      AnyExtremes(List<Object> source, Class<?> type) {
+         this.source = source;
+         this.type = type;
+      }
+
+      final List<Object> source;
+      final Class<?> type;
+      int count;
+      Object min;
+      Object max;
+      boolean sawNull;
+      boolean eligible;
+   }
+
+   private transient volatile AnyExtremes anyExtremes;
+
+   /**
+    * Compare with the values of a sub query as sql 'op any (values)'.
+    * @return true or false, or null (unknown) if no value matches and a value is null.
+    */
+   private Boolean anyValueMatch(List<Object> values, Object value, Comparer comp,
+                                 boolean less)
+   {
+      if(!isFixedSubQueryValues()) {
+         return anyValueLoop(values, value, comp, less);
+      }
+
+      // the values are the same for every row: keep the extremes, the row matches any value
+      // if it matches the max (less) or the min (greater). The extremes compare the values
+      // with each other, which is the same as comparing the row with each of them only if
+      // the values and the row are of one kind (strings compare as numbers with a number)
+      AnyExtremes ext = anyExtremes;
+
+      if(ext == null || ext.source != values || ext.count != values.size() ||
+         ext.type != value.getClass())
+      {
+         ext = new AnyExtremes(values, value.getClass());
+         ext.count = values.size();
+         ext.eligible = true;
+         Object kind = valueKind(value);
+
+         for(Object val : values) {
+            Object obj = normalizeValue(val, value);
+
+            if(obj == null) {
+               ext.sawNull = true;
+               continue;
+            }
+
+            if(!kind.equals(valueKind(obj))) {
+               ext.eligible = false;
+               break;
+            }
+
+            if(ext.min == null || comp.compare(obj, ext.min) < 0) {
+               ext.min = obj;
+            }
+
+            if(ext.max == null || comp.compare(obj, ext.max) > 0) {
+               ext.max = obj;
+            }
+         }
+
+         anyExtremes = ext;
+      }
+
+      if(!ext.eligible) {
+         return anyValueLoop(values, value, comp, less);
+      }
+
+      Object bound = less ? ext.max : ext.min;
+
+      if(bound != null) {
+         int r = comp.compare(value, bound);
+
+         if(less ? (isEqual() ? r <= 0 : r < 0) : (isEqual() ? r >= 0 : r > 0)) {
+            return true;
+         }
+      }
+
+      return ext.sawNull ? null : Boolean.FALSE;
+   }
+
+   private Boolean anyValueLoop(List<Object> values, Object value, Comparer comp,
+                                boolean less)
+   {
+      boolean equal = isEqual();
+      boolean sawNull = false;
+
+      for(Object val : values) {
+         Object obj = normalizeValue(val, value);
+
+         if(obj == null) {
+            sawNull = true;
+            continue;
+         }
+
+         int r = comp.compare(value, obj);
+
+         if(less ? (equal ? r <= 0 : r < 0) : (equal ? r >= 0 : r > 0)) {
+            return true;
+         }
+      }
+
+      return sawNull ? null : Boolean.FALSE;
+   }
+
+   private static Object valueKind(Object obj) {
+      if(obj instanceof Number) {
+         return Number.class;
+      }
+
+      if(obj instanceof Date) {
+         return Date.class;
+      }
+
+      return obj.getClass();
+   }
+
+   /**
     * Normalize a value.
     * @param value the spefied value to be normalized.
     */
@@ -1609,8 +2070,57 @@ public class Condition extends AbstractCondition {
       else if(target instanceof Float && value instanceof String) {
          value = Float.valueOf(value.toString());
       }
+      // bug #83269: a decimal text is kept as the text (it is saved as typed), so read it exactly
+      // here, a double would equal the neighbours of a number above 2^53
+      else if(target instanceof Number && value instanceof String && ctype &&
+              XSchema.DECIMAL.equals(type))
+      {
+         try {
+            value = new BigDecimal(((String) value).trim());
+         }
+         catch(NumberFormatException ex) {
+            // blank, kept as text
+         }
+      }
+      else if(value instanceof Float && target instanceof Number && !(target instanceof Float)) {
+         value = toDecimalDouble((Float) value);
+      }
+      // a numeric string (e.g. a String-typed script column) is compared as the Double it
+      // parses to (CoreTool.compare), so read the Float as its decimal as well (bug #82410)
+      else if(value instanceof Float && target instanceof String &&
+         NumberUtils.isCreatable((String) target))
+      {
+         value = toDecimalDouble((Float) value);
+      }
 
       return value;
+   }
+
+   /**
+    * Read a float condition value (e.g. from a Float variable) as the decimal the user
+    * typed, so 0.15f compares equal to a Double or BigDecimal 0.15 instead of being widened
+    * to 0.15000000596046448. Integral and non-finite floats are returned unchanged.
+    */
+   static Object toDecimalDouble(Float value) {
+      BigDecimal decimal = getFloatDecimal(value);
+      return decimal == null ? value : (Object) decimal.doubleValue();
+   }
+
+   /**
+    * Get the decimal a float was typed as (0.15f -> 0.15), the one rule used for a Float
+    * condition value both in memory and in the SQL (bug #82410).
+    *
+    * @return the decimal, or null for an integral or non-finite float, which is compared as
+    *         is: widening is exact for it, and Float.toString() would round a large one.
+    */
+   public static BigDecimal getFloatDecimal(Float value) {
+      float f = value;
+
+      if(Float.isNaN(f) || Float.isInfinite(f) || f == Math.rint(f)) {
+         return null;
+      }
+
+      return new BigDecimal(Float.toString(f));
    }
 
    /**
@@ -1799,6 +2309,15 @@ public class Condition extends AbstractCondition {
          for(int k = 0; k < nlist2.getLength(); k++) {
             items[k] = Tool.getValue(nlist2.item(k), false, true, true);
 
+            // bug #82378: a number above 2^53 must not be rounded when it is read back
+            if(items[k] instanceof String && ctype && isExactNumberOp()) {
+               Object exact = parseExactNumber((String) items[k]);
+
+               if(exact != null) {
+                  items[k] = exact;
+               }
+            }
+
             // a date saved before #77605 may have a Buddhist or Japanese year
             if(items[k] instanceof String && XSchema.isDateType(getType())) {
                items[k] = Tool.toGregorianPersistentDate((String) items[k]);
@@ -1822,7 +2341,45 @@ public class Condition extends AbstractCondition {
          val = Tool.toGregorianPersistentDate(val);
       }
 
+      Object exact = isExactNumberOp() ? parseExactNumber(val == null ? "" : val) : null;
+
+      if(exact != null) {
+         return exact;
+      }
+
       return getObject(getType(), (val == null ? "" : val));
+   }
+
+   private boolean isExactNumberOp() {
+      return op != STARTING_WITH && op != CONTAINS && op != LIKE && op != DATE_IN;
+   }
+
+   /**
+    * Parse a saved value of a double, decimal or long condition without rounding it to a double
+    * (bug #82378). A decimal keeps its text unless it is a whole number a double cannot hold,
+    * which becomes an exact BigDecimal, so a small or fractional decimal reads back as before.
+    * @return the parsed number, or null to keep the old handling.
+    */
+   private Object parseExactNumber(String val) {
+      String type = getType();
+      boolean isLong = XSchema.LONG.equals(type);
+
+      if(!isLong && !XSchema.DOUBLE.equals(type) && !XSchema.DECIMAL.equals(type)) {
+         return null;
+      }
+
+      try {
+         if(isLong) {
+            return Long.valueOf(val.trim());
+         }
+
+         Object num = parseDoubleValue(val.trim());
+
+         return XSchema.DECIMAL.equals(type) && !(num instanceof BigDecimal) ? null : num;
+      }
+      catch(NumberFormatException ex) {
+         return null;
+      }
    }
 
    /**
@@ -1955,12 +2512,28 @@ public class Condition extends AbstractCondition {
          return strictMatchNull == cond2.strictMatchNull;
       }
 
-      return values.equals(cond2.values);
+      return comparableValues().equals(cond2.comparableValues());
    }
 
    @Override
    public int hashCode() {
-      return Objects.hash(super.hashCode(), op == NULL ? null : values, strictMatchNull);
+      return Objects.hash(super.hashCode(), op == NULL ? null : comparableValues(),
+                          strictMatchNull);
+   }
+
+   // bug #82378: a big decimal is a BigDecimal after a reopen and a String before, same text
+   private List<Object> comparableValues() {
+      if(!XSchema.DECIMAL.equals(getType())) {
+         return values;
+      }
+
+      List<Object> list = new ArrayList<>(values.size());
+
+      for(Object val : values) {
+         list.add(val instanceof BigDecimal ? ((BigDecimal) val).toPlainString() : val);
+      }
+
+      return list;
    }
 
    /**
@@ -1973,6 +2546,8 @@ public class Condition extends AbstractCondition {
          Condition cond = (Condition) super.clone();
          cond.values = Tool.deepCloneCollection(values);
          cond.strictMatchNull = strictMatchNull;
+         // the clone may get other values, so it builds its own one of list
+         cond.sortedValues = null;
 
          return cond;
       }
@@ -1994,6 +2569,53 @@ public class Condition extends AbstractCondition {
          val = convertType(val);
          values.set(i, val);
       }
+   }
+
+   /**
+    * Parse a numeric condition value. A whole number above 2^53 that a double can not hold
+    * is kept as an exact BigDecimal so it does not equal its neighbours (bug #82378).
+    */
+   public static Object parseDoubleValue(String str) {
+      Double dval = Double.valueOf(str);
+
+      // bug #82941: 2^53 + 1 parses to the double 2^53, so 2^53 itself must be checked too
+      // bug #82976: text with '.', 'e' or 'E' is a double rendering (e.g. an in-memory Sum of a
+      // BIGINT), so keep the double instead of an exact value that no double can equal
+      if(!dval.isInfinite() && !dval.isNaN() && Math.abs(dval) >= 9007199254740992.0 &&
+         isPlainInteger(str))
+      {
+         try {
+            BigDecimal bd = new BigDecimal(str.trim());
+
+            // a value a double holds exactly (e.g. 2^60) is kept exact too: as a Double it is
+            // written to SQL by its shortest rendering (1152921504606847000) and matches no row
+            if(bd.stripTrailingZeros().scale() <= 0) {
+               return bd;
+            }
+         }
+         catch(NumberFormatException ignore) {
+            // not a plain decimal literal (e.g. hex or suffix), keep the double
+         }
+      }
+
+      return dval;
+   }
+
+   private static boolean isPlainInteger(String str) {
+      String s = str.trim();
+      int start = !s.isEmpty() && (s.charAt(0) == '-' || s.charAt(0) == '+') ? 1 : 0;
+
+      if(s.length() == start) {
+         return false;
+      }
+
+      for(int i = start; i < s.length(); i++) {
+         if(s.charAt(i) < '0' || s.charAt(i) > '9') {
+            return false;
+         }
+      }
+
+      return true;
    }
 
    /**
@@ -2120,11 +2742,17 @@ public class Condition extends AbstractCondition {
          }
          else if(type.equals(XSchema.DOUBLE)) {
             try {
-               val = Double.valueOf((String) val);
+               val = parseDoubleValue((String) val);
             }
             catch(Exception ex) {
                LOG.warn("Failed to parse double", ex);
             }
+         }
+         // bug #83269: an exact long, as the double above, so that 2^53 + 1 (a text input
+         // variable) does not equal 2^53 in memory. A fractional text stays a string (#82930)
+         else if(type.equals(XSchema.LONG)) {
+            Object lval = parseLongValue((String) val);
+            val = lval != null ? lval : val;
          }
       }
       else if(val instanceof UserVariable) {
@@ -2146,7 +2774,7 @@ public class Condition extends AbstractCondition {
          }
          else {
             UserVariable uvar = (UserVariable) val;
-            uvar.setTypeNode(XSchema.createPrimitiveType(type));
+            uvar.setTypeNode(XSchema.createPrimitiveType(getVariableType()));
          }
       }
 
@@ -2184,13 +2812,160 @@ public class Condition extends AbstractCondition {
       this.sortedValues = null;
    }
 
+   /**
+    * Check if a one of value is a Float, whose normalized form depends on the cell
+    * (see normalizeValue).
+    */
+   private static boolean isFloatValue(Object value) {
+      if(value instanceof Object[] arr) {
+         value = arr.length > 0 ? arr[0] : null;
+      }
+
+      return value instanceof Float;
+   }
+
+   /**
+    * Check if normalizeValue reads a Float value as its decimal for this cell. It must
+    * follow the Float branches of normalizeValue.
+    */
+   private static boolean isDecimalFloatTarget(Object target) {
+      return target instanceof Number && !(target instanceof Float) ||
+         target instanceof String && NumberUtils.isCreatable((String) target);
+   }
+
+   /**
+    * The sorted one of values normalized against the cells of the condition's type. A list
+    * with a Float value is normalized in one of two ways depending on the cell (the Float
+    * itself, or its decimal for a non-Float number or a numeric string), so it keeps one list
+    * per way and the cells can alternate without rebuilding it. Immutable, so a clone or a
+    * concurrent evaluation never sees a list changing under it.
+    */
+   private static final class SortedValues {
+      private SortedValues(boolean byTarget, List<Object> raw, List<Object> decimal) {
+         this.byTarget = byTarget;
+         this.raw = raw;
+         this.decimal = decimal;
+      }
+
+      /**
+       * Get the list for the cell, or null if it is not built yet.
+       */
+      List<Object> get(Object target) {
+         if(!byTarget) {
+            return raw;
+         }
+
+         return isDecimalFloatTarget(target) ? decimal : raw;
+      }
+
+      /**
+       * Get a cache holding the list built for the cell, plus the other list of the old
+       * cache if there is one.
+       */
+      static SortedValues with(SortedValues old, boolean byTarget, Object target,
+                               List<Object> list)
+      {
+         if(!byTarget) {
+            return new SortedValues(false, list, null);
+         }
+
+         boolean keep = old != null && old.byTarget;
+
+         return isDecimalFloatTarget(target) ?
+            new SortedValues(true, keep ? old.raw : null, list) :
+            new SortedValues(true, list, keep ? old.decimal : null);
+      }
+
+      private final boolean byTarget;
+      private final List<Object> raw;
+      private final List<Object> decimal;
+   }
+
+   /**
+    * Check if this condition must be evaluated in memory and never be merged into the
+    * query sent to the database (Bug #82975). It is a runtime-only marker (not written to
+    * XML, not part of equals), copied by clone().
+    */
+   public boolean isMemoryOnly() {
+      return memoryOnly;
+   }
+
+   /**
+    * Set whether this condition must be evaluated in memory instead of by the database.
+    */
+   public void setMemoryOnly(boolean memoryOnly) {
+      this.memoryOnly = memoryOnly;
+   }
+
+   /**
+    * Check if an empty string is a regular value for a NULL condition, so that only a real
+    * null matches it (Bug #82974). It is a runtime-only marker (not written to XML, not
+    * part of equals), copied by clone(). Since Bug #82547 every NULL condition matches only
+    * a real null in memory, so the marker no longer changes evaluate().
+    */
+   public boolean isEmptyStringValue() {
+      return emptyStringIsValue;
+   }
+
+   public void setEmptyStringValue(boolean emptyStringIsValue) {
+      this.emptyStringIsValue = emptyStringIsValue;
+   }
+
+   /**
+    * Check if a variable of this condition has a blank text value (bug #83563), e.g. a
+    * cleared text input. On a numeric condition a blank text that comes from a variable is
+    * not a number, it matches no row (see isNonNumericComparison()), instead of becoming the
+    * default value 0 in sql and the mv, a text that sql rejects in a one of, and nothing in
+    * memory. A blank value saved in the condition itself (a literal, the empty string
+    * sentinel) is not affected. It is a runtime-only marker set by replaceVariable() (not
+    * written to XML, not part of equals), copied by clone().
+    */
+   public boolean isBlankVariable() {
+      return blankVariable;
+   }
+
+   /**
+    * Set whether a variable of this condition has a blank text value.
+    */
+   public void setBlankVariable(boolean blankVariable) {
+      this.blankVariable = blankVariable;
+   }
+
+   /**
+    * Update the blank variable marker with the value that a variable has been replaced with,
+    * after the value was set (a one of text is split into its items, "2,,5" has a blank one).
+    * @param idx the index of the value that was set from a variable.
+    */
+   protected void checkBlankVariable(int idx) {
+      Object userv = values.get(idx);
+
+      if(isBlankText(userv)) {
+         blankVariable = true;
+      }
+      else if(userv instanceof Object[]) {
+         for(Object elem : (Object[]) userv) {
+            if(isBlankText(elem)) {
+               blankVariable = true;
+               break;
+            }
+         }
+      }
+   }
+
+   private static boolean isBlankText(Object val) {
+      return val instanceof String && ((String) val).isBlank() && !isVariable(val);
+   }
+
    private boolean caseSensitive;
+   private transient boolean blankVariable;
+   private boolean memoryOnly;
+   private boolean emptyStringIsValue;
    // @by stephenwebster, For #621
    // Do not use Vector for 'values'.  It will cause a deadlock.
    // It seems unlikely to get a problem here, but if a ConcurrentModification
    // Exception occurs, we will need a read/write lock.
    private List<Object> values = new ArrayList<>();
-   private List<Object> sortedValues;
+   private transient SortedValues sortedValues;
    private boolean ignoreNullValue = true;
    private boolean strictMatchNull = true;
    private transient boolean ctype;

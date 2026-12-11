@@ -22,16 +22,20 @@ import inetsoft.uql.Condition;
 import inetsoft.uql.ConditionItem;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.ConditionListWrapper;
+import inetsoft.uql.JunctionOperator;
 import inetsoft.test.BaseTestConfiguration;
 import inetsoft.test.ConfigurationContextInitializer;
 import inetsoft.test.SreeHome;
 import inetsoft.uql.XNode;
 import inetsoft.uql.asset.AggregateInfo;
 import inetsoft.uql.asset.ColumnRef;
+import inetsoft.uql.asset.ConcatenatedTableAssembly;
 import inetsoft.uql.asset.MirrorTableAssembly;
 import inetsoft.uql.asset.TableAssembly;
 import inetsoft.uql.asset.internal.AssemblyInfo;
 import inetsoft.uql.erm.AttributeRef;
+import inetsoft.uql.erm.ExpressionRef;
+import inetsoft.uql.viewsheet.CalculateRef;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -121,7 +125,10 @@ class SelectionUpTransformerTest {
     */
    @Test
    void movesRuntimeConditionToEveryParent() throws Exception {
-      TableAssembly tbl = table("child", new ColumnSelection());
+      // the child has the column of its condition, as a real table does
+      ColumnSelection cols = new ColumnSelection();
+      cols.addAttribute(new ColumnRef(new AttributeRef("child", "REASON")));
+      TableAssembly tbl = table("child", cols);
       AtomicReference<ConditionListWrapper> pre = runtimeList(tbl);
       pre.set(condition("child", "REASON", "x"));
 
@@ -155,6 +162,111 @@ class SelectionUpTransformerTest {
       assertSame(col2, pre2.get().getConditionList().getAttribute(0));
       assertEquals(1, cols2.getAttributeCount(), "no hidden column added to aliased parent");
       assertEquals(1, cols1.getAttributeCount());
+   }
+
+   /**
+    * Bug #82492: a runtime condition on a column the child table doesn't have (e.g. a calendar
+    * bound to a column that is not in the table) is dropped, as the query without MV drops it
+    * (PreAssetQuery.validateConditionList). Moved up, it made getOrAddColumn add the column to
+    * the parent and the MV query failed with "Dimension not found". A condition on a column of
+    * the child is still moved up.
+    */
+   @Test
+   void dropsRuntimeConditionOnColumnMissingFromChild() throws Exception {
+      ColumnSelection cols = new ColumnSelection();
+      cols.addAttribute(new ColumnRef(new AttributeRef("child", "REASON")));
+      TableAssembly tbl = table("child", cols);
+      ConditionList conds = condition("child", "ORDER_DATE", "2026");
+      conds.append(new JunctionOperator(JunctionOperator.AND, 0));
+      conds.append(condition("child", "REASON", "x").getConditionItem(0));
+      runtimeList(tbl).set(conds);
+      // a post-runtime list (an aggregate table) only on the missing column
+      when(tbl.getPostRuntimeConditionList()).thenReturn(condition(null, "ORDER_DATE", "2026"));
+
+      ColumnSelection pcols = new ColumnSelection();
+      ColumnRef pcol = new ColumnRef(new AttributeRef("child", "REASON"));
+      pcols.addAttribute(pcol);
+      TableAssembly parent = table("parent", pcols);
+      AtomicReference<ConditionListWrapper> ppre = runtimeList(parent);
+
+      moveSelectionUp0(parent, tbl);
+
+      assertNotNull(ppre.get(), "the condition on REASON must be moved up");
+      ConditionList moved = ppre.get().getConditionList();
+      assertEquals(1, moved.getSize(), String.valueOf(moved));
+      assertSame(pcol, moved.getAttribute(0));
+      assertEquals(1, pcols.getAttributeCount(), "no hidden ORDER_DATE column added to parent");
+      // the child's own lists are not changed
+      assertEquals(3, conds.getSize());
+   }
+
+   /**
+    * Bug #82492: a condition on a calculated field of the viewsheet is not on a missing column:
+    * the child table doesn't list it, but it is still moved up.
+    */
+   @Test
+   void movesRuntimeConditionOnCalcField() throws Exception {
+      TableAssembly tbl = table("child", new ColumnSelection());
+      ExpressionRef exp = new ExpressionRef(null, "calc");
+      exp.setExpression("field['REASON']");
+      CalculateRef calc = new CalculateRef(true);
+      calc.setDataRef(exp);
+      ConditionList conds = new ConditionList();
+      Condition cond = new Condition("string");
+      cond.addValue("x");
+      conds.append(new ConditionItem(calc, cond, 0));
+      runtimeList(tbl).set(conds);
+
+      TableAssembly parent = table("parent", new ColumnSelection());
+      AtomicReference<ConditionListWrapper> ppre = runtimeList(parent);
+
+      moveSelectionUp0(parent, tbl);
+
+      assertNotNull(ppre.get(), "the calc field condition must be moved up");
+      assertEquals(1, ppre.get().getConditionList().getSize());
+   }
+
+   /**
+    * Bug #82492: the runtime conditions of the members of a union are merged by OR; a condition
+    * on a column a member doesn't have is dropped from that member's list as well.
+    */
+   @Test
+   void unionMemberDropsRuntimeConditionOnColumnMissingFromIt() throws Exception {
+      ColumnSelection cols1 = new ColumnSelection();
+      cols1.addAttribute(new ColumnRef(new AttributeRef("t1", "REASON")));
+      TableAssembly t1 = table("t1", cols1);
+      ConditionList conds1 = condition("t1", "REASON", "x");
+      conds1.append(new JunctionOperator(JunctionOperator.AND, 0));
+      conds1.append(condition("t1", "ORDER_DATE", "2026").getConditionItem(0));
+      runtimeList(t1).set(conds1);
+
+      ColumnSelection cols2 = new ColumnSelection();
+      cols2.addAttribute(new ColumnRef(new AttributeRef("t2", "REASON")));
+      TableAssembly t2 = table("t2", cols2);
+      runtimeList(t2).set(condition("t2", "ORDER_DATE", "2026"));
+
+      ConcatenatedTableAssembly union = mock(ConcatenatedTableAssembly.class);
+      when(union.getTableAssemblies(false)).thenReturn(new TableAssembly[] { t1, t2 });
+
+      Method method = SelectionUpTransformer.class.getDeclaredMethod(
+         "getRuntimeConditions", ConcatenatedTableAssembly.class, boolean.class);
+      method.setAccessible(true);
+      ConditionList merged =
+         (ConditionList) method.invoke(new SelectionUpTransformer(), union, true);
+
+      assertNotNull(merged);
+      assertEquals(1, merged.getSize(), String.valueOf(merged));
+      assertEquals("REASON", merged.getAttribute(0).getAttribute());
+   }
+
+   private static void moveSelectionUp0(TableAssembly parent, TableAssembly child)
+      throws Exception
+   {
+      Method method = SelectionUpTransformer.class.getDeclaredMethod(
+         "moveSelectionUp0", XNode.class, XNode.class, TransformationDescriptor.class);
+      method.setAccessible(true);
+      method.invoke(new SelectionUpTransformer(), new TableNode(parent), new TableNode(child),
+                    mock(TransformationDescriptor.class));
    }
 
    private static TableAssembly table(String name, ColumnSelection columns) {

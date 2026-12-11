@@ -27,6 +27,8 @@
     [style.border-bottom]="vsObject.objectFormat.border.bottom"
     [style.border-left]="vsObject.objectFormat.border.left"
     [style.border-right]="vsObject.objectFormat.border.right"
+    [style.border-top]="bodyBorderTop"
+    [style.border-radius]="bodyBorderRadius"
     [style.color]="vsObject.objectFormat.foreground"
     [style.font]="vsObject.objectFormat.font"
     [class.disable-actions-fade]="!vsObject.enabled"
@@ -34,7 +36,8 @@
     outOfZone (onDragover)="onDragOverContainer($event)"
     (drop)="onDrop($event)">
     <div #containerBody class="scrollbar-container"
-      [style.width.px]="cachedBodyWidth + scrollbarWidth">
+      [style.width.px]="cachedBodyWidth + scrollbarWidth"
+      [style.clip-path]="scrollClipPath">
       <div class="scrollbar-container-inner" [style.width.px]="cachedInnerWidth">
         @for (outer of vsObject.outerSelections; track outer.name; let i = $index) {
           <current-selection

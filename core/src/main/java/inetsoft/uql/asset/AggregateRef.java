@@ -143,6 +143,101 @@ public class AggregateRef extends AbstractDataRef implements AssetObject,
    }
 
    /**
+    * Get the SQL expression for this aggregate. On a database whose SUM and AVG of an
+    * integral column accumulate in the column type and fail on overflow (Bug #82390) the
+    * operand is widened to BIGINT first. It is widened by adding a BIGINT zero, not narrowed
+    * by a cast: the declared type of a column is only a label, an Integer column over a
+    * decimal value (an expression, a mirror or join of one, or a physical column typed by
+    * the user) returns the fraction too (Bug #82569).
+    * @param helper the aggregate helper.
+    * @param dtype the data type of the aggregated column, as resolved from the table.
+    */
+   public String getExpression(AggregateHelper helper, String dtype) {
+      return getExpression(helper, dtype, java.sql.Types.NULL);
+   }
+
+   /**
+    * Get the SQL expression for this aggregate, also taking the sql type of the source column
+    * into account (Bug #83756).
+    * @param helper the aggregate helper.
+    * @param dtype the data type of the aggregated column, as resolved from the table.
+    * @param sqlType the java.sql.Types of the source column, <tt>Types.NULL</tt> if unknown.
+    */
+   public String getExpression(AggregateHelper helper, String dtype, int sqlType) {
+      if(!needsBigintCast(helper.getDBType(), formula, dtype, sqlType)) {
+         return getExpression(helper);
+      }
+
+      String col = helper.getColumnString(ref);
+      return formula.getExpression("(" + col + ") + " + getWideningLiteral(formula), null,
+                                   helper);
+   }
+
+   /**
+    * Get the zero that is added to the operand of a widened aggregate. SUM is widened to BIGINT
+    * to avoid the overflow. AVG of an integral type returns that integral type on these
+    * databases and drops the fraction (Bug #83222), so AVG is widened to FLOAT, which returns
+    * the fraction like the average StyleBI computes itself. DECIMAL(p, 0) does not help: DB2
+    * keeps the scale of the operand. If the average keeps the type of the input
+    * (formula.avg.keep.type) an integral average is intended and the BIGINT is kept.
+    * @param formula the aggregate formula.
+    */
+   public static String getWideningLiteral(AggregateFormula formula) {
+      return formula == AggregateFormula.AVG && AggregateFormula.AVG.getDataType() != null ?
+         "CAST(0 AS FLOAT)" : "CAST(0 AS BIGINT)";
+   }
+
+   /**
+    * Check if the operand of a pushed aggregate must be widened to BIGINT. SQL Server, DB2 and
+    * Derby compute SUM (and AVG) of a tinyint, smallint or integer column in that type, so
+    * the sum of values that are valid in the column raises an overflow error. Other databases,
+    * including Informix and Sybase that are not widened here, are unchanged.
+    * @param dbType the helper type, may be <tt>null</tt>.
+    * @param formula the aggregate formula.
+    * @param dtype the data type of the aggregated column.
+    */
+   public static boolean needsBigintCast(String dbType, AggregateFormula formula, String dtype) {
+      return needsBigintCast(dbType, formula, dtype, java.sql.Types.NULL);
+   }
+
+   /**
+    * Check if the operand of a pushed aggregate must be widened, also using the sql type of
+    * the source column.
+    * @param sqlType the java.sql.Types of the source column, <tt>Types.NULL</tt> if unknown.
+    */
+   public static boolean needsBigintCast(String dbType, AggregateFormula formula, String dtype,
+                                         int sqlType)
+   {
+      return dbType != null && formula != null &&
+         ("sql server".equals(dbType) || "db2".equals(dbType) || "derby".equals(dbType)) &&
+         (formula == AggregateFormula.SUM || formula == AggregateFormula.AVG) &&
+         (XSchema.INTEGER.equals(dtype) || XSchema.SHORT.equals(dtype) ||
+          XSchema.BYTE.equals(dtype) || needsFloatAverage(formula, dtype, sqlType));
+   }
+
+   /**
+    * AVG of a BIGINT column also returns BIGINT on these databases and drops the fraction
+    * (Bug #83552). A SUM of a BIGINT needs no widening, and an average that keeps the input
+    * type (formula.avg.keep.type) is intended to be integral. A column whose type was changed
+    * to Double or Float in the worksheet can still be BIGINT in the database, because the
+    * declared type is only a label (Bug #83756). Such a column is widened only when the real
+    * source type is known to be integral: a DECIMAL column, expression, mirror or join that is
+    * labelled Double must stay unchanged to keep its decimal arithmetic (Bug #82569).
+    */
+   private static boolean needsFloatAverage(AggregateFormula formula, String dtype, int sqlType) {
+      return formula == AggregateFormula.AVG &&
+         (XSchema.LONG.equals(dtype) ||
+          (XSchema.DOUBLE.equals(dtype) || XSchema.FLOAT.equals(dtype)) &&
+          isIntegralSqlType(sqlType)) &&
+         AggregateFormula.AVG.getDataType() != null;
+   }
+
+   private static boolean isIntegralSqlType(int sqlType) {
+      return sqlType == java.sql.Types.BIGINT || sqlType == java.sql.Types.INTEGER ||
+         sqlType == java.sql.Types.SMALLINT || sqlType == java.sql.Types.TINYINT;
+   }
+
+   /**
     * Get an unique id for the formula that can be used to identify an
     * aggregate column.
     */

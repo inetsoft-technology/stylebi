@@ -127,8 +127,11 @@ public class PagedIterationIteratorStrategy<Q extends AbstractRestQuery, T exten
       if(hasNext) {
          Object newPageOffset = getPageOffset(spec, json, response);
 
-         if(pageOffset != null && spec.isIncrementOffset()) {
-            newPageOffset = incrementOffset(pageOffset);
+         // With incrementOffset the offset read from the reply is the current page, so the
+         // next page is that value + 1 on every reply, including the first (which was
+         // requested without an offset). Skipping the first reply re-reads page 1.
+         if(spec.isIncrementOffset()) {
+            newPageOffset = incrementOffset(newPageOffset);
          }
 
          checkAgainstLastPageOffset(newPageOffset, pageOffset);

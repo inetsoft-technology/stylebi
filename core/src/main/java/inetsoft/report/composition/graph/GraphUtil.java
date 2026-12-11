@@ -2146,7 +2146,8 @@ public class GraphUtil {
 
       DataRef dcol = dinfo.getColumn();
 
-      int size = dinfo.getDrillPathCount();
+      List<DrillPath> paths = dinfo.getSupportedDrillPaths();
+      int size = paths.size();
       Hyperlink.Ref[] refs = new Hyperlink.Ref[size];
       TableLens drillLens = ParamTableLens.create(param, lens);
       col = Util.findColumn(drillLens, field);
@@ -2156,7 +2157,7 @@ public class GraphUtil {
       }
 
       for(int k = 0; k < size; k++) {
-         DrillPath path = dinfo.getDrillPath(k);
+         DrillPath path = paths.get(k);
          refs[k] = new Hyperlink.Ref(path, drillLens, 1, col);
          DrillSubQuery query = path.getQuery();
          String queryParam = null;
@@ -2454,7 +2455,7 @@ public class GraphUtil {
 
       XDrillInfo drillInfo = lens.getXDrillInfo(row, col);
 
-      return drillInfo != null && !drillInfo.isEmpty();
+      return drillInfo != null && !drillInfo.getSupportedDrillPaths().isEmpty();
    }
 
    /**

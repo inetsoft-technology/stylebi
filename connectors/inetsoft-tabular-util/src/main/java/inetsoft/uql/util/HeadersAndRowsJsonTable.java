@@ -58,7 +58,7 @@ public class HeadersAndRowsJsonTable extends BaseJsonTable {
 
    @Override
    public void beginStreamedLoading() {
-      data = new XSwappableObjectList<>(null);
+      data = new XSwappableObjectList<>(null, HeadersAndRowsJsonTable.class.getClassLoader());
    }
 
    @SuppressWarnings("unchecked")

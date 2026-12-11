@@ -24,6 +24,9 @@ import inetsoft.uql.rest.IHttpHandler;
 import inetsoft.uql.rest.RestDataIteratorStrategy;
 import inetsoft.uql.rest.RestErrorHandler;
 import inetsoft.uql.rest.RestRequest;
+import inetsoft.uql.rest.datasource.zohocrm.*;
+import inetsoft.uql.tabular.RestParameter;
+import inetsoft.uql.tabular.RestParameters;
 import inetsoft.uql.rest.pagination.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +41,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, CredentialTestConfig.class }, initializers = ConfigurationContextInitializer.class)
@@ -162,6 +166,100 @@ public class PagedIterationIteratorStrategyTest {
          .build(), new TestHttpResponse("{\"items\": [1], \"cursor\": \"\"}")));
 
       assertEquals(1, countRequests(query, requestResponses));
+   }
+
+   // Bug #83621, incrementOffset with a reply that holds the CURRENT page: the first request
+   // has no page, so the second must be page 2 and not page 1 again
+   @Test
+   public void incrementOffsetDoesNotReadFirstPageTwice() throws Exception {
+      final RestJsonQuery query = new RestJsonQuery();
+      final RestJsonDataSource datasource = new RestJsonDataSource();
+      datasource.setURL("http://host");
+      query.setDataSource(datasource);
+      final PaginationSpec spec = query.getPaginationSpec();
+      spec.setType(PaginationType.ITERATION);
+      spec.setIncrementOffset(true);
+      spec.setHasNextParam(new PaginationParameter("$.info.more_records", PaginationParamType.JSON_PATH));
+      spec.setPageOffsetParamToRead(new PaginationParameter("$.info.page", PaginationParamType.JSON_PATH));
+      spec.setPageOffsetParamToWrite(new PaginationParameter("page", PaginationParamType.QUERY));
+
+      assertEquals(Arrays.asList("(none)", "2", "3"), requestedPages(query, 405, 200));
+   }
+
+   // Bug #83621, the same ZohoCRMQuery spec the Zoho paged endpoints build
+   @Test
+   public void zohoRecordsDoNotReadFirstPageTwice() throws Exception {
+      final ZohoCRMQuery query = new ZohoCRMQuery();
+      query.setDataSource(new ZohoCRMDataSource());
+      query.setEndpoint("Records");
+      final RestParameters parameters = query.getParameters();
+
+      for(RestParameter parameter : parameters.getParameters()) {
+         if("Module API Name".equals(parameter.getName())) {
+            parameter.setValue("Leads");
+         }
+      }
+
+      query.setParameters(parameters);
+      assertTrue(query.getPaginationSpec().isIncrementOffset());
+      assertEquals(Arrays.asList("(none)", "2", "3"), requestedPages(query, 405, 200));
+   }
+
+   // Bug #83621, without incrementOffset the value read from the reply is written as is
+   @Test
+   public void withoutIncrementOffsetReadValueIsWritten() throws Exception {
+      final RestJsonQuery query = new RestJsonQuery();
+      final RestJsonDataSource datasource = new RestJsonDataSource();
+      datasource.setURL("http://host");
+      query.setDataSource(datasource);
+      final PaginationSpec spec = query.getPaginationSpec();
+      spec.setType(PaginationType.ITERATION);
+      spec.setHasNextParam(new PaginationParameter("$.info.more_records", PaginationParamType.JSON_PATH));
+      spec.setPageOffsetParamToRead(new PaginationParameter("$.info.next_page", PaginationParamType.JSON_PATH));
+      spec.setPageOffsetParamToWrite(new PaginationParameter("page", PaginationParamType.QUERY));
+
+      assertEquals(Arrays.asList("(none)", "2", "3"), requestedPages(query, 405, 200));
+   }
+
+   /**
+    * Runs the strategy against a server like Zoho CRM: page defaults to 1, the reply holds the
+    * current page in info.page (the next one in info.next_page) and info.more_records.
+    *
+    * @return the page parameter of every request, "(none)" if absent.
+    */
+   private static List<String> requestedPages(RestJsonQuery query, int total, int perPage)
+      throws Exception
+   {
+      final List<String> pages = new ArrayList<>();
+      final IHttpHandler httpHandler = new IHttpHandler() {
+         @Override
+         public HttpResponse executeRequest(RestRequest request) {
+            final String value = request.queryParameters().get("page");
+            final int page = value == null ? 1 : Integer.parseInt(value);
+            pages.add(value == null ? "(none)" : value);
+            final boolean more = page * perPage < total;
+            return new TestHttpResponse("{\"data\":[{\"id\":" + page + "}],\"info\":{\"page\":" +
+                                        page + ",\"next_page\":" + (page + 1) +
+                                        ",\"more_records\":" + more + "}}");
+         }
+
+         @Override
+         public void close() {
+            // no-op
+         }
+      };
+
+      final JsonTransformer transformer = new JsonTransformer();
+      final RestDataIteratorStrategy<Object> strategy = new PagedIterationIteratorStrategy<>(
+         query, transformer, httpHandler, new RestErrorHandler(), new HttpResponseParameterParser(transformer));
+      int fetched = 0;
+
+      while(strategy.hasNext()) {
+         assertNotNull(strategy.next());
+         assertTrue(++fetched <= 10, "paging does not terminate");
+      }
+
+      return pages;
    }
 
    // same pagination spec as SquareQuery.updatePagination()

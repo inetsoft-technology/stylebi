@@ -198,7 +198,6 @@ class TriCoordFitTest {
    }
 
    @Test
-   @Disabled("Bug #82031: TriCoord minimum unit size equals the preferred size")
    @DisplayName("unit sizes follow the size of the bottom axis")
    void unitSizesFollowAxis() {
       coord.fit(0, 0, 600, 400);

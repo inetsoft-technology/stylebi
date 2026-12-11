@@ -537,7 +537,19 @@ public class XDimDictionary extends XSwappable implements Cloneable {
       String likeCs = (String) cond.getAttribute(MVConditionListHandler.LIKE_CASE_SENSITIVE);
       boolean likeCaseSensitive = likeCs != null ? Boolean.parseBoolean(likeCs) : caseSensitive;
 
-      if("=".equals(op)) {
+      if("true".equals(cond.getAttribute(MVConditionListHandler.MEMORY_ORDER)) &&
+         !cond.isIsNot() && !overflow && cls == String.class && val != null && !"".equals(val) &&
+         (">".equals(op) || ">=".equals(op) || "<".equals(op) || "<=".equals(op) ||
+          "=".equals(op)))
+      {
+         // Bug #83086: the dictionary is sorted case sensitively, but the range of a composite
+         // slider on a string column follows the order of the slider ticks (Tool.compare).
+         // A dictionary index range would select other values, so list the indexes of the
+         // values that satisfy the comparison with the same comparator.
+         cond.setOp("IN");
+         val = getOrderedVals(convert(val), op);
+      }
+      else if("=".equals(op)) {
          val = "" + indexOf(convert(val), -1);
       }
       else if("null".equals(op)) {
@@ -968,6 +980,23 @@ public class XDimDictionary extends XSwappable implements Cloneable {
             : (set != null ? set.size() : dictsize));
    }
 
+   /**
+    * Get the number of indexes this dictionary encodes, so that every index from 0 to
+    * getIndexCount() - 1 can be decoded by getValue(). It differs from size() only for a
+    * byte/short/int range with a null slot, whose max value is at index size().
+    */
+   public int getIndexCount() {
+      int size = size();
+
+      if(!(overflow && rawValues != null) && range != null && isNumberRange() && cnull &&
+         (long) range[0] + 1 <= range[1])
+      {
+         return size + 1;
+      }
+
+      return size;
+   }
+
    private boolean isNumberRange() {
       int dataType = MVTool.getDataTypeIndex(cls);
       return dataType == MVTool.BYTE_TYPE ||
@@ -1088,6 +1117,49 @@ public class XDimDictionary extends XSwappable implements Cloneable {
       return rvals;
    }
 
+   /**
+    * Get the indexes (ascending, as strings) of the non-null values that satisfy the
+    * comparison with the bound, compared with Tool.compare (the comparator of the slider ticks).
+    */
+   private Object[] getOrderedVals(Object bound, String op) {
+      List<Object> vals = new ArrayList<>();
+
+      for(int i = 0; i < size(); i++) {
+         Object value = getValue(i);
+
+         if(value == null) {
+            continue;
+         }
+
+         int cmp = Tool.compare(value, bound);
+         boolean match;
+
+         switch(op) {
+         case ">":
+            match = cmp > 0;
+            break;
+         case ">=":
+            match = cmp >= 0;
+            break;
+         case "<":
+            match = cmp < 0;
+            break;
+         case "<=":
+            match = cmp <= 0;
+            break;
+         default:
+            match = cmp == 0;
+            break;
+         }
+
+         if(match) {
+            vals.add("" + i);
+         }
+      }
+
+      return vals.toArray();
+   }
+
    private String toString(Object obj, boolean caseSensitive) {
       if(obj == null) {
          return null;
@@ -1116,7 +1188,10 @@ public class XDimDictionary extends XSwappable implements Cloneable {
       // otherwise means something wrong
       if(range != null && mdim.range != null) {
          if(isNumberRange()) {
-            range[0] = cnull ? mdim.range[0]++ : mdim.range[0];
+            // mdim.range[0] was lowered by one for its null slot, complete() lowers the
+            // merged range again. Don't change mdim, it is still used by the old MV
+            // (Bug #82473)
+            range[0] = cnull ? mdim.range[0] + 1 : mdim.range[0];
             range[1] = mdim.range[1];
          }
          else {

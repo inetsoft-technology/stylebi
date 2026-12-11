@@ -42,9 +42,21 @@ public final class XSwappableObjectList<T> implements Serializable {
     * class of the objects on the list.
     */
    public XSwappableObjectList(Class kryoClass) {
+      this(kryoClass, null);
+   }
+
+   /**
+    * @param kryoClass if Kryo should be used for serialization, pass the
+    * class of the objects on the list.
+    * @param loader the class loader that owns the classes of the objects on the list (e.g. the
+    * loader of a tabular plugin), used to read the objects back when they are Java serialized.
+    * Not serialized with the list. Null to use the default class resolution.
+    */
+   public XSwappableObjectList(Class kryoClass, ClassLoader loader) {
       super();
 
       this.kryoClass = kryoClass;
+      this.loader = loader;
       this.fragments = new XObjectFragment[10];
       this.pos = 0;
    }
@@ -97,7 +109,7 @@ public final class XSwappableObjectList<T> implements Serializable {
          // lock, getArray() waits for memory) and put them in a new fragment instead
          Object[] arr = fragments[tidx].getArray();
          XObjectFragment nfragment =
-            new XObjectFragment((char) 128, (char) (BLOCK_SIZE + 1), kryoClass);
+            new XObjectFragment((char) 128, (char) (BLOCK_SIZE + 1), kryoClass, loader);
 
          for(int i = 0; i <= ridx; i++) {
             nfragment.add(arr == null || i >= arr.length ? null : arr[i]);
@@ -264,7 +276,7 @@ public final class XSwappableObjectList<T> implements Serializable {
          try {
             rlock.lock();
             fragment = new XObjectFragment((char) 128, (char) (BLOCK_SIZE + 1),
-                                           kryoClass);
+                                           kryoClass, loader);
             ensureCapacity(fragment);
          }
          finally {
@@ -488,6 +500,7 @@ public final class XSwappableObjectList<T> implements Serializable {
    private boolean disposed = false; // list disposed
    private int count; // data count
    private Class kryoClass;
+   private transient ClassLoader loader;
    private transient short waitCnt = 0;
    private transient XObjectFragment fragment; // current list fragment
    private transient XSwapper swapper;

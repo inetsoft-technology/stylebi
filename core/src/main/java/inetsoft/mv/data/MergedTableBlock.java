@@ -116,8 +116,13 @@ public abstract class MergedTableBlock implements XTableBlock {
                XFormatInfo finfo = meta[i].getXFormatInfo();
                String fmt = finfo == null ? null : finfo.getFormat();
 
-               // date format is meaningless
-               if(TableFormat.DATE_FORMAT.equals(fmt)) {
+               // date format is meaningless, unless the aggregate returns one of the
+               // column's own values (e.g. max/min), and the format is not auto created.
+               // mirror Util.removeIncompatibleMetaInfo and PreAssetQuery.fixMetaInfo
+               if(TableFormat.DATE_FORMAT.equals(fmt) &&
+                  (!isValuePreserving(formula) ||
+                   "true".equalsIgnoreCase(meta[i].getProperty("autoCreatedFormat"))))
+               {
                   meta[i].setXFormatInfo(null);
                }
             }
@@ -271,6 +276,19 @@ public abstract class MergedTableBlock implements XTableBlock {
     */
    public TableLens getTableLens() {
       return null;
+   }
+
+   /**
+    * Check if the aggregate returns one of the column's own values, so the column's
+    * format (e.g. a date or time format) still applies to the result.
+    */
+   private static boolean isValuePreserving(AggregateFormula formula) {
+      return AggregateFormula.MAX.equals(formula) || AggregateFormula.MIN.equals(formula) ||
+         AggregateFormula.FIRST.equals(formula) || AggregateFormula.LAST.equals(formula) ||
+         AggregateFormula.NTH_LARGEST.equals(formula) ||
+         AggregateFormula.NTH_SMALLEST.equals(formula) ||
+         AggregateFormula.NTH_MOST_FREQUENT.equals(formula) ||
+         AggregateFormula.PTH_PERCENTILE.equals(formula);
    }
 
    final int dcnt;

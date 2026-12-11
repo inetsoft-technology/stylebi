@@ -1,0 +1,108 @@
+# Writes the Maven and npm caches that pr-build.yml and slow-tests.yml restore.
+#
+# A pull_request run can restore the caches of its own ref, its base branch and main, so a cache
+# saved here on main serves every PR, including those against release branches (through the
+# restore-keys prefix). The PR and slow-tests runs only restore: when every PR saved its own
+# 1.4 GB copy, those copies pushed main's out of the repository's 10 GB and every PR started
+# cold (3,000 downloads, about 2 minutes).
+#
+# A saved key cannot be overwritten, so the run checks first and builds only when a key is
+# missing: after a pom.xml or package-lock.json change, or once GitHub has evicted the cache
+# (7 days without a restore, or the 10 GB limit). The daily schedule covers eviction.
+#
+# The path lists must stay identical in all three workflows: the cache version is a hash of them,
+# and a restore with a different list misses. com/inetsoft/stylebi is left out because the
+# reactor builds it; caching it would only add stale snapshots.
+name: PR Build Cache
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/pom.xml'
+      - 'web/package-lock.json'
+      - '.github/workflows/pr-build-cache.yml'
+  schedule:
+    # daily, 05:00 UTC, before slow-tests.yml
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Check for the Maven cache
+        id: maven
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/inetsoft/stylebi
+          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          lookup-only: true
+
+      - name: Check for the npm cache
+        id: npm
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('web/package-lock.json') }}
+          lookup-only: true
+
+      - name: Set up JDK 21
+        if: ${{ steps.maven.outputs.cache-hit != 'true' || steps.npm.outputs.cache-hit != 'true' }}
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          server-id: gh-stylebi
+          server-username: GITHUB_ACTOR
+          server-password: GITHUB_TOKEN
+
+      - name: Authenticate with GitHub Packages
+        if: ${{ steps.maven.outputs.cache-hit != 'true' || steps.npm.outputs.cache-hit != 'true' }}
+        run: echo "//npm.pkg.github.com/:_authToken=${{ secrets.GITHUB_TOKEN }}" >> ~/.npmrc
+
+      # Everything the PR build resolves: the whole reactor, node and npm ci for web (ng build too,
+      # it is part of the module's lifecycle), and the surefire providers, which only a test run
+      # resolves. -Dtest matches no class, so each module starts surefire and runs nothing.
+      - name: Build to fill the caches
+        if: ${{ steps.maven.outputs.cache-hit != 'true' || steps.npm.outputs.cache-hit != 'true' }}
+        run: >-
+          ./mvnw --batch-mode -T 4 install
+          -Dmaven.javadoc.skip=true
+          -Dtest=NoSuchCacheWarmTest -Dsurefire.failIfNoSpecifiedTests=false
+          -Dng.verify.script=lint
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAVEN_OPTS: -Xmx2g
+
+      # the keys the lookups computed: hashFiles now would also see the build's target/ and
+      # node_modules/, so the key could differ from the one a PR computes
+      - name: Save the Maven cache
+        if: ${{ steps.maven.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            !~/.m2/repository/com/inetsoft/stylebi
+          key: ${{ steps.maven.outputs.cache-primary-key }}
+
+      - name: Save the npm cache
+        if: ${{ steps.npm.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm.outputs.cache-primary-key }}

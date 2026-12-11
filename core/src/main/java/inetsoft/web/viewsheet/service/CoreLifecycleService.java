@@ -1262,6 +1262,21 @@ public class CoreLifecycleService {
                                  CommandDispatcher dispatcher)
       throws Exception
    {
+      refreshVSAssembly(rvs, assembly, dispatcher, true);
+   }
+
+   /**
+    * Refresh an assembly on the client.
+    *
+    * @param sendRefresh false to skip building and sending the RefreshVSObjectCommand of the
+    *                    assembly itself, when the caller sends an AddVSObjectCommand for the
+    *                    same assembly right after. All other effects of the refresh (visibility
+    *                    check, assembly info, annotations, embedded parent refresh) are kept.
+    */
+   public void refreshVSAssembly(RuntimeViewsheet rvs, VSAssembly assembly,
+                                 CommandDispatcher dispatcher, boolean sendRefresh)
+      throws Exception
+   {
       String shared = dispatcher.getSharedHint();
 
       if(assembly == null || (!VSEventUtil.isVisible(rvs, assembly) &&
@@ -1320,7 +1335,9 @@ public class CoreLifecycleService {
                AnnotationVSUtil.refreshAllAnnotations(rvs, assembly, dispatcher, this);
             }
 
-            refreshVSObject(assembly, rvs, shared, box.get(), dispatcher);
+            if(sendRefresh) {
+               refreshVSObject(assembly, rvs, shared, box.get(), dispatcher);
+            }
 
             if((info instanceof SelectionListVSAssemblyInfo) &&
                ((SelectionListVSAssemblyInfo) info).isAdhocFilter())
@@ -2275,7 +2292,14 @@ public class CoreLifecycleService {
          }
 
          if(refreshData) {
-            refreshData(rvs, dispatcher, entry, uri);
+            // a list input is always sent in full by the AddVSObjectCommand that follows
+            // (below or in the view loop), so don't also build and send a Refresh of it. The
+            // Refresh would be flushed alone while executeView runs, sending the list twice.
+            boolean addFollows = assembly instanceof ListInputVSAssembly &&
+               (included || !vname.equals(name)) &&
+               (viewList.contains(entry) || !processed.contains(vname)) &&
+               rvs.getEmbedAssemblyInfo() == null;
+            refreshData(rvs, dispatcher, entry, uri, !addFollows);
          }
 
          if(assembly == null) {
@@ -2703,7 +2727,7 @@ public class CoreLifecycleService {
    }
 
    private void refreshData(RuntimeViewsheet rvs, CommandDispatcher dispatcher,
-                            AssemblyEntry entry, String uri)
+                            AssemblyEntry entry, String uri, boolean sendRefresh)
       throws Exception
    {
       Viewsheet vs = rvs.getViewsheet();
@@ -2729,7 +2753,7 @@ public class CoreLifecycleService {
          }
       }
 
-      refreshVSAssembly(rvs, entry.getAbsoluteName(), dispatcher);
+      refreshVSAssembly(rvs, vs.getAssembly(entry.getAbsoluteName()), dispatcher, sendRefresh);
    }
 
    public void loadTableLens(RuntimeViewsheet rvs, String name, String uri,
@@ -3711,7 +3735,10 @@ public class CoreLifecycleService {
             // AddVSObjectCommand and RefreshVSObjectCommand are bundled
             // together, so that RefreshVSObjectCommand could be removed
             // when compacting this AssetCommand to reduce traffic load
-            refreshData(rvs, dispatcher, entry, uri);
+            // the Add below carries the full list input, no need for a Refresh of it
+            refreshData(rvs, dispatcher, entry, uri,
+                        !(assembly instanceof ListInputVSAssembly) ||
+                           rvs.getEmbedAssemblyInfo() != null);
             addDeleteVSObject(rvs, assembly, dispatcher);
             loadTableLens(rvs, vname, uri, dispatcher);
             updateExternalUrl(rvs, dispatcher, entry, uri);

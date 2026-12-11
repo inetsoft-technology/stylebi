@@ -172,7 +172,7 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
          int level = -1; // the new level this row starts on
 
          for(int refIdx = 0; refIdx < row.length; refIdx++) {
-            boolean eq = larr != null && Tool.equals(larr[refIdx], row[refIdx]);
+            boolean eq = larr != null && SelectionSet.equalsKey(larr[refIdx], row[refIdx]);
 
             if(!eq) {
                level = refIdx;
@@ -488,8 +488,8 @@ public class SelectionTreeVSAQuery extends AbstractSelectionVSAQuery {
    }
 
    private boolean isBlank(SelectionValue value) {
-      return value.isNull() || value.getValue() == null ||
-             "".equals(value.getValue());
+      // the text "null" is a value, not a blank
+      return value.getValue() == null || "".equals(value.getValue());
    }
 
    /**

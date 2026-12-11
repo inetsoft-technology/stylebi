@@ -29,6 +29,7 @@ import inetsoft.uql.jdbc.XFilterNode;
 import inetsoft.uql.schema.*;
 import inetsoft.uql.viewsheet.graph.Calculator;
 import inetsoft.uql.viewsheet.internal.VSUtil;
+import inetsoft.util.AlwaysShownMessageException;
 import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.drm.DataRefModel;
@@ -281,8 +282,28 @@ public class ConditionUtil {
                         value = Float.parseFloat(value.toString());
                      }
 
-                     if(value instanceof String && !Tool.STRING.equals(dataType)) {
-                        value = Tool.getData(dataType, value);
+                     // Bug #82491: a like, starting with or contains value that is not a
+                     // number (e.g. 2% or _1) is kept as text on a numeric column. Parsing
+                     // it would store 0 (2% as a percent) or no value (_1) instead of the
+                     // pattern, so the condition would match the 0 row or every row.
+                     if(value instanceof String && !Tool.STRING.equals(dataType) &&
+                        !Condition.isNonNumericPatternValue(
+                           conditionModel.getOperation(), dataType, value))
+                     {
+                        Object exact = null;
+
+                        // Bug #82378: Tool.getData converts to Double and rounds a whole
+                        // number above 2^53 to its neighbour, so keep it exact.
+                        if(XSchema.DOUBLE.equals(dataType) || XSchema.DECIMAL.equals(dataType)) {
+                           try {
+                              exact = Condition.parseDoubleValue(((String) value).trim());
+                           }
+                           catch(NumberFormatException ignore) {
+                              // fall back to the regular conversion
+                           }
+                        }
+
+                        value = exact != null ? exact : Tool.getData(dataType, value);
                      }
 
                      values.add(value);
@@ -438,7 +459,7 @@ public class ConditionUtil {
                         valueModel.setValue(AbstractCondition.getValueString(value));
                      }
                      else {
-                        valueModel.setValue(value);
+                        valueModel.setValue(toDialogValue(value));
                      }
 
                      valueModel.setType(ConditionValueModel.VALUE);
@@ -671,5 +692,204 @@ public class ConditionUtil {
       }
 
       return operations;
+   }
+
+   /**
+    * Refuse starting with, contains and like (and their negations) on a number or date
+    * column. A pushed-down condition converts the value to the column type before it is
+    * put into the LIKE pattern ('2' becomes 2.0, '2001' becomes today), so it would not
+    * match the rows the same condition gives in memory (Bug #82270).
+    *
+    * Only an item that is new or changed compared with the list already stored on the
+    * assembly is refused, so a condition saved before this check is carried through untouched
+    * and does not block an unrelated edit.
+    *
+    * @param newList    the condition list about to be stored.
+    * @param storedList the condition list currently stored on the assembly, may be null.
+    *
+    * @throws AlwaysShownMessageException if a new or changed condition uses such an operator
+    *                                     on such a column.
+    */
+   public static void checkTextOperations(ConditionListWrapper newList,
+                                          ConditionListWrapper storedList)
+   {
+      ConditionList list = newList == null ? null : newList.getConditionList();
+      ConditionList stored = storedList == null ? null : storedList.getConditionList();
+
+      if(list == null) {
+         return;
+      }
+
+      for(int i = 0; i < list.getSize(); i++) {
+         XCondition cond = list.getXCondition(i);
+
+         if(cond != null && isTextOperationOnNonTextType(cond) &&
+            !isStored(list.getConditionItem(i), stored))
+         {
+            DataRef ref = list.getAttribute(i);
+            String name = ref == null ? "" : ref.getAttribute();
+            throw new AlwaysShownMessageException(
+               "The starting with, contains and like operators are not supported on the " +
+               cond.getType() + " column " + name +
+               ". Use equal to, one of, between or another operator for a number or date " +
+               "column.");
+         }
+      }
+   }
+
+   /**
+    * Check if the operator of a condition is a text operator on a number or date column.
+    */
+   public static boolean isTextOperationOnNonTextType(XCondition cond) {
+      int op = cond.getOperation();
+      String type = cond.getType();
+      return (op == XCondition.STARTING_WITH || op == XCondition.CONTAINS ||
+         op == XCondition.LIKE) &&
+         (XSchema.isNumericType(type) || XSchema.DECIMAL.equals(type) ||
+          XSchema.isDateType(type));
+   }
+
+   /**
+    * Check if an item is already in the stored list: the same column, operation, negation
+    * and values.
+    */
+   private static boolean isStored(ConditionItem item, ConditionList stored) {
+      if(stored == null) {
+         return false;
+      }
+
+      for(int i = 0; i < stored.getSize(); i++) {
+         ConditionItem old = stored.getConditionItem(i);
+
+         if(old == null) {
+            continue;
+         }
+
+         if(Objects.equals(item, old)) {
+            return true;
+         }
+
+         XCondition c1 = item.getXCondition();
+         XCondition c2 = old.getXCondition();
+
+         if(item.getAttribute() != null && old.getAttribute() != null &&
+            Objects.equals(item.getAttribute().getName(), old.getAttribute().getName()) &&
+            c2 != null && c1.getOperation() == c2.getOperation() &&
+            c1.isNegated() == c2.isNegated() &&
+            Objects.equals(textValues(c1), textValues(c2)))
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Bug #82378: a whole number above 2^53 becomes a JSON number that the browser parses as a
+    * double, so the dialog would show and store its neighbour. Send it as its decimal text, which
+    * the number input shows as is and which comes back through the exact string parse of
+    * fromModelToConditionList. The items of a one of list are converted the same way.
+    */
+   static Object toDialogValue(Object value) {
+      if(value instanceof Object[]) {
+         Object[] items = ((Object[]) value).clone();
+
+         for(int i = 0; i < items.length; i++) {
+            items[i] = toDialogValue(items[i]);
+         }
+
+         return items;
+      }
+
+      if(value instanceof Long || value instanceof java.math.BigInteger ||
+         value instanceof java.math.BigDecimal)
+      {
+         try {
+            java.math.BigDecimal bd = new java.math.BigDecimal(value.toString());
+
+            if(bd.stripTrailingZeros().scale() <= 0 &&
+               bd.abs().compareTo(new java.math.BigDecimal("9007199254740991")) > 0)
+            {
+               return bd.toBigInteger().toString();
+            }
+         }
+         catch(NumberFormatException ignore) {
+            // keep the value
+         }
+      }
+
+      return value;
+   }
+
+   /**
+    * Get the values of a condition in one normalized form, so a stored item (whose text
+    * operator value is kept as text, e.g. "1" or "{ts '2001-01-01 00:00:00'}") and the item
+    * the dialog rebuilt from its model (whose value is already converted to the column type,
+    * e.g. 1.0 or a Timestamp) compare equal when they are the same condition.
+    */
+   private static List<Object> textValues(XCondition cond) {
+      List<Object> values = null;
+
+      if(cond instanceof AssetCondition) {
+         values = ((AssetCondition) cond).getValues();
+      }
+      else if(cond instanceof Condition) {
+         values = ((Condition) cond).getValues();
+      }
+
+      List<Object> result = new ArrayList<>();
+
+      if(values != null) {
+         for(Object value : values) {
+            result.add(normalizeValue(cond.getOperation(), cond.getType(), value));
+         }
+      }
+
+      return result;
+   }
+
+   /**
+    * Convert a value the way the condition dialog does (fromModelToConditionList), then
+    * reduce it to a form that does not depend on the Java class used to hold it.
+    */
+   private static Object normalizeValue(int op, String type, Object value) {
+      if(value instanceof String && type != null && !Tool.STRING.equals(type) &&
+         !Condition.isVariable(value) &&
+         !Condition.isNonNumericPatternValue(op, type, value))
+      {
+         try {
+            Object exact = null;
+
+            // Bug #82378: Tool.getData rounds a whole number above 2^53, so two such
+            // numbers that differ must not look like the same item
+            if(XSchema.DOUBLE.equals(type) || XSchema.DECIMAL.equals(type)) {
+               exact = Condition.parseDoubleValue(((String) value).trim());
+            }
+
+            value = exact != null ? exact : XSchema.isDateType(type) ?
+               AbstractCondition.getObject(type, (String) value) :
+               Tool.getData(type, value);
+         }
+         catch(Exception ignore) {
+            // keep the text
+         }
+      }
+
+      if(value instanceof Number) {
+         try {
+            return new java.math.BigDecimal(value.toString()).stripTrailingZeros()
+               .toPlainString();
+         }
+         catch(NumberFormatException ex) {
+            return value.toString();
+         }
+      }
+
+      if(value instanceof Date) {
+         return "date:" + ((Date) value).getTime();
+      }
+
+      return Objects.toString(value, null);
    }
 }

@@ -404,6 +404,15 @@ public abstract class Axis extends VContainer {
     * @param pos2 the position to shift to if it's out of bounds.
     * @return true if label is moved.
     */
+   /**
+    * Check if the label has no text to paint (null or empty). Such a label is not painted but
+    * still needs a selectable region.
+    */
+   static boolean isBlankLabel(VLabel label) {
+      Object lbl = label.getLabel();
+      return lbl == null || "".equals(lbl);
+   }
+
    boolean moveInside(VLabel vlabel, VLabel[] vlabels, Shape bounds, Point2D pos, Point2D pos2) {
       if(bounds == null) {
          return false;

@@ -35,6 +35,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Util support methods for ServerFiles
@@ -93,7 +94,7 @@ public class OneDriveFileUtil {
 
          setupColumnTypes(query, toutput, columnDef, header);
 
-         if(query.getPath().endsWith(".xlsx")) {
+         if(isXlsx(query.getPath())) {
             // use XLSXFileReader
             excelReader = ExcelFileSupport.getInstance().createXLSXReader();
          }
@@ -268,7 +269,7 @@ public class OneDriveFileUtil {
       try {
          input = new FileInputStream(file);
 
-         if(path.endsWith(".csv")) {
+         if(hasExtension(path, ".csv")) {
             header = filereader.importHeader(input, encoding, toutput, true, false);
          }
          else {
@@ -295,7 +296,7 @@ public class OneDriveFileUtil {
    {
       ExcelFileReader fr;
 
-      if(filepath.endsWith(".xlsx")) {
+      if(isXlsx(filepath)) {
          fr = ExcelFileSupport.getInstance().createXLSXReader();
       }
       else {
@@ -345,11 +346,28 @@ public class OneDriveFileUtil {
    }
 
    public static boolean isText(String filePath) {
-      return filePath.endsWith(".csv") || filePath.endsWith(".txt");
+      return hasExtension(filePath, ".csv") || hasExtension(filePath, ".txt");
    }
 
    public static boolean isExcel(String filePath) {
-      return filePath.endsWith(".xlsx") || filePath.endsWith(".xls");
+      return isXlsx(filePath) || hasExtension(filePath, ".xls");
+   }
+
+   /**
+    * Check if the file is an Excel 2007+ (.xlsx) workbook.
+    */
+   public static boolean isXlsx(String filePath) {
+      return hasExtension(filePath, ".xlsx");
+   }
+
+   /**
+    * Check the file extension, ignoring its case (e.g. SUMMARY.XLSX is an .xlsx file).
+    *
+    * @param filePath  the file path.
+    * @param extension the lower-case extension, including the dot.
+    */
+   private static boolean hasExtension(String filePath, String extension) {
+      return filePath.toLowerCase(Locale.ROOT).endsWith(extension);
    }
 
    /**

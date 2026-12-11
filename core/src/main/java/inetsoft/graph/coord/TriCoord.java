@@ -319,7 +319,7 @@ public class TriCoord extends Coordinate {
     */
    @Override
    public double getUnitMinWidth() {
-      return getUnitBounds(false).getHeight();
+      return getUnitBounds(true).getWidth();
    }
 
    /**
@@ -328,7 +328,7 @@ public class TriCoord extends Coordinate {
     */
    @Override
    public double getUnitMinHeight() {
-      return getUnitBounds(false).getHeight();
+      return getUnitBounds(true).getHeight();
    }
 
    /**
@@ -346,7 +346,7 @@ public class TriCoord extends Coordinate {
     */
    @Override
    public double getUnitPreferredHeight() {
-      return getUnitBounds(false).getWidth();
+      return getUnitBounds(false).getHeight();
    }
 
    /**

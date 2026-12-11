@@ -216,6 +216,38 @@ public class SQLTypes {
    }
 
    /**
+    * Remove the trailing blanks that fixed-width CHAR/NCHAR columns are padded with, unless
+    * disabled by the jdbc.char.trim property. Only ' ' is removed.
+    */
+   private Object trimChar(Object value) {
+      if(!(value instanceof String) || !isCharTrim()) {
+         return value;
+      }
+
+      String str = (String) value;
+      int end = str.length();
+
+      while(end > 0 && str.charAt(end - 1) == ' ') {
+         end--;
+      }
+
+      return end == str.length() ? str : str.substring(0, end);
+   }
+
+   /**
+    * Whether trailing blanks of CHAR values are removed.
+    */
+   protected boolean isCharTrim() {
+      if(charTrim == null) {
+         charTrim = !"false".equalsIgnoreCase(SreeEnv.getProperty("jdbc.char.trim"));
+      }
+
+      return charTrim;
+   }
+
+   private Boolean charTrim;
+
+   /**
     * Get an object from a resultset.
     */
    public Object getObject(ResultSet result, int idx, int type)
@@ -226,7 +258,8 @@ public class SQLTypes {
       try {
          switch(type) {
          case Types.CHAR:
-            return convert(result.getString(idx), translations);
+         case Types.NCHAR:
+            return trimChar(convert(result.getString(idx), translations));
 
          case Types.VARCHAR:
          case Types.OTHER:
@@ -337,6 +370,8 @@ public class SQLTypes {
    {
       switch(type) {
       case Types.CHAR:
+      case Types.NCHAR:
+         return trimChar(convert(cs.getString(idx), translations));
       case Types.VARCHAR:
       case Types.OTHER:
       case Types.SQLXML:
@@ -453,6 +488,16 @@ public class SQLTypes {
    }
 
    /**
+    * Convert a SQL type to a XSchema type, given the database type name reported by the
+    * driver. The default ignores the type name; a database whose type name changes the
+    * schema type (e.g. MySQL unsigned integers) overrides this.
+    */
+   public String convertToXType(int sqltype, String tname) {
+      return convertToXType(sqltype);
+   }
+
+
+   /**
     * Fix sql type according to type name.
     */
    public int fixSQLType(int sqltype, String tname) {
@@ -460,6 +505,10 @@ public class SQLTypes {
 
       if(normalized != sqltype) {
          return normalized;
+      }
+
+      if(sqltype == Types.NCHAR) {
+         return Types.CHAR;
       }
 
       switch(sqltype) {

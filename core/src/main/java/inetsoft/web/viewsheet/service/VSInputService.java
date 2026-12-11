@@ -2871,9 +2871,19 @@ public class VSInputService {
          firstValue = convertWallClockDate(type, firstValue);
       }
 
-      Object obj = firstValue == null ? null : Tool.getData(type, firstValue);
+      Object obj = firstValue == null ? null :
+         ListInputVSAssemblyInfo.getInputData(type, firstValue);
 
       if(values !=null && values.length > 0 && obj == null && type.equals(CoreTool.BOOLEAN) && values[0].equals("")) {
+         obj = "";
+      }
+
+      // the blank item of a combo box list is "", which has no typed value, keep it so that
+      // validate selects the blank item instead of the first item (Bug #83268). A radio button
+      // keeps its blank item as null, which already matches.
+      if(obj == null && "".equals(firstValue) &&
+         info instanceof ComboBoxVSAssemblyInfo cbi && !cbi.isCalendar())
+      {
          obj = "";
       }
 
@@ -2891,7 +2901,7 @@ public class VSInputService {
 
          if(values != null) {
             for(int i = 0; i < values.length; i++) {
-               objs[i] = Tool.getData(type, values[i]);
+               objs[i] = ListInputVSAssemblyInfo.getInputData(type, values[i]);
             }
          }
 
@@ -2936,7 +2946,10 @@ public class VSInputService {
 
          baseBox.writeBackFormDataDirectly(viewsheetService.getAssetRepository(),
                                            tableName, info.getColumnValue(),
-                                           info.getRow(), info.getSelectedObject());
+                                           info.getRow(),
+                                           info instanceof ComboBoxVSAssemblyInfo cbi ?
+                                              cbi.getSelectedDataObject() :
+                                              info.getSelectedObject());
       }
 
       final AssetQuerySandbox wbox = box.get().getAssetQuerySandbox();
@@ -3809,7 +3822,7 @@ public class VSInputService {
       Object mdata = null;
 
       if(iassembly instanceof SingleInputVSAssembly) {
-         cdata = ((SingleInputVSAssembly) iassembly).getSelectedObject();
+         cdata = ((SingleInputVSAssembly) iassembly).getSelectedDataObject();
       }
       else if(iassembly instanceof CompositeInputVSAssembly) {
          Object[] objs =

@@ -622,17 +622,39 @@ public final class VSUtil {
     * @return the created condition list if any, <tt>null</tt> otherwise.
     */
    public static ConditionList createConditionList(DataRef ref, List<Object> objs) {
+      return createConditionList(ref, objs, false);
+   }
+
+   /**
+    * Create a condition list.
+    * @param ref the comparison column.
+    * @param objs the comparison values.
+    * @param blankAsEmpty true if a null value stands for the blank item of a selection, which
+    *                     matches '' as well as null on a string column.
+    * @return the created condition list if any, <tt>null</tt> otherwise.
+    */
+   private static ConditionList createConditionList(DataRef ref, List<Object> objs,
+                                                    boolean blankAsEmpty)
+   {
       ConditionItem icond = null; // in condition
-      ConditionItem ncond = null; // null condition
+      ConditionList ncond = null; // null condition
       int icounter = 0;
 
       for(Object val : objs) {
-         if(val == null && ncond == null) {
-            Condition cond = new Condition();
-            cond.setOperation(Condition.NULL);
-            ncond = new ConditionItem(ref, cond, 0);
+         // value needs to be the correct type for MV condition. (60208)
+         // the text "null" is a value, only null (or "__null__") is null. (82639)
+         if(val instanceof String) {
+            val = Tool.getData(ref.getDataType(), (String) val, true);
          }
-         else if(val != null) {
+
+         if(val == null) {
+            if(ncond == null) {
+               Condition cond = new Condition();
+               cond.setOperation(Condition.NULL);
+               ncond = createNullCondition(ref, cond, blankAsEmpty);
+            }
+         }
+         else {
             icounter++;
 
             if(icond == null) {
@@ -648,11 +670,6 @@ public final class VSUtil {
                cond.setOperation(Condition.ONE_OF);
             }
 
-            // value needs to be the correct type for MV condition. (60208)
-            if(val instanceof String) {
-               val = Tool.getData(ref.getDataType(), (String) val);
-            }
-
             cond.addValue(val);
          }
       }
@@ -661,20 +678,265 @@ public final class VSUtil {
          return null;
       }
 
+      if(icond == null) {
+         return ncond;
+      }
+
+      ConditionList list = new ConditionList();
+      list.append(icond);
+
+      for(int i = 0; ncond != null && i < ncond.getSize(); i++) {
+         if(i == 0) {
+            list.append(new JunctionOperator(JunctionOperator.OR, 0));
+         }
+
+         list.append(ncond.getItem(i));
+      }
+
+      return list;
+   }
+
+   /**
+    * Create the condition of the null value, <tt>is null</tt>. The blank item of a selection
+    * on a string column stands for '' as well as null (both are one item), and a database
+    * doesn't match '' with <tt>is null</tt> (except Oracle), so it is
+    * <tt>is null or = ''</tt>, the same as the MV <tt>is null</tt> (an MV stores '' as
+    * null). (82640)
+    * @param ref the comparison column.
+    * @param cond the null condition.
+    * @param blankAsEmpty true if the null value is the blank item of a selection.
+    * @return the condition list, the items are or-ed at level 0.
+    */
+   private static ConditionList createNullCondition(DataRef ref, Condition cond,
+                                                    boolean blankAsEmpty)
+   {
+      if(blankAsEmpty) {
+         return createBlankCondition(ref, cond);
+      }
+
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(ref, cond, 0));
+      return list;
+   }
+
+   /**
+    * Create the condition of a blank cell or member, which stands for '' as well as null. A
+    * user <tt>is null</tt> matches only null (82547), so for a string column (not a cube) the
+    * null condition becomes <tt>is null or = ''</tt>, and a negated one
+    * <tt>is not null and &lt;&gt; ''</tt>. For any other column the null condition is
+    * returned alone, the column can't hold ''.
+    * @param ref the comparison column.
+    * @param cond the <tt>is null</tt> condition, may be negated. It is used as the first item.
+    * @return the condition list, the items are at level 0.
+    */
+   public static ConditionList createBlankCondition(DataRef ref, Condition cond) {
+      ConditionList list = new ConditionList();
+      list.append(new ConditionItem(ref, cond, 0));
+
+      if(cond.getOperation() == Condition.NULL && isBlankStringRef(ref)) {
+         // no type conversion, "" must not become null
+         Condition empty = new Condition(false, false);
+         empty.setOperation(Condition.EQUAL_TO);
+         empty.setType(ref.getDataType());
+         empty.setNegated(cond.isNegated());
+         empty.addValue("");
+         list.append(new JunctionOperator(
+            cond.isNegated() ? JunctionOperator.AND : JunctionOperator.OR, 0));
+         list.append(new ConditionItem(ref, empty, 0));
+      }
+
+      return list;
+   }
+
+   /**
+    * Append a condition list to a list whose junctions are at the level. A list of more than
+    * one item is nested one level deeper, so it stays a group in the junction chain.
+    * The caller appends the junction that follows it.
+    * @param conds the list to append to.
+    * @param sub the condition list to append, its items are at level 0.
+    * @param level the level of the junctions around the appended conditions.
+    */
+   public static void appendCondition(ConditionList conds, ConditionList sub, int level) {
+      int lvl = sub.getSize() > 1 ? level + 1 : level;
+
+      for(int i = 0; i < sub.getSize(); i++) {
+         HierarchyItem item = sub.getItem(i);
+         item.setLevel(item.getLevel() + lvl);
+         conds.append(item);
+      }
+   }
+
+   /**
+    * Check if a blank cell or member of the column stands for '' as well as null.
+    */
+   private static boolean isBlankStringRef(DataRef ref) {
+      String dtype = ref.getDataType();
+
+      // a cube member is passed to the cube query as is
+      return (XSchema.STRING.equals(dtype) || XSchema.CHAR.equals(dtype)) &&
+         (ref.getRefType() & DataRef.CUBE) == 0;
+   }
+
+   /**
+    * Check if a selected value of the column is matched as the whole second: a timestamp
+    * column, not a cube member (82932).
+    */
+   private static boolean isTimestampSelectionRef(DataRef ref) {
+      return XSchema.TIME_INSTANT.equals(ref.getDataType()) &&
+         (ref.getRefType() & DataRef.CUBE) == 0;
+   }
+
+   /**
+    * Create a condition list for the values selected in a selection assembly. It is the same
+    * as {@link #createConditionList(DataRef, List)}, except that a time or timestamp value
+    * stands for the whole second (see {@link #createSelectionCondition(DataRef, Object)}), and
+    * the blank item (null) of a string column matches '' as well as null.
+    * @param ref the comparison column.
+    * @param objs the selected values.
+    * @return the created condition list if any, <tt>null</tt> otherwise.
+    */
+   public static ConditionList createSelectionConditionList(DataRef ref, List<Object> objs) {
+      boolean time = XSchema.TIME.equals(ref.getDataType());
+
+      if(!time && !isTimestampSelectionRef(ref)) {
+         return createConditionList(ref, objs, true);
+      }
+
+      List<Object> others = new ArrayList<>();
+      Set<Long> seconds = new LinkedHashSet<>();
+      boolean hasNull = false;
+
+      for(Object val : objs) {
+         if(val instanceof String) {
+            val = Tool.getData(ref.getDataType(), (String) val, true);
+         }
+
+         if(val == null) {
+            hasNull = true;
+         }
+         else if(time ? val instanceof java.sql.Time : val instanceof java.util.Date) {
+            seconds.add(Math.floorDiv(((java.util.Date) val).getTime(), 1000L));
+         }
+         else {
+            others.add(val);
+         }
+      }
+
+      List<ConditionList> groups = new ArrayList<>();
+
+      for(Long second : seconds) {
+         groups.add(createSelectionCondition(ref, time ? new java.sql.Time(second * 1000L)
+            : new java.sql.Timestamp(second * 1000L)));
+      }
+
+      if(!others.isEmpty()) {
+         // not a time (timestamp), keep the exact comparison
+         groups.add(createConditionList(ref, others));
+      }
+
+      if(hasNull) {
+         groups.add(createSelectionCondition(ref, null));
+      }
+
+      if(groups.isEmpty()) {
+         return null;
+      }
+
       ConditionList list = new ConditionList();
 
-      if(icond == null) {
-         list.append(ncond);
-      }
-      else if(ncond == null) {
-         list.append(icond);
-      }
-      else {
-         list.append(icond);
-         list.append(new JunctionOperator(JunctionOperator.OR, 0));
-         list.append(ncond);
+      for(ConditionList group : groups) {
+         if(list.getSize() > 0) {
+            list.append(new JunctionOperator(JunctionOperator.OR, 0));
+         }
+
+         // keep the group together when it is or-ed with the others
+         int add = groups.size() > 1 && group.getSize() > 1 ? 1 : 0;
+
+         for(int i = 0; i < group.getSize(); i++) {
+            HierarchyItem item = group.getItem(i);
+            item.setLevel(item.getLevel() + add);
+            list.append(item);
+         }
       }
 
+      return list;
+   }
+
+   /**
+    * Create the condition list of a value selected in a selection assembly. The value of a time
+    * item is formatted as HH:mm:ss, so a time value is matched as the whole second, so the rows
+    * that differ only in the milliseconds are all selected (bug #82586). That is
+    * <tt>value &gt;= second and value &lt; second + 1s</tt>, which doesn't depend on the
+    * database or its driver keeping the milliseconds of the upper bound (a SQL Server datetime
+    * would round a .999 bound). At 23:59:59 the upper bound would wrap to 00:00:00 so it is
+    * left out. A timestamp (TIME_INSTANT) item is formatted as yyyy-MM-dd HH:mm:ss, so it is
+    * matched the same way, with timestamp bounds (the next second always exists), except on a
+    * cube column, whose member is passed to the cube query as is (bug #82932).
+    * The other values are matched exactly. The blank item (null) of a string column
+    * is <tt>is null or = ''</tt>.
+    * The list may have more than one item at level 0, so a caller that ands it with other
+    * conditions must nest it.
+    * @param ref the comparison column.
+    * @param val the selected value.
+    * @return the condition list.
+    */
+   public static ConditionList createSelectionCondition(DataRef ref, Object val) {
+      ConditionList list = new ConditionList();
+
+      if(val instanceof java.sql.Time && XSchema.TIME.equals(ref.getDataType())) {
+         long time = ((java.sql.Time) val).getTime();
+         java.sql.Time start = new java.sql.Time(time - Math.floorMod(time, 1000L));
+         java.sql.Time end = new java.sql.Time(start.getTime() + 1000L);
+
+         Condition lower = new Condition(ref.getDataType());
+         lower.setOperation(Condition.GREATER_THAN);
+         lower.setEqual(true);
+         lower.addValue(start);
+         list.append(new ConditionItem(ref, lower, 0));
+
+         // the end of the day: nothing is later than 23:59:59.999
+         if(end.toLocalTime().isAfter(start.toLocalTime())) {
+            Condition upper = new Condition(ref.getDataType());
+            upper.setOperation(Condition.LESS_THAN);
+            upper.setEqual(false);
+            upper.addValue(end);
+            list.append(new JunctionOperator(JunctionOperator.AND, 0));
+            list.append(new ConditionItem(ref, upper, 0));
+         }
+
+         return list;
+      }
+
+      if(val instanceof java.util.Date && isTimestampSelectionRef(ref)) {
+         long time = ((java.util.Date) val).getTime();
+         java.sql.Timestamp start = new java.sql.Timestamp(time - Math.floorMod(time, 1000L));
+         java.sql.Timestamp end = new java.sql.Timestamp(start.getTime() + 1000L);
+
+         Condition lower = new Condition(ref.getDataType());
+         lower.setOperation(Condition.GREATER_THAN);
+         lower.setEqual(true);
+         lower.addValue(start);
+         list.append(new ConditionItem(ref, lower, 0));
+
+         Condition upper = new Condition(ref.getDataType());
+         upper.setOperation(Condition.LESS_THAN);
+         upper.setEqual(false);
+         upper.addValue(end);
+         list.append(new JunctionOperator(JunctionOperator.AND, 0));
+         list.append(new ConditionItem(ref, upper, 0));
+         return list;
+      }
+
+      Condition cond = new Condition();
+      cond.setType(ref.getDataType());
+      cond.setOperation(val == null ? Condition.NULL : Condition.EQUAL_TO);
+      cond.addValue(val);
+
+      if(val == null) {
+         return createNullCondition(ref, cond, true);
+      }
+
+      list.append(new ConditionItem(ref, cond, 0));
       return list;
    }
 
@@ -3991,7 +4253,10 @@ public final class VSUtil {
          if(formula != null) {
             AggregateFormula parent = formula.getParentFormula();
 
-            if(parent == null) {
+            // concat is order sensitive and its empty stage-1 result is "" (not null), so a
+            // second aggregation over group results adds stray separators and changes the
+            // order. aggregate it once over the detail rows instead.
+            if(parent == null || formula == AggregateFormula.CONCAT) {
                return false;
             }
          }
@@ -5810,6 +6075,52 @@ public final class VSUtil {
       }
 
       return pairs;
+   }
+
+   /**
+    * Drop the runtime Tab.bottomTabs values in place, including the tabs of embedded
+    * viewsheets.
+    */
+   public static void clearRuntimeBottomTabs(Viewsheet vs) {
+      for(Assembly assembly : vs.getAssemblies(true, false)) {
+         if(assembly instanceof TabVSAssembly tab) {
+            ((TabVSAssemblyInfo) tab.getVSAssemblyInfo()).clearBottomTabsRuntimeValue();
+         }
+      }
+   }
+
+   /**
+    * Get the viewsheet to serialize into a design asset or an auto-save file. A script set
+    * Tab.bottomTabs runtime value is written to the file by Tab state serialization, and would
+    * be restored as the design value on the next open (Bug #82256). Returns the argument itself
+    * when no tab carries such an override, otherwise a clone with the runtime values dropped,
+    * so the live design viewsheet is not modified.
+    */
+   public static Viewsheet forDesignPersist(Viewsheet vs) {
+      boolean needed = false;
+
+      for(Assembly assembly : vs.getAssemblies(true, false)) {
+         if(assembly instanceof TabVSAssembly tab &&
+            ((TabVSAssemblyInfo) tab.getVSAssemblyInfo()).hasBottomTabsOverride())
+         {
+            needed = true;
+            break;
+         }
+      }
+
+      if(!needed) {
+         return vs;
+      }
+
+      Viewsheet copy = vs.clone();
+
+      // Viewsheet.clone() returns null on failure, never fail the save for it
+      if(copy == null) {
+         return vs;
+      }
+
+      clearRuntimeBottomTabs(copy);
+      return copy;
    }
 
    /**

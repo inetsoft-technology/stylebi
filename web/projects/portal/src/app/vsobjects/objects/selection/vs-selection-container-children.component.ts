@@ -56,6 +56,7 @@ import { Observable, Subject, Subscription } from "rxjs";
 import { VSSelection } from "./vs-selection.component";
 import { VSRangeSlider } from "../range-slider/vs-range-slider.component";
 import { CurrentSelection } from "./current-selection.component";
+import { selectionContainerClipPath } from "./selection-container-clip";
 import { OutOfZoneDirective } from "../../../widget/directive/out-of-zone.directive";
 
 
@@ -419,8 +420,14 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
    }
 
    getBodyHeight(): number {
-      return this.vsObject.titleVisible ?
+      // keep in step with getBodyTop(): the title row is still laid out (dimmed) in the composer
+      // when the title is hidden, so the body must stop at the container's bottom there too
+      return this.isTitleRowShown() ?
           this.vsObject.objectFormat.height - this.vsObject.titleFormat.height : this.vsObject.objectFormat.height;
+   }
+
+   private isTitleRowShown(): boolean {
+      return this.vsObject.titleVisible || !this.viewer;
    }
 
    getBodyWidth(): number {
@@ -429,7 +436,64 @@ export class VSSelectionContainerChildren extends CommandProcessor implements On
 
    getBodyTop(): number {
       return this.vsObject.objectFormat.top +
-         (this.vsObject.titleVisible || !this.viewer ? this.vsObject.titleFormat.height : 0);
+         (this.isTitleRowShown() ? this.vsObject.titleFormat.height : 0);
+   }
+
+   /**
+    * The body is painted over the container's rounded box, so it carries the container's corners
+    * itself: the bottom ones always, the top ones only when it starts at the container's top (title
+    * hidden in the viewer). Only for a rounded container, so a square one renders as before.
+    */
+   get bodyBorderRadius(): string {
+      const radius = this.vsObject.objectFormat.roundCorner ?? 0;
+
+      if(radius <= 0) {
+         return null;
+      }
+
+      return this.isBodyAtContainerTop() ? `${radius}px` : `0px 0px ${radius}px ${radius}px`;
+   }
+
+   /**
+    * A body that starts at the container's top covers the container's top border line, so it draws
+    * that line itself.
+    */
+   get bodyBorderTop(): string {
+      return this.isRounded() && this.isBodyAtContainerTop() ?
+         this.vsObject.objectFormat.border.top : null;
+   }
+
+   /**
+    * Clips the children to the body's rounded corners, top (title hidden) and bottom. It is on the
+    * scroll container, which neither scrolls with the content nor hides the hover scrollbar drawn
+    * outside the body's right edge (the body itself must not clip, and the inner element scrolls).
+    */
+   get scrollClipPath(): string {
+      if(!this.isRounded()) {
+         return null;
+      }
+
+      const border = this.vsObject.objectFormat.border;
+      const roundTop = this.isBodyAtContainerTop();
+      return selectionContainerClipPath({
+         bodyWidth: this.cachedBodyWidth,
+         bodyHeight: this.cachedBodyHeight,
+         radius: this.vsObject.objectFormat.roundCorner,
+         borderTop: roundTop ? Tool.getMarginSize(border.top) : 0,
+         borderRight: Tool.getMarginSize(border.right),
+         borderBottom: Tool.getMarginSize(border.bottom),
+         borderLeft: Tool.getMarginSize(border.left),
+         roundTop: roundTop,
+         scrollbarWidth: this.scrollbarWidth
+      });
+   }
+
+   private isRounded(): boolean {
+      return (this.vsObject.objectFormat.roundCorner ?? 0) > 0;
+   }
+
+   private isBodyAtContainerTop(): boolean {
+      return !this.vsObject.titleVisible && this.viewer;
    }
 
    getBodyLeft(): number {

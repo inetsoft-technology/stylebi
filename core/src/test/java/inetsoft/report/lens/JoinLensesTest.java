@@ -326,6 +326,45 @@ class JoinLensesTest {
    }
 
    @Test
+   void innerJoinKeepsBigDecimalAbove2Pow53Distinct() {
+      Object[][] left = {
+         { new java.math.BigDecimal("9007199254740995"), "L5" },
+         { new java.math.BigDecimal("9007199254740996"), "L6" },
+         { new java.math.BigDecimal("9007199254740997"), "L7" } };
+      Object[][] right = { { new java.math.BigDecimal("9007199254740995"), "R5" } };
+
+      for(boolean hash : new boolean[] { true, false }) {
+         JoinTableLens joined = join(
+            lt(left), rt(right), new int[] { 0 }, new int[] { 0 },
+            JoinTableLens.INNER_JOIN, true, hash);
+         assertEquals(Arrays.asList("9007199254740995|L5|9007199254740995|R5"), data(joined),
+                      "hash=" + hash);
+      }
+
+      assertEquals(9007199254740996.0, JoinTable.normalizeNumber(9007199254740996L));
+      assertEquals(1.0, JoinTable.normalizeNumber(new java.math.BigDecimal("1.00")));
+   }
+
+   @Test
+   void keyAtTwoPow53BoundaryStaysDistinct() {
+      // Bug #82378: 2^53 + 1 rounds to 2^53 as a double, so it must not share a key with 2^53
+      Object[][] left = {
+         { 9007199254740993L, "L3" }, { 9007199254740992L, "L2" } };
+      Object[][] right = { { 9007199254740992L, "R2" } };
+
+      for(boolean hash : new boolean[] { true, false }) {
+         JoinTableLens joined = join(
+            lt(left), rt(right), new int[] { 0 }, new int[] { 0 },
+            JoinTableLens.INNER_JOIN, true, hash);
+         assertEquals(Arrays.asList("9007199254740992|L2|9007199254740992|R2"), data(joined),
+                      "hash=" + hash);
+      }
+
+      assertNotEquals(JoinTable.normalizeNumber(9007199254740993L),
+                      JoinTable.normalizeNumber(9007199254740992L));
+   }
+
+   @Test
    void compositeKey() {
       Object[][] left = {
          { 1, "x", "L1x" }, { 1, "y", "L1y" }, { 2, "x", "L2x" }, { 3, "z", "L3z" }

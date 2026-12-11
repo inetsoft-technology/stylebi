@@ -1057,7 +1057,7 @@ public final class DateRangeRef extends ExpressionRef implements AssetObject,
       String func = "";
       boolean supportTime = XSchema.TIME.equals(otype) &&
          ("db2".equals(type) || "mysql".equals(type) ||
-         "postgresql".equals(type)) ? true : false;
+         "postgresql".equals(type) || "sql server".equals(type)) ? true : false;
       boolean isDB2Time = XSchema.TIME.equals(otype) && "db2".equals(type);
 
       switch(option) {
@@ -1140,7 +1140,11 @@ public final class DateRangeRef extends ExpressionRef implements AssetObject,
       String expression;
 
       try {
-         expression = helper.getFunction(func, field);
+         // the week of year follows the Week Start Day, which the week_part template
+         // takes as {1}: 0 for Sunday .. 6 for Saturday (Calendar day constant - 1)
+         String weekStart = option == WEEK_OF_YEAR_PART ?
+            String.valueOf(Tool.getFirstDayOfWeek() - Calendar.SUNDAY) : null;
+         expression = helper.getFunction(func, field, weekStart);
       }
       catch(UnsupportedOperationException uoe) {
          // @by ankitmathur, For Bug #1128, If the helper does not contain the

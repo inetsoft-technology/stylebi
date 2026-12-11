@@ -26,7 +26,9 @@ import org.w3c.dom.NodeList;
 
 import java.io.PrintWriter;
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.Objects;
 import java.util.Vector;
 
@@ -104,6 +106,21 @@ public class XDrillInfo implements XMLSerializable, Serializable, Cloneable {
     */
    public Enumeration getDrillPaths() {
       return paths.elements();
+   }
+
+   /**
+    * Get the drill paths whose link can be opened, the ones to show as links.
+    */
+   public List<DrillPath> getSupportedDrillPaths() {
+      List<DrillPath> list = new ArrayList<>();
+
+      for(Object path : paths) {
+         if(((DrillPath) path).isLinkTypeSupported()) {
+            list.add((DrillPath) path);
+         }
+      }
+
+      return list;
    }
 
    /**

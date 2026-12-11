@@ -72,6 +72,8 @@ public class CalcTableScope extends PropertyScriptable implements DynamicScope, 
          addFunctionProperty(getClass(), "average", params);
          addFunctionProperty(getClass(), "count", params);
          addFunctionProperty(getClass(), "countDistinct", params);
+         addFunctionProperty(getClass(), "countOrBlank", params);
+         addFunctionProperty(getClass(), "countDistinctOrBlank", params);
          addFunctionProperty(getClass(), "max", params);
          addFunctionProperty(getClass(), "min", params);
          addFunctionProperty(getClass(), "product", params);
@@ -313,6 +315,32 @@ public class CalcTableScope extends PropertyScriptable implements DynamicScope, 
          return toDouble(ReportGraalJavaScriptEngine.summarize(
                             column, group, "distinct count", formula, cond, null));
       }
+   }
+
+   /**
+    * Calculate the total count like {@link #count}, but blank (null) for a group that has no
+    * rows: the value list is null (a group condition that matches no row) and Fill blank with
+    * zero is off. A group whose rows all have a null value still counts 0. The generated
+    * script of a freehand Count summary cell uses it, so a cell with no base row reads blank
+    * like on the crosstab path (Bug #82226). It is kept in a cell's script when the user
+    * switches the cell to Formula, so its name and parameters must not change.
+    * @param column summary column.
+    * @param group group column.
+    * @param cond optional condition expression for conditional summary.
+    */
+   public Double countOrBlank(Object column, String group, String cond) {
+      return column == null && !isDefaultToZero() ? null : count(column, group, cond);
+   }
+
+   /**
+    * Calculate the distinct count like {@link #countDistinct}, but blank (null) for a group
+    * that has no rows. See {@link #countOrBlank}.
+    * @param column summary column.
+    * @param group group column.
+    * @param cond optional condition expression for conditional summary.
+    */
+   public Double countDistinctOrBlank(Object column, String group, String cond) {
+      return column == null && !isDefaultToZero() ? null : countDistinct(column, group, cond);
    }
 
    /**

@@ -233,43 +233,36 @@ public class PositionalCellRange extends CellRange {
     */
    @Override
    public void adjustIndex(int row, int col, int rdiff, int cdiff) {
-      if(row <= top) {
-         if(top != Integer.MAX_VALUE) {
-            top += rdiff;
-         }
+      // work from the parsed bounds: top/bottom/left/right are only set by init(), which
+      // runs on a clone in getCellRegion() and needs a FormulaContext, so they are 0 here.
+      // a bound at or after the insert/remove position is shifted, which moves the whole
+      // range when the position is before it and grows/shrinks it when inside (Bug #83137)
+      row1 = adjustBound(row1, row, rdiff);
+      row2 = adjustBound(row2, row, rdiff);
 
-         if(bottom != Integer.MAX_VALUE) {
-            bottom += rdiff;
-         }
-      }
-      else if(row <= bottom) {
-         if(bottom != Integer.MAX_VALUE) {
-            bottom += rdiff;
-         }
+      // a column name is not positional and stays as it is
+      if(col1 instanceof Integer) {
+         col1 = Integer.valueOf(adjustBound((Integer) col1, col, cdiff));
       }
 
-      row1 = top;
-      row2 = bottom;
-
-      if(col1 instanceof Integer && col2 instanceof Integer) {
-         if(col <= left) {
-            if(left != Integer.MAX_VALUE) {
-               left += cdiff;
-            }
-
-            if(right != Integer.MAX_VALUE) {
-               right += cdiff;
-            }
-         }
-         else if(col <= right) {
-            if(right != Integer.MAX_VALUE) {
-               right += cdiff;
-            }
-         }
-
-         col1 = Integer.valueOf(left);
-         col2 = Integer.valueOf(right);
+      if(col2 instanceof Integer) {
+         col2 = Integer.valueOf(adjustBound((Integer) col2, col, cdiff));
       }
+   }
+
+   /**
+    * Shift a bound if it is at or after the position. A * bound and a relative (negative)
+    * bound, which moves with the formula cell, are left unchanged. An absolute bound is
+    * never shifted below 0, because a negative index would turn it into a relative bound.
+    */
+   private static int adjustBound(int bound, int pos, int diff) {
+      // pos is the moved cell's position (-1 from CellInfoHandler, so every bound shifts).
+      // an insert-aware delete at the range start would need pos < bound instead of <=.
+      if(bound < 0 || bound == Integer.MAX_VALUE || pos > bound) {
+         return bound;
+      }
+
+      return Math.max(0, bound + diff);
    }
 
    /**

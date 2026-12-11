@@ -77,4 +77,22 @@ describe("grouping condition dialog component unit case", () => {
       expect(operators.length).toBe(1);
    });
 
+   // Bug #82270: a number column is not offered starting with, contains and like
+   it("should not offer text operations on a number column", () => {
+      const textOps = [ConditionOperation.STARTING_WITH, ConditionOperation.CONTAINS,
+                       ConditionOperation.LIKE];
+      let condition = TestUtils.createMockCondition();
+      condition.field.attribute = "this";
+
+      for(let type of ["integer", "double", "long", "float", "short", "byte"]) {
+         condition.field.dataType = type;
+         let operators = groupConItemProvider.getConditionOperations(condition);
+         expect(operators).toContain(ConditionOperation.EQUAL_TO);
+         expect(operators.filter(op => textOps.includes(op))).toEqual([]);
+      }
+
+      condition.field.dataType = "string";
+      let operators = groupConItemProvider.getConditionOperations(condition);
+      expect(textOps.every(op => operators.includes(op))).toBe(true);
+   });
 });

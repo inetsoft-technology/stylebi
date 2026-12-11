@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory;
 import java.io.*;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.*;
 import java.util.stream.Collectors;
@@ -73,7 +74,8 @@ public class HttpHandler implements IHttpHandler {
       }
       catch(RestResponseException e) {
          if(e.getResponse() == null || e.getResponse().getResponseStatusCode() != 401 ||
-            !restAuthenticator.credentialsRejected())
+            !(restAuthenticator.credentialsRejected() ||
+              getDataSource(query).expireRejectedAccessToken()))
          {
             throw e;
          }
@@ -151,7 +153,10 @@ public class HttpHandler implements IHttpHandler {
    private HttpPost preparePostRequest(AbstractRestQuery query, URL url) {
       HttpPost post = new HttpPost(url.toExternalForm());
       String requestBody = query.getRequestBody() != null ? query.getRequestBody() : "";
-      post.setEntity(new StringEntity(requestBody, ContentType.create(query.getContentType())));
+      // without an explicit charset StringEntity encodes the body as ISO-8859-1, which corrupts
+      // non-Latin-1 text; send UTF-8 and declare it in the Content-Type header
+      post.setEntity(new StringEntity(
+         requestBody, ContentType.create(query.getContentType(), StandardCharsets.UTF_8)));
       return post;
    }
 

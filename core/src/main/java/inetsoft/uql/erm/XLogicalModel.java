@@ -1313,6 +1313,18 @@ public class XLogicalModel
     * Add a child XLogicalModel.
     */
    public void addLogicalModel(XLogicalModel child, boolean lmchange) {
+      addLogicalModel(child, lmchange, true);
+   }
+
+   /**
+    * Add a child XLogicalModel.
+    *
+    * @param child    the child model.
+    * @param lmchange true to set the created time of a new child.
+    * @param stamp    false to keep the last modified time of the child, for writes that only
+    *                 record dependency bookkeeping and do not modify the model itself.
+    */
+   public void addLogicalModel(XLogicalModel child, boolean lmchange, boolean stamp) {
       // Bug #77918: as XDataModel.addLogicalModel
       if(XUtil.isDirectScriptCall(XLogicalModel.class)) {
          throw new java.lang.SecurityException("A script may not add a logical model");
@@ -1326,7 +1338,10 @@ public class XLogicalModel
          child.setCreated(System.currentTimeMillis());
       }
 
-      child.setLastModified(System.currentTimeMillis());
+      if(stamp) {
+         child.setLastModified(System.currentTimeMillis());
+      }
+
       getRegistry().setObject(entry, child);
       child.setBaseModel(this);
    }

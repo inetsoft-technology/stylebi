@@ -589,17 +589,27 @@ public abstract class ExcelLoader {
 
    public void setType(int column, Class cls, String type) {
       if(column >= 0) {
-         if(classes.get(column) != null && !classes.get(column).equals(cls)) {
-            mixedTypeColumns = true;
-         }
+         Class<?> current = classes.get(column);
 
-         if(mixedTypeColumns && (String.class.equals(classes.get(column))
-         || (Double.class.equals(classes.get(column)) && Integer.class.equals(cls)))) {
-            return;
-         }
-         else if(mixedTypeColumns) {
-            cls = String.class;
-            type = "string";
+         // the type change is decided for this column only, a change in one column must not
+         // retype the other columns (Bug #83227)
+         if(current != null && !current.equals(cls)) {
+            // summary for the callers, e.g. ImportCSVDialogService does not reuse the raw
+            // table (which holds the cells' own value types) when a column's type changed
+            mixedTypeColumns = true;
+
+            if(String.class.equals(current) ||
+               Double.class.equals(current) && Integer.class.equals(cls))
+            {
+               return;
+            }
+
+            // an integer column that gets a decimal value is widened to double, any other
+            // change is a conflict and makes the column string
+            if(!(Integer.class.equals(current) && Double.class.equals(cls))) {
+               cls = String.class;
+               type = "string";
+            }
          }
 
          classes.put(column, cls);

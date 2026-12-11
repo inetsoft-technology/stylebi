@@ -444,8 +444,9 @@ public class ChartVSAQuery extends CubeVSAQuery implements BindableVSAQuery {
             cols = table.getColumnSelection();
          }
 
-         ConditionList conds = cassembly.getZoomConditionList(cols);
-         conds = VSAQuery.replaceGroupValues(conds, cassembly);
+         // replace group names before the exclude list is negated (#83179)
+         ConditionList conds = cassembly.getZoomConditionList(
+            cols, c -> c == null ? null : VSAQuery.replaceGroupValues(c, cassembly));
 
          if(conds != null && !conds.isEmpty()) {
             zoomTable = table.getName();

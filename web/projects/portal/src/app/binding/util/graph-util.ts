@@ -984,7 +984,7 @@ export class GraphUtil {
                frame: visualForAllAggr ? aggr[propertyName] : aref[propertyName]});
 
             if(propertyName == "colorFrame" && GraphUtil.isWaterfall(bindingModel) && hasMeasure) {
-               frameMap.push({name: "Summary",
+               frameMap.push({name: "_#(js:Summary)",
                               summary: true,
                               frame: visualForAllAggr ? aggr.summaryColorFrame
                               : aref.summaryColorFrame});
@@ -1067,7 +1067,7 @@ export class GraphUtil {
                  frame: visualForAllAggr ? aggr.textureFrame : aref.textureFrame});
 
                if(GraphUtil.isWaterfall(bmodel) && hasMeasure) {
-                  frameMap.push({name: "Summary",
+                  frameMap.push({name: "_#(js:Summary)",
                                  summary: true,
                     frame: visualForAllAggr ? aggr.summaryTextureFrame : aref.summaryTextureFrame});
                }

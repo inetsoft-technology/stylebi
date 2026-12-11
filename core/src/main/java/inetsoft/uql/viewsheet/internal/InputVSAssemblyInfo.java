@@ -675,8 +675,58 @@ public abstract class InputVSAssemblyInfo extends VSAssemblyInfo {
    }
 
    public Object getPersistentData(String type, String val) {
+      return getPersistentData(type, val, strictNull);
+   }
+
+   /**
+    * Get the persistent string of a value. A time instant with milliseconds is written as
+    * "yyyy-MM-dd HH:mm:ss.SSS", which the default persistent format drops (Bug #83561). Every
+    * other value, including a whole-second time instant, is written exactly as
+    * {@link Tool#getPersistentDataString(Object, String)} does, so existing XML is unchanged.
+    */
+   public static String getPersistentDataString(Object val, String type) {
+      String str = getMillisString(val, type);
+      return str != null ? str : Tool.getPersistentDataString(val, type);
+   }
+
+   /**
+    * Get the "yyyy-MM-dd HH:mm:ss.SSS" string of a time instant that has milliseconds.
+    * @return the string, or null if the value is not such a time instant.
+    */
+   public static String getMillisString(Object val, String type) {
+      if(Tool.TIME_INSTANT.equals(type) && val instanceof java.sql.Timestamp &&
+         ((java.sql.Timestamp) val).getTime() % 1000 != 0)
+      {
+         return Tool.createGregorianDateFormat("yyyy-MM-dd HH:mm:ss.SSS").format(val);
+      }
+
+      return null;
+   }
+
+   /**
+    * Get a typed value from a persistent string. The milliseconds written by
+    * {@link #getPersistentDataString(Object, String)} are kept; anything else, including the
+    * whole-second string of an older file, is handled by
+    * {@link Tool#getPersistentData(String, String, boolean)}.
+    */
+   public static Object getPersistentData(String type, String val, boolean strictNull) {
+      if(Tool.TIME_INSTANT.equals(type) && val != null &&
+         TIMESTAMP_MILLIS_PATTERN.matcher(val).matches())
+      {
+         try {
+            return new java.sql.Timestamp(
+               Tool.createGregorianDateFormat("yyyy-MM-dd HH:mm:ss.SSS").parse(val).getTime());
+         }
+         catch(java.text.ParseException ignore) {
+            // fall back to the default parsing
+         }
+      }
+
       return Tool.getPersistentData(type, val, strictNull);
    }
+
+   protected static final java.util.regex.Pattern TIMESTAMP_MILLIS_PATTERN =
+      java.util.regex.Pattern.compile("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}");
 
    /**
     * Set if should use strict rule to parse the data, this is used to handle bc issue.

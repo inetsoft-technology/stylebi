@@ -229,6 +229,65 @@ class NamedRangeRefGroupsTest {
       assertEquals(Arrays.asList("Missing", "B", "z"), bySql(ref, TEXT, null, "b", "z"));
    }
 
+   // #83657: the null member is a real null test, "" is its own value like in the SQL
+   @Test
+   void emptyStringIsNotInANullGroup() throws Exception {
+      NamedRangeRef ref = groups(XSchema.STRING, "Missing or A", Arrays.asList(null, "a"));
+
+      check(ref, TEXT, Arrays.asList("Missing or A", "Missing or A", "", "z"),
+            null, "a", "", "z");
+   }
+
+   @Test
+   void emptyStringIsNotInAGroupOfOnlyNull() {
+      NamedRangeRef ref = groups(XSchema.STRING, "Missing", Arrays.asList((Object) null));
+
+      assertEquals(Arrays.asList("Missing", "", "z"), byScript(ref, null, "", "z"));
+   }
+
+   // an empty member is converted to a NULL and a  condition by SNamedGroupInfo
+   @Test
+   void emptyMemberMatchesEmptyAndNull() throws Exception {
+      NamedRangeRef ref = groups(XSchema.STRING, "Blank", values(""), "A", values("a"));
+
+      check(ref, TEXT, Arrays.asList("Blank", "Blank", "A", "z"), null, "", "a", "z");
+   }
+
+   @Test
+   void emptyStringIsNotInANamedGroupWithoutIt() throws Exception {
+      NamedRangeRef ref = groups(XSchema.STRING, "A", values("a"));
+
+      check(ref, TEXT, Arrays.asList("A", "", "z"), "a", "", "z");
+   }
+
+   // the null member of a numeric column does not take the 0
+   @Test
+   void zeroIsNotInANullGroup() {
+      NamedRangeRef ref = groups(XSchema.INTEGER, "Missing or 5", Arrays.asList(null, "5"));
+
+      List<String> labels = byScript(ref, null, 5, 0, 7);
+
+      assertEquals("Missing or 5", labels.get(0));
+      assertEquals("Missing or 5", labels.get(1));
+      // the 0 and the 7 keep their own value
+      assertEquals(0, Double.parseDouble(labels.get(2)), 0);
+      assertEquals(7, Double.parseDouble(labels.get(3)), 0);
+   }
+
+   @Test
+   void zeroIsNotInANullGroupOfDoubles() {
+      NamedRangeRef ref = groups(XSchema.DOUBLE, "Missing", Arrays.asList((Object) null));
+
+      assertEquals(Arrays.asList("Missing", "0"), byScript(ref, null, 0.0));
+   }
+
+   @Test
+   void falseIsNotInANullGroup() {
+      NamedRangeRef ref = groups(XSchema.BOOLEAN, "Missing", Arrays.asList((Object) null));
+
+      assertEquals(Arrays.asList("Missing", "false", "true"), byScript(ref, null, false, true));
+   }
+
    @Test
    void numbersAreLabeledByTheirGroup() throws Exception {
       NamedRangeRef ref = groups(XSchema.INTEGER,
@@ -257,6 +316,98 @@ class NamedRangeRefGroupsTest {
 
       assertEquals(values("O'Brien family", "O'Brien family", "Smith"),
                    bySql(ref, TEXT, "O'Brien", "O'Neil", "Smith"));
+   }
+
+   // ---- bug #83089: the ELSE branch must be text, as the THEN branches are ----
+
+   /** The SQL expression of a group N57 on a column of the type, for the database type. */
+   private static String sqlFor(String dbType, String baseType) {
+      NamedRangeRef ref = groups(baseType, "N57", Arrays.asList("5", "7"));
+      ref.setDBType(dbType);
+      return ref.getExpression();
+   }
+
+   @Test
+   void postgresqlAndH2CastTheNumericBranchToText() {
+      for(String dbType : new String[] { "postgresql", "h2" }) {
+         for(String type : new String[] { XSchema.INTEGER, XSchema.LONG, XSchema.SHORT,
+                                          XSchema.BYTE, XSchema.FLOAT, XSchema.DOUBLE,
+                                          XSchema.DECIMAL, XSchema.BOOLEAN })
+         {
+            String sql = sqlFor(dbType, type);
+            assertTrue(sql.contains("ELSE CAST(field['x'] AS VARCHAR) END)"),
+                       dbType + " " + type + ": " + sql);
+            assertTrue(sql.contains("THEN 'N57'"), dbType + " " + type + ": " + sql);
+         }
+      }
+   }
+
+   @Test
+   void postgresqlAndH2KeepTheTextBranchOfOtherTypes() {
+      for(String dbType : new String[] { "postgresql", "h2" }) {
+         for(String type : new String[] { XSchema.STRING, XSchema.CHAR }) {
+            String sql = sqlFor(dbType, type);
+            assertTrue(sql.contains("ELSE field['x'] END)"), dbType + " " + type + ": " + sql);
+            assertFalse(sql.contains("CAST("), dbType + " " + type + ": " + sql);
+         }
+
+         // a date column has no ELSE value
+         String sql = sqlFor(dbType, XSchema.DATE);
+         assertFalse(sql.contains("CAST("), dbType + ": " + sql);
+      }
+   }
+
+   // ---- bug #83266: clickhouse multiIf has no common type for text and a number ----
+
+   @Test
+   void clickhouseConvertsTheNumericBranchWithToString() {
+      for(String type : new String[] { XSchema.INTEGER, XSchema.LONG, XSchema.SHORT,
+                                       XSchema.BYTE, XSchema.FLOAT, XSchema.DOUBLE,
+                                       XSchema.DECIMAL, XSchema.BOOLEAN })
+      {
+         String sql = sqlFor("clickhouse", type);
+         assertTrue(sql.contains("ELSE toString(field['x']) END)"), type + ": " + sql);
+         assertTrue(sql.contains("THEN 'N57'"), type + ": " + sql);
+         assertFalse(sql.contains("CAST("), type + ": " + sql);
+      }
+   }
+
+   @Test
+   void clickhouseKeepsTheTextBranchOfOtherTypes() {
+      for(String type : new String[] { XSchema.STRING, XSchema.CHAR }) {
+         String sql = sqlFor("clickhouse", type);
+         assertTrue(sql.contains("ELSE field['x'] END)"), type + ": " + sql);
+         assertFalse(sql.contains("toString("), type + ": " + sql);
+      }
+
+      // a date column has no ELSE value
+      String sql = sqlFor("clickhouse", XSchema.DATE);
+      assertFalse(sql.contains("toString("), sql);
+      assertFalse(sql.contains("CAST("), sql);
+   }
+
+   @Test
+   void otherDialectsKeepTheirNumericExpression() {
+      assertTrue(sqlFor("oracle", XSchema.INTEGER).contains("ELSE CONCAT(field['x'], '') END)"));
+      assertTrue(sqlFor("mysql", XSchema.INTEGER).contains("ELSE CONCAT(field['x'], '') END)"));
+      assertTrue(sqlFor("sql server", XSchema.INTEGER)
+                    .contains("ELSE RTRIM(CONVERT(CHAR, field['x'])) END)"));
+      assertTrue(sqlFor("sybase", XSchema.INTEGER)
+                    .contains("ELSE RTRIM(CONVERT(CHAR, field['x'])) END)"));
+      assertTrue(sqlFor("db2", XSchema.INTEGER).contains("ELSE RTRIM(CHAR(field['x'])) END)"));
+      assertTrue(sqlFor("derby", XSchema.INTEGER).contains("ELSE RTRIM(CHAR(field['x'])) END)"));
+
+      // decimal and boolean columns are not converted on these dialects (unchanged)
+      for(String dbType : new String[] { "oracle", "mysql", "sql server", "db2", "derby", "" }) {
+         for(String type : new String[] { XSchema.DECIMAL, XSchema.BOOLEAN }) {
+            String sql = sqlFor(dbType, type);
+            assertTrue(sql.contains("ELSE field['x'] END)"), dbType + " " + type + ": " + sql);
+         }
+      }
+
+      // a dialect without a verified conversion keeps the bare column (known follow-up)
+      assertTrue(sqlFor("vertica", XSchema.INTEGER).contains("ELSE field['x'] END)"));
+      assertTrue(sqlFor("", XSchema.INTEGER).contains("ELSE field['x'] END)"));
    }
 
    // ---- what the expressions are without groups, and where the groups are mergeable ----

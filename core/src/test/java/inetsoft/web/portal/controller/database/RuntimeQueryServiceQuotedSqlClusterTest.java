@@ -48,7 +48,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.Principal;
@@ -73,11 +72,13 @@ class RuntimeQueryServiceQuotedSqlClusterTest {
    @BeforeAll
    static void startCluster() throws Exception {
       clusterDir = Files.createTempDirectory("cluster-77858");
-      int discoPort1 = freePort();
-      int discoPort2 = freePort();
-      List<String> addresses = List.of("127.0.0.1:" + discoPort1, "127.0.0.1:" + discoPort2);
-      node1 = startNode("q77858-1", discoPort1, addresses);
-      node2 = startNode("q77858-2", discoPort2, addresses);
+      int[] ports1 = IgniteClusterTestUtils.freePorts(2);
+      String address1 = "127.0.0.1:" + ports1[0];
+      node1 = startNode("q77858-1", ports1[0], ports1[1], List.of(address1));
+      // reserved once node 1 holds its ports, so none is handed out twice
+      int[] ports2 = IgniteClusterTestUtils.freePorts(2);
+      node2 = startNode("q77858-2", ports2[0], ports2[1],
+                        List.of(address1, "127.0.0.1:" + ports2[0]));
       service1 = new RuntimeQueryService(node1);
       service1.init();
       service2 = new RuntimeQueryService(node2);
@@ -88,7 +89,8 @@ class RuntimeQueryServiceQuotedSqlClusterTest {
     * Start a node from the production configuration with discovery and communication pinned to
     * loopback ports, as ServiceTaskExecutorImplTest does.
     */
-   private static IgniteCluster startNode(String name, int discoPort, List<String> addresses)
+   private static IgniteCluster startNode(String name, int discoPort, int commPort,
+                                          List<String> addresses)
       throws Exception
    {
       TcpDiscoveryVmIpFinder ipFinder = new TcpDiscoveryVmIpFinder();
@@ -100,7 +102,7 @@ class RuntimeQueryServiceQuotedSqlClusterTest {
       disco.setIpFinder(ipFinder);
       TcpCommunicationSpi comm = new TcpCommunicationSpi();
       comm.setLocalAddress("127.0.0.1");
-      comm.setLocalPort(freePort());
+      comm.setLocalPort(commPort);
       comm.setLocalPortRange(0);
 
       IgniteConfiguration config = IgniteCluster.getDefaultConfig(clusterDir.resolve(name));
@@ -109,12 +111,6 @@ class RuntimeQueryServiceQuotedSqlClusterTest {
       config.setDiscoverySpi(disco);
       config.setCommunicationSpi(comm);
       return IgniteClusterTestUtils.getIgniteCluster(config);
-   }
-
-   private static int freePort() throws Exception {
-      try(ServerSocket socket = new ServerSocket(0)) {
-         return socket.getLocalPort();
-      }
    }
 
    @AfterAll

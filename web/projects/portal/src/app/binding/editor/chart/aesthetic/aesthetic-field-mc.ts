@@ -651,6 +651,8 @@ export abstract class AestheticFieldMc implements OnInit, OnChanges {
       this.dservice.setDragOverStyle(event, this.isDropPaneAccept());
    }
 
+   readonly dropAccept = () => this.isDropPaneAccept();
+
    public drop(event: any) {
       event.preventDefault();
 

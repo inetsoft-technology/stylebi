@@ -18,6 +18,7 @@
 package inetsoft.uql.viewsheet;
 
 import inetsoft.report.TableDataPath;
+import inetsoft.uql.Condition;
 import inetsoft.uql.ConditionList;
 import inetsoft.uql.erm.DataRef;
 import inetsoft.uql.schema.XSchema;
@@ -234,7 +235,7 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
          return false;
       }
 
-      List<Object> list = getSelectedObjects0(applied);
+      List<Object> list = getSelectedObjects0(applied, true);
 
       if(list.size() > 0) {
          for(String tableName : getTableNames()) {
@@ -274,14 +275,14 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
          return null;
       }
 
-      List<Object> list = getSelectedObjects();
+      List<Object> list = getSelectedObjects0(true, true);
       DataRef ref = dataRefs[0];
 
       if(ref == null) {
          return null;
       }
 
-      return VSUtil.createConditionList(ref, list);
+      return VSUtil.createSelectionConditionList(ref, list);
    }
 
    /**
@@ -299,6 +300,15 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
     * @return the selected objects.
     */
    private List<Object> getSelectedObjects0(boolean applied) {
+      return getSelectedObjects0(applied, false);
+   }
+
+   /**
+    * @param exactNumbers true to keep a whole number a double cannot hold as an exact
+    *                     BigDecimal (bugs #82976, #83027). The condition list and the selection
+    *                     sets ask for it, scripts keep getting a Double.
+    */
+   private List<Object> getSelectedObjects0(boolean applied, boolean exactNumbers) {
       //fix bug #3983
       checkScriptSelectedValues();
 
@@ -325,8 +335,19 @@ public class SelectionListVSAssembly extends AbstractSelectionVSAssembly
 
          String vstr = val.getValue();
          String dtype = ref.getDataType();
-         Object obj = Tool.getData(dtype, vstr, false);
-         list.add(obj);
+         // the text "null" is a value, the null item's value is null (82639)
+         Object obj = null;
+
+         if(exactNumbers && vstr != null && XSchema.DOUBLE.equals(dtype)) {
+            try {
+               obj = Condition.parseDoubleValue(vstr.trim());
+            }
+            catch(NumberFormatException ignore) {
+               // not a plain number, convert it as before
+            }
+         }
+
+         list.add(obj != null ? obj : Tool.getData(dtype, vstr, true));
       }
 
       return list;

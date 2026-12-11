@@ -32,6 +32,17 @@ public interface SingleInputVSAssembly extends VSAssembly {
    public Object getSelectedObject();
 
    /**
+    * Get the selected value as data, i.e. the value to publish to variables, other data
+    * consumers, shared filters and write-back. It differs from {@link #getSelectedObject()} only
+    * when the display value has no data meaning (e.g. the blank item of a non-string combo box,
+    * which is NULL).
+    * @return the selected value for data use.
+    */
+   public default Object getSelectedDataObject() {
+      return getSelectedObject();
+   }
+
+   /**
     * Set the selected object.
     * @param obj the specified object selected.
     * @return the hint to reset output data.

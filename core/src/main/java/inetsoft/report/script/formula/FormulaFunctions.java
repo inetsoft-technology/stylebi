@@ -43,6 +43,8 @@ import java.awt.*;
 import java.io.Serializable;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.sql.Time;
 import java.text.DateFormat;
 import java.text.ParseException;
@@ -129,6 +131,7 @@ public class FormulaFunctions {
 
       arr = noNull(arr, opt);
       arr = distinctList(arr, opt);
+      arr = mergeBlank(arr, opt);
 
       if(timeSeries) {
          arr = TimeSeriesUtil.getSeriesDate(arr, getCalendarLevel(dround), true);
@@ -404,6 +407,69 @@ public class FormulaFunctions {
    }
 
    /**
+    * Characters of a column name that LayoutTool escapes with a backslash in the field, sorton
+    * and sorton2 options, because the option parser would take them as syntax.
+    */
+   private static final String NAME_ESCAPED = ",()'\"";
+
+   /**
+    * Check if the option that starts at start is a field, sorton or sorton2 option.
+    */
+   private static boolean isNameOption(String str, int start, int pos) {
+      int eq = str.indexOf('=', start);
+
+      if(eq < 0 || eq >= pos) {
+         return false;
+      }
+
+      String name = str.substring(start, eq).trim();
+      return name.equalsIgnoreCase("field") || name.equalsIgnoreCase("sorton") ||
+         name.equalsIgnoreCase("sorton2");
+   }
+
+   /**
+    * Decode a column name written by LayoutTool.escapeOptionColName(): '\x' to 'x' for the
+    * characters in NAME_ESCAPED. Other backslashes are kept.
+    */
+   private static String unescapeColumnName(String name) {
+      if(name == null || name.indexOf('\\') < 0) {
+         return name;
+      }
+
+      StringBuilder sb = new StringBuilder();
+
+      for(int i = 0; i < name.length(); i++) {
+         char c = name.charAt(i);
+
+         if(c == '\\' && i + 1 < name.length() && NAME_ESCAPED.indexOf(name.charAt(i + 1)) >= 0) {
+            c = name.charAt(++i);
+         }
+
+         sb.append(c);
+      }
+
+      return sb.toString();
+   }
+
+   /**
+    * Get the index of the first c in str that is not escaped by a backslash.
+    */
+   private static int indexOfUnescaped(String str, char c) {
+      for(int i = 0; i < str.length(); i++) {
+         char ch = str.charAt(i);
+
+         if(ch == '\\' && i + 1 < str.length() && NAME_ESCAPED.indexOf(str.charAt(i + 1)) >= 0) {
+            i++;
+         }
+         else if(ch == c) {
+            return i;
+         }
+      }
+
+      return -1;
+   }
+
+   /**
     * Create a comparator for sorting on a column.
     * @param gmap a map from value to group name (named groups). It should
     * be applied to calculate the aggregate value
@@ -411,6 +477,18 @@ public class FormulaFunctions {
    private static Comparator createSortOn(XTable tbl, String sorton,
                                           String group, Options opt,
                                           Map gmap, boolean hasNamedGroup)
+   {
+      return createSortOn(tbl, sorton, group, opt, gmap, hasNamedGroup, false);
+   }
+
+   /**
+    * @param restCollides true if a named group is called like the automatic others
+    * row, in which case only the automatic row is the others (Bug #82484).
+    */
+   private static Comparator createSortOn(XTable tbl, String sorton,
+                                          String group, Options opt,
+                                          Map gmap, boolean hasNamedGroup,
+                                          boolean restCollides)
    {
       String sort = opt.getOption("sort", "asc");
 
@@ -422,7 +500,7 @@ public class FormulaFunctions {
          sort = "desc";
       }
 
-      int idx = sorton.indexOf('(');
+      int idx = indexOfUnescaped(sorton, '(');
       String func = null;
       String field = sorton;
       String field2 = null; // secondary field for functions requires 2 params
@@ -430,18 +508,24 @@ public class FormulaFunctions {
       String dround = opt.getOption("rounddate", null);
       String interval = opt.getOption("interval", null);
       boolean sortOthersLast = opt.getBoolean("sortotherslast", false);
+      // the list shows a null and an empty string as one group, rank them as one (Bug #82990)
+      final boolean mergeBlank = opt.getBoolean(MERGE_BLANK, false);
 
-      if(idx > 0 && sorton.endsWith(")")) {
+      if(idx > 0 && sorton.endsWith(")") && !sorton.endsWith("\\)")) {
          func = sorton.substring(0, idx);
          field = sorton.substring(idx + 1, sorton.length() - 1);
 
-         idx = field.indexOf(',');
+         idx = indexOfUnescaped(field, ',');
 
          if(idx >= 0) {
             field2 = field.substring(idx + 1).trim();
             field = field.substring(0, idx).trim();
          }
       }
+
+      // the column names are escaped by LayoutTool.escapeOptionColName() (82487)
+      field = unescapeColumnName(field);
+      field2 = unescapeColumnName(field2);
 
       int gcol = Util.findColumn(tbl, group);
       int oncol = Util.findColumn(tbl, field);
@@ -506,6 +590,11 @@ public class FormulaFunctions {
             }
          }
 
+         if(mergeBlank) {
+            // a null and an empty string are one group, aggregated together (Bug #82990)
+            tbl = new BlankMergedTable((TableLens) tbl, gcol);
+         }
+
          SortFilter sorted = new SortFilter((TableLens) tbl, new int[] {gcol});
          tbl = new SummaryFilter(sorted, oncol, formula, null);
          int dlevel = getCalendarLevel(dround == null ? date : dround);
@@ -547,6 +636,10 @@ public class FormulaFunctions {
             gval = arr[0];
          }
 
+         if(mergeBlank && gval == null) {
+            gval = "";
+         }
+
          if(!containsKey(valuemap, gval)) {
             valuemap.put(gval, tbl.getObject(i, oncol));
          }
@@ -555,15 +648,20 @@ public class FormulaFunctions {
       return new Comparator() {
          @Override
          public int compare(Object obj1, Object obj2) {
-            boolean other1 = Tool.equals("Others ", obj1) || Tool.equals(LOTHERS, obj1);
-            boolean other2 = Tool.equals("Others ", obj2) || Tool.equals(LOTHERS, obj2);
+            // colliding: the named group "Others" is an ordinary group, and before the
+            // conversion (first pass) the automatic row is an ordinary value as well,
+            // exactly like with any other group name
+            boolean other1 = Tool.equals("Others ", obj1) ||
+               Tool.equals(restCollides ? REST_KEY : LOTHERS, obj1);
+            boolean other2 = Tool.equals("Others ", obj2) ||
+               Tool.equals(restCollides ? REST_KEY : LOTHERS, obj2);
 
             if(other1 != other2 && sortOthersLast) {
                return other1 ? 1 : -1;
             }
 
-            Object v1 = get(valuemap, obj1);
-            Object v2 = get(valuemap, obj2);
+            Object v1 = get(valuemap, mergeBlank && obj1 == null ? "" : obj1);
+            Object v2 = get(valuemap, mergeBlank && obj2 == null ? "" : obj2);
 
             return def.compare(v1, v2);
          }
@@ -789,6 +887,10 @@ public class FormulaFunctions {
       }
 
       String sorton = opt.getString("sorton", null);
+      // a named group called like the automatic others row (Bug #82484): the automatic
+      // row gets a different key, on both the list and the per-row qualifier side
+      boolean restCollides = othersType.equals("groupothers") && containsValue(map, LOTHERS);
+      String restKey = restCollides ? REST_KEY : LOTHERS;
 
       if(arrObj instanceof XTable) {
          if(field == null) {
@@ -798,7 +900,8 @@ public class FormulaFunctions {
          arr = createArray((XTable) arrObj, field);
 
          if(sorton != null) {
-            comp = createSortOn((XTable) arrObj, sorton, field, opt, map, true);
+            comp = createSortOn((XTable) arrObj, sorton, field, opt, map, true,
+                                restCollides);
          }
       }
       else {
@@ -858,7 +961,7 @@ public class FormulaFunctions {
          }
 
          if(hasSort2 && original != arr[i]) {
-            map2.put(original, arr[i] == OTHERS ? LOTHERS : arr[i]);
+            map2.put(original, arr[i] == OTHERS ? restKey : arr[i]);
          }
       }
 
@@ -880,9 +983,10 @@ public class FormulaFunctions {
          roundDate(arr, dround, interval);
       }
 
-      sortList(arr, opt, comp);
+      sortList(arr, opt, comp, false, restCollides);
       arr = noNull(arr, opt);
       arr = distinctList(arr, opt);
+      arr = mergeBlank(arr, opt);
 
       List temp = new ArrayList();
 
@@ -894,7 +998,7 @@ public class FormulaFunctions {
          // others
          else {
             if(groupothers && arr[i] == OTHERS) {
-               arr[i] = LOTHERS;
+               arr[i] = restKey;
             }
 
             temp.add(arr[i]);
@@ -940,15 +1044,15 @@ public class FormulaFunctions {
          }
 
          comp = createSortOn((XTable) arrObj, sorton2, field,
-                       new WrapperOptions(opt), map2, true);
-         sortList(arr, opt, comp);
+                       new WrapperOptions(opt), map2, true, restCollides);
+         sortList(arr, opt, comp, false, restCollides);
       }
       // not sort by value but exist ranking n
       else if(opt.getOption("maxrows", null) != null &&
          opt.getString("manualvalues", null) == null &&
          (opt.getString("sorton", null) == null || opt.getOption("sort2", null) != null))
       {
-         sortList(arr, opt, null, true);
+         sortList(arr, opt, null, true, restCollides);
       }
 
       return isArray ? arr : ((arr.length > 0) ? arr[0] : null);
@@ -1176,11 +1280,15 @@ public class FormulaFunctions {
          return null;
       }
 
-      value = Tool.replaceAll(value, LayoutTool.SCRIPT_ESCAPED_COLON, ":");
       value = Tool.decodeNL(value);
 
+      // split on the separators first; a ';' that belongs to a value is escaped (see
+      // LayoutTool.getManualValuesString) and is put back after the split, undoing the
+      // escapes in the reverse of the order they were written
       return Arrays.asList(value.split(";"))
          .stream()
+         .map(v -> Tool.replaceAll(v, LayoutTool.SCRIPT_ESCAPED_SEMICOLON, ";"))
+         .map(v -> Tool.replaceAll(v, LayoutTool.SCRIPT_ESCAPED_COLON, ":"))
          .map(v -> Tool.FAKE_NULL.equals(v) ? null : v)
          .collect(Collectors.toList());
    }
@@ -1425,6 +1533,7 @@ public class FormulaFunctions {
       RangeSelector selector1 = null, selector2 = null;
       int startrow = table.getHeaderRowCount();
       int endrow = Integer.MAX_VALUE;
+      int[] grows = null;
 
       if(table instanceof GroupedTable) {
          selector1 = new DetailRowSelector(false, -1);
@@ -1439,8 +1548,14 @@ public class FormulaFunctions {
                CachedRowSelector cached = CachedRowSelector.getSelector(table, groups);
                cached.prepare(groups);
                selector2 = cached;
-               startrow = ((CachedRowSelector) selector2).getStartRow();
-               endrow = ((CachedRowSelector) selector2).getEndRow() + 1;
+               // visit the rows of the group, not the interval between its first and last
+               // row, which is the whole table if the group's rows are interleaved (#82482)
+               grows = cached.getGroupRows();
+
+               if(grows == null) {
+                  startrow = cached.getStartRow();
+                  endrow = cached.getEndRow() + 1;
+               }
             }
          }
 
@@ -1454,8 +1569,14 @@ public class FormulaFunctions {
             selector = new CompositeRangeSelector(selector1, selector2);
          }
 
-         proc.selectCells(locs, expr, range.isExpression(), startrow, endrow, 1,
-                          selector, range.getCondition(), true);
+         if(grows != null) {
+            proc.selectCells(locs, expr, range.isExpression(), grows, startrow, selector,
+                             range.getCondition(), true);
+         }
+         else {
+            proc.selectCells(locs, expr, range.isExpression(), startrow, endrow, 1,
+                             selector, range.getCondition(), true);
+         }
       }
       finally {
          if(selector2 instanceof CachedRowSelector) {
@@ -1504,7 +1625,7 @@ public class FormulaFunctions {
          Object[] arr = (Object[]) arr2;
 
          for(int i = 0; i < arr.length; i++) {
-            if(Tool.equals(arr[i], val)) {
+            if(scriptValueEquals(arr[i], val)) {
                return true;
             }
          }
@@ -1514,7 +1635,7 @@ public class FormulaFunctions {
 
          for(int i = 0; tbl.moreRows(i); i++) {
             for(int j = 0; j < tbl.getColCount(); j++) {
-               if(Tool.equals(tbl.getObject(i, j), val)) {
+               if(scriptValueEquals(tbl.getObject(i, j), val)) {
                   return true;
                }
             }
@@ -1522,6 +1643,57 @@ public class FormulaFunctions {
       }
 
       return false;
+   }
+
+   /**
+    * Compare a value read in a script with a value held on the java side. The
+    * script engine hands a Character back as a one-character String, so the two
+    * are treated as equal here (Character.equals(String) is always false).
+    */
+   private static boolean scriptValueEquals(Object v1, Object v2) {
+      if(v1 instanceof Character && v2 instanceof String) {
+         v1 = v1.toString();
+      }
+      else if(v1 instanceof String && v2 instanceof Character) {
+         v2 = v2.toString();
+      }
+
+      // a whole number against a whole double: compare the exact values, a double cannot tell
+      // apart integers that differ above 2^53 (Tool.equals compares them as doubles)
+      if(isIntegralNumber(v1) && isWholeFloating(v2)) {
+         return toExactDecimal((Number) v1).compareTo(toExactDecimal((Number) v2)) == 0;
+      }
+      else if(isIntegralNumber(v2) && isWholeFloating(v1)) {
+         return toExactDecimal((Number) v1).compareTo(toExactDecimal((Number) v2)) == 0;
+      }
+
+      return Tool.equals(v1, v2);
+   }
+
+   private static boolean isIntegralNumber(Object value) {
+      return value instanceof Long || value instanceof Integer || value instanceof Short ||
+         value instanceof Byte || value instanceof BigInteger;
+   }
+
+   private static boolean isWholeFloating(Object value) {
+      if(value instanceof Double || value instanceof Float) {
+         double d = ((Number) value).doubleValue();
+         return !Double.isNaN(d) && !Double.isInfinite(d) && d == Math.rint(d);
+      }
+
+      return false;
+   }
+
+   private static BigDecimal toExactDecimal(Number value) {
+      if(value instanceof BigInteger) {
+         return new BigDecimal((BigInteger) value);
+      }
+
+      if(value instanceof Double || value instanceof Float) {
+         return new BigDecimal(value.doubleValue());
+      }
+
+      return BigDecimal.valueOf(value.longValue());
    }
 
    /**
@@ -1535,6 +1707,12 @@ public class FormulaFunctions {
     * Sort a list according to option setting.
     */
    private static void sortList(Object[] arr, Options opt, Comparator comp0, boolean sort2) {
+      sortList(arr, opt, comp0, sort2, false);
+   }
+
+   private static void sortList(Object[] arr, Options opt, Comparator comp0, boolean sort2,
+                                boolean restCollides)
+   {
       // the trailing pass (after maxrows) defaults to the sort option, so the kept rows
       // are displayed in the direction they were ranked in (Bug #81071)
       String sort = isTimeSeries(opt) ? "asc" :
@@ -1547,7 +1725,7 @@ public class FormulaFunctions {
       }
       else if(!sort.equals("false")) {
          String date = opt.getOption("date", null);
-         DefaultComparer comp = new MixedComparator(sortOthersLast);
+         DefaultComparer comp = new MixedComparator(sortOthersLast, restCollides);
 
          if("monthname".equals(date)) {
             comp = DatePartComparer.getMonthNameComparer();
@@ -1598,6 +1776,105 @@ public class FormulaFunctions {
       }
 
       return arr;
+   }
+
+   /**
+    * With the mergeblank option, a null and an empty string are one (blank) group, as on a
+    * crosstab: when the list holds both, the null is dropped and the group carries the empty
+    * string. A list with only one of them keeps it as it is (Bug #82990).
+    */
+   private static Object[] mergeBlank(Object[] arr, Options opt) {
+      if(!opt.getBoolean(MERGE_BLANK, false)) {
+         return arr;
+      }
+
+      int nullIdx = -1;
+      boolean empty = false;
+
+      for(int i = 0; i < arr.length; i++) {
+         if(arr[i] == null) {
+            nullIdx = nullIdx < 0 ? i : nullIdx;
+         }
+         else if("".equals(arr[i])) {
+            empty = true;
+         }
+      }
+
+      if(nullIdx < 0 || !empty) {
+         return arr;
+      }
+
+      return Arrays.stream(arr).filter(Objects::nonNull).toArray();
+   }
+
+   /**
+    * Check if a value is blank, a null or an empty string.
+    */
+   static boolean isBlank(Object val) {
+      return val == null || "".equals(val);
+   }
+
+   /**
+    * Check if the named cell of a calc table lists its groups with the mergeblank option, so a
+    * null and an empty string are one group of it. The lookups of the cell's group values
+    * (data['col@group:$cell'], inGroups) then take a null and an empty string as the same
+    * value (Bug #82990). The option is read from the cell's formula, the one that builds the
+    * list, so a group cell whose generated formula was turned into the cell's own formula
+    * keeps both halves in step.
+    */
+   static boolean isBlankMergedCell(CalcTableLens calc, String cname) {
+      if(calc == null || cname == null) {
+         return false;
+      }
+
+      Point loc = calc.getCellLocation(cname);
+
+      if(loc == null) {
+         return false;
+      }
+
+      String formula = calc.getFormula(loc.y, loc.x);
+      return formula != null && formula.contains(MERGE_BLANK + "=") &&
+         MERGE_BLANK_PATTERN.matcher(formula).find();
+   }
+
+   /**
+    * Check if two values are both blank (a null or an empty string). Used by the conditions a
+    * Freehand table generates for a group that shows a null and an empty string as one blank
+    * group (Bug #82990), next to the script's own == comparison, so a null and an empty string
+    * compare as the same group and nothing else changes.
+    */
+   public static boolean isBlankPair(Object v1, Object v2) {
+      return isBlank(JavaScriptEngine.unwrap(v1)) && isBlank(JavaScriptEngine.unwrap(v2));
+   }
+
+   /**
+    * Check if a value is in an array as inArray() does, a null and an empty string being the
+    * same value. Used by the Others condition a Freehand table generates for a group that shows
+    * a null and an empty string as one blank group (Bug #82990).
+    */
+   public static boolean inArrayBlankMerged(Object arr, Object val) {
+      if(inArray(arr, val)) {
+         return true;
+      }
+
+      val = JavaScriptEngine.unwrap(val);
+
+      if(!isBlank(val)) {
+         return false;
+      }
+
+      Object arr2 = toArray(arr);
+
+      if(arr2 instanceof Object[]) {
+         for(Object item : (Object[]) arr2) {
+            if(isBlank(item)) {
+               return true;
+            }
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -1785,6 +2062,11 @@ public class FormulaFunctions {
       }
 
       CalcTableLens calc0 = calc.getCalcTableLens();
+      boolean[] merged = new boolean[groups.size()];
+
+      for(int i = 0; i < merged.length; i++) {
+         merged[i] = isBlankMergedCell(calc0, groups.get(i));
+      }
 
       for(String cname : groups) {
          Point loc0 = calc0.getCellLocation(cname);
@@ -1808,13 +2090,20 @@ public class FormulaFunctions {
                   }
 
                   Object val = group.getValue(context);
+                  // a null and an empty string are one group of the cell (Bug #82990)
+                  boolean blankMerged = merged[i];
+
+                  // a named group called like the others label (Bug #82484) is an
+                  // ordinary group, the automatic row is then keyed by REST_KEY
+                  String rest = others.equals(LOTHERS) &&
+                     containsGroupValue(group, REST_KEY) ? REST_KEY : others;
 
                   // for a value to match Others, it can't match any other value
-                  if(others.equals(val)) {
+                  if(rest.equals(val)) {
                      boolean found = false;
 
                      for(Object gv : group.getValues()) {
-                        if(gv != val && Tool.equals(gv, values.get(i))) {
+                        if(gv != val && groupValueEquals(gv, values.get(i), blankMerged)) {
                            found = true;
                            break;
                         }
@@ -1824,13 +2113,31 @@ public class FormulaFunctions {
                         continue nextCell;
                      }
                   }
-                  else if(!Tool.equals(val, values.get(i))) {
+                  else if(!groupValueEquals(val, values.get(i), blankMerged)) {
                      continue nextCell;
                   }
                }
 
                return true;
             }
+         }
+      }
+
+      return false;
+   }
+
+   /**
+    * Compare a group value with a row value.
+    * @param blankMerged true if a null and an empty string are one group.
+    */
+   private static boolean groupValueEquals(Object gval, Object val, boolean blankMerged) {
+      return scriptValueEquals(gval, val) || blankMerged && isBlank(gval) && isBlank(val);
+   }
+
+   private static boolean containsGroupValue(CalcCellContext.Group group, Object val) {
+      for(Object gv : group.getValues()) {
+         if(val.equals(gv)) {
+            return true;
          }
       }
 
@@ -1903,6 +2210,15 @@ public class FormulaFunctions {
          for(int i = 0; i < str.length(); i++) {
             char c = str.charAt(i);
 
+            // a column name in field/sorton/sorton2 escapes its ( ) ' " (and ,) as '\x' in
+            // LayoutTool.escapeOptionColName(). they are part of the name, not syntax. (82487)
+            if(c == '\\' && i + 1 < str.length() && NAME_ESCAPED.indexOf(str.charAt(i + 1)) >= 0 &&
+               isNameOption(str, start, i))
+            {
+               i++;
+               continue;
+            }
+
             if(c == lookfor) {
                if(lookfor == ',') {
                   opts.add(str.substring(start, i));
@@ -1936,8 +2252,22 @@ public class FormulaFunctions {
                continue;
             }
 
-            opt = opt.replace("_^ESCAPED_COMMA^_", ",").replace("_^DOUBLE_ESCAPE^_", "\\\\");
             int index = opt.indexOf('=');
+            String key = index > 0 ? opt.substring(0, index).trim().toLowerCase() : "";
+
+            if(key.equals("sorton") || key.equals("sorton2")) {
+               // keep the escapes, createSortOn() splits the function arguments first and
+               // then decodes each column name. (82487)
+               opt = opt.replace("_^ESCAPED_COMMA^_", "\\,");
+            }
+            else if(key.equals("field")) {
+               opt = unescapeColumnName(opt.replace("_^ESCAPED_COMMA^_", ","));
+            }
+            else {
+               opt = opt.replace("_^ESCAPED_COMMA^_", ",");
+            }
+
+            opt = opt.replace("_^DOUBLE_ESCAPE^_", "\\\\");
 
             if(index > 0 && index < opt.length() - 1) {
                String name = opt.substring(0, index);
@@ -2027,6 +2357,31 @@ public class FormulaFunctions {
    /**
     * Create a new column and return the value mapped from the mapcol.
     */
+   /**
+    * A table that reads a null as an empty string in one column, so a null and an empty
+    * string fall in one group when the column is grouped (Bug #82990).
+    */
+   private static class BlankMergedTable extends DefaultTableFilter {
+      BlankMergedTable(TableLens table, int col) {
+         super(table);
+         this.col = col;
+      }
+
+      @Override
+      public Object getObject(int r, int c) {
+         Object val = super.getObject(r, c);
+         return c == col && val == null && r >= getHeaderRowCount() ? "" : val;
+      }
+
+      @Override
+      public Object getData(int r, int c) {
+         Object val = super.getData(r, c);
+         return c == col && val == null && r >= getHeaderRowCount() ? "" : val;
+      }
+
+      private final int col;
+   }
+
    private static class MappedTable extends AbstractTableLens {
       public MappedTable(XTable lens, Map map, int mapcol, Options opt, boolean hasNamedGroup) {
          this.lens = lens;
@@ -2439,37 +2794,64 @@ public class FormulaFunctions {
          this.sortOthersLast = sortOthersLast;
       }
 
+      /**
+       * @param restCollides true if a named group is called like the others label, in
+       * which case only the automatic row is the others (Bug #82484).
+       */
+      public MixedComparator(boolean sortOthersLast, boolean restCollides) {
+         this.sortOthersLast = sortOthersLast;
+         this.restCollides = restCollides;
+      }
+
       @Override
       public int compare(Object v1, Object v2) {
-         if(Tool.equals(OTHERS, v1)) {
+         // the automatic others row, as opposed to a named group called "Others"
+         boolean rest1 = isRestKey(v1);
+         boolean rest2 = isRestKey(v2);
+         boolean named1 = restCollides && LOTHERS.equals(v1);
+         boolean named2 = restCollides && LOTHERS.equals(v2);
+
+         if(rest1) {
             v1 = LOTHERS;
          }
          else if(v1 instanceof String) {
             v1 = ((String) v1).trim();
          }
 
-         if(Tool.equals(OTHERS, v2)) {
+         if(rest2) {
             v2 = LOTHERS;
          }
          else if(v2 instanceof String) {
             v2 = ((String) v2).trim();
          }
 
-         boolean other1 = Tool.equals(LOTHERS, v1);
-         boolean other2 = Tool.equals(LOTHERS, v2);
+         boolean other1 = !named1 && Tool.equals(LOTHERS, v1);
+         boolean other2 = !named2 && Tool.equals(LOTHERS, v2);
 
          if(other1 != other2 && sortOthersLast) {
             return other1 ? 1 : -1;
          }
 
+         int res;
+
          if(v1 instanceof String || v2 instanceof String) {
-            return getSign() * STRCOMP.compare(v1, v2);
+            res = getSign() * STRCOMP.compare(v1, v2);
+         }
+         else {
+            res = super.compare(v1, v2);
          }
 
-         return super.compare(v1, v2);
+         // a named group called "Others" and the automatic row compare equal, keep
+         // the named group first so the order does not depend on the input order
+         if(res == 0 && rest1 != rest2) {
+            return rest1 ? 1 : -1;
+         }
+
+         return res;
       }
 
       private boolean sortOthersLast = false;
+      private boolean restCollides = false;
    }
 
    private static final Logger LOG =
@@ -2478,6 +2860,26 @@ public class FormulaFunctions {
    private static final String OTHERS = "\uFFFC";
    // localized Others
    private static final String LOTHERS = Catalog.getCatalog().getString("Others");
+   // the key of the automatic others row when a named group is called like the others label
+   // (Bug #82484). Differs from the label and from the top n others ("Others ") only by
+   // ASCII whitespace, so the code that trims the label still recognizes it.
+   private static final String REST_KEY = LOTHERS + "  ";
+   /**
+    * The toList()/mapList() option that lists a null and an empty string as one blank group.
+    * Written by LayoutTool for the group cells it generates (Bug #82990).
+    */
+   public static final String MERGE_BLANK = "mergeblank";
+   // the option set to true in a formula's option string, e.g. 'sort=asc,mergeblank=true'
+   private static final java.util.regex.Pattern MERGE_BLANK_PATTERN =
+      java.util.regex.Pattern.compile("['\",]\\s*" + MERGE_BLANK + "\\s*=\\s*true\\b");
+
+   /**
+    * Check if the value is the automatic others row, as the sentinel or as the key used when a
+    * named group is called like the others label.
+    */
+   private static boolean isRestKey(Object val) {
+      return OTHERS.equals(val) || REST_KEY.equals(val);
+   }
    private static final Comparer STRCOMP =
       Locale.getDefault().getLanguage().equals("en") ? ImmutableDefaultComparer.getInstance()
          : new TextComparer(Collator_CN.getCollator());

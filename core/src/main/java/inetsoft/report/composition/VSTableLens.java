@@ -71,6 +71,16 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
       formTable = null;
       highlightTable = null;
       calcTable = null;
+      clearRowLayout();
+   }
+
+   /**
+    * The data of the base table changed, drop the row layout kept for it.
+    */
+   @Override
+   public void invalidate() {
+      clearRowLayout();
+      super.invalidate();
    }
 
    /**
@@ -364,6 +374,7 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
     */
    public void setColumnWidths(int[] width) {
       this.widths = width != null ? width : new int[0];
+      clearRowLayout();
    }
 
    /**
@@ -379,6 +390,7 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
     */
    public void setRowHeights(int[] row) {
       this.rows = row != null ? row : new int[0];
+      clearRowLayout();
    }
 
    /**
@@ -914,8 +926,7 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
 
       DataRef dcol = dinfo.getColumn();
 
-      for(int i = 0; i < dinfo.getDrillPathCount(); i++) {
-         DrillPath dpath = dinfo.getDrillPath(i);
+      for(DrillPath dpath : dinfo.getSupportedDrillPaths()) {
          DrillSubQuery query = dpath.getQuery();
          int r2 = TableTool.getBaseRowIndex(VSTableLens.this, dataTable, r);
          int c2 = TableTool.getBaseColIndex(VSTableLens.this, dataTable, c);
@@ -1714,7 +1725,14 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
     * @param width the specified column.
     */
    public void setColWidths(double[] width) {
-      this.colWidths = width != null ? width : new double[0];
+      width = width != null ? width : new double[0];
+
+      // the wrapped row heights depend on the column widths
+      if(!Arrays.equals(colWidths, width)) {
+         clearRowLayout();
+      }
+
+      this.colWidths = width;
    }
 
 /*   private boolean isCellWrapped(int row, int col) {
@@ -2041,7 +2059,83 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
     * Get runtime scale font.
     */
    public void setRScaleFont(float scaleFont) {
+      // the wrapped row heights depend on the font size
+      if(rscaleFont != scaleFont) {
+         clearRowLayout();
+      }
+
       rscaleFont = scaleFont;
+   }
+
+   /**
+    * Get the result of the last scan of the data rows for a wrapped cell, kept so a reload
+    * of a block of the table doesn't inspect every row again (Bug #82543).
+    * @return the scan, or null if there is none.
+    */
+   public WrapScan getWrapScan() {
+      return wrapScan;
+   }
+
+   /**
+    * Set the result of a scan of the data rows for a wrapped cell.
+    */
+   public void setWrapScan(WrapScan wrapScan) {
+      this.wrapScan = wrapScan;
+   }
+
+   /**
+    * Get the data row positions computed so far, kept so a reload of a block of the table
+    * doesn't compute the height of every row again (Bug #82543).
+    * @return the positions, or null if there are none.
+    */
+   public RowPositions getRowPositions() {
+      return rowPositions;
+   }
+
+   /**
+    * Set the data row positions computed so far.
+    */
+   public void setRowPositions(RowPositions rowPositions) {
+      this.rowPositions = rowPositions;
+   }
+
+   /**
+    * Drop the row layout kept for the table, the data, the row heights, the column widths or
+    * the font size changed.
+    */
+   private void clearRowLayout() {
+      wrapScan = null;
+      rowPositions = null;
+   }
+
+   /**
+    * The result of a scan of the data rows for a wrapped cell. Rows [start, end) were
+    * inspected. Never changed after it's created, a scan that inspects more rows creates a
+    * new one, so reloads running at the same time always see a consistent result.
+    * @param start the first data row.
+    * @param colCount the number of columns inspected.
+    * @param end the row after the last row inspected.
+    * @param wrapRow the first wrapped row found, or -1 if no inspected row wraps.
+    */
+   public record WrapScan(int start, int colCount, int end, int wrapRow) {
+   }
+
+   /**
+    * The positions of the first {@code count} data rows. Never changed after it's created,
+    * computing more rows creates a new one, so reloads running at the same time always see a
+    * consistent result.
+    * @param headerRowCount the number of header rows.
+    * @param colCount the number of columns.
+    * @param rowHeights the row heights array the positions were computed from.
+    * @param count the number of data rows computed.
+    * @param positions the position of each computed data row, {@code count} entries.
+    * @param position the position after the last computed row.
+    * @param height the height of the last computed row, used for the rows beyond the row
+    *               heights array.
+    */
+   public record RowPositions(int headerRowCount, int colCount, int[] rowHeights, int count,
+                              int[] positions, int position, int height)
+   {
    }
 
    public int getCSSHeaderRowHeight(TableDataVSAssemblyInfo info) {
@@ -2402,4 +2496,7 @@ public class VSTableLens extends DefaultTableFilter implements XMLSerializable, 
    private Map<Integer, Integer> maxRowPadding = new HashMap<>();
    private Map<Integer, Integer> maxColPadding = new HashMap<>();
    private final Map<Integer, Boolean> fullRowPadding = new HashMap<>();
+   // row layout kept by BaseTableService, set in the constructor's setTable, no initializer
+   private transient volatile WrapScan wrapScan;
+   private transient volatile RowPositions rowPositions;
 }

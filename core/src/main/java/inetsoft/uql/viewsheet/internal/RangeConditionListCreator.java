@@ -258,18 +258,21 @@ class RangeConditionListCreator {
    private ConditionNode isNull(DataRef ref) {
       final Condition condition = new Condition(ref.getDataType());
       condition.setOperation(XCondition.NULL);
+      condition.setEmptyStringValue(true);
       return new ConditionNode(ref, condition);
    }
 
    private ConditionNode isNotNull(DataRef ref) {
       final Condition condition = new Condition(ref.getDataType());
       condition.setOperation(XCondition.NULL);
+      condition.setEmptyStringValue(true);
       condition.setNegated(true);
       return new ConditionNode(ref, condition);
    }
 
    private boolean isNullValue(Object value) {
-      return value == null || "".equals(value) || "__null__".equals(value);
+      // an empty string is a regular value that sorts after NULL; only NULL is a null bound
+      return value == null || "__null__".equals(value);
    }
 
    private Object[] mins() {

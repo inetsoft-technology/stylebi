@@ -32,6 +32,7 @@ import inetsoft.uql.asset.internal.ScriptIterator.ScriptListener;
 import inetsoft.uql.erm.*;
 import inetsoft.uql.jdbc.*;
 import inetsoft.uql.jdbc.util.ConditionListHandler;
+import inetsoft.uql.jdbc.util.JDBCUtil;
 import inetsoft.uql.jdbc.util.SQLTypes;
 import inetsoft.uql.jdbc.util.VarSQL;
 import inetsoft.uql.path.XSelection;
@@ -489,6 +490,11 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       Condition cond0 = (Condition) xcond;
 
+      // Bug #82975, compared in memory with the order of the slider ticks, not by the db
+      if(cond0.isMemoryOnly()) {
+         return false;
+      }
+
       // check field value
       DataRef[] refs = cond0.getDataRefValues();
 
@@ -542,7 +548,23 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          return false;
       }
 
+      if(isQuantifiedSubQueryCondition(cond) &&
+         !helper.supportsOperation(SQLHelper.CONDITION_SUBQUERY_ANY))
+      {
+         return false;
+      }
+
       return true;
+   }
+
+   /**
+    * Check if the condition compares with a sub query using '<' or '>', which is pushed down
+    * as a quantified comparison (op ANY).
+    */
+   private static boolean isQuantifiedSubQueryCondition(AssetCondition cond) {
+      int op = cond.getOperation();
+      return cond.getSubQueryValue() != null &&
+         (op == XCondition.LESS_THAN || op == XCondition.GREATER_THAN);
    }
 
    private boolean isConditionMergeable(ConditionList conds) {
@@ -972,6 +994,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       XSelection nselection = nsql.getSelection();
       XSelection bselection = nsql.getBackupSelection();
       ColumnSelection columns = getTable().getColumnSelection();
+      hiddenSelected = false;
 
       // group by already merged? the selection is ok now
       if(nselection.getColumnCount() > 0) {
@@ -1030,9 +1053,17 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       for(int i = 0; i < used.getAttributeCount(); i++) {
          ColumnRef column = (ColumnRef) used.getAttribute(i);
+         int count = nselection.getColumnCount();
 
          if(mergeColumn(nselection, column, ainfoMergeable)) {
             column.setProcessed(true);
+
+            // a hidden column (e.g. the base of a script column) added to the sql selection
+            if(!column.isVisible() && !column.isHiddenParameter() &&
+               nselection.getColumnCount() > count)
+            {
+               hiddenSelected = true;
+            }
 
             if(!nsql.isParseSQL() || !nsql.isLossy()) {
                // need to make sure newly added columns are in final sql string. (59902)
@@ -1105,13 +1136,18 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       SortInfo sortInfo = getTable().getSortInfo();
 
       if(!distinct || disorder || sortInfo.isEmpty()) {
+         boolean tableDistinct = distinct;
          distinct = (nsql.isDistinct() && ginfo.isEmpty()) || distinct;
          nsql.setDistinct(distinct && getAggregateInfo().isEmpty());
-         table.setDistinct(false);
+
+         // the sql distinct covers a hidden column too, so rows that are equal on the
+         // visible columns may remain. keep the flag for the distinct on the visible
+         // columns after the query (AssetQuery.getDistinctTableLens). (82380)
+         table.setDistinct(tableDistinct && nsql.isDistinct() && hiddenSelected);
       }
 
       // aggregate info post processed? do not apply max rows
-      int max = getMaxRows(false);
+      int max = getSourceMaxRows();
 
       if(max > 0) {
          String wflag = wquery ? SQLHelper.WHERE_SUBQUERY : null;
@@ -1144,6 +1180,51 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     */
    protected boolean ignoreMaxRows(VariableTable vars) throws Exception {
       return "true".equals(vars.get(XQuery.HINT_IGNORE_MAX_ROWS));
+   }
+
+   /**
+    * Get the max row count to apply to the source fetch. This is
+    * <tt>getMaxRows(false)</tt>, except that no limit is applied when the sort
+    * or the distinct of the table still runs in memory after the fetch: cutting
+    * the source to N rows before the sort would return the first N stored rows
+    * instead of the first N sorted rows. The post max rows
+    * (<tt>getMaxRows(true)</tt>) is applied after the sort.
+    * @return the max row count of the source fetch.
+    */
+   protected int getSourceMaxRows() throws Exception {
+      // check getMaxRows(false) first: it is ALL when an aggregate is present,
+      // so isSortInfoMergeable() below never removes sorts from the sort info
+      int max = getMaxRows(false);
+
+      if(max <= 0) {
+         return max;
+      }
+
+      // distinct not pushed to the source query, done in memory
+      if(getTable().isDistinct()) {
+         return MaxRowsTableLens.ALL;
+      }
+
+      if(hasActiveSort() && !isSortInfoMergeable()) {
+         return MaxRowsTableLens.ALL;
+      }
+
+      return max;
+   }
+
+   /**
+    * Check if the sort info of the table has a sort that changes the row order.
+    */
+   private boolean hasActiveSort() {
+      for(SortRef sort : getTable().getSortInfo().getSorts()) {
+         int order = sort.getOrder();
+
+         if(order != XConstants.SORT_NONE && order != XConstants.SORT_ORIGINAL) {
+            return true;
+         }
+      }
+
+      return false;
    }
 
    /**
@@ -1317,6 +1398,15 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
     */
    protected boolean isAggregateExpression(ColumnRef column) {
       if(!column.isExpression()) {
+         return false;
+      }
+
+      // Bug #82381, a SQL expression is computed per detail row before the summary, so it
+      // can be selected even when an aggregate reads the same columns, unless its own SQL
+      // text is an aggregate (e.g. max(field['x'])), which can't sit next to detail columns
+      if(column.isSQL() && column.getDataRef() instanceof ExpressionRef eref &&
+         eref.getExpression() != null && !JDBCUtil.isAggregateExpression(eref.getExpression()))
+      {
          return false;
       }
 
@@ -1784,6 +1874,156 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    }
 
    /**
+    * Find the expression column that a column of the table of this query stands for,
+    * following the tables between them: a mirror table to its source, a join or
+    * concatenation table to the sub-table named by the entity of the column, in any nesting
+    * (mirror of join, join of mirror, concatenation of joins...). Bug #83026, #83087.
+    * @return the expression column, or null if the column is not a mirrored expression, or
+    * it cannot be traced (the same as a column that is not an expression).
+    */
+   private ColumnRef getMirroredExpression(ColumnRef column) {
+      TableAssembly table = getTable();
+
+      for(int depth = 0; column != null && depth < 32; depth++) {
+         DataRef base = getBaseAttribute(column);
+
+         if(!(base instanceof AttributeRef attr)) {
+            return null;
+         }
+
+         TableAssembly source;
+
+         if(table instanceof MirrorTableAssembly mirror &&
+            mirror.getAssembly() instanceof TableAssembly msource)
+         {
+            source = msource;
+         }
+         else if(table instanceof CompositeTableAssembly composite) {
+            // the entity of a column of a join/concatenation names the sub-table it is from
+            TableAssembly[] subs = composite.getTableAssemblies(true);
+            source = null;
+
+            for(int i = 0; subs != null && attr.getEntity() != null && i < subs.length; i++) {
+               if(subs[i] != null && attr.getEntity().equals(subs[i].getName())) {
+                  source = subs[i];
+                  break;
+               }
+            }
+
+            if(source == null) {
+               return null;
+            }
+         }
+         else {
+            return null;
+         }
+
+         ColumnSelection cols = source.getColumnSelection(false);
+         DataRef found = cols.getAttribute(attr.getAttribute());
+
+         if(found == null) {
+            found = cols.getAttribute(attr.getName());
+         }
+
+         // the outer name of an aliased column is its alias
+         for(int i = 0; found == null && i < cols.getAttributeCount(); i++) {
+            DataRef col = cols.getAttribute(i);
+
+            if(col instanceof ColumnRef cref && cref.getAlias() != null &&
+               (cref.getAlias().equals(attr.getAttribute()) ||
+                cref.getAlias().equals(attr.getName())))
+            {
+               found = col;
+            }
+         }
+
+         if(!(found instanceof ColumnRef scol)) {
+            return null;
+         }
+
+         if(getBaseAttribute(scol).isExpression()) {
+            return scol;
+         }
+
+         column = scol;
+         table = source;
+      }
+
+      return null;
+   }
+
+   /**
+    * Check if a Float condition value compared in the SQL with an expression on this
+    * column (an expression column or an aggregate) may be bound as the decimal it was
+    * typed as. The expression itself has no sql type (Bug #82379), so use the columns it
+    * is built on: true only when there is at least one and each has a known sql type that
+    * is not REAL. A REAL value only matches a Float bound as a REAL, and a column of an
+    * unknown type is left as before (bug #82410).
+    *
+    * <p>An expression declared as float yields a REAL, so a Float must stay a Float even
+    * when it is built on decimal columns, e.g. CAST(discount AS REAL) over a NUMERIC column
+    * (Bug #83055). The declared type is the only signal; a decimal-yielding expression
+    * declared as float (e.g. a plain reference of a NUMERIC or double precision column) is
+    * bound as a Float as well, as before bug #82410. The shortcut is for expression columns
+    * only: a plain physical column declared as float may be a double precision column
+    * (JDBC FLOAT) that must still get a decimal.
+    */
+   private boolean isFloatAsDecimal(DataRef column) {
+      DataRef base = column == null ? null : getBaseAttribute(column);
+
+      if(base != null && base.isExpression() && XSchema.FLOAT.equals(column.getDataType())) {
+         return false;
+      }
+
+      if(base == null || !base.isExpression() && !(base instanceof AttributeRef)) {
+         return false;
+      }
+
+      List<AttributeRef> attrs = base.isExpression() ?
+         getContainedAttributes(column) : List.of((AttributeRef) base);
+
+      if(attrs == null || attrs.isEmpty()) {
+         return false;
+      }
+
+      for(AttributeRef attr : attrs) {
+         if(attr == null || !attr.isSqlTypeSet() || attr.getSqlType() == java.sql.Types.REAL) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /**
+    * Check if a column is an expression built only on REAL columns (at least one, each of a
+    * known sql type REAL). DB2 types such an expression (e.g. real_col * 1) as a double that
+    * holds the widened REAL values, so a Float condition value is then bound as the widened
+    * double, see XExpression.isFloatAsReal() (Bug #83055).
+    */
+   private boolean isAllRealExpression(DataRef column) {
+      DataRef base = column == null ? null : getBaseAttribute(column);
+
+      if(base == null || !base.isExpression()) {
+         return false;
+      }
+
+      List<AttributeRef> attrs = getContainedAttributes(column);
+
+      if(attrs == null || attrs.isEmpty()) {
+         return false;
+      }
+
+      for(AttributeRef attr : attrs) {
+         if(attr == null || !attr.isSqlTypeSet() || attr.getSqlType() != java.sql.Types.REAL) {
+            return false;
+         }
+      }
+
+      return true;
+   }
+
+   /**
     * Get the contained attributes from an attribute.
     * @param attr the specified attribute.
     * @return the contained attributes.
@@ -1972,7 +2212,21 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          }
       };
 
-      return aggregate.getExpression(ahelper);
+      // the type of the column as resolved from the table, the aggregate's own copy of the
+      // reference may not carry the type (Bug #82390)
+      DataRef dref = aggregate.getDataRef();
+
+      if(dref instanceof ColumnRef) {
+         dref = findColumn(dref);
+      }
+
+      // the source type, a column relabelled Double can still be BIGINT in the database
+      // (Bug #83756)
+      int sqlType = dref instanceof ColumnRef ? ((ColumnRef) dref).getSqlType() :
+         java.sql.Types.NULL;
+
+      return aggregate.getExpression(ahelper, dref == null ? null : dref.getDataType(),
+                                     sqlType);
    }
 
    /**
@@ -2782,6 +3036,9 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
          String entity = index == -1 ? null : name.substring(0, index);
          String attr = index == -1 ? name : name.substring(index + 1);
+         // the column name as the column has it, it may have dots
+         DataRef whole = cols.getAttribute(name);
+         String rawAttr = whole != null && whole.getEntity() != null ? whole.getAttribute() : attr;
          AttributeRef attribute = new AttributeRef(entity, attr);
 
          name = format instanceof AttributeFormat2 ?
@@ -2791,7 +3048,10 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          if(columnLength > 0) {
             String table = name.substring(0, name.length() - columnLength - 1);
             String col = name.substring(name.length() - columnLength);
-            name = table + "." + helper.getQuote() + col + helper.getQuote();
+            // escape an embedded quote char by doubling it (Bug #82574)
+            name = table + "." + helper.getQuote() +
+               col.replace(helper.getQuote(), helper.getQuote() + helper.getQuote()) +
+               helper.getQuote();
          }
 
          if(name == null) {
@@ -2831,7 +3091,8 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
                expstr.append(')');
             }
             else {
-               name = !name.contains("\"") ? quoteColumn(name) : name;
+               name = !name.contains("\"") ? quoteColumn(name) :
+                  quoteUnquotedColumnPath(name, rawAttr);
                expstr.append(name);
             }
          }
@@ -2841,6 +3102,37 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
       expstr.append(exp);
       return expstr.toString();
+   }
+
+   /**
+    * Quote the column path of an expression's field when the column name has the quote char.
+    * The text already quoted is kept, as it is. A name ends with the column as it is when the
+    * quote char is part of the column name ({@code SQL Query1.v Say "hi"}): a quoted text
+    * is always longer than the name it quotes, so it can't end with it.
+    * @param path the text the format gave for the field.
+    * @param attr the column name of the field, without the table.
+    * @return the path with the table and the column quoted, the quote char of the column
+    * doubled, or the path if it is quoted already (Bug #82574).
+    */
+   private String quoteUnquotedColumnPath(String path, String attr) {
+      int tlen = path.length() - attr.length();
+
+      if(attr.isEmpty() || tlen < 0 || !path.endsWith(attr) || tlen == 1 ||
+         tlen > 1 && path.charAt(tlen - 1) != '.')
+      {
+         return path;
+      }
+
+      String q = getSQLHelper(getUniformSQL()).getQuote();
+
+      if(q == null || q.length() != 1 || !attr.contains(q)) {
+         return path;
+      }
+
+      String column = q + attr.replace(q, q + q) + q;
+      return tlen == 0 ? column :
+         XUtil.quoteAlias(path.substring(0, tlen - 1), getSQLHelper(getUniformSQL())) + "." +
+            column;
    }
 
    /**
@@ -3196,6 +3488,11 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
 
          Condition cond0 = (Condition) xcond;
 
+         // Bug #82975, kept in step with isConditionItemMergeable
+         if(cond0.isMemoryOnly()) {
+            return false;
+         }
+
          // check field value
          DataRef[] refs = cond0.getDataRefValues();
 
@@ -3246,6 +3543,12 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          SQLHelper helper = getSQLHelper(sql);
 
          if(!helper.supportsOperation(SQLHelper.CONDITION_SUBQUERY)) {
+            return false;
+         }
+
+         if(isQuantifiedSubQueryCondition(cond) &&
+            !helper.supportsOperation(SQLHelper.CONDITION_SUBQUERY_ANY))
+         {
             return false;
          }
       }
@@ -3564,6 +3867,18 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          return false;
       }
 
+      AggregateFormula formula = aggregate.getFormula();
+
+      // the secondary column of a two column formula (covariance, correlation, weighted
+      // average) is written into the SQL too, so it must be mergeable like the primary column
+      if(formula != null && formula.isTwoColumns()) {
+         DataRef secondary = aggregate.getSecondaryColumn();
+
+         if(secondary != null && !isAttributeMergeable(secondary)) {
+            return false;
+         }
+      }
+
       UniformSQL sql = getUniformSQL();
 
       if(sql == null) {
@@ -3575,8 +3890,6 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       if(helper == null) {
          return false;
       }
-
-      AggregateFormula formula = aggregate.getFormula();
 
       if(formula == null || formula == AggregateFormula.MODE ||
          formula == AggregateFormula.FIRST ||
@@ -4286,6 +4599,10 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       if(cond.getOperation() == Condition.DATE_IN && val instanceof String) {
          return val;
       }
+      else if(isNonNumericPatternScriptValue(val, cond)) {
+         // Bug #82491: keep a pattern such as 2% or _1 as text, it matches no row
+         return val.toString();
+      }
       else if(val instanceof Object[]) {
          Object[] objs = (Object[]) val;
 
@@ -4298,6 +4615,18 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
       }
 
       return val;
+   }
+
+   /**
+    * Check if a script result is a like, starting with or contains value of a numeric
+    * condition that is not a number (e.g. 2% or _1). It is kept as text instead of being
+    * converted to the default number 0, so it matches no row (bug #82491).
+    * @param val value returned from javascript.
+    * @param cond the condition the value is computed for.
+    */
+   public static boolean isNonNumericPatternScriptValue(Object val, XCondition cond) {
+      return val instanceof CharSequence && cond instanceof Condition &&
+         ((Condition) cond).isNonNumericPatternValue(val.toString());
    }
 
    /**
@@ -4609,6 +4938,25 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          if(item.getAttribute() != null && XSchema.BOOLEAN.equals(item.getAttribute().getDataType())) {
             field.setSqlType(java.sql.Types.BOOLEAN);
          }
+         // An expression column has no database column behind it, so a sqlType on its
+         // ref is not the type of the expression. Assets saved before Bug #71789 store
+         // the old VARCHAR default on every ColumnRef, and fixConditionValue() would then
+         // turn a numeric = / <> value into a String (Bug #82379).
+         else if(base.isExpression()) {
+            // leave the sqlType unset, the condition value is already typed by dataType;
+            // only let a Float value be bound as a decimal per the columns it is built on
+            field.setFloatAsDecimal(isFloatAsDecimal(column));
+            field.setFloatAsReal(isAllRealExpression(column));
+            field.setCompareAsDouble(true);
+         }
+         // A mirror table (e.g. the runtime mirror a viewsheet selection is set on) refers to
+         // an expression column of its source table as a plain attribute of that table, so
+         // the check above does not see the expression. Treat it the same (Bug #83026).
+         else if(getMirroredExpression(column) != null) {
+            field.setFloatAsDecimal(isFloatAsDecimal(getMirroredExpression(column)));
+            field.setFloatAsReal(isAllRealExpression(getMirroredExpression(column)));
+            field.setCompareAsDouble(true);
+         }
          else if(ref instanceof AttributeRef attributeRef && attributeRef.isSqlTypeSet()) {
             field.setSqlType(((AttributeRef) ref).getSqlType());
          }
@@ -4617,7 +4965,8 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             field.setSqlType(sqlType);
          }
 
-         XFilterNode node = createCondNode(cond, field, vars);
+         // the hook, not createCondNode, so an Oracle blank pair is honoured (#83180)
+         XFilterNode node = createItemNode(item, cond, field, vars);
          return new XFilterNodeItem(node, item.getLevel());
       }
 
@@ -4636,19 +4985,20 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
                subsql, XExpression.SUBQUERY);
 
             if(subexp == null) {
-               return super.createCondNode(cond, field, vars);
+               return super.createCondNode(evalPatternScriptValue(cond), field, vars);
             }
 
             XFilterNode condnode;
             String op;
 
-            // operators '=', '>=', '<=', '>', '<' and one of suppport sub query
+            // operators '=', '>=', '<=', '>', '<' and one of suppport sub query; the
+            // comparisons use ANY semantics, same as Condition.evaluate (bug #82411)
             switch(cond.getOperation()) {
             case XCondition.LESS_THAN:
-               op = cond.isEqual() ? "<=" : "<";
+               op = cond.isEqual() ? "<= any" : "< any";
                break;
             case XCondition.GREATER_THAN:
-               op = cond.isEqual() ? ">=" : ">";
+               op = cond.isEqual() ? ">= any" : "> any";
                break;
             case XCondition.ONE_OF:
             case XCondition.CONTAINS:
@@ -4679,6 +5029,45 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
             // ignore the node
             return new XBinaryCondition(field, field, "=");
          }
+      }
+
+      /**
+       * Evaluate the JavaScript value of a like, starting with or contains condition on a
+       * numeric column before the node is created (bug #82491). The always-false check of a
+       * pattern that is not a number (e.g. '2%') looks at the value, and an unevaluated
+       * expression was only run when the LIKE literal was written, so the database got a
+       * real LIKE. The result goes into a copy of the condition, never into the shared
+       * worksheet condition, and the copy holds the result, so the script runs once. A script
+       * error is thrown to the caller, as from getExpression().
+       * @return the copy holding the script result, or the condition itself.
+       */
+      private Condition evalPatternScriptValue(Condition cond) {
+         int op = cond.getOperation();
+
+         if(op != XCondition.LIKE && op != XCondition.STARTING_WITH &&
+            op != XCondition.CONTAINS || !XSchema.isNumericType(cond.getType()) ||
+            cond.getValueCount() != 1 || !(cond.getValue(0) instanceof ExpressionValue eval) ||
+            !ExpressionValue.JAVASCRIPT.equals(eval.getType()))
+         {
+            return cond;
+         }
+
+         String exp = eval.getExpression();
+         Object val;
+
+         // the same scope as getExpression()
+         if(box.isScriptPoolMode()) {
+            VariableTable vtable = box.getVariableTable();
+            vtable = vtable == null ? new VariableTable() : vtable;
+            val = execScriptExpression(exp, cond, box, box.getScope().queryView(vtable, mode));
+         }
+         else {
+            val = execScriptExpression(exp, cond, box.getVariableTable(), box);
+         }
+
+         Condition copy = cond.clone();
+         copy.setValue(0, val);
+         return copy;
       }
 
       /**
@@ -4932,9 +5321,35 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
          cond.replaceVariable(vars);
 
          field = new XExpression(col, XExpression.EXPRESSION);
-         XFilterNode node = createCondNode(cond, field, vars);
+         DataRef secondary = aggregate.getSecondaryColumn();
+         field.setFloatAsDecimal(isFloatAsDecimal(aggregate.getDataRef()) &&
+                                    (secondary == null || isFloatAsDecimal(secondary)));
+
+         // Bug #82976: PostgreSQL types SUM, MIN and MAX of a REAL column as real, and compares
+         // a double parameter with the widened real, so the Double of the selection list never
+         // matches. Mark the field REAL so the Double is bound as the Float it is the text of.
+         // AVG is not marked, PostgreSQL returns it as double precision.
+         if(isRealAggregate(aggregate)) {
+            field.setSqlType(java.sql.Types.REAL);
+         }
+
+         XFilterNode node = createItemNode(item, cond, field, vars);
 
          return new XFilterNodeItem(node, item.getLevel());
+      }
+
+      private boolean isRealAggregate(AggregateRef aggregate) {
+         AggregateFormula formula = aggregate.getFormula();
+
+         if(!AggregateFormula.SUM.equals(formula) && !AggregateFormula.MIN.equals(formula) &&
+            !AggregateFormula.MAX.equals(formula))
+         {
+            return false;
+         }
+
+         DataRef base = getBaseAttribute(aggregate.getDataRef());
+         return base instanceof AttributeRef && ((AttributeRef) base).isSqlTypeSet() &&
+            ((AttributeRef) base).getSqlType() == java.sql.Types.REAL;
       }
 
       /**
@@ -5088,6 +5503,7 @@ public abstract class PreAssetQuery implements Serializable, Cloneable {
    protected boolean stable; // sub table flag(post process sub table)
    protected boolean joinSubTable;
    protected ColumnSelection used; // the used columns
+   private boolean hiddenSelected; // a hidden column is in the merged sql selection
    // post sort process might be divided into two parts, the first is
    // processed before group by and having to prepare for them, and the
    // second is processed after group by and having per users' sort will

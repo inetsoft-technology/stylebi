@@ -20,6 +20,8 @@ package inetsoft.uql.viewsheet.internal;
 import inetsoft.util.Tool;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Collection;
 import java.util.Objects;
 
@@ -36,7 +38,43 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
     * return the normalized result.
     */
    public static Object normalize(Object obj) {
-      obj = Tool.normalize(obj);
+      // a float is widened through its shortest decimal form, so the item 0.1 selected on a
+      // float column (Float 0.1f) is the same as the double 0.1 read from the database, instead
+      // of 0.10000000149011612 (83028). A whole-number float keeps its exact widening (as
+      // Condition.getFloatDecimal does): its decimal form would round it (2147483648 ->
+      // 2.14748365E9) and no longer equal the double of the data.
+      if(obj instanceof Float && !((Float) obj).isNaN() && !((Float) obj).isInfinite() &&
+         ((Float) obj).floatValue() != Math.rint((Float) obj))
+      {
+         obj = Double.valueOf(obj.toString());
+      }
+
+      // a whole number above 2^53 that a double cannot hold keeps its last digits, so the items
+      // 2^53 and 2^53+1 of a NUMBER(19) column stay different (83027). Tool.normalize is shared
+      // with scripts and stays a double.
+      Object exact = normalizeLargeIntegral(obj);
+      obj = exact != null ? exact : Tool.normalize(obj);
+
+      // a selection item of a time column stands for one second (the item value is formatted
+      // as HH:mm:ss), so the milliseconds of the data must not make a value different (82586)
+      if(obj instanceof java.sql.Time) {
+         long time = ((java.sql.Time) obj).getTime();
+         long truncated = time - Math.floorMod(time, 1000L);
+
+         if(truncated != time) {
+            obj = new java.sql.Time(truncated);
+         }
+      }
+      // the same for a timestamp (Tool.normalize returns a timestamp as a java.util.Date), the
+      // item value is formatted as yyyy-MM-dd HH:mm:ss (82932)
+      else if(obj != null && obj.getClass() == java.util.Date.class) {
+         long time = ((java.util.Date) obj).getTime();
+         long truncated = time - Math.floorMod(time, 1000L);
+
+         if(truncated != time) {
+            obj = new java.util.Date(truncated);
+         }
+      }
 
       // if a tuple contains a single value, treat it as the same as the object
       if(obj instanceof Tuple) {
@@ -48,6 +86,70 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
       }
 
       return obj;
+   }
+
+   /**
+    * Check if the value is a whole number above 2^53 that a double cannot hold, which is kept
+    * as an exact key and must not be converted to the type of the other values (83027).
+    */
+   public static boolean isExactLargeIntegral(Object obj) {
+      return normalizeLargeIntegral(obj) != null;
+   }
+
+   /**
+    * Check if two normalized values are the same key. A whole number above 2^53 that a double
+    * cannot hold is compared exactly, so it is not the same as its neighbour Double (83027);
+    * other values are compared as Tool.equals does.
+    */
+   public static boolean equalsKey(Object obj, Object obj2) {
+      if(obj != null && obj2 != null &&
+         (isExactLargeIntegral(obj) || isExactLargeIntegral(obj2)))
+      {
+         return obj.equals(obj2);
+      }
+
+      return Tool.equals(obj, obj2);
+   }
+
+   /**
+    * Get the exact key of a Long/BigInteger/BigDecimal whole number that a double cannot hold.
+    * @return a stripped BigDecimal for such a value, or null if the value normalizes as before.
+    */
+   private static Object normalizeLargeIntegral(Object obj) {
+      BigDecimal big;
+
+      if(obj instanceof Long) {
+         big = BigDecimal.valueOf((Long) obj);
+      }
+      else if(obj instanceof BigInteger) {
+         big = new BigDecimal((BigInteger) obj);
+      }
+      else if(obj instanceof BigDecimal) {
+         big = (BigDecimal) obj;
+      }
+      else {
+         return null;
+      }
+
+      // fewer than 16 integer digits is always exact as a double
+      if(big.precision() - big.scale() < 16) {
+         return null;
+      }
+
+      BigDecimal stripped = big.stripTrailingZeros();
+
+      if(stripped.scale() > 0) {
+         return null;
+      }
+
+      double dval = big.doubleValue();
+
+      // an exactly representable value (or one beyond the double range) keeps the double form
+      if(Double.isInfinite(dval) || new BigDecimal(dval).compareTo(big) == 0) {
+         return null;
+      }
+
+      return stripped;
    }
 
    /**
@@ -73,10 +175,32 @@ public class SelectionSet extends ObjectOpenHashSet<Object> {
    @Override
    public boolean contains(Object obj) {
       obj = normalize(obj);
+
+      // a column may mix value types (e.g. a rotated table), so look up the value as it is
+      // before converting it to the type of the first value added
+      if(super.contains(obj)) {
+         return true;
+      }
+
+      // a double that is exactly a float value (1.0000001192092896) is also matched by the
+      // item of that float, which is stored in its decimal form (1.0000001) (83028)
+      if(obj instanceof Double) {
+         double dval = (Double) obj;
+         float fval = (float) dval;
+
+         if(!Double.isNaN(dval) && !Double.isInfinite(dval) && (double) fval == dval &&
+            fval != Math.rint(fval) && super.contains(normalize(fval)))
+         {
+            return true;
+         }
+      }
+
       Class cls = obj == null ? null : obj.getClass();
 
+      // only a large whole number is still a BigDecimal after normalize, converting it to the
+      // double of the set would match its neighbour above 2^53 (83027)
       if(dtype != null && cls != null && !cls.equals(dtype) &&
-         !dtype.equals(Tuple.class) && !cls.equals(Tuple.class))
+         !dtype.equals(Tuple.class) && !cls.equals(Tuple.class) && !cls.equals(BigDecimal.class))
       {
          obj = Tool.getData(dtype, obj);
       }

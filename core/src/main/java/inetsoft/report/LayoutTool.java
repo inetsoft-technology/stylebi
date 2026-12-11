@@ -25,6 +25,7 @@ import inetsoft.report.internal.binding.*;
 import inetsoft.report.internal.layout.GroupableTool;
 import inetsoft.report.internal.table.*;
 import inetsoft.report.lens.CalcTableLens;
+import inetsoft.report.script.formula.FormulaFunctions;
 import inetsoft.report.script.formula.NamedCellRange;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
@@ -950,6 +951,79 @@ public class LayoutTool {
       return holder.row + "X" + holder.col;
    }
 
+   private static <T> T[] concat(T[] first, T[] second) {
+      if(second.length == 0) {
+         return first;
+      }
+
+      T[] result = java.util.Arrays.copyOf(first, first.length + second.length);
+      System.arraycopy(second, 0, result, first.length, second.length);
+      return result;
+   }
+
+   /**
+    * Find the Top N (no Others) group of the layout that a summary cell must be restricted by
+    * although the cell does not carry it in its own group list (Bug #82408). A crosstab
+    * only totals the groups that are shown after a Top N without Others, so the script
+    * path has to do the same for a grand total, and for a total across a Top N group of the
+    * other axis (e.g. a row total with a Top N column group).
+    *
+    * <p>Only the outermost group of an axis is taken, and only when the cell has no group on
+    * that axis: a cell that carries the outer group is restricted by it already, and a Top N
+    * on an inner group never restricted the totals of the outer groups. When the layout has
+    * several independent chains on the axis (several top level groups) nothing is added: the
+    * quick path does not run those layouts as one crosstab, so there is no common meaning of
+    * "the shown groups" for the cell, and the result stays as before.
+    *
+    * @param rowGroups the number of row groups the cell carries.
+    * @param colGroups the number of column groups the cell carries.
+    */
+   private static void findChainTopN(TableLayout layout, Map<String, CellHolder> n2c,
+                                     int rowGroups, int colGroups, FormulaTable table,
+                                     List<CalcGroup> groups, List<String> names)
+   {
+      for(int axis = 0; axis < 2; axis++) {
+         boolean row = axis == 0;
+
+         if((row ? rowGroups : colGroups) > 0) {
+            continue;
+         }
+
+         int expansion = row ? TableCellBinding.EXPAND_V : TableCellBinding.EXPAND_H;
+         TableCellBinding root = null;
+         int roots = 0;
+
+         for(CellHolder holder : n2c.values()) {
+            TableCellBinding gcell = holder.cell;
+
+            if(gcell == null || gcell.isEmpty() || gcell.getType() != CellBinding.BIND_COLUMN ||
+               gcell.getBType() != TableCellBinding.GROUP || gcell.getExpansion() != expansion)
+            {
+               continue;
+            }
+
+            String parent = row ? gcell.getRowGroup() : gcell.getColGroup();
+
+            if(parent == null || parent.isEmpty() || n2c.get(parent) == null) {
+               root = gcell;
+               roots++;
+            }
+         }
+
+         if(roots != 1) {
+            continue;
+         }
+
+         TopNInfo topn = root.getTopN(false);
+         String name = layout.getRuntimeCellName(root);
+
+         if(topn != null && !topn.isBlank() && !topn.isOthers() && name != null) {
+            groups.add(createGroupField(root, table));
+            names.add(name);
+         }
+      }
+   }
+
    /**
     * Create aggregate expression for calc.
     */
@@ -959,14 +1033,40 @@ public class LayoutTool {
                                             String var, int position,
                                             TableCellBinding cell)
    {
+      return createAggExpression(gfields, cellnames, level, afield, var, position, cell,
+                                 new CalcGroup[0], new String[0]);
+   }
+
+   /**
+    * Create aggregate expression for calc.
+    *
+    * @param extraTopN the Top N (no Others) groups of the cell's expansion chain that the cell
+    *                  itself does not carry (e.g. a grand total). They restrict the rows of the
+    *                  aggregate, and of the denominator of a percentage, to the groups that
+    *                  are shown, like the totals of a crosstab do (Bug #82408).
+    * @param extraTopNNames the runtime cell names of {@code extraTopN}.
+    */
+   private static String createAggExpression(CalcGroup[] gfields,
+                                             String[] cellnames,
+                                             int level, CalcAggregate afield,
+                                             String var, int position,
+                                             TableCellBinding cell,
+                                             CalcGroup[] extraTopN, String[] extraTopNNames)
+   {
       level = Math.min(level, gfields.length);
       String expression = cell.getExpression();
 
       if(expression == null) {
          FormulaStorage fstore = parseFormula(afield);
-         String exp = fstore.formula + "(" + var + "[\'" +
-            escapeColName(BindingTool.getFieldName(afield));
-         String cond = createGroupCond(gfields, cellnames, 0, level, true);
+         // a group with no rows reads blank for Count / Count Distinct too, like on the
+         // crosstab path; count() of nothing is 0 in a user's script (Bug #82226)
+         String fname = "count".equals(fstore.formula) ? "countOrBlank" :
+            "countDistinct".equals(fstore.formula) ? "countDistinctOrBlank" : fstore.formula;
+         String exp = fname + "(" + var + "[\'" +
+            escapeColNameInLiteral(BindingTool.getFieldName(afield));
+         String cond = createGroupCond(gfields, cellnames, 0, level,
+                                       concat(gfields, extraTopN),
+                                       concat(cellnames, extraTopNNames), true);
 
          exp += cond;
          exp += "\']";
@@ -990,10 +1090,13 @@ public class LayoutTool {
 
          if(fstore.percent > 0) {
             String percent = createPercentageExpression(gfields, cellnames,
-               level, afield, var, position, cell, fstore);
+               level, afield, var, position, cell, fstore, extraTopN, extraTopNNames);
 
             if(percent != null) {
-               exp += "/" + percent;
+               // an empty numerator (null, no rows) stays empty like on the crosstab path;
+               // a plain division would turn it into 0 and show 0% (Bug #82479)
+               exp = "(function(n, d) { return n == null ? null : n / d; })(" +
+                  exp + ", " + percent + ")";
             }
          }
 
@@ -1021,7 +1124,8 @@ public class LayoutTool {
          TableCellBinding ncell = (TableCellBinding) cell.clone();
          CalcAggregate nafield = afield;
          buildAggFormula(value, ncell, nafield);
-         String exp = createAggExpression(gfields, cellnames, level, nafield, var, position, ncell);
+         String exp = createAggExpression(gfields, cellnames, level, nafield, var, position, ncell,
+                                          extraTopN, extraTopNNames);
          key = replaceSymbol(value);
          expression = expression.replace(key, exp.matches(hasArithmetic) ? "(" + exp + ")" : exp);
       }
@@ -1122,7 +1226,9 @@ public class LayoutTool {
                                                     CalcAggregate afield,
                                                     String var, int position,
                                                     TableCellBinding cell,
-                                                    FormulaStorage fstore)
+                                                    FormulaStorage fstore,
+                                                    CalcGroup[] extraTopN,
+                                                    String[] extraTopNNames)
    {
       // fix bug1283224779814, do not apply percent of group on total value
       if(((fstore.percent == StyleConstants.PERCENTAGE_OF_ROW_GROUP ||
@@ -1139,18 +1245,24 @@ public class LayoutTool {
 
          if(fstore.percent == StyleConstants.PERCENTAGE_OF_GROUP) {
             end = level - 1;
-            cond = createGroupCond(gfields, cellnames, start, end, true);
+            cond = createGroupCond(gfields, cellnames, start, end,
+                                   concat(gfields, extraTopN),
+                                   concat(cellnames, extraTopNNames), true);
             aname += cond;
          }
          else if(fstore.percent == StyleConstants.PERCENTAGE_OF_ROW_GROUP) {
             end = level - 1;
-            cond = createGroupCond(gfields, cellnames, start, end, true);
+            cond = createGroupCond(gfields, cellnames, start, end,
+                                   concat(gfields, extraTopN),
+                                   concat(cellnames, extraTopNNames), true);
             aname += cond;
          }
          else if(fstore.percent == StyleConstants.PERCENTAGE_OF_ROW_GRANDTOTAL)
          {
             end = position;
-            cond = createGroupCond(gfields, cellnames, start, end, true);
+            cond = createGroupCond(gfields, cellnames, start, end,
+                                   concat(gfields, extraTopN),
+                                   concat(cellnames, extraTopNNames), true);
             aname += cond;
          }
          else if(fstore.percent == StyleConstants.PERCENTAGE_OF_COL_GROUP) {
@@ -1181,18 +1293,24 @@ public class LayoutTool {
             }
 
             end = level;
-            cond = createGroupCond(gfields, cellnames, start, end, true);
+            cond = createGroupCond(gfields, cellnames, start, end,
+                                   concat(gfields, extraTopN),
+                                   concat(cellnames, extraTopNNames), true);
             aname += cond;
          }
          else if(fstore.percent == StyleConstants.PERCENTAGE_OF_COL_GRANDTOTAL) {
             start = position;
             end = level;
-            cond = createGroupCond(gfields, cellnames, start, end, true);
+            cond = createGroupCond(gfields, cellnames, start, end,
+                                   concat(gfields, extraTopN),
+                                   concat(cellnames, extraTopNNames), true);
             aname += cond;
          }
          else {
             // necessary for adding inGroups for topn
-            cond = createGroupCond(gfields, cellnames, start, end, true);
+            cond = createGroupCond(gfields, cellnames, start, end,
+                                   concat(gfields, extraTopN),
+                                   concat(cellnames, extraTopNNames), true);
             aname += cond;
          }
 
@@ -1404,6 +1522,8 @@ public class LayoutTool {
       String exp = null;
       String opt = "";
       String name = escapeColName(BindingTool.getPureField(fields[idx]).getName());
+      // the column name for the field option of toList(), see escapeOptionColName()
+      String optName = escapeOptionColName(BindingTool.getPureField(fields[idx]).getName());
       String group = name;
 
       // handle topN and sortByValue
@@ -1487,11 +1607,11 @@ public class LayoutTool {
 
       if(sorton != null) {
          FormulaStorage fstore = parseFormula(sorton);
-         opt += ",field=" + name;
-         opt += ",sorton=" + fstore.formula + "(" + trimFormula(sorton);
+         opt += ",field=" + optName;
+         opt += ",sorton=" + fstore.formula + "(" + escapeOptionColName(trimFormula(sorton));
 
          if(fstore.secondf != null) {
-            opt += "," + fstore.secondf;
+            opt += "," + escapeOptionColName(fstore.secondf);
          }
          else if(fstore.n != null) {
             opt += "," + fstore.n;
@@ -1512,13 +1632,13 @@ public class LayoutTool {
          FormulaStorage fstore = parseFormula(sorton2);
 
          if(sorton == null) {
-            opt += ",field=" + name;
+            opt += ",field=" + optName;
          }
 
-         opt += ",sorton2=" + fstore.formula + "(" + trimFormula(sorton2);
+         opt += ",sorton2=" + fstore.formula + "(" + escapeOptionColName(trimFormula(sorton2));
 
          if(fstore.secondf != null) {
-            opt += "," + fstore.secondf;
+            opt += "," + escapeOptionColName(fstore.secondf);
          }
          else if(fstore.n != null) {
             opt += "," + fstore.n;
@@ -1575,7 +1695,8 @@ public class LayoutTool {
       if(info == null) {
          // construct data
          var = var == null ? getExpressionVar(cell, source) : var;
-         String data = var + "[\'" + (!sortByVal ? name : "*");
+         String data = var + "[\'" + (!sortByVal ? escapeColNameInLiteral(
+            BindingTool.getPureField(fields[idx]).getName()) : "*");
 
          if(idx > 0) {
             data += createGroupCond(fields, cellnames, 0, idx, false);
@@ -1610,7 +1731,7 @@ public class LayoutTool {
                }
             }
 
-            String data = var + "[\'" + (!sortByVal ? name : "*");
+            String data = var + "[\'" + (!sortByVal ? escapeColNameInLiteral(name) : "*");
 
             if(idx > 0) {
                data += createGroupCond(fields, cellnames, 0, idx, false);
@@ -1656,6 +1777,12 @@ public class LayoutTool {
 
       if(isNamedGroup) {
          exp = exp + "," + createMapListMap(namedGroup);
+      }
+
+      // a null and an empty string are one blank group, as on a crosstab (Bug #82990). A date
+      // group has no empty string, its null group keeps its value
+      if(isBlankMergedGroup(fields[idx])) {
+         opt += (opt.length() > 0 ? "," : "") + FormulaFunctions.MERGE_BLANK + "=true";
       }
 
       if(opt.length() > 0) {
@@ -1748,7 +1875,7 @@ public class LayoutTool {
          expQualifier = "=";
       }
       else {
-         gval = escapeColName(name);
+         gval = escapeColNameInLiteral(name);
       }
 
       cname = Tool.escapeJavascript(cname);
@@ -1761,10 +1888,21 @@ public class LayoutTool {
          // fix bug1287458669377, add a blank string to separate top n others
          // from named group others
          String others = Catalog.getCatalog().getString("Others") + " ";
+         String values = "$" + cname + "[\"*\"]";
+         String group = "$" + cname + "[\".\"]";
+         String inTopN = "inArray(" + values + ", " + gval + ")";
+         String inGroup = wrap(gfield, gval) + " == " + wrap(gfield, group);
+
+         // the group cell lists a null and an empty string as one group (Bug #82990), so
+         // they compare as one value here too. Only that pair is added: the script's == is
+         // kept, a JavaScript "" == 0 or "" == false must not join two groups
+         if(isBlankMergedGroup(gfield)) {
+            inTopN = "inArrayBlankMerged(" + values + ", " + gval + ")";
+            inGroup = "(" + inGroup + " || isBlankPair(" + gval + ", " + group + "))";
+         }
+
          cond.append("(" + wrap(gfield, "$" + cname) + " == \"" + others +
-                     "\" ? !inArray($" + cname + "[\"*\"], " + gval +
-                     ") : " + wrap(gfield, gval) + " == " +
-                     wrap(gfield, "$" + cname + "[\".\"]") + ")");
+                     "\" ? !" + inTopN + " : " + inGroup + ")");
       }
       else {
          if(gfield instanceof GroupRef) {
@@ -1786,6 +1924,14 @@ public class LayoutTool {
       binding.setBType(stype);
       binding.setExpansion(exp);
       return binding;
+   }
+
+   /**
+    * Check if a generated group cell lists a null and an empty string as one blank group
+    * (Bug #82990). A date group is left as it is: a date column has no empty string.
+    */
+   private static boolean isBlankMergedGroup(CalcGroup group) {
+      return group != null && !isDate(group);
    }
 
    /**
@@ -1813,8 +1959,10 @@ public class LayoutTool {
       XNamedGroupInfo namedGroup = order.getRealNamedGroupInfo();
       TopNInfo topn = gfield.getTopN();
       // name used in expression (don't use name directly in case it's a
-      // builtin name, e.g. Date)
-      String expname = "rowValue[\"" + Tool.escapeJavascript(name) + "\"]";
+      // builtin name, e.g. Date). The read is part of the group spec or the condition of the
+      // data['...'] key, so the name is encoded: a '?', ';' or '@' in it would be taken by
+      // NamedCellRange for a marker of the range, and a quote would end the string.
+      String expname = "rowValue[" + encodeString(name) + "]";
       String opt = "";
       String gval = expname;
       boolean timeSeries = false;
@@ -2024,14 +2172,10 @@ public class LayoutTool {
                spec += ",";
             }
 
-            String value = quoteValue(values.get(i));
-            value = Tool.replaceAll(value,":", LayoutTool.SCRIPT_ESCAPED_COLON);
-            spec += value;
+            spec += quoteValue(values.get(i));
          }
 
-         String groupStr = Tool.escapeJavascript(group);
-         groupStr = Tool.replaceAll(groupStr,":", LayoutTool.SCRIPT_ESCAPED_COLON);
-         spec += "],\"" + Tool.escapeJavascript(groupStr) + "\"";
+         spec += "]," + encodeString(group);
       }
 
       return "[" + spec + "]";
@@ -2096,7 +2240,40 @@ public class LayoutTool {
          return Tool.escapeJavascript(val + "");
       }
 
-      return '"' + Tool.escapeJavascript(val + "") + '"';
+      return encodeString(val + "");
+   }
+
+   /**
+    * Convert a string to a script expression that is safe in every escape context of a named
+    * group spec (the group cell script, the data['..'] key, NamedCellRange and the evaluated
+    * script). A string of plain characters stays a quoted literal; any other string is written
+    * as String.fromCharCode(..), which holds no quote, backslash, ':', ';', '?', '@' or newline.
+    */
+   private static String encodeString(String str) {
+      boolean safe = true;
+
+      for(int i = 0; i < str.length(); i++) {
+         char c = str.charAt(i);
+
+         if(!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+            c == ' ' || c == '_' || c == '.' || c == '-'))
+         {
+            safe = false;
+            break;
+         }
+      }
+
+      if(safe) {
+         return '"' + str + '"';
+      }
+
+      StringBuilder buf = new StringBuilder("String.fromCharCode(");
+
+      for(int i = 0; i < str.length(); i++) {
+         buf.append(i > 0 ? "," : "").append((int) str.charAt(i));
+      }
+
+      return buf.append(')').toString();
    }
 
    /**
@@ -2311,6 +2488,7 @@ public class LayoutTool {
       List<Point> locs = new ArrayList<>();
       Set<String> processed = new HashSet<>();
       buildGroupList(layout, cell.getRowGroup(), holders, n2c, c2p, locs, processed, true, table);
+      int rowGroupCount = holders.size();
 
       if(cell.getBType() == TableCellBinding.SUMMARY) {
          position = holders.size();
@@ -2319,6 +2497,7 @@ public class LayoutTool {
       processed = new HashSet<>();
       buildGroupList(layout, cell.getColGroup(), holders, n2c, c2p, locs, processed, false, table);
       position = holders.size() - position;
+      int colGroupCount = holders.size() - rowGroupCount;
       List<TableCellBinding> list = new ArrayList<>();
 
       for(CellHolder holder : holders) {
@@ -2379,7 +2558,12 @@ public class LayoutTool {
       }
       else {
          CalcAggregate agg = createAggregateField(cell, table);
-         exp = createAggExpression(groups, gnames, groups.length, agg, var, position, cell);
+         List<CalcGroup> topnGroups = new ArrayList<>();
+         List<String> topnNames = new ArrayList<>();
+         findChainTopN(layout, n2c, rowGroupCount, colGroupCount, table, topnGroups, topnNames);
+         exp = createAggExpression(groups, gnames, groups.length, agg, var, position, cell,
+                                   topnGroups.toArray(new CalcGroup[0]),
+                                   topnNames.toArray(new String[0]));
       }
 
       return exp;
@@ -2396,6 +2580,85 @@ public class LayoutTool {
 
             return "" + (char) cc;
       }).reduce("", (s1, s2) -> s1 + s2);
+   }
+
+   /**
+    * Escape a column name that is written inside a JavaScript string literal of a data[] script.
+    * The literal is parsed twice: first by JavaScript, then by NamedCellRange. The name is escaped
+    * for NamedCellRange first (including the backslash and the ^ of the ^_^ colon marker), then
+    * for the JavaScript literal.
+    */
+   private static String escapeColNameInLiteral(String name) {
+      StringBuilder buf = new StringBuilder();
+
+      for(int i = 0; i < name.length(); i++) {
+         char c = name.charAt(i);
+
+         if(isSpecialMarker(c) || c == '\\' || c == '^') {
+            buf.append('\\');
+         }
+
+         buf.append(c);
+      }
+
+      return Tool.escapeJavascript(buf.toString());
+   }
+
+   /**
+    * Escape a column name for the field, sorton and sorton2 values of the toList() option
+    * string. The option string is a single quoted script literal that FormulaFunctions.Options
+    * parses again, so a name is escaped twice: the script literal must not end early on a
+    * quote, and Options must not take ',', '(', ')', ''' and '"' as syntax. The result
+    * reaches Options as '\x' for those characters, which Options and createSortOn() decode.
+    * Other special markers are escaped as by escapeColName() and only for the script literal.
+    */
+   static String escapeOptionColName(String name) {
+      if(name == null) {
+         return null;
+      }
+
+      StringBuilder sb = new StringBuilder();
+      // a name whose parentheses are properly nested (e.g. Year(Date)) is read correctly by
+      // Options as is, so keep it unchanged
+      boolean nested = isParenNested(name);
+
+      for(int i = 0; i < name.length(); i++) {
+         char c = name.charAt(i);
+
+         if(c == '\'') {
+            // script literal: \\ -> \ and \' -> ', Options sees \'
+            sb.append("\\\\\\'");
+         }
+         else if(c == ',' || c == '"' || (c == '(' || c == ')') && !nested) {
+            // script literal: \\ -> \, Options sees \c
+            sb.append("\\\\").append(c);
+         }
+         else if(isSpecialMarker(c)) {
+            sb.append('\\').append(c);
+         }
+         else {
+            sb.append(c);
+         }
+      }
+
+      return sb.toString();
+   }
+
+   private static boolean isParenNested(String name) {
+      int depth = 0;
+
+      for(int i = 0; i < name.length(); i++) {
+         char c = name.charAt(i);
+
+         if(c == '(') {
+            depth++;
+         }
+         else if(c == ')' && --depth < 0) {
+            return false;
+         }
+      }
+
+      return depth == 0;
    }
 
    private static boolean isSpecialMarker(char c) {
@@ -2459,7 +2722,8 @@ public class LayoutTool {
 
       CalcGroup group = groups.length > 0 ? groups[groups.length - 1] : null;
 
-      exp += var + "['" + escapeColName(isGroup ? getGroupColumnName(base, bind) : bind.getValue());
+      exp += var + "['" + escapeColNameInLiteral(
+         isGroup ? getGroupColumnName(base, bind) : bind.getValue());
 
       int len = isGroup ? list.size() - 1 : list.size();
 
@@ -2472,7 +2736,7 @@ public class LayoutTool {
             exp += ";";
          }
 
-         String value = escapeColName(getGroupColumnName(base, list.get(i)));
+         String value = escapeColNameInLiteral(getGroupColumnName(base, list.get(i)));
          value = Tool.replaceAll(value, ":", LayoutTool.SCRIPT_ESCAPED_COLON);
          exp += value + ":$" + escapeColName(Tool.escapeJavascript(gnames[i]));
       }
@@ -2537,6 +2801,8 @@ public class LayoutTool {
       for(int i = 0; i < values.size(); i++) {
          String value = values.get(i);
          value = Tool.replaceAll(value, ":", LayoutTool.SCRIPT_ESCAPED_COLON);
+         // the values are joined with ';', so a ';' in a value must not look like a separator
+         value = Tool.replaceAll(value, ";", LayoutTool.SCRIPT_ESCAPED_SEMICOLON);
          buffer.append(value == null || "".equals(value) ? Tool.FAKE_NULL : value);
 
          if(i != values.size() - 1) {
@@ -2763,7 +3029,7 @@ public class LayoutTool {
                                                DataRef field, String var)
    {
       String name = BindingTool.getFieldName(field);
-      String exp = var + "[\'" + escapeColName(name);
+      String exp = var + "[\'" + escapeColNameInLiteral(name);
       exp += createGroupCond(fields, cellnames, 0, fields.length, false);
       exp += "\']";
       return exp;
@@ -3598,6 +3864,8 @@ public class LayoutTool {
       boolean encoded = value != null && value.indexOf('\\') >= 0;
 
       if(encoded) {
+         // the literal is double escaped, undo the JavaScript layer (two backslashes -> one)
+         value = value.replace("\\\\", "\\");
          value = NamedCellRange.encodeEscaped(value);
       }
 
@@ -3727,6 +3995,11 @@ public class LayoutTool {
    protected static final int G_FOOTER = TableDataPath.SUMMARY;
    protected static final int FOOTER = TableDataPath.GRAND_TOTAL;
    public static final String SCRIPT_ESCAPED_COLON = "^_^";
+   /**
+    * Replaces a ';' inside a manual order value in the manualvalues option, where ';' separates
+    * the values. A value without a ';' is written as before.
+    */
+   public static final String SCRIPT_ESCAPED_SEMICOLON = "^__^";
    public static final String PARAM_PREFIX = "parameter.";
 
    private static final Logger LOG =

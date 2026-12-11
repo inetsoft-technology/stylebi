@@ -188,7 +188,9 @@ public class VSChartAreasService {
 
             try {
                if(pair.isCompleted() && pair.getRealSizeVGraph() != null) {
-                  chartArea = new ChartArea(pair, null, chartInfo, cube, drill, false, absoluteName);
+                  // the tooltips of a very large chart are requested on hover (VSChartTooltipService)
+                  chartArea = new ChartArea(pair, null, chartInfo, cube, drill, false, absoluteName,
+                                            true);
                }
 
                // Use the runtime descriptor if available so script-applied values
@@ -220,6 +222,8 @@ public class VSChartAreasService {
                box.unlockRead();
             }
 
+            boolean lazyTips = chartArea != null && chartArea.isLazyTooltips();
+
             SetChartAreasCommand command = SetChartAreasCommand.builder()
                .invalid(model.isInvalid())
                .verticallyResizable(verticallyResizable)
@@ -246,6 +250,8 @@ public class VSChartAreasService {
                .changedByScript(model.isChangedByScript())
                .completed(chartArea != null)
                .noData(model.isNoData())
+               .tipVersion(lazyTips ? pair.getVersion() : null)
+               .lazyTips(lazyTips ? Boolean.TRUE : null)
                .build();
             dispatcher.sendCommand(absoluteName, command);
          }

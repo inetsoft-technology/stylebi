@@ -88,7 +88,7 @@ public class ServerFileUtil {
 
          setupColumnTypes(query, toutput, columnDef, header);
 
-         if(file.getAbsolutePath().endsWith(".xlsx")) {
+         if(hasExtension(file.getAbsolutePath(), ".xlsx")) {
             // use XLSXFileReader
             excelReader = ExcelFileSupport.getInstance().createXLSXReader();
          }
@@ -258,7 +258,7 @@ public class ServerFileUtil {
       try {
          input = new FileInputStream(file);
 
-         if(file.getAbsolutePath().endsWith(".csv")) {
+         if(hasExtension(file.getAbsolutePath(), ".csv")) {
             header = filereader.importHeader(input, encoding, toutput, true, false);
          }
          else {
@@ -286,7 +286,7 @@ public class ServerFileUtil {
       String filepath = file.getAbsolutePath();
       ExcelFileReader fr;
 
-      if(filepath.endsWith(".xlsx")) {
+      if(hasExtension(filepath, ".xlsx")) {
          fr = ExcelFileSupport.getInstance().createXLSXReader();
       }
       else {
@@ -385,12 +385,21 @@ public class ServerFileUtil {
       return null;
    }
 
+   /**
+    * Checks the file extension without regard to case, so SUMMARY.XLSX is handled like
+    * summary.xlsx.
+    */
+   public static boolean hasExtension(String filePath, String extension) {
+      return filePath != null &&
+         filePath.toLowerCase(Locale.ROOT).endsWith(extension.toLowerCase(Locale.ROOT));
+   }
+
    public static boolean isText(String filePath) {
-      return filePath.endsWith(".csv") || filePath.endsWith(".txt");
+      return hasExtension(filePath, ".csv") || hasExtension(filePath, ".txt");
    }
 
    public static boolean isExcel(String filePath) {
-      return filePath.endsWith(".xlsx") || filePath.endsWith(".xls");
+      return hasExtension(filePath, ".xlsx") || hasExtension(filePath, ".xls");
    }
 
    public static FileType getFileType(File file) {

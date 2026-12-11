@@ -1186,53 +1186,51 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       VSAssembly vobj = !vs.containsAssembly(vassembly) ? null : vs.getAssembly(vassembly);
       Worksheet ws = assembly.getWorksheet();
 
-      if(assembly != null && vobj instanceof DynamicBindableVSAssembly) {
-         DynamicBindableVSAssembly dassembly = (DynamicBindableVSAssembly) vobj;
-         TableAssembly target = assembly;
+      // a mirror of a table in another worksheet reads a copy of that table in this worksheet
+      if(vs_flag && vobj instanceof DynamicBindableVSAssembly &&
+         assembly instanceof MirrorTableAssembly)
+      {
+         MirrorTableAssembly mirror = (MirrorTableAssembly) assembly;
+         Worksheet bws = mirror.getWorksheet();
+         TableAssembly target = (TableAssembly) bws.getAssembly(mirror.getAssemblyName());
 
-         // @by jasonshobe, bug1411032367385. The assembly could be a snapshot
-         // embedded table, so we need to check if it is a mirror first.
-         if(vs_flag && (assembly instanceof MirrorTableAssembly)) {
-            MirrorTableAssembly mirror = (MirrorTableAssembly) assembly;
-            String bname = mirror.getAssemblyName();
-            Worksheet bws = mirror.getWorksheet();
-            target = (TableAssembly) bws.getAssembly(bname);
-
-            if(ws != bws) {
-               target = (TableAssembly) target.clone();
-               ws.addAssembly(target);
-            }
-         }
-
-         if(!"true".equals(target.getProperty("vs.cond"))) {
-            ConditionList conds = dassembly.getPreConditionList();
-
-            if(conds != null && !conds.isEmpty()) {
-               ColumnSelection cols = target.getColumnSelection(false);
-               addConditionCalcToColumn(target, dassembly.getTableName(), conds);
-               conds = VSUtil.normalizeConditionList(cols, conds);
-               conds.replaceVariables(getInputValues());
-               ConditionListWrapper pwrapper =
-                  target.getPreRuntimeConditionList();
-
-               if(pwrapper != null && !pwrapper.isEmpty()) {
-                  List<ConditionList> list = new ArrayList<>();
-                  list.add(pwrapper.getConditionList());
-                  list.add(conds);
-                  conds = ConditionUtil.mergeConditionList(list, JunctionOperator.AND);
-               }
-
-               target.setPreRuntimeConditionList(conds);
-            }
-
-            appendDateComparisonConditions(vassembly, target);
-            target.setProperty("vs.cond", "true");
+         if(ws != bws) {
+            target = (TableAssembly) target.clone();
+            ws.addAssembly(target);
          }
       }
 
       TableAssembly ntable = copyBoundTable(assembly, nname);
       // keep Viewsheet.resetWS() off the copy the query runs on (77915)
       ntable.setProperty(Viewsheet.VS_BOUND_TABLE, "true");
+
+      // The pre conditions and the date comparison of the assembly go on the per-assembly copy.
+      // Writing them on the shared worksheet table made the first assembly that reached the
+      // table decide the conditions of every later assembly bound to it (83276).
+      if(vobj instanceof DynamicBindableVSAssembly) {
+         DynamicBindableVSAssembly dassembly = (DynamicBindableVSAssembly) vobj;
+         ConditionList conds = dassembly.getPreConditionList();
+
+         if(conds != null && !conds.isEmpty()) {
+            ColumnSelection cols = ntable.getColumnSelection(false);
+            addConditionCalcToColumn(ntable, dassembly.getTableName(), conds);
+            conds = VSUtil.normalizeConditionList(cols, conds);
+            conds.replaceVariables(getInputValues());
+            ConditionListWrapper pwrapper = ntable.getPreRuntimeConditionList();
+
+            if(pwrapper != null && !pwrapper.isEmpty()) {
+               List<ConditionList> list = new ArrayList<>();
+               list.add(pwrapper.getConditionList());
+               list.add(conds);
+               conds = ConditionUtil.mergeConditionList(list, JunctionOperator.AND);
+            }
+
+            ntable.setPreRuntimeConditionList(conds);
+         }
+
+         appendDateComparisonConditions(vassembly, ntable);
+      }
+
       ws.addAssembly(ntable);
       MVManager mgr = MVManager.getManager();
 
@@ -1259,8 +1257,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          }
          // for on-demand MV
          catch(ConfirmException ex) {
-            // ignore for exporting
-            if(exportFormat == null) {
+            // ignore for exporting. The export format is not set during the pre-export refresh
+            // of the viewer export and is null for a snapshot export (#83262), so the refresh
+            // flag also counts.
+            if(exportFormat == null && !isExportRefresh()) {
                throw ex;
             }
          }
@@ -2708,6 +2708,23 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
     * @return true if the failure was skipped, false if the caller must rethrow it.
     */
    private boolean skipExportScriptError(VSAssembly assembly, ScriptException ex) {
+      return skipExportScriptError(assembly.getAbsoluteName(), ex);
+   }
+
+   /**
+    * Skip the failure of a dynamic property expression ("=expression") of an assembly if this
+    * thread is exporting, and record it like a failed component script so the exporter says so
+    * on the document. The viewer's refresh leaves such a property unset and goes on, and so
+    * does the export. A stop and a failed table load are never skipped. (#82120)
+    *
+    * @param assemblyName the name of the assembly whose property failed.
+    * @return true if the failure was skipped, false if the caller must handle it.
+    */
+   public boolean skipExportDynamicValueError(String assemblyName, ScriptException ex) {
+      return skipExportScriptError(assemblyName, ex);
+   }
+
+   private boolean skipExportScriptError(String assemblyName, ScriptException ex) {
       if(exportScriptSkipDepth.get() <= 0) {
          return false;
       }
@@ -2721,7 +2738,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
 
       Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
       LOG.warn("Skipped the failing script of \"{}\" in the export of \"{}\": {}",
-               assembly.getAbsoluteName(), getSheetName(), cause.getMessage());
+               assemblyName, getSheetName(), cause.getMessage());
       LOG.debug("Script failure skipped in export", ex);
       return true;
    }
@@ -3935,7 +3952,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             // up-to-date value (48754).
             if(tassembly instanceof SingleInputVSAssembly) {
                getVariableTable().put(tassembly.getName(),
-                                      ((SingleInputVSAssembly) tassembly).getSelectedObject());
+                                      ((SingleInputVSAssembly) tassembly).getSelectedDataObject());
             }
             else if(tassembly instanceof CompositeInputVSAssembly) {
                getVariableTable().put(tassembly.getName(),
@@ -4669,7 +4686,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       Object mdata = null; // multiple value (null or array)
 
       if(iassembly instanceof SingleInputVSAssembly) {
-         cdata = ((SingleInputVSAssembly) iassembly).getSelectedObject();
+         cdata = ((SingleInputVSAssembly) iassembly).getSelectedDataObject();
       }
       // checkbox should always be array so script don't need to check for different types
       else if(iassembly instanceof CompositeInputVSAssembly) {
@@ -5006,7 +5023,8 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          conds = getMergedCubeConditionList(dependedSelections);
       }
       else {
-         conds = getMergedConditionList(dependedSelections);
+         conds = getMergedConditionList(dependedSelections,
+                                        !(tassembly instanceof CubeTableAssembly));
       }
 
       MVSession session = getAssetQuerySandbox().getMVSession();
@@ -5221,17 +5239,63 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       return VSUtil.mergeConditionList(conditionLists, JunctionOperator.AND);
    }
 
-   private ConditionList getMergedConditionList(List<SelectionVSAssembly> selectionAssemblies)
+   /**
+    * @param memoryRange true to evaluate the string range of a composite range slider in
+    *                    memory (non-cube tables), see {@link #markMemoryOnly}.
+    */
+   private ConditionList getMergedConditionList(List<SelectionVSAssembly> selectionAssemblies,
+                                                boolean memoryRange)
       throws Exception
    {
       final List<ConditionList> conditionLists = new ArrayList<>();
 
       for(SelectionVSAssembly sassembly : selectionAssemblies) {
          updateAssembly(sassembly, true);
-         conditionLists.add(sassembly.getConditionList());
+         ConditionList conds = sassembly.getConditionList();
+
+         if(memoryRange) {
+            conds = markMemoryOnly(sassembly, conds);
+         }
+
+         conditionLists.add(conds);
       }
 
       return VSUtil.mergeConditionList(conditionLists, JunctionOperator.AND);
+   }
+
+   /**
+    * Bug #82975, the ticks of a composite range slider are sorted in java
+    * (TimeSliderVSAQuery.sortNullFirst, string.compare.casesensitive) while the range
+    * condition built from them compares strings with the collation of the database when it
+    * is merged into the sql, which selects rows other than the ticks between the selected
+    * ends. Mark the condition so that it is evaluated in memory with the tick comparator.
+    * Other selections (single time info, numeric/date composite) keep being pushed down.
+    */
+   static ConditionList markMemoryOnly(SelectionVSAssembly sassembly, ConditionList conds) {
+      if(conds == null || !(sassembly instanceof TimeSliderVSAssembly)) {
+         return conds;
+      }
+
+      TimeInfo tinfo = ((TimeSliderVSAssembly) sassembly).getTimeInfo();
+
+      if(!(tinfo instanceof CompositeTimeInfo) ||
+         Arrays.stream(((CompositeTimeInfo) tinfo).getDataRefs())
+            .noneMatch(ref -> ref != null && XSchema.STRING.equals(ref.getDataType())))
+      {
+         return conds;
+      }
+
+      conds = conds.clone();
+
+      for(int i = 0; i < conds.getSize(); i += 2) {
+         XCondition xcond = conds.getConditionItem(i).getXCondition();
+
+         if(xcond instanceof Condition) {
+            ((Condition) xcond).setMemoryOnly(true);
+         }
+      }
+
+      return conds;
    }
 
    /**
@@ -5636,7 +5700,13 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             if(data instanceof ListData) {
                VSAQuery query = VSAQuery.createVSAQuery(this, lassembly, DataMap.NORMAL);
                executeScript(assembly);
-               ListData ldata = (ListData) ((ListInputVSAssembly) assembly).getRListData().clone();
+               // a checkpoint has no runtime list data; the cached data is what the query
+               // would set as the runtime list data again (Bug #82546)
+               if(lassembly.getRListData() == null) {
+                  lassembly.setRListData((ListData) data);
+               }
+
+               ListData ldata = (ListData) lassembly.getRListData().clone();
                ((InputVSAQuery) query).refreshView(ldata);
                Object[] values = ldata.getValues();
                lassembly.setLabels(ldata.getLabels());
@@ -6673,6 +6743,28 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Get the cached graph pair of a chart, without creating or initializing one. Unlike
+    * {@link #getVGraphPair}, this never starts to build a graph and never replaces or cancels the
+    * cached pair, so it is cheap and safe for a request (tooltip) that only makes sense for the
+    * pair the chart areas were created from.
+    *
+    * @param name the chart name.
+    *
+    * @return the cached pair, or <tt>null</tt> if there is none (it is not created yet, or
+    * has been cleared or garbage collected).
+    */
+   public VGraphPair peekVGraphPair(String name) {
+      int index = name.lastIndexOf('.');
+
+      if(index >= 0) {
+         ViewsheetSandbox box = getSandbox(name.substring(0, index));
+         return disposed || box == null ? null : box.peekVGraphPair(name.substring(index + 1));
+      }
+
+      return disposed ? null : pairs.get(name);
+   }
+
+   /**
     * Clear a cached graph if chart descriptor changed.
     */
    public void clearGraphIfChanged(String name, ChartDescriptor cdesc) {
@@ -6790,7 +6882,30 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       // updateAssembly()
       if(execDValues.get() != Boolean.TRUE) {
          List<DynamicValue> values = assembly.getDynamicValues();
-         executeDynamicValues(assembly.getName(), values);
+         List<DynamicValue> titleValues = chart == null ? List.of() :
+            ((ChartVSAssemblyInfo) chart.getVSAssemblyInfo()).getTitleDynamicValues();
+
+         if(!titleValues.isEmpty()) {
+            // a failing title is presentation only, evaluate it apart so that an export can
+            // skip it without stopping the other values (#82616)
+            List<DynamicValue> others = new ArrayList<>(values);
+            others.removeIf(v -> titleValues.stream().anyMatch(t -> t == v));
+            executeDynamicValues(assembly.getName(), others);
+
+            for(DynamicValue titleValue : titleValues) {
+               try {
+                  executeDynamicValues(assembly.getName(), List.of(titleValue));
+               }
+               catch(ScriptException ex) {
+                  if(!skipExportDynamicValueError(assembly.getName(), ex)) {
+                     throw ex;
+                  }
+               }
+            }
+         }
+         else {
+            executeDynamicValues(assembly.getName(), values);
+         }
 
          if(out) {
             values = assembly.getOutputDynamicValues();
@@ -7335,7 +7450,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             InputVSAssembly assembly = (InputVSAssembly) obj;
 
             if(assembly instanceof SingleInputVSAssembly) {
-               data = ((SingleInputVSAssembly) assembly).getSelectedObject();
+               data = ((SingleInputVSAssembly) assembly).getSelectedDataObject();
             }
             else if(assembly instanceof CompositeInputVSAssembly) {
                Object[] objs =
@@ -7459,7 +7574,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
          Object data = null;
 
          if(assembly instanceof SingleInputVSAssembly) {
-            data = ((SingleInputVSAssembly) assembly).getSelectedObject();
+            data = ((SingleInputVSAssembly) assembly).getSelectedDataObject();
          }
          else if(assembly instanceof CompositeInputVSAssembly) {
             Object[] objs =
@@ -8461,6 +8576,102 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
    }
 
    /**
+    * Change the table so only the columns are visible to avoid loading
+    * unnecessary columns. Used to build the selection metadata table.
+    */
+   static TableAssembly prepareMetaDataTable(TableAssembly table, String[] columns,
+                                             List<AggregateRef> aggrs)
+   {
+      // only optimize the plain table except crosstab, rotated table, etc.
+      if(!table.isPlain()) {
+         table.setDistinct(true);
+         return table;
+      }
+
+      Set<String> colset = new HashSet<>(Arrays.asList(columns));
+      ColumnSelection csel = table.getColumnSelection().clone();
+      AggregateInfo ainfo = new AggregateInfo();
+      // resolve each header once with the same (fuzzy) lookup for both the groups and the
+      // visibility, so a header in entity.attribute form (e.g. Customer.Customer:STATE) keeps
+      // its resolved column (Customer:STATE) in the output
+      List<DataRef> resolvedList = new ArrayList<>();
+
+      for(String col : columns) {
+         DataRef ref = csel.getAttribute(col, true);
+
+         if(ref != null) {
+            resolvedList.add(ref);
+         }
+      }
+
+      Set<DataRef> resolved = Collections.newSetFromMap(new IdentityHashMap<>());
+      resolved.addAll(resolvedList);
+
+      if(aggrs.size() == 0) {
+         table.setDistinct(true);
+      }
+      else {
+         for(DataRef ref : resolvedList) {
+            ainfo.addGroup(new GroupRef(ref));
+         }
+      }
+
+      boolean isNotCube = !table.getName().contains(Assembly.CUBE_VS);
+
+      for(int i = 0; i < csel.getAttributeCount(); i++) {
+         ColumnRef column = (ColumnRef) csel.getAttribute(i);
+
+         if(!column.isVisible()) {
+            continue;
+         }
+
+         String alias = column.getAlias();
+
+         if(alias == null) {
+            alias = isNotCube || (column.getRefType() & DataRef.CUBE) == 0 ?
+               column.getAttribute() : column.getName();
+         }
+
+         column.setVisible(colset.contains(alias) || resolved.contains(column));
+      }
+
+      for(AggregateRef aggr : aggrs) {
+         DataRef ref = csel.getAttribute(aggr.getAttribute(), true);
+
+         if(ref != null) {
+            ExpressionRef exprRef = null;
+
+            // use calc field as selection list measure (47844).
+            if(ref instanceof CalculateRef) {
+               exprRef = (ExpressionRef) ((CalculateRef) ref).getDataRef().clone();
+               exprRef.setName(aggr.toString());
+            }
+            else {
+               exprRef = new AliasDataRef(aggr.toString(), ref);
+               exprRef.setRefType(ref.getRefType());
+            }
+
+            ColumnRef column = new ColumnRef(exprRef);
+
+            if(!isNotCube && ref instanceof CalculateRef) {
+               column = new ColumnRef((CalculateRef)ref.clone());
+            }
+
+            csel.addAttribute(column);
+            ainfo.addAggregate(new AggregateRef(column, aggr.getFormula()));
+            table.setProperty("richlist", "true");
+         }
+      }
+
+      table.setAggregateInfo(ainfo);
+      table.setAggregate(!ainfo.isEmpty());
+      table.setColumnSelection(csel);
+      VSAQuery.normalizeTable(table);
+
+      return table;
+   }
+
+   /**
     * Table metadata repository.
     */
    private class TableMetaDataRepository implements ActionListener {
@@ -8740,7 +8951,7 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
             }
          }
 
-         table = prepareTable(table, columns, aggrs);
+         table = prepareMetaDataTable(table, columns, aggrs);
          boolean cubeTable = table instanceof CubeTableAssembly;
 
          if(cubeTable) {
@@ -8774,7 +8985,10 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
                metadata = new RealtimeCubeMetaData(tname);
             }
             else {
-               metadata = new RealtimeTableMetaData(tname);
+               RealtimeTableMetaData rmeta = new RealtimeTableMetaData(tname);
+               rmeta.setCaseInsensitiveSelection(
+                  smv == null && rmv == null && !hasWSMV && isSelectionFilteredInMemory(table));
+               metadata = rmeta;
             }
 
             metadata.process(data, columns, aggrs);
@@ -8786,88 +9000,36 @@ public class ViewsheetSandbox implements Cloneable, ActionListener {
       }
 
       /**
-       * Change the table so only the columns are visible to avoid loading
-       * unnecessary columns.
+       * Check if the selections on a table are certainly applied by the in memory condition
+       * filter, which treats strings that differ only by case as equal. A table whose source
+       * can be merged into one SQL may have the selection applied by the database, whose
+       * collation decides which values are equal, so it is not treated as in memory (83527).
+       * @param table the selection table, not changed.
+       * @return <tt>true</tt> if the source of the table cannot be merged into SQL.
        */
-      private TableAssembly prepareTable(TableAssembly table, String[] columns,
-                                         List<AggregateRef> aggrs)
-      {
-         // only optimize the plain table except crosstab, rotated table, etc.
-         if(!table.isPlain()) {
-            table.setDistinct(true);
-            return table;
-         }
+      private boolean isSelectionFilteredInMemory(TableAssembly table) {
+         try {
+            TableAssembly ptable = (TableAssembly) table.clone();
+            Worksheet pws = ptable.getWorksheet();
 
-         Set<String> colset = new HashSet<>(Arrays.asList(columns));
-         ColumnSelection csel = table.getColumnSelection().clone();
-         AggregateInfo ainfo = new AggregateInfo();
-
-         if(aggrs.size() == 0) {
-            table.setDistinct(true);
-         }
-         else {
-            for(String col : columns) {
-               DataRef ref = csel.getAttribute(col, true);
-
-               if(ref != null) {
-                  ainfo.addGroup(new GroupRef(ref));
-               }
-            }
-         }
-
-         boolean isNotCube = !table.getName().contains(Assembly.CUBE_VS);
-
-         for(int i = 0; i < csel.getAttributeCount(); i++) {
-            ColumnRef column = (ColumnRef) csel.getAttribute(i);
-
-            if(!column.isVisible()) {
-               continue;
+            // the sub tables of a composed table are found in the worksheet, so isolate the copy
+            if(pws != null) {
+               new WorksheetWrapper(pws, true).addAssembly(ptable);
             }
 
-            String alias = column.getAlias();
-
-            if(alias == null) {
-               alias = isNotCube || (column.getRefType() & DataRef.CUBE) == 0 ?
-                  column.getAttribute() : column.getName();
-            }
-
-            column.setVisible(colset.contains(alias));
+            VariableTable pvars = wbox.getVariableTable();
+            AssetQuerySandbox pbox = new AssetQuerySandbox(ptable.getWorksheet(),
+                                                           (XPrincipal) user, pvars);
+            int pmode = isRuntime() ? AssetQuerySandbox.RUNTIME_MODE : AssetQuerySandbox.LIVE_MODE;
+            AssetQuery probe =
+               AssetQuery.createAssetQuery(ptable, pmode, pbox, false, 0L, false, false);
+            return !probe.isSourceMergeable0();
          }
-
-         for(AggregateRef aggr : aggrs) {
-            DataRef ref = csel.getAttribute(aggr.getAttribute(), true);
-
-            if(ref != null) {
-               ExpressionRef exprRef = null;
-
-               // use calc field as selection list measure (47844).
-               if(ref instanceof CalculateRef) {
-                  exprRef = (ExpressionRef) ((CalculateRef) ref).getDataRef().clone();
-                  exprRef.setName(aggr.toString());
-               }
-               else {
-                  exprRef = new AliasDataRef(aggr.toString(), ref);
-                  exprRef.setRefType(ref.getRefType());
-               }
-
-               ColumnRef column = new ColumnRef(exprRef);
-
-               if(!isNotCube && ref instanceof CalculateRef) {
-                  column = new ColumnRef((CalculateRef)ref.clone());
-               }
-
-               csel.addAttribute(column);
-               ainfo.addAggregate(new AggregateRef(column, aggr.getFormula()));
-               table.setProperty("richlist", "true");
-            }
+         catch(Exception ex) {
+            LOG.warn("Failed to find if the selection of {} is applied in memory",
+                      table.getName(), ex);
+            return false;
          }
-
-         table.setAggregateInfo(ainfo);
-         table.setAggregate(!ainfo.isEmpty());
-         table.setColumnSelection(csel);
-         VSAQuery.normalizeTable(table);
-
-         return table;
       }
 
       /**

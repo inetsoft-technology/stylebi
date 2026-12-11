@@ -148,6 +148,13 @@ public class DrillPath implements XMLSerializable, Serializable, Cloneable {
    }
 
    /**
+    * Check if the link can be opened. A legacy report link (type 0) can't.
+    */
+   public boolean isLinkTypeSupported() {
+      return linkType == WEB_LINK || linkType == VIEWSHEET_LINK;
+   }
+
+   /**
     * Set the drill subquery.
     * @param query the specified subquery.
     */

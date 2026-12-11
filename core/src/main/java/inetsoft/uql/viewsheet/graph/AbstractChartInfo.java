@@ -2567,6 +2567,7 @@ public abstract class AbstractChartInfo implements ChartInfo, AssetObject {
       }
 
       return tooltipVisible == chartInfo.tooltipVisible
+         && Objects.equals(rtooltipVisible, chartInfo.rtooltipVisible)
          && Tool.equals(tooltipStyle, chartInfo.tooltipStyle)
          && Tool.equals(snapTooltip, chartInfo.snapTooltip);
    }
@@ -3801,11 +3802,29 @@ public abstract class AbstractChartInfo implements ChartInfo, AssetObject {
 
    @Override
    public boolean isTooltipVisible() {
+      return rtooltipVisible != null ? rtooltipVisible : tooltipVisible;
+   }
+
+   /**
+    * Set the runtime tooltip visibility (e.g. from script). Cleared by
+    * {@link #clearRuntimeTooltipVisible()}.
+    */
+   @Override
+   public void setTooltipVisible(boolean tooltipVisible) {
+      this.rtooltipVisible = tooltipVisible;
+   }
+
+   /**
+    * Get the design tooltip visibility.
+    */
+   public boolean getTooltipVisibleValue() {
       return tooltipVisible;
    }
 
-   @Override
-   public void setTooltipVisible(boolean tooltipVisible) {
+   /**
+    * Set the design tooltip visibility.
+    */
+   public void setTooltipVisibleValue(boolean tooltipVisible) {
       this.tooltipVisible = tooltipVisible;
    }
 
@@ -3880,6 +3899,13 @@ public abstract class AbstractChartInfo implements ChartInfo, AssetObject {
       catch(IllegalArgumentException e) {
          return TooltipStyle.DEFAULT;
       }
+   }
+
+   /**
+    * Discard the runtime tooltip visibility and fall back to the design value.
+    */
+   public void clearRuntimeTooltipVisible() {
+      this.rtooltipVisible = null;
    }
 
    /**
@@ -4170,6 +4196,7 @@ public abstract class AbstractChartInfo implements ChartInfo, AssetObject {
    private boolean tooltipVisible = true;
    private DynamicValue2 tooltipStyle = new DynamicValue2("AUTO", XSchema.STRING);
    private DynamicValue2 snapTooltip = new DynamicValue2("false", XSchema.BOOLEAN);
+   private Boolean rtooltipVisible; // runtime (script) override, not serialized
    private HighlightGroup highlightGroup;
    private HighlightGroup textHL;
 

@@ -29,6 +29,7 @@ import inetsoft.uql.asset.AggregateInfo;
 import inetsoft.uql.asset.AggregateRef;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.asset.GroupRef;
+import inetsoft.uql.erm.ExpressionRef;
 import inetsoft.uql.schema.XSchema;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,7 @@ import java.util.Map;
 
 import static inetsoft.report.composition.execution.MergeableFixture.column;
 import static inetsoft.report.composition.execution.MergeableFixture.integer;
+import static inetsoft.report.composition.execution.MergeableFixture.scriptColumn;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -245,5 +247,74 @@ class PreAssetQueryAggregateMergeableTest {
       assertTrue(mergeable("sybase", "sum"));
       assertTrue(mergeable("sybase", "avg"));
       assertTrue(mergeable("sybase", "count"));
+   }
+
+   // ---- the second column of a two column formula (#83553) ----
+
+   private static ColumnRef sqlExpression(String name, String expression) {
+      ExpressionRef exp = new ExpressionRef();
+      exp.setName(name);
+      exp.setExpression(expression);
+      ColumnRef column = new ColumnRef(exp);
+      column.setDataType(XSchema.INTEGER);
+      column.setSQL(true);
+      return column;
+   }
+
+   @ParameterizedTest(name = "{0} with a script With column")
+   @CsvSource({ "covariance", "correlation", "weighted average" })
+   void twoColumnFormulaWithAScriptSecondColumnIsNotPushedDown(String formula) throws Exception {
+      ColumnRef es = scriptColumn("es", "field['v'] % 2 == 0 ? field['v'] : null");
+      MergeableFixture.Built built = MergeableFixture.build("postgresql", integer("k"),
+                                                            integer("v"), es);
+
+      assertFalse(mergeable(built, new AggregateRef(integer("v"), es, twoColumn(formula))));
+   }
+
+   @ParameterizedTest(name = "{0} with a plain With column")
+   @CsvSource({ "covariance", "correlation", "weighted average" })
+   void twoColumnFormulaWithAPlainSecondColumnIsPushedDown(String formula) throws Exception {
+      MergeableFixture.Built built = MergeableFixture.build("postgresql", integer("k"),
+                                                            integer("v"), integer("w"));
+
+      assertTrue(mergeable(built, new AggregateRef(integer("v"), integer("w"),
+                                                    twoColumn(formula))));
+   }
+
+   @ParameterizedTest(name = "{0} with a SQL expression With column")
+   @CsvSource({ "covariance", "correlation", "weighted average" })
+   void twoColumnFormulaWithASqlExpressionSecondColumnIsPushedDown(String formula)
+      throws Exception
+   {
+      ColumnRef twice = sqlExpression("twice", "field['v'] * 2");
+      MergeableFixture.Built built = MergeableFixture.build("postgresql", integer("k"),
+                                                            integer("v"), twice);
+
+      assertTrue(mergeable(built, new AggregateRef(integer("v"), twice, twoColumn(formula))));
+   }
+
+   @Test
+   void oneColumnFormulaIgnoresAStaleScriptSecondColumn() throws Exception {
+      ColumnRef es = scriptColumn("es", "field['v'] % 2 == 0 ? field['v'] : null");
+      MergeableFixture.Built built = MergeableFixture.build("postgresql", integer("k"),
+                                                            integer("v"), es);
+      AggregateRef sum = new AggregateRef(integer("v"), AggregateFormula.SUM);
+      sum.setSecondaryColumn(es);
+
+      assertTrue(mergeable(built, sum));
+   }
+
+   @Test
+   void sumOfAScriptColumnIsNotPushedDown() throws Exception {
+      ColumnRef es = scriptColumn("es", "field['v'] % 2 == 0 ? field['v'] : null");
+      MergeableFixture.Built built = MergeableFixture.build("postgresql", integer("k"),
+                                                            integer("v"), es);
+
+      assertFalse(mergeable(built, new AggregateRef(es, AggregateFormula.SUM)));
+   }
+
+   private static AggregateFormula twoColumn(String formula) {
+      return "weighted average".equals(formula) ? AggregateFormula.WEIGHTED_AVG :
+         FORMULAS.get(formula);
    }
 }

@@ -233,6 +233,67 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
       return sqlType != -1;
    }
 
+   /**
+    * Check if a Float condition value compared with this expression is bound as the double
+    * it widens to (0.1f -> 0.10000000149011612). Set for an expression built only on REAL
+    * columns (e.g. real_col * 1), which a database such as DB2 types as a double that holds the
+    * widened REAL values, so only the widened double equals them (Bug #83055). Read by
+    * ConditionListHandler only when the sql type is not set and only for such a database.
+    */
+   public boolean isFloatAsReal() {
+      return floatAsReal;
+   }
+
+   public void setFloatAsReal(boolean floatAsReal) {
+      this.floatAsReal = floatAsReal;
+   }
+
+   /**
+    * Check if a Float condition value compared with this expression may be bound as the
+    * decimal it was typed as (0.15f -> 0.15). Read by ConditionListHandler only when the
+    * sql type is not set, e.g. for a worksheet expression column.
+    */
+   public boolean isFloatAsDecimal() {
+      return floatAsDecimal;
+   }
+
+   /**
+    * Set whether a Float condition value compared with this expression may be bound as a
+    * decimal. It is a hint for that conversion only and does not set the sql type, so the
+    * condition value is not otherwise converted (bug #82410).
+    */
+   public void setFloatAsDecimal(boolean floatAsDecimal) {
+      this.floatAsDecimal = floatAsDecimal;
+   }
+
+   /**
+    * Check if this expression is a worksheet expression column whose condition values that are
+    * Doubles are compared with it in double space (Bug #83008). Read by ConditionListHandler
+    * only when the sql type is not set and only for a database (DB2) that types the parameter
+    * markers from the expression and so compares a Double with the expression's decimal.
+    */
+   public boolean isCompareAsDouble() {
+      return compareAsDouble;
+   }
+
+   public void setCompareAsDouble(boolean compareAsDouble) {
+      this.compareAsDouble = compareAsDouble;
+   }
+
+   /**
+    * Check if this expression is written as CAST(CAST(expression AS DECFLOAT(34)) AS DOUBLE)
+    * in a condition (the DECFLOAT hop makes the DB2 conversion correctly rounded). It is
+    * set by ConditionListHandler on a copy of the condition field (Bug #83008), and is applied
+    * by SQLHelper after the field was quoted and its table was replaced by the alias.
+    */
+   public boolean isCastToDouble() {
+      return castToDouble;
+   }
+
+   public void setCastToDouble(boolean castToDouble) {
+      this.castToDouble = castToDouble;
+   }
+
    public String toString() {
       String str = "";
 
@@ -490,6 +551,10 @@ public class XExpression implements Cloneable, Serializable, XMLSerializable {
    private Object value = "";
    private String type = FIELD;
    private int sqlType = -1;
+   private boolean floatAsDecimal; // bind a Float value as a decimal, see isFloatAsDecimal()
+   private boolean floatAsReal; // widen a Float value, see isFloatAsReal()
+   private boolean castToDouble; // see isCastToDouble()
+   private boolean compareAsDouble; // compare a Double value in double space, see isCompareAsDouble()
 
    private static Vector opList = new Vector();
    private static Vector functionNameList = new Vector();

@@ -36,6 +36,7 @@ import inetsoft.uql.service.DataSourceRegistry;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.internal.VSUtil;
 import inetsoft.util.Catalog;
+import inetsoft.util.MessageException;
 import inetsoft.util.Tool;
 import inetsoft.web.binding.VSScriptableController;
 import inetsoft.web.binding.drm.*;
@@ -285,6 +286,17 @@ public class AssemblyConditionDialogService extends WorksheetControllerService {
          principal, rws);
       checkSubqueryTables(ws, principal, preConds, postConds, rankConds, mvUpdatePreConds,
                           mvUpdatePostConds, mvDeletePreConds, mvDeletePostConds);
+      ConditionUtil.checkTextOperations(preConds, tableAssembly.getPreConditionList());
+      ConditionUtil.checkTextOperations(postConds, tableAssembly.getPostConditionList());
+      ConditionUtil.checkTextOperations(rankConds, tableAssembly.getRankingConditionList());
+      ConditionUtil.checkTextOperations(
+         mvUpdatePreConds, tableAssembly.getMVUpdatePreConditionList());
+      ConditionUtil.checkTextOperations(
+         mvUpdatePostConds, tableAssembly.getMVUpdatePostConditionList());
+      ConditionUtil.checkTextOperations(
+         mvDeletePreConds, tableAssembly.getMVDeletePreConditionList());
+      ConditionUtil.checkTextOperations(
+         mvDeletePostConds, tableAssembly.getMVDeletePostConditionList());
       VSUtil.removeVariable(variableTable, (ConditionList) tableAssembly.getPreConditionList(), preConds);
       VSUtil.removeVariable(variableTable, (ConditionList) tableAssembly.getPostConditionList(), postConds);
       VSUtil.removeVariable(variableTable, (ConditionList) tableAssembly.getRankingConditionList(), rankConds);

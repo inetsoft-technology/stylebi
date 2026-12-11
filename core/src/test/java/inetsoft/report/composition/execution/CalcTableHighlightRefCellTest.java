@@ -80,6 +80,76 @@ class CalcTableHighlightRefCellTest {
                    "table:\n" + dump + "referenced Total per region");
    }
 
+   /**
+    * Bug #82417: the key-value pairs of the last cell are cached in the lens. A caller that changes
+    * the map it got back, as ParameterFormat does when it adds this.column for a tooltip, must not
+    * change what the next call for the same cell returns.
+    */
+   @Test
+   void aChangeToTheReturnedKeyValuePairsDoesNotReachTheNextCall() throws Exception {
+      RuntimeCalcTableLens lens = runQuery();
+      int row = -1;
+
+      for(int r = 0; r < lens.getRowCount() && row < 0; r++) {
+         if("East".equals(lens.getObject(r, 0))) {
+            row = r;
+         }
+      }
+
+      assertTrue(row >= 0, "the East row");
+      Map<Object, Object> expected = new HashMap<>(lens.getKeyValuePairs(row, 1, null));
+      assertEquals(10.0, expected.get("Total"), "the referenced Total of East");
+
+      Map kv = lens.getKeyValuePairs(row, 1, null);
+      kv.put("Total", -1.0);
+      kv.put("added", "by the caller");
+      assertEquals(expected, lens.getKeyValuePairs(row, 1, null), "after a put by the caller");
+
+      new ParameterFormat().format("tip", lens, row, 1);
+      assertEquals(expected, lens.getKeyValuePairs(row, 1, null), "after ParameterFormat.format");
+   }
+
+   /**
+    * The key-value pairs of the last cell are cached (63654) so that a repeated call for the same
+    * cell is not computed again. Since Bug #82417 each call returns a copy, so the hit is checked
+    * on the cache entry: a miss always stores a new one, a hit keeps it.
+    */
+   @Test
+   void keyValuePairsOfTheSameCellAreTakenFromTheCache() throws Exception {
+      RuntimeCalcTableLens lens = runQuery();
+      int east = rowOf(lens, "East");
+      int west = rowOf(lens, "West");
+
+      Map<?, ?> first = lens.getKeyValuePairs(east, 1, null);
+      Object cached = keyValueCache(lens);
+      assertEquals(first, lens.getKeyValuePairs(east, 1, null), "the same cell");
+      assertSame(cached, keyValueCache(lens), "the same cell is not computed again");
+
+      assertEquals(100.0, lens.getKeyValuePairs(west, 1, null).get("Total"), "another cell");
+      assertNotSame(cached, keyValueCache(lens), "another cell is computed");
+      assertEquals(10.0, lens.getKeyValuePairs(east, 1, null).get("Total"),
+                   "back to the first cell");
+   }
+
+   private static int rowOf(RuntimeCalcTableLens lens, String region) {
+      for(int r = 0; r < lens.getRowCount(); r++) {
+         if(region.equals(lens.getObject(r, 0))) {
+            return r;
+         }
+      }
+
+      return fail("no row of " + region);
+   }
+
+   /** The one-entry cache of {@link RuntimeCalcTableLens#getKeyValuePairs}, it has no accessor. */
+   private static Object keyValueCache(RuntimeCalcTableLens lens) throws Exception {
+      java.lang.reflect.Field field = RuntimeCalcTableLens.class.getDeclaredField("kvCache");
+      field.setAccessible(true);
+      Object cached = field.get(lens);
+      assertNotNull(cached, "the cache entry of the last call");
+      return cached;
+   }
+
    private static RuntimeCalcTableLens runQuery() throws Exception {
       Viewsheet vs = new Viewsheet();
       CalcTableVSAssembly cassembly = new CalcTableVSAssembly(vs, "Calc1");

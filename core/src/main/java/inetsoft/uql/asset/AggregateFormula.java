@@ -25,10 +25,9 @@ import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.util.Catalog;
 import inetsoft.util.OrderedSet;
-import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
-
 import java.io.Serializable;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Aggregate formula represents an aggregate formula in SQL.
@@ -151,6 +150,22 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
     * Weighted sum.
     */
    private static final AggregateFormula SUM2 = new Sum2();
+   /**
+    * Sum of a column over the rows where the second column is not null. A sub-aggregate of
+    * covariance and correlation (Bug #82375).
+    */
+   private static final AggregateFormula PAIR_SUM = new PairAggregate(
+      "PAIRSUM", "PairSumFormula", PairAggregate.SUM);
+   /**
+    * Count of the rows where both columns are not null.
+    */
+   private static final AggregateFormula PAIR_COUNT = new PairAggregate(
+      "PAIRCOUNT", "PairCountFormula", PairAggregate.COUNT);
+   /**
+    * Sum of squares of a column over the rows where the second column is not null.
+    */
+   private static final AggregateFormula PAIR_SUMSQ = new PairAggregate(
+      "PAIRSUMSQ", "PairSumSQFormula", PairAggregate.SUMSQ);
 
    /**
     * Get all the available formulas.
@@ -165,7 +180,7 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
                   MODE, CORRELATION, COVARIANCE, VARIANCE, STANDARD_DEVIATION,
                   POPULATION_VARIANCE, POPULATION_STANDARD_DEVIATION, WEIGHTED_AVG,
                   AGGREGATE, FIRST, LAST, PRODUCT, CONCAT, NTH_LARGEST, NTH_SMALLEST,
-                  NTH_MOST_FREQUENT, PTH_PERCENTILE, SUM2
+                  NTH_MOST_FREQUENT, PTH_PERCENTILE, SUM2, PAIR_SUM, PAIR_COUNT, PAIR_SUMSQ
                };
 
                // optimization, use map to quickly find formula
@@ -1421,8 +1436,8 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
 
          // all terms range over the rows where both columns are not null, so a pair
          // with one missing value is left out (Bug #81095)
-         return "(" + pairCovariance(column, col2) + ") / " + guardedDenominator(
-            pairVariance(column, col2), pairVariance(col2, column));
+         return "(" + pairCovariance(column, col2, helper) + ") / " + guardedDenominator(
+            pairVariance(column, col2, helper), pairVariance(col2, column, helper));
       }
 
       /**
@@ -1455,10 +1470,28 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
       @Override
       public String getExpressionSub(String column, String col2,
                                      AggregateHelper helper) {
+         // all terms range over the rows where both columns are not null (Bug #82375)
+         String n = "NULLIF(" + PAIR_COUNT.getExpressionSub(column, col2, helper) + ", 0)";
+
          return "(" + COVARIANCE.getExpressionSub(column, col2, helper) + ") / " +
-            guardedDenominator(
-               POPULATION_VARIANCE.getExpressionSub(column, null, helper),
-               POPULATION_VARIANCE.getExpressionSub(col2, null, helper));
+            guardedDenominator(pairVarianceSub(column, col2, n, helper),
+                               pairVarianceSub(col2, column, n, helper));
+      }
+
+      /**
+       * Get the population variance of x over the rows where both columns are not null, from
+       * the sub-aggregates: (SUMSQx * N - SUMx^2) / N^2.
+       * @param n the pair count, the same for x and y (one sub-aggregate, PAIRCOUNT(x, y)).
+       */
+      private static String pairVarianceSub(String x, String y, String n,
+                                            AggregateHelper helper)
+      {
+         String sum = PAIR_SUM.getExpressionSub(x, y, helper);
+
+         return "(" + toDouble("0.0E0+", PAIR_SUMSQ.getExpressionSub(x, y, helper), helper) +
+            " * " + n + " - (" + toDouble("0.0E0 + ", sum, helper) + " * " +
+            toDoubleOperand(sum, helper) + "))/(" + toDouble("0.0E0 + ", n, helper) + " * " +
+            n + ")";
       }
 
       /**
@@ -1469,9 +1502,12 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
       Collection<AggregateRef> getSubAggregates(DataRef col, DataRef col2) {
          OrderedSet<AggregateRef> set = new OrderedSet<>();
 
+         // the layout read by CompositeCorrelationFormula: the covariance sub-aggregates,
+         // then the sums of squares of x and y over the rows where both are not null
+         // (Bug #82375). For a correlation of a column with itself the duplicates are removed.
          set.addAll(COVARIANCE.getSubAggregates(col, col2));
-         set.addAll(POPULATION_STANDARD_DEVIATION.getSubAggregates(col, null));
-         set.addAll(POPULATION_STANDARD_DEVIATION.getSubAggregates(col2, null));
+         set.addAll(PAIR_SUMSQ.getSubAggregates(col, col2));
+         set.addAll(PAIR_SUMSQ.getSubAggregates(col2, col));
 
          return set;
       }
@@ -1535,7 +1571,7 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
          }
 
          // all terms range over the rows where both columns are not null (Bug #81095)
-         return pairCovariance(column, col2);
+         return pairCovariance(column, col2, helper);
       }
 
       /**
@@ -1554,15 +1590,15 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
       @Override
       public String getExpressionSub(String column, String col2,
                                      AggregateHelper helper) {
-         // (SUMWT / N) - (SUMx * (SUMy / (N^2)))
-         // (SUMWT / N) - (SUMx * (SUMy / (N^2)))
-         return "((0.0+" + SUMWT.getExpressionSub(column, col2, helper) +
-         ") /" + COUNT_ALL.getExpressionSub(column, col2, helper) +
-         ") - ((0.0 + " + SUM.getExpressionSub(column, col2, helper) +
-         ") * ((0.0 + " + SUM.getExpressionSub(col2, null, helper) +
-         ") / ((0.0 +" + COUNT_ALL.getExpressionSub(column, col2, helper) +
-         ") * " + COUNT_ALL.getExpressionSub(column, col2, helper) +
-         ")))";
+         // (SUMWT / N) - (SUMx * (SUMy / (N^2))), every term over the rows where both columns
+         // are not null (Bug #82375)
+         String n = "NULLIF(" + PAIR_COUNT.getExpressionSub(column, col2, helper) + ", 0)";
+
+         return "(" + toDouble("0.0E0+", SUMWT.getExpressionSub(column, col2, helper), helper) +
+         " /" + n +
+         ") - (" + toDouble("0.0E0 + ", PAIR_SUM.getExpressionSub(column, col2, helper), helper) +
+         " * (" + toDouble("0.0E0 + ", PAIR_SUM.getExpressionSub(col2, column, helper), helper) +
+         " / (" + toDouble("0.0E0 +", n, helper) + " * " + n + ")))";
       }
 
       /**
@@ -1572,10 +1608,14 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
       @Override
       Collection<AggregateRef> getSubAggregates(DataRef col, DataRef col2) {
          OrderedSet<AggregateRef> set = new OrderedSet<>();
+         // the layout read by CompositeCovarianceFormula. SUMWT skips the rows where either
+         // column is null, so the sums and the count must range over the same rows: a pair with
+         // one missing value is left out, as without MV (Bug #82375). For a covariance of a
+         // column with itself the two sums are the same and one is removed.
          set.addAll(SUMWT.getSubAggregates(col, col2));
-         set.addAll(SUM.getSubAggregates(col, null));
-         set.addAll(SUM.getSubAggregates(col2, null));
-         set.addAll(COUNT_ALL.getSubAggregates(col, null));
+         set.addAll(PAIR_SUM.getSubAggregates(col, col2));
+         set.addAll(PAIR_SUM.getSubAggregates(col2, col));
+         set.addAll(PAIR_COUNT.getSubAggregates(col, col2));
          return set;
       }
 
@@ -1639,14 +1679,14 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
             }
          }
 
-         String expr = "((0.0+" + SUMSQ.getExpression(column, null, helper) + ") * " +
-            COUNT_ALL.getExpression(column, null, helper) + " - ((0.0 + " +
-            SUM.getExpression(column, null, helper) + ") * " +
-            SUM.getExpression(column, null, helper) + " ))/NULLIF(((" +
+         String expr = "(" + toDouble("0.0+", SUMSQ.getExpression(column, null, helper), helper) +
+            " * " + COUNT_ALL.getExpression(column, null, helper) + " - (" +
+            toDouble("0.0 + ", SUM.getExpression(column, null, helper), helper) + " * " +
+            toDoubleOperand(SUM.getExpression(column, null, helper), helper) + " ))/NULLIF((" +
             // DB2 types 0.0 as DECIMAL(2,1), which truncates the quotient to one digit,
             // so only the divisor starts from a DOUBLE zero (Bug #79477)
-            PopulationVariance.getDenominatorZeroLiteral(helper) + " + " +
-            COUNT_ALL.getExpression(column, null, helper) + ") * (" +
+            toDouble(PopulationVariance.getDenominatorZeroLiteral(helper) + " + ",
+                     COUNT_ALL.getExpression(column, null, helper), helper) + " * (" +
             COUNT_ALL.getExpression(column, null, helper) + " - 1)), 0)";
          return singleRowZero(COUNT_ALL.getExpression(column, null, helper), expr, helper);
       }
@@ -1696,13 +1736,15 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
                COUNT_ALL.getExpressionSub(column, null, helper) + "))";
          }
 
-         String expr = "((0.0+" + SUMSQ.getExpressionSub(column, null, helper) +
-            ") * " +
-            COUNT_ALL.getExpressionSub(column, null, helper) + " - ((0.0 + "
-            + SUM.getExpressionSub(column, col2, helper) + ") * " +
-            SUM.getExpressionSub(column, col2, helper) + " ))/NULLIF(((0.0 + " +
-            COUNT_ALL.getExpressionSub(column, null, helper) + ") * (" +
-            COUNT_ALL.getExpressionSub(column, null, helper) + " - 1)), 0)";
+         String expr = "(" + toDouble("0.0+", SUMSQ.getExpressionSub(column, null, helper),
+                                      helper) +
+            " * " +
+            COUNT_ALL.getExpressionSub(column, null, helper) + " - ("
+            + toDouble("0.0 + ", SUM.getExpressionSub(column, col2, helper), helper) + " * " +
+            toDoubleOperand(SUM.getExpressionSub(column, col2, helper), helper) +
+            " ))/NULLIF((" +
+            toDouble("0.0 + ", COUNT_ALL.getExpressionSub(column, null, helper), helper) +
+            " * (" + COUNT_ALL.getExpressionSub(column, null, helper) + " - 1)), 0)";
          return singleRowZero(COUNT_ALL.getExpressionSub(column, null, helper), expr, helper);
       }
 
@@ -1915,14 +1957,14 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
       private static String build(String zeroDen, String sumsq, String count,
                                   String sum, AggregateHelper helper)
       {
-         String num = "((0.0+" + sumsq + ") * " + count + " - ((0.0 + " +
-            sum + ") * " + sum + " ))";
+         String num = "(" + toDouble("0.0+", sumsq, helper) + " * " + count + " - (" +
+            toDouble("0.0 + ", sum, helper) + " * " + toDoubleOperand(sum, helper) + " ))";
 
          if(isDb2(helper)) {
             num = "(CASE WHEN " + num + " < 0 THEN 0.0E0 ELSE " + num + " END)";
          }
 
-         return num + "/((" + zeroDen + " + " + count + ") * " + count + ")";
+         return num + "/(" + toDouble(zeroDen + " + ", count, helper) + " * " + count + ")";
       }
 
       /**
@@ -2101,8 +2143,8 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
             }
          }
 
-         String sumwt = "(0.0+" + SUMWT.getExpression(column, col2, helper) + ")";
-         String sum2 = "(0.0 + " + SUM2.getExpression(col2, column, helper) + ")";
+         String sumwt = toDouble("0.0+", SUMWT.getExpression(column, col2, helper), helper);
+         String sum2 = toDouble("0.0 + ", SUM2.getExpression(col2, column, helper), helper);
 
          // weights summing to 0 have no weighted average: NULL, like the in-memory formula
          // (Bug #81182)
@@ -2124,8 +2166,11 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
        */
       @Override
       public String getExpressionSub(String column, String col2, AggregateHelper helper) {
-         return "(0.0+" + SUMWT.getExpressionSub(column, col2, helper) +
-            ") / NULLIF(0.0+" + SUM.getExpressionSub(col2, column, helper) + ", 0)";
+         String den = SUM.getExpressionSub(col2, column, helper);
+
+         return toDouble("0.0+", SUMWT.getExpressionSub(column, col2, helper), helper) +
+            " / NULLIF(" + (isClickHouse(helper) ? toDoubleOperand(den, helper) : "0.0+" + den) +
+            ", 0)";
       }
 
       /**
@@ -2191,7 +2236,8 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
       @Override
       public String getExpression(String column, String col2,
                                   AggregateHelper helper) {
-         return "SUM((0.0+" + addParens(column) + ") * (0.0+" + addParens(column) + "))";
+         return "SUM(" + toDouble("0.0+", addParens(column), helper) + " * " +
+            toDouble("0.0+", addParens(column), helper) + ")";
       }
 
       /**
@@ -2278,7 +2324,10 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
       @Override
       public String getExpression(String column, String col2,
                                   AggregateHelper helper) {
-         return "SUM(" + addParens(column) + " * " + addParens(col2) + ")";
+         // each operand is cast on ClickHouse: a Decimal product can overflow silently and
+         // Float32 * Decimal stays Float32 (Bug #82307)
+         return "SUM(" + toDoubleOperand(addParens(column), helper) + " * " +
+            toDoubleOperand(addParens(col2), helper) + ")";
       }
 
       /**
@@ -2373,7 +2422,8 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
       @Override
       public String getExpression(String column, String col2,
                                   AggregateHelper helper) {
-         return "SUM(" + addParens(column) + ")";
+         // skip the rows where the second value is null (the pair is dropped), like Sum2Formula
+         return pairSum(column, col2);
       }
 
       /**
@@ -2444,6 +2494,80 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
       public AggregateFormula getParentFormula() {
          return SUM;
       }
+   }
+
+   /**
+    * A sub-aggregate of a two-column formula over the rows where both columns are not null,
+    * so that the sub-aggregates of one formula range over the same rows (Bug #82375).
+    */
+   private static class PairAggregate extends AggregateFormula {
+      static final int SUM = 0;
+      static final int COUNT = 1;
+      static final int SUMSQ = 2;
+
+      PairAggregate(String name, String formulaName, int type) {
+         this.name = name;
+         this.formulaName = formulaName;
+         this.type = type;
+      }
+
+      @Override
+      public String getName() {
+         return name;
+      }
+
+      @Override
+      public String getExpression(String column, String col2, AggregateHelper helper) {
+         switch(type) {
+         case COUNT:
+            return pairCount(column, col2);
+         case SUMSQ:
+            return "SUM(CASE WHEN " + pairParens(col2) + " IS NOT NULL THEN " +
+               toDouble("0.0E0+", pairParens(column), helper) + " * " +
+               toDouble("0.0E0+", pairParens(column), helper) + " END)";
+         default:
+            return pairSum(column, col2);
+         }
+      }
+
+      @Override
+      public String getExpressionSub(String column, String col2, AggregateHelper helper) {
+         return "SUM(" + XUtil.quoteAlias(getUID(column, col2), null) + ")";
+      }
+
+      @Override
+      Collection<AggregateRef> getSubAggregates(DataRef col, DataRef col2) {
+         OrderedSet<AggregateRef> set = new OrderedSet<>();
+         String uid = getUID(getUIDName(col), getUIDName(col2));
+         col = new AliasDataRef(uid, col);
+         col = new ColumnRef(col);
+         set.add(new AggregateRef(col, col2, this));
+         return set;
+      }
+
+      @Override
+      public String getFormulaName() {
+         return isComposite() ? "Sum" : formulaName;
+      }
+
+      @Override
+      public boolean isTwoColumns() {
+         return true;
+      }
+
+      @Override
+      public String getDataType() {
+         return XSchema.DOUBLE;
+      }
+
+      @Override
+      public AggregateFormula getParentFormula() {
+         return AggregateFormula.SUM;
+      }
+
+      private final String name;
+      private final String formulaName;
+      private final int type;
    }
 
    /**
@@ -3056,34 +3180,63 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
     * NULL if there is no such row. 0.0E0 (DOUBLE) so that integer columns are not
     * truncated by DECIMAL division.
     */
-   private static String pairCovariance(String x, String y) {
+   private static String pairCovariance(String x, String y, AggregateHelper helper) {
       String n = "NULLIF(" + pairCount(x, y) + ", 0)";
+      String prod = isClickHouse(helper) ?
+         "SUM(" + toDoubleOperand(pairParens(x), helper) + " * " +
+            toDoubleOperand(pairParens(y), helper) + ")" :
+         toDouble("0.0E0+", "SUM(" + pairParens(x) + " * " + pairParens(y) + ")", helper);
 
-      return "(0.0E0+SUM(" + pairParens(x) + " * " + pairParens(y) + ")) / " + n +
-         " - (0.0E0+ " + pairSum(x, y) + ") * ((0.0E0 + " + pairSum(y, x) +
-         ") / ((0.0E0 + " + n + ") * " + n + "))";
+      return prod + " / " + n + " - " + toDouble("0.0E0+ ", pairSum(x, y), helper) + " * (" +
+         toDouble("0.0E0 + ", pairSum(y, x), helper) + " / (" +
+         toDouble("0.0E0 + ", n, helper) + " * " + n + "))";
    }
 
    /**
     * Population standard deviation of x over the rows where both columns are not null.
     * The result is NULL if there is no such row.
     */
-   private static String pairStdDev(String x, String y) {
-      return "SQRT(" + pairVariance(x, y) + ")";
+   private static String pairStdDev(String x, String y, AggregateHelper helper) {
+      return "SQRT(" + pairVariance(x, y, helper) + ")";
    }
 
    /**
     * Population variance of x over the rows where both columns are not null. The result is
     * NULL if there is no such row.
     */
-   private static String pairVariance(String x, String y) {
+   private static String pairVariance(String x, String y, AggregateHelper helper) {
       String n = "NULLIF(" + pairCount(x, y) + ", 0)";
       String sum = pairSum(x, y);
-      String sumsq = "SUM(CASE WHEN " + pairParens(y) + " IS NOT NULL THEN (0.0E0+" +
-         pairParens(x) + ") * (0.0E0+" + pairParens(x) + ") END)";
+      String sumsq = "SUM(CASE WHEN " + pairParens(y) + " IS NOT NULL THEN " +
+         toDouble("0.0E0+", pairParens(x), helper) + " * " +
+         toDouble("0.0E0+", pairParens(x), helper) + " END)";
 
-      return "((0.0E0+" + sumsq + ") * " + n + " - ((0.0E0 + " + sum + ") * " + sum +
-         " ))/((0.0E0 + " + n + ") * " + n + ")";
+      return "(" + toDouble("0.0E0+", sumsq, helper) + " * " + n + " - (" +
+         toDouble("0.0E0 + ", sum, helper) + " * " + toDoubleOperand(sum, helper) +
+         " ))/(" + toDouble("0.0E0 + ", n, helper) + " * " + n + ")";
+   }
+
+   private static boolean isClickHouse(AggregateHelper helper) {
+      return helper != null && "clickhouse".equals(helper.getDBType());
+   }
+
+   /**
+    * Promote an expression to floating point so that integer columns are not truncated by
+    * DECIMAL division. Other databases get the original text, "(" + zero + expr + ")". On
+    * ClickHouse (before 22.3) Float64 + Decimal is an illegal type combination, so the value
+    * is converted with toFloat64 instead (Bug #82307).
+    * @param zero the literal and operator that start the original text, e.g. "0.0E0+".
+    */
+   private static String toDouble(String zero, String expr, AggregateHelper helper) {
+      return isClickHouse(helper) ? "toFloat64(" + expr + ")" : "(" + zero + expr + ")";
+   }
+
+   /**
+    * Cast an operand of a product to Double on ClickHouse, where a Decimal product can overflow
+    * silently and Float32 * Decimal stays Float32. Other databases keep the expression as is.
+    */
+   private static String toDoubleOperand(String expr, AggregateHelper helper) {
+      return isClickHouse(helper) ? "toFloat64(" + expr + ")" : expr;
    }
 
    // surround with parens for expression
@@ -3103,8 +3256,10 @@ public abstract class AggregateFormula implements Serializable, Cloneable {
          !exp.substring(7, exp.length() - 2).contains("'");
    }
 
-   private static AggregateFormula[] formulas;
-   private static List<String> ids = null;
-   private static Map<String, AggregateFormula> fmap = new Object2ObjectOpenHashMap<>();
+   // shared by every thread and filled lazily on first use, so it must be safe for concurrent
+   // reads and writes, and the lazy fields must be published safely (Bug #82549)
+   private static volatile AggregateFormula[] formulas;
+   private static volatile List<String> ids = null;
+   private static final Map<String, AggregateFormula> fmap = new ConcurrentHashMap<>();
    private transient boolean composite = false;
 }

@@ -18,6 +18,7 @@
 package inetsoft.report;
 
 import inetsoft.report.internal.binding.OrderInfo;
+import inetsoft.report.internal.binding.SimpleNamedGroupInfo;
 import inetsoft.report.internal.binding.TopNInfo;
 import inetsoft.report.lens.DefaultTableLens;
 import inetsoft.report.script.formula.FormulaFunctions;
@@ -38,6 +39,8 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -159,6 +162,101 @@ class LayoutToolTest {
       assertEquals(null, LayoutTool.getFieldNameByScript(null));
    }
 
+   // #82472: a name inside a data['...'] literal is escaped for NamedCellRange, then for JavaScript.
+   @ParameterizedTest
+   @ValueSource(strings = { "plain", "a@b", "who?", "a;b", "x=y;z", "a,b", "O'Brien", "a^_^b",
+                            "back\\slash", "end\\", "a\\@b", "v a{b}&c", "say \"hi\"" })
+   void escapeColNameInLiteralSurvivesJavaScriptAndNamedCellRange(String name) throws Exception {
+      String literal = escapeColNameInLiteral(name);
+      // what the JavaScript engine makes of the literal is the text NamedCellRange parses
+      assertEquals(name, new NamedCellRange(evalLiteral(literal) + "@g:$g").getColumn());
+      assertEquals(name, LayoutTool.getFieldNameByScript("data['" + literal + "@g:$g']"));
+      assertEquals(name, LayoutTool.getFieldNameByScript("data['" + literal + "']"));
+   }
+
+   @Test
+   void escapeColNameInLiteralWritesTheTwoLayers() throws Exception {
+      assertEquals("a" + BS + BS + "@b", escapeColNameInLiteral("a@b"));
+      assertEquals("a" + BS + BS + BS + BS + "b", escapeColNameInLiteral("a" + BS + "b"));
+      assertEquals("a" + BS + BS + "^_" + BS + BS + "^b", escapeColNameInLiteral("a^_^b"));
+      assertEquals("O" + BS + "'Brien", escapeColNameInLiteral("O'Brien"));
+      assertEquals("plain name", escapeColNameInLiteral("plain name"));
+   }
+
+   // the text written before #82472 (one backslash before the specials) is still read back
+   @ParameterizedTest
+   @ValueSource(strings = { "a@b", "a,b", "a?b", "a;b", "O'Brien", "plain" })
+   void oldSingleBackslashFormatIsStillReadBack(String name) throws Exception {
+      String old = "data['" + escapeColName(name) + "@g:$g']";
+      assertEquals(name, LayoutTool.getFieldNameByScript(old));
+      assertEquals(name, getGroupName("toList(data['" + escapeColName(name) + "'],'sort=asc')",
+                                      "data"));
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "plain", "a@b", "who?", "a;b", "x=y;z", "a,b", "O'Brien", "a^_^b",
+                            "back\\slash", "end\\" })
+   void getGroupNameReadsTheGroupFromTheScript(String name) throws Exception {
+      String script = "toList(data['" + escapeColNameInLiteral(name) + "'],'sort=asc')";
+      assertEquals(name, getGroupName(script, "data"));
+   }
+
+   /** The text a JavaScript string literal evaluates to: two backslashes to one, and a quote kept. */
+   private static String evalLiteral(String literal) {
+      StringBuilder buf = new StringBuilder();
+
+      for(int i = 0; i < literal.length(); i++) {
+         char c = literal.charAt(i);
+
+         if(c == BS_CHAR && i + 1 < literal.length() &&
+            (literal.charAt(i + 1) == BS_CHAR || literal.charAt(i + 1) == (char) 39 ||
+             literal.charAt(i + 1) == (char) 34))
+         {
+            c = literal.charAt(++i);
+         }
+
+         buf.append(c);
+      }
+
+      return buf.toString();
+   }
+
+   private static final char BS_CHAR = (char) 92;
+
+   // escapeOptionColName (#82487): the text is the content of a single quoted script literal, that
+   // the option parser reads again. Three backslashes + quote and two backslashes + c reach the
+   // option parser as \' and \c; nothing else is doubled.
+   @ParameterizedTest
+   @ValueSource(strings = { ",", "\"", "(", ")" })
+   void escapeOptionColNameEscapesEachSpecialCharacterTwice(String special) {
+      assertEquals("a" + BS + BS + special + "b", LayoutTool.escapeOptionColName("a" + special + "b"));
+   }
+
+   @Test
+   void escapeOptionColNameEscapesAnApostropheForTheLiteralAndTheOptions() {
+      assertEquals("O" + BS + BS + BS + "'Brien", LayoutTool.escapeOptionColName("O'Brien"));
+   }
+
+   @Test
+   void escapeOptionColNameKeepsNestedParenthesesAndEscapesUnpairedOnes() {
+      assertEquals("Year(Date)", LayoutTool.escapeOptionColName("Year(Date)"));
+      assertEquals("a(b)c", LayoutTool.escapeOptionColName("a(b)c"));
+      assertEquals("x" + BS + BS + ")y" + BS + BS + "(z",
+                   LayoutTool.escapeOptionColName("x)y(z"));
+      assertEquals(BS + BS + "(x", LayoutTool.escapeOptionColName("(x"));
+   }
+
+   @Test
+   void escapeOptionColNameEscapesTheOtherMarkersLikeEscapeColName() throws Exception {
+      for(String name : new String[] { "a?b", "a@b", "a{b}", "a=b;c&d", "a:b", "[x", "100%",
+                                       "a|b", "plain", "a b", "", "年度" })
+      {
+         assertEquals(escapeColName(name), LayoutTool.escapeOptionColName(name), name);
+      }
+
+      assertNull(LayoutTool.escapeOptionColName(null));
+   }
+
    private static GroupRef group(String name) {
       ColumnRef col = new ColumnRef(new AttributeRef(name));
       col.setDataType(XSchema.STRING);
@@ -212,9 +310,11 @@ class LayoutToolTest {
    }
 
    @ParameterizedTest
-   @ValueSource(strings = { "a?b", "a@b", "a{b", "a}b", "a,b", "a=b", "a;b", "a&b", "a'b", "a:b" })
+   @ValueSource(strings = { "a?b", "a@b", "a{b", "a}b", "a,b", "a=b", "a;b", "a&b", "a'b", "a:b",
+                            "a^_^b", "a\\b", "end\\" })
    void createGroupCondQualifierParsesBackToTheGroupName(String name) throws Exception {
-      assertEquals(Set.of(name), groupKeys(groupCond(group(name), false)));
+      // the qualifier is the text inside a data['...'] literal: JavaScript reads it first
+      assertEquals(Set.of(name), groupKeys(evalLiteral(groupCond(group(name), false))));
    }
 
    // pinned current behavior: the sub-top-N expression lists the group by its row value
@@ -226,17 +326,20 @@ class LayoutToolTest {
       assertTrue(cond.endsWith("inGroups([\"g\",rowValue[\"g\"]], \"Others \")"), cond);
    }
 
-   // pinned current behavior of a top-N group with Others
+   // pinned current behavior of a top-N group with Others. The group lists a null and an empty
+   // string as one blank group (Bug #82990), so a null and an empty string also compare equal
    @Test
    void createGroupCondPinsTheTopNOthersExpression() {
       GroupRef group = group("g");
       group.setTopN(topN(true));
       String cond = groupCond(group, false);
       assertTrue(cond.startsWith("?("), cond);
-      assertTrue(cond.contains("inArray($g[\"*\"], rowValue[\"g\"])"), cond);
+      assertTrue(cond.contains("inArrayBlankMerged($g[\"*\"], rowValue[\"g\"])"), cond);
       // the Others branch selects the rows that are NOT in the top-N list
-      assertTrue(cond.contains("\"Others \" ? !inArray($g[\"*\"], rowValue[\"g\"]) : "), cond);
-      assertTrue(cond.endsWith(" : rowValue[\"g\"] == $g[\".\"])"), cond);
+      assertTrue(cond.contains("\"Others \" ? !inArrayBlankMerged($g[\"*\"], rowValue[\"g\"]) : "),
+                 cond);
+      assertTrue(cond.endsWith(" : (rowValue[\"g\"] == $g[\".\"] || " +
+                               "isBlankPair(rowValue[\"g\"], $g[\".\"])))"), cond);
    }
 
    // control of the test above: a top-N group without Others adds neither the Others branch nor
@@ -256,7 +359,8 @@ class LayoutToolTest {
       group.setTopN(topN(true));
       String cond = groupCond(group, true);
       assertFalse(cond.contains("inGroups("), cond);
-      assertTrue(cond.contains("\"Others \" ? !inArray($g[\"*\"], rowValue[\"g\"]) : "), cond);
+      assertTrue(cond.contains("\"Others \" ? !inArrayBlankMerged($g[\"*\"], rowValue[\"g\"]) : "),
+                 cond);
    }
 
    @Test
@@ -306,6 +410,80 @@ class LayoutToolTest {
       assertEquals(1, groupKeys(cond).size());
    }
 
+   // Bug #82916: the rowValue[..] read of the group column, in the group spec (named group, date
+   // group with an interval) or in the condition (Top N with Others, sub-top-N inGroups), must not
+   // hold a '?', ';' or '@' that NamedCellRange takes for a marker of the range.
+   @ParameterizedTest
+   @ValueSource(strings = { "?", "a?b", "?x", "a;b", "a@b", "a@b?c;d" })
+   void createGroupCondKeepsTheMarkersOfTheColumnNameOutOfTheRowValueRead(String name)
+      throws Exception
+   {
+      GroupRef named = group(name);
+      SNamedGroupInfo info = new SimpleNamedGroupInfo();
+      info.setGroupValue("Coast", new ArrayList<>(List.of("East")));
+      named.getOrderInfo().setNamedGroupInfo(info);
+      named.getOrderInfo().setOthers(OrderInfo.GROUP_OTHERS);
+
+      GroupRef others = group(name);
+      others.setTopN(topN(true));
+      GroupRef subTopN = group(name);
+      subTopN.setTopN(topN(false));
+
+      ColumnRef col = new ColumnRef(new AttributeRef(name));
+      col.setDataType(XSchema.DATE);
+      GroupRef date = new GroupRef(col);
+      OrderInfo order = new OrderInfo();
+      order.setInterval(2, DateRangeRef.YEAR_INTERVAL);
+      date.setOrderInfo(order);
+
+      Map<String, String> conds = Map.of(
+         "named", groupCond(named, false), "top N with Others", groupCond(others, false),
+         "sub-top-N", groupCond(subTopN, true), "date interval 2", groupCond(date, false));
+
+      for(Map.Entry<String, String> e : conds.entrySet()) {
+         String cond = e.getValue();
+         assertTrue(cond.contains("rowValue["), e.getKey() + ": " + cond);
+         NamedCellRange range = new NamedCellRange("col" + evalLiteral(cond));
+         assertEquals("col", range.getColumn(), e.getKey() + ": " + cond);
+         // the read must still be of this column: decode every rowValue[..] back to the name
+         List<String> reads = rowValueNames(evalLiteral(cond));
+         assertFalse(reads.isEmpty(), e.getKey() + ": " + cond);
+         assertEquals(cond.split("rowValue\\[", -1).length - 1, reads.size(),
+                      e.getKey() + ": every rowValue read is decodable: " + cond);
+         reads.forEach(read -> assertEquals(name, read, e.getKey() + ": " + cond));
+      }
+
+      assertEquals(1, groupKeys(evalLiteral(conds.get("named"))).size());
+      assertEquals(1, groupKeys(evalLiteral(conds.get("date interval 2"))).size());
+   }
+
+   /**
+    * The column names read by the rowValue[..] expressions of a condition, decoded from a
+    * String.fromCharCode(..) argument or a plain double-quoted literal.
+    */
+   private static List<String> rowValueNames(String cond) {
+      List<String> names = new ArrayList<>();
+      java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+         "rowValue\\[(?:String\\.fromCharCode\\(([0-9,]+)\\)|\"([A-Za-z0-9 _.-]*)\")\\]").matcher(cond);
+
+      while(m.find()) {
+         if(m.group(1) != null) {
+            StringBuilder buf = new StringBuilder();
+
+            for(String code : m.group(1).split(",")) {
+               buf.append((char) Integer.parseInt(code));
+            }
+
+            names.add(buf.toString());
+         }
+         else {
+            names.add(m.group(2));
+         }
+      }
+
+      return names;
+   }
+
    @Test
    void everyGeneratedDateOptionIsAcceptedByToList() {
       java.util.Date date = new java.util.Date(1615790710000L);
@@ -326,10 +504,44 @@ class LayoutToolTest {
       assertFalse(cond.contains("$g2[\"*\"]"), cond);
    }
 
+   @Test
+   void quoteValueKeepsPlainStringsAsLiteralsAndEncodesTheOthers() throws Exception {
+      // #82483: the member values and names of a named group spec are in several escape contexts
+      assertEquals("\"plain text-1.x_y\"", quoteValue("plain text-1.x_y"));
+      assertEquals("\"\"", quoteValue(""));
+      assertEquals("String.fromCharCode(97,39,98)", quoteValue("a'b"));
+      assertEquals("String.fromCharCode(97,58,98,59,63,10,92,34)", quoteValue("a:b;?\n\\\""));
+      assertEquals("String.fromCharCode(94,95,94)", quoteValue("^_^"));
+      assertEquals("String.fromCharCode(55357,56832)", quoteValue("😀"));
+      // other types keep their form
+      assertEquals("Number(5)", quoteValue(5));
+      assertEquals("Boolean(true)", quoteValue(true));
+      assertEquals("new Date(0)", quoteValue(new java.util.Date(0)));
+      assertEquals("String.fromCharCode(97,58),\"b\"", quoteValue(new String[] { "a:", "b" }));
+   }
+
+   private static String quoteValue(Object value) throws Exception {
+      Method method = LayoutTool.class.getDeclaredMethod("quoteValue", Object.class);
+      method.setAccessible(true);
+      return (String) method.invoke(null, value);
+   }
+
    private static String escapeColName(String name) throws Exception {
       Method method = LayoutTool.class.getDeclaredMethod("escapeColName", String.class);
       method.setAccessible(true);
       return (String) method.invoke(null, name);
+   }
+
+   private static String escapeColNameInLiteral(String name) throws Exception {
+      Method method = LayoutTool.class.getDeclaredMethod("escapeColNameInLiteral", String.class);
+      method.setAccessible(true);
+      return (String) method.invoke(null, name);
+   }
+
+   private static String getGroupName(String cname, String var) throws Exception {
+      Method method = LayoutTool.class.getDeclaredMethod("getGroupName", String.class, String.class);
+      method.setAccessible(true);
+      return (String) method.invoke(null, cname, var);
    }
 
    private static String getGroupColumnName(TableLens base, TableCellBinding cell) throws Exception {

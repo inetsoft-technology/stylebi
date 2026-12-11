@@ -57,6 +57,7 @@ public class VSFieldValue implements AssetObject, Comparable {
     */
    public VSFieldValue(String name, Object value, boolean strictNull) {
       this(name, Tool.getDataString(value));
+      this.floatData = value instanceof Float;
 
       if(strictNull) {
          setNullValueIsObjectNull(value == null);
@@ -83,6 +84,22 @@ public class VSFieldValue implements AssetObject, Comparable {
     */
    public boolean isStringData() {
       return strType;
+   }
+
+   /**
+    * Set whether the value is the text of a single precision (float) cell. The text of a float
+    * is its shortest float text (e.g. 0.1 for the float nearest to 0.1), which is not the
+    * double 0.1, so the condition on it must be built around the float. (Bug #83008)
+    */
+   public void setFloatData(boolean floatData) {
+      this.floatData = floatData;
+   }
+
+   /**
+    * Check if the value is the text of a single precision (float) cell.
+    */
+   public boolean isFloatData() {
+      return floatData;
    }
 
    /**
@@ -184,6 +201,10 @@ public class VSFieldValue implements AssetObject, Comparable {
          writer.print(" strType=\"" + strType + "\"");
       }
 
+      if(floatData) {
+         writer.print(" floatData=\"true\"");
+      }
+
       writer.println(">");
 
       if(fieldValue != null) {
@@ -209,6 +230,8 @@ public class VSFieldValue implements AssetObject, Comparable {
       if(s != null) {
          strType = true;
       }
+
+      floatData = "true".equals(Tool.getAttribute(tag, "floatData"));
 
       NodeList list = Tool.getChildNodesByTagName(tag, "VSValue");
 
@@ -292,6 +315,7 @@ public class VSFieldValue implements AssetObject, Comparable {
    private VSValue fieldValue;
    private VSValue fieldValue2;
    private boolean strType;
+   private boolean floatData;
    private boolean nullValueIsObjectNull = true;
 
    private static final Logger LOG = LoggerFactory.getLogger(VSFieldValue.class);

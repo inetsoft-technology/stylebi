@@ -711,7 +711,8 @@ public class BaseTableShowDetailsService extends BaseTableService<ShowDetailsEve
                   cond.setOperation(val == null || val.toString().length() == 0 ?
                                        Condition.NULL : Condition.EQUAL_TO);
                   cond.addValue(val);
-                  list.append(new ConditionItem(column, cond, 0));
+                  // a blank cell is '' or null (82547)
+                  VSUtil.appendCondition(list, VSUtil.createBlankCondition(column, cond), 0);
                   list.append(new JunctionOperator(JunctionOperator.AND, 0));
                }
 
@@ -743,6 +744,7 @@ public class BaseTableShowDetailsService extends BaseTableService<ShowDetailsEve
                cond.setConvertingType(false);
                cond.setOperation(Condition.NULL);
                cond.setNegated(true);
+               // the rows the aggregate counts: a measure value '' is a value, not null (82547)
                list.append(new ConditionItem(column, cond, 0));
                condList.add(list);
             }

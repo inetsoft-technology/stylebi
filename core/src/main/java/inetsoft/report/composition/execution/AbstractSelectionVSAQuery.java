@@ -30,7 +30,10 @@ import inetsoft.report.script.viewsheet.CompositeVSAScriptable;
 import inetsoft.report.script.viewsheet.VSAScriptable;
 import inetsoft.uql.*;
 import inetsoft.uql.asset.*;
+import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.XSchema;
+import java.math.BigDecimal;
 import inetsoft.uql.util.TableLoadException;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.*;
@@ -114,12 +117,15 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
       ColumnSelection columns2 = (ColumnSelection) columns.clone();
       columns.clear();
       SortInfo sinfo = new SortInfo();
+      List<DataRef> missing = new ArrayList<>();
 
       for(DataRef ref : refs) {
-         ColumnRef column = VSUtil.getVSColumnRef((ColumnRef) ref);
-         column = (ColumnRef) columns2.getAttribute(column.getName());
+         ColumnRef column = findBoundColumn(columns2, (ColumnRef) ref);
 
-         if(column != null) {
+         if(column == null) {
+            missing.add(ref);
+         }
+         else {
             column.setVisible(true);
             columns.addAttribute(column);
 
@@ -136,6 +142,13 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
          }
       }
 
+      // none of the bound columns is in the table (e.g. removed from the worksheet): don't
+      // run a query without a bound column, its result depends on the engine (82321)
+      if(refs.length > 0 && missing.size() == refs.length) {
+         LOG.warn("Column not found in table assembly \"{}\" of {}: {}", tname, vname, missing);
+         return null;
+      }
+
       for(int i = 0; i < columns2.getAttributeCount(); i++) {
          ColumnRef column = (ColumnRef) columns2.getAttribute(i);
 
@@ -150,6 +163,27 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
       tassembly.setSortInfo(sinfo);
 
       return tassembly;
+   }
+
+   /**
+    * Find the table column of a bound ref: by the viewsheet column name first, then by the
+    * name and the caption of the bound attribute, as the time slider and calendar do.
+    * Also used by the mv TransformationDescriptor to skip a selection whose column is missing.
+    */
+   public static ColumnRef findBoundColumn(ColumnSelection columns, ColumnRef ref) {
+      ColumnRef column = VSUtil.getVSColumnRef(ref);
+      column = (ColumnRef) columns.getAttribute(column.getName());
+      DataRef dref = ref.getDataRef();
+
+      if(column == null && dref != null) {
+         column = (ColumnRef) columns.getAttribute(dref.getName());
+      }
+
+      if(column == null && dref instanceof AttributeRef) {
+         column = (ColumnRef) columns.getAttribute(((AttributeRef) dref).getCaption());
+      }
+
+      return column;
    }
 
    // check if dynamic (var) condition on table or sub tables
@@ -455,6 +489,21 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
          value = svalue.getOriginalLabel();
       }
 
+      // a whole number above 2^53 of a double column keeps its exact value, so the item
+      // 2^53+1 is not labelled 2^53 (83027)
+      if(value != null && XSchema.DOUBLE.equals(dtype)) {
+         try {
+            Object exact = Condition.parseDoubleValue(value.trim());
+
+            if(exact instanceof BigDecimal) {
+               return exact;
+            }
+         }
+         catch(NumberFormatException ignore) {
+            // not a plain number, convert it as before
+         }
+      }
+
       return Tool.getData(dtype, value, true);
    }
 
@@ -711,11 +760,7 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
 
             // need to run a separate query for every data ref
             for(DataRef ref : assembly.getDataRefs()) {
-               VSDimensionRef vsDimensionRef = new VSDimensionRef();
-               vsDimensionRef.setDataRef(ref);
-               vsDimensionRef.setGroupColumnValue(ref.getName());
-               vsDimensionRef.setDataType(ref.getDataType());
-               vsDimensionRef.setDateLevel(DateRangeRef.NONE);
+               VSDimensionRef vsDimensionRef = createMeasureDimensionRef(ref);
                dimRefs.add(vsDimensionRef);
 
                VSCrosstabInfo cinfo = new VSCrosstabInfo();
@@ -810,6 +855,7 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
                      final Map<SelectionSet.Tuple, Formula> formulaMap =
                         measureAggregation.getFormulas();
                      int row = 1;
+                     final Set<SelectionSet.Tuple> seenKeys = new HashSet<>();
 
                      while(lens.moreRows(row)) {
                         Object[] values = new Object[dimRefs.size()];
@@ -821,7 +867,8 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
                               values[i] = null;
                            }
 
-                           values[i] = SelectionSet.normalize(values[i]);
+                           values[i] = SelectionSet.normalize(
+                              toMeasureKey(values[i], dimRefs.get(i).getDataType()));
                         }
 
                         SelectionSet.Tuple setval = new SelectionSet.Tuple(values, dimRefs.size());
@@ -830,6 +877,13 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
                         if(formula == null) {
                            formula = new NoneFormula();
                            formulaMap.put(setval, formula);
+                        }
+
+                        if(!seenKeys.add(setval)) {
+                           // NoneFormula keeps the last value, so a second row of the same key
+                           // (the query grouped finer than the selection item) is not combined
+                           LOG.debug("Calc field measure query of {} returned more than one" +
+                                    " row for a selection item", vname);
                         }
 
                         formula.addValue(lens.getObject(row, dimRefs.size()));
@@ -850,6 +904,45 @@ public class AbstractSelectionVSAQuery extends VSAQuery implements SelectionVSAQ
       finally {
          box.releaseTemporaryBox(tempBox);
       }
+   }
+
+   /**
+    * Create the row header of the measure query for a selection data ref. The measure of a
+    * selection item is keyed by SelectionSet.normalize, which stands a TIME value for its second,
+    * so a TIME column is grouped to the second as well. Grouped at full precision, the rows of
+    * one second come back separately (a pushed down GROUP BY does not merge them) and the fold
+    * into the one NoneFormula per item keeps only the last of them. SECOND_DATE_GROUP is the
+    * truncate-to-the-second level (hh:mm:ss), not the second-of-minute part.
+    */
+   static VSDimensionRef createMeasureDimensionRef(DataRef ref) {
+      VSDimensionRef vsDimensionRef = new VSDimensionRef();
+      vsDimensionRef.setDataRef(ref);
+      vsDimensionRef.setGroupColumnValue(ref.getName());
+      vsDimensionRef.setDataType(ref.getDataType());
+      // a TIME_INSTANT item is one second as well (see SelectionSet.normalize)
+      vsDimensionRef.setDateLevel(XSchema.TIME.equals(ref.getDataType()) ||
+                                     XSchema.TIME_INSTANT.equals(ref.getDataType()) ?
+                                     DateRangeRef.SECOND_INTERVAL : DateRangeRef.NONE);
+      return vsDimensionRef;
+   }
+
+   /**
+    * The group value of a TIME dimension grouped to the second is a time of the day. Databases
+    * without a time-only second function (e.g. SQL Server, Sybase) return the group as a
+    * datetime (1900-01-01 hh:mm:ss), which would not match the java.sql.Time item key, so
+    * it is converted back to the time of the day.
+    */
+   static Object toMeasureKey(Object value, String dataType) {
+      if(XSchema.TIME.equals(dataType) && value instanceof Date &&
+         !(value instanceof java.sql.Time))
+      {
+         Calendar cal = Calendar.getInstance();
+         cal.setTime((Date) value);
+         return new java.sql.Time(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE),
+                                  cal.get(Calendar.SECOND));
+      }
+
+      return value;
    }
 
    private static final Logger LOG = LoggerFactory.getLogger(AbstractSelectionVSAQuery.class);

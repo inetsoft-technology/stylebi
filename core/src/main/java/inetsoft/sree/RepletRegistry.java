@@ -176,6 +176,54 @@ public class RepletRegistry implements Serializable {
    }
 
    /**
+    * Queue an event of a folder change made while holding this registry's monitor. The events
+    * are fired by {@link #firePendingEvents()} once the outermost call has released the monitor.
+    * Bug #83369, listeners must not run under the monitor: the RepletEngine listener takes
+    * RepletEngine.writeLock, and RepletEngine holds that lock while it calls this registry.
+    */
+   private void queueEvent(String src, String name, Object oval, Object nval) {
+      assert Thread.holdsLock(this);
+      pendingEvents.add(new PendingEvent(Thread.currentThread(), src, name, oval, nval));
+   }
+
+   /**
+    * Fire the events this thread queued, in order, through {@link #fireEvent}, unless this
+    * thread still holds the monitor (a nested call), in which case the outermost call fires them.
+    * Only this thread's events are taken, so that the listeners have run when its call returns.
+    */
+   private void firePendingEvents() {
+      if(Thread.holdsLock(this)) {
+         return;
+      }
+
+      List<PendingEvent> events = new ArrayList<>();
+
+      synchronized(this) {
+         if(pendingEvents.isEmpty()) {
+            return;
+         }
+
+         Thread thread = Thread.currentThread();
+
+         for(Iterator<PendingEvent> i = pendingEvents.iterator(); i.hasNext(); ) {
+            PendingEvent event = i.next();
+
+            if(event.thread() == thread) {
+               events.add(event);
+               i.remove();
+            }
+         }
+      }
+
+      for(PendingEvent event : events) {
+         fireEvent(event.src(), event.name(), event.oval(), event.nval());
+      }
+   }
+
+   private record PendingEvent(Thread thread, String src, String name, Object oval, Object nval) {
+   }
+
+   /**
     * Reload registry.
     */
    protected void reload() {
@@ -347,8 +395,19 @@ public class RepletRegistry implements Serializable {
    /**
     * Remove the folder and all the replets inside it.
     */
-   public synchronized boolean removeFolder(String folderName, boolean transaction,
-                                            boolean saveBeforeEvent, boolean fireEvent)
+   public boolean removeFolder(String folderName, boolean transaction,
+                               boolean saveBeforeEvent, boolean fireEvent)
+   {
+      try {
+         return removeFolder0(folderName, transaction, saveBeforeEvent, fireEvent);
+      }
+      finally {
+         firePendingEvents();
+      }
+   }
+
+   private synchronized boolean removeFolder0(String folderName, boolean transaction,
+                                              boolean saveBeforeEvent, boolean fireEvent)
    {
       if("/".equals(folderName) || Tool.MY_DASHBOARD.equals(folderName)) {
          return false;
@@ -364,8 +423,8 @@ public class RepletRegistry implements Serializable {
             changed = true;
 
             if(fireEvent) {
-               fireEvent("registry_" + (folder.equals(folderName) && transaction),
-                         REMOVE_FOLDER_EVENT, folder, folder);
+               queueEvent("registry_" + (folder.equals(folderName) && transaction),
+                          REMOVE_FOLDER_EVENT, folder, folder);
             }
          }
       }
@@ -381,7 +440,7 @@ public class RepletRegistry implements Serializable {
          }
 
          if(fireEvent) {
-            fireEvent("registry_", CHANGE_EVENT, null, null);
+            queueEvent("registry_", CHANGE_EVENT, null, null);
          }
       }
 
@@ -390,9 +449,7 @@ public class RepletRegistry implements Serializable {
       return true;
    }
 
-   public synchronized boolean removeFolder(String folderName, boolean transaction,
-                                            boolean saveBeforeEvent)
-   {
+   public boolean removeFolder(String folderName, boolean transaction, boolean saveBeforeEvent) {
       return removeFolder(folderName, transaction, saveBeforeEvent, true);
    }
 
@@ -419,7 +476,16 @@ public class RepletRegistry implements Serializable {
    /**
     * Add a new folder.
     */
-   private synchronized boolean addFolder(String folder, boolean transaction, boolean fireEvent)
+   private boolean addFolder(String folder, boolean transaction, boolean fireEvent) {
+      try {
+         return addFolder0(folder, transaction, fireEvent);
+      }
+      finally {
+         firePendingEvents();
+      }
+   }
+
+   private synchronized boolean addFolder0(String folder, boolean transaction, boolean fireEvent)
    {
       if(folder == null || folder.isEmpty()) {
          return false;
@@ -451,11 +517,11 @@ public class RepletRegistry implements Serializable {
          getFolderMap().put(folder, folder);
 
          if(fireEvent) {
-            fireEvent("registry_" + transaction, ADD_FOLDER_EVENT, folder, folder);
+            queueEvent("registry_" + transaction, ADD_FOLDER_EVENT, folder, folder);
          }
 
          if(transaction && fireEvent) {
-            fireEvent("registry_", CHANGE_EVENT, null, null);
+            queueEvent("registry_", CHANGE_EVENT, null, null);
          }
       }
 
@@ -521,7 +587,18 @@ public class RepletRegistry implements Serializable {
     * @param oldFolderName old folder name.
     * @param newFolderName new folder name.
     */
-   public synchronized String changeFolder(String oldFolderName, String newFolderName, Principal principal) {
+   public String changeFolder(String oldFolderName, String newFolderName, Principal principal) {
+      try {
+         return changeFolder0(oldFolderName, newFolderName, principal);
+      }
+      finally {
+         firePendingEvents();
+      }
+   }
+
+   private synchronized String changeFolder0(String oldFolderName, String newFolderName,
+                                             Principal principal)
+   {
       Catalog catalog = Catalog.getCatalog();
 
       if(oldFolderName == null) {
@@ -566,7 +643,7 @@ public class RepletRegistry implements Serializable {
       }
 
       if(changed) {
-         fireEvent("registry_", CHANGE_EVENT, null, null);
+         queueEvent("registry_", CHANGE_EVENT, null, null);
       }
 
       return "true";
@@ -586,7 +663,8 @@ public class RepletRegistry implements Serializable {
          getFolderContextmap().put(nfolder, context);
       }
 
-      fireEvent("registry_" + transaction, RENAME_FOLDER_EVENT, ofolder, nfolder);
+      // only called by changeFolder0, which fires the queued events after releasing the monitor
+      queueEvent("registry_" + transaction, RENAME_FOLDER_EVENT, ofolder, nfolder);
    }
 
    /**
@@ -746,7 +824,16 @@ public class RepletRegistry implements Serializable {
    /**
     * Save the registry to a registry file.
     */
-   public synchronized void save() throws Exception {
+   public void save() throws Exception {
+      try {
+         save0();
+      }
+      finally {
+         firePendingEvents();
+      }
+   }
+
+   private synchronized void save0() throws Exception {
       // Bug #79856, a save during or just after an id change of the organization would recreate
       // the registry file that the change moved away, and be lost
       OrgIdChangeGuard.checkWritable(orgID);
@@ -825,8 +912,8 @@ public class RepletRegistry implements Serializable {
       }
 
       if(reloaded) {
-         fireEvent("registry_", RELOAD_EVENT, null, null);
-         fireEvent("registry_", CHANGE_EVENT, null, null);
+         queueEvent("registry_", RELOAD_EVENT, null, null);
+         queueEvent("registry_", CHANGE_EVENT, null, null);
       }
    }
 
@@ -1333,6 +1420,8 @@ public class RepletRegistry implements Serializable {
 
    private boolean noMyreports = false; // true to disable My Reports
    private final String orgID;
+   // events queued under the monitor, see queueEvent(); guarded by this
+   private final List<PendingEvent> pendingEvents = new ArrayList<>();
    // folder names -> folder name
    protected Hashtable<String, String> folders = new Hashtable<>();
    // folder name -> a context of a folder

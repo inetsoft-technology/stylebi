@@ -22,6 +22,7 @@ import inetsoft.uql.*;
 import inetsoft.uql.asset.ColumnRef;
 import inetsoft.uql.erm.AttributeRef;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.XSchema;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.Tag;
@@ -29,7 +30,9 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import java.math.BigDecimal;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration(classes = { BaseTestConfiguration.class, SwapperTestConfiguration.class }, initializers = ConfigurationContextInitializer.class)
@@ -70,5 +73,34 @@ class SelectionTreeVSAssemblyTest {
       final ConditionList actual = tree.getConditionList();
 
       assertEquals(expected, actual);
+   }
+
+   /**
+    * Bug #83027: a node of a double column above 2^53 selects its own value, not the value
+    * a double rounds it to.
+    */
+   @Test
+   void selectedNodeAboveTwoPow53KeepsExactValue() {
+      final Viewsheet vs = new Viewsheet();
+      final SelectionTreeVSAssembly tree = new SelectionTreeVSAssembly(vs, "SelectionTree");
+      final ColumnRef ref1 = new ColumnRef(new AttributeRef("Query", "col1"));
+      ref1.setDataType(XSchema.DOUBLE);
+      tree.setDataRefs(new DataRef[] {ref1});
+
+      final SelectionList list = new SelectionList();
+      final SelectionList stateList = new SelectionList();
+      final SelectionValue val = new SelectionValue("9007199254740993", "9007199254740993");
+      val.setSelected(true);
+      list.addSelectionValue(val);
+      stateList.addSelectionValue(val);
+      tree.setSelectionList(list);
+      tree.setStateSelectionList(stateList);
+
+      final ConditionList actual = tree.getConditionList();
+      assertNotNull(actual);
+      final Condition cond = ((ConditionItem) actual.getItem(0)).getXCondition() instanceof Condition ?
+         (Condition) ((ConditionItem) actual.getItem(0)).getXCondition() : null;
+      assertNotNull(cond);
+      assertEquals(new BigDecimal("9007199254740993"), cond.getValue(0));
    }
 }

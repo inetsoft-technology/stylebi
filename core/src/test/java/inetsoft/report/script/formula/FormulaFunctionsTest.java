@@ -279,8 +279,64 @@ public class FormulaFunctionsTest {
          // the kept rows are re-sorted in the sort direction when sort2 is not given
          // (#81071), so sort=desc,maxrows=2 returns 4,3
          Arguments.of(four, "sort=desc,maxrows=2", new Object[] { 4, 3 }),
-         Arguments.of(four, "sort=desc,sort2=desc,maxrows=2", new Object[] { 4, 3 })
+         Arguments.of(four, "sort=desc,sort2=desc,maxrows=2", new Object[] { 4, 3 }),
+         // Bug #82990: a null and an empty string are two values by default (#82397); with
+         // mergeblank they are one value, the empty string. One of them alone is kept as is
+         Arguments.of(new Object[] { "b", null, "", "a" }, "sort=asc",
+                      new Object[] { null, "", "a", "b" }),
+         Arguments.of(new Object[] { "b", null, "", "a", null }, "sort=asc,mergeblank=true",
+                      new Object[] { "", "a", "b" }),
+         Arguments.of(new Object[] { "", "b", null }, "sort=false,mergeblank=true",
+                      new Object[] { "", "b" }),
+         Arguments.of(new Object[] { "b", null, "a" }, "sort=asc,mergeblank=true",
+                      new Object[] { null, "a", "b" }),
+         Arguments.of(new Object[] { "b", "", "a" }, "sort=asc,mergeblank=true",
+                      new Object[] { "", "a", "b" }),
+         Arguments.of(new Object[] { "b", null, "", "a" }, "sort=asc,mergeblank=false",
+                      new Object[] { null, "", "a", "b" })
       );
+   }
+
+   /** Region/Total = null 1.5, "" 1.0, a 2.0, b 2.2. */
+   private static DefaultTableLens blankRegions() {
+      return new DefaultTableLens(new Object[][] {
+         { "Region", "Total" }, { null, 1.5 }, { "", 1.0 }, { "a", 2.0 }, { "b", 2.2 } });
+   }
+
+   // Bug #82990: the top 2 of a list that merges a null and an empty string rank the merged
+   // group by the rows of both (2.5), not by the empty string rows alone (1.0)
+   @Test
+   void toListTopNRanksAMergedBlankGroupByTheRowsOfBoth() {
+      String opts = "sort=desc,field=Region,sorton=sum(Total),maxrows=2";
+
+      assertArrayEquals(new Object[] { "", "b" },
+                        (Object[]) FormulaFunctions.toList(blankRegions(), opts +
+                                                           ",mergeblank=true"));
+      // without the option the two groups are ranked apart, as before
+      assertArrayEquals(new Object[] { "b", "a" },
+                        (Object[]) FormulaFunctions.toList(blankRegions(), opts));
+   }
+
+   // Bug #82990: only a null and an empty string are added as equal; an empty string is not
+   // false or 0 (JavaScript's "" == false would be)
+   @Test
+   void isBlankPairOnlyMatchesANullAndAnEmptyString() {
+      assertTrue(FormulaFunctions.isBlankPair(null, ""));
+      assertTrue(FormulaFunctions.isBlankPair("", null));
+      assertTrue(FormulaFunctions.isBlankPair(null, null));
+      assertFalse(FormulaFunctions.isBlankPair("", false));
+      assertFalse(FormulaFunctions.isBlankPair(null, 0));
+      assertFalse(FormulaFunctions.isBlankPair("a", "a"));
+   }
+
+   @Test
+   void inArrayBlankMergedTakesANullAndAnEmptyStringAsOneValue() {
+      assertTrue(FormulaFunctions.inArrayBlankMerged(new Object[] { "", "a" }, null));
+      assertTrue(FormulaFunctions.inArrayBlankMerged(new Object[] { null, "a" }, ""));
+      assertTrue(FormulaFunctions.inArrayBlankMerged(new Object[] { "", "a" }, "a"));
+      assertFalse(FormulaFunctions.inArrayBlankMerged(new Object[] { true, false }, null));
+      assertFalse(FormulaFunctions.inArrayBlankMerged(new Object[] { 0, 1 }, ""));
+      assertFalse(FormulaFunctions.inArrayBlankMerged(new Object[] { "a" }, null));
    }
 
    @ParameterizedTest
@@ -552,6 +608,17 @@ public class FormulaFunctionsTest {
       assertArrayEquals(new Object[] { "a,b", "c" }, result);
    }
 
+   // Bug #82489: an escaped semicolon stays inside the manual value, a plain one separates
+   @Test
+   void testToListManualValueEscapedSemicolonStaysOneValue() {
+      Object[] data = { "x", "a;b", "c", "d:e" };
+      assertArrayEquals(new Object[] { "c", "a;b", "d:e" }, (Object[]) FormulaFunctions.toList(
+         data, "manualvalues=c;a^__^b;d^_^e,maxrows=3"));
+      // a value without the escape reads as before: two values
+      assertArrayEquals(new Object[] { "c", "x", "d:e" }, (Object[]) FormulaFunctions.toList(
+         data, "manualvalues=c;x;d^_^e,maxrows=3"));
+   }
+
    // a quote or parenthesis in a non free-text option still protects its commas
    @Test
    void testToListSortonParenthesisStillProtectsComma() {
@@ -559,6 +626,84 @@ public class FormulaFunctionsTest {
          customerTable("O'Brien"),
          "field=customer,sorton=correl(amount,amount),maxrows=2");
       assertEquals(2, result.length);
+   }
+
+   // ---- Bug #82487: column names with , ( ) ' " in field, sorton and sorton2. LayoutTool writes
+   // them as '\x' (the text below is what the option parser receives, after the script literal)
+
+   private static String escapeName(String name) {
+      StringBuilder sb = new StringBuilder();
+
+      for(char c : name.toCharArray()) {
+         if(",()'\"".indexOf(c) >= 0) {
+            sb.append('\\');
+         }
+
+         sb.append(c);
+      }
+
+      return sb.toString();
+   }
+
+   private static DefaultTableLens rankTable(String name) {
+      return new DefaultTableLens(new Object[][] {
+         { "g " + name, "v " + name, "w " + name },
+         { "East", 10.0, 1.0 }, { "West", 20.0, 5.0 }, { "East", 30.0, 2.0 },
+         { "North", 5.0, 9.0 }, { "West", 15.0, 3.0 }
+      });
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "O'Brien", "a,b", "(x", "\"q", "x)y(z", ")a(", "a',b", "a b'",
+                            "plain", "x)y", "a(b)c", "a=b", "Year(Date)" })
+   void testToListTopNOnAColumnWithSpecialCharacters(String name) {
+      String e = escapeName(name);
+      Object[] top = (Object[]) FormulaFunctions.toList(
+         rankTable(name), "sort=desc,sort2=asc,field=g " + e + ",sorton=sum(v " + e + "),maxrows=2");
+      assertArrayEquals(new Object[] { "East", "West" }, top, name);
+
+      Object[] others = (Object[]) FormulaFunctions.toList(
+         rankTable(name),
+         "remainder=Others ,sortotherslast=true,sort=desc,sort2=asc,field=g " + e +
+         ",sorton=sum(v " + e + "),maxrows=2");
+      assertArrayEquals(new Object[] { "East", "West", "Others " }, others, name);
+   }
+
+   @ParameterizedTest
+   @ValueSource(strings = { "O'Brien", "a,b", "(x", "\"q", "x)y(z", ")a(", "plain" })
+   void testToListSortOnAColumnWithSpecialCharacters(String name) {
+      String e = escapeName(name);
+      // sorton2 only, sort by value
+      Object[] sorted = (Object[]) FormulaFunctions.toList(
+         rankTable(name), "sort=desc,field=g " + e + ",sorton2=sum(v " + e + ")");
+      assertArrayEquals(new Object[] { "East", "West", "North" }, sorted, name);
+
+      // sorton and sorton2 together, the second sort by another column
+      Object[] both = (Object[]) FormulaFunctions.toList(
+         rankTable(name), "sort=desc,sort2=asc,field=g " + e + ",sorton=sum(v " + e +
+         "),maxrows=2,sorton2=sum(w " + e + ")");
+      assertArrayEquals(new Object[] { "West", "East" }, both, name);
+   }
+
+   // a function of two columns: each column name is escaped on its own
+   @ParameterizedTest
+   @ValueSource(strings = { "O'Brien", "a,b", "(x", "x)y(z" })
+   void testToListSortonWithTwoColumnsOfSpecialNames(String name) {
+      String e = escapeName(name);
+      Object[] result = (Object[]) FormulaFunctions.toList(
+         rankTable(name), "sort=desc,field=g " + e + ",sorton=correl(v " + e + ",w " + e +
+         "),maxrows=2");
+      assertEquals(2, result.length, name);
+   }
+
+   // the new decode applies to column names only: a manual value that has a backslash before a
+   // parenthesis or a quote is data and stays as it is
+   @ParameterizedTest
+   @ValueSource(strings = { "a\\(b", "a\\)b", "a\\'b", "a\\\"b", "C:\\(temp)" })
+   void testToListManualValueWithBackslashBeforeSpecialCharacterIsUnchanged(String value) {
+      Object[] result = (Object[]) FormulaFunctions.toList(
+         new Object[] { "x", value, "c" }, "manualvalues=" + value + ";c,maxrows=2");
+      assertArrayEquals(new Object[] { value, "c" }, result, value);
    }
 
    // date option: the date part, as number or name
@@ -700,6 +845,35 @@ public class FormulaFunctionsTest {
       assertEquals(1, ((Object[]) FormulaFunctions.intersect(
          new Object[]{3.0}, new Object[]{3}, null)).length);
       assertTrue(FormulaFunctions.inArray(new Object[]{3.0}, 3));
+   }
+
+   /**
+    * Bug #82781: a whole number and a whole double are compared exactly, so two integers above
+    * 2^53 that round to the same double are not equal; equal values still match.
+    */
+   @Test
+   void inArrayComparesLongAndWholeDoubleExactly() {
+      assertFalse(FormulaFunctions.inArray(new Object[]{9007199254740993L}, 9.007199254740992E15));
+      assertFalse(FormulaFunctions.inArray(new Object[]{9.007199254740992E15}, 9007199254740993L));
+      assertTrue(FormulaFunctions.inArray(new Object[]{9007199254740994L}, 9.007199254740994E15));
+      assertTrue(FormulaFunctions.inArray(new Object[]{9.007199254740994E15}, 9007199254740994L));
+      assertFalse(FormulaFunctions.inArray(
+         new Object[]{new java.math.BigInteger("9007199254740993")}, 9.007199254740992E15));
+      assertTrue(FormulaFunctions.inArray(new Object[]{16777216}, 16777216f));
+      assertTrue(FormulaFunctions.inArray(new Object[]{Long.MIN_VALUE}, (double) Long.MIN_VALUE));
+      // small values and fractions are unchanged
+      assertTrue(FormulaFunctions.inArray(new Object[]{3L}, 3.0));
+      assertFalse(FormulaFunctions.inArray(new Object[]{3L}, 3.5));
+   }
+
+   /** Bug #82781: NaN and Infinity against a whole number do not throw and match nothing. */
+   @Test
+   void inArrayWithNaNOrInfinityAgainstALongDoesNotThrow() {
+      assertFalse(FormulaFunctions.inArray(new Object[]{9007199254740993L}, Double.NaN));
+      assertFalse(FormulaFunctions.inArray(new Object[]{Long.MAX_VALUE}, Double.POSITIVE_INFINITY));
+      assertFalse(FormulaFunctions.inArray(new Object[]{Double.NEGATIVE_INFINITY}, Long.MIN_VALUE));
+      assertFalse(FormulaFunctions.inArray(new Object[]{1L}, Float.NaN));
+      assertTrue(FormulaFunctions.inArray(new Object[]{Double.NaN, 1L}, 1.0));
    }
 
    private static double[] numbers(Object result) {
@@ -1020,5 +1194,20 @@ public class FormulaFunctionsTest {
       assertTrue(FormulaFunctions.inArray(1.0, 1.0));
       assertTrue(FormulaFunctions.inArray(2.5, 2.5));
       assertTrue(FormulaFunctions.inArray(true, true));
+   }
+
+   // Bug #82585: the script engine hands a Character back as a one-character String
+   @org.junit.jupiter.api.Test
+   void inArrayMatchesACharacterAndAOneCharacterString() {
+      assertTrue(FormulaFunctions.inArray(new Object[] { 'a', 'b' }, "b"));
+      assertTrue(FormulaFunctions.inArray(new Object[] { "a", "b" }, 'b'));
+      assertTrue(FormulaFunctions.inArray(new Object[] { 'a', 'b' }, 'b'));
+      assertFalse(FormulaFunctions.inArray(new Object[] { 'a', 'b' }, "c"));
+      assertFalse(FormulaFunctions.inArray(new Object[] { 'a', 'b' }, "bb"));
+      assertFalse(FormulaFunctions.inArray(new Object[] { 'a', 'b' }, 'c'));
+      assertTrue(FormulaFunctions.inArray(new DefaultTableLens(new Object[][] {
+         { 'a' }, { 'b' } }), "b"));
+      assertFalse(FormulaFunctions.inArray(new DefaultTableLens(new Object[][] {
+         { 'a' }, { 'b' } }), "c"));
    }
 }

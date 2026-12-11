@@ -59,6 +59,10 @@ public class RealtimeTableMetaData extends TableMetaData {
       super(name);
    }
 
+   private boolean hasColumn(String column) {
+      return column != null && colmap.containsKey(column);
+   }
+
    /**
     * Get a distinct list of column values.
     * @param column column name.
@@ -79,6 +83,24 @@ public class RealtimeTableMetaData extends TableMetaData {
       try {
          String[] columns = getColumns(refs);
          String[][] names = getColNames(refs);
+
+         // a column that was not found in the data when the meta data was built (see
+         // process()) is not available. Return null so that the caller gets the values by
+         // running its own query, without the user message ColumnsTable would add.
+         if(columns.length == 1) {
+            if(!hasColumn(columns[0]) && !hasColumn(names[0][0]) &&
+               !hasColumn(names[0][1]))
+            {
+               return null;
+            }
+         }
+         else {
+            for(String column : columns) {
+               if(!hasColumn(column)) {
+                  return null;
+               }
+            }
+         }
 
          if(columns.length == 1) {
             ColumnTable lens = (ColumnTable) getColumnTable0(columns, names);
@@ -201,6 +223,30 @@ public class RealtimeTableMetaData extends TableMetaData {
          Map<ColumnMetaData[], Set<Object>> pathselection = new HashMap<>();
          // ColumnMetaData -> List of RangeCondition
          Map<ColumnMetaData[], List<Object>> ranges = new HashMap<>();
+         // a selected string also selects the items that differ from it only by case, as the
+         // condition that filters the table treats them as equal (83527). The tree path check in
+         // find() compares the exact strings, so the columns of a tree path stay exact.
+         boolean foldCase = caseInsensitiveSelection && !cube && !Tool.isCaseSensitive();
+         Set<ColumnMetaData> exactCols = new HashSet<>();
+
+         if(foldCase) {
+            for(String key : selections.keySet()) {
+               if(key.startsWith(SelectionVSAssembly.SELECTION_PATH) &&
+                  selections.get(key).size() > 0)
+               {
+                  String[] cols = VSUtil.parseSelectionKey(
+                     key.substring(SelectionVSAssembly.SELECTION_PATH.length()));
+
+                  for(String pcol : cols) {
+                     ColumnMetaData pmeta = colmap.get(pcol);
+
+                     if(pmeta != null) {
+                        exactCols.add(pmeta);
+                     }
+                  }
+               }
+            }
+         }
 
          // create a bitmap array, with one bitmap per column selection. The
          // selected value positions are marked as 1.
@@ -300,10 +346,21 @@ public class RealtimeTableMetaData extends TableMetaData {
                   if(vidx >= 0) {
                      bitmaps[idx].set(vidx);
                   }
+
+                  if(foldCase && !exactCols.contains(cmeta)) {
+                     int[] equivalents = cmeta.getCaseInsensitiveIndexes(val);
+
+                     if(equivalents != null) {
+                        for(int eidx : equivalents) {
+                           bitmaps[idx].set(eidx);
+                        }
+                     }
+                  }
                }
             }
          }
 
+         RangeFilter[] rangeFilters = createRangeFilters(ranges);
          Set<RowKey> added = new ObjectOpenHashSet<>();
          int tcnt = tuples.size();
          final Map<SelectionSet.Tuple, Formula> formulaMap = measureAggregation.getFormulas();
@@ -316,7 +373,7 @@ public class RealtimeTableMetaData extends TableMetaData {
 
             for(int k = 0; k < fragment.length && r < tcnt; r++, k++) {
                RowTuple tuple = (RowTuple) fragment[k];
-               int[] vidx = tuple.find(bitmaps, pathselection, ranges, tcols);
+               int[] vidx = tuple.find(bitmaps, pathselection, rangeFilters, tcols);
 
                if(vidx != null) {
                   RowKey key = new RowKey(vidx);
@@ -373,6 +430,24 @@ public class RealtimeTableMetaData extends TableMetaData {
       finally {
          lock.readLock().unlock();
       }
+   }
+
+   /**
+    * Set whether the selections on the table are applied by the in memory condition filter,
+    * which compares strings by the case rule of <tt>string.compare.casesensitive</tt>. If so, a
+    * selected string selects every item that the filter treats as equal, so the association
+    * agrees with the rows the table shows. If the database applies the selection, its collation
+    * decides which rows are equal and this metadata keeps the exact match (83527).
+    */
+   public void setCaseInsensitiveSelection(boolean caseInsensitiveSelection) {
+      this.caseInsensitiveSelection = caseInsensitiveSelection;
+   }
+
+   /**
+    * Check if the selections are matched by the case rule of the in memory filter.
+    */
+   public boolean isCaseInsensitiveSelection() {
+      return caseInsensitiveSelection;
    }
 
    /**
@@ -447,11 +522,6 @@ public class RealtimeTableMetaData extends TableMetaData {
          tuples = new XSwappableObjectList<>(RowTuple.class);
          this.table = table;
 
-         // create header and column meta data for each column
-         ColumnMetaData[] cols = new ColumnMetaData[columns.length];
-         int mcnt = aggrs.size();
-         int[] colidx = new int[cols.length];
-         int[] midx = new int[mcnt];
          // call table.moreRows to fix the data type of a column, which might
          // change during the data loading process (a BigDecimal column might
          // store both int and float values)
@@ -459,37 +529,67 @@ public class RealtimeTableMetaData extends TableMetaData {
          ColumnIndexMap columnIndexMap = new ColumnIndexMap(table, true);
          appliedMaxRow = Util.getAppliedMaxRows(table);
 
-         for(int i = 0; i < cols.length; i++) {
-            int idx = Util.findColumn(columnIndexMap, columns[i]);
+         // The meta data is shared by all the selections bound to the table, so a header
+         // that the data does not produce (e.g. a stale binding of one selection) must not
+         // fail the others. Skip it; indices of the remaining columns/measures stay
+         // contiguous since they are used to index the tuples.
+         List<String> foundColumns = new ArrayList<>();
+         List<Integer> foundIdx = new ArrayList<>();
+
+         for(String column : columns) {
+            int idx = Util.findColumn(columnIndexMap, column);
 
             if(idx < 0) {
-               throw new RuntimeException("Column not found in table: " + columns[i]);
+               LOG.warn("Column not found in table, ignored: {}", column);
+               continue;
             }
 
+            foundColumns.add(column);
+            foundIdx.add(idx);
+         }
+
+         List<AggregateRef> foundAggrs = new ArrayList<>();
+         List<Integer> foundMidx = new ArrayList<>();
+
+         for(AggregateRef aggr : aggrs) {
+            int idx = Util.findColumn(columnIndexMap, aggr.toString());
+
+            if(idx < 0) {
+               LOG.warn("Measure not found in table, ignored: {}", aggr);
+               continue;
+            }
+
+            foundAggrs.add(aggr);
+            foundMidx.add(idx);
+         }
+
+         // create header and column meta data for each column
+         ColumnMetaData[] cols = new ColumnMetaData[foundColumns.size()];
+         int mcnt = foundAggrs.size();
+         int[] colidx = new int[cols.length];
+         int[] midx = new int[mcnt];
+
+         for(int i = 0; i < cols.length; i++) {
+            int idx = foundIdx.get(i);
+            String column = foundColumns.get(i);
             cols[i] = new ColumnMetaData();
             colidx[i] = idx;
             Class cls = table.getColType(idx);
             cols[i].setType(Tool.getDataType(cls));
             cols[i].setIndex(i);
-            colmap.put(columns[i], cols[i]);
-            colIdxMap.put(columns[i], idx);
+            colmap.put(column, cols[i]);
+            colIdxMap.put(column, idx);
          }
 
-         mformulas = new Formula[aggrs.size()];
+         measureIdxMap.clear();
+         mformulas = new Formula[mcnt];
 
-         for(int i = 0; i < aggrs.size(); i++) {
-            String mname = aggrs.get(i).toString();
-            int idx = Util.findColumn(columnIndexMap, mname);
-
-            if(idx < 0) {
-               throw new RuntimeException("Measure not found in table: " +
-                                          mname);
-            }
-
-            colIdxMap.put(mname, idx);
-            midx[i] = idx;
+         for(int i = 0; i < mcnt; i++) {
+            String mname = foundAggrs.get(i).toString();
+            colIdxMap.put(mname, foundMidx.get(i));
+            midx[i] = foundMidx.get(i);
             mformulas[i] = Util.createFormula(
-               table, aggrs.get(i).getFormula().getFormulaName());
+               table, foundAggrs.get(i).getFormula().getFormulaName());
             measureIdxMap.put(mname, i);
          }
 
@@ -507,6 +607,10 @@ public class RealtimeTableMetaData extends TableMetaData {
                }
                else {
                   tuple.set(i, cols[i].addValue(val));
+
+                  if(val instanceof CharSequence && ((CharSequence) val).length() == 0) {
+                     tuple.setEmpty(i);
+                  }
                }
             }
 
@@ -573,6 +677,181 @@ public class RealtimeTableMetaData extends TableMetaData {
 
    public int getAppliedMaxRow() {
       return appliedMaxRow;
+   }
+
+   /**
+    * Prepare the range selections for one association scan. The filters are checked in AND, so
+    * the order does not change the result: the memoized ones go first, fewest distinct values
+    * first, so a selective low-cardinality range (e.g. a calendar) rejects most rows before a
+    * range on a near-unique column (e.g. a slider on an id) is evaluated.
+    */
+   private static RangeFilter[] createRangeFilters(Map<ColumnMetaData[], List<Object>> ranges) {
+      RangeFilter[] filters = ranges.entrySet().stream()
+         .map(e -> new RangeFilter(e.getKey(), e.getValue()))
+         .toArray(RangeFilter[]::new);
+      Arrays.sort(filters, Comparator.comparingLong(RangeFilter::cost));
+      return filters;
+   }
+
+   /**
+    * The range conditions of one RANGE selection key. Consecutive ranges with the same id are
+    * one group and are OR'ed (the dates of a calendar), groups are AND'ed. The result of a
+    * range depends only on the column value, so for a single column key (not cube) it is
+    * evaluated once per distinct value index and remembered for the rest of the scan. The memo
+    * lives only as long as this object, which is created per getAssociatedValues call, as the
+    * meta data and the conditions are shared by concurrent readers.
+    */
+   private static final class RangeFilter {
+      RangeFilter(ColumnMetaData[] metas, List<Object> conds) {
+         this.metas = metas;
+         this.conds = conds.toArray();
+         List<Integer> ends = new ArrayList<>();
+
+         for(int i = 0; i < this.conds.length; ) {
+            String condId = RowTuple.rangeId(this.conds[i]);
+            int end = i + 1;
+
+            // find index of next group
+            for(; end < this.conds.length; end++) {
+               if(!Objects.equals(condId, RowTuple.rangeId(this.conds[end]))) {
+                  break;
+               }
+            }
+
+            ends.add(end);
+            i = end;
+         }
+
+         this.groupEnds = ends.stream().mapToInt(Integer::intValue).toArray();
+         boolean memo = metas.length == 1;
+
+         for(Object cond : this.conds) {
+            memo = memo && !(cond instanceof CubeRange);
+         }
+
+         if(memo) {
+            evaluated = new BitSet();
+            matched = new BitSet();
+         }
+      }
+
+      /**
+       * The order key: memoized filters by distinct value count, then the others.
+       */
+      long cost() {
+         return evaluated != null ? metas[0].getValueCount() : Long.MAX_VALUE;
+      }
+
+      /**
+       * Check if the row meets the range conditions.
+       */
+      boolean accept(int[] tuple, long emptyMask) {
+         if(evaluated != null) {
+            int vidx = tuple[metas[0].getIndex()];
+
+            // -1 is an overflow column value, evaluated as before (not cached). The null item
+            // of a column with empty strings is not cached either, as its rows are a mix of
+            // null and empty string values that a range tells apart (Bug #82974)
+            if(vidx >= 0 && !(metas[0].hasEmptyString() && metas[0].getValue(vidx) == null)) {
+               if(evaluated.get(vidx)) {
+                  return matched.get(vidx);
+               }
+
+               Object val;
+
+               try {
+                  val = metas[0].getValue(vidx);
+               }
+               catch(Exception ex) {
+                  // ignore it for cancelling query, evaluated as before (not cached)
+                  return evaluate(tuple, new Object[0], emptyMask);
+               }
+
+               boolean ok = evaluate(tuple, new Object[] { val }, emptyMask);
+               evaluated.set(vidx);
+
+               if(ok) {
+                  matched.set(vidx);
+               }
+
+               return ok;
+            }
+         }
+
+         Object[] vals = new Object[0];
+
+         try {
+            Object[] arr = new Object[metas.length];
+
+            for(int i = 0; i < metas.length; i++) {
+               arr[i] = metas[i].getValue(tuple[metas[i].getIndex()]);
+            }
+
+            vals = arr;
+         }
+         catch(Exception ex) {
+            // ignore it for cancelling query
+         }
+
+         return evaluate(tuple, vals, emptyMask);
+      }
+
+      private boolean evaluate(int[] tuple, Object[] vals, long emptyMask) {
+         for(int g = 0, i = 0; g < groupEnds.length; g++) {
+            int end = groupEnds[g];
+            boolean ok = false;
+
+            // ranges in same group are OR conditions (calendar)
+            for(; i < end; i++) {
+               Object cond = conds[i];
+
+               if(cond instanceof CubeRange ? ((CubeRange) cond).evaluate(tuple) :
+                  evaluateRange((RangeCondition) cond, vals, emptyMask))
+               {
+                  ok = true;
+                  break;
+               }
+            }
+
+            // relations between groups are AND
+            if(!ok) {
+               return false;
+            }
+
+            i = end;
+         }
+
+         return true;
+      }
+
+      /**
+       * Evaluate a range on the values of a row. The meta data keeps an empty string and a
+       * null as one null item, but a slider range distinguishes them (an empty string sorts
+       * after null, Bug #82974). The row remembers which of its null items were an empty
+       * string, and those are compared as an empty string, the others as null.
+       */
+      private boolean evaluateRange(RangeCondition cond, Object[] vals, long emptyMask) {
+         if(emptyMask != 0 && vals.length > 0) {
+            vals = vals.clone();
+
+            for(int i = 0; i < vals.length && i < metas.length; i++) {
+               int col = metas[i].getIndex();
+
+               if(vals[i] == null && col < 64 && (emptyMask & (1L << col)) != 0) {
+                  vals[i] = "";
+               }
+            }
+         }
+
+         return cond.evaluate(vals);
+      }
+
+      private final ColumnMetaData[] metas;
+      private final Object[] conds;
+      private final int[] groupEnds;
+      // value indexes evaluated so far, and those that met the conditions
+      private BitSet evaluated;
+      private BitSet matched;
    }
 
    /**
@@ -822,6 +1101,15 @@ public class RealtimeTableMetaData extends TableMetaData {
       }
 
       /**
+       * Mark that the value of a tuple element was an empty string, not a null.
+       */
+      public final void setEmpty(int idx) {
+         if(idx < 64) {
+            emptyMask |= 1L << idx;
+         }
+      }
+
+      /**
        * Set the measure value.
        */
       public final void setMeasure(int idx, Object val) {
@@ -849,14 +1137,14 @@ public class RealtimeTableMetaData extends TableMetaData {
        * column value index.
        * @param bitmaps a bitmap marks the selected items for each column.
        * @param pathselection tree path selection.
-       * @param ranges the range conditions.
+       * @param ranges the range conditions, one filter per range selection key.
        * @param tcols the target columns.
        * @return value indexes of target column, or null if the row doesn't
        * match.
        */
       public int[] find(BitSet[] bitmaps,
                         Map<ColumnMetaData[], Set<Object>> pathselection,
-                        Map<ColumnMetaData[], List<Object>> ranges,
+                        RangeFilter[] ranges,
                         int[] tcols)
       {
          for(int i = 0; i < tuple.length; i++) {
@@ -886,50 +1174,9 @@ public class RealtimeTableMetaData extends TableMetaData {
          }
 
          // if range conditions are defined, make sure this row meets condition
-         for(ColumnMetaData[] metas : ranges.keySet()) {
-            List<Object> conds = ranges.get(metas);
-            Object[] vals = new Object[0];
-
-            try {
-               vals = Arrays.stream(metas)
-                  .map((meta) -> meta.getValue(tuple[meta.getIndex()]))
-                  .toArray(Object[]::new);
-            }
-            catch(Exception ex) {
-               // ignore it for cancelling query
-            }
-
-            for(int i = 0; i < conds.size(); ) {
-               String condId = rangeId(conds.get(i));
-               int end = i + 1;
-
-               // find index of next group
-               for(; end < conds.size(); end++) {
-                  if(!Objects.equals(condId, rangeId(conds.get(end)))) {
-                     break;
-                  }
-               }
-
-               boolean ok = false;
-
-               // ranges in same group are OR conditions (calendar)
-               for(; i < end; i++) {
-                  Object cond = conds.get(i);
-
-                  if(cond instanceof CubeRange ? ((CubeRange) cond).evaluate(tuple) :
-                     ((RangeCondition) cond).evaluate(vals))
-                  {
-                     ok = true;
-                     break;
-                  }
-               }
-
-               // relations between groups are AND
-               if(!ok) {
-                  return null;
-               }
-
-               i = end;
+         for(RangeFilter range : ranges) {
+            if(!range.accept(tuple, emptyMask)) {
+               return null;
             }
          }
 
@@ -1015,6 +1262,8 @@ public class RealtimeTableMetaData extends TableMetaData {
 
       private int[] tuple;
       private Object[] measures;
+      // bit i is set if the value of column i was an empty string (kept as the null item)
+      private long emptyMask;
    }
 
    // table lens for a single column
@@ -1112,12 +1361,90 @@ public class RealtimeTableMetaData extends TableMetaData {
             cmetas[i] = (ColumnMetaData) cmeta.clone();
          }
 
-         lastRow = new int[columns.length];
+         initRows();
+      }
+
+      /**
+       * Collect the distinct value-index combinations of the columns, in the order of their
+       * first tuple. The table is always wrapped in a DistinctTableLens, which sorts its rows;
+       * feeding it one row per combination instead of every tuple gives the same output (the
+       * stable distinct sort keeps the first row of each equal group) without sorting all
+       * the tuples (bug #82540).
+       */
+      private void initRows() {
+         int ncol = columns.length;
+         int tcnt = tuples.size();
+         int[] row = new int[ncol];
+         int[] data = new int[ncol * 64];
+         int[] slots = new int[128]; // distinct row number + 1, 0 is empty
+         int cnt = 0;
+
+         for(int r = 0, fidx = 0; r < tcnt; fidx++) {
+            Object[] fragment = tuples.getFragment(fidx);
+
+            for(int k = 0; k < fragment.length && r < tcnt; r++, k++) {
+               ((RowTuple) fragment[k]).populateRow(row, idxmap);
+               int mask = slots.length - 1;
+               int pos = hashRow(row, 0, ncol) & mask;
+               boolean found = false;
+
+               while(slots[pos] != 0) {
+                  if(Arrays.equals(data, (slots[pos] - 1) * ncol, slots[pos] * ncol,
+                                   row, 0, ncol))
+                  {
+                     found = true;
+                     break;
+                  }
+
+                  pos = (pos + 1) & mask;
+               }
+
+               if(found) {
+                  continue;
+               }
+
+               if((cnt + 1) * ncol > data.length) {
+                  data = Arrays.copyOf(data, data.length * 2);
+               }
+
+               System.arraycopy(row, 0, data, cnt * ncol, ncol);
+               slots[pos] = ++cnt;
+
+               // keep the load factor at most 1/2
+               if(cnt * 2 > slots.length) {
+                  slots = new int[slots.length * 2];
+                  mask = slots.length - 1;
+
+                  for(int i = 0; i < cnt; i++) {
+                     int p = hashRow(data, i * ncol, ncol) & mask;
+
+                     while(slots[p] != 0) {
+                        p = (p + 1) & mask;
+                     }
+
+                     slots[p] = i + 1;
+                  }
+               }
+            }
+         }
+
+         rows = Arrays.copyOf(data, cnt * ncol);
+         rowCount = cnt;
+      }
+
+      private int hashRow(int[] arr, int from, int len) {
+         int h = 1;
+
+         for(int i = from; i < from + len; i++) {
+            h = 31 * h + arr[i];
+         }
+
+         return it.unimi.dsi.fastutil.HashCommon.mix(h);
       }
 
       @Override
       public int getRowCount() {
-         return tuples.size() + 1;
+         return rowCount + 1;
       }
 
       @Override
@@ -1136,14 +1463,7 @@ public class RealtimeTableMetaData extends TableMetaData {
             return columns[c];
          }
 
-         if(r != lastR) {
-            RowTuple tuple = tuples.get(r - 1);
-
-            lastR = r;
-            tuple.populateRow(lastRow, idxmap);
-         }
-
-         return cmetas[c].getValue(lastRow[c]);
+         return cmetas[c].getValue(rows[(r - 1) * columns.length + c]);
       }
 
       @Override
@@ -1199,8 +1519,9 @@ public class RealtimeTableMetaData extends TableMetaData {
       private Comparator[] comps;
       private ColumnMetaData[] cmetas;
       private int[] idxmap;
-      private int[] lastRow;
-      private int lastR = -1;
+      // value indexes of the distinct rows, columns.length per row
+      private int[] rows;
+      private int rowCount;
       private transient TableDataDescriptor descriptor;
    }
 
@@ -1335,6 +1656,7 @@ public class RealtimeTableMetaData extends TableMetaData {
    }
 
    private transient ReadWriteLock lock = new ReentrantReadWriteLock();
+   private boolean caseInsensitiveSelection = false;
    private Hashtable<String, ColumnMetaData> colmap = new Hashtable<>();
    private XSwappableObjectList<RowTuple> tuples = new XSwappableObjectList<>(RowTuple.class);
    private XTable table; // original processed table, to get descriptor

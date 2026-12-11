@@ -64,7 +64,7 @@ import static org.mockito.Mockito.when;
  * cluster-wide call such as {@code DistributedMap.size()}, which blocks on a paused peer
  * (bug #78366).
  */
-@Tag("core")
+@Tag("slow")
 public class ClusterHealthServiceTest {
    @AfterEach
    void tearDown() {

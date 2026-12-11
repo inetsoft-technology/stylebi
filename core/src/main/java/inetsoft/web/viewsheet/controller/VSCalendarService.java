@@ -299,10 +299,11 @@ public class VSCalendarService {
       this.coreLifecycleService.execute(rvs, calendarAssembly.getAbsoluteName(),
                                         linkUri, clist, commandDispatcher, true);
 
+      // processChange and execute already update and load every assembly the calendar
+      // affects, as for the other selections. A full reset and refresh here loaded every
+      // table a second time (Bug #82544).
       if(refresh) {
          this.coreLifecycleService.layoutViewsheet(rvs, rvs.getID(), linkUri, commandDispatcher);
-         coreLifecycleService.refreshViewsheet(rvs, rvs.getID(), linkUri, commandDispatcher, false,
-                                               true, true, clist);
       }
    }
 

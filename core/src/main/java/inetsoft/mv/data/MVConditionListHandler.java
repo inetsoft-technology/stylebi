@@ -36,8 +36,10 @@ import inetsoft.util.script.graal.ScriptScope;
 import inetsoft.util.script.graal.ScriptTimeoutGuard;
 import inetsoft.util.swap.DataUnavailable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -57,6 +59,11 @@ public class MVConditionListHandler extends ConditionListHandler {
     * with/like conditions case sensitively, as the source database does.
     */
    public static final String LIKE_CASE_SENSITIVE = "likeCaseSensitive";
+   /**
+    * Attribute of a condition node whose comparison must follow Tool.compare instead of the
+    * order of the dictionary (Condition.isMemoryOnly).
+    */
+   public static final String MEMORY_ORDER = "memoryOrder";
 
    public MVConditionListHandler(TableAssembly table, MV mv, VariableTable vars,
       MVDef def)
@@ -129,23 +136,47 @@ public class MVConditionListHandler extends ConditionListHandler {
       int vcnt = cond.getValueCount();
       String op = getOP(cond);
 
+      // Bug #83269: text that is not a number (e.g. abc from a text input variable) matches no
+      // row of a numeric column, it must not become the default value 0. 'in {}' matches no
+      // row, and the negation matches the non-null rows ('is not null'), as the "col <> col" of
+      // the sql query.
+      if(cond.isNonNumericComparison()) {
+         if(cond.isNegated()) {
+            condnode = new XBinaryCondition(field, new XExpression(null, XExpression.VALUE), "null");
+            condnode.setIsNot(true);
+         }
+         else {
+            condnode = new XBinaryCondition(
+               field, new XExpression(new Object[0], XExpression.VALUE), "IN");
+         }
+
+         return condnode;
+      }
+
       // fix bug1329125428467, if the op is ">" or "<" or "=",
       // only get the first value as condition value
       if(vcnt > 1 && !(op.startsWith(">") || op.startsWith("<") || op.equals("="))) {
-         val = new Object[vcnt];
+         List<Object> items = new ArrayList<>();
 
          for(int i = 0; i < vcnt; i++) {
-            Object obj = cond.getValue(i);
+            // bug #83269: text that is not a number matches nothing in a one of, it is left out
+            if(cond.isNonNumericOneOfValue(cond.getValues().get(i))) {
+               continue;
+            }
+
+            Object obj = cond.getComparisonValue(i);
 
             if(obj instanceof ExpressionValue) {
                obj = executeScript(cond, (ExpressionValue) obj, i, mvcol);
             }
 
-            ((Object[]) val)[i] = obj;
+            items.add(obj);
          }
+
+         val = items.toArray();
       }
       else {
-         val = cond.getValue(0);
+         val = cond.getComparisonValue(0);
 
          if(val instanceof ExpressionValue) {
             val = executeScript(cond, (ExpressionValue) val, 0, mvcol);
@@ -161,6 +192,12 @@ public class MVConditionListHandler extends ConditionListHandler {
       // global string comparison setting, as it does without the MV.
       if(likeCaseSensitive != null && dbEvaluated) {
          condnode.setAttribute(LIKE_CASE_SENSITIVE, likeCaseSensitive.toString());
+      }
+
+      // Bug #83086: the range of a composite slider on a string column must be evaluated with
+      // the order of the slider ticks, not the (case sensitive) order of the MV dictionary
+      if(cond.isMemoryOnly()) {
+         condnode.setAttribute(MEMORY_ORDER, "true");
       }
 
       return condnode;

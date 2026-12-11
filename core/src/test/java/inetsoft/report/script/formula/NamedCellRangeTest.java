@@ -79,6 +79,23 @@ public class NamedCellRangeTest {
       return field.getBoolean(range);
    }
 
+   // Bug #82915: only a * typed in the range, quoted or not, is the wildcard for all groups. A
+   // $cell reference, and the value it resolves to at run time, are never one, even if it is *.
+   @Test
+   void onlyAnAsteriskInTheRangeTextIsAWildcard() throws Exception {
+      assertTrue(groupSpecs(new NamedCellRange("v@g:*")).get("g").isWildCard());
+      assertTrue(groupSpecs(new NamedCellRange("v@g:'*'")).get("g").isWildCard());
+      assertFalse(groupSpecs(new NamedCellRange("v@g:$g1")).get("g").isWildCard());
+      assertFalse(groupSpecs(new NamedCellRange("v@g:East")).get("g").isWildCard());
+      assertFalse(groupSpecs(new NamedCellRange("v@g:**")).get("g").isWildCard());
+
+      NamedCellRange.GroupSpec resolved = new NamedCellRange.GroupSpec((Object) "*");
+      assertEquals("*", resolved.getValue());
+      assertTrue(resolved.isByValue());
+      assertFalse(resolved.isWildCard());
+      assertNotEquals(new NamedCellRange.GroupSpec("*"), resolved);
+   }
+
    @Test
    void parsesSeveralGroupSpecsSeparatedBySemicolons() throws Exception {
       NamedCellRange range = new NamedCellRange("col@g1:v1;g2:v2");

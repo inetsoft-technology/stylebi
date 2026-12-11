@@ -189,10 +189,11 @@ public final class DefaultTableBlock implements XTableBlock, Cloneable {
       else if(type.equals(java.sql.Date.class)) {
          measureCol = new MVDateIntColumn(null, pos0, file, rcnt, true);
       }
-      else if(type.equals(java.sql.Timestamp.class)) {
-         measureCol = new MVTimestampIntColumn(null, pos0, file, rcnt, true);
-         // Note: measureCol may need to be changed to a MVDoubleColumn, in addRow()
-      }
+      // a timestamp is stored as a double (exact milliseconds, any value, null marker apart
+      // from the values). The 4-byte whole-second MVTimestampIntColumn lost the milliseconds,
+      // read the first second of the epoch and the values after 2106 as null, and was swapped
+      // to a double column on the first negative/null value, so the result depended on the
+      // row order. It is only created to read blocks written by older versions (Bug #83422).
       else {
          measureCol = new MVDoubleColumn(null, pos0, file, rcnt, true);
       }
@@ -340,18 +341,6 @@ public final class DefaultTableBlock implements XTableBlock, Cloneable {
    }
 
    public void addMeasure(int blockIndex, int colIndex, double measure) {
-      // MVTimestampIntColumn can't handle a negative value,
-      // so use a MVDoubleColumn instead if that happens
-      if(measure < 0 && mcols[colIndex] instanceof MVTimestampIntColumn) {
-         MVTimestampIntColumn oldMcol = (MVTimestampIntColumn) mcols[colIndex];
-         mcols[colIndex] = new MVDoubleColumn(null, oldMcol.getFpos(),
-                                       oldMcol.getFile(), oldMcol.getRowCount(), true);
-
-         for(int r = 0; r < blockIndex; r++) {
-            mcols[colIndex].setValue(r, oldMcol.getValue(r));
-         }
-      }
-
       mcols[colIndex].setValue(blockIndex, measure);
    }
 

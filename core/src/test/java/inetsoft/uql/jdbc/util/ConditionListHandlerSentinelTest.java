@@ -241,12 +241,11 @@ class ConditionListHandlerSentinelTest {
       assertEquals(expectedInSql, sqlRows(op, value), "in SQL");
    }
 
-   // pinned current behavior, #80963 item 7
+   // #80963 item 7: the in-memory NULL operation treated an empty string as null too, SQL
+   // IS NULL does not. Since #82547 both select the null rows only.
    @Test
    void equalTo_nullValue_selectsNullRows() throws Exception {
-      // the in-memory NULL operation treats an empty string as null too, SQL IS NULL does not
-      check(set(null, ""), set((String) null), XCondition.EQUAL_TO,
-            XConstants.CONDITION_NULL_VALUE);
+      check(set((String) null), XCondition.EQUAL_TO, XConstants.CONDITION_NULL_VALUE);
    }
 
    @Test
@@ -259,10 +258,10 @@ class ConditionListHandlerSentinelTest {
       check(set("null"), XCondition.EQUAL_TO, XConstants.CONDITION_NULL_STRING);
    }
 
-   // pinned current behavior, #80963 item 7
+   // #80963 item 7, #82547: as above
    @Test
    void oneOf_singleNullValue_selectsNullRows() throws Exception {
-      check(set(null, ""), set((String) null), XCondition.ONE_OF,
+      check(set((String) null), XCondition.ONE_OF,
             new Object[] { XConstants.CONDITION_NULL_VALUE });
    }
 
@@ -305,14 +304,12 @@ class ConditionListHandlerSentinelTest {
       assertEquals(memory, sql, label + ": memory vs SQL");
    }
 
-   @Disabled("mismatch C01 #81114")
    @DisplayName("C01 LIKE a_c memory == SQL")
    @Test
    void c01_likeUnderscore() throws Exception {
       assertSame("LIKE a_c", U_ROWS, "u", () -> cond(XCondition.LIKE, false, "a_c"));
    }
 
-   @Disabled("mismatch C02 #81114")
    @DisplayName("C02 LIKE a?c memory == SQL")
    @Test
    void c02_likeQuestionMark() throws Exception {

@@ -669,3 +669,92 @@ describe("VSSelectionContainerChildren card layer", () => {
       expect(layer.style.backgroundColor).toBe("");
    });
 });
+
+// Bug #82561: a hidden title still takes its row in the composer, so the body must end at the
+// container's bottom there; in the viewer the body fills the whole container.
+describe("VSSelectionContainerChildren - hidden title body extent", () => {
+   it("should subtract the title row from the body height in the composer", async () => {
+      const { comp } = await renderComponent({ model: makeVsObject({ titleVisible: false }), viewer: false });
+
+      expect(comp.getBodyTop()).toBe(40);
+      expect(comp.getBodyTop() + comp.getBodyHeight()).toBe(10 + 180);
+   });
+
+   it("should use the whole container as the body in the viewer", async () => {
+      const { comp } = await renderComponent({ model: makeVsObject({ titleVisible: false }), viewer: true });
+
+      expect(comp.getBodyTop()).toBe(10);
+      expect(comp.getBodyHeight()).toBe(180);
+   });
+});
+
+// Bug #82330: the children body is painted over the container's rounded box, so it must carry the
+// container's corners itself (and its top border line when it starts at the container top).
+describe("VSSelectionContainerChildren - rounded container corners", () => {
+   function withRadius(radius: number, titleVisible: boolean): VSSelectionContainerModel {
+      const model = makeVsObject({ titleVisible });
+      model.objectFormat.roundCorner = radius;
+      return model;
+   }
+
+   function query(fixture: any) {
+      const host: HTMLElement = fixture.nativeElement;
+      return {
+         body: host.querySelector(".selection-container-children") as HTMLElement,
+         scroll: host.querySelector(".scrollbar-container") as HTMLElement,
+         inner: host.querySelector(".scrollbar-container-inner") as HTMLElement,
+      };
+   }
+
+   it("should round only the bottom corners of the body when the container title is visible", async () => {
+      const { fixture, comp } = await renderComponent({ model: withRadius(6, true), viewer: true });
+      const { body, inner } = query(fixture);
+
+      expect(body.style.borderRadius).toBe("0px 0px 6px 6px");
+      expect(body.style.borderTopStyle).toBe("");
+      expect(inner.style.borderRadius).toBe("");
+      // bottom arcs only, elliptical inner radii (6 minus the 3px right / 2px left and 4px bottom borders)
+      expect(comp.scrollClipPath).toContain("M 0 0 H 295 A 0 0 0 0 1 295 0 V 144 A 3 2 0 0 1 292 146 H 4 A 4 2 0 0 1 0 144");
+   });
+
+   it("should round all body corners, restore the top border and clip the scroll container's corners when the title is hidden", async () => {
+      const { fixture, comp } = await renderComponent({ model: withRadius(6, false), viewer: true });
+      const { body } = query(fixture);
+
+      expect(body.style.borderRadius).toBe("6px");
+      expect(body.style.borderTopWidth).toBe("1px");
+      expect(body.style.borderTopStyle).toBe("solid");
+      // container radius minus each border width (elliptical corners), plus the scrollbar strip
+      expect(comp.scrollClipPath).toBe("path('M 4 0 H 292 A 3 5 0 0 1 295 5 V 173 A 3 2 0 0 1 292 175 " +
+         "H 4 A 4 2 0 0 1 0 173 V 5 A 4 5 0 0 1 4 0 Z M 295 0 H 312 V 175 H 295 Z')");
+   });
+
+   it("should keep the hover scrollbar outside the body: no overflow hidden on the body, full scroll width", async () => {
+      const { fixture } = await renderComponent({ model: withRadius(6, false), viewer: true });
+      const { body, scroll } = query(fixture);
+
+      expect(body.style.overflow).toBe("");
+      expect(getComputedStyle(body).overflow).not.toBe("hidden");
+      expect(scroll.style.width).toBe(`${300 + 12}px`);
+   });
+
+   it("should render a radius-0 container as before when the title is visible", async () => {
+      const { fixture, comp } = await renderComponent({ model: withRadius(0, true), viewer: true });
+      const { body, inner } = query(fixture);
+
+      expect(body.style.borderRadius).toBe("");
+      expect(body.style.borderTopStyle).toBe("");
+      expect(inner.style.borderRadius).toBe("");
+      expect(comp.scrollClipPath).toBeNull();
+   });
+
+   it("should render a radius-0 container as before when the title is hidden", async () => {
+      const { fixture, comp } = await renderComponent({ model: withRadius(0, false), viewer: true });
+      const { body, inner } = query(fixture);
+
+      expect(body.style.borderRadius).toBe("");
+      expect(body.style.borderTopStyle).toBe("");
+      expect(inner.style.borderRadius).toBe("");
+      expect(comp.scrollClipPath).toBeNull();
+   });
+});

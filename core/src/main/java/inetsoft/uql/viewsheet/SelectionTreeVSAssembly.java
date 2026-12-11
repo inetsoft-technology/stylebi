@@ -19,6 +19,7 @@ package inetsoft.uql.viewsheet;
 
 import inetsoft.uql.*;
 import inetsoft.uql.erm.DataRef;
+import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.XUtil;
 import inetsoft.uql.viewsheet.internal.*;
 import inetsoft.util.CoreTool;
@@ -596,7 +597,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
       }
 
       List<Object> list = getSelectedObjects();
-      return VSUtil.createConditionList(ref, list);
+      return VSUtil.createSelectionConditionList(ref, list);
    }
 
    /**
@@ -614,7 +615,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
          if(level == length - 1) {
             if(refs[level] != null) {
                List<Object> objs = getSelectedObjects(refs[level], slist, level);
-               result = VSUtil.createConditionList(refs[level], objs);
+               result = VSUtil.createSelectionConditionList(refs[level], objs);
             }
          }
          else {
@@ -649,6 +650,23 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
    }
 
    /**
+    * Convert the value of a selected node to the data type of its column. A whole number above
+    * 2^53 of a double column keeps its exact value, so its neighbours are not selected (83027).
+    */
+   private static Object getSelectedData(String dtype, String vstr) {
+      if(vstr != null && XSchema.DOUBLE.equals(dtype)) {
+         try {
+            return Condition.parseDoubleValue(vstr.trim());
+         }
+         catch(NumberFormatException ignore) {
+            // not a plain number, convert it as before
+         }
+      }
+
+      return Tool.getData(dtype, vstr, true);
+   }
+
+   /**
     * Get the condition list of a selection value.
     *
     * @param sval the specified selection value.
@@ -666,13 +684,8 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
       if(ref != null) {
          String vstr = sval.getValue();
          String dtype = ref.getDataType();
-         Object obj = Tool.getData(dtype, vstr, true);
-         Condition cond = new Condition();
-         cond.setOperation(obj == null ? Condition.NULL : Condition.EQUAL_TO);
-         cond.setType(ref.getDataType());
-         cond.addValue(obj);
-         ConditionItem citem = new ConditionItem(ref, cond, 0);
-         conds.append(citem);
+         Object obj = getSelectedData(dtype, vstr);
+         conds = VSUtil.createSelectionCondition(ref, obj);
       }
 
       if(sval instanceof CompositeSelectionValue) {
@@ -682,6 +695,14 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
 
          if(sconds != null && sconds.getSize() > 0) {
             if(conds.getSize() > 0) {
+               // keep the node's conditions (e.g. is null or = '') together before the and (82640)
+               if(conds.getSize() > 1) {
+                  for(int i = 0; i < conds.getSize(); i++) {
+                     HierarchyItem item = conds.getItem(i);
+                     item.setLevel(item.getLevel() + 1);
+                  }
+               }
+
                conds.append(new JunctionOperator(JunctionOperator.AND, 0));
             }
 
@@ -728,7 +749,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
 
          String vstr = val.getValue();
          String dtype = ref.getDataType();
-         Object obj = Tool.getData(dtype, vstr, true);
+         Object obj = getSelectedData(dtype, vstr);
          list.add(obj);
       }
 
@@ -803,7 +824,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
 
       for(SelectionValue val : vals) {
          String vstr = val.getValue();
-         Object obj = Tool.getData(dtype, vstr, true);
+         Object obj = getSelectedData(dtype, vstr);
 
          list.add(obj);
       }
@@ -841,7 +862,7 @@ public class SelectionTreeVSAssembly extends AbstractSelectionVSAssembly
 
          String vstr = val.getValue();
          String dtype = ref.getDataType();
-         Object obj = Tool.getData(dtype, vstr, true);
+         Object obj = getSelectedData(dtype, vstr);
          list.add(obj);
       }
 

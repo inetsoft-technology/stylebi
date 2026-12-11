@@ -414,7 +414,8 @@ public class ExpandedJsonTable extends BaseJsonTable {
       this.allowEmptyLists = allowEmptyLists;
    }
 
-   private final XSwappableObjectList<Map<String, Object>> rows = new XSwappableObjectList<>(null);
+   private final XSwappableObjectList<Map<String, Object>> rows =
+      new XSwappableObjectList<>(null, ExpandedJsonTable.class.getClassLoader());
    private final List<String> headers = new ArrayList<>();
    private Class<?>[] types;
    private int curr = -1;

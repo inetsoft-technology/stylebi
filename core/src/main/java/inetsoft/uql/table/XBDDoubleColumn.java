@@ -25,6 +25,7 @@ import inetsoft.util.swap.*;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
+import java.util.function.UnaryOperator;
 
 /**
  * XBDDoubleColumn, maintains the meta information and data of one big decimal
@@ -43,26 +44,20 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
     */
    private static double toDouble(BigDecimal bd) {
       int scale = bd.scale();
+      BigInteger bi = bd.unscaledValue();
 
-      if(scale == 0) {
-         BigInteger bi = bd.unscaledValue();
-         long val = bi.longValue();
-         return val;
-      }
-      else if(scale > -10 && scale < 10) {
-         BigInteger bi = bd.unscaledValue();
-         long val = bi.longValue();
-
-         if(scale > 0) {
-            return val / SCALE_ARRAY[scale];
-         }
-         else {
-            return val * SCALE_ARRAY[-scale];
-         }
-      }
-      else {
+      // longValue() wraps when the unscaled value does not fit in 64 bits
+      if(bi.bitLength() >= 64 || scale <= -10 || scale >= 10) {
          return bd.doubleValue();
       }
+
+      long val = bi.longValue();
+
+      if(scale == 0) {
+         return val;
+      }
+
+      return scale > 0 ? val / SCALE_ARRAY[scale] : val * SCALE_ARRAY[-scale];
    }
 
    /**
@@ -168,14 +163,101 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
       else {
          BigDecimal bd = Tool.convertToBigDecimal(obj);
 
+         // an integral value above 2^53 that a double can not hold would be rounded, so
+         // neighbouring ids merge (bug #82378). keep such a column as exact BigDecimal objects.
+         if(!isDoubleExact(bd)) {
+            return toObjectColumn(bd);
+         }
+
          if(lflag) {
             lflag = bd.scale() == 0;
          }
 
+         scale = Math.max(scale, bd.scale());
          arr[pos++] = toDouble(bd);
       }
 
       return null;
+   }
+
+   /**
+    * Check if a value can be stored as a double without losing digits. Only an integral value
+    * of 2^53 or more (in absolute value) is checked, other values keep the existing (possibly
+    * rounded) conversion.
+    * <p>
+    * 2^53 itself is not stored as a double either: it is also the rounding of 2^53+1, so a
+    * double 2^53 would compare equal to a Long 2^53+1 in an in-memory condition (bug #83522).
+    * An integral value of 2^53 or more is never stored as a double, even when a double holds it
+    * exactly (2^60): a double is shown by its shortest digits (1152921504606847000), and a
+    * block of the same column that holds a neighbour as an exact object would return a different
+    * class for it, so one value could be two group keys.
+    */
+   private static boolean isDoubleExact(BigDecimal bd) {
+      // up to 15 integer digits are always below 2^53
+      if(bd.precision() - bd.scale() <= 15 || bd.stripTrailingZeros().scale() > 0) {
+         return true;
+      }
+
+      return bd.abs().compareTo(MAX_EXACT) < 0;
+   }
+
+   /**
+    * Create an object column that holds the values added so far, plus the specified value.
+    * <p>
+    * A value a double holds exactly keeps the class the other (double) blocks of the same
+    * table column return for it (Double, or Long for a whole-number column), so a value that
+    * occurs both before and after the switch is one group key, not two (a Double 2 and a
+    * BigDecimal 2.00 are different keys). Only a whole number a double can not hold stays an
+    * exact BigDecimal (bug #82378).
+    */
+   private XTableColumn toObjectColumn(BigDecimal bd) {
+      XTableColumnCreator creator = XObjectColumn.getCreator();
+      // do not let the object column switch back to a double column on the first BigDecimal
+      creator.setDynamic(false);
+      XTableColumn column = creator.createColumn((char) Math.min(size, pos + 16), size);
+      XObjectColumn ocolumn = (XObjectColumn) column;
+      ocolumn.setNormalizer(new ExactValueNormalizer(lflag));
+
+      for(int i = 0; i < pos; i++) {
+         // the value the double block returns for the row, it was verified exact when added
+         column.addObject(isNull(i) ? null : getObject(i));
+      }
+
+      column.addObject(bd);
+      return column;
+   }
+
+   /**
+    * Convert a big decimal added to a rebuilt object column to the class a double block of the
+    * same column returns for it, unless a double can not hold it.
+    */
+   private static final class ExactValueNormalizer implements UnaryOperator<Object> {
+      ExactValueNormalizer(boolean lflag) {
+         this.lflag = lflag;
+      }
+
+      @Override
+      public Object apply(Object obj) {
+         if(!(obj instanceof BigDecimal)) {
+            return obj;
+         }
+
+         BigDecimal bd = (BigDecimal) obj;
+
+         if(!isDoubleExact(bd)) {
+            return bd;
+         }
+
+         double val = toDouble(bd);
+
+         // The flag is fixed when the column is rebuilt, the rows already stored follow it. A
+         // whole value then stays a long even after a fractional one arrives, so 7 never
+         // becomes both 7L and 7.0. A long that does not fit would saturate, keep the double.
+         boolean whole = bd.stripTrailingZeros().scale() <= 0;
+         return lflag && whole && Math.abs(val) < 9.2e18 ? (Object) (long) val : (Object) val;
+      }
+
+      private final boolean lflag;
    }
 
    /**
@@ -384,6 +466,7 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
    private static final double[] SCALE_ARRAY = new double[] {1.0, 10.0, 100.0,
       1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0,
       1000000000.0};
+   private static final BigDecimal MAX_EXACT = new BigDecimal(9007199254740992L);
    private static boolean recommended;
 
    static {
@@ -394,4 +477,5 @@ public final class XBDDoubleColumn extends AbstractTableColumn {
    private double[] arr;
    private char size;
    private boolean lflag = false;
+   private int scale = 0;
 }

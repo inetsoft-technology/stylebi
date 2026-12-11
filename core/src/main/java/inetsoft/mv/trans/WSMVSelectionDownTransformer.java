@@ -122,6 +122,15 @@ public class WSMVSelectionDownTransformer extends AbstractTransformer {
          return true;
       }
 
+      // a condition on a column the parent doesn't have (e.g. a calendar bound to a column not in
+      // the table) is ignored without mv (validateConditionList), but once moved down it is not
+      // validated again and the mv query fails with "Dimension not found" (83215)
+      wrapper = SelectionUpTransformer.removeMissingColumnConditions(ptable, wrapper);
+
+      if(isEmptyFilter(wrapper)) {
+         return true;
+      }
+
       wrapper = (ConditionListWrapper) wrapper.clone();
       ConditionList parentConditions = wrapper.getConditionList();
       String tname = table.getName();

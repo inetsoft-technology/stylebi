@@ -25,4 +25,6 @@ export interface LogicalModelDefinition {
    connection: string;
    parent: string;
    folder?: string;
+   // last modified time of the stored model when it was read; the baseline of the stale check
+   lastModified?: number;
 }

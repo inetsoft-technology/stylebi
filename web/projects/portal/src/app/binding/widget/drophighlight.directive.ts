@@ -35,6 +35,8 @@ import { DragEvent } from "../../common/data/drag-event";
 })
 export class DropHighlightDirective implements AfterViewInit, OnDestroy {
    @Input() disabled: boolean = false;
+   // called on each dragover, the transfer is only known during the drag
+   @Input() dropAccept: () => boolean;
    elem: HTMLElement;
    oldBorder: string;
    oldBoxShadow: string;
@@ -85,7 +87,12 @@ export class DropHighlightDirective implements AfterViewInit, OnDestroy {
    }
 
    dragOver(event: DragEvent) {
-      this.addActiveStyle();
+      if(this.dropAccept && !this.dropAccept()) {
+         this.removeActiveStyle();
+      }
+      else {
+         this.addActiveStyle();
+      }
    }
 
    @HostListener("drop", ["$event"])

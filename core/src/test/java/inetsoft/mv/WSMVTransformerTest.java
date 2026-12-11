@@ -64,6 +64,40 @@ class WSMVTransformerTest {
       assertEquals("true", t1.getProperty("selection.down"));
    }
 
+   /**
+    * Bug #83215: a condition (e.g. of a calendar) on a column the table doesn't have is ignored
+    * without mv, so it must not be moved down to the bound table, where the mv query fails with
+    * "Dimension not found".
+    */
+   @Test
+   void conditionOnMissingColumnIsNotMovedDown() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly m1 = mirror(ws, "M1", bound(ws, "T1", true));
+      ColumnRef missing = new ColumnRef(new AttributeRef(null, "ORDER_DATE"));
+      m1.setPreRuntimeConditionList(list(item(missing, "2026")));
+
+      ComposedTableAssembly result = (ComposedTableAssembly) WSMVTransformer.transform(m1);
+
+      assertEquals(0, size(result.getPreRuntimeConditionList()));
+      assertEquals(0, size(child(result, "T1").getPreRuntimeConditionList()));
+   }
+
+   @Test
+   void conditionOnMissingColumnDoesNotDropTheOtherConditions() throws Exception {
+      Worksheet ws = new Worksheet();
+      TableAssembly m1 = mirror(ws, "M1", bound(ws, "T1", true));
+      ColumnRef missing = new ColumnRef(new AttributeRef(null, "ORDER_DATE"));
+      m1.setPreRuntimeConditionList(list(item(column(m1, "Region"), "East"),
+                                         JunctionOperator.AND,
+                                         item(missing, "2026")));
+
+      ComposedTableAssembly result = (ComposedTableAssembly) WSMVTransformer.transform(m1);
+      ConditionList moved = child(result, "T1").getPreRuntimeConditionList().getConditionList();
+
+      assertEquals(1, moved.getConditionSize());
+      assertEquals("Region", moved.getAttribute(0).getAttribute());
+   }
+
    @Test
    void tableWithoutWorksheetMVKeepsItsCondition() throws Exception {
       Worksheet ws = new Worksheet();

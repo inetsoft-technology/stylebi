@@ -85,6 +85,7 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 import java.util.stream.Collectors;
 
 /**
@@ -178,6 +179,10 @@ public abstract class AbstractVSExporter implements VSExporter {
          throws Exception
    {
       Assembly[] assemblies = vsheet.getAssemblies(false);
+      // a failing dynamic value must not skip the dynamic values of the assemblies after it. In
+      // an export scope the failure is recorded for the warning text; outside one it is
+      // rethrown after the loop, as before. (#82120)
+      ScriptException failure = null;
 
       for(int i = 0; box != null && i < assemblies.length; i++) {
          VSAssembly assembly = (VSAssembly) assemblies[i];
@@ -197,13 +202,28 @@ public abstract class AbstractVSExporter implements VSExporter {
             }
          }
 
-         if(assembly instanceof Viewsheet) {
-            executeViewDynamicValues((Viewsheet) assembly,
-                                     box.getSandbox(assembly.getName()));
+         try {
+            if(assembly instanceof Viewsheet) {
+               executeViewDynamicValues((Viewsheet) assembly,
+                                        box.getSandbox(assembly.getName()));
+            }
+            else {
+               box.executeViewDynamicValues(assembly.getName(), assembly);
+            }
          }
-         else {
-            box.executeViewDynamicValues(assembly.getName(), assembly);
+         catch(ScriptException ex) {
+            // a stop and a failed table load still fail the export
+            TableLoadException.rethrow(ex);
+            ScriptTimeoutGuard.rethrowStop(ex);
+
+            if(!box.skipExportDynamicValueError(assembly.getName(), ex) && failure == null) {
+               failure = ex;
+            }
          }
+      }
+
+      if(failure != null) {
+         throw failure;
       }
    }
 
@@ -1476,6 +1496,8 @@ public abstract class AbstractVSExporter implements VSExporter {
             // fail, e.g. a scheduled run, has no value: exporting past it would leave the
             // property unset, e.g. a blank text (#78518)
             TableLoadException.rethrow(scriptException);
+            // say so on the document, as for a failed component script (#82120)
+            box.skipExportDynamicValueError(viewsheet.getName(), scriptException);
             LOG.warn("Failed to execute dynamic values: {}", scriptException.getMessage());
          }
          catch(Exception ex) {
@@ -2699,6 +2721,98 @@ public abstract class AbstractVSExporter implements VSExporter {
     */
    protected abstract void writeChart(ChartVSAssembly chartAsm, VGraph vgraph,
                                       DataSet data, boolean imgOnly);
+
+   /**
+    * Draw a chart as one image, at twice its size where the image stays within
+    * {@link #MAX_CHART_IMAGE_PIXELS}.
+    * @param chartAsm the chart assembly.
+    * @param vgraph the chart's vgraph.
+    * @return the chart image.
+    */
+   protected BufferedImage getChartImage(ChartVSAssembly chartAsm, VGraph vgraph) {
+      final Dimension size = chartAsm.getPixelSize();
+      final double scale = getChartImageScale(size, 2);
+      final BufferedImage img = new BufferedImage((int) (size.width * scale),
+         (int) (size.height * scale), BufferedImage.TYPE_4BYTE_ABGR);
+      final Graphics2D g2 = ((Graphics2D) img.getGraphics());
+
+      writeChart(g2, chartAsm, vgraph, scale);
+      g2.dispose();
+
+      return img;
+   }
+
+   /**
+    * Draw a chart as one image, as {@link #getChartImage} does, and pass it to the writer.
+    * The heap the image needs is taken from the JVM-wide {@link ImageMemoryBudget} before
+    * the image is allocated and returned after the writer has written it, so concurrent
+    * exports (such as the actions of a scheduled task) wait for each other instead of
+    * running out of heap with several large chart images at once (Bug #81607).
+    * @param chartAsm the chart assembly.
+    * @param vgraph the chart's vgraph.
+    * @param writer writes the image, for example encodes it into the document.
+    * @throws CancellationException if the thread is interrupted while it waits; the
+    *                               interrupt flag is set again.
+    */
+   protected void writeChartImage(ChartVSAssembly chartAsm, VGraph vgraph,
+                                  ChartImageWriter writer) throws Exception
+   {
+      final Dimension size = chartAsm.getPixelSize();
+      final double scale = getChartImageScale(size, 2);
+      final long bytes = ImageMemoryBudget.estimateImageBytes(
+         (int) (size.width * scale), (int) (size.height * scale));
+      final ImageMemoryBudget.Permit permit;
+
+      try {
+         permit = ImageMemoryBudget.getInstance().acquire(bytes);
+      }
+      catch(InterruptedException e) {
+         Thread.currentThread().interrupt();
+         CancellationException cancel = new CancellationException(
+            "Interrupted while waiting for memory to draw chart " + chartAsm.getAbsoluteName());
+         cancel.initCause(e);
+         throw cancel;
+      }
+
+      try(permit) {
+         writer.write(getChartImage(chartAsm, vgraph));
+      }
+   }
+
+   /**
+    * Writes a chart image drawn by {@link #writeChartImage}.
+    */
+   @FunctionalInterface
+   protected interface ChartImageWriter {
+      void write(BufferedImage image) throws Exception;
+   }
+
+   /**
+    * Get the scale to draw a chart image at. A chart expanded to show all its content
+    * (up to 10000 pixels on each side) is drawn as one image when the export is not sliced,
+    * for example in a match layout Excel export, and the image and its PNG encoding need about
+    * 12 bytes per pixel at the same time. The scale is reduced so the image has no more than
+    * {@link #MAX_CHART_IMAGE_PIXELS} pixels; an export of a 1445 x 10000 chart at twice its
+    * size needed about 750 MB of heap (Bug #81607).
+    * @param size the chart size in pixels.
+    * @param scale the preferred scale.
+    * @return the preferred scale, or a smaller one for a large chart.
+    */
+   public static double getChartImageScale(Dimension size, double scale) {
+      double pixels = (double) size.width * size.height;
+
+      if(pixels <= 0 || pixels * scale * scale <= MAX_CHART_IMAGE_PIXELS) {
+         return scale;
+      }
+
+      return Math.sqrt(MAX_CHART_IMAGE_PIXELS / pixels);
+   }
+
+   /**
+    * The maximum number of pixels of a chart image drawn by {@link #getChartImage}, about
+    * 192 MB of heap while it is encoded.
+    */
+   public static final double MAX_CHART_IMAGE_PIXELS = 4000d * 4000d;
 
    protected void writeChart(Graphics2D g2, ChartVSAssembly chartAsm, VGraph vgraph, double scale) {
       final VSChart chart = new VSChart(viewsheet);

@@ -17,6 +17,7 @@
  */
 package inetsoft.web.viewsheet.command;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import inetsoft.web.graph.model.*;
@@ -69,6 +70,23 @@ public abstract class SetChartAreasCommand implements ViewsheetCommand {
    public abstract boolean changedByScript();
    public abstract boolean completed();
    public abstract boolean noData();
+
+   /**
+    * Identifies the graph the regions were created from, if the tooltips of the points were
+    * left out of the regions (see {@link #lazyTips()}). The tooltip request carries it so a
+    * tooltip of another graph is not returned. Not written if null.
+    */
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public abstract Long tipVersion();
+
+   /**
+    * True if the regions of the plot carry a tip key instead of a tooltip, to request the
+    * tooltip on demand. Not written if null.
+    */
+   @Nullable
+   @JsonInclude(JsonInclude.Include.NON_NULL)
+   public abstract Boolean lazyTips();
 
    public static Builder builder() {
       return new Builder();
