@@ -76,7 +76,8 @@ function ruleBody(text: string, start: number): string {
    throw new Error("unbalanced rule at " + start);
 }
 
-// every compiled selector, split at top-level commas (not those inside :is() and the like)
+// every compiled selector, and every keyframe step (from, to, 50%), split at top-level commas (not
+// those inside :is() and the like)
 function selectors(text: string): string[] {
    const result: string[] = [];
    const prelude = /([^{};]+)\{/g;
@@ -229,13 +230,18 @@ describe("the Table Style preview sits on a light card in the dark shell (PR16 T
       const card = rules.filter(r => r.selector === CARD);
       expect(card.length, `rules for ${CARD}`).toBe(1);
       expect(card[0].body).toBe(
-         "background-color: var(--inet-main-panel-bg-color); padding: 24px; border-radius: 4px;");
+         "background-color: var(--inet-main-panel-bg-color); padding: 24px; border-radius: 4px; " +
+         "margin-inline: auto;");
    });
 
    it("gives the card room in the pane", () => {
       const room = rules.filter(r => r.selector === CARD_ROOM);
       expect(room.length, `rules for ${CARD_ROOM}`).toBe(1);
-      expect(room[0].body).toBe("min-width: 798px;");
+      expect(room[0].body, "the sample table renders wider than 750px, so the card can overflow the " +
+         "798px room; an over-wide card must start at the wrapper's left (its auto margins become 0 when " +
+         "it overflows, and a centred wrapper would split the overflow and push the card's left edge to a " +
+         "negative offset, out of scroll reach), so the card needs margin-inline: auto and the wrapper " +
+         "justify-content: flex-start").toBe("min-width: 798px; justify-content: flex-start;");
    });
 
    it("leaves the highlights and the light rules as they are", () => {
@@ -361,5 +367,12 @@ describe("an org whose dashboards are dark by default sees the preview on a dark
       expect(Math.abs(w4 - 10.24), "W4 " + w4).toBeLessThanOrEqual(0.01);
       expect(Math.abs(w5 - 5.81), "W5 " + w5).toBeLessThanOrEqual(0.01);
       expect(Math.abs(w6 - 1.76), "W6 " + w6).toBeLessThanOrEqual(0.01);
+
+      // selected text under the pointer: hover wins the fill, the selected text colour stays
+      const hoveredSelected = contrast(selectedText, hover);
+
+      expect(hoveredSelected, "hovered and selected").toBeGreaterThanOrEqual(4.5);
+      expect(Math.abs(hoveredSelected - 10.24), "hovered and selected " + hoveredSelected)
+         .toBeLessThanOrEqual(0.01);
    });
 });
