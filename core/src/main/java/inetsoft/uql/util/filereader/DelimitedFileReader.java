@@ -33,6 +33,12 @@ import java.io.*;
  */
 public class DelimitedFileReader implements TextFileReader {
    /**
+    * The number of data rows the column types are taken from when a file's columns are loaded,
+    * the same bound the Excel readers use.
+    */
+   public static final int TYPE_ROWS = 50000;
+
+   /**
     * Creates a new instance of <tt>DelimitedFileReader</tt>.
     */
    public DelimitedFileReader() {
@@ -84,7 +90,8 @@ public class DelimitedFileReader implements TextFileReader {
    }
 
    /**
-    * Imports meta-data for the text file based on the header row(s).
+    * Imports meta-data for the text file based on the header row(s). The type of each column is
+    * taken from the first data row only.
     *
     * @param input    the input stream to read.
     * @param encoding the character encoding of the file.
@@ -98,6 +105,30 @@ public class DelimitedFileReader implements TextFileReader {
    public XTypeNode importHeader(InputStream input, String encoding,
       TextOutput output, boolean isCSV, boolean isTxt) throws Exception
    {
+      return importHeader(input, encoding, output, isCSV, isTxt, 1);
+   }
+
+   /**
+    * Imports meta-data for the text file based on the header row(s). The type of each column is
+    * merged from the values of up to <tt>typeRows</tt> data rows (the first line counts as a data
+    * row when the file has no header row), see {@link ColumnTypeMerger}.
+    *
+    * @param input    the input stream to read.
+    * @param encoding the character encoding of the file.
+    * @param output   the query output specification.
+    * @param isCSV    the flag to determine whether use TextUtil to read file.
+    * @param isTxt    <tt>true</tt> if the file is read as a txt file.
+    * @param typeRows the maximum number of data rows the column types are taken from, e.g.
+    *                 {@link #TYPE_ROWS}.
+    *
+    * @return the result set meta-data.
+    *
+    * @throws Exception if the file could not be read.
+    */
+   public XTypeNode importHeader(InputStream input, String encoding,
+      TextOutput output, boolean isCSV, boolean isTxt, int typeRows) throws Exception
+   {
+      typeRows = Math.max(1, typeRows);
       XTypeNode meta = new XTypeNode("table");
       BufferedReader reader = null;
 
@@ -121,10 +152,9 @@ public class DelimitedFileReader implements TextFileReader {
          reader = new BufferedReader(new InputStreamReader(input, encoding));
       }
 
-      String fline = isCSV ? TextUtil.readCSVLine(reader) : reader.readLine();
+      String fline = readLine(reader, isCSV);
 
       if(fline != null) {
-         String sline = isCSV ? TextUtil.readCSVLine(reader) : reader.readLine();
          DelimitedFileInfo info = (DelimitedFileInfo) output.getHeaderInfo();
 
          if(output.getHeaderInfo() != null) {
@@ -148,46 +178,72 @@ public class DelimitedFileReader implements TextFileReader {
                }
             }
 
-            if(sline != null) {
-               DelimitedFileInfo bodyInfo = (DelimitedFileInfo) output.getBodyInfo();
-               String[] row = TextUtil.split(sline, bodyInfo.getDelimiter(), true,
+            DelimitedFileInfo bodyInfo = (DelimitedFileInfo) output.getBodyInfo();
+            ColumnTypeMerger merger = new ColumnTypeMerger(names.length);
+
+            for(int r = 0; r < typeRows && !merger.isAllString(); r++) {
+               String line = readLine(reader, isCSV);
+
+               if(line == null) {
+                  break;
+               }
+
+               String[] row = TextUtil.split(line, bodyInfo.getDelimiter(), true,
                   bodyInfo.isRemoveQuotation());
 
-               for(int i = 0; i < names.length; i++) {
-                  TextUtil.TypeFormat typeFormat = i < row.length ?
-                        TextUtil.getType(row[i].trim()) :
-                        new TextUtil.TypeFormat(XSchema.STRING);
-                  XTypeNode col = XSchema.createPrimitiveType(typeFormat.getType());
-                  col.setName(names[i]);
-                  col.setFormat(typeFormat.getFormat());
-                  meta.addChild(col);
+               // a row shorter than the header gives no evidence for its missing cells
+               for(int i = 0; i < names.length && i < row.length; i++) {
+                  merger.add(i, row[i] == null ? null : row[i].trim());
                }
             }
-            else {
-               for(int i = 0; i < names.length; i++) {
-                  XTypeNode col = XSchema.createPrimitiveType(XSchema.STRING);
-                  col.setName(names[i]);
-                  meta.addChild(col);
-               }
+
+            for(int i = 0; i < names.length; i++) {
+               TextUtil.TypeFormat typeFormat = merger.getTypeFormat(i);
+               XTypeNode col = XSchema.createPrimitiveType(typeFormat.getType());
+               col.setName(names[i]);
+               col.setFormat(typeFormat.getFormat());
+               meta.addChild(col);
             }
          }
          else {
             DelimitedFileInfo bodyInfo = (DelimitedFileInfo) output.getBodyInfo();
             String[] cols = TextUtil.split(fline, bodyInfo.getDelimiter(), true,
                bodyInfo.isRemoveQuotation());
+            ColumnTypeMerger merger = new ColumnTypeMerger(cols.length);
+            String[] row = cols;
 
-            for(int i = 0; i < cols.length; i++) {
-               String hdr = cols[i];
+            // the first line is a data row too
+            for(int r = 0; ; ) {
+               for(int i = 0; i < cols.length && i < row.length; i++) {
+                  String value = row[i];
 
-               if(hdr != null) {
-                  hdr = hdr.trim();
+                  if(value != null) {
+                     value = value.trim();
 
-                  if(bodyInfo.isRemoveQuotation()) {
-                     hdr = TextUtil.stripOffQuote(hdr);
+                     if(bodyInfo.isRemoveQuotation()) {
+                        value = TextUtil.stripOffQuote(value);
+                     }
                   }
+
+                  merger.add(i, value);
                }
 
-               TextUtil.TypeFormat typeFormat = TextUtil.getType(hdr);
+               if(++r >= typeRows || merger.isAllString()) {
+                  break;
+               }
+
+               String line = readLine(reader, isCSV);
+
+               if(line == null) {
+                  break;
+               }
+
+               row = TextUtil.split(line, bodyInfo.getDelimiter(), true,
+                  bodyInfo.isRemoveQuotation());
+            }
+
+            for(int i = 0; i < cols.length; i++) {
+               TextUtil.TypeFormat typeFormat = merger.getTypeFormat(i);
                XTypeNode col = XSchema.createPrimitiveType(typeFormat.getType());
                col.setName(TextUtil.createColumnName(i));
                col.setFormat(typeFormat.getFormat());
@@ -197,6 +253,10 @@ public class DelimitedFileReader implements TextFileReader {
       }
 
       return meta;
+   }
+
+   private static String readLine(BufferedReader reader, boolean isCSV) throws Exception {
+      return isCSV ? TextUtil.readCSVLine(reader) : reader.readLine();
    }
 
    /**

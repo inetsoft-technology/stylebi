@@ -33,9 +33,15 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Util support methods for ServerFiles
@@ -212,7 +218,7 @@ public class OneDriveFileUtil {
       // text file could end with any suffix (e.g. tbl)
       else { // if(isText(filePath)) {
          try {
-            node = getTextHeader(file, oneDriveQuery.getPath(), encoding, delimiter,
+            node = getTypedTextHeader(file, oneDriveQuery.getPath(), encoding, delimiter,
                oneDriveQuery.isRemoveQuotation(), oneDriveQuery.isFirstRowHeader());
          }
          catch(Exception exc) {
@@ -245,8 +251,72 @@ public class OneDriveFileUtil {
       return columnDefinitions;
    }
 
+   /**
+    * Reads the header of a text file with the column types merged from up to
+    * {@link DelimitedFileReader#TYPE_ROWS} data rows. The query dialog reloads the column
+    * definitions on every open and refresh (through {@link OneDriveQuery#setExcelSheet}), so the
+    * header typed for the same file content and settings is kept and reused instead of reading
+    * the rows again.
+    */
+   static XTypeNode getTypedTextHeader(File file, String path, String encoding,
+      String delimiter, boolean removeQuote, boolean firstRow)
+   {
+      String key = getTextHeaderKey(file, path, encoding, delimiter, removeQuote, firstRow);
+      XTypeNode header = key == null ? null : TYPED_TEXT_HEADERS.get(key);
+
+      if(header == null) {
+         header = getTextHeader(file, path, encoding, delimiter, removeQuote, firstRow,
+                                DelimitedFileReader.TYPE_ROWS);
+
+         if(key != null && header != null) {
+            TYPED_TEXT_HEADERS.put(key, header);
+         }
+      }
+
+      return header;
+   }
+
+   /**
+    * Gets the key of a typed text header: the read settings and a digest of the file content.
+    */
+   private static String getTextHeaderKey(File file, String path, String encoding,
+      String delimiter, boolean removeQuote, boolean firstRow)
+   {
+      try(InputStream input = new FileInputStream(file)) {
+         MessageDigest digest = MessageDigest.getInstance("SHA-256");
+         byte[] buf = new byte[65536];
+         int len;
+
+         while((len = input.read(buf)) > 0) {
+            digest.update(buf, 0, len);
+         }
+
+         return String.join("|", hasExtension(path, ".csv") ? "csv" : "txt",
+                            encoding, delimiter, String.valueOf(removeQuote),
+                            String.valueOf(firstRow), HexFormat.of().formatHex(digest.digest()));
+      }
+      catch(Exception ex) {
+         LOG.debug("Failed to read the text file digest", ex);
+         return null;
+      }
+   }
+
+   /**
+    * Reads the header of a text file. The column types are taken from the first data row only,
+    * which is enough where only the column names and count are used.
+    */
    protected static XTypeNode getTextHeader(File file, String path, String encoding,
       String delimiter, boolean removeQuote, boolean firstRow)
+   {
+      return getTextHeader(file, path, encoding, delimiter, removeQuote, firstRow, 1);
+   }
+
+   /**
+    * Reads the header of a text file, with the column types merged from up to
+    * <tt>typeRows</tt> data rows.
+    */
+   protected static XTypeNode getTextHeader(File file, String path, String encoding,
+      String delimiter, boolean removeQuote, boolean firstRow, int typeRows)
    {
       TextOutput toutput = new TextOutput();
 
@@ -270,10 +340,10 @@ public class OneDriveFileUtil {
          input = new FileInputStream(file);
 
          if(hasExtension(path, ".csv")) {
-            header = filereader.importHeader(input, encoding, toutput, true, false);
+            header = filereader.importHeader(input, encoding, toutput, true, false, typeRows);
          }
          else {
-            header = filereader.importHeader(input, encoding, toutput, false, true);
+            header = filereader.importHeader(input, encoding, toutput, false, true, typeRows);
          }
       }
       catch(Exception ex) {
@@ -462,5 +532,13 @@ public class OneDriveFileUtil {
       TEXT, EXCEL
    }
 
+   // typed text headers by getTextHeaderKey, the most recently used ones
+   private static final Map<String, XTypeNode> TYPED_TEXT_HEADERS =
+      Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+         @Override
+         protected boolean removeEldestEntry(Map.Entry<String, XTypeNode> eldest) {
+            return size() > 16;
+         }
+      });
    private static final Logger LOG = LoggerFactory.getLogger(OneDriveRuntime.class.getName());
 }
