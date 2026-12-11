@@ -25,6 +25,7 @@ import inetsoft.util.Tool;
 import org.w3c.dom.Element;
 
 import java.io.PrintWriter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -74,17 +75,28 @@ public class TextRun extends TitleRun {
 
    @Override
    public List<DynamicValue> getDynamicValues() {
-      return List.of(value);
+      List<DynamicValue> values = new ArrayList<>();
+      values.add(value);
+      values.addAll(super.getDynamicValues());
+      return values;
    }
 
    @Override
    public void resetRuntimeValues() {
+      super.resetRuntimeValues();
       value.setRValue(null);
+   }
+
+   /**
+    * @return the XML element name of the run.
+    */
+   protected String getTagName() {
+      return "text";
    }
 
    @Override
    public void writeXML(PrintWriter writer) {
-      writer.print("<text");
+      writer.print("<" + getTagName());
       writeCommonAttributes(writer);
 
       if(nullText != null) {
@@ -100,9 +112,11 @@ public class TextRun extends TitleRun {
          format.writeXML(writer);
       }
 
-      writer.println("</text>");
+      writeDriver(writer);
+      writer.println("</" + getTagName() + ">");
    }
 
+   @Override
    void parseXML(Element elem) throws Exception {
       parseCommonAttributes(elem);
       nullText = Tool.getAttribute(elem, "nullText");
@@ -114,6 +128,8 @@ public class TextRun extends TitleRun {
          format = new XFormatInfo();
          format.parseXML(fnode);
       }
+
+      parseDriver(elem);
    }
 
    @Override

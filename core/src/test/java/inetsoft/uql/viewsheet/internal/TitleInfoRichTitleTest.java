@@ -115,6 +115,33 @@ class TitleInfoRichTitleTest {
       assertNull(script.getValue().getRValue());
    }
 
+   @Test
+   void aDriverJoinsTheViewDynamicValues() {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(new TextRun("r1", "Revenue"));
+      SymbolRun symbol = new SymbolRun("r2", SymbolShape.AUTO);
+      symbol.setDriver("=1");
+      cell.getRuns().add(symbol);
+      cell.getRuns().add(new BadgeRun("r3", "12.4%"));
+      title.getCells().add(cell);
+      TitleInfo info = new TitleInfo("a title");
+      info.setRichTitle(title);
+
+      List<DynamicValue> values = info.getViewDynamicValues();
+
+      assertEquals(4, values.size());
+      assertEquals("a title", values.get(0).getDValue());
+      assertEquals("Revenue", values.get(1).getDValue());
+      assertSame(symbol.getDriver(), values.get(2));
+      assertEquals("12.4%", values.get(3).getDValue());
+
+      symbol.getDriver().setRValue(5);
+      info.resetRuntimeValues();
+
+      assertNull(symbol.getDriver().getRValue());
+   }
+
    private static String write(TitleInfo info) {
       StringWriter buf = new StringWriter();
       PrintWriter writer = new PrintWriter(buf);

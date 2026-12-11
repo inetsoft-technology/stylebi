@@ -47,6 +47,71 @@ import static org.junit.jupiter.api.Assertions.*;
 @Tag("core")
 class RichTitleXmlTest {
    @Test
+   void aTextOnlyTitleWritesWhatItWroteBefore() throws Exception {
+      assertEquals("""
+         <richTitle>
+         <column width="fill" align="start"/>
+         <column width="auto" align="end"/>
+         <row height="0" vAlign="baseline"/>
+         <row height="0" vAlign="baseline"/>
+         <cell row="0" col="0">
+         <text id="r1" font="Roboto-BOLD-13" fg="#4b5563">
+         <value><![CDATA[Revenue]]></value></text>
+         </cell>
+         <cell row="0" col="1">
+         <text id="r2" font="Roboto-PLAIN-12" fg="#6b7280">
+         <value><![CDATA[Q3 2026]]></value></text>
+         </cell>
+         <cell row="1" col="0">
+         <text id="r3" font="Roboto-BOLD-30">
+         <value><![CDATA[=formatNumber(4.82, '$0.00') + 'M']]></value></text>
+         <text id="r4" font="Roboto-BOLD-13" fg="#146c2e">
+         <value><![CDATA[  +12.4%]]></value></text>
+         <text id="r5" font="Roboto-PLAIN-12" fg="#6b7280">
+         <value><![CDATA[  vs Q2]]></value></text>
+         </cell>
+         <cell row="1" col="1">
+         <text id="r6" font="Roboto-PLAIN-12" fg="#6b7280">
+         <value><![CDATA[Target $4.50M]]></value></text>
+         </cell>
+         </richTitle>
+         """, unix(write(pattern("A"))));
+      assertEquals("""
+         <richTitle>
+         <column width="auto" align="center"/>
+         <column width="fill" align="start"/>
+         <column width="auto" align="end"/>
+         <row height="0" vAlign="baseline"/>
+         <row height="0" vAlign="baseline"/>
+         <cell row="0" col="0" rowSpan="2">
+         <box bg="#0f766e" fg="#ffffff" radius="18" padding="6,12,6,12" fill="true"/>
+         <text id="r1" font="Roboto-BOLD-28">
+         <value><![CDATA[98.2%]]></value></text>
+         <text id="r2" font="Roboto-BOLD-12" breakBefore="true">
+         <value><![CDATA[SLA]]></value></text>
+         </cell>
+         <cell row="0" col="1">
+         <text id="r3" font="Roboto-BOLD-16">
+         <value><![CDATA[Service uptime]]></value></text>
+         </cell>
+         <cell row="0" col="2">
+         <text id="r4" font="Roboto-PLAIN-12" fg="#6b7280">
+         <value><![CDATA[Last 30 days]]></value></text>
+         </cell>
+         <cell row="1" col="1">
+         <text id="r5" font="Roboto-PLAIN-12">
+         <value><![CDATA[Target 99.0%   +0.8 pts]]></value></text>
+         </cell>
+         <cell row="1" col="2">
+         <box bg="#fde8e8" fg="#b42318" radius="999" padding="2,8,2,8"/>
+         <text id="r6" font="Roboto-BOLD-12">
+         <value><![CDATA[Breach]]></value></text>
+         </cell>
+         </richTitle>
+         """, unix(write(pattern("C"))));
+   }
+
+   @Test
    void everyGalleryPatternRoundTrips() throws Exception {
       for(String name : new String[] { "A", "B", "C", "D" }) {
          RichTitle original = pattern(name);
@@ -332,7 +397,7 @@ class RichTitleXmlTest {
    @Test
    void anUnknownRunElementIsSkipped() throws Exception {
       RichTitle title = parse("<richTitle><cell row=\"0\" col=\"0\">" +
-         "<symbol id=\"s1\" name=\"up\"/>" +
+         "<sparkline id=\"s1\" name=\"up\"/>" +
          "<text id=\"r1\"><value><![CDATA[a]]></value></text></cell></richTitle>");
 
       assertEquals(1, title.getCells().size());
@@ -404,6 +469,196 @@ class RichTitleXmlTest {
       assertNull(RunColor.tone(null));
    }
 
+   @Test
+   void aSymbolRoundTrips() throws Exception {
+      RichTitle title = parse("<richTitle><cell row=\"0\" col=\"0\">" +
+         "<symbol id=\"r1\" shape=\"auto\" fg=\"tone:good\">" +
+         "<driver><![CDATA[=delta]]></driver></symbol></cell></richTitle>");
+
+      SymbolRun symbol = (SymbolRun) title.getRuns().get(0);
+      assertEquals("r1", symbol.getId());
+      assertEquals(SymbolShape.AUTO, symbol.getShape());
+      assertEquals(RunColor.tone(Tone.GOOD), symbol.getForeground());
+      assertEquals("=delta", symbol.getDriver().getDValue());
+
+      String xml = write(title);
+      assertTrue(xml.contains("<symbol id=\"r1\" shape=\"auto\" fg=\"tone:good\""), xml);
+      assertTrue(xml.contains("<driver><![CDATA[=delta]]></driver>"), xml);
+      assertEquals(title, parse(xml));
+   }
+
+   @Test
+   void anEmptiedDriverCountsAsNoDriver() {
+      SymbolRun plain = new SymbolRun("r1", SymbolShape.AUTO);
+      SymbolRun emptied = new SymbolRun("r1", SymbolShape.AUTO);
+      emptied.setDriver("-1");
+      emptied.getDriver().setDValue("");
+
+      String xml = write(titleOf(emptied));
+      assertEquals(write(titleOf(plain)), xml);
+      assertTrue(unix(xml).contains("<symbol id=\"r1\" shape=\"auto\"/>\n"), xml);
+      assertEquals(List.of(), emptied.getDynamicValues());
+
+      BadgeRun badge = new BadgeRun("r2", "5");
+      badge.setLeading(SymbolShape.AUTO);
+      badge.setDriver("-1");
+      badge.getDriver().setDValue("");
+      assertEquals(SymbolShape.UP, badge.leadingDirection());
+      assertEquals(List.of(badge.getValue()), badge.getDynamicValues());
+   }
+
+   @Test
+   void aBadgeRoundTrips() throws Exception {
+      RichTitle title = parse("<richTitle><cell row=\"0\" col=\"0\">" +
+         "<badge id=\"r2\" leading=\"up\" bg=\"tone:warning\" fg=\"#123456\" " +
+         "font=\"Roboto-BOLD-12\" nullText=\"n/a\"><value><![CDATA[Stalled]]></value>" +
+         "<XFormatInfo><format><![CDATA[DecimalFormat]]></format>" +
+         "<formatSpec><![CDATA[#,##0]]></formatSpec></XFormatInfo></badge>" +
+         "</cell></richTitle>");
+
+      String xml = write(title);
+      assertFalse(xml.contains("driver"), xml);
+      BadgeRun badge = (BadgeRun) parse(xml).getRuns().get(0);
+
+      assertEquals("r2", badge.getId());
+      assertEquals(SymbolShape.UP, badge.getLeading());
+      assertEquals(RunColor.tone(Tone.WARNING), badge.getBackground());
+      assertEquals(RunColor.parse("#123456"), badge.getForeground());
+      assertEquals(StyleFont.toString(StyleFont.decode("Roboto-BOLD-12")),
+                   StyleFont.toString(badge.getFont()));
+      assertEquals("n/a", badge.getNullText());
+      assertEquals("Stalled", badge.getValue().getDValue());
+      assertEquals(new XFormatInfo("DecimalFormat", "#,##0"), badge.getFormat());
+      assertNull(badge.getDriver());
+      assertEquals(title.getRuns().get(0), badge);
+   }
+
+   @Test
+   void anUnknownShapeOrToneLoadsAsTheDefault() throws Exception {
+      RichTitle title = parse("<richTitle><cell row=\"0\" col=\"0\">" +
+         "<symbol id=\"r1\" shape=\"sideways\" fg=\"tone:pink\"/>" +
+         "<badge id=\"r2\" leading=\"sideways\"><value><![CDATA[x]]></value></badge>" +
+         "<symbol id=\"r3\"/></cell></richTitle>");
+      List<TitleRun> runs = title.getRuns();
+
+      assertEquals(SymbolShape.AUTO, ((SymbolRun) runs.get(0)).getShape());
+      assertNull(runs.get(0).getForeground());
+      assertNull(((BadgeRun) runs.get(1)).getLeading());
+      assertEquals(SymbolShape.AUTO, ((SymbolRun) runs.get(2)).getShape());
+   }
+
+   @Test
+   void theS3GalleryRoundTrips() throws Exception {
+      for(String name : new String[] { "A", "B", "C", "D" }) {
+         RichTitle original = RichTitleFixtures.pattern("gallery-s3.xml", name);
+         String first = write(original);
+         RichTitle parsed = parse(first);
+
+         assertEquals(original, parsed, "pattern " + name + " must survive a write and parse");
+         assertEquals(first, write(parsed), "pattern " + name + " must write the same string twice");
+      }
+
+      RichTitle a = RichTitleFixtures.pattern("gallery-s3.xml", "A");
+      BadgeRun change = (BadgeRun) a.getRuns().get(3);
+      assertEquals(SymbolShape.AUTO, change.getLeading());
+      assertEquals(RunColor.tone(Tone.GOOD), change.getBackground());
+      assertEquals("0.124", change.getDriver().getDValue());
+
+      List<TitleRun> b = RichTitleFixtures.pattern("gallery-s3.xml", "B").getRuns();
+      assertEquals(10, b.size());
+      assertEquals("0.031", ((SymbolRun) b.get(3)).getDriver().getDValue());
+      assertEquals(RunColor.tone(Tone.BAD), b.get(5).getForeground());
+      assertEquals(SymbolShape.FLAT, ((SymbolRun) b.get(7)).getShape());
+      assertNull(b.get(7).getDriver());
+
+      TitleCell chips = findCell(RichTitleFixtures.pattern("gallery-s3.xml", "D"), 2, 0);
+      assertEquals(3, chips.getRuns().size());
+
+      for(TitleRun run : chips.getRuns()) {
+         assertInstanceOf(BadgeRun.class, run);
+      }
+
+      BadgeRun stalled = (BadgeRun) chips.getRuns().get(2);
+      assertEquals("Stalled 2", stalled.getValue().getDValue());
+      assertNull(stalled.getBackground());
+      assertNull(stalled.getForeground());
+      assertNull(stalled.getLeading());
+   }
+
+   @Test
+   void aTextRunKeepsItsDriver() throws Exception {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      TextRun run = new TextRun("r1", "12.4%");
+      run.setFormat(new XFormatInfo("DecimalFormat", "#,##0"));
+      run.setDriver("=delta");
+      cell.getRuns().add(run);
+      title.getCells().add(cell);
+
+      String xml = unix(write(title));
+      assertTrue(xml.contains("</XFormatInfo>\n<driver><![CDATA[=delta]]></driver></text>"), xml);
+      RichTitle parsed = parse(xml);
+      assertEquals(title, parsed);
+      assertEquals("=delta", parsed.getRuns().get(0).getDriver().getDValue());
+
+      TextRun other = run.clone();
+      other.setDriver("=other");
+      assertNotEquals(run, other);
+      other.setDriver(null);
+      assertNull(other.getDriver());
+      assertNotEquals(run, other);
+      run.setDriver("");
+      assertNull(run.getDriver());
+      assertEquals(run, other);
+      assertEquals(run.hashCode(), other.hashCode());
+   }
+
+   @Test
+   void equalsSeesTheSymbolAndBadgeFields() {
+      assertNotEquals(new SymbolRun("r1", SymbolShape.UP), new SymbolRun("r1", SymbolShape.DOWN));
+      assertEquals(new SymbolRun("r1", null), new SymbolRun("r1", SymbolShape.AUTO));
+
+      BadgeRun base = new BadgeRun("r1", "x");
+      assertNotEquals(new TextRun("r1", "x"), base);
+      assertNotEquals(base, new TextRun("r1", "x"));
+
+      BadgeRun led = base.clone();
+      led.setLeading(SymbolShape.UP);
+      assertNotEquals(base, led);
+
+      BadgeRun filled = base.clone();
+      filled.setBackground(RunColor.tone(Tone.GOOD));
+      assertNotEquals(base, filled);
+
+      BadgeRun same = new BadgeRun("r1", "x");
+      same.setLeading(SymbolShape.UP);
+      same.setBackground(RunColor.tone(Tone.GOOD));
+      filled.setLeading(SymbolShape.UP);
+      assertEquals(same, filled);
+      assertEquals(same.hashCode(), filled.hashCode());
+   }
+
+   @Test
+   void aCloneKeepsItsOwnDriver() {
+      RichTitle original = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      SymbolRun symbol = new SymbolRun("r1", SymbolShape.AUTO);
+      symbol.setDriver("1");
+      symbol.setForeground(RunColor.tone(Tone.GOOD));
+      cell.getRuns().add(symbol);
+      original.getCells().add(cell);
+
+      RichTitle copy = original.clone();
+      assertEquals(original, copy);
+      SymbolRun copied = (SymbolRun) copy.getRuns().get(0);
+      copied.getDriver().setDValue("2");
+      copied.setForeground(RunColor.tone(Tone.BAD));
+
+      assertEquals("1", symbol.getDriver().getDValue());
+      assertEquals(RunColor.tone(Tone.GOOD), symbol.getForeground());
+      assertNotEquals(original, copy);
+   }
+
    private static TitleCell findCell(RichTitle title, int row, int col) {
       return title.getCells().stream()
          .filter(c -> c.getRow() == row && c.getCol() == col).findFirst().orElseThrow();
@@ -419,6 +674,18 @@ class RichTitleXmlTest {
       title.writeXML(writer);
       writer.flush();
       return buf.toString();
+   }
+
+   private static RichTitle titleOf(TitleRun run) {
+      RichTitle title = new RichTitle();
+      TitleCell cell = new TitleCell(0, 0);
+      cell.getRuns().add(run);
+      title.getCells().add(cell);
+      return title;
+   }
+
+   private static String unix(String text) {
+      return text.replace("\r\n", "\n");
    }
 
    private static RichTitle parse(String xml) throws Exception {

@@ -1,0 +1,59 @@
+<gallery>
+  <pattern name="A"><richTitle>
+    <column width="fill" align="start"/><column width="auto" align="end"/>
+    <row height="0" vAlign="baseline"/><row height="0" vAlign="baseline"/>
+    <cell row="0" col="0"><text id="r1" font="Roboto-BOLD-13" fg="tone:neutral"><value><![CDATA[Revenue]]></value></text></cell>
+    <cell row="0" col="1"><text id="r2" font="Roboto-PLAIN-12" fg="tone:muted"><value><![CDATA[Q3 2026]]></value></text></cell>
+    <cell row="1" col="0">
+      <text id="r3" font="Roboto-BOLD-30"><value><![CDATA[=formatNumber(4.82, '$0.00') + 'M']]></value></text>
+      <badge id="r4" font="Roboto-BOLD-13" leading="auto" bg="tone:good" fg="tone:good"><value><![CDATA[12.4%]]></value><driver><![CDATA[0.124]]></driver></badge>
+      <text id="r5" font="Roboto-PLAIN-12" fg="tone:muted"><value><![CDATA[vs Q2]]></value></text>
+    </cell>
+    <cell row="1" col="1"><text id="r6" font="Roboto-PLAIN-12" fg="tone:muted"><value><![CDATA[Target $4.50M]]></value></text></cell>
+  </richTitle></pattern>
+  <pattern name="B"><richTitle>
+    <column width="fill" align="start"/><column width="auto" align="end"/>
+    <row height="0" vAlign="baseline"/><row height="0" vAlign="baseline"/>
+    <cell row="0" col="0"><text id="r1" font="Roboto-BOLD-14"><value><![CDATA[Orders by Region]]></value></text></cell>
+    <cell row="0" col="1" hideWhenNarrow="true"><text id="r2" font="Roboto-PLAIN-12" fg="tone:muted"><value><![CDATA[Updated 9:40 AM]]></value></text></cell>
+    <cell row="1" col="0">
+      <text id="r3" font="Roboto-PLAIN-12"><value><![CDATA[North 12,480]]></value></text>
+      <symbol id="r4" shape="auto" font="Roboto-PLAIN-12" fg="tone:good"><driver><![CDATA[0.031]]></driver></symbol>
+      <text id="r5" font="Roboto-PLAIN-12"><value><![CDATA[3.1%   South 9,115]]></value></text>
+      <symbol id="r6" shape="auto" font="Roboto-PLAIN-12" fg="tone:bad"><driver><![CDATA[-0.012]]></driver></symbol>
+      <text id="r7" font="Roboto-PLAIN-12"><value><![CDATA[1.2%   West 20,307]]></value></text>
+      <symbol id="r8" shape="flat" font="Roboto-PLAIN-12" fg="tone:muted"/>
+      <text id="r9" font="Roboto-PLAIN-12"><value><![CDATA[0.0%]]></value></text>
+    </cell>
+    <cell row="1" col="1"><text id="r10" font="Roboto-BOLD-12"><value><![CDATA[Total 41,902]]></value></text></cell>
+  </richTitle></pattern>
+  <pattern name="C"><richTitle>
+    <column width="auto" align="center"/><column width="fill" align="start"/><column width="auto" align="end"/>
+    <row height="0" vAlign="baseline"/><row height="0" vAlign="baseline"/>
+    <cell row="0" col="0" rowSpan="2"><box bg="#0f766e" fg="#ffffff" radius="18" padding="6,12,6,12" fill="true"/>
+      <text id="r1" font="Roboto-BOLD-28"><value><![CDATA[98.2%]]></value></text>
+      <text id="r2" font="Roboto-BOLD-12" breakBefore="true"><value><![CDATA[SLA]]></value></text>
+    </cell>
+    <cell row="0" col="1"><text id="r3" font="Roboto-BOLD-16"><value><![CDATA[Service uptime]]></value></text></cell>
+    <cell row="0" col="2"><text id="r4" font="Roboto-PLAIN-12" fg="tone:muted"><value><![CDATA[Last 30 days]]></value></text></cell>
+    <cell row="1" col="1">
+      <text id="r5" font="Roboto-PLAIN-12"><value><![CDATA[Target 99.0%]]></value></text>
+      <symbol id="r6" shape="auto" font="Roboto-PLAIN-12" fg="tone:good"><driver><![CDATA[0.8]]></driver></symbol>
+      <text id="r7" font="Roboto-PLAIN-12"><value><![CDATA[0.8 pts]]></value></text>
+    </cell>
+    <cell row="1" col="2"><badge id="r8" font="Roboto-BOLD-12" bg="tone:bad" fg="tone:bad"><value><![CDATA[Breach]]></value></badge></cell>
+  </richTitle></pattern>
+  <pattern name="D"><richTitle>
+    <column width="fill" align="start"/><column width="auto" align="end"/>
+    <row height="0" vAlign="baseline"/><row height="0" vAlign="baseline"/><row height="0" vAlign="baseline"/>
+    <cell row="0" col="0"><text id="r1" font="Roboto-BOLD-16"><value><![CDATA[Pipeline Health]]></value></text></cell>
+    <cell row="0" col="1"><text id="r2" font="Roboto-BOLD-22"><value><![CDATA[$12.6M]]></value></text></cell>
+    <cell row="1" col="0"><text id="r3" font="Roboto-ITALIC-12" fg="tone:muted"><value><![CDATA[Open deals by stage · FY27]]></value></text></cell>
+    <cell row="1" col="1"><badge id="r4" font="Roboto-BOLD-12" leading="auto" bg="tone:good" fg="tone:good"><value><![CDATA[2.1% WoW]]></value><driver><![CDATA[0.021]]></driver></badge></cell>
+    <cell row="2" col="0" colSpan="2">
+      <badge id="r5" font="Roboto-BOLD-12" bg="tone:good" fg="tone:good"><value><![CDATA[On track 18]]></value></badge>
+      <badge id="r6" font="Roboto-BOLD-12" bg="tone:warning" fg="tone:warning"><value><![CDATA[At risk 4]]></value></badge>
+      <badge id="r7" font="Roboto-BOLD-12"><value><![CDATA[Stalled 2]]></value></badge>
+    </cell>
+  </richTitle></pattern>
+</gallery>

@@ -36,7 +36,14 @@ public final class RichTitleFixtures {
     * @return the rich title of the named pattern in gallery-s1.xml.
     */
    public static RichTitle pattern(String name) throws Exception {
-      try(InputStream in = RichTitleFixtures.class.getResourceAsStream("gallery-s1.xml")) {
+      return pattern("gallery-s1.xml", name);
+   }
+
+   /**
+    * @return the rich title of the named pattern in a gallery file beside this class.
+    */
+   public static RichTitle pattern(String file, String name) throws Exception {
+      try(InputStream in = RichTitleFixtures.class.getResourceAsStream(file)) {
          Document doc = Tool.parseXML(new InputStreamReader(in, "UTF-8"));
          NodeList patterns = doc.getDocumentElement().getElementsByTagName("pattern");
 
