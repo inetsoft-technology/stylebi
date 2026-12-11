@@ -672,7 +672,7 @@ public class WorksheetTableService {
       // still finds them — see WindowTableLens.getColumnIdentifier). The probe surfaces any
       // genuine render-time failure instead of letting it reach the viewer as an empty result.
       if(shouldProbe(request)) {
-         probeExecutable(worksheet, table, user);
+         probeExecutable(worksheet, table, user, probeCulprits(request));
       }
 
       // 9. Build the success response.
@@ -846,8 +846,9 @@ public class WorksheetTableService {
 
    /**
     * Probe whether a freshly-built worksheet table can actually execute, without exporting any data.
-    * Runs the table in {@code LIVE_MODE} and forces the first data row so lazily-evaluated expression
-    * columns (notably JS) actually run, then inspects the result for a failed-query fallback lens.
+    * Runs the table in {@code LIVE_MODE} and reads up to {@link #PROBE_ROWS} rows so lazily-evaluated
+    * expression columns (JS, or a SQL expression the database evaluates per row) actually run, then
+    * inspects the result for a failed-query fallback lens or a recorded load failure.
     * Any failure propagates (the caller maps it to {@code success=false} + {@code errorMessage}).
     *
     * <p>Why {@code LIVE_MODE} rather than {@code RUNTIME_MODE}: a failed query is degraded to a
@@ -858,7 +859,8 @@ public class WorksheetTableService {
     * {@code getTableLens} (LIVE re-swallows it at doGetTableLens), so {@code checkFailedQuery} must
     * be called actively.
     */
-   private void probeExecutable(Worksheet worksheet, AbstractTableAssembly table, Principal user)
+   private void probeExecutable(Worksheet worksheet, AbstractTableAssembly table, Principal user,
+                                String culprits)
       throws Exception
    {
       AssetQuerySandbox box = new AssetQuerySandbox(worksheet);
@@ -868,16 +870,7 @@ public class WorksheetTableService {
          TableLens lens = box.getTableLens(table.getAbsoluteName(), AssetQuerySandbox.LIVE_MODE);
 
          if(lens != null) {
-            // Force the first data row (row 0 = header, row 1 = first data row) so lazily-evaluated
-            // expression columns actually run — a JS column only fails when a row is produced.
-            lens.moreRows(1);
-
-            // Throws IllegalArgumentException(raw cause) when the lens chain carries a failed-query
-            // fallback — the unified signal for SQL and expression failures alike. Pass false so the
-            // real cause is surfaced verbatim instead of the expression-specific failedQueryError
-            // message, which would misdirect for a raw SQL query table or an infra error.
-            // WizVsService is in this same package.
-            WizVsService.checkFailedQuery(lens, false);
+            readProbeRows(table.getName(), culprits, lens);
 
             // A query that runs is not yet a query that produces what this table promises — see
             // checkProducedColumns.
@@ -887,6 +880,76 @@ public class WorksheetTableService {
       finally {
          box.dispose();
       }
+   }
+
+   /**
+    * How many rows (header included) the execution probe reads. {@code createTables} runs the
+    * worksheet with an unlimited design row count, so the read is capped here: enough to reach a
+    * failure on any row of a realistic table without scanning a large one. A row that only fails
+    * beyond this cap is not seen at build time; the CSV export reports it with its cause.
+    */
+   static final int PROBE_ROWS = 10_000;
+
+   /**
+    * Reads the probe's rows and fails on what that read reveals. Package-private for unit testing.
+    */
+   static void readProbeRows(String tableName, String culprits, TableLens lens) {
+      // Read the rows (row 0 = header) so lazily-evaluated expression columns actually run: a JS
+      // column only fails when a row is produced, and a sql:true expression that is valid SQL but
+      // fails when the database evaluates a row (CAST of text to INTEGER, a division by zero)
+      // fails in the result set, not at prepare time. Reading one row would only see a failure on
+      // the first row and race the background loader for a later one (Bug #83813), hence
+      // PROBE_ROWS.
+      lens.moreRows(PROBE_ROWS);
+
+      // Throws IllegalArgumentException(raw cause) when the lens chain carries a failed-query
+      // fallback — the unified signal for SQL and expression failures alike. Pass false so the
+      // real cause is surfaced verbatim instead of the expression-specific failedQueryError
+      // message, which would misdirect for a raw SQL query table or an infra error.
+      // WizVsService is in this same package.
+      WizVsService.checkFailedQuery(lens, false);
+
+      // A database error raised while the rows are read does not throw out of moreRows or degrade
+      // to a failed-query lens: the lens just stops, with the error recorded.
+      checkLoadFailure(tableName, culprits, lens);
+   }
+
+   /**
+    * Fails the build when the rows the probe read stopped on a recorded load failure, naming the
+    * table, the columns that are evaluated at read time and the root cause.
+    */
+   static void checkLoadFailure(String tableName, String culprits, TableLens lens) {
+      String cause = RawDataService.loadFailureCause(lens);
+
+      if(cause != null) {
+         throw new IllegalArgumentException(
+            "Table '" + tableName + "' cannot be built: its query failed while its rows were " +
+            "being read" + (culprits.isEmpty() ? "" : " (evaluating " + culprits + ")") + ": " +
+            cause);
+      }
+   }
+
+   /** The read-time columns of a request, for the probe's failure message. */
+   static String probeCulprits(WorksheetTable request) {
+      List<String> names = new ArrayList<>();
+
+      if(request.getExpressionColumns() != null) {
+         for(WorksheetTable.ExpressionColumnInfo info : request.getExpressionColumns()) {
+            names.add("expression column '" + info.getName() + "'");
+         }
+      }
+
+      if(request.getWindowColumns() != null) {
+         for(WorksheetTable.WindowColumnInfo info : request.getWindowColumns()) {
+            names.add("window column '" + info.getName() + "'");
+         }
+      }
+
+      if("sql query table".equals(request.getTableType())) {
+         names.add("its SQL");
+      }
+
+      return String.join(", ", names);
    }
 
    /**

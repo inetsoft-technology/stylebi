@@ -381,6 +381,23 @@ class RawDataServiceTest {
       assertEquals(0, bytes.size(), "no byte may be written before the failure is reported");
    }
 
+   /** Bug #83813: a plain RuntimeException is a cause-less 500; the advice answers an
+    *  IllegalArgumentException as 400 with the message. */
+   @Test
+   void aReadFailureStaysAnIllegalArgumentExceptionSoTheAdviceCanAnswerItWithTheCause()
+      throws Exception
+   {
+      XNodeTableLens lens = readStateLens(2, true, new IllegalStateException("Attempt to divide by zero"));
+      Worksheet ws = new Worksheet();
+      ws.addAssembly(TestWorksheets.tableWithColumns(ws, "T", "a"));
+      AssetQuerySandbox box = mock(AssetQuerySandbox.class);
+      when(box.getTableLens(eq("T"), anyInt())).thenReturn(lens);
+
+      assertThrows(IllegalArgumentException.class,
+         () -> new Deps().service().writeLiveWorksheetTableCsvStream(
+            liveRuntimeWorksheet(ws, box), "T", new ByteArrayOutputStream()));
+   }
+
    @Test
    void writeLiveWorksheetTableCsvStreamFailsWhenTheReadWasCancelled() throws Exception {
       XNodeTableLens lens = readStateLens(2, true, null);

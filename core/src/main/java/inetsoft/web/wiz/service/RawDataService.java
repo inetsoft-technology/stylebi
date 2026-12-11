@@ -109,8 +109,7 @@ public class RawDataService {
          writeCsvContent(lens, outputStream, null);
       }
       catch(Exception e) {
-         throw new RuntimeException(
-            "Failed to export worksheet table '" + tableName + "': " + e.getMessage(), e);
+         throw exportFailure(tableName, e);
       }
    }
 
@@ -188,8 +187,7 @@ public class RawDataService {
          writeCsvContent(lens, outputStream, warningsSink);
       }
       catch(Exception e) {
-         throw new RuntimeException(
-            "Failed to export worksheet table '" + tableName + "': " + e.getMessage(), e);
+         throw exportFailure(tableName, e);
       }
       finally {
          RuntimeHeartbeatKeepAlive.stop(heartbeat);
@@ -272,6 +270,19 @@ public class RawDataService {
       }
    }
 
+   /**
+    * Wraps an export failure with the table name. A user-fixable failure
+    * ({@link IllegalArgumentException}: a failed query, a read that stopped on a database error)
+    * stays an {@code IllegalArgumentException} so {@code WizControllerErrorHandler} answers 400
+    * with the cause; wrapping it in a plain {@code RuntimeException} turned it into a cause-less
+    * 500 (Bug #83813).
+    */
+   private static RuntimeException exportFailure(String tableName, Exception e) {
+      String message = "Failed to export worksheet table '" + tableName + "': " + e.getMessage();
+      return e instanceof IllegalArgumentException
+         ? new IllegalArgumentException(message, e) : new RuntimeException(message, e);
+   }
+
    private void writeCsvContent(TableLens lens, OutputStream outputStream,
                                 Consumer<List<String>> warningsSink)
       throws IOException
@@ -340,17 +351,31 @@ public class RawDataService {
          return;
       }
 
-      Exception loadException = AssetDataCache.getLoadException(lens);
+      String cause = loadFailureCause(lens);
 
-      if(loadException != null) {
-         throw new RuntimeException("the query failed while its rows were being read: " +
-                                    XNodeTableLens.getRootCauseMessage(loadException),
-                                    loadException);
+      if(cause != null) {
+         // user-fixable (a bad expression, a bad query): IllegalArgumentException so the wiz error
+         // advice answers 400 {error} with the cause instead of a cause-less 500
+         throw new IllegalArgumentException(
+            "the query failed while its rows were being read: " + cause,
+            AssetDataCache.getLoadException(lens));
       }
 
       throw new RuntimeException(
          "the read was cancelled before it finished (the query was stopped, e.g. the worksheet " +
          "was closed or loading was cancelled), so the rows are incomplete. Retry.");
+   }
+
+   /**
+    * The root-cause text of the database/expression error that stopped a lens from loading its
+    * rows (Bug #82969, #83813), or {@code null} when no load failure was recorded. Such a failure
+    * never makes {@code moreRows} throw; the lens just stops with the rows read so far. Shared by
+    * the export's completeness check and {@code WorksheetTableService}'s build-time probe so both
+    * read the same signal.
+    */
+   static String loadFailureCause(TableLens lens) {
+      Exception loadException = AssetDataCache.getLoadException(lens);
+      return loadException == null ? null : XNodeTableLens.getRootCauseMessage(loadException);
    }
 
    private void writeCsvCell(BufferedWriter writer, String cell) throws IOException {
