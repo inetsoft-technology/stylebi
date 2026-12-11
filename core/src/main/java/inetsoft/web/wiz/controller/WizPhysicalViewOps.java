@@ -101,9 +101,18 @@ class WizPhysicalViewOps implements WizModelKindOps {
 
       List<Dependent> all = new ArrayList<>(
          WizDataModelSupport.viewUsers(ctx.dataModel(), ctx.database(), ref.name()));
-      all.addAll(WizDataModelSupport.toDependents(
+
+      // an extended model uses the view of its base model, which is listed above: its own entry
+      // in the store adds no user, and is left behind when the model is gone
+      for(Dependent dependent : WizDataModelSupport.toDependents(
          ctx.database(),
-         DependencyTool.getPartitionDependencies(ctx.database() + "/" + ref.name())));
+         DependencyTool.getPartitionDependencies(ctx.database() + "/" + ref.name())))
+      {
+         if(!WizDataModelSupport.isExtendedModelEntry(ctx.dataModel(), ctx.database(), dependent)) {
+            all.add(dependent);
+         }
+      }
+
       Map<String, DependentRef> unique = new LinkedHashMap<>();
 
       for(Dependent dependent : all) {

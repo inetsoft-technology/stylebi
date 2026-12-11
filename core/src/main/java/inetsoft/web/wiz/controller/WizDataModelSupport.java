@@ -162,6 +162,28 @@ final class WizDataModelSupport {
       return refs;
    }
 
+   /**
+    * Whether a recorded dependent is the entry of an extended model, whose path is
+    * "data source/base model/extended model". The entry is told by its path, never by its name:
+    * the name is that of the extended model, which a base model of the same name is not.
+    */
+   static boolean isExtendedModelEntry(XDataModel dataModel, String database,
+                                       Dependent dependent)
+   {
+      String path = dependent.path();
+      String prefix = database + "/";
+
+      if(!KIND_LOGICAL_MODEL.equals(dependent.type()) || path == null ||
+         !path.startsWith(prefix))
+      {
+         return false;
+      }
+
+      String model = path.substring(prefix.length());
+      // a base model whose own name holds a slash is not an extended model
+      return model.indexOf('/') > 0 && dataModel.getLogicalModel(model) == null;
+   }
+
    /** The logical models, VPMs and physical views that use the physical view. */
    static List<Dependent> viewUsers(XDataModel dataModel, String database, String view) {
       List<Dependent> users = new ArrayList<>();

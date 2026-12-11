@@ -267,8 +267,63 @@ class DataModelUnknownsTest {
       verify(dependencyHandler, atLeastOnce()).deleteDependencies(deleted.capture());
       List<String> paths = deleted.getAllValues().stream().map(AssetEntry::getPath).toList();
       System.out.println("PROBE(e) dependency records deleted for: " + paths);
-      assertEquals(List.of(ds + "/base"), paths,
-                   "premise: only the BASE's dependency record is deleted; the child's is orphaned");
+      assertEquals(List.of(ds + "/base", ds + "/base/child"), paths,
+                   "the dependency records of the base and of its extended child are both deleted");
+   }
+
+   /**
+    * Bug #83849: the entry of an extended model ("data source/base/child") sits in the dependent
+    * list of the view, so it has to go with the base model; a bare child name must not match it
+    * for another base model.
+    */
+   @Test
+   void deleteBaseLogicalModelDeletesTheDependencyKeyOfEachExtendedChild() throws Exception {
+      XDataModel dataModel = new XDataModel(ds);
+      XLogicalModel base = new XLogicalModel("base");
+      base.setPartition("pv");
+      base.addEntity(new XEntity("E"));
+      dataModel.addLogicalModel(base);
+      dataModel.getLogicalModel("base").addLogicalModel(new XLogicalModel("child1"), true);
+      dataModel.getLogicalModel("base").addLogicalModel(new XLogicalModel("child2"), true);
+      XLogicalModel other = new XLogicalModel("other");
+      other.setPartition("pv");
+      other.addEntity(new XEntity("E"));
+      dataModel.addLogicalModel(other);
+      dataModel.getLogicalModel("other").addLogicalModel(new XLogicalModel("child1"), true);
+      DataSourceRegistry.getRegistry().clearCache();
+
+      logicalService.removeModel(ds, null, "base", null, bob);
+
+      ArgumentCaptor<AssetEntry> deleted = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(dependencyHandler, atLeastOnce()).deleteDependencies(deleted.capture());
+      List<String> paths = deleted.getAllValues().stream().map(AssetEntry::getPath).toList();
+      assertEquals(List.of(ds + "/base", ds + "/base/child1", ds + "/base/child2"),
+                   paths.stream().sorted().toList());
+      assertNotNull(fresh().getLogicalModel("other").getLogicalModel("child1"),
+                    "the extended child of the other base model is untouched");
+      ArgumentCaptor<AssetEntry> keys = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(dependencyHandler, atLeastOnce()).deleteDependenciesKey(keys.capture());
+      assertEquals(paths, keys.getAllValues().stream().map(AssetEntry::getPath).toList(),
+                   "each entry is removed from the lists and its own key is dropped");
+   }
+
+   @Test
+   void deleteExtendedLogicalModelDeletesOnlyItsOwnDependencyEntry() throws Exception {
+      XDataModel dataModel = new XDataModel(ds);
+      XLogicalModel base = new XLogicalModel("base");
+      base.setPartition("pv");
+      base.addEntity(new XEntity("E"));
+      dataModel.addLogicalModel(base);
+      dataModel.getLogicalModel("base").addLogicalModel(new XLogicalModel("child"), true);
+      DataSourceRegistry.getRegistry().clearCache();
+
+      logicalService.removeModel(ds, null, "child", "base", bob);
+
+      ArgumentCaptor<AssetEntry> deleted = ArgumentCaptor.forClass(AssetEntry.class);
+      verify(dependencyHandler, atLeastOnce()).deleteDependencies(deleted.capture());
+      assertEquals(List.of(ds + "/base/child"),
+                   deleted.getAllValues().stream().map(AssetEntry::getPath).toList());
+      assertNotNull(fresh().getLogicalModel("base"), "the base model stays");
    }
 
    // -- (f) VPM update with a different body name ------------------------------------------
