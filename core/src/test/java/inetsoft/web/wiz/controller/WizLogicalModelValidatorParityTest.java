@@ -23,6 +23,7 @@ import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.web.portal.controller.database.LogicalModelController;
 import inetsoft.web.portal.model.database.LogicalModelDefinition;
 import inetsoft.web.portal.model.database.StringWrapper;
+import inetsoft.web.wiz.controller.WizLogicalModelWire.Definition;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -139,5 +140,38 @@ class WizLogicalModelValidatorParityTest extends WizLogicalModelTestBase {
          .count();
       assertTrue(badExpressions > 0 && badExpressions < EXPRESSIONS.length,
                  "the expression table has both parseable and unparseable rows");
+   }
+
+   /** attribute name, whether the service refuses it as a new name on a model that stores nothing */
+   private static final Object[][] NAMES = {
+      { "a_b", false }, { "a.b", true }, { ".", true }, { "a.", true }, { ".b", true },
+      { "A b", false } };
+
+   @Test
+   void periodNameVerdictAgreesWithTheServiceOnCreate() throws Exception {
+      for(Object[] row : NAMES) {
+         String name = (String) row[0];
+         Definition wire = def("period_" + Math.abs(name.hashCode()),
+                               entity("E", col(name, "T1", "NAME")));
+         boolean serviceRefuses = false;
+
+         try {
+            modelService.createModel(ds, null, "pv",
+                                     new WizLogicalModelMapper().toDto(wire, null, "pv"),
+                                     null, bob);
+         }
+         catch(inetsoft.util.MessageException ex) {
+            serviceRefuses = String.valueOf(ex.getMessage()).contains("period");
+         }
+
+         WizLogicalModelValidator.Result result = new WizLogicalModelValidator().validate(
+            new WizLogicalModelEnv(ds, dataModel, dataSourceService), wire,
+            WizLogicalModelValidator.Mode.CREATE, null);
+
+         assertEquals(row[1], serviceRefuses, "premise: the service's verdict for " + name);
+         assertEquals(serviceRefuses, !result.valid(),
+                      "the validator agrees with the service for " + name + ": " +
+                         result.errors());
+      }
    }
 }

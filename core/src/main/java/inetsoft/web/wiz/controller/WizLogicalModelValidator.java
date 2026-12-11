@@ -26,7 +26,9 @@ import inetsoft.uql.erm.*;
 import inetsoft.uql.schema.XSchema;
 import inetsoft.uql.util.sqlparser.SQLLexer;
 import inetsoft.uql.util.sqlparser.SQLParser;
+import inetsoft.util.Catalog;
 import inetsoft.util.Tool;
+import inetsoft.web.portal.controller.database.LogicalModelService;
 import inetsoft.web.wiz.controller.WizDataModelWire.Err;
 import inetsoft.web.wiz.controller.WizLogicalModelWire.*;
 
@@ -558,6 +560,17 @@ final class WizLogicalModelValidator {
                add(apath, "duplicate attribute name \"" + attribute.name() +
                   "\" in entity \"" + entity.name() + "\" (names are case-sensitive)",
                    ATTRIBUTE_DUPLICATE);
+            }
+
+            // same rule as LogicalModelService.validateAttributeNames: a new name may not contain a
+            // period; a name already stored in the model or in the base model stays allowed
+            if(!blank(attribute.name()) && attribute.name().contains(".") &&
+               !LogicalModelService.containsAttribute(stored, attribute.name()) &&
+               !LogicalModelService.containsAttribute(ext == null ? null : ext.base(),
+                                                      attribute.name()))
+            {
+               add(apath + ".name", Catalog.getCatalog().getString(
+                  "data.logicalmodel.attributeNameInvalid", attribute.name()), NAME_INVALID);
             }
 
             // an inherited attribute is the base model's; it is compared, not re-validated

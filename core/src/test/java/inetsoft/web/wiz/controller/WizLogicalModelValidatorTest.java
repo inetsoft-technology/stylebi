@@ -17,6 +17,9 @@
  */
 package inetsoft.web.wiz.controller;
 
+import inetsoft.uql.erm.XAttribute;
+import inetsoft.uql.erm.XEntity;
+import inetsoft.uql.erm.XLogicalModel;
 import inetsoft.web.wiz.controller.WizDataModelWire.Err;
 import inetsoft.web.wiz.controller.WizLogicalModelWire.*;
 import org.junit.jupiter.api.Test;
@@ -304,5 +307,82 @@ class WizLogicalModelValidatorTest extends WizLogicalModelTestBase {
 
       verify(metaProvider, times(1)).getMetaData(any(inetsoft.uql.erm.XPartition.class),
                                                   anyBoolean(), any());
+   }
+
+   // -- a period in a new attribute name (the service refuses it on write; so must the dry run) --
+
+   @Test
+   void aNewAttributeNameWithAPeriodIsRefusedWithTheServicesMessage() {
+      WizLogicalModelValidator.Result result = validate(one(col("a.b", "T1", "NAME")));
+
+      assertEquals(List.of("entities[E].attributes[a.b].name"), fields(result));
+      assertEquals(List.of("NAME_INVALID"), codesOf(result));
+      assertEquals("Attribute name \"a.b\" cannot contain a period (.).",
+                   result.errors().get(0).message());
+   }
+
+   @Test
+   void aPeriodFreeNameIsStillAccepted() {
+      assertTrue(validate(one(col("a_b", "T1", "NAME"))).valid());
+   }
+
+   @Test
+   void aDuplicateDottedNameReportsBothProblems() {
+      WizLogicalModelValidator.Result result = validate(one(
+         col("a.b", "T1", "NAME"), col("a.b", "T1", "ID")));
+
+      assertEquals(List.of("ATTRIBUTE_DUPLICATE", "NAME_INVALID", "NAME_INVALID"),
+                   codesOf(result).stream().sorted().toList(),
+                   "the duplicate is reported and so is each dotted name");
+   }
+
+   private XLogicalModel storedWith(String entityName, String attributeName) {
+      XLogicalModel stored = new XLogicalModel("M");
+      stored.setPartition("pv");
+      XEntity entity = new XEntity(entityName);
+      entity.addAttribute(new XAttribute(attributeName, "T1", "NAME", "string"));
+      stored.addEntity(entity);
+      return stored;
+   }
+
+   private WizLogicalModelValidator.Result update(Definition definition, XLogicalModel stored) {
+      return validator.validate(new WizLogicalModelEnv(ds, dataModel, dataSourceService),
+                                definition, WizLogicalModelValidator.Mode.UPDATE, stored);
+   }
+
+   @Test
+   void aPeriodNameAlreadyStoredInTheModelStaysAcceptedOnUpdate() {
+      XLogicalModel stored = storedWith("E", "a.b");
+
+      assertTrue(update(one(col("a.b", "T1", "NAME")), stored).valid());
+      // the exemption covers any entity of the stored model, not only the same one
+      WizLogicalModelValidator.Result other = update(def("M", entity("E", col("a.b", "T1", "NAME")),
+         entity("F", col("a.b", "T1", "ID"))), stored);
+      assertFalse(codesOf(other).contains("NAME_INVALID"), other.errors().toString());
+   }
+
+   @Test
+   void aNewPeriodNameOrACaseVariantOfAStoredOneIsRefusedOnUpdate() {
+      XLogicalModel stored = storedWith("E", "a.b");
+
+      WizLogicalModelValidator.Result added = update(one(col("a.b", "T1", "NAME"),
+                                                         col("c.d", "T1", "ID")), stored);
+      assertTrue(fields(added).contains("entities[E].attributes[c.d].name"), added.errors().toString());
+      assertFalse(fields(added).contains("entities[E].attributes[a.b].name"));
+
+      WizLogicalModelValidator.Result variant = update(one(col("A.B", "T1", "NAME")), stored);
+      assertTrue(codesOf(variant).contains("NAME_INVALID"), "names are case-sensitive: " +
+                    variant.errors());
+   }
+
+   @Test
+   void renamingToAPeriodNameIsRefusedOnUpdate() {
+      XLogicalModel stored = storedWith("E", "a_b");
+
+      WizLogicalModelValidator.Result result = update(
+         one(col("x.y", "a_b", "T1", "NAME")), stored);
+
+      assertEquals(List.of("entities[E].attributes[x.y].name"), fields(result));
+      assertEquals(List.of("NAME_INVALID"), codesOf(result));
    }
 }
