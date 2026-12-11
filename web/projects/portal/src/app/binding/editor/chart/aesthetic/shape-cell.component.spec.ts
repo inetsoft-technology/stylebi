@@ -17,6 +17,7 @@
  */
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import * as V from "../../../../common/data/visual-frame-model";
+import { StyleConstants } from "../../../../common/util/style-constants";
 import { ShapeCell } from "./shape-cell.component";
 
 describe("ShapeCell", () => {
@@ -55,6 +56,22 @@ describe("ShapeCell", () => {
       const line = render(new V.CategoricalLineModel());
       expect(line.querySelectorAll("svg.shape-cell__glyph rect").length).toBe(15);
       expect(line.querySelector("svg.shape-cell__glyph [stroke]")).toBeNull();
+   });
+
+   it("draws a static 'none' shape (a polygon map's default) as a crossed-out circle", () => {
+      const none = new V.StaticShapeModel();
+      none.shape = StyleConstants.NIL + "";
+      const el = render(none);
+
+      expect(el.querySelector("svg.shape-cell__glyph--none")).not.toBeNull();
+      expect(el.querySelector("shape-item")).toBeNull();
+      expect(el.firstElementChild.getAttribute("title"))
+         .toBe("_#(js:Edit Shape) (_#(js:No shape))");
+
+      // a real static shape still goes through shape-item
+      const circle = render(new V.StaticShapeModel());
+      expect(circle.querySelector("svg.shape-cell__glyph--none")).toBeNull();
+      expect(circle.querySelector("shape-item")).not.toBeNull();
    });
 
    it("names the state in the tooltip", () => {
