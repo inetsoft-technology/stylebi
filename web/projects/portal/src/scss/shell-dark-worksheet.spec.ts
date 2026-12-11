@@ -19,7 +19,9 @@
 /**
  * Guards the worksheet editor in the dark shell (Feature #80673, shell dark mode phase 2): the
  * worksheet graph's endpoint discs and concatenation operator icon read their own role,
- * --inet-graph-endpoint-color, teal in both shells, with a dark glyph on the dark shell's disc.
+ * --inet-graph-endpoint-color, teal in both shells, with a dark glyph on the dark shell's disc. Dimmed
+ * nodes and connections keep full opacity with the dimmed set, and the database query dialog's rail,
+ * section labels and joins warning reach 4.5:1.
  */
 import { execFileSync } from "node:child_process";
 import { execPath } from "node:process";
@@ -65,14 +67,8 @@ const normSelector = (s: string): string => s.trim().replace(/\s*,\s*/g, ", ").r
 const normBody = (s: string): string => s.split(";").map(d => d.trim().replace(/\s+/g, " ")
    .replace(/^([\w-]+)\s*:\s*/, "$1: ")).filter(d => d.length > 0).join("; ");
 
-// every style rule of the compiled CSS, with its at-rule context; strings are skipped
-let parsedRules: Rule[];
-const rules = (): Rule[] => {
-   if(parsedRules != null) {
-      return parsedRules;
-   }
-
-   const css = compiledCss;
+// every style rule of a compiled CSS, with its at-rule context; strings are skipped
+const parseRules = (css: string): Rule[] => {
    const result: Rule[] = [];
    const stack: { prelude: string, start: number, at: boolean }[] = [];
    let start = 0;
@@ -113,9 +109,12 @@ const rules = (): Rule[] => {
       }
    }
 
-   parsedRules = result;
    return result;
 };
+
+// every style rule of the compiled global.scss
+let parsedRules: Rule[];
+const rules = (): Rule[] => parsedRules ??= parseRules(compiledCss);
 
 const ruleNamed = (selector: string): Rule[] => rules().filter(r => r.selector === normSelector(selector));
 const sameBody = (a: string, b: string): boolean => normBody(a).toLowerCase() === normBody(b).toLowerCase();
@@ -350,5 +349,143 @@ describe("dimmed worksheet nodes and connections, dark shell (D, T, K; Q5 A)", (
       expectRatio(hexOf(variables, "shell-primary"), dimmedBg, 5.25, "orange glyph on the dimmed body");
       expectRatio(hexOf(shellDark, "dark-composer-dimmed-text"), hexOf(shellDark, "dark-surface-canvas"), 3.30,
          "dimmed connection on the canvas");
+   });
+});
+
+describe("the database query dialog, dark shell (S1, S2, W, L)", () => {
+   const web = join(__dirname, "..", "..", "..", "..");
+   const scssPath = join(__dirname, "..", "app", "widget", "dialog", "sql-query-dialog",
+      "simple-query-pane.component.scss");
+   let paneRules: Rule[];
+
+   // the component scss compiled once, without comments, by the sass command line in a node child
+   // process (as shell-dark-wizard-add.spec.ts)
+   beforeAll(() => {
+      paneRules = parseRules(execFileSync(execPath, [
+         join(web, "node_modules", "sass", "sass.js"),
+         `--load-path=${web}`,
+         `--load-path=${join(web, "node_modules")}`,
+         "--no-source-map",
+         "--quiet",
+         scssPath,
+      ], { encoding: "utf-8", maxBuffer: 16 * 1024 * 1024 }).replace(/\/\*[\s\S]*?\*\//g, ""));
+   }, 60000);
+
+   const isDark = (r: Rule): boolean => r.selector.includes(".shell-dark");
+
+   // exactly one compiled rule with this selector list, and its body is exactly the given one
+   const expectOnly = (selector: string, body: string) => {
+      const found = paneRules.filter(r => r.selector === normSelector(selector));
+      expect(found.length, selector).toBe(1);
+      expect(found[0].at.length, selector).toBe(0);
+      expect(sameBody(found[0].body, body), `${selector} { ${found[0].body} }`).toBe(true);
+   };
+
+   it("lifts the rail and the section labels to the muted text in the dark shell", () => {
+      expectOnly(".shell-dark .sqp-rail-header, .shell-dark .sqp-rail-hint, .shell-dark .sqp-section-label",
+         "color: var(--inet-text-muted-color)");
+      expectOnly(".shell-dark .sqp-rail-hint", "opacity: 1");
+   });
+
+   it("draws the joins warning in the dark warning text", () => {
+      expectOnly(".shell-dark .sqp-empty-text--warn", "color: var(--inet-warning-color-dark)");
+   });
+
+   it("leaves the light rules and the Edit hint alone", () => {
+      // the compiled rules at BASE (7992d29f66), in order
+      const base: [string, string][] = [
+         [":host", "display: block; height: 100%; min-height: 0; overflow: hidden"],
+         [".simple-query-pane-container", "display: flex; flex-direction: column; width: 100%; height: 100%"],
+         [".simple-query-pane-container .simple-query-nav-outlet.tab-content",
+            "flex: 1 1 404px; min-height: 350px; min-width: 0; width: 100%; display: flex; flex-direction: column"],
+         [".simple-query-pane-container .simple-query-nav-outlet.tab-content > .tab-pane",
+            "min-height: 0; min-width: 0; width: 100%"],
+         [".simple-query-pane-container .simple-query-nav-outlet.tab-content > .tab-pane.active",
+            "flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column"],
+         [".sqp-edit-body", "display: flex; flex: 1 1 auto; overflow: hidden; min-height: 350px"],
+         [".sqp-left-rail", "width: 240px; flex: none; display: flex; flex-direction: column; " +
+            "background: var(--inet-toolbar-bg-color); border-right: 1px solid var(--inet-default-border-color)"],
+         [".sqp-rail-header", "flex-shrink: 0; display: flex; align-items: baseline; " +
+            "justify-content: space-between; padding: 10px var(--inet-space-5) var(--inet-space-4); " +
+            "font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; " +
+            "color: var(--inet-text-subtle-color)"],
+         [".sqp-rail-hint", "font-size: 10px; font-weight: 400; text-transform: none; letter-spacing: 0; " +
+            "color: var(--inet-text-subtle-color); opacity: 0.8"],
+         [".sqp-tree-area", "flex: 1 1 auto; min-height: 0; overflow: auto; " +
+            "padding: 0 var(--inet-space-3) var(--inet-space-4)"],
+         [".sqp-tree-area tree", "display: block; width: 100%; height: 100%"],
+         [".sqp-loading", "width: 100%; text-align: center; padding: var(--inet-space-4)"],
+         [".sqp-right-pane", "display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; " +
+            "min-height: 0; overflow-y: auto; overflow-x: hidden"],
+         [".sqp-section", "padding: 14px var(--inet-space-6) 0"],
+         [".sqp-section--sep", "border-top: 1px solid var(--inet-default-border-color); margin-top: 14px"],
+         [".sqp-section--sql", "display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; " +
+            "padding-bottom: var(--inet-space-6)"],
+         [".sqp-section-header", "display: flex; align-items: center; justify-content: space-between; " +
+            "margin-bottom: var(--inet-space-4)"],
+         [".sqp-section-header-left", "display: flex; align-items: center; gap: var(--inet-space-3)"],
+         [".sqp-section-label", "font-size: 11px; font-weight: 600; text-transform: uppercase; " +
+            "letter-spacing: 0.05em; color: var(--inet-text-subtle-color)"],
+         [".sqp-count-pill", "font-size: 10px; font-weight: 600; color: var(--inet-text-muted-color); " +
+            "background: var(--inet-ui-neutral-hover-bg-color); border-radius: 999px; padding: 1px 7px; " +
+            "white-space: nowrap"],
+         [".sqp-section-meta", "font-size: 11px; color: var(--inet-text-subtle-color)"],
+         [".sqp-manual-edit-btn", "align-self: flex-start"],
+         [".sqp-section-btn", "height: 26px; font-size: 12px; font-weight: 500; padding: 0 var(--inet-space-4); " +
+            "line-height: 24px"],
+         [".sqp-list", "display: block"],
+         [".sqp-drag-hint", "font-size: 12px; color: var(--inet-text-subtle-color); " +
+            "padding: var(--inet-space-2) 0 0; pointer-events: none"],
+         [".sqp-empty-text", "font-size: var(--inet-font-size-base); color: var(--inet-text-subtle-color); " +
+            "padding: var(--inet-space-3) 0"],
+         [".sqp-empty-text--warn", "color: var(--inet-warning-color, var(--inet-accent-color, #D97A1A)); " +
+            "display: flex; align-items: flex-start; gap: var(--inet-space-2)"],
+         [".sqp-warn-icon", "flex-shrink: 0; font-size: 14px; line-height: 1.4"],
+         [".sqp-condition-item", "display: flex; align-items: center; " +
+            "min-height: var(--inet-control-height-md); padding: 0 var(--inet-space-3); " +
+            "font-size: var(--inet-font-size-base); cursor: pointer; " +
+            "transition: background-color 120ms ease, color 120ms ease"],
+         [".sqp-condition-item:not(.selected):hover", "background-color: var(--inet-list-hover-bg-color)"],
+         [".sqp-condition-item.selected", "background-color: var(--inet-list-selected-bg-color)"],
+         [".sqp-condition-empty-state", "display: flex; align-items: center; gap: var(--inet-space-4); " +
+            "padding: 0.875rem var(--inet-space-5); font-size: var(--inet-font-size-base); " +
+            "color: var(--inet-text-muted-color)"],
+         [".sqp-condition-edit-hint", "color: var(--inet-primary-color); font-weight: 500"],
+         [".sqp-sql-pre", "background: var(--inet-toolbar-bg-color); " +
+            "border: 1px solid var(--inet-default-border-color); border-radius: var(--inet-radius-md); " +
+            "font-size: 12px; line-height: 1.6; color: var(--inet-text-color); " +
+            "padding: 10px var(--inet-space-5); min-height: 64px; white-space: pre-wrap; " +
+            "word-break: break-all; margin: 0"],
+         [".sqp-sql-textarea", "flex: 1 1 auto; min-height: 200px; resize: none; font-size: 12px; " +
+            "font-family: var(--bs-font-monospace, \"SFMono-Regular\", Menlo, Consolas, monospace)"],
+         [".sqp-parse-row", "display: flex; align-items: center; gap: var(--inet-space-4); flex-shrink: 0; " +
+            "font-size: 12px"],
+         [".sqp-status-badge", "display: inline-flex; align-items: center; font-size: 11px; font-weight: 500; " +
+            "padding: var(--inet-space-1) var(--inet-space-4); border-radius: 999px; " +
+            "color: var(--inet-text-muted-color); background: var(--inet-ui-neutral-hover-bg-color)"],
+         [".sqp-status-badge.sqp-status-badge--success",
+            "color: var(--inet-success-color-dark); background: var(--inet-success-color-light)"],
+         [".sqp-status-badge.sqp-status-badge--error",
+            "color: var(--inet-danger-color-dark); background: var(--inet-danger-color-light)"],
+         [".preview-tab-container", "display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; width: 100%; " +
+            "height: 100%"],
+      ];
+
+      expect(paneRules.filter(r => !isDark(r)).map(r => [r.selector, r.body])).toEqual(base);
+
+      for(const r of paneRules.filter(isDark)) {
+         expect(r.selector, `${r.selector} { ${r.body} }`).not.toContain("sqp-condition-edit-hint");
+      }
+   });
+
+   it("keeps the rail, labels and warning readable", () => {
+      const expectText = (fg: string, bg: string, expected: number, label: string) => {
+         expect(contrast(hexOf(shellDark, fg), hexOf(shellDark, bg)), label).toBeGreaterThanOrEqual(4.5);
+         expectRatio(hexOf(shellDark, fg), hexOf(shellDark, bg), expected, label);
+      };
+
+      expectText("dark-text-muted", "dark-surface-subtle", 6.03, "rail header and hint on the rail");
+      expectText("dark-text-muted", "dark-surface-default", 6.64, "section labels on the dialog");
+      expectText("dark-warning-text", "dark-surface-default", 9.19, "joins warning on the dialog");
    });
 });
