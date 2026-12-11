@@ -15,7 +15,9 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-import { RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft } from "./rich-title-draft";
+import {
+   RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft, RichTitleRunType, RichTitleShape
+} from "./rich-title-draft";
 
 export const RICH_TITLE_CAPS = { rows: 6, columns: 4, runsPerCell: 12 };
 
@@ -47,10 +49,30 @@ function readingOrder(draft: RichTitleDraft): RichTitleCellDraft[] {
    return [...draft.cells].sort((a, b) => a.row - b.row || a.col - b.col);
 }
 
+function shapeLabel(shape: RichTitleShape | null | undefined): string {
+   switch(shape) {
+   case "UP":
+      return "_#(js:Up)";
+   case "DOWN":
+      return "_#(js:Down)";
+   case "FLAT":
+      return "_#(js:Flat)";
+   case "DOT":
+      return "_#(js:Dot)";
+   default:
+      return "_#(js:Auto)";
+   }
+}
+
 export function runLabel(run: RichTitleRunDraft, col: number): string {
+   if(run.type === "symbol") {
+      return `_#(js:Col) ${col + 1} · _#(js:Symbol) ${shapeLabel(run.shape)}`;
+   }
+
    const value = run.value == null ? "" : run.value;
    const v = value.length > 30 ? value.substring(0, 30) + "…" : value;
-   return `_#(js:Col) ${col + 1} · _#(js:Text) "${v}"`;
+   const kind = run.type === "badge" ? "_#(js:Badge)" : "_#(js:Text)";
+   return `_#(js:Col) ${col + 1} · ${kind} "${v}"`;
 }
 
 export function rowEntries(draft: RichTitleDraft): RowEntry[] {
@@ -100,11 +122,41 @@ export function addRow(draft: RichTitleDraft): boolean {
    return true;
 }
 
-function createRun(draft: RichTitleDraft): RichTitleRunDraft {
-   return {
+function createRun(draft: RichTitleDraft, type: RichTitleRunType): RichTitleRunDraft {
+   const run: RichTitleRunDraft = {
       type: "text", id: newRunId(draft), value: "Text", nullText: null, format: null,
       font: null, foreground: null, breakBefore: false
    };
+
+   if(type !== "text") {
+      run.type = type;
+      run.shape = type === "symbol" ? "AUTO" : null;
+      run.driver = null;
+      run.background = null;
+      run.value = type === "symbol" ? "" : "Badge";
+   }
+
+   return run;
+}
+
+export function convertRun(run: RichTitleRunDraft, type: RichTitleRunType): void {
+   if(run.type === type) {
+      return;
+   }
+
+   if(type === "badge") {
+      run.foreground = null;
+      run.background = null;
+   }
+   else if(run.type === "badge") {
+      run.background = null;
+   }
+
+   if(type === "symbol" && !run.shape) {
+      run.shape = "AUTO";
+   }
+
+   run.type = type;
 }
 
 function createCell(draft: RichTitleDraft, row: number, col: number): RichTitleCellDraft {
@@ -129,6 +181,13 @@ export function addText(draft: RichTitleDraft,
                         after: { cell: RichTitleCellDraft, run: RichTitleRunDraft } |
                            { row: number }): RichTitleRunDraft | null
 {
+   return addRun(draft, after, "text");
+}
+
+export function addRun(draft: RichTitleDraft,
+                       after: { cell: RichTitleCellDraft, run: RichTitleRunDraft } |
+                          { row: number }, type: RichTitleRunType): RichTitleRunDraft | null
+{
    if("row" in after) {
       let col = -1;
 
@@ -149,7 +208,7 @@ export function addText(draft: RichTitleDraft,
          return null;
       }
 
-      const run = createRun(draft);
+      const run = createRun(draft, type);
       cell = cell || createCell(draft, after.row, col);
       cell.runs.push(run);
       return run;
@@ -161,7 +220,7 @@ export function addText(draft: RichTitleDraft,
       return null;
    }
 
-   const run = createRun(draft);
+   const run = createRun(draft, type);
    cell.runs.splice(cell.runs.indexOf(after.run) + 1, 0, run);
    return run;
 }
@@ -341,6 +400,6 @@ export function capMessage(kind: "rows" | "columns" | "runs"): string {
    case "columns":
       return "_#(js:A title can have at most 4 columns.)";
    default:
-      return "_#(js:A cell can have at most 12 text runs.)";
+      return "_#(js:A cell can have at most 12 runs.)";
    }
 }

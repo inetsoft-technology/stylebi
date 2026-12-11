@@ -65,7 +65,7 @@ function previewModel(width: number, extra: Partial<RichTitlePreviewModel> = {})
    return {
       title: titleModel(width), laneWidth: 300, laneHeight: 40, background: "#ffffff",
       tooTall: false, setHeight: 60, sample: false, plainValue: "Sales", flatText: "Sales 2026",
-      ...extra
+      dark: false, ...extra
    };
 }
 
@@ -465,7 +465,7 @@ describe("RichTitleDialog", () => {
       expect(column.parentElement.title).toBe("_#(js:A title can have at most 4 columns.)");
       const text = button("_#(js:+ Text)");
       expect(text.disabled).toBe(true);
-      expect(text.parentElement.title).toBe("_#(js:A cell can have at most 12 text runs.)");
+      expect(text.parentElement.title).toBe("_#(js:A cell can have at most 12 runs.)");
       expect(button("_#(js:+ Row)").parentElement.hasAttribute("title")).toBe(false);
    });
 

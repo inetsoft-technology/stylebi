@@ -19,7 +19,8 @@ import {
    RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft
 } from "./rich-title-draft";
 import {
-   addColumn, addRow, addText, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
+   addColumn, addRow, addRun, addText, canMoveRun, capMessage, convertRun, coveringCell,
+   deleteColumn, deleteRow,
    deleteRun, draftFromPlain, maxColSpan, maxRowSpan, moveRun, moveRunToColumn, newRunId,
    RICH_TITLE_CAPS, rowEntries, runLabel
 } from "./rich-title-draft-ops";
@@ -177,7 +178,7 @@ describe("rich title draft ops", () => {
       expect(c.runs.length).toBe(12);
       expect(capMessage("rows")).toBe("_#(js:A title can have at most 6 rows.)");
       expect(capMessage("columns")).toBe("_#(js:A title can have at most 4 columns.)");
-      expect(capMessage("runs")).toBe("_#(js:A cell can have at most 12 text runs.)");
+      expect(capMessage("runs")).toBe("_#(js:A cell can have at most 12 runs.)");
    });
 
    it("refuses a move into a cell at the cap", () => {
@@ -226,5 +227,126 @@ describe("rich title draft ops", () => {
       expect(draft.cells[0].runs[0].id).toBe("title");
       expect(draft.cells[0].runs[0].value).toBe("=a");
       expect(draft.runIdMark).toBe(0);
+   });
+
+   it("addRunAddsAnAutoSymbol", () => {
+      const draft = fixture();
+      const added = addRun(draft, { cell: at(draft, 0, 0), run: at(draft, 0, 0).runs[0] },
+                           "symbol");
+      expect(added.type).toBe("symbol");
+      expect(added.shape).toBe("AUTO");
+      expect(added.value).toBe("");
+      expect(added.driver).toBeNull();
+      expect(added.id).toBe("r7");
+      expect(at(draft, 0, 0).runs[1]).toBe(added);
+   });
+
+   it("addRunAddsANeutralBadge", () => {
+      const draft = fixture();
+      const added = addRun(draft, { row: 0 }, "badge");
+      expect(added.type).toBe("badge");
+      expect(added.value).toBe("Badge");
+      expect(added.shape).toBeNull();
+      expect(added.foreground).toBeNull();
+      expect(added.background).toBeNull();
+      expect(added.id).toBe("r7");
+   });
+
+   it("theCapCountsEveryKind", () => {
+      const draft = fixture();
+      const c = at(draft, 0, 0);
+      c.runs = [];
+
+      for(let i = 0; i < 6; i++) {
+         c.runs.push(run("t" + i, "v"));
+      }
+
+      for(let i = 0; i < 3; i++) {
+         const symbol = run("s" + i, "");
+         symbol.type = "symbol";
+         symbol.shape = "AUTO";
+         const badge = run("b" + i, "v");
+         badge.type = "badge";
+         c.runs.push(symbol, badge);
+      }
+
+      expect(c.runs.length).toBe(12);
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "text")).toBeNull();
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "symbol")).toBeNull();
+      expect(addRun(draft, { cell: c, run: c.runs[0] }, "badge")).toBeNull();
+      expect(addRun(draft, { row: 0 }, "badge")).toBeNull();
+      expect(c.runs.length).toBe(12);
+   });
+
+   it("convertingIntoABadgeClearsItsColours", () => {
+      const r = run("a", "v");
+      r.foreground = "tone:good";
+      convertRun(r, "badge");
+      expect(r.type).toBe("badge");
+      expect(r.foreground).toBeNull();
+      expect(r.background).toBeNull();
+   });
+
+   it("convertingOutOfABadgeKeepsItsTextColour", () => {
+      const r = run("a", "v");
+      r.type = "badge";
+      r.foreground = "#123456";
+      r.background = "tone:bad";
+      convertRun(r, "text");
+      expect(r.type).toBe("text");
+      expect(r.foreground).toBe("#123456");
+      expect(r.background).toBeNull();
+   });
+
+   it("textAndSymbolKeepTheirColour", () => {
+      const r = run("a", "v");
+      r.foreground = "tone:good";
+      convertRun(r, "symbol");
+      expect(r.type).toBe("symbol");
+      expect(r.foreground).toBe("tone:good");
+      expect(r.shape).toBe("AUTO");
+      convertRun(r, "text");
+      expect(r.foreground).toBe("tone:good");
+   });
+
+   it("switchingBackRestoresTheTextFields", () => {
+      const r = run("keep", "Revenue");
+      r.nullText = "n/a";
+      r.format = { format: "DECIMAL_FORMAT", formatSpec: "0.0" } as any;
+      const format = r.format;
+      convertRun(r, "symbol");
+      convertRun(r, "text");
+      expect(r.id).toBe("keep");
+      expect(r.value).toBe("Revenue");
+      expect(r.nullText).toBe("n/a");
+      expect(r.format).toBe(format);
+   });
+
+   it("aSymbolsShapeBecomesTheBadgesLeadingSymbol", () => {
+      const r = run("a", "v");
+      r.type = "symbol";
+      r.shape = "UP";
+      convertRun(r, "badge");
+      expect(r.shape).toBe("UP");
+      convertRun(r, "symbol");
+      expect(r.shape).toBe("UP");
+      r.type = "badge";
+      r.shape = null;
+      convertRun(r, "symbol");
+      expect(r.shape).toBe("AUTO");
+      convertRun(r, "symbol");
+      expect(r.type).toBe("symbol");
+   });
+
+   it("runLabelNamesTheKind", () => {
+      const s = run("s", "");
+      s.type = "symbol";
+      s.shape = "AUTO";
+      const b = run("b", "12.4%");
+      b.type = "badge";
+      expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:Auto)");
+      expect(runLabel(b, 1)).toBe("_#(js:Col) 2 · _#(js:Badge) \"12.4%\"");
+      s.shape = "DOWN";
+      expect(runLabel(s, 0)).toBe("_#(js:Col) 1 · _#(js:Symbol) _#(js:Down)");
    });
 });

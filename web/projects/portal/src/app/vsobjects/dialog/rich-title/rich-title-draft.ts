@@ -43,8 +43,19 @@ export interface RichTitleBoxDraft {
    fill: boolean;
 }
 
+export type RichTitleRunType = "text" | "symbol" | "badge";
+export type RichTitleShape = "UP" | "DOWN" | "AUTO" | "DOT" | "FLAT";
+
+export interface RichTitleTone {
+   name: string;
+   lightInk: string;
+   lightFill: string;
+   darkInk: string;
+   darkFill: string;
+}
+
 export interface RichTitleRunDraft {
-   type: "text";
+   type: RichTitleRunType;
    id: string;
    value: string;
    nullText: string | null;
@@ -52,6 +63,9 @@ export interface RichTitleRunDraft {
    font: FontInfo | null;
    foreground: string | null;
    breakBefore: boolean;
+   shape?: RichTitleShape | null;
+   driver?: string | null;
+   background?: string | null;
 }
 
 export interface RichTitleCellDraft {
@@ -95,6 +109,7 @@ export interface RichTitlePreviewModel {
    sample: boolean;
    plainValue: string;
    flatText: string;
+   dark: boolean;
 }
 
 export type RichTitlePreviewOverrides = Omit<RichTitlePreviewRequest, "draft" | "openedPlain">;

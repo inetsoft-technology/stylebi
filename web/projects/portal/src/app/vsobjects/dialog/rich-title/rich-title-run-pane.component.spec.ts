@@ -186,7 +186,7 @@ describe("RichTitleRunPane", () => {
    it("disables a column whose cell is full with the cap reason", () => {
       create(d => d.cells[1].runs = Array.from({ length: 12 }, (_, i) => run("f" + i, "v")));
       const options = Array.from(select("rich-title-column").options);
-      expect(options[2].textContent.trim()).toBe("3 (_#(js:A cell can have at most 12 text runs.))");
+      expect(options[2].textContent.trim()).toBe("3 (_#(js:A cell can have at most 12 runs.))");
       expect(options[2].disabled).toBe(true);
       expect(options[0].disabled).toBe(false);
    });
