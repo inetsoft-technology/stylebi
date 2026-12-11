@@ -117,6 +117,16 @@
             [disabled]="!canAddText"
             (click)="addText()">_#(js:+ Text)</button>
         </span>
+        <span class="rich-title-cap" [attr.title]="textCapMessage">
+          <button type="button" class="btn btn-default btn-sm"
+            [disabled]="!canAddText"
+            (click)="addSymbol()">_#(js:+ Symbol)</button>
+        </span>
+        <span class="rich-title-cap" [attr.title]="textCapMessage">
+          <button type="button" class="btn btn-default btn-sm"
+            [disabled]="!canAddText"
+            (click)="addBadge()">_#(js:+ Badge)</button>
+        </span>
         <span class="rich-title-cap" [attr.title]="moveBlockedByCap(-1) ? capRunsMessage : null">
           <button type="button" class="btn btn-default btn-sm"
             [disabled]="!canMove(-1)"
@@ -136,9 +146,11 @@
       @if (selectedRun; as sel) {
         <rich-title-run-pane [draft]="draft" [cell]="sel.cell" [run]="sel.run"
           [vsId]="runtimeId" [variableValues]="variableValues"
-          [scriptTreeModel]="scriptTreeModel" (changed)="paneChanged()">
+          [scriptTreeModel]="scriptTreeModel" [tones]="tones" [dark]="dark"
+          (changed)="paneChanged()">
         </rich-title-run-pane>
-        <rich-title-cell-pane [draft]="draft" [cell]="sel.cell" (changed)="paneChanged()">
+        <rich-title-cell-pane [draft]="draft" [cell]="sel.cell" [tones]="tones"
+          (changed)="paneChanged()">
         </rich-title-cell-pane>
       }
       @if (selectedRowIndex >= 0) {

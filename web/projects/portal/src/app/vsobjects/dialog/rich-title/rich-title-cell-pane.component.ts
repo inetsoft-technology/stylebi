@@ -19,7 +19,7 @@ import { Component, EventEmitter, Input, Output } from "@angular/core";
 import { FormsModule } from "@angular/forms";
 import { NumberStepperComponent } from "../../../widget/number-stepper/number-stepper.component";
 import {
-   RichTitleCellDraft, RichTitleDraft, RichTitlePaddingDraft
+   RichTitleCellDraft, RichTitleDraft, RichTitlePaddingDraft, RichTitleTone
 } from "./rich-title-draft";
 import { maxColSpan, maxRowSpan } from "./rich-title-draft-ops";
 import { RichTitleColorField } from "./rich-title-color-field.component";
@@ -32,6 +32,7 @@ import { RichTitleColorField } from "./rich-title-color-field.component";
 export class RichTitleCellPane {
    @Input() draft: RichTitleDraft;
    @Input() cell: RichTitleCellDraft;
+   @Input() tones: RichTitleTone[] = [];
    @Output() changed = new EventEmitter<void>();
 
    get header(): string {

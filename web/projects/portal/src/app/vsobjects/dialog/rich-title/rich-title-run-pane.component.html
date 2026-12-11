@@ -19,60 +19,145 @@
   <div class="rich-title-section-label">_#(js:Run)</div>
   <div class="shell-form-row--field">
     <div class="form-floating">
-      <dynamic-combo-box id="rich-title-value" [editable]="true" [variables]="variableValues"
-        [vsId]="vsId" [isCondition]="true"
-        [columnTreeRoot]="scriptTreeModel?.columnTree"
-        [functionTreeRoot]="scriptTreeModel?.functionTree"
-        [operatorTreeRoot]="scriptTreeModel?.operatorTree"
-        [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
-        [value]="run.value" (valueChange)="setValue($event)">
-      </dynamic-combo-box>
-      <label>_#(js:Value)</label>
-    </div>
-  </div>
-  <div class="shell-form-row--field">
-    <div class="form-floating">
-      <input type="text" class="form-control" id="rich-title-null-text"
-        [value]="run.nullText == null ? '' : run.nullText"
-        (input)="setNullText($any($event.target).value)">
-      <label for="rich-title-null-text">_#(js:When empty)</label>
-    </div>
-  </div>
-  <div class="shell-form-row--field">
-    <div class="form-floating">
-      <select class="form-control" id="rich-title-format-mode"
-        (change)="setFormatMode($any($event.target).value)">
-        <option value="none" [selected]="!run.format">_#(js:None)</option>
-        <option value="format" [selected]="!!run.format">_#(js:Format)</option>
+      <select class="form-control" id="rich-title-type"
+        (change)="setType($any($event.target).value)">
+        <option value="text" [selected]="run.type === 'text'">_#(js:Text)</option>
+        <option value="symbol" [selected]="run.type === 'symbol'">_#(js:Symbol)</option>
+        <option value="badge" [selected]="run.type === 'badge'">_#(js:Badge)</option>
       </select>
-      <label for="rich-title-format-mode">_#(js:Format)</label>
+      <label for="rich-title-type">_#(js:Type)</label>
     </div>
-    @if (run.format) {
-      <formatting-pane [formatModel]="run.format" [vsId]="vsId"
-        [variableValues]="variableValues" (onApply)="changed.emit()"
-        (click)="changed.emit()" (change)="changed.emit()">
-      </formatting-pane>
-    }
   </div>
-  <div class="shell-form-row--field">
-    <div class="form-floating">
-      <select class="form-control" id="rich-title-font-mode"
-        (change)="setFontMode($any($event.target).value)">
-        <option value="inherit" [selected]="!run.font">_#(js:Title font)</option>
-        <option value="custom" [selected]="!!run.font">_#(js:Custom font)</option>
-      </select>
-      <label for="rich-title-font-mode">_#(js:Font)</label>
+  @if (run.type === 'symbol') {
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <select class="form-control" id="rich-title-shape"
+          (change)="setShape($any($event.target).value)">
+          @for (shape of shapes; track shape.value) {
+            <option [value]="shape.value" [selected]="run.shape === shape.value">{{shape.label}}</option>
+          }
+        </select>
+        <label for="rich-title-shape">_#(js:Shape)</label>
+      </div>
     </div>
-    @if (run.font) {
-      @for (owner of [run]; track owner) {
-        <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"></font-pane>
+  }
+  @else {
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <dynamic-combo-box #valueBox id="rich-title-value" [editable]="true"
+          [variables]="variableValues"
+          [vsId]="vsId" [isCondition]="true"
+          [columnTreeRoot]="scriptTreeModel?.columnTree"
+          [functionTreeRoot]="scriptTreeModel?.functionTree"
+          [operatorTreeRoot]="scriptTreeModel?.operatorTree"
+          [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+          [value]="run.value" (valueChange)="setValue($event)">
+        </dynamic-combo-box>
+        <label>_#(js:Value)</label>
+      </div>
+    </div>
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <input type="text" class="form-control" id="rich-title-null-text"
+          [value]="run.nullText == null ? '' : run.nullText"
+          (input)="setNullText($any($event.target).value)">
+        <label for="rich-title-null-text">_#(js:When empty)</label>
+      </div>
+    </div>
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <select class="form-control" id="rich-title-format-mode"
+          (change)="setFormatMode($any($event.target).value)">
+          <option value="none" [selected]="!run.format">_#(js:None)</option>
+          <option value="format" [selected]="!!run.format">_#(js:Format)</option>
+        </select>
+        <label for="rich-title-format-mode">_#(js:Format)</label>
+      </div>
+      @if (run.format) {
+        <formatting-pane [formatModel]="run.format" [vsId]="vsId"
+          [variableValues]="variableValues" (onApply)="changed.emit()"
+          (click)="changed.emit()" (change)="changed.emit()">
+        </formatting-pane>
       }
-    }
-  </div>
+    </div>
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <select class="form-control" id="rich-title-font-mode"
+          (change)="setFontMode($any($event.target).value)">
+          <option value="inherit" [selected]="!run.font">_#(js:Title font)</option>
+          <option value="custom" [selected]="!!run.font">_#(js:Custom font)</option>
+        </select>
+        <label for="rich-title-font-mode">_#(js:Font)</label>
+      </div>
+      @if (run.font) {
+        @for (owner of [run]; track owner) {
+          <font-pane [fontModel]="owner.font" (onFontChange)="changed.emit()"></font-pane>
+        }
+      }
+    </div>
+  }
+  @if (run.type === 'badge') {
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <select class="form-control" id="rich-title-leading"
+          (change)="setShape($any($event.target).value)">
+          <option value="NONE" [selected]="!run.shape">_#(js:None)</option>
+          @for (shape of shapes; track shape.value) {
+            <option [value]="shape.value" [selected]="run.shape === shape.value">{{shape.label}}</option>
+          }
+        </select>
+        <label for="rich-title-leading">_#(js:Leading symbol)</label>
+      </div>
+    </div>
+  }
+  @if (run.type !== 'text' && run.shape === 'AUTO') {
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <dynamic-combo-box #driverBox id="rich-title-driver" [editable]="true"
+          [variables]="variableValues"
+          [vsId]="vsId" [isCondition]="true"
+          [columnTreeRoot]="scriptTreeModel?.columnTree"
+          [functionTreeRoot]="scriptTreeModel?.functionTree"
+          [operatorTreeRoot]="scriptTreeModel?.operatorTree"
+          [scriptDefinitions]="scriptTreeModel?.scriptDefinitions"
+          [value]="run.driver == null ? '' : run.driver" (valueChange)="setDriver($event)">
+        </dynamic-combo-box>
+        <label>_#(js:Driver)</label>
+      </div>
+      <small class="form-text text-muted">{{run.type === 'badge' ?
+        '_#(js:Empty means the value.)' : '_#(js:Empty means no change.)'}}</small>
+    </div>
+  }
+  @if (run.type === 'symbol') {
+    <div class="shell-form-row--field">
+      <div class="form-floating">
+        <select class="form-control" id="rich-title-size-mode"
+          (change)="setSizeMode($any($event.target).value)">
+          <option value="title" [selected]="!run.font">_#(js:Title size)</option>
+          <option value="pixels" [selected]="!!run.font">_#(js:Pixels)</option>
+        </select>
+        <label for="rich-title-size-mode">_#(js:Size)</label>
+      </div>
+      @if (run.font) {
+        <input type="number" class="form-control mt-1" id="rich-title-size" min="1" max="999" step="1"
+          aria-label="_#(js:Size in pixels)" [value]="run.font.fontSize"
+          (input)="setSize($any($event.target))" (change)="commitSize($any($event.target))"
+          (blur)="commitSize($any($event.target))">
+      }
+    </div>
+  }
   <div class="shell-form-row--field">
     <label class="form-label">_#(js:Colour)</label>
-    <rich-title-color-field [color]="run.foreground" nullLabel="_#(js:Inherit)"
-      label="_#(js:Colour)" (colorChange)="setColor($event)"></rich-title-color-field>
+    @if (run.type === 'badge') {
+      <rich-title-badge-color-field [background]="run.background" [foreground]="run.foreground"
+        [tones]="tones" [dark]="dark" (colorsChange)="setBadgeColors($event)">
+      </rich-title-badge-color-field>
+    }
+    @else {
+      <rich-title-color-field [color]="run.foreground" nullLabel="_#(js:Inherit)"
+        label="_#(js:Colour)" [role]="'text'" [tones]="tones" (colorChange)="setColor($event)">
+      </rich-title-color-field>
+    }
   </div>
   <div class="shell-form-row--field">
     <div class="form-floating">

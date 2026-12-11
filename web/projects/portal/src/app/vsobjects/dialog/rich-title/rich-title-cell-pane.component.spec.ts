@@ -23,6 +23,7 @@ import {
 } from "./rich-title-draft";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
+import { TONES } from "./rich-title-test-tones";
 
 function run(id: string): RichTitleRunDraft {
    return {
@@ -121,6 +122,18 @@ describe("RichTitleCellPane", () => {
       left.valueChange.emit(4);
       expect(pane.cell.box.radius).toBe(6);
       expect(pane.cell.box.padding).toEqual({ top: 1, left: 4, bottom: 3, right: 2 });
+   });
+
+   it("box colours offer tones by role", () => {
+      create();
+      pane.tones = TONES;
+      check("rich-title-box", true);
+      const [background, text] = comp.debugElement.queryAll(By.directive(RichTitleColorField))
+         .map(d => d.componentInstance as RichTitleColorField);
+      expect(background.role).toBe("background");
+      expect(text.role).toBe("text");
+      expect(background.tones).toBe(TONES);
+      expect(text.tones).toBe(TONES);
    });
 
    it("fill the cell sets the flag", () => {

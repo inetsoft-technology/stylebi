@@ -31,10 +31,11 @@ import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-p
 import { VSRichTitle } from "../../objects/title/vs-rich-title.component";
 import {
    RichTitleCellDraft, RichTitleColumnDraft, RichTitleDraft, RichTitlePreviewModel,
-   RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft
+   RichTitlePreviewOverrides, RichTitlePreviewRequest, RichTitleRunDraft, RichTitleRunType,
+   RichTitleTone
 } from "./rich-title-draft";
 import {
-   addColumn, addRow, addText, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
+   addColumn, addRow, addRun, canMoveRun, capMessage, coveringCell, deleteColumn, deleteRow,
    deleteRun, moveRun, RICH_TITLE_CAPS, rowEntries, RowEntry
 } from "./rich-title-draft-ops";
 import { RichTitleCellPane } from "./rich-title-cell-pane.component";
@@ -42,6 +43,7 @@ import { RichTitleRowPane } from "./rich-title-row-pane.component";
 import { RichTitleRunPane } from "./rich-title-run-pane.component";
 
 const PREVIEW_URI = "../api/composer/vs/rich-title/preview/";
+const TONES_URI = "../api/composer/vs/rich-title/tones";
 const PREVIEW_DELAY = 400;
 
 export interface RichTitleDialogResult {
@@ -74,6 +76,7 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    @Output() onCommit = new EventEmitter<RichTitleDialogResult>();
    @Output() onCancel = new EventEmitter<void>();
 
+   tones: RichTitleTone[] = [];
    selected: RichTitleSelection = null;
    selectedColumn: number = -1;
    preview: RichTitlePreviewModel = null;
@@ -103,7 +106,15 @@ export class RichTitleDialog implements OnInit, OnDestroy {
             })
          ))
       ).subscribe(({ result, revision }) => this.answer(result, revision));
+      this.subscription.add(this.http.get<RichTitleTone[]>(TONES_URI, {
+         headers: new HttpHeaders({ "X-Requested-With": "XMLHttpRequest" })
+      }).pipe(catchError(() => of([] as RichTitleTone[])))
+         .subscribe(tones => this.tones = tones || []));
       this.edited();
+   }
+
+   get dark(): boolean {
+      return this.preview?.dark ?? false;
    }
 
    private answer(result: { model: RichTitlePreviewModel, error: string },
@@ -300,11 +311,23 @@ export class RichTitleDialog implements OnInit, OnDestroy {
    }
 
    addText(): void {
+      this.addAndSelect("text");
+   }
+
+   addSymbol(): void {
+      this.addAndSelect("symbol");
+   }
+
+   addBadge(): void {
+      this.addAndSelect("badge");
+   }
+
+   private addAndSelect(type: RichTitleRunType): void {
       if(!this.canAddText) {
          return;
       }
 
-      const run = addText(this.draft, this.selected);
+      const run = addRun(this.draft, this.selected, type);
 
       if(run) {
          const cell = this.draft.cells.find(c => c.runs.includes(run));

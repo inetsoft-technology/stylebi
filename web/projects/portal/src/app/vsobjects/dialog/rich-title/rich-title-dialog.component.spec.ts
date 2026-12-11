@@ -25,7 +25,12 @@ import { RichTitleModel } from "../../model/rich-title-model";
 import {
    RichTitleCellDraft, RichTitleDraft, RichTitlePreviewModel, RichTitleRunDraft
 } from "./rich-title-draft";
+import { RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
+import { RichTitleCellPane } from "./rich-title-cell-pane.component";
+import { RichTitleColorField } from "./rich-title-color-field.component";
 import { RichTitleDialog, RichTitleDialogResult } from "./rich-title-dialog.component";
+import { RichTitleRunPane } from "./rich-title-run-pane.component";
+import { TONES } from "./rich-title-test-tones";
 
 function run(id: string, value: string): RichTitleRunDraft {
    return {
@@ -71,6 +76,7 @@ function previewModel(width: number, extra: Partial<RichTitlePreviewModel> = {})
 
 describe("RichTitleDialog", () => {
    const PREVIEW = "../api/composer/vs/rich-title/preview/";
+   const TONES_URL = "../api/composer/vs/rich-title/tones";
    const URL = PREVIEW + "Chart1/" + Tool.byteEncode("rt/1.a");
    let comp: ComponentFixture<RichTitleDialog>;
    let dialog: RichTitleDialog;
@@ -126,6 +132,7 @@ describe("RichTitleDialog", () => {
    });
 
    afterEach(() => {
+      comp?.nativeElement.remove();
       vi.restoreAllMocks();
       vi.useRealTimers();
    });
@@ -629,6 +636,130 @@ describe("RichTitleDialog", () => {
       expect(document.activeElement).toBe(field);
       comp.nativeElement.remove();
       settle();
+   });
+
+   it("adds a symbol and focuses its driver", () => {
+      create();
+      settle();
+      document.body.appendChild(comp.nativeElement);
+      dialog.selected = { row: 0 };
+      comp.detectChanges();
+      button("_#(js:+ Symbol)").click();
+      comp.detectChanges();
+      const sel: any = dialog.selected;
+      expect(sel.run.type).toBe("symbol");
+      expect(sel.run.shape).toBe("AUTO");
+      expect(sel.cell.runs).toContain(sel.run);
+      const field = comp.nativeElement.querySelector("rich-title-run-pane #rich-title-driver input");
+      expect(field).not.toBeNull();
+      expect(document.activeElement).toBe(field);
+      comp.nativeElement.remove();
+      settle();
+   });
+
+   it("adds a badge and focuses its value", () => {
+      create();
+      settle();
+      document.body.appendChild(comp.nativeElement);
+      dialog.selected = { row: 0 };
+      comp.detectChanges();
+      button("_#(js:+ Badge)").click();
+      comp.detectChanges();
+      const sel: any = dialog.selected;
+      expect(sel.run.type).toBe("badge");
+      expect(sel.run.value).toBe("Badge");
+      const field = comp.nativeElement.querySelector("rich-title-run-pane #rich-title-value input");
+      expect(document.activeElement).toBe(field);
+      comp.nativeElement.remove();
+      settle();
+   });
+
+   it("the symbol and badge buttons follow the caps", () => {
+      const draft = fixture();
+      draft.cells[0].runs = Array.from({ length: 12 }, (_, i) => run("c" + i, "v"));
+      create(true, draft);
+      settle();
+      expect(button("_#(js:+ Symbol)").disabled).toBe(true);
+      expect(button("_#(js:+ Badge)").disabled).toBe(true);
+      dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+      comp.detectChanges();
+
+      for(const label of ["_#(js:+ Symbol)", "_#(js:+ Badge)"]) {
+         const add = button(label);
+         expect(add.disabled).toBe(true);
+         expect(add.parentElement.tagName).toBe("SPAN");
+         expect(add.parentElement.title).toBe("_#(js:A cell can have at most 12 runs.)");
+      }
+
+      dialog.selectRun(dialog.draft.cells[1], dialog.draft.cells[1].runs[0]);
+      comp.detectChanges();
+      expect(button("_#(js:+ Symbol)").disabled).toBe(false);
+      expect(button("_#(js:+ Badge)").parentElement.hasAttribute("title")).toBe(false);
+   });
+
+   it("loads the tone table and hands it to the run pane", () => {
+      create();
+      http.expectOne(r => r.method === "GET" && r.url === TONES_URL).flush(TONES);
+      settle();
+      expect(dialog.tones).toEqual(TONES);
+      dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+      comp.detectChanges();
+      expect(comp.debugElement.query(By.directive(RichTitleRunPane)).componentInstance.tones)
+         .toEqual(TONES);
+      const colour = comp.debugElement.query(By.directive(RichTitleColorField));
+      expect(colour.componentInstance.tones).toEqual(TONES);
+      const box: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-box");
+      box.checked = true;
+      box.dispatchEvent(new Event("change"));
+      comp.detectChanges();
+      const fields = comp.debugElement.query(By.directive(RichTitleCellPane))
+         .queryAll(By.directive(RichTitleColorField));
+      expect(fields.length).toBe(2);
+      fields.forEach(f => expect(f.componentInstance.tones).toEqual(TONES));
+   });
+
+   it("loads the tones once", () => {
+      create();
+      expect(http.match(r => r.url.endsWith("/rich-title/tones")).length).toBe(1);
+      settle();
+      dialog.edited();
+      settle();
+      dialog.edited();
+      settle();
+      expect(http.match(r => r.url.endsWith("/rich-title/tones")).length).toBe(0);
+   });
+
+   it("a failed tone request still edits", () => {
+      create();
+      http.expectOne(r => r.url === TONES_URL)
+         .flush("boom", { status: 500, statusText: "Server Error" });
+      settle();
+      expect(dialog.tones).toEqual([]);
+      dialog.selected = { row: 0 };
+      comp.detectChanges();
+      button("_#(js:+ Text)").click();
+      comp.detectChanges();
+      const field = comp.nativeElement.querySelector("rich-title-run-pane rich-title-color-field");
+      const good = Array.from<HTMLButtonElement>(field.querySelectorAll("button"))
+         .find(b => b.textContent.trim() === "_#(js:Good)");
+      good.click();
+      expect((dialog.selected as any).run.foreground).toBe("tone:good");
+      expect(comp.nativeElement.querySelector(".rich-title-preview-error")).toBeNull();
+      settle();
+   });
+
+   it("dark comes from the preview", () => {
+      create();
+      expect(dialog.dark).toBe(false);
+      settle(previewModel(1, { dark: true }));
+      expect(dialog.dark).toBe(true);
+      dialog.draft.cells[0].runs[0].type = "badge";
+      dialog.selectRun(dialog.draft.cells[0], dialog.draft.cells[0].runs[0]);
+      comp.detectChanges();
+      const pane = comp.debugElement.query(By.directive(RichTitleRunPane)).componentInstance;
+      expect(pane.dark).toBe(true);
+      const badge = comp.debugElement.query(By.directive(RichTitleBadgeColorField));
+      expect(badge.componentInstance.dark).toBe(true);
    });
 
    it("asks before deleting a column that holds runs", async () => {

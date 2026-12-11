@@ -26,12 +26,12 @@
     <div class="shell-form-row--field">
       <label class="form-label">_#(js:Background)</label>
       <rich-title-color-field [color]="cell.box.background" nullLabel="_#(js:None)"
-        label="_#(js:Background)" (colorChange)="setBackground($event)"></rich-title-color-field>
+        label="_#(js:Background)" [role]="'background'" [tones]="tones" (colorChange)="setBackground($event)"></rich-title-color-field>
     </div>
     <div class="shell-form-row--field">
       <label class="form-label">_#(js:Text colour)</label>
       <rich-title-color-field [color]="cell.box.foreground" nullLabel="_#(js:Inherit)"
-        label="_#(js:Text colour)" (colorChange)="setForeground($event)"></rich-title-color-field>
+        label="_#(js:Text colour)" [role]="'text'" [tones]="tones" (colorChange)="setForeground($event)"></rich-title-color-field>
     </div>
     <div class="shell-form-row--field">
       <label class="form-label" for="rich-title-radius">_#(js:Radius)</label>

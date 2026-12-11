@@ -21,13 +21,25 @@ import { FormattingPane } from "../../../format/objects/formatting-pane.componen
 import { DynamicComboBox } from "../../../widget/dynamic-combo-box/dynamic-combo-box.component";
 import { ScriptPaneTreeModel } from "../../../widget/dialog/script-pane/script-pane-tree-model";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
-import { RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft } from "./rich-title-draft";
 import {
-   capMessage, coveringCell, moveRunToColumn, RICH_TITLE_CAPS
+   RichTitleCellDraft, RichTitleDraft, RichTitleRunDraft, RichTitleRunType, RichTitleShape,
+   RichTitleTone
+} from "./rich-title-draft";
+import {
+   capMessage, convertRun, coveringCell, moveRunToColumn, RICH_TITLE_CAPS
 } from "./rich-title-draft-ops";
+import { BadgeColors, RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
 
 const FORMAT_TYPE = "inetsoft.web.adhoc.model.FormatInfoModel";
+
+export const SHAPES: { value: RichTitleShape, label: string }[] = [
+   { value: "AUTO", label: "_#(js:Auto)" },
+   { value: "UP", label: "_#(js:Up)" },
+   { value: "DOWN", label: "_#(js:Down)" },
+   { value: "FLAT", label: "_#(js:Flat)" },
+   { value: "DOT", label: "_#(js:Dot)" }
+];
 
 export interface RunColumnOption {
    index: number;
@@ -38,7 +50,9 @@ export interface RunColumnOption {
 @Component({
    selector: "rich-title-run-pane",
    templateUrl: "rich-title-run-pane.component.html",
-   imports: [DynamicComboBox, FontPane, FormattingPane, RichTitleColorField]
+   imports: [
+      DynamicComboBox, FontPane, FormattingPane, RichTitleColorField, RichTitleBadgeColorField
+   ]
 })
 export class RichTitleRunPane {
    @Input() draft: RichTitleDraft;
@@ -47,11 +61,63 @@ export class RichTitleRunPane {
    @Input() vsId: string;
    @Input() variableValues: string[] = [];
    @Input() scriptTreeModel: ScriptPaneTreeModel = null;
+   readonly shapes = SHAPES;
+   @Input() tones: RichTitleTone[] = [];
+   @Input() dark: boolean = false;
    @Output() changed = new EventEmitter<void>();
-   @ViewChild(DynamicComboBox) valueBox: DynamicComboBox;
+   @ViewChild("valueBox") valueBox: DynamicComboBox;
+   @ViewChild("driverBox") driverBox: DynamicComboBox;
 
    focusValue(): void {
-      this.valueBox?.textInput?.nativeElement.focus();
+      const box = this.run?.type === "symbol" ? this.driverBox : this.valueBox;
+      box?.textInput?.nativeElement.focus();
+   }
+
+   setType(type: RichTitleRunType): void {
+      convertRun(this.run, type);
+      this.changed.emit();
+   }
+
+   setShape(shape: string): void {
+      this.run.shape = shape === "NONE" ? null : <RichTitleShape> shape;
+      this.changed.emit();
+   }
+
+   setDriver(driver: string): void {
+      this.run.driver = driver == null || driver.trim() === "" ? null : driver;
+      this.changed.emit();
+   }
+
+   setSizeMode(mode: string): void {
+      this.setFontMode(mode === "pixels" ? "custom" : "inherit");
+   }
+
+   private static validSize(text: string): number | null {
+      const size = Number(text);
+      return text.trim() !== "" && Number.isInteger(size) && size >= 1 && size <= 999 ?
+         size : null;
+   }
+
+   setSize(input: HTMLInputElement): void {
+      const size = RichTitleRunPane.validSize(input.value);
+
+      if(size != null && this.run.font) {
+         this.run.font.fontSize = String(size);
+         this.changed.emit();
+      }
+   }
+
+   commitSize(input: HTMLInputElement): void {
+      // an entry that was ignored while typing shows the stored size again
+      if(this.run.font && RichTitleRunPane.validSize(input.value) == null) {
+         input.value = this.run.font.fontSize;
+      }
+   }
+
+   setBadgeColors(colors: BadgeColors): void {
+      this.run.background = colors.background;
+      this.run.foreground = colors.foreground;
+      this.changed.emit();
    }
 
    get columns(): RunColumnOption[] {

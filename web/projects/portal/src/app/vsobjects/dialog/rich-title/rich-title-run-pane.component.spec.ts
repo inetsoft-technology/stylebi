@@ -26,7 +26,9 @@ import {
 } from "./rich-title-draft";
 import { FontPane } from "../../../widget/font-pane/font-pane.component";
 import { RichTitleColorField } from "./rich-title-color-field.component";
+import { RichTitleBadgeColorField } from "./rich-title-badge-color-field.component";
 import { RichTitleRunPane } from "./rich-title-run-pane.component";
+import { TONES } from "./rich-title-test-tones";
 
 function run(id: string, value: string): RichTitleRunDraft {
    return {
@@ -92,6 +94,8 @@ describe("RichTitleRunPane", () => {
          providers: [{ provide: NgbModal, useValue: { open: vi.fn() } }]
       });
    });
+
+   afterEach(() => comp?.nativeElement.remove());
 
    it("writes null for an empty when-empty field", () => {
       create(d => d.cells[0].runs[0].nullText = "n/a");
@@ -222,6 +226,228 @@ describe("RichTitleRunPane", () => {
       field.componentInstance.colorChange.emit(null);
       expect(pane.run.foreground).toBeNull();
       expect(changed).toBe(2);
+   });
+
+   function labels(): string[] {
+      return Array.from<HTMLElement>(comp.nativeElement.querySelectorAll("label"))
+         .filter(l => !l.closest("dynamic-combo-box, font-pane, formatting-pane"))
+         .map(l => l.textContent.trim());
+   }
+
+   function symbolRun(): void {
+      create(d => {
+         const r = d.cells[0].runs[0];
+         r.type = "symbol";
+         r.shape = "AUTO";
+         r.driver = null;
+         r.background = null;
+      });
+   }
+
+   function badgeRun(shape: any = null): void {
+      create(d => {
+         const r = d.cells[0].runs[0];
+         r.type = "badge";
+         r.shape = shape;
+         r.driver = null;
+         r.background = null;
+      });
+   }
+
+   it("the type select converts in place and keeps the id", () => {
+      create();
+      const options = Array.from(select("rich-title-type").options);
+      expect(options.map(o => o.value)).toEqual(["text", "symbol", "badge"]);
+      expect(options.map(o => o.textContent.trim()))
+         .toEqual(["_#(js:Text)", "_#(js:Symbol)", "_#(js:Badge)"]);
+      const target = pane.run;
+      choose("rich-title-type", "symbol");
+      expect(pane.run).toBe(target);
+      expect(target.type).toBe("symbol");
+      expect(target.id).toBe("r1");
+      expect(target.shape).toBe("AUTO");
+      expect(select("rich-title-type").value).toBe("symbol");
+      expect(select("rich-title-shape")).not.toBeNull();
+      expect(comp.nativeElement.querySelector("#rich-title-value")).toBeNull();
+      choose("rich-title-type", "badge");
+      expect(target.type).toBe("badge");
+      expect(select("rich-title-leading")).not.toBeNull();
+      expect(changed).toBe(2);
+   });
+
+   it("a symbol shows its fields in order", () => {
+      symbolRun();
+      expect(labels()).toEqual([
+         "_#(js:Type)", "_#(js:Shape)", "_#(js:Driver)", "_#(js:Size)", "_#(js:Colour)",
+         "_#(js:Column)", "_#(js:Start a new line)"
+      ]);
+      const shape = select("rich-title-shape");
+      expect(Array.from(shape.options).map(o => o.value))
+         .toEqual(["AUTO", "UP", "DOWN", "FLAT", "DOT"]);
+      expect(Array.from(shape.options).map(o => o.textContent.trim()))
+         .toEqual(["_#(js:Auto)", "_#(js:Up)", "_#(js:Down)", "_#(js:Flat)", "_#(js:Dot)"]);
+      expect(Array.from(select("rich-title-size-mode").options).map(o => o.textContent.trim()))
+         .toEqual(["_#(js:Title size)", "_#(js:Pixels)"]);
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means no change.)");
+      choose("rich-title-shape", "UP");
+      expect(pane.run.shape).toBe("UP");
+      expect(changed).toBe(1);
+   });
+
+   it("the symbol driver shows only for auto and survives hiding", () => {
+      symbolRun();
+      pane.run.driver = "[x]";
+      choose("rich-title-shape", "UP");
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+      expect(labels()).not.toContain("_#(js:Driver)");
+      expect(pane.run.driver).toBe("[x]");
+      choose("rich-title-shape", "AUTO");
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
+      expect(pane.run.driver).toBe("[x]");
+   });
+
+   it("a badge shows its fields in order", () => {
+      badgeRun();
+      expect(labels()).toEqual([
+         "_#(js:Type)", "_#(js:Value)", "_#(js:When empty)", "_#(js:Format)", "_#(js:Font)",
+         "_#(js:Leading symbol)", "_#(js:Colour)", "_#(js:Column)", "_#(js:Start a new line)"
+      ]);
+      const leading = select("rich-title-leading");
+      expect(Array.from(leading.options).map(o => o.value))
+         .toEqual(["NONE", "AUTO", "UP", "DOWN", "FLAT", "DOT"]);
+      expect(Array.from(leading.options).map(o => o.textContent.trim())).toEqual([
+         "_#(js:None)", "_#(js:Auto)", "_#(js:Up)", "_#(js:Down)", "_#(js:Flat)", "_#(js:Dot)"
+      ]);
+      expect(leading.value).toBe("NONE");
+      expect(comp.debugElement.query(By.directive(RichTitleBadgeColorField))).not.toBeNull();
+      expect(comp.debugElement.query(By.directive(RichTitleColorField))).toBeNull();
+      choose("rich-title-leading", "UP");
+      expect(pane.run.shape).toBe("UP");
+      choose("rich-title-leading", "NONE");
+      expect(pane.run.shape).toBeNull();
+   });
+
+   it("the badge driver shows only for an auto leading symbol", () => {
+      badgeRun();
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+      choose("rich-title-leading", "AUTO");
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
+      expect(labels()).toEqual([
+         "_#(js:Type)", "_#(js:Value)", "_#(js:When empty)", "_#(js:Format)", "_#(js:Font)",
+         "_#(js:Leading symbol)", "_#(js:Driver)", "_#(js:Colour)", "_#(js:Column)",
+         "_#(js:Start a new line)"
+      ]);
+      expect(comp.nativeElement.textContent).toContain("_#(js:Empty means the value.)");
+      choose("rich-title-leading", "DOT");
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+   });
+
+   it("the badge driver survives leading symbol auto, none, auto", () => {
+      badgeRun("AUTO");
+      pane.run.driver = "[x]";
+      choose("rich-title-leading", "NONE");
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).toBeNull();
+      expect(pane.run.driver).toBe("[x]");
+      choose("rich-title-leading", "AUTO");
+      expect(comp.nativeElement.querySelector("#rich-title-driver")).not.toBeNull();
+      expect(pane.run.driver).toBe("[x]");
+   });
+
+   it("a badge sets both colours at once", () => {
+      badgeRun();
+      const field = comp.debugElement.query(By.directive(RichTitleBadgeColorField));
+      field.componentInstance.colorsChange.emit({ background: "tone:good", foreground: "tone:good" });
+      expect(pane.run.background).toBe("tone:good");
+      expect(pane.run.foreground).toBe("tone:good");
+      expect(changed).toBe(1);
+   });
+
+   it("passes the tones and dark to the colour fields", () => {
+      badgeRun();
+      pane.tones = TONES;
+      pane.dark = true;
+      comp.detectChanges();
+      const badge = comp.debugElement.query(By.directive(RichTitleBadgeColorField));
+      expect(badge.componentInstance.tones).toBe(TONES);
+      expect(badge.componentInstance.dark).toBe(true);
+      choose("rich-title-type", "text");
+      const field = comp.debugElement.query(By.directive(RichTitleColorField));
+      expect(field.componentInstance.tones).toBe(TONES);
+      expect(field.componentInstance.role).toBe("text");
+   });
+
+   it("pixels write the run font size", () => {
+      symbolRun();
+      expect(select("rich-title-size-mode").value).toBe("title");
+      expect(comp.nativeElement.querySelector("#rich-title-size")).toBeNull();
+      choose("rich-title-size-mode", "pixels");
+      expect(pane.run.font).not.toBeNull();
+      const size: HTMLInputElement = comp.nativeElement.querySelector("#rich-title-size");
+      expect([size.min, size.max, size.step]).toEqual(["1", "999", "1"]);
+      expect(size.getAttribute("aria-label")).toBe("_#(js:Size in pixels)");
+      size.value = "16";
+      size.dispatchEvent(new Event("input"));
+      expect(pane.run.font.fontSize).toBe("16");
+      const emitted = changed;
+
+      for(const bad of ["16.5", "0", "", "1000"]) {
+         size.value = bad;
+         size.dispatchEvent(new Event("input"));
+         expect(pane.run.font.fontSize).toBe("16");
+         expect(size.value).toBe(bad);
+         size.dispatchEvent(new Event("change"));
+         expect(size.value).toBe("16");
+         size.value = bad;
+         size.dispatchEvent(new Event("blur"));
+         expect(size.value).toBe("16");
+      }
+
+      expect(changed).toBe(emitted);
+      size.value = "24";
+      size.dispatchEvent(new Event("input"));
+      expect(pane.run.font.fontSize).toBe("24");
+      size.dispatchEvent(new Event("change"));
+      expect(size.value).toBe("24");
+      size.value = "16";
+      size.dispatchEvent(new Event("input"));
+      size.value = "999";
+      size.dispatchEvent(new Event("input"));
+      expect(pane.run.font.fontSize).toBe("999");
+      choose("rich-title-size-mode", "title");
+      expect(pane.run.font).toBeNull();
+      expect(comp.nativeElement.querySelector("#rich-title-size")).toBeNull();
+   });
+
+   it("an empty driver stores null", () => {
+      symbolRun();
+      const box = comp.debugElement.query(By.css("#rich-title-driver")).componentInstance;
+      box.valueChange.emit(" [v] ");
+      expect(pane.run.driver).toBe(" [v] ");
+      box.valueChange.emit("   ");
+      expect(pane.run.driver).toBeNull();
+      box.valueChange.emit("[w]");
+      box.valueChange.emit("");
+      expect(pane.run.driver).toBeNull();
+      expect(changed).toBe(4);
+   });
+
+   it("focusValue focuses the driver of a symbol", () => {
+      symbolRun();
+      document.body.appendChild(comp.nativeElement);
+      pane.focusValue();
+      const driver = comp.nativeElement.querySelector("#rich-title-driver input");
+      expect(driver).not.toBeNull();
+      expect(document.activeElement).toBe(driver);
+      comp.nativeElement.remove();
+   });
+
+   it("focusValue focuses the value of a text run", () => {
+      create();
+      document.body.appendChild(comp.nativeElement);
+      pane.focusValue();
+      expect(document.activeElement)
+         .toBe(comp.nativeElement.querySelector("#rich-title-value input"));
+      comp.nativeElement.remove();
    });
 
    it("never shows the run id", () => {
