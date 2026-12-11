@@ -47,7 +47,8 @@ describe("ChartHighLowPane drop highlight", () => {
    let dndService: any;
 
    beforeEach(() => {
-      ACTIVE = normalized("2px solid #66DD66");
+      // the active border is the composer overlay stroke, with the old green as its fallback
+      ACTIVE = normalized("2px solid var(--inet-composer-overlay-stroke, #66DD66)");
       IDLE = normalized("2px solid transparent");
       transfer = {};
       dndService = {

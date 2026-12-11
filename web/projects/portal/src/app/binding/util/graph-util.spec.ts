@@ -88,7 +88,7 @@ describe("GraphUtil.getVisualFrames direction frames", () => {
 
       const frames = GraphUtil.getVisualFrames("colorFrame", waterfall);
 
-      expect(frames.map(f => f.name)).toEqual(["Sum(v)", "Summary"]);
+      expect(frames.map(f => f.name)).toEqual(["Sum(v)", "_#(js:Summary)"]);
       expect(frames[0].frame).toBe(aref.colorFrame);
       expect(GraphUtil.getVisualFrames("colorFrame", binding(GraphTypes.CHART_BAR, false))
          .map(f => f.name)).toEqual(["Sum(v)"]);
