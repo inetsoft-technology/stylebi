@@ -26,24 +26,36 @@
   min-width: 50px;
 }
 
+// Same 32px height, strong border and surface as the Color/Shape/Size/Text tiles below.
 .aggregate-trigger {
   display: flex;
   align-items: center;
-  min-height: 26px;
+  box-sizing: border-box;
+  min-height: 32px;
   cursor: pointer;
   overflow: hidden;
 }
 
 .aggregate-trigger > div {
   min-width: calc(100% - 25px);
-  padding-left: 3px;
-  font-weight: bold;
+  padding-left: 0;
+  font-weight: normal;
+  color: var(--inet-text-color);
 }
 
 .aggregate-arrow {
-  width: 20px;
-  cursor: default;
-  flex-grow: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 32px;
+  cursor: pointer;
+  color: var(--inet-icon-color);
+
+  &:hover {
+    color: var(--inet-text-color);
+  }
 }
 
 .aesthetic-row-label {
@@ -57,11 +69,21 @@
 }
 
 .aggregate-selector {
-  border-bottom: 1px solid var(--inet-dark-border-color, lightgray);
   padding-bottom: 3px;
 }
 
-.aesthetic-pane__aggregate-trigger,
+// Behaves as a .form-select (chevron, border, orange focus glow like the other dropdowns); the
+// ngbDropdownToggle triangle caret is dropped so only the form-select chevron shows.
+.aesthetic-pane__aggregate-trigger {
+  &::after {
+    display: none;
+  }
+
+  &:hover {
+    background-color: var(--inet-ui-neutral-hover-bg-color);
+  }
+}
+
 .aesthetic-pane__relation-fieldset {
   border: 1px solid var(--inet-default-border-color);
   border-radius: var(--inet-radius-md);

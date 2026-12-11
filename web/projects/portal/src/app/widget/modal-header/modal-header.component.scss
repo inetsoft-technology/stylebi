@@ -25,6 +25,17 @@
   overflow: hidden;
   height: var(--inet-control-height-md);
   width: var(--inet-control-height-md);
+  // centre the glyph in the button; the two icon fonts have different line boxes, which left the
+  // Export glyph higher than the Table Style one
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+
+  > i {
+    display: block;
+    line-height: 1;
+  }
 
   &:focus-visible {
     box-shadow: var(--inet-focus-ring);
@@ -42,6 +53,13 @@
 
 .preview-btn-right {
   @include preview-btn;
+
+  // Measured in the browser: the export glyph is 13px tall against the 15px Table Style glyph and
+  // both sit on the same top edge of their icon box, so its ink centre is 1px higher. Nudge it
+  // down so the two read level with each other and with the title.
+  > i {
+    transform: translateY(1px);
+  }
 }
 
 .btn-close {
@@ -53,4 +71,21 @@
 
 button.btn.ai-assistant-icon {
   font-size: 24px;
+}
+
+// Modern visualization (body.viz-shell): the title and the Table Style / Export buttons share one
+// centre line. The row stretched its children, so the 14px title sat at the top of a row made
+// 30px tall by the buttons, 4.5px above the buttons' centre and flush against the first one.
+// Classic (viz-classic) keeps the stretched row as it was.
+:host-context(.viz-shell) {
+  .modal-header > .d-flex {
+    align-items: center;
+    gap: var(--inet-space-4);
+
+    > div {
+      display: flex;
+      align-items: center;
+      gap: var(--inet-space-1);
+    }
+  }
 }
